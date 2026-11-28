@@ -135,9 +135,10 @@ internal CA (the chain is described in
   but model pods also land on arm64 (Graviton GPU) nodes, so the sidecar does
   not reuse a service image. It runs the stdlib-only `gco/services/tls_proxy.py`
   source, which the monitor publishes in a per-endpoint `<name>-tls-proxy`
-  ConfigMap, on the official `public.ecr.aws/docker/library/python:3.14.9-slim`
-  image pinned by tag and OCI index digest (override with
-  `ENDPOINT_TLS_PROXY_IMAGE` on the inference monitor). It runs as UID 65532
+  ConfigMap, on the official Python 3.14 slim image from Amazon ECR Public
+  (`public.ecr.aws/docker/library/python`), pinned by tag and OCI index digest
+  in `ENDPOINT_TLS_PROXY_IMAGE` (`gco/services/inference_monitor.py`; override
+  it with that variable on the inference monitor). It runs as UID 65532
   with a read-only root filesystem, no capabilities, no AWS credentials, and
   socket probes against its own listener only, so a slow model never restarts
   the sidecar. It requests 50m CPU and 64Mi of memory, is memory-limited but not
