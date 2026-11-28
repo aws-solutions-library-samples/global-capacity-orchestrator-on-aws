@@ -404,6 +404,11 @@ exclude = [
 # tests/test_mooncake_pd_proxy_transport.py parses it with the 3.12 grammar.
 [tool.ruff.per-file-target-version]
 "gco/services/mooncake_pd_proxy.py" = "py312"
+# The dependency scan runs the version-pin check with whatever python3 is on
+# PATH (the BATS shards' distribution Python, a contributor's `gco deps scan`),
+# whose floor is 3.11 (tomllib), so the file keeps to that grammar.
+# tests/test_check_version_pins.py parses it with the 3.11 grammar.
+".github/scripts/check_version_pins.py" = "py311"
 
 [tool.ruff.lint]
 select = [

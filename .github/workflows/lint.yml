@@ -26,6 +26,8 @@
 #   - lint:mypy:stacks            — mypy on gco/stacks/ + app.py + diagrams/ (requires
 #                                   CDK), plus .github/oidc_provider/ in its own run
 #   - lint:mypy:lambda            — mypy on each lambda/ subdir independently
+#   - lint:pins:consistency       — every copy of a version pin agrees
+#                                   (.github/scripts/check_version_pins.py)
 #   - lint:ruff:python            — ruff format --check + ruff check over the whole
 #                                   repo (via astral-sh/ruff-action)
 #   - lint:shellcheck:shell       — strict ShellCheck on every tracked *.sh file
@@ -127,6 +129,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/verify_action_pins.py --verify-upstream
+
+  lint-pins-consistency:
+    name: "lint:pins:consistency"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: ".python-version"
+      - name: Install PyYAML at the lock's pin
+        # PyYAML is the checker's one import outside the standard library, so
+        # the project install the other Python jobs need is dead weight here.
+        # If the lock ever stops pinning PyYAML, the grep comes back empty and
+        # the install fails loudly instead of drifting.
+        run: |
+          set -euo pipefail
+          pin="$(grep -E '^pyyaml==' requirements-lock.txt)"
+          test -n "$pin"
+          pip install "$pin"
+      - name: Every copy of a version pin agrees
+        # Reads files only. A pin bumped in one place but not in its copies
+        # fails here, on the pull request that split it; the monthly deps-scan
+        # report files the same findings under Version Consistency.
+        run: python .github/scripts/check_version_pins.py
 
   lint-yamllint-yaml:
     name: "lint:yamllint:yaml"
@@ -476,6 +507,7 @@ jobs:
       - lint-mypy-lambda
       - lint-mypy-stacks
       - lint-mypy-strict
+      - lint-pins-consistency
       - lint-ruff-python
       - lint-shellcheck-shell
       - lint-yamllint-yaml
