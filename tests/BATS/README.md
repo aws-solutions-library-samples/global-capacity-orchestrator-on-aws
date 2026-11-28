@@ -12,6 +12,10 @@
 
 ## What's Tested
 
+The Tests column and the total under the table are counted from the suites by
+`python scripts/generate_doc_indexes.py --write bats-index`; the other columns
+are written by hand.
+
 | Test File | Script Under Test | Tests | What It Covers |
 |---|---|---|---|
 | `test_live_demo.bats` | `demo/live_demo.sh` + `demo/lib_demo.sh` | 70 | Sources `lib_demo.sh` and calls real display, feature-detection, pause, command-status, bounded global inference-generation, fallback cleanup, lifecycle reporting, and ARN helpers. Validates manifest YAML/namespace targeting, fleet-overview `gco status --with-costs --with-policy`, the MCP/CLI policy boundary, the current vLLM image, fail-closed inference lifecycle, cleanup, and section completeness. Also pins the vector-store section: it is gated on `VECTOR_STORE_ENABLED`, exercises `gco vector status`/`ingest --demo --wait`/`search`, demonstrates a `--region` replica read, and only claims success when the ingest *and* the search both succeeded. Then runs the whole demo from a fixture checkout against a scripted `gco` and `kubectl`: a full-topology walk demonstrates every optional section and the complete inference lifecycle (absent, Pending, then Running pod; stale pods force-deleted first), a bare deployment skips them all, the `SKIP_*` switches remove sections from the walk and the recap, unproven features degrade to warnings in a live presentation but fail a guarded recording (one case per feature, plus the vector store needing both ingest and search), every inference failure ends the demo with the right message (deploy never accepted, pod never ready, global route never answering, endpoint that cannot be deleted with the exit fallback warning), preflight failures can be forced past interactively or decline to continue, guarded recordings never force past, an unreachable cluster is auto-configured through `scripts/setup-cluster-access.sh` when present and reported otherwise, a scaled-to-zero cluster and a private endpoint are warnings, terminal width and colour support (under a pseudo-terminal) are graded, and the demo refuses to start outside a checkout or without jq, gco or kubectl |
@@ -42,7 +46,7 @@
 | `test_ensure_identity_home.bats` | `gco/stacks/assets/pcs/ensure-identity-home.sh` | 19 | Static checks (`bash -n`, shellcheck), then the PCS node lifecycle action against a temporary home base: a missing home is created with the requested uid/gid owner and mode, an existing home keeps its contents and only has ownership and mode asserted, the home base defaults to `/home`, `--dir` naming a directory other than the user name (and validated like it), every refusal path (missing required flags print usage, unknown argument, invalid user name, non-numeric ids, invalid mode, an unmounted home base refused before anything is created), and `--create-user` against passwd/group fixtures (no lookup without the flag; the group and user created before the home with the shell and GECOS given or defaulted; an existing group reused; a matching user left alone; a uid owned by another user, a name with another uid and a group name with another gid refused; a relative shell and a GECOS with a colon refused) |
 | `test_hyperpod_on_create.bats` | `gco/stacks/assets/hyperpod/on_create.sh` | 4 | Static checks (`bash -n`, shellcheck), then the HyperPod OnCreate lifecycle script against fake `tee` and `hostname`: a run exits 0 and prints the five-line record (timestamped start, hostname, instance group, the EKS no-bootstrap note, timestamped done); the record is appended (`tee -a`) to `/var/log/gco-hyperpod-on-create.log` and matches stdout line for line; an unset `SAGEMAKER_INSTANCE_GROUP_NAME` is logged as `unknown` |
 
-Total: **1026 tests** across 25 files.
+Total: **1103 tests** across 27 files.
 
 ## Running Locally
 
@@ -74,6 +78,7 @@ Each shard runs its slice traced by [`bashcov`](https://github.com/infertux/bash
 3. Use `command -v tool &>/dev/null || skip "tool not installed"` for optional dependencies
 4. Use `run bash -c '...'` for portable inline evaluation (avoids subshell variable issues)
 5. The CI job auto-discovers all `.bats` files in this directory
+6. Add a row for the file to the [What's Tested](#whats-tested) table, then run `python scripts/generate_doc_indexes.py --write bats-index` to fill in its count and the total (`tests/test_docs_coverage.py` fails while they are stale)
 
 ## Test Design Philosophy
 

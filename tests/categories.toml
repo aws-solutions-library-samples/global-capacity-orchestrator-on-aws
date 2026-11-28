@@ -1,0 +1,652 @@
+# Categories of the per-module index in tests/README.md ("Test Files by Category").
+#
+# Every top-level tests/*.py module belongs to exactly one category. A module
+# is listed by name, or matched by one of a category's glob patterns; a name
+# wins over a pattern, and a module that patterns of two categories match is
+# an error. Each category renders as a heading, its intro and a table with one
+# row per module, in alphabetical order. A row is the first paragraph of the
+# module's docstring, so edit the description in the module, not here.
+#
+# After changing this file or a module docstring, run:
+#
+#     python scripts/generate_doc_indexes.py --write tests-index
+#
+# Keys: title (the heading), modules (names and patterns), and optionally
+# level (3, or 4 for a subsection), header (the table's two column titles),
+# and intro (Markdown shown between the heading and the table).
+
+[[category]]
+title = "CLI Tests"
+modules = [
+    "test_cli_*.py",
+    "test_asset_permissions.py",
+    "test_autopilot_ci_contract.py",
+    "test_cli.py",
+    "test_log_redaction.py",
+    "test_shellcheck_ci_contract.py",
+    "test_ssm_tunnel_process.py",
+    "test_status_gatherer.py",
+    "test_storage.py",
+    "test_storage_cmd.py",
+    "test_storage_s3_inventory.py",
+    "test_upgrade.py",
+    "test_validate_demo_gifs.py",
+    "test_validate_svg_assets.py",
+    "test_verify_action_pins.py",
+    "test_verify_inference_streaming_bundle_freshness.py",
+    "test_wiki.py",
+]
+
+[[category]]
+title = "API Tests"
+modules = [
+    "test_build_wiki.py",
+    "test_generate_openapi.py",
+    "test_health_api.py",
+    "test_health_api_extended.py",
+    "test_inference_proxy.py",
+    "test_job_events_scope.py",
+    "test_manifest_api.py",
+    "test_manifest_api_coverage.py",
+    "test_manifest_api_extended.py",
+    "test_manifest_api_new_endpoints.py",
+    "test_manifest_api_queue_endpoints.py",
+    "test_mcp_install_smoke.py",
+    "test_migrate_fork.py",
+    "test_python_boto3_example.py",
+    "test_split_bats.py",
+    "test_split_tests.py",
+]
+
+[[category]]
+title = "Service Tests"
+modules = [
+    "test_auth_middleware.py",
+    "test_central_queue_worker.py",
+    "test_gpu_keep_warm_nodepool.py",
+    "test_health_monitor.py",
+    "test_health_monitor_extended.py",
+    "test_health_monitor_main.py",
+    "test_health_monitor_reading.py",
+    "test_health_status_without_a_reading.py",
+    "test_helm_installer_handler.py",
+    "test_inference.py",
+    "test_inference_canary_monitor.py",
+    "test_inference_endpoint_name_ownership.py",
+    "test_inference_endpoint_tls.py",
+    "test_inference_extended.py",
+    "test_inference_health_watchdog.py",
+    "test_inference_monitor_behavior.py",
+    "test_inference_monitor_fencing_matrix.py",
+    "test_inference_monitor_steady_state.py",
+    "test_inference_rollout_readiness.py",
+    "test_inference_store_pagination.py",
+    "test_internal_tls.py",
+    "test_job_admission_policy.py",
+    "test_job_node_placement.py",
+    "test_job_policy_checks.py",
+    "test_job_submission_validation.py",
+    "test_job_validation_policy_readback.py",
+    "test_k8s_api_versions.py",
+    "test_k8s_client.py",
+    "test_k8s_objects.py",
+    "test_k8s_quantity.py",
+    "test_keep_warm_admission.py",
+    "test_keep_warm_config.py",
+    "test_keep_warm_recorder.py",
+    "test_keep_warm_reporting.py",
+    "test_manifest_processor.py",
+    "test_manifest_processor_extended.py",
+    "test_manifest_security_validation.py",
+    "test_manifest_validation_preservation.py",
+    "test_metrics_publisher.py",
+    "test_nitro_sandboxes.py",
+    "test_queue_processor.py",
+    "test_queue_spot_gate_api.py",
+    "test_rbac_manifest.py",
+    "test_security_policy_toggles.py",
+    "test_service_tracing_wiring.py",
+    "test_spot_price_gate.py",
+    "test_status_policy_section.py",
+    "test_template_store.py",
+    "test_tracing.py",
+]
+
+[[category]]
+title = "Model Tests"
+modules = [
+    "test_cdk_json_compatibility.py",
+    "test_config_loader.py",
+    "test_config_loader_properties.py",
+    "test_config_loader_validation.py",
+    "test_models.py",
+    "test_models_extended.py",
+]
+
+[[category]]
+title = "CDK Stack Tests"
+modules = [
+    "test_app_entrypoint.py",
+    "test_cdk_stacks.py",
+    "test_container_runtime_message.py",
+    "test_control_plane_alarms.py",
+    "test_dual_stack_http.py",
+    "test_inference_monitor_role.py",
+    "test_monitoring_stack.py",
+    "test_regional_iam_scoping.py",
+    "test_regional_stack.py",
+    "test_regional_stack_feature_gap_coverage.py",
+    "test_regional_stack_tracing.py",
+    "test_stack_enabled_flags.py",
+    "test_stack_state_matrix.py",
+    "test_stacks.py",
+    "test_stacks_destroy_hardening.py",
+    "test_stacks_extended.py",
+    "test_stacks_extended_coverage.py",
+    "test_workload_role_buckets.py",
+]
+
+[[category]]
+title = "Diagram Generator Tests"
+modules = [
+    "test_api_gateway_openapi.py",
+    "test_api_spec_sheets.py",
+    "test_api_spec_topology.py",
+    "test_code_diagrams_generator.py",
+    "test_diagram_artifact_contract.py",
+    "test_infra_diagrams_generator.py",
+]
+
+[[category]]
+title = "Analytics Environment Tests"
+intro = '''
+Tests for the optional `analytics_environment` ([SageMaker](https://docs.aws.amazon.com/sagemaker/latest/dg/whatis.html) Studio + EMR
+Serverless + [Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html)) and the always-on `Cluster_Shared_Bucket` in
+`GCOGlobalStack`. The analytics stack is only synthesized when
+`analytics_environment.enabled=true` in `cdk.json`; off-by-default
+assertions live in `test_analytics_stack.py`.
+'''
+modules = [
+    "test_analytics_*.py",
+    "test_api_gateway_analytics_config.py",
+    "test_bucket_naming_contract.py",
+    "test_cluster_shared_bucket.py",
+    "test_presigned_url_lambda.py",
+]
+
+[[category]]
+title = "Analytics Test Helpers"
+level = 4
+header = ["Helper", "Purpose"]
+intro = '''
+The `tests/_analytics_*.py` modules are shared helpers, not tests. Pytest
+does not pick them up as test files but the analytics tests above import
+them for strategy construction, overlay generation, template parsing,
+and inverse-derivation logic.
+'''
+modules = [
+    "_analytics_*.py",
+]
+
+[[category]]
+title = "Other Tests"
+modules = [
+    "test_api_path_segments.py",
+    "test_aws_client.py",
+    "test_aws_ssm.py",
+    "test_cdk_config_consumption.py",
+    "test_cdk_harness_contract.py",
+    "test_cross_region_aggregator.py",
+    "test_deployment_regions.py",
+    "test_files.py",
+    "test_files_extended.py",
+    "test_integration.py",
+    "test_job_status_and_finish_time.py",
+    "test_jobs.py",
+    "test_lambda_image_lookup.py",
+    "test_lambda_imports.py",
+    "test_lambda_nag_reasons.py",
+    "test_lambda_shared_sources.py",
+    "test_nag_compliance.py",
+    "test_nodepools.py",
+    "test_output.py",
+    "test_output_extended.py",
+    "test_pinned_floci_version.py",
+    "test_project_name_runtime_paths.py",
+    "test_project_name_scoping.py",
+    "test_sqs_integration.py",
+]
+
+[[category]]
+title = "CI and Supply-Chain Tests"
+modules = [
+    "test_workflow_*.py",
+    "test_ci_runtime_verifiers.py",
+    "test_structured_logging_sanitizer.py",
+    "test_supply_chain_integrity.py",
+    "test_verify_gate_needs.py",
+]
+
+[[category]]
+title = "Script Tests"
+intro = '''
+Tests for helper scripts under `scripts/`. All of them exercise their
+target script's public helpers or CLI argparse dispatch — none of them
+actually deploy anything, hit AWS, or spawn long-running subprocesses.
+'''
+modules = [
+    "test_example_job_validation*.py",
+    "test_live_release_validation*.py",
+    "test_live_validation_*.py",
+    "test_bump_version.py",
+    "test_cdk_synthesis_matrix.py",
+    "test_dump_nag_findings_script.py",
+    "test_generate_doc_indexes.py",
+    "test_image_mirror.py",
+    "test_upgrade_validation.py",
+    "test_webhook_delivery_script.py",
+]
+
+[[category]]
+title = "MCP Server Tests"
+intro = '''
+The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag. Running the full set takes about a minute and gives end-to-end confidence in the tool surface without needing AWS credentials.
+'''
+modules = [
+    "test_mcp_*.py",
+    "test_local_data.py",
+    "test_long_task_gap_coverage.py",
+    "test_storage_mcp.py",
+]
+
+[[category]]
+title = "Mission Tests"
+intro = '''
+The Mission goal-directed iteration loop has its own test surface that
+exercises the engine, the validators, the predicate / script sandbox,
+sampling, the filesystem state backend, the audit pipeline, the MCP
+tool gating, and the CLI subcommand group. Eight end-to-end files carry
+the `mission_e2e` marker (see [Mission End-to-End Tests](#mission-end-to-end-tests)
+for the dedicated invocation knobs); the rest run in the default suite.
+
+Every test runs offline against a `FilesystemBackend(root=tmp_path)`
+with a stub dispatcher — no AWS credentials, no network, no real LLM.
+The full Mission suite finishes in well under a minute on a fresh
+checkout.
+'''
+modules = [
+    "test_mission_*.py",
+    "test_swarm_*.py",
+    "test_capture_scaffold_fixtures.py",
+    "test_mlflow_charts.py",
+    "test_scaffold_fixture_replay.py",
+]
+
+[[category]]
+title = "Mission Semantic-Progress Judge Tests"
+intro = '''
+The Semantic-Progress Judge (`gco_mcp/tools/semantic_progress.py` plus the pure
+`gco_mcp/mission_judge/` package) is the LLM-as-judge tool that scores Mission
+progress against a fixed, versioned rubric and emits the score in the canonical
+`{"metrics": {"progress_score": <float>}}` shape the Observe phase merges. Its
+test surface mirrors the metric-reader split: property/unit tests for the pure
+package, mocked-backend tests for the tool wrapper, an integration test against
+the unchanged engine merge contract, and a doc-hygiene guard. Every test runs
+offline — the single non-deterministic `sample()` call is always stubbed, so no
+live LLM or Bedrock call is ever made.
+
+The feature's spec breadcrumb guard is not a per-feature file; it is one row in the parametrized `test_doc_hygiene.py` (see [Codebase Guardrail Tests](#codebase-guardrail-tests)).
+'''
+modules = [
+    "test_semantic_progress_*.py",
+]
+
+[[category]]
+title = "Image Registry Tests (CLI + global stack)"
+intro = '''
+Image-registry tests cover the CLI side (`cli/images.py::ImageManager`), the global-stack ECR replication and lookup-or-create custom resource, and the destroy-time inventory guard.
+'''
+modules = [
+    "test_container_runtime.py",
+    "test_ecr_replication.py",
+    "test_global_stack_images_config.py",
+    "test_image_lookup_handler.py",
+    "test_images_cli.py",
+    "test_images_cli_extended.py",
+    "test_images_cmd.py",
+    "test_stacks_image_registry_destroy.py",
+]
+
+[[category]]
+title = "Codebase Guardrail Tests"
+intro = '''
+Static analysis tests act as guardrails against regressions in specific drift directions: Python-3.15 deprecation surface re-appearing in production code, spec / planning-document references leaking into production code or human-facing docs, stale CVE suppressions in `.pip-audit-ignore` or `.trivyignore` outliving their expiration date, CI-config path references (CodeQL scan paths, coverage `--cov` targets, coverage source) outliving a package rename, MCP tools drifting out of sync with the CLI they wrap (invalid command paths / flags) or with the tool counts quoted in the docs, OS-base container images shipping without a build-time security upgrade, Helm chart pins in `charts.yaml` that no longer resolve to an installable chart at the pinned version, and trailing comments drifting out of the column an aligned block padded them into.
+'''
+modules = [
+    "test_accelerator_catalog.py",
+    "test_accelerator_pools.py",
+    "test_anchored_regex_fullmatch.py",
+    "test_bats_readme_coverage.py",
+    "test_check_bash_coverage.py",
+    "test_check_runai_api_contract.py",
+    "test_check_runner_images.py",
+    "test_ci_config_paths.py",
+    "test_ci_scripts_readme_coverage.py",
+    "test_ci_trivy_scan_parity.py",
+    "test_comment_alignment.py",
+    "test_coverage_omit_policy.py",
+    "test_cve_scan_report.py",
+    "test_dependency_pin_consistency.py",
+    "test_disambiguate_lcov_functions.py",
+    "test_distroless_build_scripts.py",
+    "test_doc_hygiene.py",
+    "test_dockerfile_os_patch.py",
+    "test_docs_coverage.py",
+    "test_documentation_alphabetical_order.py",
+    "test_documentation_consistency.py",
+    "test_helm_charts_validation.py",
+    "test_k8s_manifest_validation.py",
+    "test_live_validation_label.py",
+    "test_markdown_links.py",
+    "test_mcp_cli_contract.py",
+    "test_mcp_tool_count_docs.py",
+    "test_no_python_315_deprecation_surface.py",
+    "test_no_spec_references.py",
+    "test_npm_audit_checker.py",
+    "test_pip_audit_ignore_validator.py",
+    "test_pr_type_labels.py",
+    "test_preload_kind_images.py",
+    "test_render_coverage_badges.py",
+    "test_service_images.py",
+    "test_trivyignore_validator.py",
+    "test_workload_probe_timing_contract.py",
+]
+
+[[category]]
+title = "Infrastructure Tests"
+modules = [
+    "test_feature_toggles.py",
+    "test_leader_lease.py",
+    "test_managed_config.py",
+    "test_oidc_stack.py",
+    "test_platform_service_runtime_contract.py",
+    "test_platform_workload_contract.py",
+]
+
+[[category]]
+title = "Configuration Files"
+modules = [
+    "__init__.py",
+    "_auth.py",
+    "_cdk_app_builder.py",
+    "_cdk_config_matrix.py",
+    "_cel.py",
+    "_cfn_json.py",
+    "_descriptor_stubs.py",
+    "_ec2_instance_types.py",
+    "_floci.py",
+    "_floci_gap_shims.py",
+    "_lambda_imports.py",
+    "_live_validation_patching.py",
+    "_minimal_cdk_context.py",
+    "_scaffold_replay.py",
+    "conftest.py",
+    "runai_fake_control_plane.py",
+]
+
+[[category]]
+title = "Mooncake / Disaggregated Inference Tests"
+modules = [
+    "test_mooncake_*.py",
+    "test_regional_shared_configmap.py",
+]
+
+[[category]]
+title = "Metric Reader Tests"
+modules = [
+    "test_metric_readers_*.py",
+    "test_tool_metrics_coverage.py",
+]
+
+[[category]]
+title = "Additional Mission Tests"
+modules = [
+    "test_mission_allow_all_tools_cli.py",
+    "test_mission_allow_all_tools_integration.py",
+    "test_mission_allow_all_tools_mcp.py",
+    "test_mission_allow_all_tools_validation.py",
+    "test_mission_metric_trend.py",
+    "test_mission_sandbox_runtime_limits.py",
+]
+
+[[category]]
+title = "Dashboard Tests"
+intro = '''
+The `gco dashboard` web UI ([DASHBOARD.md](../docs/DASHBOARD.md)): the
+`cli/dashboard/` package and its command group,
+`cli/commands/dashboard_cmd.py`. The page tests start the real entrypoint,
+`cli/dashboard/app.py`, under Streamlit's AppTest and switch to their page.
+Every read and write goes to `FakeFleet`, the in-memory fleet in
+`_dashboard_fakes.py`, so no test reaches AWS, the network or a browser.
+AppTest cannot click a table row or a chart segment, so the tests patch
+`ui.selected_row` (or the chart's selection) to pick one. A click inside a
+dialog registers only when the dialog runs again on that rerun, so dialogs are
+driven from a script that opens them on every run.
+`pytest tests/test_dashboard_*.py -n auto` runs them all.
+'''
+modules = [
+    "test_dashboard_*.py",
+]
+
+[[category]]
+title = "Dashboard Test Helpers"
+level = 4
+header = ["Helper", "Purpose"]
+modules = [
+    "_dashboard_fakes.py",
+]
+
+[[category]]
+title = "Additional Tests"
+modules = [
+    "test_floci_*.py",
+    "test_addons_cli.py",
+    "test_alb_target_registration.py",
+    "test_analytics_cleanup_lambda.py",
+    "test_api_docs_coverage.py",
+    "test_api_shared.py",
+    "test_api_workload_tls.py",
+    "test_argocd_config.py",
+    "test_backend_tls.py",
+    "test_bug_fixes.py",
+    "test_canary.py",
+    "test_capacity.py",
+    "test_capacity_advisor_coverage.py",
+    "test_capacity_advisor_historical.py",
+    "test_capacity_ai_recommend.py",
+    "test_capacity_backends.py",
+    "test_capacity_block_search.py",
+    "test_capacity_checker_coverage.py",
+    "test_capacity_cmd_coverage.py",
+    "test_capacity_gpu_counts.py",
+    "test_capacity_history.py",
+    "test_capacity_history_cli.py",
+    "test_capacity_history_config.py",
+    "test_capacity_image_policy_matrix.py",
+    "test_capacity_poller_handler.py",
+    "test_capacity_poller_stack.py",
+    "test_capacity_reservations.py",
+    "test_capacity_runai.py",
+    "test_capture_monitoring_screenshots.py",
+    "test_cli_config.py",
+    "test_cli_inference_models.py",
+    "test_cloudwatch_logs_fallback.py",
+    "test_cluster_doctor.py",
+    "test_cluster_gateway_openapi.py",
+    "test_cluster_observability_charts.py",
+    "test_cluster_observability_cli.py",
+    "test_cluster_observability_config.py",
+    "test_cluster_observability_dashboards.py",
+    "test_cluster_observability_rotation.py",
+    "test_cluster_observability_screenshots.py",
+    "test_cluster_observability_service_metrics.py",
+    "test_cluster_observability_users.py",
+    "test_cluster_tunnel.py",
+    "test_cluster_ui.py",
+    "test_cost_api_routes.py",
+    "test_cost_api_service.py",
+    "test_cost_monitor_service.py",
+    "test_cost_monitoring_config.py",
+    "test_cost_monitoring_stack.py",
+    "test_cost_opencost_charts.py",
+    "test_costs.py",
+    "test_costs_cli_analytics.py",
+    "test_costs_cmd_extended.py",
+    "test_cross_region_aggregator_extended.py",
+    "test_crossplane_cli.py",
+    "test_dag.py",
+    "test_default_bedrock_model_consistency.py",
+    "test_drift_detection.py",
+    "test_drift_detection_handler.py",
+    "test_eks_access_config.py",
+    "test_eks_capabilities.py",
+    "test_eks_capabilities_cli.py",
+    "test_enablement_overrides.py",
+    "test_ephemeral_bastion.py",
+    "test_example_architecture_pins.py",
+    "test_example_disruption_tolerance.py",
+    "test_feature_enablement_overrides.py",
+    "test_ga_registration.py",
+    "test_gateway_health_check_config.py",
+    "test_gateway_route_coverage.py",
+    "test_gitops_cli.py",
+    "test_grafana_dashboards.py",
+    "test_grafana_rotator_tls.py",
+    "test_health_check_coverage.py",
+    "test_health_metric_contract.py",
+    "test_helm_enablement_overrides.py",
+    "test_helm_orchestrator_handler.py",
+    "test_helm_teardown_provider.py",
+    "test_hyperpod_config.py",
+    "test_hyperpod_preflight.py",
+    "test_hyperpod_status.py",
+    "test_inference_gpu_autoscaling.py",
+    "test_inference_manager_extended.py",
+    "test_inference_store.py",
+    "test_internal_tls_manifests.py",
+    "test_jobs_dag_extended.py",
+    "test_kubectl_applier.py",
+    "test_kubectl_applier_typed_manifests.py",
+    "test_kubectl_helpers.py",
+    "test_kubectl_helpers_extended.py",
+    "test_kubeflow_trainer_charts.py",
+    "test_lambda_handlers.py",
+    "test_lambda_handlers_extended.py",
+    "test_lambda_proxy.py",
+    "test_manifest_property.py",
+    "test_mcp_child_stdin.py",
+    "test_mcp_cluster_tool.py",
+    "test_mcp_failure_documents.py",
+    "test_mcp_iam_role.py",
+    "test_mcp_path_arguments.py",
+    "test_mcp_role_credentials.py",
+    "test_mcp_secret_arguments.py",
+    "test_mcp_self_resources.py",
+    "test_mcp_task_tools.py",
+    "test_model_bucket_access_logs.py",
+    "test_models_cli.py",
+    "test_network_policies_manifest.py",
+    "test_nodepools_extended.py",
+    "test_pcs_backend.py",
+    "test_pcs_config.py",
+    "test_pcs_login.py",
+    "test_pcs_lookup.py",
+    "test_pcs_preflight.py",
+    "test_platform_addon_charts.py",
+    "test_proxy_utils_extended.py",
+    "test_python_base_image_consistency.py",
+    "test_regional_alarms.py",
+    "test_regional_api_gateway_stack.py",
+    "test_regional_persistent_bucket.py",
+    "test_regional_shared_bucket_retention.py",
+    "test_regional_stack_hyperpod.py",
+    "test_regional_stack_pcs.py",
+    "test_request_context.py",
+    "test_request_size_limit.py",
+    "test_resource_quota_config.py",
+    "test_resource_quota_manifest.py",
+    "test_service_metrics_host.py",
+    "test_slurm_api_routes.py",
+    "test_slurm_backends.py",
+    "test_slurm_cli.py",
+    "test_slurm_client.py",
+    "test_slurm_config.py",
+    "test_stacks_access.py",
+    "test_stacks_eks_endpoint.py",
+    "test_stacks_hyperpod_cmd.py",
+    "test_stacks_ordering_fsx.py",
+    "test_stacks_pcs_cmd.py",
+    "test_task_status.py",
+    "test_task_status_coverage.py",
+    "test_tasks_cmd_coverage.py",
+    "test_tenant_write_fence.py",
+    "test_tls_certificate_manager.py",
+    "test_tls_proxy_keypair_wait.py",
+    "test_traffic_dial_cli.py",
+    "test_traffic_dial_controller.py",
+    "test_training_plans.py",
+    "test_transaction_search.py",
+    "test_trusted_registries_augmentation.py",
+    "test_vector_cli.py",
+    "test_vector_ingest_handler.py",
+    "test_vector_store_config.py",
+    "test_vector_store_stack.py",
+    "test_waf_rate_limit.py",
+    "test_webhook_dispatcher.py",
+    "test_webhook_job_watch.py",
+    "test_workload_metrics_grant.py",
+    "test_yaml_parsing_limits.py",
+]
+
+[[category]]
+title = "Residual Coverage and Edge-Case Tests"
+intro = '''
+The modules below closed the last measured Python coverage gaps when the global
+floor moved from 90% to exact 100%. They are grouped here because they share a
+purpose rather than a subject: each one drives a defensive branch, error path,
+or rendering boundary that the subject-oriented suites above exercise only on
+their happy path. Every test asserts observable behaviour — no `pragma: no
+cover`, no omit list, and no mock that contradicts the real producer's
+contract.
+'''
+modules = [
+    "test_analytics_and_dependency_cli_behaviors.py",
+    "test_capacity_cli_output_and_fallback_behaviors.py",
+    "test_capacity_fallback_and_history_behaviors.py",
+    "test_examples_cli_behaviors.py",
+    "test_fleet_status_rendering_and_boundary_behaviors.py",
+    "test_inference_endpoint_lifecycle_edge_cases.py",
+    "test_inference_monitor_reconciliation_edge_cases.py",
+    "test_job_submission_and_service_api_edge_cases.py",
+    "test_mcp_reader_judge_residual_coverage.py",
+    "test_mcp_resource_residual_coverage.py",
+    "test_mcp_runtime_residual_coverage.py",
+    "test_mcp_source_resource_security.py",
+    "test_mcp_tool_residual_coverage.py",
+    "test_mission_engine_sampling_edge_cases.py",
+    "test_mission_persistence_memory_and_audit.py",
+    "test_mission_sandbox_and_validation_edge_cases.py",
+    "test_mission_swarm_cli_and_scaffolding_edge_cases.py",
+    "test_mission_swarm_mcp_tool_edge_cases.py",
+    "test_nodepool_deletion_behaviors.py",
+    "test_operational_cli_regression_behaviors.py",
+    "test_operational_command_rendering_behaviors.py",
+    "test_operational_data_module_behaviors.py",
+    "test_queue_cli_spot_gate_and_rendering_behaviors.py",
+    "test_queued_job_create_wire.py",
+    "test_stack_config_lifecycle_and_asset_edge_cases.py",
+    "test_storage_and_file_boundary_behaviors.py",
+    "test_swarm_runner_reconciliation_edge_cases.py",
+    "test_vector_and_cost_cli_behaviors.py",
+    "test_vector_config_aws_tunnel_behaviors.py",
+]

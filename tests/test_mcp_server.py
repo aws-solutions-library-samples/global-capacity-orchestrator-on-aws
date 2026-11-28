@@ -183,25 +183,11 @@ class TestToolRegistration:
 
     def test_tool_count(self):
         tools = asyncio.run(run_mcp.mcp._list_tools())
-        # The default registry intentionally contains 155 read-only or low-risk
-        # tools (156 before populate_kv_cache moved behind
-        # GCO_ENABLE_MODEL_UPLOAD; 152 before hyperpod_status + hyperpod_preflight +
-        # find_training_plans + list_training_plans, which came with the
-        # SageMaker HyperPod backend; 151 before slurm_backends, which came
-        # with the AWS PCS backend; 144 before the seven Slurm tools
-        # slurm_status / partitions /
-        # nodes / queue / job / accounting / submit; 142 before
-        # add_inference_region + remove_inference_region;
-        # 139 before the platform add-on status trio
-        # eks_capabilities_status + gitops_status + crossplane_status; 138
-        # before deps_scan; 134 before fleet_status; 125 before the cost
-        # allocation/k8s/report family added 9). Optional families add 61
-        # more when every flag is enabled: capacity purchase (2), image
-        # publish (3), destructive operations (16), model upload (3),
-        # infrastructure deploy (4), infrastructure destroy (2), local metrics
-        # (1), semantic progress (1), local storage sync (1), config
-        # management (11), Mission (10), Swarm (6), and NVIDIA Run:ai
-        # capacity (1). The all-flags ceiling is therefore 216.
+        # base_count is the default registry: the read-only and low-risk tools.
+        # Each optional family below adds its tools when its flag (or
+        # GCO_ENABLE_ALL_TOOLS) is on. The counts the docs quote are rewritten
+        # by `python scripts/generate_doc_indexes.py --write mcp-counts` and
+        # checked by tests/test_mcp_tool_count_docs.py.
         base_count = 155
         tool_names = [t.name for t in tools]
         expected = base_count

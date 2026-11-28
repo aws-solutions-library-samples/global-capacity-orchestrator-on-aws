@@ -13,6 +13,7 @@ Utility scripts for development, testing, and operations.
   - [Test CDK Synthesis](#test-cdk-synthesis)
   - [Dump cdk-nag Findings](#dump-cdk-nag-findings)
   - [Update the CDK Logical-ID Snapshot](#update-the-cdk-logical-id-snapshot)
+  - [Generate Documentation Indexes](#generate-documentation-indexes)
   - [Test Webhook Delivery](#test-webhook-delivery)
   - [Capture Mission Scaffolder Fixtures](#capture-mission-scaffolder-fixtures)
   - [Maintain the Accelerator Catalog](#maintain-the-accelerator-catalog)
@@ -31,6 +32,7 @@ Utility scripts for development, testing, and operations.
 | `generate_api_gateway_openapi.py` | Synthesizes the global and regional API Gateway stacks in-process and writes or checks their OpenAPI documents (`docs/openapi/api-gateway-*.json`), including each route's authorization, integration, Lambda backend and hop chain. |
 | `generate_cli_reference.py` | Writes or checks the generated parts of `docs/CLI.md`: each command's usage line and options table, and each group's command list, from the `gco` Click tree. |
 | `generate_cluster_gateway_openapi.py` | Composes the in-cluster Gateway's OpenAPI document (`docs/openapi/cluster-gateway.json`) from the HTTPRoute manifest and the service documents: the operations the internal ALB actually delivers, tagged with their backend Service. |
+| `generate_doc_indexes.py` | Writes or checks the inventories and counts the docs would otherwise repeat by hand: the per-module test index in `tests/README.md` (from module docstrings and `tests/categories.toml`), the BATS counts in `tests/BATS/README.md`, and the MCP tool counts in the READMEs and the quick start. |
 | `generate_openapi.py` | Writes or checks the committed OpenAPI documents for all four GCO HTTP services. |
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |
 | `migrate_fork.py` | Safely rewrites references owned by this repository when adopting GCO into a fork. See [`docs/FORKING.md`](../docs/FORKING.md). |
@@ -48,7 +50,7 @@ Utility scripts for development, testing, and operations.
 
 > CI-only scripts live under [`.github/scripts/`](../.github/scripts/). In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
 
-Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell). The matrix is documented in [`tests/README.md`](../tests/README.md) — add an entry there whenever you land a new script.
+Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell). The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.
 
 ## Usage
 
@@ -132,6 +134,21 @@ python3 scripts/update_cdk_logical_id_snapshot.py --config default-regions  # on
 python3 scripts/update_cdk_logical_id_snapshot.py --check                   # compare only; exits 1 on a difference
 ```
 
+### Generate Documentation Indexes
+Some docs repeat what the code already knows: one row per test module, the
+`@test` count of every BATS suite, and how many tools the MCP server registers.
+This script renders those parts from the code. `--check` writes nothing and
+exits 1 with a short diff when a file is stale; `--write` rewrites it.
+python3 scripts/generate_doc_indexes.py --check               # every target
+python3 scripts/generate_doc_indexes.py --write               # rewrite stale files
+python3 scripts/generate_doc_indexes.py --write tests-index   # one target
+| Target | Generated part | Source |
+|--------|----------------|--------|
+| `tests-index` | The "Test Files by Category" tables in `tests/README.md` | The first paragraph of each `tests/*.py` module docstring, and `tests/categories.toml` |
+| `bats-index` | The per-file counts and the total in `tests/BATS/README.md` | The `@test` lines of each suite |
+| `mcp-counts` | The default and all-flags tool counts in `README.md`, `QUICKSTART.md`, `gco_mcp/README.md` and `gco_mcp/tools/README.md`, and that last file's per-module counts | The tools the server registers with every flag off, and with `GCO_ENABLE_ALL_TOOLS` |
+`tests/test_docs_coverage.py` and `tests/test_mcp_tool_count_docs.py` run the
+same check, so a stale file fails CI with the command that fixes it.
 ### Test Webhook Delivery
 
 ```bash

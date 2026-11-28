@@ -19,6 +19,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
   - [Adding New Features](#adding-new-features)
 - [Testing](#testing)
   - [Running Tests Locally](#running-tests-locally)
+  - [Documenting New Tests](#documenting-new-tests)
   - [Pre-Pull-Request Verification](#pre-pull-request-verification)
   - [Live Release Validation Applicability](#live-release-validation-applicability)
   - [CDK Logical IDs](#cdk-logical-ids)
@@ -515,6 +516,26 @@ pytest tests/ -k inference
 pytest tests/ -m integration
 ```
 
+### Documenting New Tests
+
+[`tests/README.md`](tests/README.md) indexes every test module, but nobody
+writes its rows: `scripts/generate_doc_indexes.py` renders them. For a new
+`tests/test_*.py` module (or a shared `tests/_*.py` helper):
+
+1. Give it a module docstring whose first paragraph says what it tests. That
+   paragraph is the module's row in the index.
+2. Add its name to a category in [`tests/categories.toml`](tests/categories.toml),
+   unless a pattern there already matches it.
+3. Run `python scripts/generate_doc_indexes.py --write` and commit the result.
+
+A new BATS suite needs a hand-written row in
+[`tests/BATS/README.md`](tests/BATS/README.md); the same command fills in its
+`@test` count and the total. It also rewrites the MCP tool counts the READMEs
+and the quick start quote, so adding a tool needs no hand-edited number.
+`--check` writes nothing and exits 1 with a diff when anything is stale;
+`tests/test_docs_coverage.py` and `tests/test_mcp_tool_count_docs.py` run it in
+CI. See [Documenting a New Test Module](tests/README.md#documenting-a-new-test-module).
+
 ### Pre-Pull-Request Verification
 
 Before you open a pull request, run the core test, lint/format, type-check and
@@ -724,7 +745,10 @@ Where a change belongs:
 Repository inventories move in pairs and are guarded by tests. When adding or
 removing a top-level `docs/*.md` guide, CLI command module, workflow, production
 `image-*` dependency group/Dockerfile, or count-bearing MCP document, update its
-human index in the same change. Run `tests/test_documentation_consistency.py`,
+human index in the same change. The test index, the BATS counts and the MCP tool
+counts are generated instead: run `python scripts/generate_doc_indexes.py --write`
+(see [Documenting New Tests](#documenting-new-tests)). Run
+`tests/test_documentation_consistency.py`, `tests/test_docs_coverage.py`,
 `tests/test_mcp_tool_count_docs.py`, and `tests/test_mcp_gating_consistency.py`
 before pushing. Generated diagrams use the canonical aggregate command:
 
