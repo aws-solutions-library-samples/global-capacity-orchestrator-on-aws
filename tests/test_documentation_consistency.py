@@ -27,6 +27,41 @@ _PRIMARY_WORKFLOWS = {
     "lint.yml",
 }
 
+_NUMBER_WORDS = (
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+)
+
+
+def _spelled(count: int) -> str:
+    """``count`` as the docs write it: a word, so prose counts can be checked."""
+    assert 0 < count < len(_NUMBER_WORDS), f"add a word for {count} to _NUMBER_WORDS"
+    return _NUMBER_WORDS[count]
+
+
+def _prose(relative: str) -> str:
+    """A doc's text with every whitespace run (line wraps included) as one space."""
+    return " ".join((ROOT / relative).read_text(encoding="utf-8").split())
+
 
 def _section(text: str, start: str, end: str | None) -> str:
     assert start in text, f"missing documentation section {start!r}"
@@ -59,7 +94,7 @@ def test_top_level_docs_index_is_exact() -> None:
     indexed = {
         target for target in re.findall(r"\]\(([A-Z][A-Z0-9_]+\.md)\)", index) if "/" not in target
     }
-    assert len(actual) == 43
+    assert len(actual) > 10, f"sanity floor: only found {sorted(actual)}"
     assert indexed == actual, (
         f"docs/README.md drifted; missing={sorted(actual - indexed)!r}, "
         f"stale={sorted(indexed - actual)!r}"
@@ -70,7 +105,10 @@ def test_cli_toc_and_module_readme_match_command_modules() -> None:
     modules = sorted((ROOT / "cli" / "commands").glob("*_cmd.py"))
     expected_groups = set(cli.commands)
     expected_files = {path.name for path in modules}
-    assert len(expected_groups) == len(expected_files) == 32
+    # Every top-level command group lives in its own *_cmd.py module.
+    assert len(expected_groups) == len(expected_files) > 10, (
+        f"{len(expected_groups)} command groups but {len(expected_files)} *_cmd.py modules"
+    )
 
     cli_doc = (ROOT / "docs" / "CLI.md").read_text(encoding="utf-8")
     toc = _section(cli_doc, "## Table of Contents", "## Installation")
@@ -96,9 +134,10 @@ def test_cli_toc_and_module_readme_match_command_modules() -> None:
 def test_workflow_inventories_are_complete_and_partitioned() -> None:
     actual = {path.name for path in (ROOT / ".github" / "workflows").glob("*.yml")}
     satellites = actual - _PRIMARY_WORKFLOWS
-    assert len(actual) == 14
-    assert len(_PRIMARY_WORKFLOWS) == 6
-    assert len(satellites) == 8
+    assert actual >= _PRIMARY_WORKFLOWS, (
+        f"primary workflows that do not exist: {sorted(_PRIMARY_WORKFLOWS - actual)}"
+    )
+    assert satellites, "sanity floor: no satellite workflows found"
 
     inventories = (
         (
@@ -137,9 +176,31 @@ def test_workflow_inventories_are_complete_and_partitioned() -> None:
         assert not primary & satellite
         assert primary | satellite == actual
 
-    wiki = (ROOT / "wiki" / "build-and-test.md").read_text(encoding="utf-8")
-    assert "Six primary workflows" in wiki
-    assert "Eight satellite workflows" in wiki
+    # The prose that says how many workflows each set holds follows the sets,
+    # so adding a workflow means updating these sentences, never this test.
+    primary = _spelled(len(_PRIMARY_WORKFLOWS))
+    satellite = _spelled(len(satellites))
+    sentences = {
+        "wiki/build-and-test.md": (
+            f"{primary.capitalize()} primary workflows run on every push",
+            f"{satellite.capitalize()} satellite workflows cover",
+        ),
+        "CONTRIBUTING.md": (
+            f"runs {primary} primary workflows in parallel",
+            f"{satellite.capitalize()} satellite workflows cover",
+        ),
+        ".github/workflows/README.md": (
+            f"{primary.capitalize()} primary workflows run on every push",
+            f"{satellite.capitalize()} satellite workflows sit outside",
+        ),
+    }
+    for relative, expected in sentences.items():
+        text = _prose(relative)
+        missing = [sentence for sentence in expected if sentence not in text]
+        assert not missing, (
+            f"{relative} must state the current workflow counts "
+            f"({len(_PRIMARY_WORKFLOWS)} primary, {len(satellites)} satellite): {missing}"
+        )
 
 
 def test_image_dependency_groups_match_service_stages_one_to_one() -> None:
@@ -149,9 +210,8 @@ def test_image_dependency_groups_match_service_stages_one_to_one() -> None:
     }
     services = discover_services(ROOT)
     stage_groups = {f"image-{service}" for service in services}
-    assert len(groups) == len(stage_groups) == 6
+    assert groups, "sanity floor: no image-* dependency groups found"
     assert groups == stage_groups
-
     # The shared builder stage installs the group its SERVICE build arg names,
     # which every consumer sets to the target stage, and no fixed group.
     dockerfile = (ROOT / SERVICE_DOCKERFILE).read_text(encoding="utf-8")
@@ -159,7 +219,7 @@ def test_image_dependency_groups_match_service_stages_one_to_one() -> None:
     assert not re.findall(r'"image-[a-z0-9-]+"', dockerfile)
 
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    assert "The six `image-*` groups" in contributing
+    assert f"The {_spelled(len(groups))} `image-*` groups" in contributing
     assert all(f"[{group}]" in contributing for group in groups)
 
 

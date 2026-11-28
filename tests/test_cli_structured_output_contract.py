@@ -388,7 +388,10 @@ def test_every_registered_cli_subsystem_is_owned_by_the_structured_root() -> Non
     from cli.main import cli
 
     assert isinstance(cli, StructuredOutputGroup)
-    assert len(cli.commands) == 32
+    command_modules = list(
+        (Path(__file__).resolve().parents[1] / "cli" / "commands").glob("*_cmd.py")
+    )
+    assert len(cli.commands) == len(command_modules)
     assert {
         "analytics",
         "capacity",
