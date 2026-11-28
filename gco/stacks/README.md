@@ -94,6 +94,6 @@ the analytics stack, feature flags inside the regional stack).
 `app.py::main` wires these stacks together — the
 [app.py flowchart](../../diagrams/code_diagrams/app.main.html)
 shows the overall dependency order and the analytics sub-toggle
-gate. Regenerate through the
-[canonical two-commit diagram workflow](../../diagrams/README.md#quick-reference)
-so the generated artifacts record the exact charted-source commit.
+gate. Regenerate with `python diagrams/generate.py --code-only` after editing a
+charted constructor or helper (see the
+[quick reference](../../diagrams/README.md#quick-reference)).

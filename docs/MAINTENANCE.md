@@ -1171,31 +1171,28 @@ the documents first — `python scripts/generate_openapi.py`,
 `python scripts/generate_api_gateway_openapi.py`,
 `python scripts/generate_cluster_gateway_openapi.py` — then
 `python diagrams/generate.py --api-only`, which also redraws the interaction
-diagram; no timestamp or commit is needed for that catalogue), then run the
-read-only contract:
+diagram), then run the read-only contract:
 
 ```bash
-SOURCE_DATE_EPOCH=1788091200 \
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
 python diagrams/generate.py
 python diagrams/generate.py --check
 ```
 
-Commit substantive source changes first and use that clean commit SHA for
-`GCO_DIAGRAM_SOURCE_COMMIT`; commit generated artifacts separately so the
-provenance is not self-referential. The generator compares marker-stripped
-charted source with the supplied commit before rendering. Use `--code-only` or
-`--infra-only` only when the other catalogue is known to be unchanged.
-Canonical code generation records one fixed UTC timestamp and source commit
-across HTML metadata and visible content, PNG pixels, the generated README, and
-source markers. A visible digest of the pre-annotation flow HTML makes
-source-flow changes appear in the paired PNG even when flowchart.js renders the
-same SVG shape. The fixed epoch prevents timestamp-only churn; it does not guarantee
-byte-identical Graphviz/Chromium output across platforms. The structural check
-requires exact artifact/index/marker symmetry, and
+Neither command needs a commit SHA or a timestamp, so a change and its
+regenerated diagrams go in one commit. Use `--code-only` or `--infra-only`
+only when the other catalogue is known to be unchanged. A code flowchart is
+stale only when the code it draws changes: the charted function's body as
+`ast.unparse` prints it, docstring included. `code_diagrams/provenance.json`
+records each chart's digest of that code and every chart's HTML and PNG carry
+the same digest, so the check verifies them with the standard library and
+renders nothing. After a generator change that alters the artifacts of
+unchanged code (the HTML template, the screenshot settings, a pyflowchart
+upgrade), bump `RENDERER_VERSION` in `diagrams/code_diagrams/_provenance.py`
+and regenerate. Rendering is not byte-identical across Graphviz or Chromium
+versions and platforms, so the contract never compares pixels;
 `tests/test_diagram_artifact_contract.py` verifies every committed PNG with
 Pillow. Never hand-edit generated marker blocks, indexes, artifacts, or
-timestamps.
+`provenance.json`.
 
 ## Onboarding for maintainers
 

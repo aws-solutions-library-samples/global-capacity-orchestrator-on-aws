@@ -149,6 +149,5 @@ The generated [flowchart index](../diagrams/code_diagrams/README.md#cli) is
 the complete, always-current list; this README deliberately does not
 repeat it.
 
-Regenerate through the
-[canonical two-commit diagram workflow](../diagrams/README.md#quick-reference)
-after editing any charted control flow.
+Regenerate with `python diagrams/generate.py --code-only` after editing a
+charted function (see the [quick reference](../diagrams/README.md#quick-reference)).

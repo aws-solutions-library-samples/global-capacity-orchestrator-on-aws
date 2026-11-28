@@ -701,15 +701,14 @@ human index in the same change. Run `tests/test_documentation_consistency.py`,
 before pushing. Generated diagrams use the canonical aggregate command:
 
 ```bash
-SOURCE_DATE_EPOCH=1788091200 \
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
 python diagrams/generate.py
 python diagrams/generate.py --check
 ```
 
-Commit substantive charted-source changes first, use that clean commit for
-`GCO_DIAGRAM_SOURCE_COMMIT`, and commit the generated artifacts separately.
-The generator fails if marker-stripped target source differs from that commit.
+Commit a change to a charted function together with its regenerated charts.
+Only the charts whose drawn code changed are re-rendered, and edits elsewhere
+in a charted file need no regeneration. When something is stale, `--check`
+names it and the command that fixes it.
 
 ### Developing the wiki
 
@@ -781,16 +780,15 @@ process.
     `python diagrams/infra_diagrams/generate.py` to refresh.
   - `diagrams/code_diagrams/` — per-function control-flow charts
     (Lambda handlers, CLI entry points) rendered with pyflowchart +
-    Playwright. Use the [canonical two-commit workflow](diagrams/README.md#quick-reference):
-    commit charted source first, regenerate with a fixed `SOURCE_DATE_EPOCH`
-    and exact `GCO_DIAGRAM_SOURCE_COMMIT`, then commit derived artifacts.
-    Regeneration is incremental — only the charted sources you actually
-    changed are re-rendered and restamped, so expect a handful of touched
-    files rather than the whole catalogue. Generated marker blocks, HTML/PNG,
-    and the index carry the stamp plus a flow-content digest, and
-    `code_diagrams/provenance.json` records each source's digest so the
-    freshness contract holds without resolving commits through Git. Add new
-    targets by editing `diagrams/code_diagrams/_targets.py`.
+    Playwright. Run `python diagrams/generate.py --code-only` after changing
+    a charted function and commit the regenerated charts with the change.
+    Each chart is keyed to the code it draws (the function body as
+    `ast.unparse` prints it, docstring included), so only the charts you
+    changed are re-rendered, and comments, formatting or other functions in
+    the file never make a chart stale. `code_diagrams/provenance.json`
+    records each chart's digest; see
+    [Freshness](diagrams/code_diagrams/README.md#freshness). Add new targets
+    by editing `diagrams/code_diagrams/_targets.py`.
   - `diagrams/api_specs/` — one API spec sheet per HTTP surface plus the
     `api-topology.svg` interaction diagram, rendered from the OpenAPI
     documents in `docs/openapi/`. Three generators own those documents:

@@ -186,6 +186,5 @@ charted handler; this README deliberately does not repeat it. Open the
 interactive HTML pages for pan/zoom/SVG export; the PNGs are static snapshots
 for GitHub's web viewer where JavaScript can't run.
 
-Regenerate through the
-[canonical two-commit diagram workflow](../diagrams/README.md#quick-reference)
-after editing a handler's control flow.
+Regenerate with `python diagrams/generate.py --code-only` after editing a
+charted handler (see the [quick reference](../diagrams/README.md#quick-reference)).
