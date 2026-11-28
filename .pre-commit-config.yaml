@@ -1,3 +1,8 @@
+# Every hook runs the version CI runs: ruff, mypy and yamllint at their
+# requirements-lock.txt pins, markdownlint-cli2 at its package.json pin, and
+# the mypy hook's stubs at their lock pins. tests/test_supply_chain_integrity.py
+# fails when a bump moves one copy without the other, so a Dependabot bump of
+# the lock or package.json needs the matching `rev:` edit here.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.3
@@ -23,7 +28,9 @@ repos:
     rev: v2.4.1
     hooks:
       - id: mypy
-        additional_dependencies: [types-requests, types-PyYAML]
+        additional_dependencies:
+          - types-requests==2.33.0.20261030
+          - types-PyYAML==6.0.12.20261030
         # The mirror environment intentionally installs only typing helpers,
         # not the full runtime graph. Keep substantive strict checks here but
         # leave decorator/base typing to CI, which installs the real packages.

@@ -3093,6 +3093,55 @@ def test_pre_commit_comments_name_real_ci_jobs() -> None:
     assert mentioned <= names, sorted(mentioned - names)
 
 
+def _lock_pins() -> dict[str, str]:
+    """``requirements-lock.txt`` as {canonical name: version}."""
+    pins: dict[str, str] = {}
+    for line in _read("requirements-lock.txt").splitlines():
+        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)", line)
+        if match:
+            pins[re.sub(r"[-_.]+", "-", match.group(1)).lower()] = match.group(2)
+    return pins
+
+
+def test_pre_commit_hooks_run_the_versions_ci_runs() -> None:
+    """A hook on another version than CI's lints differently: the markdownlint
+    hook sat at v0.24.0 while package.json (what `lint:markdownlint:md` installs)
+    had moved to 0.24.2. Each hook repository is held to the one pin CI reads,
+    and a new hook repository has to be given one here."""
+    config = yaml.safe_load(_read(".pre-commit-config.yaml"))
+    revs = {repo["repo"]: repo["rev"] for repo in config["repos"]}
+    lock = _lock_pins()
+    npm = json.loads(_read("package.json"))["devDependencies"]
+    assert revs == {
+        "https://github.com/astral-sh/ruff-pre-commit": f"v{lock['ruff']}",
+        "https://github.com/pre-commit/mirrors-mypy": f"v{lock['mypy']}",
+        "https://github.com/adrienverge/yamllint": f"v{lock['yamllint']}",
+        "https://github.com/DavidAnson/markdownlint-cli2": f"v{npm['markdownlint-cli2']}",
+    }
+
+
+def test_pre_commit_mypy_stubs_are_pinned_to_the_lock() -> None:
+    """Unpinned stubs resolve to whatever PyPI has when the hook environment is
+    built, so two contributors could type-check against different stubs."""
+    config = yaml.safe_load(_read(".pre-commit-config.yaml"))
+    (hook,) = (
+        hook
+        for repo in config["repos"]
+        if repo["repo"] == "https://github.com/pre-commit/mirrors-mypy"
+        for hook in repo["hooks"]
+    )
+    lock = _lock_pins()
+    dependencies = hook["additional_dependencies"]
+    assert dependencies, "the mypy hook installs its stub packages"
+    for dependency in dependencies:
+        name, separator, version = dependency.partition("==")
+        assert separator, f"{dependency}: pin it to its requirements-lock.txt version"
+        canonical = re.sub(r"[-_.]+", "-", name).lower()
+        assert lock.get(canonical) == version, (
+            f"{dependency}: requirements-lock.txt pins {canonical}=={lock.get(canonical)}"
+        )
+
+
 def test_tests_readme_names_real_ci_jobs() -> None:
     """tests/README.md named lint:typecheck, lint:typecheck-stacks and
     lint:typecheck-lambda, integration:lambda, test:fresh-install and
