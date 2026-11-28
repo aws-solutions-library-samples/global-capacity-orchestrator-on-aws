@@ -11,6 +11,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
 - [Development Workflow](#development-workflow)
   - [Dependency Management](#dependency-management)
   - [Type Checking](#type-checking)
+  - [Complexity Limit](#complexity-limit)
   - [Authentication](#authentication)
   - [Tenet-Driven Decisions](#tenet-driven-decisions)
 - [Code Organization](#code-organization)
@@ -313,6 +314,35 @@ mypy .github/oidc_provider/  # separate run: two modules named "app"
 # A changed Lambda package; run each package separately
 mypy lambda/<package-name>
 ```
+
+### Complexity Limit
+
+Ruff's C901 rule fails any function whose McCabe complexity is above 25
+(`[tool.ruff.lint.mccabe] max-complexity` in `pyproject.toml`). The number
+counts the independent paths through a function: each `if` or `elif`, loop,
+`except` handler and `match` case adds one. A function over the limit has more
+paths than anyone can test or read in one sitting. `ruff check .` reports it,
+both locally and in `lint:ruff:python`.
+
+When a function you are changing goes over the limit, split it: pull a branch
+or a loop body out into a helper with a name that says what it decides. Do not
+add a `# noqa: C901`. The 27 functions that were over the limit when the rule
+arrived are grandfathered, and the list only shrinks:
+
+- Most carry `# noqa: C901 - predates the complexity limit` on their `def`
+  line. When a refactor brings one under the limit, ruff's RUF100 reports the
+  comment as unused; delete it.
+- The ones in a deployed artifact (the two Lambda handlers and
+  `gco/services/inference_monitor.py`, where a comment would change the shipped
+  bundle or image) or in the diagram generators are exempted per file in
+  `[tool.ruff.lint.per-file-ignores]`.
+
+`tests/test_complexity_ratchet.py` runs ruff with every suppression disabled
+and requires the over-limit functions to be exactly that list. A new function
+over the limit fails it, even in an exempted file or behind a fresh noqa, and a
+grandfathered function that drops under the limit fails it until you remove
+the function from the test's `GRANDFATHERED` set. The limit can come down; the
+test refuses a value above 25.
 
 ### Authentication
 

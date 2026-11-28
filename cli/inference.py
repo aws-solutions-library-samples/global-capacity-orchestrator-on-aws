@@ -485,7 +485,7 @@ class InferenceManager:
         validate_mooncake_spec(block)
         return block
 
-    def deploy(
+    def deploy(  # noqa: C901 - predates the complexity limit
         self,
         endpoint_name: str,
         image: str | None = None,

@@ -37,7 +37,7 @@ def _ci_read(path: Path, kind: str, available_root: Path | None = None) -> str:
 
 
 @mcp.resource("ci://gco/index")
-def ci_index() -> str:
+def ci_index() -> str:  # noqa: C901 - predates the complexity limit
     """List CI/CD artefacts under .github/."""
     lines = ["# GitHub Actions & CI Configuration\n"]
 

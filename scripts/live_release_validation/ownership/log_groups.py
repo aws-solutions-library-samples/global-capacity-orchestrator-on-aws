@@ -785,7 +785,7 @@ def _carry_log_group_across_generations(
     return False
 
 
-def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:
+def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:  # noqa: C901 - predates the complexity limit
     """Fence, tag, and checkpoint exact generations while source stacks are live."""
     target_regions = ctx.checkpoint.state.get("target_stack_regions")
     if not isinstance(target_regions, dict):

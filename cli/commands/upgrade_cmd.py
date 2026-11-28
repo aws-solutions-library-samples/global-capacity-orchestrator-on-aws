@@ -159,7 +159,7 @@ def _render_plan(
     help=_ENABLE_OPTION_HELP,
 )
 @pass_config
-def upgrade(
+def upgrade(  # noqa: C901 - predates the complexity limit
     config: Any,
     check: Any,
     yes: Any,

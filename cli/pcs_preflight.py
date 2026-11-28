@@ -507,7 +507,7 @@ def _covers_any(cidr: str, vpc_cidrs: Sequence[str]) -> bool:
     return False
 
 
-def _managed_mode_checks(checker: _Checker, config: Mapping[str, Any], *, project: str) -> None:
+def _managed_mode_checks(checker: _Checker, config: Mapping[str, Any], *, project: str) -> None:  # noqa: C901 - predates the complexity limit
     managed = config["managed"]
     cluster_name = managed_cluster_name(config, project)
 

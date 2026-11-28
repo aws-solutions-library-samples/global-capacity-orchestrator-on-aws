@@ -603,7 +603,7 @@ class MultiRegionCapacityChecker:
             ],
         }
 
-    def _weighted_recommend(
+    def _weighted_recommend(  # noqa: C901 - predates the complexity limit
         self,
         capacities: list[RegionCapacity],
         instance_type: str,

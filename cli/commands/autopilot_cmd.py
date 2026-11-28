@@ -709,7 +709,7 @@ def _print_dry_run(formatter: Any, plan: dict[str, Any]) -> None:
 @click.option("--yes", "-y", is_flag=True, help="Install the selected engine without prompting.")
 @click.argument("engine_args", nargs=-1, type=click.UNPROCESSED)
 @pass_config
-def autopilot(
+def autopilot(  # noqa: C901 - predates the complexity limit
     config: Any,
     engine: Any,
     model: Any,

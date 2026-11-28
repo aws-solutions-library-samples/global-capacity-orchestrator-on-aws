@@ -186,7 +186,7 @@ async def _cancel_heartbeat_task(task: asyncio.Task[None]) -> None:
         task.exception()
 
 
-async def _run_long_task(
+async def _run_long_task(  # noqa: C901 - predates the complexity limit
     argv: Sequence[str],
     *,
     ctx: Any,

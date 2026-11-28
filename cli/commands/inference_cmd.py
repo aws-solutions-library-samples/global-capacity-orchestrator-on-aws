@@ -270,7 +270,7 @@ def _autoscale_metrics(
     "auto-provisions a {name}-admin Secret with a generated key.",
 )
 @pass_config
-def inference_deploy(
+def inference_deploy(  # noqa: C901 - predates the complexity limit
     config: Any,
     endpoint_name: Any,
     image: Any,
@@ -1202,7 +1202,7 @@ _SGLANG_SERVER_INFO_IDENTITY_KEYS = (
     "'stream': true enables streaming automatically.",
 )
 @pass_config
-def inference_invoke(
+def inference_invoke(  # noqa: C901 - predates the complexity limit
     config: Any,
     endpoint_name: Any,
     prompt: Any,

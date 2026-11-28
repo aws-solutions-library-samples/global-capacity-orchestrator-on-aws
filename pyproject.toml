@@ -443,6 +443,12 @@ select = [
     # datetime carries a tzinfo. A test that needs a naive value to exercise a
     # naive-input branch says so with a per-line noqa.
     "DTZ",      # flake8-datetimez
+    # A ratchet, not a style rule: no new function may exceed the McCabe limit
+    # in [tool.ruff.lint.mccabe]. The functions already above it carry
+    # `# noqa: C901 - predates the complexity limit` (RUF100 fails that noqa
+    # once a refactor brings its function under the limit), or sit in a file
+    # exempted below. CONTRIBUTING.md ("Complexity limit") has the rule.
+    "C901",     # mccabe: function too complex
 ]
 ignore = [
     "E501",   # line too long (handled by ruff format)
@@ -464,6 +470,13 @@ allowed-confusables = ["–", "×", "ℹ"]
 [tool.ruff.lint.isort]
 known-first-party = ["gco", "cli"]
 
+[tool.ruff.lint.mccabe]
+# When the rule arrived, 367 functions were above ruff's default of 10, 56
+# above 20 and 27 above 25. At 25 the grandfathered set is small enough to
+# list, and lowering the limit later is a one-line change plus the new noqa
+# comments it calls for.
+max-complexity = 25
+
 [tool.ruff.lint.per-file-ignores]
 # RUF012 (mutable class default) guards production classes against shared
 # state between instances. Test classes are pytest containers that are never
@@ -472,6 +485,19 @@ known-first-party = ["gco", "cli"]
 # is not in the enabled set, so it needs no exemption.
 "tests/*" = ["ARG", "RUF012"]
 "lambda/*" = ["ARG"]
+# C901 per file, not per function, where a `# noqa` comment would change a
+# deployed artifact (a Lambda bundle or a service image) or a file the diagram
+# tooling owns. tests/test_complexity_ratchet.py holds each file to exactly the
+# functions listed here, so the exemption covers no new function.
+#   kubectl-applier-simple: plan_manifests, apply_manifests, _resource_readiness_failure
+#   helm-installer: _validate_resource_readiness, lambda_handler
+#   inference_monitor: InferenceMonitor._build_inference_deployment_object
+#   diagrams: _code_artifact_contract, topology_model
+"lambda/kubectl-applier-simple/handler.py" = ["C901"]
+"lambda/helm-installer/handler.py" = ["C901"]
+"gco/services/inference_monitor.py" = ["C901"]
+"diagrams/generate.py" = ["C901"]
+"diagrams/api_specs/generate.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.14"

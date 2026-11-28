@@ -365,7 +365,7 @@ def release() -> None:
         "real AWS. The harness verifies the endpoint is an emulator before acting."
     ),
 )
-def release_validate(
+def release_validate(  # noqa: C901 - predates the complexity limit
     expected_account: str,
     authorized: bool,
     confirm_kms_key_deletion: bool,

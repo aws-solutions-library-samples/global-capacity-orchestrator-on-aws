@@ -2963,7 +2963,7 @@ class StackManager:
         # diff returns non-zero if there are differences, which is expected
         return str(result.stdout or result.stderr)
 
-    def deploy(
+    def deploy(  # noqa: C901 - predates the complexity limit
         self,
         stack_name: str | None = None,
         require_approval: bool = True,
@@ -3449,7 +3449,7 @@ class StackManager:
                 )
         return destroyed
 
-    def _destroy(
+    def _destroy(  # noqa: C901 - predates the complexity limit
         self,
         stack_name: str | None = None,
         all_stacks: bool = False,
@@ -4734,7 +4734,7 @@ class StackManager:
                 "Strict stack and change-set identities belong to different AWS authorities"
             )
 
-    def _execute_prepared_change_set(
+    def _execute_prepared_change_set(  # noqa: C901 - predates the complexity limit
         self,
         *,
         stack_name: str,
@@ -5211,7 +5211,7 @@ class StackManager:
             )
         return None
 
-    def deploy_orchestrated(
+    def deploy_orchestrated(  # noqa: C901 - predates the complexity limit
         self,
         require_approval: bool = True,
         outputs_file: str | None = None,
@@ -5838,7 +5838,7 @@ class StackManager:
         finally:
             self.set_extra_cdk_context(saved_context)
 
-    def destroy_orchestrated(
+    def destroy_orchestrated(  # noqa: C901 - predates the complexity limit
         self,
         force: bool = False,
         on_stack_start: Callable[[str], None] | None = None,

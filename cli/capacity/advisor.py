@@ -988,7 +988,7 @@ class BedrockCapacityAdvisor:
             "historical_context": self._gather_historical_context(capacity_data) or {},
         }
 
-    def _build_prompt(
+    def _build_prompt(  # noqa: C901 - predates the complexity limit
         self,
         capacity_data: dict[str, Any],
         workload_description: str | None = None,

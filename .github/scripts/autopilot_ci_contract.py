@@ -274,7 +274,7 @@ def _normalize_opencode_servers(servers: Any) -> Any:
     return normalized
 
 
-def verify_opencode_config(
+def verify_opencode_config(  # noqa: C901 - predates the complexity limit
     config: dict[str, Any],
     include_companions: bool = True,
     expect_gco_env: dict[str, str] | None = None,
