@@ -2137,7 +2137,12 @@ class TestInferenceStreamingProxyBuild:
 
     @pytest.mark.parametrize(
         "relative_path",
-        ["handler.py", "requirements.txt", "manifests/00-namespaces.yaml"],
+        [
+            "handler.py",
+            "eks_bearer_token.py",
+            "requirements.txt",
+            "manifests/00-namespaces.yaml",
+        ],
     )
     def test_kubectl_freshness_tracks_every_canonical_input(
         self, tmp_path: Path, relative_path: str
@@ -2146,6 +2151,7 @@ class TestInferenceStreamingProxyBuild:
 
         files = {
             "handler.py": "def handler():\n    return None\n",
+            "eks_bearer_token.py": "TOKEN_PREFIX = 'k8s-aws-v1.'\n",
             "requirements.txt": "PyYAML==6.0.3\n",
             "manifests/00-namespaces.yaml": "apiVersion: v1\nkind: Namespace\n",
         }
@@ -2184,6 +2190,7 @@ class TestInferenceStreamingProxyBuild:
 
         files = {
             "handler.py": "def handler():\n    return None\n",
+            "eks_bearer_token.py": "TOKEN_PREFIX = 'k8s-aws-v1.'\n",
             "requirements.txt": "PyYAML==6.0.3\n",
             "manifests/00-namespaces.yaml": "apiVersion: v1\nkind: Namespace\n",
         }

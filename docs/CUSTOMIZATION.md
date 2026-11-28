@@ -1345,7 +1345,8 @@ self.my_service_image = self._service_image_asset("MyServiceImage", "my-service"
 ```bash
 rm -rf lambda/kubectl-applier-simple-build
 mkdir -p lambda/kubectl-applier-simple-build
-cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple-build/
+cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/eks_bearer_token.py \
+  lambda/kubectl-applier-simple-build/
 cp -r lambda/kubectl-applier-simple/manifests lambda/kubectl-applier-simple-build/
 pip3 install kubernetes pyyaml urllib3 -t lambda/kubectl-applier-simple-build/
 ```

@@ -88,8 +88,10 @@ RUN for attempt in 1 2 3; do \
 # the base image ships and no pin of ours controls) stop reaching the
 # image's vulnerability scan.
 
-# Copy handler code
+# Copy handler code. eks_bearer_token.py is the checked-in copy of
+# gco/eks_bearer_token.py the handler imports (gco.lambda_shared_sources).
 COPY handler.py .
+COPY eks_bearer_token.py .
 COPY charts.yaml .
 
 # Precompile the task root (the handler) for cold-start latency: it is

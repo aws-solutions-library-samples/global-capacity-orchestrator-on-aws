@@ -126,6 +126,10 @@ _CDK_SCHEMA_MISMATCH_MARKER = "Cloud assembly schema version mismatch"
 _CDK_LIBRARY_LOOKUP_LOCK = Lock()
 _INFERENCE_STREAMING_PACKAGE_FILES = ("index.mjs", "package.json", "package-lock.json")
 _KUBECTL_PACKAGE_INPUTS = ("handler.py", "requirements.txt", "manifests")
+#: Files the kubectl-applier-simple package also copies unchanged from its
+#: source directory (see ``_CdkAssetSpec.copied_files``): the handler's copy of
+#: gco/eks_bearer_token.py (``gco.lambda_shared_sources``).
+_KUBECTL_PACKAGE_COPIES = ("eks_bearer_token.py",)
 #: The lock of the complete Python dependency graph, at the project root. The
 #: kubectl-applier-simple and helm-installer builds install their
 #: requirements.txt constrained by it, as the service images do, so it is an
@@ -236,6 +240,14 @@ class _CdkAssetSpec:
     #: Files outside the source directory, relative to the project root, that
     #: the build also reads. They are part of the source digest.
     project_inputs: tuple[str, ...] = ()
+    #: Files of the source directory, outside ``source_inputs``, that the build
+    #: copies unchanged. A build is current only while its copy of each one
+    #: matches the source, so they need no digest. Adding a file to
+    #: ``source_inputs`` instead would change ``source_digest``, which an
+    #: earlier release's CLI recomputes from its own selection during
+    #: ``gco upgrade``: it would find every build of this release stale, and
+    #: the two would rebuild each other's builds on every CDK command.
+    copied_files: tuple[str, ...] = ()
 
     def paths(self, project_root: Path) -> tuple[Path, Path]:
         lambda_dir = project_root / "lambda"
@@ -248,6 +260,7 @@ _KUBECTL_CDK_ASSET = _CdkAssetSpec(
     build_directory="kubectl-applier-simple-build",
     source_inputs=_KUBECTL_PACKAGE_INPUTS,
     project_inputs=(_REQUIREMENTS_LOCK,),
+    copied_files=_KUBECTL_PACKAGE_COPIES,
 )
 _HELM_CDK_ASSET = _CdkAssetSpec(
     name="helm-installer",
@@ -626,12 +639,24 @@ def _write_build_manifest(
         os.chmod(manifest_path, _PUBLISHED_FILE_MODE)
 
 
+def _copied_files_match(source_dir: Path, build_dir: Path, copied_files: tuple[str, ...]) -> bool:
+    """Return whether the build's copy of each ``copied_files`` entry equals its source."""
+    try:
+        return all(
+            (build_dir / name).read_bytes() == (source_dir / name).read_bytes()
+            for name in copied_files
+        )
+    except OSError:
+        return False
+
+
 def _asset_build_is_fresh_unlocked(
     source_dir: Path,
     build_dir: Path,
     *,
     source_inputs: tuple[str, ...] | None,
     project_inputs: tuple[str, ...] = (),
+    copied_files: tuple[str, ...] = (),
 ) -> bool:
     manifest = _read_build_manifest(build_dir)
     if manifest is None or manifest.get("schema_version") != _LAMBDA_BUILD_MANIFEST_VERSION:
@@ -642,13 +667,15 @@ def _asset_build_is_fresh_unlocked(
     build_digest = _asset_tree_digest(build_dir)
     # A manifest without project_digest (an earlier release's build of an
     # asset that now has project inputs) is stale; one for an asset without
-    # project inputs has none and needs none.
+    # project inputs has none and needs none. An earlier release's build
+    # lacks a file this release copies, so it is stale too.
     return (
         inputs is not None
         and build_digest is not None
         and manifest.get("source_digest") == inputs.source
         and manifest.get("project_digest") == inputs.project
         and manifest.get("build_digest") == build_digest
+        and _copied_files_match(source_dir, build_dir, copied_files)
         and _asset_tree_is_world_readable(build_dir)
     )
 
@@ -980,6 +1007,7 @@ def _published_while_waiting(
     *,
     source_inputs: tuple[str, ...] | None,
     project_inputs: tuple[str, ...] = (),
+    copied_files: tuple[str, ...] = (),
 ) -> Callable[[], bool]:
     """Return a check that another process published a fresh ``build_dir``.
 
@@ -1009,6 +1037,7 @@ def _published_while_waiting(
                     build_dir,
                     source_inputs=source_inputs,
                     project_inputs=project_inputs,
+                    copied_files=copied_files,
                 )
             finally:
                 _release_file_lock(probe_file)
@@ -1022,6 +1051,7 @@ def _asset_build_is_fresh(
     *,
     source_inputs: tuple[str, ...] | None,
     project_inputs: tuple[str, ...] = (),
+    copied_files: tuple[str, ...] = (),
 ) -> bool:
     with _lambda_asset_lock(build_dir, exclusive=False):
         return _asset_build_is_fresh_unlocked(
@@ -1029,6 +1059,7 @@ def _asset_build_is_fresh(
             build_dir,
             source_inputs=source_inputs,
             project_inputs=project_inputs,
+            copied_files=copied_files,
         )
 
 
@@ -1077,6 +1108,7 @@ def _prepare_lambda_asset(
     display_name: str,
     builder: Callable[[Path], None],
     project_inputs: tuple[str, ...] = (),
+    copied_files: tuple[str, ...] = (),
 ) -> bool:
     """Build and atomically publish an asset when its completion proof is stale.
 
@@ -1095,10 +1127,16 @@ def _prepare_lambda_asset(
     ``project_inputs`` are the files outside ``source_dir``, relative to the
     project root, that ``builder`` also reads (``_CdkAssetSpec.project_inputs``).
     The completion manifest records them with the source selection, so a
-    change to one makes the build stale.
+    change to one makes the build stale. ``copied_files`` are the files of
+    ``source_dir`` that ``builder`` copies unchanged
+    (``_CdkAssetSpec.copied_files``); a build whose copy differs is stale.
     """
     if _asset_build_is_fresh(
-        source_dir, build_dir, source_inputs=source_inputs, project_inputs=project_inputs
+        source_dir,
+        build_dir,
+        source_inputs=source_inputs,
+        project_inputs=project_inputs,
+        copied_files=copied_files,
     ):
         return False
     with _lambda_asset_lock(
@@ -1109,6 +1147,7 @@ def _prepare_lambda_asset(
             build_dir,
             source_inputs=source_inputs,
             project_inputs=project_inputs,
+            copied_files=copied_files,
         ),
     ) as locked:
         if not locked:
@@ -1117,13 +1156,14 @@ def _prepare_lambda_asset(
         inputs = _asset_input_digests(
             source_dir, source_inputs=source_inputs, project_inputs=project_inputs
         )
-        if inputs is None:
+        if inputs is None or not all((source_dir / name).is_file() for name in copied_files):
             raise RuntimeError(f"{display_name} source inputs are incomplete or unreadable")
         if _asset_build_is_fresh_unlocked(
             source_dir,
             build_dir,
             source_inputs=source_inputs,
             project_inputs=project_inputs,
+            copied_files=copied_files,
         ):
             return False
 
@@ -1149,6 +1189,7 @@ def _prepare_lambda_asset(
                 staging_dir,
                 source_inputs=source_inputs,
                 project_inputs=project_inputs,
+                copied_files=copied_files,
             ):
                 raise RuntimeError(f"{display_name} completion manifest verification failed")
             _publish_staged_asset(staging_dir, build_dir)
@@ -1826,6 +1867,7 @@ def cdk_asset_consumer(project_root: str | Path) -> Iterator[None]:
                     build_dir,
                     source_inputs=spec.source_inputs,
                     project_inputs=spec.project_inputs,
+                    copied_files=spec.copied_files,
                 )
             ]
             if stale_assets:
@@ -2002,6 +2044,7 @@ class StackManager:
             build_dir,
             source_inputs=_KUBECTL_CDK_ASSET.source_inputs,
             project_inputs=_KUBECTL_CDK_ASSET.project_inputs,
+            copied_files=_KUBECTL_CDK_ASSET.copied_files,
         )
 
     @staticmethod
@@ -2358,6 +2401,8 @@ class StackManager:
 
         def build(staging_dir: Path) -> None:
             shutil.copy2(source_dir / "handler.py", staging_dir / "handler.py")
+            for name in _KUBECTL_CDK_ASSET.copied_files:
+                shutil.copy2(source_dir / name, staging_dir / name)
             shutil.copy2(requirements, staging_dir / "requirements.txt")
             shutil.copytree(source_dir / "manifests", staging_dir / "manifests")
             timeout = _asset_build_timeout_seconds()
@@ -2409,6 +2454,7 @@ class StackManager:
             display_name=display_name,
             builder=build,
             project_inputs=_KUBECTL_CDK_ASSET.project_inputs,
+            copied_files=_KUBECTL_CDK_ASSET.copied_files,
         )
 
     def _build_helm_installer_lambda(self) -> None:

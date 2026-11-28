@@ -733,10 +733,16 @@ class TestAssetLockSharedFirst:
         real_is_fresh = stacks_module._asset_build_is_fresh_unlocked
         checks: list[Path] = []
 
-        def counted_is_fresh(source: Path, build: Path, *, source_inputs, project_inputs):
+        def counted_is_fresh(
+            source: Path, build: Path, *, source_inputs, project_inputs, copied_files=()
+        ):
             checks.append(build)
             return real_is_fresh(
-                source, build, source_inputs=source_inputs, project_inputs=project_inputs
+                source,
+                build,
+                source_inputs=source_inputs,
+                project_inputs=project_inputs,
+                copied_files=copied_files,
             )
 
         def forbidden_builder(staging_dir: Path) -> None:
@@ -3288,6 +3294,7 @@ class TestBuildLambdaPackages:
         source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
         source_dir.mkdir(parents=True)
         (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "eks_bearer_token.py").write_text("# token")
         (source_dir / "requirements.txt").write_text("pyyaml\n")
         (tmp_path / "requirements-lock.txt").write_text("pyyaml==6.0.3\n")
         manifests = source_dir / "manifests"
@@ -3306,6 +3313,7 @@ class TestBuildLambdaPackages:
         build_dir = tmp_path / "lambda" / "kubectl-applier-simple-build"
         assert build_dir.exists()
         assert (build_dir / "handler.py").read_text() == "# handler"
+        assert (build_dir / "eks_bearer_token.py").read_text() == "# token"
         assert (build_dir / "manifests" / "01-test.yaml").exists()
         mock_run.assert_called_once()
 
@@ -3316,6 +3324,7 @@ class TestBuildLambdaPackages:
         source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
         (source_dir / "manifests").mkdir(parents=True)
         (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "eks_bearer_token.py").write_text("# token")
         (source_dir / "requirements.txt").write_text("PyYAML==6.0.3\n")
         lock = tmp_path / "requirements-lock.txt"
         lock.write_text("pyyaml==6.0.3\n")
@@ -3359,6 +3368,99 @@ class TestBuildLambdaPackages:
         mock_run.assert_not_called()
         assert not (tmp_path / "lambda" / "kubectl-applier-simple-build").exists()
 
+    @staticmethod
+    def _kubectl_source(tmp_path, *, token: bool = True):
+        from cli.stacks import StackManager
+
+        source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
+        (source_dir / "manifests").mkdir(parents=True)
+        (source_dir / "manifests" / "01-test.yaml").write_text("kind: Test")
+        (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "requirements.txt").write_text("PyYAML==6.0.3\n")
+        if token:
+            (source_dir / "eks_bearer_token.py").write_text("# token")
+        (tmp_path / "requirements-lock.txt").write_text("pyyaml==6.0.3\n")
+        manager = StackManager.__new__(StackManager)
+        manager.project_root = tmp_path
+        return manager, source_dir, tmp_path / "lambda" / "kubectl-applier-simple-build"
+
+    @staticmethod
+    def _v9_4_0_finds_fresh(source_dir, build_dir) -> bool:
+        """The kubectl completion check of v9.4.0, which digests only these inputs."""
+        import cli.stacks as stacks_module
+
+        manifest = stacks_module._read_build_manifest(build_dir)
+        inputs = stacks_module._asset_input_digests(
+            source_dir,
+            source_inputs=("handler.py", "requirements.txt", "manifests"),
+            project_inputs=("requirements-lock.txt",),
+        )
+        return (
+            manifest is not None
+            and inputs is not None
+            and manifest.get("schema_version") == 1
+            and manifest.get("source_digest") == inputs.source
+            and manifest.get("project_digest") == inputs.project
+            and manifest.get("build_digest") == stacks_module._asset_tree_digest(build_dir)
+            and stacks_module._asset_tree_is_world_readable(build_dir)
+        )
+
+    def test_the_token_module_is_packaged_and_tracked_apart_from_the_source_digest(self, tmp_path):
+        """gco upgrade runs the earlier release's CLI before this release's app.
+
+        Both prepare the package, so each must find the other's build current.
+        v9.4.0 digests handler.py, requirements.txt and manifests; the package
+        now also carries eks_bearer_token.py, which is compared as a copy
+        instead of digested. An edit to it, or a v9.4.0 build without it, is
+        stale here, and every build this release publishes is current for
+        v9.4.0.
+        """
+        import cli.stacks as stacks_module
+
+        manager, source_dir, build_dir = self._kubectl_source(tmp_path)
+        with patch("subprocess.run", return_value=MagicMock(returncode=0)) as mock_run:
+            manager._build_kubectl_lambda()
+            assert (build_dir / "eks_bearer_token.py").read_text() == "# token"
+            assert manager._kubectl_build_is_fresh(source_dir, build_dir)
+            assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+
+            (source_dir / "eks_bearer_token.py").write_text("# token, edited")
+            assert not manager._kubectl_build_is_fresh(source_dir, build_dir)
+            manager._build_kubectl_lambda()
+            assert (build_dir / "eks_bearer_token.py").read_text() == "# token, edited"
+            assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+
+            # Publish the build again as v9.4.0 does: no copy of the module.
+            (build_dir / "eks_bearer_token.py").unlink()
+            (build_dir / stacks_module._LAMBDA_BUILD_MANIFEST).unlink()
+            inputs = stacks_module._asset_input_digests(
+                source_dir,
+                source_inputs=stacks_module._KUBECTL_CDK_ASSET.source_inputs,
+                project_inputs=stacks_module._KUBECTL_CDK_ASSET.project_inputs,
+            )
+            assert inputs is not None
+            stacks_module._write_build_manifest(build_dir, inputs.source, inputs.project)
+            assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+            assert not manager._kubectl_build_is_fresh(source_dir, build_dir)
+            manager._build_kubectl_lambda()
+            manager._build_kubectl_lambda()  # current now: nothing to install
+
+        assert mock_run.call_count == 3
+        assert manager._kubectl_build_is_fresh(source_dir, build_dir)
+        assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+
+    def test_a_missing_token_module_fails_the_build(self, tmp_path):
+        """The handler imports it, so a package without it would fail at its first call."""
+        manager, _source_dir, build_dir = self._kubectl_source(tmp_path, token=False)
+
+        with (
+            patch("subprocess.run") as mock_run,
+            pytest.raises(RuntimeError, match="source inputs are incomplete or unreadable"),
+        ):
+            manager._build_kubectl_lambda()
+        mock_run.assert_not_called()
+        assert not build_dir.exists()
+
     def test_skips_when_source_missing(self, tmp_path):
         from cli.stacks import StackManager
 
@@ -3392,6 +3494,7 @@ class TestBuildLambdaPackages:
         source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
         source_dir.mkdir(parents=True)
         (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "eks_bearer_token.py").write_text("# token")
         (source_dir / "requirements.txt").write_text("pyyaml\n")
         (tmp_path / "requirements-lock.txt").write_text("pyyaml==6.0.3\n")
         manifests = source_dir / "manifests"

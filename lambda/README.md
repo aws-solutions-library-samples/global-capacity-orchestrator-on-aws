@@ -79,7 +79,10 @@ three builds, and a change to it rebuilds them:
   (`source_digest`). Keeping them apart keeps a build current for an earlier
   release's CLI, which reads only `source_digest`: during `gco upgrade` that
   CLI and this release's CDK app both prepare the packages, and they must
-  agree on which build is current.
+  agree on which build is current. For the same reason the package's copy of
+  `eks_bearer_token.py` is not in `source_digest`: the build is stale while
+  that copy differs from the one in `lambda/kubectl-applier-simple/`
+  (`_CdkAssetSpec.copied_files` in `cli/stacks.py`).
 - `helm-installer`: the CLI copies the lock into `helm-installer-build`, the
   Docker context the regional stack builds the image from.
 - `tls-certificate-manager`: the image builds from the repository root, like
@@ -97,7 +100,8 @@ your laptop's:
 ```bash
 rm -rf lambda/kubectl-applier-simple-build
 mkdir -p lambda/kubectl-applier-simple-build
-cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/requirements.txt lambda/kubectl-applier-simple-build/
+cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/eks_bearer_token.py \
+  lambda/kubectl-applier-simple/requirements.txt lambda/kubectl-applier-simple-build/
 cp -r lambda/kubectl-applier-simple/manifests lambda/kubectl-applier-simple-build/
 python3 -m pip install -r lambda/kubectl-applier-simple/requirements.txt \
   -c requirements-lock.txt \

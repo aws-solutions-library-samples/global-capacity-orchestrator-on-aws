@@ -2511,6 +2511,7 @@ def test_published_while_waiting_is_throttled_and_needs_the_shared_lock(tmp_path
             build,
             source_inputs=("handler.py",),
             project_inputs=("requirements-lock.txt",),
+            copied_files=("shared.py",),
         )
         # 1.0 and 3.0 fall inside the interval; 2.0 finds a publish holding the
         # lock; 4.0 reads a stale build; 6.5 reads the published one.
@@ -2526,6 +2527,7 @@ def test_published_while_waiting_is_throttled_and_needs_the_shared_lock(tmp_path
                 build,
                 source_inputs=("handler.py",),
                 project_inputs=("requirements-lock.txt",),
+                copied_files=("shared.py",),
             )
         ]
         * 2
@@ -2702,6 +2704,7 @@ def test_cdk_asset_consumer_fails_after_repeated_source_churn(tmp_path: Path) ->
         name="demo",
         source_inputs=None,
         project_inputs=(),
+        copied_files=(),
         paths=lambda _root: (source, build),
     )
 
@@ -2767,6 +2770,7 @@ def test_build_kubectl_lambda_packages_complete_source(
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     source.mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("dependency==1", encoding="utf-8")
     manifests = source / "manifests"
     manifests.mkdir()
@@ -2789,6 +2793,7 @@ def test_build_kubectl_lambda_packages_complete_source(
         stack_manager._build_kubectl_lambda()
 
     assert (staging / "handler.py").read_text(encoding="utf-8") == "handler"
+    assert (staging / "eks_bearer_token.py").read_text(encoding="utf-8") == "token"
     assert (staging / "manifests" / "one.yaml").exists()
     run.assert_called_once()
 
@@ -2814,6 +2819,7 @@ def _build_kubectl_lambda_with_installed_tree(
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     (source / "manifests").mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("kubernetes==37.0.1", encoding="utf-8")
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -2910,6 +2916,7 @@ def _run_kubectl_builder(stack_manager: Any, tmp_path: Path, run: Any) -> MagicM
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     (source / "manifests").mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("kubernetes==37.0.1", encoding="utf-8")
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -4640,6 +4647,7 @@ def test_kubectl_builder_surfaces_dependency_install_failure(
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     source.mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("dependency==1", encoding="utf-8")
     (source / "manifests").mkdir()
     staging = tmp_path / "failed-pip-staging"

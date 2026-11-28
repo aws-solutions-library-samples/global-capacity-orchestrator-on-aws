@@ -650,9 +650,13 @@ omit = [
     "lambda/*-build/*",
     # Byte-identical copies of the shared Lambda sources (kept in lockstep by
     # tests/test_lambda_shared_sources.py). Only the canonical file counts:
-    # lambda/proxy-shared/proxy_utils.py and lambda/tls-shared/backend_tls.py.
+    # lambda/proxy-shared/proxy_utils.py, lambda/tls-shared/backend_tls.py and
+    # gco/eks_bearer_token.py.
     "lambda/api-gateway-proxy/backend_tls.py",
     "lambda/api-gateway-proxy/proxy_utils.py",
+    "lambda/ga-registration/eks_bearer_token.py",
+    "lambda/helm-installer/eks_bearer_token.py",
+    "lambda/kubectl-applier-simple/eks_bearer_token.py",
     "lambda/regional-api-proxy/backend_tls.py",
     "lambda/regional-api-proxy/proxy_utils.py",
     "lambda/proxy-shared/backend_tls.py",

@@ -41,6 +41,7 @@ from typing import Any
 import boto3
 import urllib3
 from botocore.exceptions import ClientError
+from eks_bearer_token import eks_bearer_token
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Generated at (UTC): 2026-11-11T14:00:14Z
@@ -125,22 +126,8 @@ def get_k8s_client(cluster_name: str, region: str) -> tuple[str, str, str]:
     eks = boto3.client("eks", region_name=region)
     cluster_info = eks.describe_cluster(name=cluster_name)["cluster"]
 
-    session = boto3.Session()
-    sts_client = session.client("sts", region_name=region)
-    sts_endpoint = str(sts_client.meta.endpoint_url).rstrip("/")
-    sts_url = f"{sts_endpoint}/?Action=GetCallerIdentity&Version=2011-06-15"
-    signed_url = sts_client._request_signer.generate_presigned_url(
-        request_dict={
-            "method": "GET",
-            "url": sts_url,
-            "body": {},
-            "headers": {"x-k8s-aws-id": cluster_name},
-            "context": {},
-        },
-        operation_name="GetCallerIdentity",
-        expires_in=60,
-    )
-    token = "k8s-aws-v1." + base64.urlsafe_b64encode(signed_url.encode()).decode().rstrip("=")
+    # eks_bearer_token.py is a copy of gco/eks_bearer_token.py.
+    token = eks_bearer_token(boto3.Session().client("sts", region_name=region), cluster_name)
 
     ca_cert = base64.b64decode(cluster_info["certificateAuthority"]["data"])
     fd, ca_path = tempfile.mkstemp(suffix=".crt")

@@ -21,7 +21,6 @@ CloudFormation Properties:
     EnabledCharts: List of chart names to enable (overrides charts.yaml)
 """
 
-import base64
 import contextlib
 import copy
 import hashlib
@@ -41,6 +40,7 @@ from typing import Any
 import boto3
 import urllib3
 import yaml
+from eks_bearer_token import eks_bearer_token
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Generated at (UTC): 2026-11-18T16:59:04Z
@@ -349,30 +349,12 @@ def send_response(
 
 
 def get_eks_token(cluster_name: str, region: str) -> str:
-    """Generate EKS authentication token.
+    """Return an EKS bearer token for ``cluster_name`` in ``region``.
 
-    The URL is the STS client's resolved endpoint, signed by that client's own
-    signer, so host and signing region always match the partition: in aws-cn
-    the host is ``sts.<region>.amazonaws.com.cn``, and a hand-built
-    ``.amazonaws.com`` host there yields a token EKS rejects.
+    ``eks_bearer_token.py`` (a copy of ``gco/eks_bearer_token.py``) signs it
+    with an STS client for the Region, created from a fresh session.
     """
-    session = boto3.Session()
-    sts = session.client("sts", region_name=region)
-    sts_endpoint = str(sts.meta.endpoint_url).rstrip("/")
-
-    url = sts._request_signer.generate_presigned_url(
-        request_dict={
-            "method": "GET",
-            "url": f"{sts_endpoint}/?Action=GetCallerIdentity&Version=2011-06-15",
-            "body": {},
-            "headers": {"x-k8s-aws-id": cluster_name},
-            "context": {},
-        },
-        operation_name="GetCallerIdentity",
-        expires_in=60,
-    )
-    token = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
-    return f"k8s-aws-v1.{token}"
+    return eks_bearer_token(boto3.Session().client("sts", region_name=region), cluster_name)
 
 
 def configure_kubeconfig(cluster_name: str, region: str) -> str:

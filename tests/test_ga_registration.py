@@ -7,6 +7,7 @@ CA removal, and both CloudFormation and Step Functions entrypoints.
 
 import json
 import logging
+from pathlib import Path
 from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
@@ -130,64 +131,34 @@ def _make_ga_endpoint(endpoint_id: str, *, healthy: bool = True) -> dict:
 
 
 class TestEksAuthentication:
-    @pytest.mark.parametrize(
-        ("region", "sts_endpoint", "signed_url"),
-        [
-            (
-                "cn-north-1",
-                "https://sts.cn-north-1.amazonaws.com.cn",
-                "https://sts.cn-north-1.amazonaws.com.cn/?X-Amz-Credential=cn-scope",
-            ),
-            (
-                "us-west-2",
-                "https://sts.amazonaws.com",
-                "https://sts.amazonaws.com/?X-Amz-Credential=us-east-1-scope",
-            ),
-        ],
-    )
-    def test_uses_resolved_endpoint_and_client_signing_scope(
-        self,
-        ga_module,
-        region,
-        sts_endpoint,
-        signed_url,
+    def test_returns_the_endpoint_a_token_from_an_sts_client_for_the_region_and_the_ca(
+        self, ga_module
     ):
+        """The handler's copy of gco/eks_bearer_token.py signs the token
+        (tests/test_eks_bearer_token.py); the handler builds its STS client."""
         handler, mock_boto_client, _ = ga_module
         eks = MagicMock()
         eks.describe_cluster.return_value = {
             "cluster": {
-                "endpoint": f"https://eks.{region}.example",
+                "endpoint": "https://eks.cn-north-1.example",
                 "certificateAuthority": {"data": "Y2E="},
             }
         }
         mock_boto_client.return_value = eks
-        sts_client = MagicMock()
-        sts_client.meta.endpoint_url = sts_endpoint
-        sts_client._request_signer.generate_presigned_url.return_value = signed_url
         session = MagicMock()
-        session.client.return_value = sts_client
 
-        with patch.object(handler.boto3, "Session", return_value=session):
-            endpoint, token, ca_path = handler.get_k8s_client(
-                f"gco-{region}",
-                region,
-            )
+        with (
+            patch.object(handler.boto3, "Session", return_value=session),
+            patch.object(handler, "eks_bearer_token", return_value="k8s-aws-v1.t") as sign,
+        ):
+            endpoint, token, ca_path = handler.get_k8s_client("gco-cn-north-1", "cn-north-1")
 
         try:
-            session.client.assert_called_once_with("sts", region_name=region)
-            sts_client._request_signer.generate_presigned_url.assert_called_once_with(
-                request_dict={
-                    "method": "GET",
-                    "url": (f"{sts_endpoint}/?Action=GetCallerIdentity&Version=2011-06-15"),
-                    "body": {},
-                    "headers": {"x-k8s-aws-id": f"gco-{region}"},
-                    "context": {},
-                },
-                operation_name="GetCallerIdentity",
-                expires_in=60,
-            )
-            assert endpoint == f"https://eks.{region}.example"
-            assert token.startswith("k8s-aws-v1.")
+            mock_boto_client.assert_called_once_with("eks", region_name="cn-north-1")
+            session.client.assert_called_once_with("sts", region_name="cn-north-1")
+            sign.assert_called_once_with(session.client.return_value, "gco-cn-north-1")
+            assert (endpoint, token) == ("https://eks.cn-north-1.example", "k8s-aws-v1.t")
+            assert Path(ca_path).read_bytes() == b"ca"
         finally:
             handler._remove_temporary_ca_file(ca_path)
 

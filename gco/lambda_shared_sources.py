@@ -30,6 +30,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 LAMBDA_SHARED_SOURCE_TARGETS: dict[str, tuple[str, ...]] = {
+    # The CLI imports this one from the gco package (cli/nodepools.py).
+    "gco/eks_bearer_token.py": (
+        "lambda/ga-registration/eks_bearer_token.py",
+        "lambda/helm-installer/eks_bearer_token.py",
+        "lambda/kubectl-applier-simple/eks_bearer_token.py",
+    ),
     "lambda/proxy-shared/proxy_utils.py": (
         "lambda/api-gateway-proxy/proxy_utils.py",
         "lambda/regional-api-proxy/proxy_utils.py",
