@@ -1699,7 +1699,12 @@ jobs:
         # dependencies to this job.
         run: pip install -c requirements-lock.txt -e .
       - name: Reclaim runner disk space before Kind image builds
+        # The kind node, Calico and the service images it builds, each held
+        # by the runner's Docker and again inside the node, come to well
+        # under the 30 GiB asked for here.
         uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 30
       - name: Pre-pull Kind bootstrap images with retry
         # kind-action otherwise pulls the node image implicitly with no retry,
         # and the NetworkPolicy probes would leave BusyBox to kubelet backoff.
@@ -3528,7 +3533,12 @@ jobs:
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Reclaim runner disk space before Kind image builds
+        # The kind node, the kube-prometheus-stack and OpenCost images and
+        # the cost-monitor image, each held by the runner's Docker and again
+        # inside the node, come to well under the 30 GiB asked for here.
         uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 30
       - name: Pre-pull Kind bootstrap images with retry
         # kind-action otherwise pulls the node image implicitly with no
         # retry; the emulator is loaded into the node right after creation so
@@ -4706,7 +4716,13 @@ jobs:
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Reclaim runner disk space before large image pulls
+        # Measured on the v9.4.0 push: 15 GiB in use once the PyTorch image
+        # was inside the node and its runner-side copy removed. The peak adds
+        # that copy (3 GiB compressed) and its load archive, about 30 GiB in
+        # all, so the job asks for 45.
         uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 45
       - name: Pre-pull Kind node image with retry
         # kind-action's implicit pull has no retry or attributed diagnostics.
         # A warm local image makes cluster creation independent of a single

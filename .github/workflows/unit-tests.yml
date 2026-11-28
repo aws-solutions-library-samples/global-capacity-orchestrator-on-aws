@@ -155,11 +155,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      # Reclaim ~20-30 GB before the coverage run. Without this the runner's
-      # ~14 GB root volume can fill mid-test, and coverage.py's SQLite flush
-      # then raises "database or disk is full", which xdist reports as an
-      # INTERNALERROR / KeyError: <WorkerController gwN> — a false failure.
+      # A full disk mid-run makes coverage.py's SQLite flush raise "database
+      # or disk is full", which xdist reports as an INTERNALERROR /
+      # KeyError: <WorkerController gwN> — a false failure. A shard holds the
+      # locked install, the Lambda builds and each xdist worker's live cloud
+      # assemblies (about 150 MB per regional stack; conftest reaps them after
+      # every test), a few GiB in all, so 25 GiB leaves a wide margin.
+      # Runners start with about 86 GiB free.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 25
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -980,7 +985,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's): the 97-case config matrix grew its
+      # TMPDIR by 0.18 GiB at most when measured, so 15 GiB is ample.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -1046,7 +1056,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's): the 97-case config matrix grew its
+      # TMPDIR by 0.18 GiB at most when measured, so 15 GiB is ample.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -1142,7 +1157,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's): the 97-case config matrix grew its
+      # TMPDIR by 0.18 GiB at most when measured, so 15 GiB is ample.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"

@@ -180,16 +180,24 @@ steps:
 
 ### `free-disk-space`
 
-Reclaims disk on GitHub-hosted ubuntu runners before disk-heavy jobs. The default runner image ships with ~14 GB free on the root volume, and a full pip install (CDK + dev + mcp) plus the Lambda build trees, node, and the per-xdist-worker coverage SQLite files can exhaust it. When the disk fills mid-run, coverage.py's `.coverage` flush raises `sqlite3.OperationalError: database or disk is full`, which xdist surfaces as a pytest `INTERNALERROR` / `KeyError: <WorkerController gwN>` — failing the whole job with a false negative.
+Reclaims disk on GitHub-hosted Ubuntu runners for disk-heavy jobs, but only when the runner has less free space than the job needs. A disk that fills mid-run fails the job with a false negative: coverage.py's `.coverage` flush raises `sqlite3.OperationalError: database or disk is full`, which xdist surfaces as a pytest `INTERNALERROR` / `KeyError: <WorkerController gwN>`, and an image pull or `kind load` stops with "no space left on device".
 
-This action removes large preinstalled toolchains the build never uses (Android SDK, .NET, Haskell/GHC, Swift, PowerShell, Chromium) and prunes cached Docker images, typically reclaiming 20–30 GB. It prints `df -h /` before and after so the reclaimed space is visible in the job log.
+Each caller passes `required-gb`, the space its own peak needs plus a margin. The action reads the least free space across the disks holding `/` (Docker, the toolcache), the workspace and `RUNNER_TEMP` (the job's `TMPDIR`), and skips the cleanup when that is enough. Ubuntu 26.04 runners start with about 86 GiB free (106 GiB on arm64), so on today's images the cleanup is skipped everywhere; it took 0.2 to 5.2 minutes per job on the v9.4.0 push. On a runner with less space (older images had about 14 GB free on the root volume) it removes large preinstalled toolchains the build never uses (Android SDK, .NET, Haskell/GHC, Swift, PowerShell, Chromium) and prunes cached Docker images, which reclaimed about 30 GiB on amd64 and 14 GiB on arm64. It prints `df -h /` and its decision either way, and warns when the runner is still short after the cleanup.
+
+**Inputs:**
+
+| Name | Default | Description |
+|------|---------|-------------|
+| `required-gb` | (required) | Free space in GiB (the unit `df -h` prints as `G`) the job needs. A whole number; anything else fails the step. |
 
 **Safe by design:**
 
 - Leaves `/opt/hostedtoolcache` untouched — `actions/setup-python` serves the job's interpreter from there (e.g. `/opt/hostedtoolcache/Python/3.14.x`), so removing it would break the run.
 - Every removal is best-effort (`|| true`), so a missing directory on a future runner-image revision can never fail the job.
 
-**Used by:** `unit:pytest:core`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping` (`unit-tests.yml`), `integration:kind:cluster-e2e`, `integration:kind:examples-smoke` (`integration-tests.yml`), and `integration:docker:mooncake-image` (`mooncake-image.yml`). Add it as the first step after `actions/checkout` (before the Python/Node setup and install steps) so the headroom exists for the whole job.
+**Used by:** `unit:pytest:core (shard N/M)`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping` (`unit-tests.yml`), `integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke` (`integration-tests.yml`), and `integration:docker:mooncake-image` (`mooncake-image.yml`). Each call site's comment gives the measurement or estimate its `required-gb` rests on.
+
+`tests/test_free_disk_space_action.py` runs the script against stubbed `df`, `sudo` and `docker`, and requires every call site to pass a whole-number `required-gb`. Add the step right after `actions/checkout` (before the Python/Node setup and install steps) so the space exists for the whole job, and size `required-gb` from the job's measured peak.
 
 **Usage:**
 
@@ -197,7 +205,9 @@ This action removes large preinstalled toolchains the build never uses (Android 
 steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
   - uses: ./.github/actions/free-disk-space
-  - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+    with:
+      required-gb: 25
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
     with:
       python-version-file: ".python-version"
 ```

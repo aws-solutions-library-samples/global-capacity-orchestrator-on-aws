@@ -78,8 +78,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # The ~9GB vLLM image needs headroom on the runner's ~14GB root volume.
+      # The vLLM image is 9.2 GiB compressed on amd64; the pull holds the
+      # compressed layers and the unpacked ones (about 30 GiB at the peak),
+      # so the job asks for 45. Runners start with about 86 GiB free.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 45
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"

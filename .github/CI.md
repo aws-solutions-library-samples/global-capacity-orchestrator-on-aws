@@ -44,7 +44,7 @@ For contributor-facing docs (how to run tests locally, release process, dependen
 ├── actions/                          # Nine composite actions (see actions/README.md)
 │   ├── build-lambda-package/         #   stage Lambda build dirs
 │   ├── install-trivy/                #   pinned Trivy via setup-trivy
-│   ├── free-disk-space/              #   reclaim runner disk before image builds
+│   ├── free-disk-space/              #   reclaim runner disk when a job needs more
 │   └── *-with-retry/                 #   apt, buildx, docker build/pull, image build, artifact upload
 ├── codeql/
 │   └── codeql-config.yml             # Paths + query-filters for Code Scanning
