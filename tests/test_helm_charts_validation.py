@@ -993,6 +993,24 @@ class TestSlinkySlurmValuesShape:
             assert image == sc.SLURM_SIDECAR_IMAGE, f"{path} must be the pinned sidecar image"
             assert image["tag"] != "latest"
 
+    def test_charts_yaml_aliases_name_only_scalars(self) -> None:
+        """An alias in charts.yaml names a scalar, never a mapping or a list.
+
+        The Slinky image tags are written once and aliased (``*slurm_image_tag``).
+        PyYAML hands every alias of a mapping the same dict, and the helm
+        installer edits chart values in place (the KEDA operator role
+        annotation), so an aliased mapping would carry an edit made for one
+        place into every place that names it.
+        """
+        anchored: dict[str, type[yaml.Event]] = {}
+        aliased: list[str] = []
+        for event in yaml.parse(LIVE_CHARTS.read_text(encoding="utf-8")):
+            if isinstance(event, yaml.AliasEvent):
+                aliased.append(event.anchor)
+            elif isinstance(event, yaml.NodeEvent) and event.anchor is not None:
+                anchored[event.anchor] = type(event)
+        assert {anchored[name] for name in aliased} <= {yaml.ScalarEvent}
+
 
 # ── bounded re-pass over failed charts (offline) ──────────────────────────────
 #
