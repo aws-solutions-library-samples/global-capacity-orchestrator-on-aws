@@ -8,6 +8,7 @@ Reusable GitHub Actions composite actions shared across multiple CI workflows. I
   - [`apt-install-with-retry`](#apt-install-with-retry)
   - [`build-image-with-retry`](#build-image-with-retry)
   - [`build-lambda-package`](#build-lambda-package)
+  - [`classify-changes`](#classify-changes)
   - [`docker-build-with-retry`](#docker-build-with-retry)
   - [`docker-pull-with-retry`](#docker-pull-with-retry)
   - [`free-disk-space`](#free-disk-space)
@@ -116,6 +117,39 @@ steps:
       python-version-file: ".python-version"
   - run: pip install -c requirements-lock.txt -e ".[cdk]"
   - uses: ./.github/actions/build-lambda-package
+```
+
+### `classify-changes`
+
+The step behind every gated workflow's `changes` job: it runs [`classify_changes.py`](../scripts/classify_changes.py) for the current event and exposes the verdicts as the outputs `code`, `deps` and `images`, each `"true"` or `"false"`. On a pull request it fetches the base commit and diffs it against the checked-out head, so the job must check out `github.event.pull_request.head.sha` first (depth 1 is enough; both sides are single commits). Any other event gets every output `"true"` without a diff, so pushes and dispatched runs run every filtered job. The verdicts and the paths behind them go to the step summary.
+
+**Outputs:**
+
+| Name | Description |
+|------|-------------|
+| `code` | `"false"` only when every changed path is documentation (Markdown outside `lambda/`, pictures under `images/`) |
+| `deps` | `"true"` when `pyproject.toml`, `requirements-lock.txt` or `.github/workflows/unit-tests.yml` changed |
+| `images` | `"true"` when an image input or the image scans' configuration changed |
+
+**Used by:** the `changes` job of `unit-tests.yml`, `integration-tests.yml`, `floci-tests.yml`, `security.yml`, `mooncake-image.yml` and `grafana-dashboards.yml`. See [Path filters](../CI.md#path-filters) for which jobs read which output.
+
+**Usage:**
+
+```yaml
+changes:
+  name: "changes"
+  runs-on: ubuntu-26.04
+  timeout-minutes: 2
+  if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+  outputs:
+    code: ${{ steps.classify.outputs.code }}
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+        fetch-depth: 1
+    - id: classify
+      uses: ./.github/actions/classify-changes
 ```
 
 ### `docker-build-with-retry`

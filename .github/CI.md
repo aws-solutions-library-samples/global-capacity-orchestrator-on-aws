@@ -11,6 +11,7 @@ For contributor-facing docs (how to run tests locally, release process, dependen
   - [Primary (run on every push + PR)](#primary-run-on-every-push--pr)
   - [Satellites](#satellites)
   - [Required checks](#required-checks)
+  - [Path filters](#path-filters)
   - [Naming conventions](#naming-conventions)
   - [Draft pull requests](#draft-pull-requests)
   - [Cross-cutting defaults](#cross-cutting-defaults)
@@ -41,7 +42,8 @@ For contributor-facing docs (how to run tests locally, release process, dependen
 
 ```text
 .github/
-├── actions/                          # Nine composite actions (see actions/README.md)
+├── actions/                          # Ten composite actions (see actions/README.md)
+│   ├── classify-changes/             #   the path filter behind every `changes` job
 │   ├── build-lambda-package/         #   stage Lambda build dirs
 │   ├── install-trivy/                #   pinned Trivy via setup-trivy
 │   ├── free-disk-space/              #   reclaim runner disk when a job needs more
@@ -117,7 +119,7 @@ Workflows outside the four badged gates. Most are schedule- or dispatch-driven; 
 | `workflows/pages.yml` | `workflow_run` after **Unit Tests** completes on `main` | Publish the project site to GitHub Pages via `actions/deploy-pages`: build the Zensical orientation wiki (`wiki/` + `zensical.toml`, strict mode, via `scripts/build_wiki.py build`, which first stages the pages, `images/` and the generated API spec sheets into `build/wiki`) from the triggering run's commit at the site root, with the spec sheets at `/api/`; build FastAPI's Swagger UI console per service at `/swagger/` from `docs/openapi/*.json` with the locked `swagger-ui-dist` self-hosted (`diagrams/api_specs/generate.py --swagger-ui-dir`, zero third-party requests); download that run's `pytest-coverage` and `bash-coverage-report` artifacts and the `node-inference-streaming-proxy-coverage` artifact from the **Inference Streaming Proxy** run for the same commit; serve the three reports at `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/` (with a redirect at the old `/coverage/`); and render the three shields.io badge JSONs at the site root with `scripts/render_coverage_badges.py` (so the README badges' percent-encoded URLs never change). Split out of `unit-tests.yml` so a GitHub Pages backend stall — or a wiki build failure — surfaces here instead of failing the test gate; the PR-side `lint:zensical:strict` job runs the identical build pre-merge. Two jobs, so no build-time code can publish: `pages:build` does all of the above with read-only permissions and no persisted checkout token and uploads the Pages artifact, and `pages:deploy`, the only job holding `pages: write` and `id-token: write`, checks nothing out and runs only `actions/deploy-pages` |
 | `workflows/mooncake-image.yml` | `push`: `main`, PR, manual | Pull the upstream Mooncake vLLM image pinned as `vllm` in `gco/stacks/default_images.json` (read through `cli/images.py` `_DISAGGREGATED_DEFAULT_IMAGE`) and run `tests/test_mooncake_image_contract.py`: prefill-decode proxy health under the image's `python3`, `MooncakeStoreConfig` acceptance of the rendered store config, KV-connector name registration, and that every vLLM POST path the inference proxy forwards (including the structured decisions API `/v1/systemone`) is a route the image serves. Deliberately not Trivy/CVE-scanned — the image is upstream and unpatchable; version drift is surfaced by `deps-scan` |
 | `workflows/pr-type-label.yml` | PR opened/edited/reopened/ready/synchronize (drafts included) | Sync the declared type-of-change checkbox to the corresponding release-note label, and add `live-validation-required` when the PR changes a deployed path, without using `pull_request_target` or interpolating untrusted body text into shell; fork PRs (and, for the deployed-path label, Dependabot PRs) are skipped |
-| `workflows/grafana-dashboards.yml` | `push`: `main`, PR, manual | Resolve the Grafana image from the pinned kube-prometheus-stack chart, provision every curated dashboard ConfigMap into the real image, and require each uid to load without provisioning errors. Deliberately not paths-filtered: its gate is a required check, and a paths-filtered workflow never reports on a PR outside its paths, which blocks the merge instead of skipping the job |
+| `workflows/grafana-dashboards.yml` | `push`: `main`, PR, manual | Resolve the Grafana image from the pinned kube-prometheus-stack chart, provision every curated dashboard ConfigMap into the real image, and require each uid to load without provisioning errors. Not paths-filtered at the workflow level: its gate is a required check, and a paths-filtered workflow never reports on a PR outside its paths, which blocks the merge instead of skipping the job. The provisioning job itself skips documentation-only PRs through the `changes` job ([Path filters](#path-filters)) |
 
 ### Required checks
 
@@ -140,17 +142,41 @@ What this buys over requiring jobs individually:
 
 - **Job changes never touch the ruleset.** Adding, renaming, re-sharding or matrix-expanding a job is a workflow edit; `tests/test_workflow_gate_contract.py` fails the PR until the gate's `needs` lists the new job, alphabetically.
 - **A ruleset entry cannot rot.** Under per-job required checks, a name that drifted from its job (a renamed matrix leg, a mistyped context) was silently unsatisfiable: the PR sat at *Expected — Waiting for status to be reported* and nothing in the repository could detect it. Eight names derived from eight filenames leave nothing to drift.
-- **Skips no longer pass.** GitHub treats a skipped required check as passing, so a job whose `if:` broke and skipped used to satisfy the ruleset. The gate demands `success` from every unconditional job. Only jobs whose `if:` is conditional beyond the draft clause may skip, and each needs a written allowance in the gate step: `changes` may skip unconditionally (it runs only on pull requests), and `unit:lockfile:freshness` / `unit:fresh-install` may skip only while `changes.outputs.deps` is `false` — the filter's own verdict, not a broken condition. The contract test pins the allowance set to exactly the conditional jobs, so a new conditional job has to be given its reason in the same review.
+- **Skips no longer pass.** GitHub treats a skipped required check as passing, so a job whose `if:` broke and skipped used to satisfy the ruleset. The gate demands `success` from every unconditional job. Only jobs whose `if:` is conditional beyond the draft clause may skip, and the only conditional shape allowed is a [path filter](#path-filters): the draft clause and `needs.changes.outputs.<category> == 'true'`. Each such job needs the matching allowance in the gate step, `--allow-skipped JOB=changes.<category>=false`, so it may skip only while the filter reported its category `false` — the filter's own verdict, not a broken condition. The contract test requires the allowance set to be exactly the conditional jobs and each allowance to match its job's condition, so a new conditional job has to be given its reason in the same review.
 - **Cancellation fails closed.** `always()` runs the gate even when the run was cancelled, and a `cancelled` dependency is a failing gate — never a skipped check standing in for a pass.
 
 Rules the contract test enforces around the gates:
 
-- A gated workflow carries no `paths`/`paths-ignore` filter on `push` or `pull_request`: a filtered workflow does not run at all on a PR outside its paths, so its required gate would never report and the PR would be blocked rather than the job skipped (this is why `grafana-dashboards.yml` runs on every PR).
+- A gated workflow carries no `paths`/`paths-ignore` filter on `push` or `pull_request`: a filtered workflow does not run at all on a PR outside its paths, so its required gate would never report and the PR would be blocked rather than the job skipped (this is why `grafana-dashboards.yml` runs on every PR). Skipping work by path is done per job instead, through the `changes` job (see [Path filters](#path-filters)): the workflow still runs, and its gate still reports.
 - No job in a gated workflow sets job-level `continue-on-error`, which would report `success` to `needs` after failing.
 - `release.yml` dispatches exactly the gated workflows against the release branch, since a PR opened with `GITHUB_TOKEN` gets its checks only by `workflow_dispatch`.
 - The table above lists exactly the gates, and the draft-gating contract's one exemption is the same file as this one's.
 
 Adding a PR workflow therefore means: a `gate-<file>` job named `gate:<file>` as its last job, needing every other job, with the gate `if:`, checkout with `sparse-checkout: .github/scripts` and the verifier step; the file in `release.yml`'s dispatch list; a row in the table above; the inventory in both `tests/test_workflow_gate_contract.py` and `tests/test_workflow_draft_pr_gating_contract.py`; and the new `gate:<file>` context added to the ruleset. The ruleset edit is the one step outside the repository, and it happens once per workflow rather than once per job.
+
+### Path filters
+
+A pull request skips the jobs its change cannot affect. GitHub's workflow-level `paths:` filter cannot do that here, because a filtered workflow does not run at all and its required gate never reports. Each gated workflow that skips work instead starts with a `changes` job, which runs [`actions/classify-changes`](actions/README.md#classify-changes) once: on a pull request it diffs the head commit against the base commit (`git diff --no-renames`, so a rename counts as a deletion plus an addition) and [`scripts/classify_changes.py`](scripts/classify_changes.py) sorts the paths into three categories. A filtered job `needs: changes` and runs only while its category is `true`, and the gate excuses its skip only while the category is `false`. Pushes to `main` and dispatched runs (the release PR's checks) get every category `true` without a diff, so every merge still gets a complete run, and so does a pull request whose diff names no path.
+
+| Category | `false` when | While `false` |
+|----------|--------------|---------------|
+| `code` | every changed path is documentation: Markdown outside `lambda/` (a Lambda directory's README ships in its bundle), or a picture under `images/` | Unit Tests skips the four `unit:cdk:*` jobs, `unit:cli:smoke:windows` and `unit:cli:autopilot`; Integration Tests skips every job except `integration:helm:charts-valid`, `integration:mcp:server` and `integration:pytest:cross-module`; Floci Tests skips both suites; Mooncake Image Contract and Grafana Dashboards skip their one job; Security skips `security:discover:images` and the per-image Trivy matrix |
+| `deps` | none of `pyproject.toml`, `requirements-lock.txt`, `.github/workflows/unit-tests.yml` changed | `unit:lockfile:freshness` and `unit:fresh-install` skip |
+| `images` | no path that goes into an image, and none of the image scans' own configuration, changed | nothing skips; the Trivy scans report findings without failing |
+
+Jobs that read documentation never skip, whatever the category: pytest (READMEs and docs all over the tree), BATS (`test_runbooks.bats` runs the shell in `docs/RUNBOOKS.md`), `integration:helm:charts-valid` (lockstep checks against `docs/API.md` and `docs/DISTRIBUTED_TRAINING.md`), `integration:mcp:server` (the `docs://` resources), `integration:pytest:cross-module` (`README.md`), the linters, the wiki build and every secret scanner. A documentation-only pull request therefore still runs about a hundred runner-minutes of checks; on the v9.4.0 timings it skips about 120 more. When it is unclear whether a path can affect a job, leave the job unfiltered.
+
+Three tests keep this honest. `tests/test_classify_changes.py` covers the classifier and fails if a job filtered on `code` starts running one of the known documentation readers, or if a file an image build copies stops counting as an image input. `tests/test_workflow_gate_contract.py` requires every conditional job to be a path filter on a category the classifier publishes, and its gate allowance to match. `tests/test_workflow_draft_pr_gating_contract.py` still requires the draft clause in every filtered job's `if:`.
+
+To filter another job, add `needs: changes` (or add `changes` to its `needs` list) and this `if:`:
+
+```yaml
+if: >-
+  (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+  && needs.changes.outputs.code == 'true'
+```
+
+then pass the category through the workflow's `changes` outputs if it is not there yet, and add `--allow-skipped <job-id>=changes.code=false` to the gate step, keeping that list sorted.
 
 ### Naming conventions
 
@@ -330,7 +356,7 @@ A full local run is normally required for changes to deployed CDK/CloudFormation
 ## Composite actions
 
 Shared logic used by multiple jobs. Invoked with `uses: ./.github/actions/<name>`.
-[`actions/README.md`](actions/README.md) documents all nine (inputs, defaults,
+[`actions/README.md`](actions/README.md) documents all ten (inputs, defaults,
 and which jobs use each); the one with the most moving parts is:
 
 - **`actions/build-lambda-package`** — stages `lambda/kubectl-applier-simple-build/`, `lambda/helm-installer-build/`, and the production-only `lambda/inference-streaming-proxy-build/` graph that CDK synth, pytest, and KICS scans expect. Callers must configure Python 3.14 and Node.js from `.nvmrc`; the action installs and verifies the exact npm version from the Lambda `packageManager` pin before its locked install. Used by `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping`, `unit:pytest:core`, `security:kics:iac`, `floci:integration` and `floci:e2e:release-validate`.

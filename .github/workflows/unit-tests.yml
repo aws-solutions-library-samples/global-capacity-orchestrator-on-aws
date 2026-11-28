@@ -11,7 +11,7 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
-#   - changes                       — PR dependency-path filter for lock/install jobs
+#   - changes                       — path filter: which job groups a PR's diff can affect
 #   - gate:unit-tests               — the single required check: needs every job here
 #   - unit:bats:shell               — BATS shell tests
 #   - unit:cdk:config-matrix        — serial in-process config synthesis matrix
@@ -66,51 +66,45 @@ env:
 
 jobs:
   # --------------------------------------------------------------------------
-  # Path filter used by the lockfile / fresh-install jobs below. Both of those
-  # only exercise pyproject.toml + requirements-lock.txt (plus the workflow
-  # file itself), so running them on every docs- or code-only PR is waste —
-  # especially unit:fresh-install, which intentionally disables the pip cache.
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and the jobs below that `needs: changes`
+  # run only while their category is "true":
   #
-  # On push to main and workflow_dispatch the filter is skipped and the
-  # dependent jobs always run: we want at least one guaranteed green run per
-  # merge. On PRs, compare the checked-out head directly with the event's
-  # immutable base SHA. This avoids GitHub's paginated PR-files API, which can
-  # fail on large PRs, while retaining the same three-path gate.
+  #   deps — unit:lockfile:freshness and unit:fresh-install, which exercise
+  #          only pyproject.toml, requirements-lock.txt and this file. The
+  #          fresh install deliberately disables the pip cache, so running it
+  #          on every pull request was the most expensive no-op here.
+  #   code — the CDK synth, config-matrix, project-name and cdk-nag jobs and
+  #          the Windows and autopilot CLI smokes, which no documentation can
+  #          affect; they skip only when every changed path is Markdown
+  #          outside lambda/ or a picture under images/. pytest, BATS (which
+  #          runs docs/RUNBOOKS.md) and everything else reading docs run on
+  #          every pull request.
+  #
+  # Pushes and dispatched runs get every category "true" and run everything,
+  # so each merge still gets a complete run. The gate accepts a filtered
+  # job's skip only while its category is "false" (see its --allow-skipped
+  # list). On pull requests the checkout is the head commit, which the
+  # action diffs against the base commit it fetches, both at depth 1.
   # --------------------------------------------------------------------------
   changes:
     name: "changes"
     runs-on: ubuntu-26.04
     timeout-minutes: 2
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:
-      deps: ${{ steps.filter.outputs.deps }}
+      code: ${{ steps.classify.outputs.code }}
+      deps: ${{ steps.classify.outputs.deps }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
-      - name: Fetch pull request base
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
-      - name: Detect dependency changes
-        id: filter
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
-            pyproject.toml \
-            requirements-lock.txt \
-            .github/workflows/unit-tests.yml; then
-            echo "deps=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "deps=true" >> "$GITHUB_OUTPUT"
-          fi
+      - id: classify
+        uses: ./.github/actions/classify-changes
 
   # --------------------------------------------------------------------------
   # The core suite is sharded across parallel jobs, then coverage from every
@@ -676,7 +670,10 @@ jobs:
     name: "unit:cli:smoke:windows"
     runs-on: windows-latest
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -724,7 +721,10 @@ jobs:
     name: "unit:cli:autopilot"
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -928,7 +928,10 @@ jobs:
     name: "unit:cdk:synth"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -986,7 +989,10 @@ jobs:
     name: "unit:cdk:config-matrix"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       AWS_ACCESS_KEY_ID: "fake"
       AWS_SECRET_ACCESS_KEY: "fake"
@@ -1056,7 +1062,10 @@ jobs:
     # front, so a bad value fails at synth rather than mid-deploy.
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       AWS_ACCESS_KEY_ID: "fake"
       AWS_SECRET_ACCESS_KEY: "fake"
@@ -1134,7 +1143,10 @@ jobs:
     # table, with each failure's first line, on the run page.
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       AWS_DEFAULT_REGION: us-east-1
       AWS_REGION: us-east-1
@@ -1193,17 +1205,12 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # Skip on PRs that don't touch pyproject.toml or the lockfile, and on draft
-    # PRs regardless. The `needs: changes` only applies on pull_request (where
-    # the `changes` job itself runs) — on push/dispatch `changes` is skipped and
-    # this condition short-circuits to true so the job always runs.
+    # PRs regardless. On push and dispatch `changes` reports deps=true, so the
+    # job always runs there.
     needs: changes
-    if: |
-      always() && (
-        github.event_name != 'pull_request' || (
-          github.event.pull_request.draft == false &&
-          needs.changes.outputs.deps == 'true'
-        )
-      )
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.deps == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1276,13 +1283,9 @@ jobs:
     # and it's the most expensive small job in the workflow (no pip cache
     # by design). Always runs on push to main / workflow_dispatch.
     needs: changes
-    if: |
-      always() && (
-        github.event_name != 'pull_request' || (
-          github.event.pull_request.draft == false &&
-          needs.changes.outputs.deps == 'true'
-        )
-      )
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.deps == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1491,11 +1494,15 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          # `changes` runs only on pull requests (push and workflow_dispatch skip
-          # it), and the two dependency-path jobs skip when it reports
-          # deps=false. Any other skip in this workflow is a broken `if:` and
-          # fails the gate.
+          # A path-filtered job may skip only while `changes` reports its
+          # category false. Any other skip in this workflow is a broken `if:`
+          # and fails the gate.
           python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
-            --allow-skipped changes \
-            --allow-skipped unit-lockfile-freshness=changes.deps=false \
-            --allow-skipped unit-fresh-install=changes.deps=false
+            --allow-skipped unit-cdk-config-matrix=changes.code=false \
+            --allow-skipped unit-cdk-nag-compliance=changes.code=false \
+            --allow-skipped unit-cdk-project-name-scoping=changes.code=false \
+            --allow-skipped unit-cdk-synth=changes.code=false \
+            --allow-skipped unit-cli-autopilot=changes.code=false \
+            --allow-skipped unit-cli-smoke-windows=changes.code=false \
+            --allow-skipped unit-fresh-install=changes.deps=false \
+            --allow-skipped unit-lockfile-freshness=changes.deps=false

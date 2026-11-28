@@ -11,6 +11,7 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
+#   - changes                            — path filter: a documentation-only PR skips the image scans
 #   - gate:security                      — the single required check: needs every job here
 #   - security:bandit:sast               — bandit on every authored Python file
 #                                          (repo root) + demo GIF and SVG asset
@@ -70,6 +71,36 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here the image discovery and the
+  # per-image Trivy builds skip a documentation-only pull request; every other
+  # scanner, the secret scanners above all, reads documentation too and runs
+  # on every pull request. Pushes and dispatched runs get every category
+  # "true" and run everything. The gate accepts a filtered job's skip only
+  # while its category is "false". .github/CI.md ("Path filters") lists what
+  # each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   security-bandit-sast:
     name: "security:bandit:sast"
     runs-on: ubuntu-26.04
@@ -398,7 +429,10 @@ jobs:
     name: "security:discover:images"
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     # The container-scan matrix below is derived from the tree instead of
     # listed by hand, so an image can never ship unscanned because someone
     # forgot this file: every service stage of `dockerfiles/Dockerfile.service`
@@ -429,8 +463,10 @@ jobs:
     name: "security:trivy:container-scan"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    needs: security-discover-images
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [changes, security-discover-images]
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     # Rebuild the service images locally and scan each with Trivy. Fills a
     # gap the AWS GitLab runner couldn't handle (docker builds were flaky).
     # We rebuild here rather than passing images between workflows via
@@ -830,6 +866,7 @@ jobs:
   gate-security:
     name: "gate:security"
     needs:
+      - changes
       - security-bandit-sast
       - security-bundler-audit-deps
       - security-checkov-iac
@@ -857,4 +894,8 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped security-discover-images=changes.code=false \
+            --allow-skipped security-trivy-container-scan=changes.code=false

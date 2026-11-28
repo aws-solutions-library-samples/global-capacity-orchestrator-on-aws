@@ -570,11 +570,13 @@ The project uses GitHub Actions for automated testing. Every push and every non-
 
 Open a PR as a draft while you iterate and CI stays idle: every job in a PR-triggered workflow skips on drafts, and the full suite fires when you mark the PR ready for review. See [Draft pull requests](.github/CI.md#draft-pull-requests) for why the gate is per job and what `ready_for_review` guarantees.
 
+A pull request runs only the jobs its change can affect. A documentation-only change (Markdown outside `lambda/`, pictures under `images/`) skips the image builds, kind clusters, CDK synthesis and emulator suites, while pytest, BATS, the linters and everything else that reads documentation still run; the lockfile and fresh-install jobs run only when `pyproject.toml` or `requirements-lock.txt` changes. Pushes to `main` run everything. See [Path filters](.github/CI.md#path-filters) for the categories and how to filter a new job.
+
 #### Primary workflows (run on every push + PR)
 
 | Workflow file | README row | Purpose |
 |---------------|------------|---------|
-| `.github/workflows/unit-tests.yml` | Unit Tests | Three dynamically balanced pytest shards with combined coverage, accelerator policy, BATS, CLI/autopilot smoke, CDK synth/config/nag, lockfile freshness, and workload imports |
+| `.github/workflows/unit-tests.yml` | Unit Tests | Dynamically balanced pytest shards with combined coverage, accelerator policy, BATS, CLI/autopilot smoke, CDK synth/config/nag, lockfile freshness, and workload imports |
 | `.github/workflows/floci-tests.yml` | Floci Tests | Credential-free wire-level and live-validation harness contracts against the pinned Floci emulator |
 | `.github/workflows/integration-tests.yml` | Integration Tests | Container, dev-image, kind, manifest, Lambda, and MCP integration contracts |
 | `.github/workflows/security.yml` | Security | Python/npm/container/IaC/secret scans and Python+JavaScript CodeQL |

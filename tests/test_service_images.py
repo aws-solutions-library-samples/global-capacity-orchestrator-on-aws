@@ -337,7 +337,8 @@ class TestWorkflowWiring:
         assert discover["outputs"]["matrix"] == "${{ steps.discover.outputs.matrix }}"
 
         scan = workflow["jobs"]["security-trivy-container-scan"]
-        assert scan["needs"] == "security-discover-images"
+        needs = scan["needs"]
+        assert "security-discover-images" in ([needs] if isinstance(needs, str) else needs)
         assert scan["strategy"]["matrix"] == (
             "${{ fromJSON(needs.security-discover-images.outputs.matrix) }}"
         )

@@ -1,0 +1,43 @@
+name: "Classify changes"
+description: >
+  Runs .github/scripts/classify_changes.py for the current event and exposes
+  its verdicts as the outputs `code`, `deps` and `images`, each "true" or
+  "false". On a pull request it first fetches the base commit, then diffs it
+  against the head (renames split into a deletion and an addition); the job
+  must have checked out the pull request's head commit, which a depth-1
+  checkout of `github.event.pull_request.head.sha` provides. Any other event
+  gets every output "true" without a diff, so pushes and dispatched runs run
+  every filtered job. The script also writes the verdicts and the paths they
+  came from to the step summary. Used by each gated workflow's `changes` job;
+  the script's docstring defines the categories.
+outputs:
+  code:
+    description: "\"false\" only when every changed path is documentation"
+    value: ${{ steps.classify.outputs.code }}
+  deps:
+    description: "\"true\" when pyproject.toml, requirements-lock.txt or unit-tests.yml changed"
+    value: ${{ steps.classify.outputs.deps }}
+  images:
+    description: "\"true\" when an image input or the image scans' configuration changed"
+    value: ${{ steps.classify.outputs.images }}
+runs:
+  using: "composite"
+  steps:
+    - name: Fetch the pull request base
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+    - name: Classify the changed paths
+      id: classify
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+        python3 "${GITHUB_ACTION_PATH}/../../scripts/classify_changes.py" \
+          --event "$EVENT_NAME" --base "$BASE_SHA" --head "$HEAD_SHA" \
+          --github-output "$GITHUB_OUTPUT"

@@ -11,6 +11,7 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
+#   - changes                                     — path filter: skips the jobs documentation cannot affect
 #   - gate:integration-tests                      — the single required check: needs every job here
 #   - integration:autopilot:claude-code-boot      — `gco autopilot` self-installs the pin + boots MCP/Bedrock to the cred boundary
 #   - integration:autopilot:codex-boot            — `gco autopilot --engine codex` self-installs the pin + boots MCP/Bedrock to the cred boundary
@@ -85,6 +86,37 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here that is every job but the
+  # three that read documentation, which run on every pull request:
+  # integration:helm:charts-valid (docs/API.md and
+  # docs/DISTRIBUTED_TRAINING.md), integration:mcp:server (the docs://
+  # resources) and integration:pytest:cross-module (README.md). Pushes and
+  # dispatched runs get every category "true" and run everything. The gate
+  # accepts a filtered job's skip only while its category is "false".
+  # .github/CI.md ("Path filters") lists what each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   integration-helm-charts-valid:
     name: "integration:helm:charts-valid"
     # Proves every (chart, version) pinned in lambda/helm-installer/charts.yaml
@@ -155,7 +187,10 @@ jobs:
     name: "integration:k8s:manifest-schema"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Scoped to this job: kubeconform is a lint-time-only tool, used
       # exclusively by the schema-validation step below, so it's installed
@@ -325,7 +360,10 @@ jobs:
     # stages for kubectl-applier-simple) run natively.
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     # Each zipped handler is imported inside the Lambda Python base image the
     # image Lambdas' Dockerfiles build FROM (pulled once by the script), one
     # container per handler, with no network and only what it deploys with:
@@ -467,7 +505,10 @@ jobs:
     name: "integration:autopilot:claude-code-boot"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -526,7 +567,10 @@ jobs:
     name: "integration:autopilot:codex-boot"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -588,7 +632,10 @@ jobs:
     name: "integration:autopilot:opencode-boot"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -638,7 +685,10 @@ jobs:
     name: "integration:docker:cost-monitor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -700,7 +750,10 @@ jobs:
     name: "integration:docker:health-monitor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -805,7 +858,10 @@ jobs:
     name: "integration:docker:manifest-processor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -889,7 +945,10 @@ jobs:
     name: "integration:docker:inference-monitor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -962,7 +1021,10 @@ jobs:
     name: "integration:docker:inference-proxy"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1021,7 +1083,10 @@ jobs:
     name: "integration:docker:queue-processor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     services:
       # A real SQS wire API for the container under test. This is the same
       # digest-pinned emulator floci-tests.yml runs, reused rather than
@@ -1241,7 +1306,10 @@ jobs:
     name: "integration:docker:helm-installer"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1325,7 +1393,10 @@ jobs:
     name: "integration:docker:tls-certificate-manager"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1390,7 +1461,10 @@ jobs:
     # step through binfmt.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1661,7 +1735,10 @@ jobs:
     name: "integration:kind:cluster-e2e"
     runs-on: ubuntu-26.04
     timeout-minutes: 40
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # kind does not provide the EKS managed add-on used in production. Pin
       # upstream test-cluster components, authenticate their manifests, and
@@ -3508,7 +3585,10 @@ jobs:
     # for Prometheus, and its rollouts are the ones that must not flake.
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Same digest-pinned emulator floci-tests.yml and cluster-e2e run;
       # tests/test_pinned_floci_version.py holds every occurrence to the
@@ -4694,7 +4774,10 @@ jobs:
     # their own bounded gate.
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Helm pin (version + checksum) is derived at runtime from
       # lambda/helm-installer/Dockerfile by the derive step below — the same
@@ -6061,7 +6144,10 @@ jobs:
     name: "integration:kind:platform-addons"
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # The commit Argo CD syncs from GitHub: the pull request head in its own
       # repository (forks included) or, on push and dispatch, the tested commit.
@@ -6917,7 +7003,10 @@ jobs:
     name: "integration:dev-alias:docker"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -6938,7 +7027,10 @@ jobs:
     name: "integration:dev-alias:docker-custom-socket"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -6974,7 +7066,10 @@ jobs:
     name: "integration:dev-alias:podman"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -7062,7 +7157,10 @@ jobs:
     name: "integration:dev-alias:finch"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -7153,7 +7251,10 @@ jobs:
     name: "integration:dev-alias:none"
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -7184,6 +7285,7 @@ jobs:
   gate-integration-tests:
     name: "gate:integration-tests"
     needs:
+      - changes
       - integration-autopilot-claude-code-boot
       - integration-autopilot-codex-boot
       - integration-autopilot-opencode-boot
@@ -7223,4 +7325,29 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped integration-autopilot-claude-code-boot=changes.code=false \
+            --allow-skipped integration-autopilot-codex-boot=changes.code=false \
+            --allow-skipped integration-autopilot-opencode-boot=changes.code=false \
+            --allow-skipped integration-dev-alias-docker-custom-socket=changes.code=false \
+            --allow-skipped integration-dev-alias-docker=changes.code=false \
+            --allow-skipped integration-dev-alias-finch=changes.code=false \
+            --allow-skipped integration-dev-alias-none=changes.code=false \
+            --allow-skipped integration-dev-alias-podman=changes.code=false \
+            --allow-skipped integration-docker-cost-monitor=changes.code=false \
+            --allow-skipped integration-docker-dev-container=changes.code=false \
+            --allow-skipped integration-docker-health-monitor=changes.code=false \
+            --allow-skipped integration-docker-helm-installer=changes.code=false \
+            --allow-skipped integration-docker-inference-monitor=changes.code=false \
+            --allow-skipped integration-docker-inference-proxy=changes.code=false \
+            --allow-skipped integration-docker-manifest-processor=changes.code=false \
+            --allow-skipped integration-docker-queue-processor=changes.code=false \
+            --allow-skipped integration-docker-tls-certificate-manager=changes.code=false \
+            --allow-skipped integration-k8s-manifest-schema=changes.code=false \
+            --allow-skipped integration-kind-cluster-e2e=changes.code=false \
+            --allow-skipped integration-kind-cost-pipeline=changes.code=false \
+            --allow-skipped integration-kind-examples-smoke=changes.code=false \
+            --allow-skipped integration-kind-platform-addons=changes.code=false \
+            --allow-skipped integration-lambda-imports=changes.code=false

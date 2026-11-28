@@ -71,18 +71,17 @@ UNCONDITIONAL_IFS = {
     GATE_IF,
 }
 
-#: The skip allowances each gate grants, pinned so a new conditional job has
-#: to be given a reason here and in the workflow, in the same review.
-#: ``None`` is an unconditional allowance; a tuple is ``(dep, output, value)``.
-EXPECTED_ALLOWANCES: dict[str, dict[str, tuple[str, str, str] | None]] = {
-    "unit-tests.yml": {
-        # Runs only on pull requests; push and workflow_dispatch skip it.
-        "changes": None,
-        # Skip only when the dependency-path filter reported no change.
-        "unit-lockfile-freshness": ("changes", "deps", "false"),
-        "unit-fresh-install": ("changes", "deps", "false"),
-    },
-}
+#: The one ``if:`` a conditional job may carry: the draft clause, and one
+#: category of the ``changes`` job's path filter. Its skip is legitimate only
+#: while that category is ``false``, which is the allowance the gate must
+#: grant: ``JOB=changes.<category>=false``. Any other conditional shape is a
+#: new kind of skip and has to be argued for here first.
+FILTERED_IF = re.compile(
+    r"\(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.draft == false\)"
+    r" && needs\.changes\.outputs\.(?P<category>[a-z]+) == 'true'"
+)
+CLASSIFIER = ".github/scripts/classify_changes.py"
+CLASSIFY_ACTION = "./.github/actions/classify-changes"
 
 _ALLOW_SKIPPED = re.compile(r"--allow-skipped\s+(\S+)")
 
@@ -275,15 +274,28 @@ def test_the_gate_is_small_and_bounded(path: Path) -> None:
 # ─── 3. skip allowances mirror the conditional jobs ───────────────────────────
 
 
+def _load_classifier() -> Any:
+    import importlib.util
+    import sys
+
+    spec = importlib.util.spec_from_file_location("classify_changes", ROOT / CLASSIFIER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 @pytest.mark.parametrize("path", _gated_workflows(), ids=lambda p: p.name)
 def test_skip_allowances_match_the_conditional_jobs_exactly(path: Path) -> None:
     """Every conditional job needs a written reason to skip; no unconditional job gets one.
 
     A job whose ``if:`` is one of the two unconditional shapes runs on every
     non-draft event, so a ``skipped`` result from it is a broken condition and
-    the gate must fail. A job with any other ``if:`` can legitimately skip,
-    and the gate must say when — otherwise it would fail every run in which
-    the filter did its job.
+    the gate must fail. A conditional job is path-filtered: it needs the
+    ``changes`` job, its ``if:`` reads one category, and the gate excuses its
+    skip only while that category is ``false``, so a skip that the filter did
+    not decide still fails the gate.
     """
     jobs = _jobs(_load(path))
     conditional = {
@@ -297,23 +309,58 @@ def test_skip_allowances_match_the_conditional_jobs_exactly(path: Path) -> None:
         f"unexplained={sorted(conditional - set(granted))!r} "
         f"needless={sorted(set(granted) - conditional)!r}"
     )
-    assert granted == EXPECTED_ALLOWANCES.get(path.name, {}), (
-        f"{path.name}: the allowances changed; update EXPECTED_ALLOWANCES deliberately"
+    for job_id in sorted(conditional):
+        job = jobs[job_id]
+        match = FILTERED_IF.fullmatch(_normalised_if(job))
+        assert match, (
+            f"{path.name}: `{job_id}` has an `if:` that is neither unconditional nor a "
+            f"path filter: {_normalised_if(job)!r}"
+        )
+        needs = job.get("needs")
+        assert "changes" in ([needs] if isinstance(needs, str) else needs or []), (
+            f"{path.name}: `{job_id}` reads needs.changes but does not need `changes`"
+        )
+        assert granted[job_id] == ("changes", match["category"], "false"), (
+            f"{path.name}: `{job_id}` skips on changes.{match['category']}, so the gate "
+            f"must allow it with `{job_id}=changes.{match['category']}=false`"
+        )
+
+
+@pytest.mark.parametrize("path", _gated_workflows(), ids=lambda p: p.name)
+def test_path_filters_read_categories_the_classifier_decides(path: Path) -> None:
+    """A filtered job's category must be one the ``changes`` job publishes.
+
+    An output nobody sets reads as the empty string, so a typo'd category
+    would skip the job on every pull request, and the gate would refuse the
+    skip only because the value is not ``false``. Every ``changes`` job runs
+    the shared action and passes each category through under its own name.
+    """
+    jobs = _jobs(_load(path))
+    used = {
+        match["category"]
+        for job in jobs.values()
+        if (match := FILTERED_IF.fullmatch(_normalised_if(job)))
+    }
+    if not used:
+        assert "changes" not in jobs, f"{path.name}: a `changes` job nothing reads"
+        return
+    categories = set(_load_classifier().CATEGORIES)
+    assert used <= categories, f"{path.name}: unknown categories {sorted(used - categories)}"
+    changes = jobs["changes"]
+    assert changes.get("name") == "changes"
+    assert _normalised_if(changes) in UNCONDITIONAL_IFS, (
+        f"{path.name}: `changes` must run on every non-draft event (it publishes "
+        "every category as true outside pull requests)"
     )
-
-
-def test_conditional_allowances_read_an_output_the_dependency_declares() -> None:
-    """``DEP.OUTPUT=VALUE`` must name a real job output, or the allowance can never be satisfied."""
-    for name, allowances in EXPECTED_ALLOWANCES.items():
-        jobs = _jobs(_load(WORKFLOW_DIR / name))
-        for job_id, condition in allowances.items():
-            if condition is None:
-                continue
-            dependency, output, _value = condition
-            assert output in (jobs[dependency].get("outputs") or {}), (
-                f"{name}: `{job_id}` may skip on `{dependency}.outputs.{output}`, "
-                f"but `{dependency}` declares no such output"
-            )
+    classify = [step for step in changes.get("steps", []) if step.get("uses") == CLASSIFY_ACTION]
+    assert len(classify) == 1 and classify[0].get("id") == "classify"
+    outputs = changes.get("outputs") or {}
+    assert outputs == {name: f"${{{{ steps.classify.outputs.{name} }}}}" for name in outputs}
+    assert used <= set(outputs), (
+        f"{path.name}: `changes` does not publish {sorted(used - set(outputs))}"
+    )
+    action = yaml.safe_load((ROOT / CLASSIFY_ACTION / "action.yml").read_text(encoding="utf-8"))
+    assert set(action["outputs"]) == categories
 
 
 def test_the_verifier_parses_the_workflow_allowances_the_same_way() -> None:
