@@ -629,7 +629,7 @@ jobs:
           retention-days: 7
 
   # --------------------------------------------------------------------------
-  # Per-Dockerfile build + healthcheck integration tests.
+  # Per-image build + healthcheck integration tests.
   # One job per image. Each job builds from scratch, runs the container,
   # probes the health endpoint (or exec equivalent), then tears down.
   # --------------------------------------------------------------------------
@@ -649,7 +649,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.cost-monitor
+          file: dockerfiles/Dockerfile.service
+          target: cost-monitor
+          build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
           load: true
           cache-from: type=gha,scope=cost-monitor
@@ -709,11 +711,13 @@ jobs:
         # Shared GHA layer cache (scope: health-monitor). Populated and
         # reused by this job, integration:kind:cluster-e2e, and
         # security:trivy:container-scan — all three build the same image
-        # from the same Dockerfile + context.
+        # from the same Dockerfile, target and context.
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.health-monitor
+          file: dockerfiles/Dockerfile.service
+          target: health-monitor
+          build-args: SERVICE=health-monitor
           tags: health-monitor:ci
           load: true
           cache-from: type=gha,scope=health-monitor
@@ -812,7 +816,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.manifest-processor
+          file: dockerfiles/Dockerfile.service
+          target: manifest-processor
+          build-args: SERVICE=manifest-processor
           tags: manifest-processor:ci
           load: true
           cache-from: type=gha,scope=manifest-processor
@@ -894,7 +900,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-monitor
+          file: dockerfiles/Dockerfile.service
+          target: inference-monitor
+          build-args: SERVICE=inference-monitor
           tags: inference-monitor:ci
           load: true
           cache-from: type=gha,scope=inference-monitor
@@ -965,7 +973,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-proxy
+          file: dockerfiles/Dockerfile.service
+          target: inference-proxy
+          build-args: SERVICE=inference-proxy
           tags: inference-proxy:ci
           load: true
           cache-from: type=gha,scope=inference-proxy
@@ -1043,7 +1053,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.queue-processor
+          file: dockerfiles/Dockerfile.service
+          target: queue-processor
+          build-args: SERVICE=queue-processor
           tags: queue-processor:ci
           load: true
           cache-from: type=gha,scope=queue-processor
@@ -1747,11 +1759,14 @@ jobs:
       - name: Build health-monitor image
         # Shares the same GHA cache scope as integration:docker:health-monitor
         # and security:trivy:container-scan. All three build the same image
-        # from the same Dockerfile + context, so layer reuse is automatic.
+        # from the same Dockerfile, target and context, so layer reuse is
+        # automatic.
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.health-monitor
+          file: dockerfiles/Dockerfile.service
+          target: health-monitor
+          build-args: SERVICE=health-monitor
           tags: health-monitor:ci
           load: true
           cache-from: type=gha,scope=health-monitor
@@ -1760,7 +1775,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.cost-monitor
+          file: dockerfiles/Dockerfile.service
+          target: cost-monitor
+          build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
           load: true
           cache-from: type=gha,scope=cost-monitor
@@ -1769,7 +1786,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.manifest-processor
+          file: dockerfiles/Dockerfile.service
+          target: manifest-processor
+          build-args: SERVICE=manifest-processor
           tags: manifest-processor:ci
           load: true
           cache-from: type=gha,scope=manifest-processor
@@ -1778,7 +1797,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-monitor
+          file: dockerfiles/Dockerfile.service
+          target: inference-monitor
+          build-args: SERVICE=inference-monitor
           tags: inference-monitor:ci
           load: true
           cache-from: type=gha,scope=inference-monitor
@@ -1787,7 +1808,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-proxy
+          file: dockerfiles/Dockerfile.service
+          target: inference-proxy
+          build-args: SERVICE=inference-proxy
           tags: inference-proxy:ci
           load: true
           cache-from: type=gha,scope=inference-proxy
@@ -1799,7 +1822,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.queue-processor
+          file: dockerfiles/Dockerfile.service
+          target: queue-processor
+          build-args: SERVICE=queue-processor
           tags: queue-processor:ci
           load: true
           cache-from: type=gha,scope=queue-processor
@@ -3633,11 +3658,13 @@ jobs:
       - name: Build cost-monitor image
         # Same GHA cache scope as integration:docker:cost-monitor,
         # integration:kind:cluster-e2e and security:trivy:container-scan —
-        # one Dockerfile + context, so layer reuse is automatic.
+        # one Dockerfile, target and context, so layer reuse is automatic.
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.cost-monitor
+          file: dockerfiles/Dockerfile.service
+          target: cost-monitor
+          build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
           load: true
           cache-from: type=gha,scope=cost-monitor

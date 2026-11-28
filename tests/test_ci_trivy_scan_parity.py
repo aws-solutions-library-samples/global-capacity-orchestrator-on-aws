@@ -118,7 +118,7 @@ def test_weekly_images_come_from_the_pr_layer_cache_without_writing_it() -> None
     weekly = _step(_jobs(CVE_SCAN)["container-scan"], "Build image")["with"]
     assert weekly["cache-from"] == security["cache-from"]
     assert "cache-to" not in weekly
-    for key in ("context", "file", "tags", "load"):
+    for key in ("context", "file", "target", "build-args", "tags", "load"):
         assert weekly[key] == security[key]
 
 

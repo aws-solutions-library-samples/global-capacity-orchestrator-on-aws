@@ -401,9 +401,10 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # The container-scan matrix below is derived from the tree instead of
     # listed by hand, so an image can never ship unscanned because someone
-    # forgot this file: every `dockerfiles/Dockerfile.<service>`, every
-    # container Lambda (`lambda/<name>/Dockerfile`), and every root
-    # `Dockerfile.<name>`. That last family is the contributor dev container —
+    # forgot this file: every service stage of `dockerfiles/Dockerfile.service`
+    # (built with its target and SERVICE build arg), every container Lambda
+    # (`lambda/<name>/Dockerfile`), and every root `Dockerfile.<name>`. That
+    # last family is the contributor dev container —
     # never deployed, but contributors run host-side gco/cdk/kubectl commands
     # inside it, and scanning it here surfaces a CVE on the PR that bumps its
     # base image rather than on the next weekly cve-scan run.
@@ -472,6 +473,8 @@ jobs:
           # images), so there is no fallback to paper over a missing key.
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
+          build-args: ${{ matrix.build_args }}
           tags: ${{ matrix.image }}:scan
           load: true
           cache-from: type=gha,scope=${{ matrix.image }}

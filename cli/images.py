@@ -38,7 +38,12 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from gco.service_images import IMAGE_NAME_RE, discover_service_dockerfiles
+from gco.service_images import (
+    IMAGE_NAME_RE,
+    SERVICE_DOCKERFILE,
+    discover_services,
+    service_build_args,
+)
 
 from ._container_runtime import detect_container_runtime
 from ._image_uri import (
@@ -88,14 +93,14 @@ _TAG_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.\-]{0,127}$")
 # from ``config.project_name`` into ``self._repo_prefix`` in ``__init__``.
 
 # First-party images that GCO builds and ships itself, as opposed to the user
-# images pushed through ``build``/``push``. Each entry pairs the logical image
-# name (which becomes the ``gco/<name>`` ECR repository suffix) with the
-# Dockerfile that produces it, and the mapping is *discovered* from
-# ``dockerfiles/Dockerfile.<name>`` rather than typed out: the previous
-# hand-kept list had already drifted (it was missing cost-monitor), so the
-# filenames are the single source of truth shared with the regional stack and
-# the CI build/scan matrix. See ``gco.service_images``.
-_MAINTAINED_IMAGES: dict[str, str] = discover_service_dockerfiles()
+# images pushed through ``build``/``push``. Each name is the ``gco/<name>`` ECR
+# repository suffix and the stage of ``dockerfiles/Dockerfile.service`` that
+# produces the image, and the names are *discovered* from that Dockerfile's
+# stages rather than typed out: the previous hand-kept list had already
+# drifted (it was missing cost-monitor), so the stages are the single source
+# of truth shared with the regional stack and the CI build/scan matrix. See
+# ``gco.service_images``.
+_MAINTAINED_IMAGES: tuple[str, ...] = tuple(discover_services())
 
 # Default image served by disaggregated prefill/decode deployments when the
 # operator does not supply one. As of this tag the upstream vLLM OpenAI server
@@ -650,21 +655,12 @@ class ImageManager:
         """List the first-party images GCO builds and ships.
 
         Returns one row per shipped image with its logical name, the
-        ``gco/<name>`` repository, the Dockerfile that produces it, and
-        the registry URI for ``tag``. No API call — the catalog is
-        resolved locally from the shipped Dockerfile set.
+        ``gco/<name>`` repository, how to build it (the Dockerfile, the
+        target stage and the build args), and the registry URI for ``tag``.
+        No API call — the catalog is resolved locally from the stages of the
+        shipped service Dockerfile.
         """
-        rows: list[dict[str, Any]] = []
-        for name, dockerfile in _MAINTAINED_IMAGES.items():
-            rows.append(
-                {
-                    "name": name,
-                    "repository": f"{self._repo_prefix}/{name}",
-                    "dockerfile": dockerfile,
-                    "uri": self.get_uri(name, tag),
-                }
-            )
-        return rows
+        return [self._maintained_image_row(name, tag) for name in _MAINTAINED_IMAGES]
 
     def get_maintained_image(self, name: str, tag: str = "latest") -> dict[str, Any]:
         """Resolve a single shipped image by name.
@@ -673,14 +669,19 @@ class ImageManager:
         images, listing the known names so the caller can correct the
         lookup.
         """
-        dockerfile = _MAINTAINED_IMAGES.get(name)
-        if dockerfile is None:
+        if name not in _MAINTAINED_IMAGES:
             known = ", ".join(sorted(_MAINTAINED_IMAGES))
             raise ValueError(f"Unknown maintained image: {name!r}. Known images: {known}.")
+        return self._maintained_image_row(name, tag)
+
+    def _maintained_image_row(self, name: str, tag: str) -> dict[str, Any]:
+        """One shipped image's row: its repository, build recipe and URI for ``tag``."""
         return {
             "name": name,
             "repository": f"{self._repo_prefix}/{name}",
-            "dockerfile": dockerfile,
+            "dockerfile": SERVICE_DOCKERFILE,
+            "target": name,
+            "build_args": service_build_args(name),
             "uri": self.get_uri(name, tag),
         }
 

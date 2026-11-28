@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 from cli.main import cli
-from gco.service_images import discover_service_dockerfiles
+from gco.service_images import SERVICE_DOCKERFILE, discover_services
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -135,23 +135,21 @@ def test_workflow_inventories_are_complete_and_partitioned() -> None:
     assert "Eight satellite workflows" in wiki
 
 
-def test_image_dependency_groups_match_dockerfiles_one_to_one() -> None:
+def test_image_dependency_groups_match_service_stages_one_to_one() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     groups = {
         name for name in config["project"]["optional-dependencies"] if name.startswith("image-")
     }
-    services = discover_service_dockerfiles(ROOT)
-    dockerfile_groups = {f"image-{service}" for service in services}
-    assert len(groups) == len(dockerfile_groups) == 6
-    assert groups == dockerfile_groups
+    services = discover_services(ROOT)
+    stage_groups = {f"image-{service}" for service in services}
+    assert len(groups) == len(stage_groups) == 6
+    assert groups == stage_groups
 
-    selector = re.compile(r'optional-dependencies"\]\["(image-[a-z0-9-]+)"\]')
-    for service, dockerfile in services.items():
-        expected = f"image-{service}"
-        selected = selector.findall((ROOT / dockerfile).read_text(encoding="utf-8"))
-        assert selected == [expected], (
-            f"{dockerfile} must select exactly {expected}, got {selected}"
-        )
+    # The shared builder stage installs the group its SERVICE build arg names,
+    # which every consumer sets to the target stage, and no fixed group.
+    dockerfile = (ROOT / SERVICE_DOCKERFILE).read_text(encoding="utf-8")
+    assert dockerfile.count('group = "image-" + os.environ.get("SERVICE", "")') == 1
+    assert not re.findall(r'"image-[a-z0-9-]+"', dockerfile)
 
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "The six `image-*` groups" in contributing

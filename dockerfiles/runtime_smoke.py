@@ -1,6 +1,6 @@
 """Runtime smoke for the distroless service images.
 
-Runs as the final Dockerfile stage's only RUN — exec form, as the runtime
+Runs as the only RUN of an image's final stage — exec form, as the runtime
 user — with the service entry module as its argument, plus ``--tracing`` in
 the four traced API images. It proves builder-to-scratch parity
 programmatically instead of via a hand-maintained module list:
@@ -31,7 +31,7 @@ list is derived rather than kept here, so it cannot drift from the module.
 
 Every failure is collected and reported, then the process exits non-zero so
 the image build — including CDK deploys — fails instead of the pod. The
-script and its manifest live in the builder stage's ``/opt/build`` and reach
+script and its manifest live under the builder stage's ``/opt/build`` and reach
 the final stage through a BuildKit bind mount scoped to the smoke RUN alone:
 the deployed image ships neither of them (deleting files in a later layer
 would only hide them — layers are additive — so they are never written into
@@ -194,8 +194,8 @@ def main() -> int:
             failures.append(f"stdlib extension {name}: {type(exc).__name__}: {exc}")
 
     try:
-        # The entry module is a literal baked into each Dockerfile's smoke
-        # RUN, not user input; importing it dynamically is this script's job.
+        # The entry module is a literal baked into each image's smoke RUN,
+        # not user input; importing it dynamically is this script's job.
         # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
         importlib.import_module(entry_module)
     except BaseException as exc:

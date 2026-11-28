@@ -439,10 +439,7 @@ class TestImageBuildSafety:
 class TestImageCatalogAndReplication:
     def test_local_maintained_catalog_known_unknown_and_tag_override(self) -> None:
         manager = _image_manager()
-        maintained = {
-            "z-service": "dockerfiles/z",
-            "a-service": "dockerfiles/a",
-        }
+        maintained = ("z-service", "a-service")
         with patch("cli.images._MAINTAINED_IMAGES", maintained):
             manager.get_uri = MagicMock(  # type: ignore[method-assign]
                 side_effect=lambda name, tag: f"registry/gco/{name}:{tag}"
@@ -450,9 +447,11 @@ class TestImageCatalogAndReplication:
             rows = manager.list_maintained_images("release")
             assert [row["name"] for row in rows] == ["z-service", "a-service"]
             assert rows[0]["repository"] == "gco/z-service"
-            assert rows[1]["dockerfile"] == "dockerfiles/a"
+            assert rows[1]["dockerfile"] == "dockerfiles/Dockerfile.service"
+            assert rows[1]["target"] == "a-service"
+            assert rows[1]["build_args"] == {"SERVICE": "a-service"}
             known = manager.get_maintained_image("a-service", "v2")
-            assert known["uri"] == "registry/gco/a-service:v2"
+            assert known == {**rows[1], "uri": "registry/gco/a-service:v2"}
             with pytest.raises(ValueError, match="Known images: a-service, z-service"):
                 manager.get_maintained_image("missing")
         assert manager.default_disaggregated_image_uri().endswith(":v0.32.0")

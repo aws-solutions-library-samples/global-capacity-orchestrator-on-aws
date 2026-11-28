@@ -683,7 +683,7 @@ def test_tls_manager_image_stages_only_its_inputs_and_the_lock(tmp_path: Path) -
         "gco/services/api.py",
         "cli/main.py",
         "pyproject.toml",
-        "dockerfiles/Dockerfile.health-monitor",
+        "dockerfiles/Dockerfile.service",
     ):
         _write(working / unrelated)
     assert image_hash(working) == asset_id
@@ -732,10 +732,7 @@ def test_no_service_image_context_holds_the_tls_manager_files() -> None:
     import aws_cdk as cdk
 
     from gco.stacks.api_gateway_global_stack import _TLS_CERTIFICATE_MANAGER_IMAGE_INPUTS
-    from gco.stacks.regional_stack import (
-        _SERVICE_IMAGE_BUILD_INPUTS,
-        _service_image_asset_excludes,
-    )
+    from gco.stacks.regional_stack import _SERVICE_IMAGE_COMMON_EXCLUDES
 
     patterns = [
         line
@@ -744,12 +741,22 @@ def test_no_service_image_context_holds_the_tls_manager_files() -> None:
     ]
     lambda_inputs = [path for path in _TLS_CERTIFICATE_MANAGER_IMAGE_INPUTS if "/" in path]
     assert lambda_inputs
-    for dockerfile in _SERVICE_IMAGE_BUILD_INPUTS:
-        context = cdk.DockerIgnoreStrategy(
-            str(REPO_ROOT), patterns + _service_image_asset_excludes(dockerfile)
-        )
-        kept = [path for path in lambda_inputs if not context.ignores(str(REPO_ROOT / path))]
-        assert not kept, f"{dockerfile} would stage {kept}"
+    context = cdk.DockerIgnoreStrategy(
+        str(REPO_ROOT), patterns + list(_SERVICE_IMAGE_COMMON_EXCLUDES)
+    )
+    kept = [path for path in lambda_inputs if not context.ignores(str(REPO_ROOT / path))]
+    assert not kept, f"the service images would stage {kept}"
+    # ...while every input the service Dockerfile copies stays in the context.
+    service_inputs = [
+        "pyproject.toml",
+        "requirements-lock.txt",
+        "gco/services/health_api.py",
+        "dockerfiles/Dockerfile.service",
+        "dockerfiles/build_scratch_rootfs.py",
+        "dockerfiles/runtime_smoke.py",
+    ]
+    dropped = [path for path in service_inputs if context.ignores(str(REPO_ROOT / path))]
+    assert not dropped, f"the service images would not stage {dropped}"
 
 
 # ---------------------------------------------------------------------------
@@ -762,7 +769,7 @@ def _checkout(root: Path) -> Path:
     _write(root / "lambda" / "fn" / "handler.py")
     _write(root / "lambda" / "tls-shared" / "backend_tls.py")
     _write(root / "gco" / "services" / "api.py")
-    _write(root / "dockerfiles" / "Dockerfile.api")
+    _write(root / "dockerfiles" / "Dockerfile.service")
     _write(root / "pyproject.toml")
     # Never packaged as they are: owner-only is fine.
     _write(root / "lambda" / "README.md", mode=0o600)
@@ -794,11 +801,11 @@ def test_owner_only_deployable_paths_are_reported(tmp_path: Path) -> None:
     (root / "lambda" / "fn" / "private").mkdir(mode=0o700)
     _write(root / "lambda" / "fn" / "private" / "inner.py")
     os.chmod(root / "gco" / "services" / "api.py", 0o640)
-    os.chmod(root / "dockerfiles" / "Dockerfile.api", 0o600)
+    os.chmod(root / "dockerfiles" / "Dockerfile.service", 0o600)
     os.chmod(root / "pyproject.toml", 0o600)
 
     assert stacks.unreadable_asset_sources(str(root)) == [
-        "dockerfiles/Dockerfile.api",
+        "dockerfiles/Dockerfile.service",
         "gco/services/api.py",
         "lambda/fn/handler.py",
         "lambda/fn/private",

@@ -65,8 +65,8 @@ Dependencies:
 
 Modification Guide:
     - To add a new NodePool: add a YAML manifest in lambda/kubectl-applier-simple/manifests/ (40-49 range)
-    - To add a new service: add dockerfiles/Dockerfile.<service> (discovery picks it up),
-      call ``self._service_image_asset`` here, add a manifest in manifests/
+    - To add a new service: add its stage to dockerfiles/Dockerfile.service (discovery
+      picks it up), call ``self._service_image_asset`` here, add a manifest in manifests/
     - To add a new optional feature: add a cdk.json context toggle, guard with if/else in this file
     - To change the EKS version: edit ``context.kubernetes_version`` in cdk.json and follow
       "Upgrading the EKS Kubernetes version" in docs/MAINTENANCE.md (kubectl, kind, Calico,
@@ -168,7 +168,7 @@ from gco.keep_warm import (
 from gco.manifest_security_policy import validate_manifest_security_policy
 from gco.pcs_config import compute_pcs_replacements, pcs_enabled, validate_pcs_config
 from gco.resource_governance import kueue_efa_quota, validated_resource_quota
-from gco.service_images import discover_service_dockerfiles, service_dockerfile
+from gco.service_images import SERVICE_DOCKERFILE, discover_services, service_build_args
 from gco.slurm_config import (
     SLURM_ACCOUNTING_BACKUP_PREFIX,
     SLURM_CLUSTER_CHART_NAME,
@@ -453,10 +453,13 @@ def _mlflow_allowed_hosts(vpc_endpoint_cidrs: list[str]) -> str:
     return ",".join(dict.fromkeys([*_MLFLOW_SERVICE_HOSTS, *_MLFLOW_TUNNEL_HOSTS, *patterns]))
 
 
-#: Every service Dockerfile in the tree, discovered rather than listed, so a
-#: new ``dockerfiles/Dockerfile.<service>`` is excluded from the *other*
-#: services' asset hashes without anyone remembering to add it here.
-_SERVICE_IMAGE_BUILD_INPUTS = tuple(discover_service_dockerfiles().values())
+#: The service stages of the service Dockerfile, discovered rather than listed,
+#: so ``_service_image_asset`` rejects an unknown service at synth instead of
+#: at the image build.
+_SERVICE_IMAGES = frozenset(discover_services())
+#: Inputs no service image copies, left out of their asset hashes so an
+#: unrelated edit does not churn them. Every service builds from the one
+#: Dockerfile, so the list is the same for all of them.
 _SERVICE_IMAGE_COMMON_EXCLUDES = (
     "cli/**",
     "gco/stacks/**",
@@ -465,13 +468,6 @@ _SERVICE_IMAGE_COMMON_EXCLUDES = (
     # image's root-context build; no service image copies them.
     "lambda/**",
 )
-
-
-def _service_image_asset_excludes(included_path: str) -> list[str]:
-    """Exclude inputs that cannot affect one production service image."""
-    return list(_SERVICE_IMAGE_COMMON_EXCLUDES) + [
-        path for path in _SERVICE_IMAGE_BUILD_INPUTS if path != included_path
-    ]
 
 
 #: cdk.json ``vpc_endpoints`` service keys → CDK endpoint services. The key
@@ -1660,24 +1656,32 @@ class GCORegionalStack(Stack):
         return str(reader.get_response_field("Parameter.Value"))
 
     def _service_image_asset(self, construct_id: str, service: str) -> ecr_assets.DockerImageAsset:
-        """Build one platform service image from ``dockerfiles/Dockerfile.<service>``.
+        """Build one platform service image: the ``service`` stage of the service Dockerfile.
 
-        The build context is the repository root because every service image
-        ``COPY``s shared ``gco/`` code, and the exclude list drops the inputs
-        that cannot affect this service so an unrelated edit does not churn
-        its asset hash. All images target AMD64 (x86_64) only (an image asset
-        is single-platform), so every pod that runs one pins
-        ``kubernetes.io/arch: amd64``: the ``cpu-general`` NodePool also
-        provisions Graviton nodes.
+        ``dockerfiles/Dockerfile.service`` builds every service; the target
+        picks the service's final stage and the ``SERVICE`` build arg the
+        dependency group its builder stage installs. The build context is the
+        repository root because every service image ``COPY``s shared ``gco/``
+        code, and the exclude list drops the inputs no service image copies
+        so an unrelated edit does not churn its asset hash. All images target
+        AMD64 (x86_64) only (an image asset is single-platform), so every pod
+        that runs one pins ``kubernetes.io/arch: amd64``: the ``cpu-general``
+        NodePool also provisions Graviton nodes.
         """
-        dockerfile = service_dockerfile(service)
+        if service not in _SERVICE_IMAGES:
+            raise ValueError(
+                f"{SERVICE_DOCKERFILE} has no service stage {service!r}; "
+                f"known services: {', '.join(sorted(_SERVICE_IMAGES))}"
+            )
         return ecr_assets.DockerImageAsset(
             self,
             construct_id,
             directory=".",
-            file=dockerfile,
+            file=SERVICE_DOCKERFILE,
+            target=service,
+            build_args=service_build_args(service),
             platform=ecr_assets.Platform.LINUX_AMD64,
-            exclude=_service_image_asset_excludes(dockerfile),
+            exclude=list(_SERVICE_IMAGE_COMMON_EXCLUDES),
         )
 
     def _create_container_images(self) -> None:

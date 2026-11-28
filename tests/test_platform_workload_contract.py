@@ -502,17 +502,17 @@ _SERVICE_IMAGE_MARKER = "gco-service-image"
 
 
 def _service_image_tokens() -> dict[str, str]:
-    """``{{<SERVICE>_IMAGE}}`` for every ``dockerfiles/Dockerfile.<service>``.
+    """``{{<SERVICE>_IMAGE}}`` for every service stage of ``dockerfiles/Dockerfile.service``.
 
-    Derived from the Dockerfiles rather than listed, so a new service is
-    covered the moment it exists. Upstream images the applier also
+    Derived from the Dockerfile's stages rather than listed, so a new service
+    is covered the moment it exists. Upstream images the applier also
     substitutes (``{{MOONCAKE_MASTER_IMAGE}}``) are not GCO builds.
     """
-    from gco.service_images import discover_service_dockerfiles
+    from gco.service_images import discover_services
 
     return {
         "{{" + service.upper().replace("-", "_") + "_IMAGE}}": f"{_SERVICE_IMAGE_MARKER}/{service}"
-        for service in discover_service_dockerfiles()
+        for service in discover_services()
     }
 
 
@@ -542,7 +542,7 @@ class TestArchitecture:
     and crash-loops with ``exec format error``.
     """
 
-    def test_every_service_dockerfile_has_an_image_token(self):
+    def test_every_service_image_has_an_image_token(self):
         tokens = _service_image_tokens()
         assert len(tokens) >= 6
         assert "{{MANIFEST_PROCESSOR_IMAGE}}" in tokens

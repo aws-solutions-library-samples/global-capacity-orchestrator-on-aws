@@ -131,8 +131,8 @@ DEPRECATED_CONTEXT_KEYS: dict[str, str] = {
 DEPRECATED_BLOCK_KEYS: dict[str, str] = {
     "manifest_processor.image": (
         "nothing reads it: the regional stack builds the manifest processor image from "
-        "dockerfiles/Dockerfile.manifest-processor and deploys it from ECR. Remove it "
-        "from cdk.json."
+        "the manifest-processor stage of dockerfiles/Dockerfile.service and deploys it "
+        "from ECR. Remove it from cdk.json."
     ),
     "global_accelerator.health_check_grace_period": (
         "Global Accelerator endpoint groups have no grace period, so it never took "
@@ -2988,10 +2988,10 @@ class ConfigLoader:
           to the gco.job_admission defaults inside the services.
 
         There is no image setting: the regional stack builds the image from
-        dockerfiles/Dockerfile.manifest-processor, pushes it to ECR, and
-        replaces the {{MANIFEST_PROCESSOR_IMAGE}} placeholder in the manifests
-        with its URI. A ``manifest_processor.image`` key, which earlier
-        releases required but never read, is reported as deprecated.
+        the manifest-processor stage of dockerfiles/Dockerfile.service, pushes
+        it to ECR, and replaces the {{MANIFEST_PROCESSOR_IMAGE}} placeholder in
+        the manifests with its URI. A ``manifest_processor.image`` key, which
+        earlier releases required but never read, is reported as deprecated.
         """
         default_config = {
             "replicas": 3,

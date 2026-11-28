@@ -1,13 +1,13 @@
 """Assemble the distroless runtime rootfs the service images copy onto scratch.
 
-Every service Dockerfile in this directory is a two-stage build: a
-``python:X.Y.Z-slim`` builder installs the locked dependency set, applies the
-APT security patches, and precompiles the app tree; then this script stages a
-minimal root filesystem under ``/rootfs`` which the final ``FROM scratch``
-stage copies wholesale. The deployed image therefore contains no shell, no
-package manager, no coreutils — only the CPython runtime, the service's
-site-packages, the application tree, and the exact shared libraries those
-binaries link against.
+Every service image (a stage of ``Dockerfile.service`` in this directory) is a
+two-stage build: a ``python:X.Y.Z-slim`` builder installs the locked
+dependency set, applies the APT security patches, and precompiles the app
+tree; then this script stages a minimal root filesystem under ``/rootfs``
+which the ``FROM scratch`` runtime stage copies wholesale. The deployed image
+therefore contains no shell, no package manager, no coreutils — only the
+CPython runtime, the service's site-packages, the application tree, and the
+exact shared libraries those binaries link against.
 
 Why hand-assembled scratch instead of gcr.io/distroless:
 - The platform pins an exact CPython 3.14 patch release (the builder's
@@ -36,7 +36,7 @@ The verification contract is derived, not maintained: this script probes
 which stdlib C extensions are actually importable in the builder (everything
 under ``lib-dynload``, each imported in an isolated subprocess) and writes
 the result as ``runtime_smoke_manifest.json`` next to ``runtime_smoke.py``
-in ``/opt/build``. The final stage reaches both through a BuildKit bind
+under ``/opt/build``. The final stage reaches both through a BuildKit bind
 mount that exists only for its smoke RUN — the deployed image ships no build
 tooling — and requires every builder-importable extension to import on
 scratch as the runtime user. That builder-to-scratch parity also catches

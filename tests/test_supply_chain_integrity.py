@@ -1214,7 +1214,9 @@ def test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts() ->
     assert "helm " not in tls
 
     build = by_name["Build cost-monitor image"]
-    assert build["with"]["file"] == "dockerfiles/Dockerfile.cost-monitor"
+    assert build["with"]["file"] == "dockerfiles/Dockerfile.service"
+    assert build["with"]["target"] == "cost-monitor"
+    assert build["with"]["build-args"] == "SERVICE=cost-monitor"
     assert build["with"]["tags"] == "cost-monitor:ci"
     render = by_name["Render and apply the cost monitor"]["run"]
     assert "34-cost-monitor.yaml" in render
