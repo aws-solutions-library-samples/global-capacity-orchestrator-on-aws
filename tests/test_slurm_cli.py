@@ -27,7 +27,6 @@ from unittest.mock import MagicMock, patch
 
 import click
 import pytest
-from click.testing import CliRunner
 
 from cli import slurm as slurm_lib
 from cli.aws_client import APIRequestError
@@ -546,11 +545,6 @@ class TestLoginPodCommands:
 # ---------------------------------------------------------------------------
 # gco slurm (Click)
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
 
 
 @pytest.fixture

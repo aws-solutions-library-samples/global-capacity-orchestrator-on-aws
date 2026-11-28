@@ -11,16 +11,6 @@ Click wiring is also exercised.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-from click.testing import CliRunner
-
-
-@pytest.fixture
-def runner():
-    """Create a CLI runner."""
-    return CliRunner()
-
-
 # =============================================================================
 # Pod Logs Command Tests
 # =============================================================================

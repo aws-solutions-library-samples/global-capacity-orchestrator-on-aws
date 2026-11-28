@@ -33,7 +33,6 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from click.testing import CliRunner
 
 from cli.inference import InferenceManager
 from cli.main import cli
@@ -89,11 +88,6 @@ def _audit_entries(caplog) -> list[dict]:
     return [
         json.loads(record.message) for record in caplog.records if record.name == "gco.mcp.audit"
     ]
-
-
-@pytest.fixture
-def runner():
-    return CliRunner()
 
 
 @pytest.fixture(autouse=True)

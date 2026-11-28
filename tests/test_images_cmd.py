@@ -22,11 +22,6 @@ from click.testing import CliRunner
 from cli.main import cli
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 @pytest.fixture(autouse=True)
 def mock_config() -> Any:
     """Stub ``cli.main.get_config`` so we never touch a real cdk.json."""

@@ -135,11 +135,6 @@ def test_port_forward_target() -> None:
 # ─── gco crossplane (CliRunner) ──────────────────────────────────────────────
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 def _forward_into(forwarded: list[list[str]]) -> Any:
     """Stand-in for cluster_ui.exec_port_forward: record the argv, then report ready."""
 

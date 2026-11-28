@@ -38,11 +38,6 @@ _SNI = "abc.gr7.us-west-2.eks.amazonaws.com"
 
 
 @pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
-@pytest.fixture
 def cluster(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Fake kubeconfig refresh and tunnel; records what the Secret read asked for."""
     state: dict[str, Any] = {"kubeconfig": [], "tunnels": []}

@@ -52,11 +52,6 @@ ACCESS: dict[str, dict[str, object]] = {
 }
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 class _FakeTunnel:
     """Stand-in for the SSM tunnel Popen; records termination and reaping."""
 

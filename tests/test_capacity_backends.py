@@ -1294,11 +1294,6 @@ def test_queue_reasons_cover_every_band() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 def test_recommend_region_backend_hyperpod_verbose_lists_the_hyperpod_signals(
     runner: CliRunner,
 ) -> None:

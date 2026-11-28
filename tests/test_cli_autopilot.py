@@ -78,11 +78,6 @@ _OPENCODE_CREDENTIAL_SOURCE_ENV = (
 )
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 @pytest.fixture(autouse=True)
 def _isolated_autopilot_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep tests independent of the developer's shell and home directory."""

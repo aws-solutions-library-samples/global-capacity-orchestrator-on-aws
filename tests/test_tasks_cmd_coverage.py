@@ -32,11 +32,6 @@ from cli.commands.tasks_cmd import (
 
 
 @pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
-@pytest.fixture
 def status_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the CLI at a tmp status dir via the env override."""
     monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path))

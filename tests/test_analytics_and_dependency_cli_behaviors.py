@@ -19,11 +19,6 @@ from cli.config import GCOConfig
 from tests._aws import client_error
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 @pytest.fixture(autouse=True)
 def _no_user_differing_only_in_case():
     """``users add`` first looks for a user whose name differs only in case;

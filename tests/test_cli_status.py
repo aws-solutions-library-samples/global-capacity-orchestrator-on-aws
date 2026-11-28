@@ -33,11 +33,6 @@ from cli.status import (
 _TOP_LEVEL_KEYS = {"generated_at", "project_name", "overall", "degraded", "findings", "sections"}
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 def _config(*, output_format: str = "table") -> GCOConfig:
     return GCOConfig(
         project_name="test-gco",

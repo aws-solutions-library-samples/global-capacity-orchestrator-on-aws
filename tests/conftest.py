@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, NonCallableMock, patch
 
 import pytest
+from click.testing import CliRunner
 
 from gco.models import (
     ClusterConfig,
@@ -745,3 +746,14 @@ def valid_cdk_context():
         },
         "tags": {"Environment": "test", "Project": "gco"},
     }
+
+
+# ============================================================================
+# CLI Fixtures
+# ============================================================================
+
+
+@pytest.fixture
+def runner() -> CliRunner:
+    """A Click test runner for invoking CLI commands in-process."""
+    return CliRunner()

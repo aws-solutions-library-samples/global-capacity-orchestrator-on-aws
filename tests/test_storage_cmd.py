@@ -19,11 +19,6 @@ from cli.main import cli
 
 
 @pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
-@pytest.fixture
 def config() -> GCOConfig:
     return GCOConfig(output_format="table")
 

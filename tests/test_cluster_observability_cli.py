@@ -30,12 +30,6 @@ from cli.commands import monitoring_cmd
 from cli.kubectl_helpers import build_port_forward_command, describe_cluster_access
 from cli.main import cli
 
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 # ---------------------------------------------------------------------------
 # kubectl port-forward argv builder
 # ---------------------------------------------------------------------------

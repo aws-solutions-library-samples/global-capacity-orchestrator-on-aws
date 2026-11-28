@@ -16,15 +16,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import yaml
-from click.testing import CliRunner
 
 from cli.config import GCOConfig
 from cli.main import cli
-
-
-@pytest.fixture
-def runner():
-    return CliRunner()
 
 
 # Patch config loading for all tests with the concrete type Click passes to subcommands.
