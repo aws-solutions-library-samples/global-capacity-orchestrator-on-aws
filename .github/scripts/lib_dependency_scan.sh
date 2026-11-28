@@ -3118,8 +3118,13 @@ dependency_scan_is_complete() {
 # Whitespace around ``==`` and marker operators is insignificant. Marker text
 # remains part of the comparison identity so mutually exclusive platform pins
 # can carry different exact versions without being treated as conflicts.
-# Returns nonzero for missing/malformed input, non-exact direct dependencies,
-# conflicting pins with the same marker, or unparseable lock records.
+# A dependency may also be a bare name (extras and a marker allowed) when
+# another entry with the same name and marker pins it: pyproject.toml writes
+# each version once, so most groups name a package and leave the version to
+# its one pin (see the comment at the top of [project.optional-dependencies]).
+# Returns nonzero for missing/malformed input, a dependency that is neither an
+# exact pin nor a bare name pinned elsewhere, conflicting pins with the same
+# marker, or unparseable lock records.
 check_lockfile_freshness() {
   local pyproject="${1:-pyproject.toml}"
   local lockfile="${2:-requirements-lock.txt}"
@@ -3185,12 +3190,20 @@ exact_requirement = re.compile(
     r'==\\s*(?P<version>[^\\s;]+)\\s*'
     r'(?:;\\s*(?P<marker>.+?))?\\s*'
 )
+bare_requirement = re.compile(
+    r'\\s*(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\\s*'
+    r'(?:\\[\\s*[A-Za-z0-9._-]+(?:\\s*,\\s*[A-Za-z0-9._-]+)*\\s*\\])?\\s*'
+    r'(?:;\\s*(?P<marker>.+?))?\\s*'
+)
 # A concrete PEP-440-shaped literal may carry an epoch, pre/post/dev suffix,
 # or local version, but never a wildcard, another comparator, or a comma-
 # separated clause. This deliberately rejects ``===`` arbitrary equality.
 concrete_version = re.compile(r'v?(?:[0-9]+!)?[0-9]+[A-Za-z0-9._+-]*')
 
-def parse_exact(spec, source):
+def display_identity(identity):
+    return identity[0] + (f';{identity[1]}' if identity[1] else '')
+
+def parse_exact(spec, source, allow_bare=False):
     if not isinstance(spec, str):
         fail(f'{source} contains a non-string dependency')
     name_match = re.match(r'^\\s*([A-Za-z0-9][A-Za-z0-9._-]*)', spec)
@@ -3201,36 +3214,47 @@ def parse_exact(spec, source):
         return None
     match = exact_requirement.fullmatch(spec)
     if not match:
-        fail(f'{source} dependency is not an exact == pin: {spec!r}')
+        bare = bare_requirement.fullmatch(spec) if allow_bare else None
+        if bare is None:
+            fail(f'{source} dependency is not an exact == pin: {spec!r}')
+        # The version is the one another entry pins; checked once all are read.
+        return (name, canonical_marker(bare.group('marker'), source)), None
     version = match.group('version')
     if not concrete_version.fullmatch(version):
         fail(f'{source} dependency is not a concrete exact == pin: {spec!r}')
     marker = canonical_marker(match.group('marker'), source)
     return (name, marker), version
 
-def add_pin(pins, parsed, source):
+def add_pin(pins, parsed, source, bare_names=None):
     if parsed is None:
         return
     identity, version = parsed
+    if version is None:
+        bare_names.setdefault(identity, source)
+        return
     previous = pins.get(identity)
     if previous is not None and previous != version:
-        display = identity[0] + (f';{identity[1]}' if identity[1] else '')
-        fail(f'{display} has conflicting pins in {source}: {previous} and {version}')
+        fail(f'{display_identity(identity)} has conflicting pins in {source}: {previous} and {version}')
     pins[identity] = version
 
 expected = {}
+bare_names = {}
 for dependency in base_dependencies:
     add_pin(
         expected,
-        parse_exact(dependency, '[project].dependencies'),
+        parse_exact(dependency, '[project].dependencies', allow_bare=True),
         '[project].dependencies',
+        bare_names,
     )
 for group, dependencies in optional_dependencies.items():
     if not isinstance(dependencies, list):
         fail(f'[project.optional-dependencies].{group} is not an array')
     source = f'[project.optional-dependencies].{group}'
     for dependency in dependencies:
-        add_pin(expected, parse_exact(dependency, source), source)
+        add_pin(expected, parse_exact(dependency, source, allow_bare=True), source, bare_names)
+for identity, source in sorted(bare_names.items()):
+    if identity not in expected:
+        fail(f'{source} names {display_identity(identity)} without a version and nothing pins it')
 if not expected:
     fail(f'{pyproject} contains no exact direct dependency pins')
 

@@ -694,7 +694,10 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
 - Direct Python deps and their extras (`cdk`, `dashboard`, `diagrams`,
   `docs`, `mcp`, `metrics-parquet`, `metrics-tfevents`, `lint`, `typecheck`,
   `test`, `security`, the `metrics` and `dev` umbrellas, and the six
-  production `image-*` groups) — exact `==` pins in `pyproject.toml`.
+  production `image-*` groups) — exact `==` pins in `pyproject.toml`, each
+  written once for each way the project is installed. The `image-*` groups
+  name their packages without versions and take them from the lock; see
+  [One pin per package](../CONTRIBUTING.md#one-pin-per-package).
 - The Python build backend — an exact `==` pin in `pyproject.toml`
   `[build-system] requires` (setuptools). pip resolves it inside build
   isolation, so it never appears in the runtime environment or the lock;

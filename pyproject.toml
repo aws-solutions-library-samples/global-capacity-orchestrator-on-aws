@@ -99,10 +99,22 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Each version is written once for each way the project is installed
+# (tests/test_dependency_pin_consistency.py enforces these rules):
+#   * A base dependency is pinned in [project] dependencies only. Installing
+#     an extra installs the base dependencies too, so an extra names it bare.
+#   * Any other group installed with pip (`pip install -e ".[<group>]"`) pins
+#     each package it adds, because it can be installed on its own. When two
+#     such groups add the same package, both pin it to the same version.
+#   * The image-* groups are installed only with requirements-lock.txt as the
+#     constraints file, so they name their packages bare and the lock fixes
+#     the versions. A package that no other group names keeps one pin, in the
+#     first image group that lists it, so that regenerating the lock cannot
+#     move it.
 cdk = [
     "aws-cdk-lib==2.275.0",
     "cdk-nag==3.0.2",
-    "constructs==10.8.1",
+    "constructs",
 ]
 diagrams = [
     # Dependencies for ``diagrams/code_diagrams/generate.py``. Pinned to
@@ -122,8 +134,12 @@ diagrams = [
     "ruff==0.17.3",
 ]
 # Direct runtime roots for the six production service images. Their Dockerfiles
-# read exactly one group with Python 3.14's tomllib and use requirements-lock.txt
-# only as the shared transitive constraint; they never install the project extra.
+# read exactly one group with Python 3.14's tomllib and install it with
+# requirements-lock.txt as the constraints file, which fixes the version of
+# every package they install, direct or transitive; they never install the
+# project extra. So the groups list names only, and each version is the one
+# pinned elsewhere in this file. The exceptions are botocore, httptools and
+# starlette, which no other group names: image-health-monitor pins them.
 # The four uvicorn-served images also carry uvloop and httptools: uvicorn's
 # default ``loop="auto"`` / ``http="auto"`` selection picks them up whenever
 # they are importable, and the TLS sidecar (gco.services.tls_proxy, same
@@ -136,95 +152,95 @@ diagrams = [
 # (dockerfiles/runtime_smoke.py). The inference-monitor and queue-processor
 # images do not trace and ship none of it.
 image-health-monitor = [
-    "boto3==1.43.123",
+    "boto3",
     "botocore==1.43.123",
-    "fastapi==0.162.0",
+    "fastapi",
     "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "kubernetes==37.0.1",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
+    "httpx2",
+    "kubernetes",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
     "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "uvicorn",
+    "uvloop",
 ]
 image-manifest-processor = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "fastapi==0.162.0",
-    "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "kubernetes==37.0.1",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
-    "pydantic==2.14.2",
-    "pyyaml==6.0.3",
-    "requests==2.34.2",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "boto3",
+    "botocore",
+    "fastapi",
+    "httptools",
+    "httpx2",
+    "kubernetes",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
+    "pydantic",
+    "pyyaml",
+    "requests",
+    "starlette",
+    "uvicorn",
+    "uvloop",
 ]
 image-inference-proxy = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "fastapi==0.162.0",
-    "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "boto3",
+    "botocore",
+    "fastapi",
+    "httptools",
+    "httpx2",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
+    "starlette",
+    "uvicorn",
+    "uvloop",
 ]
 image-inference-monitor = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "kubernetes==37.0.1",
-    "prometheus-client==0.26.0",
-    "pyyaml==6.0.3",
+    "boto3",
+    "botocore",
+    "kubernetes",
+    "prometheus-client",
+    "pyyaml",
 ]
 image-queue-processor = [
-    "boto3==1.43.123",
-    "kubernetes==37.0.1",
-    "pyyaml==6.0.3",
+    "boto3",
+    "kubernetes",
+    "pyyaml",
 ]
 image-cost-monitor = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "fastapi==0.162.0",
-    "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
-    "pyarrow==26.0.0",
-    "pydantic==2.14.2",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "boto3",
+    "botocore",
+    "fastapi",
+    "httptools",
+    "httpx2",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
+    "pyarrow",
+    "pydantic",
+    "starlette",
+    "uvicorn",
+    "uvloop",
 ]
 # Optional metric-reader file formats. The readers in
 # gco_mcp/metric_readers/files.py lazy-import these and, when they are
@@ -263,9 +279,8 @@ dashboard = [
 mcp = [
     # Kept as an alias of the base ``fastmcp[tasks,code-mode]`` dependency
     # so the documented ``pip install -e ".[mcp]"`` install path keeps
-    # working. Pinned to match the base ``dependencies`` entry exactly to
-    # avoid resolver thrash.
-    "fastmcp[tasks,code-mode]==4.1.4",
+    # working. The base entry carries the version.
+    "fastmcp[tasks,code-mode]",
 ]
 lint = [
     "ruff==0.17.3",
@@ -275,8 +290,8 @@ typecheck = [
     "mypy==2.4.1",
     # gco/services/tls_proxy.py imports uvloop (which ships py.typed) for its
     # loop factory; without the wheel installed mypy would see ``Any`` and
-    # warn_return_any would reject the factory's return. Same pin as the
-    # image-* groups.
+    # warn_return_any would reject the factory's return. This is the pin the
+    # image-* groups install through the lock.
     "uvloop==0.23.0",
     "types-requests==2.33.0.20261030",
     "types-PyYAML==6.0.12.20261030",

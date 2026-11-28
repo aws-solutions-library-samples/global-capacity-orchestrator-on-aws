@@ -2747,10 +2747,11 @@ SUPPRESSION_COUNT="$(wc -l < "$SUPPRESSION_RESULTS" 2>/dev/null | tr -d ' ')"
 # Lockfile freshness (no network)
 #
 # ``requirements-lock.txt`` is compiled from ``pyproject.toml`` with
-# ``pip-compile --all-extras``. Every direct dependency must use an exact,
-# concrete pin and is matched to the lock by normalized name, canonical marker
-# identity, and version. Missing or mismatched records mean the lock is stale;
-# unrelated transitive pins are ignored.
+# ``pip-compile --all-extras``. Every direct pin must be exact and concrete
+# (a group may name a package bare when another entry pins it) and is matched
+# to the lock by normalized name, canonical marker identity, and version.
+# Missing or mismatched records mean the lock is stale; unrelated transitive
+# pins are ignored.
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Checking lockfile freshness ==="

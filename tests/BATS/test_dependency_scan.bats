@@ -3975,6 +3975,82 @@ EOF
     [ "$status" -ne 0 ]
     rm -r "$tmpdir"
 }
+@test "check_lockfile_freshness: accepts a bare name that another entry pins" {
+    # pyproject.toml writes each version once: the image groups name boto3
+    # bare and the base dependencies carry its pin.
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["boto3==1.0.0", "fastmcp[tasks]==2.0.0"]
+[project.optional-dependencies]
+image-demo = ["boto3", "fastmcp[tasks]"]
+EOF
+    printf 'boto3==1.0.0\nfastmcp==2.0.0\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: a bare name still reports its pin's stale lock entry" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = []
+[project.optional-dependencies]
+image-a = ["botocore==2.0.0"]
+image-b = ["botocore"]
+EOF
+    printf 'botocore==1.0.0\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -eq 0 ]
+    [ "$output" = "botocore|2.0.0|1.0.0" ]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: fails closed for a bare name nothing pins" {
+    # Bare everywhere, the package would float the next time the lock is
+    # compiled, so the scan refuses it rather than report the lock fresh.
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["boto3==1.0.0"]
+[project.optional-dependencies]
+image-demo = ["boto3", "starlette"]
+EOF
+    printf 'boto3==1.0.0\nstarlette==1.0.0\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"names starlette without a version and nothing pins it"* ]]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: a bare name pinned only under another marker is refused" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["uvloop==1.0.0; sys_platform != 'win32'"]
+[project.optional-dependencies]
+image-demo = ["uvloop"]
+EOF
+    printf "uvloop==1.0.0; sys_platform != 'win32'\n" > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -ne 0 ]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: a bare lock record is malformed" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["boto3==1.0.0"]
+EOF
+    printf 'boto3\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -ne 0 ]
+    rm -r "$tmpdir"
+}
 
 # ── extract_npm_direct_pins ──────────────────────────────────────────────────
 
