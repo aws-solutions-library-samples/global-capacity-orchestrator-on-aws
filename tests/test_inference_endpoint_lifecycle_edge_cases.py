@@ -45,6 +45,7 @@ from gco.services.tls_proxy import (
     load_proxy_config,
     run_proxy,
 )
+from tests._aws import client_error
 
 # ---------------------------------------------------------------------------
 # Small model/config/API surfaces
@@ -155,10 +156,6 @@ async def test_inference_api_exception_handler_hides_internal_details() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": "test failure"}}, "operation")
-
-
 @pytest.fixture
 def endpoint_store() -> tuple[InferenceEndpointStore, MagicMock]:
     table = MagicMock()
@@ -204,7 +201,7 @@ def test_lifecycle_migration_distinguishes_races_from_service_failures(
     expected: str | None,
 ) -> None:
     store, table = endpoint_store
-    table.update_item.side_effect = _client_error(code)
+    table.update_item.side_effect = client_error(code)
     snapshot = {
         "endpoint_name": "legacy",
         "updated_at": "snapshot",
@@ -294,8 +291,8 @@ def test_store_propagates_nonconditional_dynamodb_failures(
             "region_generations": {"us-east-1": "east"},
         }
     }
-    table.update_item.side_effect = _client_error("InternalServerError")
-    table.delete_item.side_effect = _client_error("InternalServerError")
+    table.update_item.side_effect = client_error("InternalServerError")
+    table.delete_item.side_effect = client_error("InternalServerError")
 
     with pytest.raises(ClientError):
         invoke(store)
@@ -437,7 +434,7 @@ def test_region_status_returns_false_for_stale_and_service_failures(
     expected: bool,
 ) -> None:
     store, table = endpoint_store
-    table.update_item.side_effect = _client_error(code)
+    table.update_item.side_effect = client_error(code)
 
     assert (
         store.update_region_status(
@@ -1410,7 +1407,7 @@ def test_target_region_update_reports_conditional_conflict(
             "region_generations": {"us-east-1": "east"},
         }
     )
-    table.update_item.side_effect = _client_error("ConditionalCheckFailedException")
+    table.update_item.side_effect = client_error("ConditionalCheckFailedException")
 
     assert (
         store.update_target_regions(

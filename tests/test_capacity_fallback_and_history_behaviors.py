@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import EndpointConnectionError
 
 from cli.capacity import blocks
 from cli.capacity import checker as checker_module
@@ -23,10 +23,7 @@ from cli.capacity.models import InstanceTypeInfo, _mib_to_gib
 from cli.capacity.multi_region import MultiRegionCapacityChecker, RegionCapacity
 from cli.capacity.traffic_dial import TrafficDialManager, get_traffic_dial_manager
 from gco.bedrock import BedrockResponseTruncatedError
-
-
-def _client_error(code: str, operation: str = "DryRun") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": f"{code} message"}}, operation)
+from tests._aws import client_error
 
 
 def _checker() -> CapacityChecker:
@@ -62,8 +59,8 @@ def test_advisor_records_each_isolated_market_lookup_failure() -> None:
         "spot history unavailable"
     )
     capacity.get_on_demand_price.side_effect = RuntimeError("pricing unavailable")
-    capacity.check_instance_available_in_region.side_effect = _client_error(
-        "RequestLimitExceeded", "DescribeInstanceTypeOfferings"
+    capacity.check_instance_available_in_region.side_effect = client_error(
+        "RequestLimitExceeded", operation="DescribeInstanceTypeOfferings"
     )
     capacity.list_capacity_reservations.return_value = []
     capacity.list_capacity_block_offerings.return_value = []
@@ -357,7 +354,7 @@ def test_create_reservation_dry_run_handles_rejection_and_normal_return() -> Non
     ec2 = MagicMock()
     checker._session.client.return_value = ec2
 
-    ec2.create_capacity_reservation.side_effect = _client_error("UnauthorizedOperation")
+    ec2.create_capacity_reservation.side_effect = client_error("UnauthorizedOperation")
     rejected = checker.create_capacity_reservation(
         "p5.48xlarge", "us-east-1", "us-east-1a", dry_run=True
     )
@@ -381,7 +378,7 @@ def test_cancel_reservation_dry_run_handles_rejection_and_normal_return() -> Non
     ec2 = MagicMock()
     checker._session.client.return_value = ec2
 
-    ec2.cancel_capacity_reservation.side_effect = _client_error("AccessDenied")
+    ec2.cancel_capacity_reservation.side_effect = client_error("AccessDenied")
     rejected = checker.cancel_capacity_reservation("cr-1", "us-east-1", dry_run=True)
     assert rejected["success"] is False
     assert rejected["error_code"] == "AccessDenied"
@@ -791,7 +788,7 @@ def test_region_capacity_reports_gpu_telemetry_missing_when_the_fallback_is_empt
 
 @pytest.mark.parametrize(
     "error",
-    [_client_error("AccessDenied", "GetMetricStatistics"), RuntimeError("throttled")],
+    [client_error("AccessDenied", operation="GetMetricStatistics"), RuntimeError("throttled")],
     ids=["client-error", "unexpected"],
 )
 def test_region_capacity_counts_a_failed_fallback_read_against_gpu_only(

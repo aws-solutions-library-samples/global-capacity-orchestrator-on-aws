@@ -62,6 +62,7 @@ from scripts.live_release_validation.ownership import (
 from scripts.live_release_validation.ownership import log_groups as ownership_log_groups
 from scripts.live_release_validation.ownership import stacks as ownership_stacks
 from scripts.live_release_validation.ownership import vpc_endpoints as ownership_vpc_endpoints
+from tests._aws import client_error
 from tests._live_validation_patching import patch_live_validation_helper
 
 
@@ -2312,14 +2313,8 @@ class TestRetainedLogCleanupGenerationFencing:
 
     @staticmethod
     def _retryable_error() -> ClientError:
-        return ClientError(
-            {
-                "Error": {
-                    "Code": "ThrottlingException",
-                    "Message": "retry this observation",
-                }
-            },
-            "DescribeLogGroups",
+        return client_error(
+            "ThrottlingException", message="retry this observation", operation="DescribeLogGroups"
         )
 
     def _environment(self, observations: list[object]) -> SimpleNamespace:
@@ -6142,10 +6137,7 @@ class TestStripExpiredTableStreams:
 
     @staticmethod
     def _not_found(operation: str) -> ClientError:
-        return ClientError(
-            {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
-            operation,
-        )
+        return client_error("ResourceNotFoundException", message="gone", operation=operation)
 
     def _inventory(self, *entries: dict[str, object]) -> dict[str, object]:
         return {

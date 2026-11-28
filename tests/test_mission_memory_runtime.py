@@ -26,8 +26,8 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from botocore.exceptions import ClientError, NoCredentialsError
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
+from botocore.exceptions import NoCredentialsError
 
 from gco.bedrock import (
     BedrockFTUFormNotAcceptedError,
@@ -50,6 +50,8 @@ from mission.memory import (
     MissionMemoryStore,
     MissionMemoryUnavailableError,
 )
+
+from tests._aws import client_error
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -142,10 +144,6 @@ class _FakeDynamoClient:
         return self._scan_responses[min(len(self.scan_calls) - 1, len(self._scan_responses) - 1)]
 
 
-def _client_error(code: str, operation: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": f"fake {code}"}}, operation)
-
-
 def _make_store(
     client: _FakeDynamoClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -229,7 +227,9 @@ class TestEmbedText:
             embed_text(text, model_id="explicit-model")
 
     def test_client_error_maps_to_coded_embedding_error(self) -> None:
-        client = _FakeBedrockClient(raises=_client_error("ThrottlingException", "InvokeModel"))
+        client = _FakeBedrockClient(
+            raises=client_error("ThrottlingException", operation="InvokeModel")
+        )
         with (
             _patch_boto3_session(client),
             pytest.raises(EmbeddingError, match="embedding_bedrock_ThrottlingException"),
@@ -237,7 +237,9 @@ class TestEmbedText:
             embed_text("hello", model_id="explicit-model")
 
     def test_ftu_gate_escalates_instead_of_wrapping(self) -> None:
-        client = _FakeBedrockClient(raises=_client_error("FTUFormNotFilled", "InvokeModel"))
+        client = _FakeBedrockClient(
+            raises=client_error("FTUFormNotFilled", operation="InvokeModel")
+        )
         with _patch_boto3_session(client), pytest.raises(BedrockFTUFormNotAcceptedError):
             embed_text("hello", model_id="explicit-model")
 
@@ -330,7 +332,9 @@ class TestWriteMemory:
         assert "T" in completed_at
 
     def test_resource_not_found_is_unavailable(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client = _FakeDynamoClient(put_raises=_client_error("ResourceNotFoundException", "PutItem"))
+        client = _FakeDynamoClient(
+            put_raises=client_error("ResourceNotFoundException", operation="PutItem")
+        )
         store = _make_store(client, monkeypatch)
         with pytest.raises(MissionMemoryUnavailableError, match="not found"):
             store.write_memory(_session(), "complete", "criteria_met", "L", [])
@@ -340,7 +344,9 @@ class TestWriteMemory:
     ) -> None:
         # On the write path ValidationException means a malformed item — a
         # bug, not absent infrastructure — so it must NOT map to unavailable.
-        client = _FakeDynamoClient(put_raises=_client_error("ValidationException", "PutItem"))
+        client = _FakeDynamoClient(
+            put_raises=client_error("ValidationException", operation="PutItem")
+        )
         store = _make_store(client, monkeypatch)
         with pytest.raises(MissionMemoryError) as excinfo:
             store.write_memory(_session(), "complete", "criteria_met", "L", [])
@@ -425,14 +431,14 @@ class TestSearchSimilar:
     def test_absent_or_backfilling_index_is_unavailable(
         self, code: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        client = _FakeDynamoClient(search_raises=_client_error(code, "SearchVectors"))
+        client = _FakeDynamoClient(search_raises=client_error(code, operation="SearchVectors"))
         store = _make_store(client, monkeypatch)
         with pytest.raises(MissionMemoryUnavailableError, match="backfilling"):
             store.search_similar("directive")
 
     def test_other_client_error_is_a_hard_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = _FakeDynamoClient(
-            search_raises=_client_error("AccessDeniedException", "SearchVectors")
+            search_raises=client_error("AccessDeniedException", operation="SearchVectors")
         )
         store = _make_store(client, monkeypatch)
         with pytest.raises(MissionMemoryError) as excinfo:
@@ -548,7 +554,9 @@ class TestListMemories:
             store.list_memories(limit=0)
 
     def test_resource_not_found_is_unavailable(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client = _FakeDynamoClient(scan_raises=_client_error("ResourceNotFoundException", "Scan"))
+        client = _FakeDynamoClient(
+            scan_raises=client_error("ResourceNotFoundException", operation="Scan")
+        )
         store = _make_store(client, monkeypatch)
         with pytest.raises(MissionMemoryUnavailableError, match="not found"):
             store.list_memories()
@@ -570,7 +578,7 @@ class TestResolution:
         monkeypatch.setenv("GCO_PROJECT_NAME", "widget")
 
         def _raise(name: str, **kwargs: Any) -> str:
-            raise _client_error("ParameterNotFound", "GetParameter")
+            raise client_error("ParameterNotFound", operation="GetParameter")
 
         monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _raise)
         store = MissionMemoryStore()

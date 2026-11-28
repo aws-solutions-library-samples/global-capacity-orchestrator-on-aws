@@ -22,13 +22,10 @@ from cli.capacity.traffic_dial import (
 )
 from cli.config import GCOConfig
 from cli.main import cli
+from tests._aws import client_error
 
 EAST_ARN = "arn:aws:globalaccelerator::123:accelerator/a/listener/l/endpoint-group/east"
 WEST_ARN = "arn:aws:globalaccelerator::123:accelerator/a/listener/l/endpoint-group/west"
-
-
-def _client_error(code: str, operation: str = "Operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
 @pytest.fixture
@@ -133,7 +130,7 @@ class TestControllerState:
 
     def test_absent_state_is_none(self, manager):
         dial_manager, ssm, _ = manager
-        ssm.get_parameter.side_effect = _client_error("ParameterNotFound", "GetParameter")
+        ssm.get_parameter.side_effect = client_error("ParameterNotFound", operation="GetParameter")
         assert dial_manager.read_controller_state() is None
 
     @pytest.mark.parametrize("raw", ["not json", json.dumps([1, 2])])
@@ -144,7 +141,9 @@ class TestControllerState:
 
     def test_other_ssm_errors_propagate(self, manager):
         dial_manager, ssm, _ = manager
-        ssm.get_parameter.side_effect = _client_error("AccessDeniedException", "GetParameter")
+        ssm.get_parameter.side_effect = client_error(
+            "AccessDeniedException", operation="GetParameter"
+        )
         with pytest.raises(ClientError):
             dial_manager.read_controller_state()
 
@@ -186,9 +185,9 @@ class TestGetStatus:
     def test_describe_failure_is_a_traffic_dial_error(self, manager):
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
-        ssm.get_parameter.side_effect = _client_error("ParameterNotFound", "GetParameter")
-        ga.describe_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "DescribeEndpointGroup"
+        ssm.get_parameter.side_effect = client_error("ParameterNotFound", operation="GetParameter")
+        ga.describe_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="DescribeEndpointGroup"
         )
 
         with pytest.raises(TrafficDialError, match="Failed to describe"):
@@ -277,8 +276,8 @@ class TestSetDial:
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
-        ga.update_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "UpdateEndpointGroup"
+        ga.update_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="UpdateEndpointGroup"
         )
 
         with pytest.raises(TrafficDialError, match="Failed to change"):
@@ -290,7 +289,7 @@ class TestSetDial:
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
-        ssm.get_parameter.side_effect = _client_error("ParameterNotFound", "GetParameter")
+        ssm.get_parameter.side_effect = client_error("ParameterNotFound", operation="GetParameter")
         calls = []
         ssm.put_parameter.side_effect = lambda **kwargs: calls.append("put_override")
         ga.update_endpoint_group.side_effect = lambda **kwargs: (
@@ -305,8 +304,10 @@ class TestSetDial:
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
-        ssm.get_parameter.side_effect = _client_error("ParameterNotFound", "GetParameter")
-        ssm.put_parameter.side_effect = _client_error("AccessDeniedException", "PutParameter")
+        ssm.get_parameter.side_effect = client_error("ParameterNotFound", operation="GetParameter")
+        ssm.put_parameter.side_effect = client_error(
+            "AccessDeniedException", operation="PutParameter"
+        )
 
         with pytest.raises(TrafficDialError, match="the dial was not changed"):
             dial_manager.set_dial("us-west-2", 0)
@@ -317,9 +318,9 @@ class TestSetDial:
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
-        ssm.get_parameter.side_effect = _client_error("ParameterNotFound", "GetParameter")
-        ga.update_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "UpdateEndpointGroup"
+        ssm.get_parameter.side_effect = client_error("ParameterNotFound", operation="GetParameter")
+        ga.update_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="UpdateEndpointGroup"
         )
 
         with pytest.raises(TrafficDialError, match="the override was removed"):
@@ -332,8 +333,8 @@ class TestSetDial:
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
         ssm.get_parameter.return_value = {"Parameter": {"Value": "50"}}
-        ga.update_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "UpdateEndpointGroup"
+        ga.update_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="UpdateEndpointGroup"
         )
 
         with pytest.raises(TrafficDialError, match="the override was restored to 50"):
@@ -346,11 +347,13 @@ class TestSetDial:
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
-        ssm.get_parameter.side_effect = _client_error("ParameterNotFound", "GetParameter")
-        ga.update_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "UpdateEndpointGroup"
+        ssm.get_parameter.side_effect = client_error("ParameterNotFound", operation="GetParameter")
+        ga.update_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="UpdateEndpointGroup"
         )
-        ssm.delete_parameter.side_effect = _client_error("ThrottlingException", "DeleteParameter")
+        ssm.delete_parameter.side_effect = client_error(
+            "ThrottlingException", operation="DeleteParameter"
+        )
 
         with pytest.raises(TrafficDialError) as excinfo:
             dial_manager.set_dial("us-west-2", 25)
@@ -363,7 +366,9 @@ class TestSetDial:
         dial_manager, ssm, ga = manager
         _registry_pages(ssm)
         _describe_groups(ga, {EAST_ARN: 100.0, WEST_ARN: 100.0})
-        ssm.get_parameter.side_effect = _client_error("AccessDeniedException", "GetParameter")
+        ssm.get_parameter.side_effect = client_error(
+            "AccessDeniedException", operation="GetParameter"
+        )
 
         with pytest.raises(TrafficDialError, match="nothing was changed"):
             dial_manager.set_dial("us-west-2", 25)
@@ -382,12 +387,16 @@ class TestClearOverride:
 
     def test_returns_false_when_no_override_existed(self, manager):
         dial_manager, ssm, _ = manager
-        ssm.delete_parameter.side_effect = _client_error("ParameterNotFound", "DeleteParameter")
+        ssm.delete_parameter.side_effect = client_error(
+            "ParameterNotFound", operation="DeleteParameter"
+        )
         assert dial_manager.clear_override("us-west-2") is False
 
     def test_other_errors_propagate(self, manager):
         dial_manager, ssm, _ = manager
-        ssm.delete_parameter.side_effect = _client_error("AccessDeniedException", "DeleteParameter")
+        ssm.delete_parameter.side_effect = client_error(
+            "AccessDeniedException", operation="DeleteParameter"
+        )
         with pytest.raises(ClientError):
             dial_manager.clear_override("us-west-2")
 

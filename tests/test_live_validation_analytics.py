@@ -34,6 +34,7 @@ from scripts.live_release_validation.checks import analytics as checks_analytics
 from scripts.live_release_validation.cleanup import analytics as cleanup_analytics
 from scripts.live_release_validation.models import RunSettings
 from scripts.live_release_validation.ownership import analytics_resources
+from tests._aws import client_error
 
 _REGION = "us-east-2"
 _ACCOUNT = "123456789012"
@@ -95,11 +96,6 @@ def _deployment(**overrides: str) -> dict[str, str]:
     return deployment
 
 
-def _client_error(code: str | None, operation: str = "Operation") -> ClientError:
-    error = {"Code": code, "Message": "message"} if code else {}
-    return ClientError({"Error": error}, operation)  # type: ignore[arg-type]
-
-
 def _done(returncode: int = 0, stdout: str = "", stderr: str = "") -> Any:
     return subprocess.CompletedProcess(["gco"], returncode, stdout=stdout, stderr=stderr)
 
@@ -156,7 +152,7 @@ def _cognito(*subs: str, missing_after: bool = False) -> MagicMock:
     cognito = MagicMock()
     answers: list[Any] = [{"UserAttributes": [{"Name": "sub", "Value": sub}]} for sub in subs]
     if missing_after:
-        answers.append(_client_error("UserNotFoundException"))
+        answers.append(client_error("UserNotFoundException"))
     cognito.admin_get_user.side_effect = answers
     return cognito
 
@@ -184,8 +180,7 @@ def _sagemaker(*profiles: Any, tags: dict[str, str] | None = None) -> MagicMock:
     """A SageMaker client whose ``DescribeUserProfile`` answers each profile in turn."""
     sagemaker = MagicMock()
     sagemaker.describe_user_profile.side_effect = [
-        profile if profile is not None else _client_error("ResourceNotFound")
-        for profile in profiles
+        profile if profile is not None else client_error("ResourceNotFound") for profile in profiles
     ]
     owner = {checks_analytics.PROFILE_OWNER_TAG: _SUB} if tags is None else tags
     sagemaker.list_tags.return_value = {"Tags": [{"Key": k, "Value": v} for k, v in owner.items()]}
@@ -427,7 +422,7 @@ class TestSmallHelpers:
         ],
     )
     def test_missing_names_the_absent_codes(self, code: str | None, missing: bool) -> None:
-        assert checks_analytics._missing(_client_error(code)) is missing
+        assert checks_analytics._missing(client_error(code)) is missing
 
     def test_names_are_run_scoped_under_the_project_prefix(self) -> None:
         prefix = f"{_PROJECT}-lv{hashlib.sha256(b'run-123').hexdigest()[:8]}2"
@@ -615,7 +610,7 @@ class TestUsernameRule:
 
     def test_users_add_refuses_the_name_before_cognito_sees_it(self) -> None:
         cognito = MagicMock()
-        cognito.admin_get_user.side_effect = _client_error("UserNotFoundException")
+        cognito.admin_get_user.side_effect = client_error("UserNotFoundException")
         gco = _Gco(_done(1, stderr="Cannot create user 'gco-live_refused': rule"))
         assert self._check(gco, cognito) == {"username": "gco-live_refused", "refused": True}
         assert gco.calls[0]["args"] == [
@@ -648,7 +643,7 @@ class TestUsernameRule:
 
     def test_an_unexpected_cognito_error_propagates(self) -> None:
         cognito = MagicMock()
-        cognito.admin_get_user.side_effect = _client_error("AccessDeniedException")
+        cognito.admin_get_user.side_effect = client_error("AccessDeniedException")
         with pytest.raises(ClientError):
             self._check(_Gco(_done(1, stderr="Cannot create user")), cognito)
 
@@ -732,15 +727,15 @@ class TestDescribeHelpers:
         sagemaker = MagicMock()
         sagemaker.describe_user_profile.side_effect = [
             {"Status": "InService"},
-            _client_error("ResourceNotFound"),
+            client_error("ResourceNotFound"),
         ]
         sagemaker.describe_space.side_effect = [
             {"Status": "Pending"},
-            _client_error("ResourceNotFound"),
+            client_error("ResourceNotFound"),
         ]
         sagemaker.describe_app.side_effect = [
             {"Status": "Pending"},
-            _client_error("ResourceNotFound"),
+            client_error("ResourceNotFound"),
         ]
         assert checks_analytics._profile(sagemaker, _DOMAIN, "u") == {"Status": "InService"}
         assert checks_analytics._profile(sagemaker, _DOMAIN, "u") is None
@@ -762,7 +757,7 @@ class TestDescribeHelpers:
     )
     def test_other_errors_propagate(self, method: str, reader: Any) -> None:
         sagemaker = MagicMock()
-        getattr(sagemaker, method).side_effect = _client_error("ThrottlingException")
+        getattr(sagemaker, method).side_effect = client_error("ThrottlingException")
         with pytest.raises(ClientError):
             reader(sagemaker, _DOMAIN, "x")
 
@@ -1033,7 +1028,7 @@ class TestStartHomeProbe:
         sagemaker.create_studio_lifecycle_config.return_value = {
             "StudioLifecycleConfigArn": _LCC_ARN
         }
-        sagemaker.describe_user_profile.side_effect = _client_error("ResourceNotFound")
+        sagemaker.describe_user_profile.side_effect = client_error("ResourceNotFound")
         with _patched(), pytest.raises(_ValidationError, match="is still None after 600s"):
             checks_analytics._start_home_probe(
                 ctx, sagemaker, _deployment(), checks_analytics._names(ctx, 1)
@@ -1069,8 +1064,8 @@ class TestFinishHomeProbe:
     def test_the_app_wrote_into_the_users_directory(self) -> None:
         report = {"uid": 1000, "gid": 100, "entries": ["notebook.ipynb"], "writable": True}
         ctx, sagemaker, s3 = self._environment(
-            [_client_error("ResourceNotFound"), {"Status": "Pending"}, {"Status": "InService"}],
-            [_client_error("NoSuchKey"), _client_error("404"), report],
+            [client_error("ResourceNotFound"), {"Status": "Pending"}, {"Status": "InService"}],
+            [client_error("NoSuchKey"), client_error("404"), report],
         )
         assert self._finish(ctx, sagemaker) == {
             "lifecycle_config": "probe",
@@ -1099,13 +1094,13 @@ class TestFinishHomeProbe:
 
     def test_a_report_that_never_arrives_gives_up_at_the_deadline(self) -> None:
         ctx, sagemaker, s3 = self._environment([{"Status": "InService"}], [])
-        s3.get_object.side_effect = _client_error("NoSuchKey")
+        s3.get_object.side_effect = client_error("NoSuchKey")
         with pytest.raises(_ValidationError, match="wrote no report in 600s"):
             self._finish(ctx, sagemaker)
 
     def test_another_s3_error_propagates(self) -> None:
         ctx, sagemaker, _s3 = self._environment(
-            [{"Status": "InService"}], [_client_error("AccessDenied")]
+            [{"Status": "InService"}], [client_error("AccessDenied")]
         )
         with pytest.raises(ClientError):
             self._finish(ctx, sagemaker)
@@ -1241,7 +1236,7 @@ class TestProfileRemoval:
         sagemaker = _sagemaker(_profile("second"), profile_after)
         sagemaker.describe_space.side_effect = [
             {"Status": "InService"},
-            space_after if space_after is not None else _client_error("ResourceNotFound"),
+            space_after if space_after is not None else client_error("ResourceNotFound"),
         ]
         return sagemaker
 
@@ -1307,7 +1302,7 @@ class TestProfileRemoval:
         cognito = _cognito(_SUB)
         cognito.admin_get_user.side_effect = [
             {"UserAttributes": [{"Name": "sub", "Value": _SUB}]},
-            _client_error("AccessDeniedException"),
+            client_error("AccessDeniedException"),
         ]
         with pytest.raises(ClientError):
             self._check(_Gco(*self._results()), self._sagemaker(), cognito)
@@ -1567,9 +1562,9 @@ class TestCleanup:
         )
         sagemaker.delete_studio_lifecycle_config.side_effect = [
             None,
-            _client_error("ResourceNotFound"),
+            client_error("ResourceNotFound"),
         ]
-        efs.describe_file_systems.side_effect = _client_error("FileSystemNotFound")
+        efs.describe_file_systems.side_effect = client_error("FileSystemNotFound")
         assert cleanup_analytics.cleanup_analytics_residue(ctx) == {
             "deleted_lifecycle_configs": [f"{_REGION}:a"],
             "absent_lifecycle_configs": [f"{_REGION}:b"],
@@ -1594,7 +1589,7 @@ class TestCleanup:
             domain={"region": _REGION, "home_efs_id": _HOME_EFS},
         )
         sagemaker.delete_studio_lifecycle_config.side_effect = [
-            _client_error("AccessDeniedException"),
+            client_error("AccessDeniedException"),
             None,
         ]
         efs.describe_file_systems.return_value = {"FileSystems": [{"FileSystemId": _HOME_EFS}]}
@@ -1613,7 +1608,7 @@ class TestCleanup:
         ctx, _sagemaker_client, efs = self._environment(
             domain={"region": _REGION, "home_efs_id": _HOME_EFS}
         )
-        efs.describe_file_systems.side_effect = _client_error("AccessDeniedException")
+        efs.describe_file_systems.side_effect = client_error("AccessDeniedException")
         with pytest.raises(
             cleanup_analytics.AnalyticsResidueError,
             match=f"home EFS {_HOME_EFS}: AccessDeniedException",
@@ -1651,14 +1646,14 @@ class TestStripDeletedAnalyticsResources:
         """``None`` makes the service answer ResourceNotFoundException."""
         cognito = MagicMock()
         if pool is None:
-            cognito.describe_user_pool.side_effect = _client_error("ResourceNotFoundException")
+            cognito.describe_user_pool.side_effect = client_error("ResourceNotFoundException")
         elif isinstance(pool, BaseException):
             cognito.describe_user_pool.side_effect = pool
         else:
             cognito.describe_user_pool.return_value = {"UserPool": {"Id": _POOL}}
         emr = MagicMock()
         if application is None:
-            emr.get_application.side_effect = _client_error("ResourceNotFoundException")
+            emr.get_application.side_effect = client_error("ResourceNotFoundException")
         elif isinstance(application, BaseException):
             emr.get_application.side_effect = application
         else:
@@ -1765,7 +1760,7 @@ class TestStripDeletedAnalyticsResources:
 
     @pytest.mark.parametrize("service", ["cognito-idp", "emr-serverless"])
     def test_an_unexpected_error_propagates(self, service: str) -> None:
-        denied = _client_error("AccessDeniedException")
+        denied = client_error("AccessDeniedException")
         if service == "cognito-idp":
             ctx, _cognito, _emr = self._environment(pool=denied)
             arn = self._POOL_ARN

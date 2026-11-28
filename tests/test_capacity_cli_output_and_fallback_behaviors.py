@@ -27,13 +27,11 @@ from cli.commands.capacity_cmd import (
 )
 from cli.config import GCOConfig
 from gco.bedrock import BEDROCK_FTU_FORM_ERROR_CODE, BEDROCK_FTU_REMEDIATION
+from tests._aws import client_error
 
 
 def _ftu_error() -> ClientError:
-    return ClientError(
-        {"Error": {"Code": BEDROCK_FTU_FORM_ERROR_CODE, "Message": "form required"}},
-        "Converse",
-    )
+    return client_error(BEDROCK_FTU_FORM_ERROR_CODE, message="form required", operation="Converse")
 
 
 def _config(output_format: str = "table") -> GCOConfig:
@@ -924,9 +922,7 @@ def test_commands_that_call_ec2_directly_expand_the_alias(
 
 
 def _resource_not_found() -> ClientError:
-    return ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "no table"}}, "Query"
-    )
+    return client_error("ResourceNotFoundException", message="no table", operation="Query")
 
 
 @pytest.mark.parametrize(

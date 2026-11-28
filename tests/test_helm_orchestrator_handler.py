@@ -24,6 +24,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from tests._aws import client_error
 from tests._lambda_imports import load_lambda_module
 
 _STATE_MACHINE_ARN = "arn:aws:states:us-east-1:123456789012:stateMachine:HelmInstall"
@@ -98,10 +99,6 @@ def _stored_parameters(ssm):
     return {call.kwargs["Name"]: call.kwargs["Value"] for call in ssm.put_parameter.call_args_list}
 
 
-def _client_error(code, operation):
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
-
-
 class _FakeSsm:
     """Dict-backed SSM client that keeps every call in ``events``, in order.
 
@@ -123,7 +120,7 @@ class _FakeSsm:
         if self.read_error is not None:
             raise self.read_error
         if Name not in self.parameters:
-            raise _client_error("ParameterNotFound", "GetParameter")
+            raise client_error("ParameterNotFound", operation="GetParameter")
         return {"Parameter": {"Name": Name, "Type": "String", "Value": self.parameters[Name]}}
 
     def put_parameter(self, **kwargs):
@@ -139,7 +136,7 @@ class _FakeSsm:
         if Name in self.delete_errors:
             raise self.delete_errors[Name]
         if Name not in self.parameters:
-            raise _client_error("ParameterNotFound", "DeleteParameter")
+            raise client_error("ParameterNotFound", operation="DeleteParameter")
         del self.parameters[Name]
 
 
@@ -840,7 +837,10 @@ class TestReplayInputParts:
 
     @pytest.mark.parametrize(
         "error",
-        [_client_error("AccessDeniedException", "GetParameter"), RuntimeError("network down")],
+        [
+            client_error("AccessDeniedException", operation="GetParameter"),
+            RuntimeError("network down"),
+        ],
     )
     def test_a_failed_read_of_the_previous_input_is_logged_and_skips_the_cleanup(
         self, orchestrator, caplog, error
@@ -871,7 +871,9 @@ class TestReplayInputParts:
         # Part 1 is already gone; part 2 cannot be deleted; part 3 can.
         ssm.parameters.update({stale[1]: "x", stale[2]: "y"})
         ssm.parameters[_INPUT_NAME] = f"chunked:v1:3:{'b' * 64}"
-        ssm.delete_errors[stale[1]] = _client_error("AccessDeniedException", "DeleteParameter")
+        ssm.delete_errors[stale[1]] = client_error(
+            "AccessDeniedException", operation="DeleteParameter"
+        )
 
         with caplog.at_level(logging.WARNING):
             self._run(orchestrator, ssm, self._props())

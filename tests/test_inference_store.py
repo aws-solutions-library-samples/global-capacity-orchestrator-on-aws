@@ -16,9 +16,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
-
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": "test"}}, "op")
+from tests._aws import client_error
 
 
 @pytest.fixture
@@ -67,12 +65,12 @@ class TestCreateEndpoint:
         assert result["created_by"] == "alice"
 
     def test_duplicate_raises_value_error(self, store, mock_table):
-        mock_table.put_item.side_effect = _client_error("ConditionalCheckFailedException")
+        mock_table.put_item.side_effect = client_error("ConditionalCheckFailedException")
         with pytest.raises(ValueError, match="already exists"):
             store.create_endpoint("dup", spec={}, target_regions=["us-east-1"])
 
     def test_other_client_error_propagates(self, store, mock_table):
-        mock_table.put_item.side_effect = _client_error("InternalServerError")
+        mock_table.put_item.side_effect = client_error("InternalServerError")
         with pytest.raises(ClientError):
             store.create_endpoint("ep", spec={}, target_regions=["us-east-1"])
 
@@ -183,7 +181,7 @@ class TestUpdateDesiredState:
         assert "desired_state = :expected_desired_state" in kwargs["ConditionExpression"]
 
     def test_returns_none_when_condition_fails(self, store, mock_table):
-        mock_table.update_item.side_effect = _client_error("ConditionalCheckFailedException")
+        mock_table.update_item.side_effect = client_error("ConditionalCheckFailedException")
         assert store.update_desired_state("nope", "running", expected_lifecycle_id="life-1") is None
 
     def test_ordinary_state_requires_lifecycle_identity(self, store, mock_table):
@@ -214,7 +212,7 @@ class TestUpdateSpec:
         assert "updated_at = :expected_updated_at" in call_kwargs["ConditionExpression"]
 
     def test_returns_none_when_condition_fails(self, store, mock_table):
-        mock_table.update_item.side_effect = _client_error("ConditionalCheckFailedException")
+        mock_table.update_item.side_effect = client_error("ConditionalCheckFailedException")
         assert store.update_spec("nope", {}, expected_lifecycle_id="life-1") is None
 
     def test_rejects_mooncake_canary_before_update(self, store, mock_table):
@@ -263,7 +261,7 @@ class TestDeleteEndpoint:
         )
 
     def test_returns_false_when_not_found(self, store, mock_table):
-        mock_table.delete_item.side_effect = _client_error("ConditionalCheckFailedException")
+        mock_table.delete_item.side_effect = client_error("ConditionalCheckFailedException")
         assert store.delete_endpoint("nope") is False
 
 
@@ -284,7 +282,7 @@ class TestScaleEndpoint:
         assert kwargs["ExpressionAttributeNames"]["#mooncake"] == "mooncake"
 
     def test_returns_none_when_condition_fails(self, store, mock_table):
-        mock_table.update_item.side_effect = _client_error("ConditionalCheckFailedException")
+        mock_table.update_item.side_effect = client_error("ConditionalCheckFailedException")
         assert store.scale_endpoint("nope", 3, expected_lifecycle_id="life-1") is None
 
 
@@ -307,7 +305,7 @@ class TestUpdateRegionStatus:
         assert status["error"] == "OOM"
 
     def test_logs_on_failure(self, store, mock_table, caplog):
-        mock_table.update_item.side_effect = _client_error("InternalServerError")
+        mock_table.update_item.side_effect = client_error("InternalServerError")
         import logging
 
         with caplog.at_level(logging.ERROR):
@@ -529,7 +527,7 @@ class _ConditionalInterleavingTable:
         elif valid and ":deleted" in values:
             valid = item.get("desired_state") != values[":deleted"]
         if not valid:
-            raise _client_error("ConditionalCheckFailedException")
+            raise client_error("ConditionalCheckFailedException")
         region = kwargs["ExpressionAttributeNames"]["#r"]
         item.setdefault("region_status", {})[region] = values[":s"]
         item["updated_at"] = values[":u"]
@@ -550,7 +548,7 @@ class _ConditionalInterleavingTable:
         if ":deleted" in values:
             valid = valid and item.get("desired_state") == values[":deleted"]
         if not valid:
-            raise _client_error("ConditionalCheckFailedException")
+            raise client_error("ConditionalCheckFailedException")
         self.item = None
         return {}
 

@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from cli import (
     _container_runtime,
@@ -28,12 +27,9 @@ from cli.cost_analytics import AthenaQueryError, CostAnalytics
 from cli.dag import DagDefinition, DagRunner, DagStep, get_dag_runner
 from cli.images import ImageManager
 from cli.models import ModelManager
+from tests._aws import client_error
 
 _DIGEST = "a" * 64
-
-
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, "Operation")
 
 
 def test_acyclic_dag_recursion_resumes_parent_dependency_loop(tmp_path: Path) -> None:
@@ -174,7 +170,7 @@ def test_image_init_suppresses_generic_already_exists_client_error() -> None:
         (Exception,),
         {},
     )
-    ecr.create_repository.side_effect = _client_error("RepositoryAlreadyExistsException")
+    ecr.create_repository.side_effect = client_error("RepositoryAlreadyExistsException")
     manager._ecr_client = lambda: ecr
 
     result = manager.init("service")
@@ -187,7 +183,7 @@ def test_image_init_suppresses_generic_already_exists_client_error() -> None:
     "response_or_error",
     [
         {"lifecyclePolicyText": ""},
-        _client_error("LifecyclePolicyNotFoundException"),
+        client_error("LifecyclePolicyNotFoundException"),
     ],
 )
 def test_image_lifecycle_get_returns_empty_for_absent_policy(response_or_error: object) -> None:

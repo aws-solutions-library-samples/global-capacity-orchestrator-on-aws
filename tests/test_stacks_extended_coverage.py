@@ -35,6 +35,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from tests._aws import client_error
+
 
 @pytest.fixture
 def stacks_module(monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -555,10 +557,6 @@ class TestCleanupBackupVault:
         backup.describe_backup_vault.assert_not_called()
 
 
-def _client_error(code: str, operation: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
-
-
 class TestStopBackupVaultJobs:
     """``ListBackupJobs`` takes one state per call; every unfinished job gets a stop request."""
 
@@ -611,8 +609,8 @@ class TestStopBackupVaultJobs:
             }
         )
         backup.stop_backup_job.side_effect = [
-            _client_error("InvalidRequestException", "StopBackupJob"),
-            _client_error("ResourceNotFoundException", "StopBackupJob"),
+            client_error("InvalidRequestException", operation="StopBackupJob"),
+            client_error("ResourceNotFoundException", operation="StopBackupJob"),
         ]
 
         outcome = manager._stop_backup_vault_jobs(backup, "vault")
@@ -628,7 +626,9 @@ class TestStopBackupVaultJobs:
 
     def test_other_failures_are_recorded_not_raised(self, manager: Any) -> None:
         backup = self._backup({"RUNNING": [{"BackupJobId": "job-1", "BackupVaultName": "vault"}]})
-        backup.stop_backup_job.side_effect = _client_error("AccessDeniedException", "StopBackupJob")
+        backup.stop_backup_job.side_effect = client_error(
+            "AccessDeniedException", operation="StopBackupJob"
+        )
         outcome = manager._stop_backup_vault_jobs(backup, "vault")
         assert outcome["stopped"] == [] and outcome["unstoppable"] == []
         assert outcome["errors"][0]["error"].startswith("ClientError: ")

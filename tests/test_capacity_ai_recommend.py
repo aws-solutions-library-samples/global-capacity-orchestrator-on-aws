@@ -46,6 +46,7 @@ from cli.capacity.checker import CapacityBlockLookupError
 from cli.capacity.models import CapacityCheckError, InstanceTypeInfo
 from cli.capacity.multi_region import RegionCapacity
 from cli.config import GCOConfig
+from tests._aws import client_error
 
 
 def _advisor(bedrock_region: str | None = None) -> BedrockCapacityAdvisor:
@@ -74,11 +75,6 @@ def _info(**overrides: Any) -> InstanceTypeInfo:
     }
     values.update(overrides)
     return InstanceTypeInfo(**values)
-
-
-def _client_error(code: str | None) -> ClientError:
-    error = {"Code": code, "Message": "no"} if code else {}
-    return ClientError({"Error": error}, "Operation")  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -401,7 +397,7 @@ def test_unknown_usage_classes_stay_unknown_in_the_spec() -> None:
 
 
 def test_gap_codes_come_from_aws_or_from_the_error_wrapped() -> None:
-    throttled = _client_error("Throttling")
+    throttled = client_error("Throttling")
     wrapped = CapacityCheckError("Could not check instance availability")
     wrapped.__cause__ = throttled
     assert _error_code(throttled) == "Throttling"
@@ -410,7 +406,7 @@ def test_gap_codes_come_from_aws_or_from_the_error_wrapped() -> None:
         _error_code(CapacityBlockLookupError("us-east-1", 24, "UnauthorizedOperation", "denied"))
         == "UnauthorizedOperation"
     )
-    assert _error_code(_client_error(None)) == "ClientError"
+    assert _error_code(client_error(None)) == "ClientError"
     assert _error_code(RuntimeError("boom")) == "RuntimeError"
 
 

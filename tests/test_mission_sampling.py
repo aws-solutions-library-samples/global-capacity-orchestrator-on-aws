@@ -38,6 +38,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from tests._aws import client_error
+
 # Mirror the path-injection pattern used by every other Mission test:
 # ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, so test
 # files have to do the same before the imports below resolve.
@@ -2312,12 +2314,7 @@ class TestFTUFormIsAHardError:
 
     @staticmethod
     def _ftu_client_error() -> Any:
-        from botocore.exceptions import ClientError
-
-        return ClientError(
-            {"Error": {"Code": "FTUFormNotFilled", "Message": "not filled"}},
-            "Converse",
-        )
+        return client_error("FTUFormNotFilled", message="not filled", operation="Converse")
 
     @staticmethod
     def _raises(expected: type[BaseException]) -> Any:

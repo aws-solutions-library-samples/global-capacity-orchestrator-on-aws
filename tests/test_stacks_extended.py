@@ -25,6 +25,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 
+from tests._aws import client_error
+
 
 class _FakePopenProcess:
     """Deterministic ``Popen`` process used by direct ``_run_cdk`` tests."""
@@ -636,14 +638,10 @@ class TestIsBootstrapped:
 
     @staticmethod
     def _missing() -> ClientError:
-        return ClientError(
-            {
-                "Error": {
-                    "Code": "ValidationError",
-                    "Message": "Stack with id CDKToolkit does not exist",
-                }
-            },
-            "DescribeStacks",
+        return client_error(
+            "ValidationError",
+            message="Stack with id CDKToolkit does not exist",
+            operation="DescribeStacks",
         )
 
     @patch("boto3.client")

@@ -36,6 +36,7 @@ from click.testing import CliRunner
 
 from cli.stacks import CDK_TERMINATE_GRACE_SECONDS
 from cli.stacks import StackManager as _StackManager
+from tests._aws import client_error
 from tests._minimal_cdk_context import minimal_context
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -48,10 +49,6 @@ _REAL_COLLECT_IMPLICIT_LOG_GROUPS = _StackManager._collect_implicit_log_groups
 _REAL_CLEANUP_IMPLICIT_LOG_GROUPS = _StackManager._cleanup_implicit_log_groups
 _REAL_CLEANUP_EKS_SECURITY_GROUPS = _StackManager._cleanup_eks_security_groups
 _REAL_CLEANUP_CLUSTER_VOLUMES = _StackManager._cleanup_cluster_volumes
-
-
-def _client_error(code: str, message: str = "failure", operation: str = "operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
 
 
 class _ContextNode:
@@ -1078,7 +1075,7 @@ def test_addons_install_fence_and_state_machine_paths() -> None:
     assert "teardown is active" in formatter.print_error.call_args.args[0]
 
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = _stack_resources_client(
@@ -1096,7 +1093,7 @@ def test_addons_install_fence_and_state_machine_paths() -> None:
 
     ssm.reset_mock()
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = _stack_resources_client(_INSTALL_MACHINE_RESOURCE)
@@ -1162,11 +1159,11 @@ def test_addons_install_reports_an_unreadable_stack() -> None:
 
     ssm = MagicMock()
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = MagicMock()
-    cfn.get_paginator.return_value.paginate.side_effect = _client_error("ValidationError")
+    cfn.get_paginator.return_value.paginate.side_effect = client_error("ValidationError")
     formatter = MagicMock()
     with patch("boto3.client", side_effect=[ssm, cfn]):
         assert stacks_cmd._addons_install_one(formatter, "gco", "us-east-1") is False
@@ -1867,7 +1864,7 @@ def test_addons_install_propagates_unexpected_fence_error_to_read_failure() -> N
     from cli.commands import stacks_cmd
 
     ssm = MagicMock()
-    ssm.get_parameter.side_effect = _client_error("AccessDeniedException")
+    ssm.get_parameter.side_effect = client_error("AccessDeniedException")
     formatter = MagicMock()
     with patch("boto3.client", return_value=ssm):
         assert stacks_cmd._addons_install_one(formatter, "gco", "us-east-1") is False
@@ -1879,7 +1876,7 @@ def test_addons_install_reports_start_execution_failure() -> None:
 
     ssm = MagicMock()
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = _stack_resources_client(_INSTALL_MACHINE_RESOURCE)
@@ -3940,8 +3937,8 @@ def test_describe_stack_target_treats_missing_exact_and_named_stack_as_absent(
 ) -> None:
     stack_manager._get_destroy_region = MagicMock(return_value="us-east-1")
     client = MagicMock()
-    client.describe_stacks.side_effect = _client_error(
-        "ValidationError", "Stack does not exist", "DescribeStacks"
+    client.describe_stacks.side_effect = client_error(
+        "ValidationError", message="Stack does not exist", operation="DescribeStacks"
     )
     with patch("boto3.client", return_value=client):
         assert (
@@ -4189,7 +4186,7 @@ def test_change_set_inspection_cancellation_fails_before_checkpoint(
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     stack_manager._cdk_cancel_event.set()
     client = MagicMock()
-    client.describe_change_set.side_effect = _client_error("ChangeSetNotFound")
+    client.describe_change_set.side_effect = client_error("ChangeSetNotFound")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="inspection cancelled"),
@@ -4718,7 +4715,7 @@ def test_describe_stack_target_propagates_non_missing_client_error(
 ) -> None:
     stack_manager._get_destroy_region = MagicMock(return_value="us-east-1")
     client = MagicMock()
-    client.describe_stacks.side_effect = _client_error("AccessDenied", "denied")
+    client.describe_stacks.side_effect = client_error("AccessDenied", message="denied")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(ClientError),
@@ -4776,8 +4773,8 @@ def test_analytics_dependency_exception_rechecks_actual_imports(
 
 def test_is_bootstrapped_caches_false_after_missing_stack(stack_manager: Any) -> None:
     client = MagicMock()
-    client.describe_stacks.side_effect = _client_error(
-        "ValidationError", "Stack with id CDKToolkit does not exist"
+    client.describe_stacks.side_effect = client_error(
+        "ValidationError", message="Stack with id CDKToolkit does not exist"
     )
     with patch("boto3.client", return_value=client):
         assert stack_manager.is_bootstrapped("eu-west-1") is False
@@ -4798,7 +4795,7 @@ def test_change_set_inspection_retries_until_visible(stack_manager: Any) -> None
     stack_manager._wait_for_stack_settle = MagicMock(return_value="CREATE_COMPLETE")
     client = MagicMock()
     client.describe_change_set.side_effect = [
-        _client_error("ChangeSetNotFound"),
+        client_error("ChangeSetNotFound"),
         response,
     ]
     with (
@@ -5091,7 +5088,7 @@ def test_wait_for_bastion_network_interfaces_handles_absent_and_detached() -> No
 
     def describe_network_interfaces(*, NetworkInterfaceIds: list[str]) -> dict[str, Any]:
         if NetworkInterfaceIds == ["eni-missing"]:
-            raise _client_error("InvalidNetworkInterfaceID.NotFound")
+            raise client_error("InvalidNetworkInterfaceID.NotFound")
         return {"NetworkInterfaces": [{"Status": "available"}]}
 
     ec2.describe_network_interfaces.side_effect = describe_network_interfaces
@@ -5150,8 +5147,8 @@ def test_implicit_log_group_collection_and_cleanup_cover_all_outcomes(
     logs = MagicMock()
     logs.delete_log_group.side_effect = [
         None,
-        _client_error("ResourceNotFoundException"),
-        _client_error("AccessDeniedException"),
+        client_error("ResourceNotFoundException"),
+        client_error("AccessDeniedException"),
         RuntimeError("offline"),
     ]
     details = {
@@ -5221,7 +5218,7 @@ def test_eks_security_group_cleanup_handles_absent_blocked_deleted_and_errors(
     stack_manager: Any,
 ) -> None:
     ec2 = MagicMock()
-    ec2.describe_security_groups.side_effect = _client_error("InvalidGroup.NotFound")
+    ec2.describe_security_groups.side_effect = client_error("InvalidGroup.NotFound")
     with patch("boto3.client", return_value=ec2):
         outcome = _REAL_CLEANUP_EKS_SECURITY_GROUPS(
             stack_manager,
@@ -5267,7 +5264,7 @@ def test_eks_security_group_cleanup_handles_absent_blocked_deleted_and_errors(
     ]
     ec2.delete_security_group.side_effect = [
         None,
-        _client_error("InvalidGroup.NotFound"),
+        client_error("InvalidGroup.NotFound"),
         RuntimeError("cannot delete"),
     ]
     with patch("boto3.client", return_value=ec2):
@@ -5299,7 +5296,7 @@ def test_cluster_volume_cleanup_reports_retained_blocked_deleted_and_failed(
         ],
     }
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     paginator = MagicMock()
     paginator.paginate.return_value = [{"Volumes": [volume]}]
@@ -5320,7 +5317,7 @@ def test_cluster_volume_cleanup_reports_retained_blocked_deleted_and_failed(
         {**volume, "VolumeId": "vol-error"},
     ]
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     paginator = MagicMock()
     paginator.paginate.return_value = [{"Volumes": volumes}]
@@ -5837,7 +5834,7 @@ def test_strict_resource_resolution_recovers_security_group_after_cluster_delete
     )
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": "sg-recovered"}]}
     with patch("boto3.client", side_effect=[eks, ec2]):
@@ -6073,7 +6070,7 @@ def test_eks_security_group_cleanup_rejects_identity_and_delete_errors(
         ]
     }
     ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": []}
-    ec2.delete_security_group.side_effect = _client_error("AccessDeniedException")
+    ec2.delete_security_group.side_effect = client_error("AccessDeniedException")
     with patch("boto3.client", return_value=ec2):
         outcome = _REAL_CLEANUP_EKS_SECURITY_GROUPS(
             stack_manager,
@@ -6091,7 +6088,7 @@ def test_cluster_volume_cleanup_skips_live_cluster_and_records_client_error(
     assert live["cluster_present"] is True
 
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     paginator = MagicMock()
     paginator.paginate.return_value = [
@@ -6107,7 +6104,7 @@ def test_cluster_volume_cleanup_skips_live_cluster_and_records_client_error(
         }
     ]
     ec2.get_paginator.return_value = paginator
-    ec2.delete_volume.side_effect = _client_error("AccessDeniedException")
+    ec2.delete_volume.side_effect = client_error("AccessDeniedException")
     stack_manager._volume_delete_blocked = MagicMock(return_value=None)
     stack_manager._price_surviving_volumes = MagicMock()
     with patch("boto3.client", side_effect=[eks, ec2]):
@@ -6201,7 +6198,7 @@ def test_missing_change_set_noop_requires_authorizer(stack_manager: Any) -> None
         )
     )
     client = MagicMock()
-    client.describe_change_set.side_effect = _client_error("ChangeSetNotFound")
+    client.describe_change_set.side_effect = client_error("ChangeSetNotFound")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="lacks exact authorization"),
@@ -6242,7 +6239,7 @@ def test_strict_resource_resolution_propagates_non_missing_eks_error(
     )
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("AccessDeniedException")
+    eks.describe_cluster.side_effect = client_error("AccessDeniedException")
     with (
         patch("boto3.client", return_value=eks),
         pytest.raises(ClientError),
@@ -6371,7 +6368,7 @@ def test_eks_security_group_cleanup_propagates_describe_access_denial(
     stack_manager: Any,
 ) -> None:
     ec2 = MagicMock()
-    ec2.describe_security_groups.side_effect = _client_error("AccessDeniedException")
+    ec2.describe_security_groups.side_effect = client_error("AccessDeniedException")
     with patch("boto3.client", return_value=ec2):
         outcome = _REAL_CLEANUP_EKS_SECURITY_GROUPS(
             stack_manager,
@@ -6385,7 +6382,7 @@ def test_cluster_volume_cleanup_records_non_missing_cluster_error(
     stack_manager: Any,
 ) -> None:
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("AccessDeniedException")
+    eks.describe_cluster.side_effect = client_error("AccessDeniedException")
     stack_manager._price_surviving_volumes = MagicMock()
     with patch("boto3.client", return_value=eks):
         outcome = _REAL_CLEANUP_CLUSTER_VOLUMES(stack_manager, "gco-us-east-1")
@@ -6668,7 +6665,7 @@ def test_missing_change_set_without_live_target_rejects_noop(
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     stack_manager._describe_stack_target = MagicMock(return_value=None)
     client = MagicMock()
-    client.describe_change_set.side_effect = _client_error("ChangeSetNotFound")
+    client.describe_change_set.side_effect = client_error("ChangeSetNotFound")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="did not create"),
@@ -6741,7 +6738,7 @@ def test_strict_resource_resolution_handles_deleted_cluster_without_vpc(
     )
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     with patch("boto3.client", return_value=eks):
         resolved = stack_manager._resolve_strict_teardown_resources(
             stacks=["gco-us-east-1"],

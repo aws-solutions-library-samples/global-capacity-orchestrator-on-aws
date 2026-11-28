@@ -16,7 +16,7 @@ from types import ModuleType
 
 import boto3
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import EndpointConnectionError
 from click.testing import CliRunner
 from hypothesis import given
 from hypothesis import strategies as st
@@ -34,6 +34,7 @@ from cli.vector_store import (
     VectorStoreUnavailableError,
     demo_corpus_paths,
 )
+from tests._aws import client_error
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -102,10 +103,6 @@ def _client(**kwargs):
     return client
 
 
-def _client_error(code):
-    return ClientError({"Error": {"Code": code, "Message": code}}, "op")
-
-
 class TestSearch:
     def test_request_shape_and_response_parse(self):
         store = _client()
@@ -167,14 +164,14 @@ class TestSearch:
         # after first deploy while the index builds (spike finding); that
         # must read as "not there yet", not a hard failure.
         store = _client()
-        store._dynamodb_client = _FakeDynamo(error=_client_error(code))
+        store._dynamodb_client = _FakeDynamo(error=client_error(code))
 
         with pytest.raises(VectorStoreUnavailableError, match=code):
             store.search("q")
 
     def test_other_client_errors_stay_hard_failures(self):
         store = _client()
-        store._dynamodb_client = _FakeDynamo(error=_client_error("AccessDeniedException"))
+        store._dynamodb_client = _FakeDynamo(error=client_error("AccessDeniedException"))
 
         with pytest.raises(VectorStoreError, match="search failed") as exc_info:
             store.search("q")
@@ -244,7 +241,7 @@ class TestStatus:
 
     def test_missing_table_maps_to_unavailable(self):
         store = _client()
-        store._dynamodb_client = _FakeDynamo(error=_client_error("ResourceNotFoundException"))
+        store._dynamodb_client = _FakeDynamo(error=client_error("ResourceNotFoundException"))
 
         with pytest.raises(VectorStoreUnavailableError, match="not found"):
             store.status()
@@ -444,7 +441,7 @@ class TestIngestLimits:
 class TestSsmResolution:
     def test_parameter_not_found_maps_to_unavailable_with_hint(self, monkeypatch):
         def _missing(name, *, region=None):
-            raise _client_error("ParameterNotFound")
+            raise client_error("ParameterNotFound")
 
         monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _missing)
         store = VectorStoreClient()

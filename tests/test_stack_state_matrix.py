@@ -17,6 +17,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from cli.stacks import StackManager
+from tests._aws import client_error
 
 
 @pytest.fixture
@@ -28,10 +29,6 @@ def manager() -> StackManager:
     config.default_region = "us-east-2"
     config.regions = ["us-east-2", "us-west-2"]
     return StackManager(config)
-
-
-def _error(code: str, message: str, operation: str = "DescribeStacks") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
 
 
 STACK_NAME = "gco-global"
@@ -88,9 +85,9 @@ class TestCheckAndFixStuckStack:
     @pytest.mark.parametrize(
         ("exc", "strict", "raises"),
         [
-            (_error("ValidationError", "Stack does not exist"), False, False),
-            (_error("AccessDenied", "denied"), False, False),
-            (_error("AccessDenied", "denied"), True, True),
+            (client_error("ValidationError", message="Stack does not exist"), False, False),
+            (client_error("AccessDenied", message="denied"), False, False),
+            (client_error("AccessDenied", message="denied"), True, True),
             (RuntimeError("transport"), False, False),
             (RuntimeError("transport"), True, True),
         ],
@@ -219,7 +216,7 @@ class TestExactTargetDescription:
         cfn = MagicMock()
         cfn.describe_stacks.side_effect = [
             {"Stacks": [_stack("DELETE_COMPLETE")]},
-            _error("ValidationError", "does not exist"),
+            client_error("ValidationError", message="does not exist"),
         ]
         with (
             patch.object(manager, "_get_destroy_region", return_value=REGION),
@@ -231,7 +228,7 @@ class TestExactTargetDescription:
         replacement = STACK_ID.replace("stack-uuid", "replacement")
         cfn = MagicMock()
         cfn.describe_stacks.side_effect = [
-            _error("ValidationError", "does not exist"),
+            client_error("ValidationError", message="does not exist"),
             {"Stacks": [_stack(StackId=replacement)]},
         ]
         with (
@@ -484,10 +481,10 @@ class TestDeleteConvergence:
         ("error", "reason"),
         [
             (
-                _error(
+                client_error(
                     "ValidationError",
-                    "Stack cannot be deleted while TerminationProtection is enabled",
-                    "DeleteStack",
+                    message="Stack cannot be deleted while TerminationProtection is enabled",
+                    operation="DeleteStack",
                 ),
                 "ValidationError: Stack cannot be deleted while TerminationProtection is enabled",
             ),
@@ -525,7 +522,9 @@ class TestStrictChangeSetPreflight:
             )
 
         cfn = MagicMock()
-        cfn.describe_change_set.side_effect = _error("AccessDenied", "denied", "DescribeChangeSet")
+        cfn.describe_change_set.side_effect = client_error(
+            "AccessDenied", message="denied", operation="DescribeChangeSet"
+        )
         with (
             patch.object(manager, "_get_deploy_region", return_value=REGION),
             patch("boto3.client", return_value=cfn),
@@ -541,8 +540,10 @@ class TestStrictChangeSetPreflight:
     @pytest.mark.parametrize(
         "exc",
         [
-            _error("ChangeSetNotFound", "missing", "DescribeChangeSet"),
-            _error("ValidationError", "stack does not exist", "DescribeChangeSet"),
+            client_error("ChangeSetNotFound", message="missing", operation="DescribeChangeSet"),
+            client_error(
+                "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
+            ),
         ],
     )
     def test_authoritative_missing_change_set_is_clean(
@@ -697,7 +698,9 @@ class TestStrictChangeSetExecution:
             )
 
         cfn = MagicMock()
-        cfn.describe_change_set.side_effect = _error("AccessDenied", "denied", "DescribeChangeSet")
+        cfn.describe_change_set.side_effect = client_error(
+            "AccessDenied", message="denied", operation="DescribeChangeSet"
+        )
         with pytest.raises(RuntimeError, match="Could not inspect"):
             self._execute(manager, cfn)
 
@@ -706,7 +709,9 @@ class TestStrictChangeSetExecution:
     ) -> None:
         cfn = MagicMock()
         cfn.describe_change_set.side_effect = [
-            _error("ValidationError", "stack does not exist", "DescribeChangeSet"),
+            client_error(
+                "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
+            ),
             _change_set(),
         ]
         review_target = (REGION, cfn, _stack("REVIEW_IN_PROGRESS"))
@@ -725,8 +730,8 @@ class TestStrictChangeSetExecution:
         self, manager: StackManager
     ) -> None:
         cfn = MagicMock()
-        cfn.describe_change_set.side_effect = _error(
-            "ValidationError", "stack does not exist", "DescribeChangeSet"
+        cfn.describe_change_set.side_effect = client_error(
+            "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
         )
         with (
             patch("cli.stacks.time.sleep") as sleep,
@@ -752,8 +757,8 @@ class TestStrictChangeSetExecution:
         history: dict[str, dict[str, str]],
     ) -> None:
         cfn = MagicMock()
-        cfn.describe_change_set.side_effect = _error(
-            "ValidationError", "stack does not exist", "DescribeChangeSet"
+        cfn.describe_change_set.side_effect = client_error(
+            "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
         )
         with (
             patch("cli.stacks.time.sleep") as sleep,
@@ -774,8 +779,8 @@ class TestStrictChangeSetExecution:
         self, manager: StackManager
     ) -> None:
         cfn = MagicMock()
-        cfn.describe_change_set.side_effect = _error(
-            "ValidationError", "stack does not exist", "DescribeChangeSet"
+        cfn.describe_change_set.side_effect = client_error(
+            "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
         )
         manager._cdk_cancel_event.set()
         with (
@@ -866,8 +871,8 @@ class TestStrictChangeSetExecution:
         self, manager: StackManager, healthy: bool
     ) -> None:
         cfn = MagicMock()
-        cfn.describe_change_set.side_effect = _error(
-            "ChangeSetNotFound", "missing", "DescribeChangeSet"
+        cfn.describe_change_set.side_effect = client_error(
+            "ChangeSetNotFound", message="missing", operation="DescribeChangeSet"
         )
         target = (
             REGION,
@@ -1244,8 +1249,8 @@ class TestStrictTeardownResourceResolutionMatrix:
     ) -> None:
         cfn = self._cfn(self._resources(vpcs=["vpc-exact"], clusters=[self.REGIONAL_NAME]))
         eks = MagicMock()
-        eks.describe_cluster.side_effect = _error(
-            "ResourceNotFoundException", "gone", "DescribeCluster"
+        eks.describe_cluster.side_effect = client_error(
+            "ResourceNotFoundException", message="gone", operation="DescribeCluster"
         )
         ec2 = MagicMock()
         ec2.describe_security_groups.return_value = {"SecurityGroups": groups}
@@ -1276,8 +1281,8 @@ class TestStrictTeardownResourceResolutionMatrix:
     ) -> None:
         cfn = self._cfn(self._resources(vpcs=["vpc-exact"], clusters=[self.REGIONAL_NAME]))
         eks = MagicMock()
-        eks.describe_cluster.side_effect = _error(
-            "ResourceNotFoundException", "gone", "DescribeCluster"
+        eks.describe_cluster.side_effect = client_error(
+            "ResourceNotFoundException", message="gone", operation="DescribeCluster"
         )
         ec2 = MagicMock()
         ec2.describe_security_groups.return_value = {
@@ -1528,8 +1533,10 @@ class TestBastionCleanupMatrix:
         self, manager: StackManager
     ) -> None:
         ec2 = MagicMock()
-        not_found = _error(
-            "InvalidNetworkInterfaceID.NotFound", "gone", "DescribeNetworkInterfaces"
+        not_found = client_error(
+            "InvalidNetworkInterfaceID.NotFound",
+            message="gone",
+            operation="DescribeNetworkInterfaces",
         )
 
         def describe(*, NetworkInterfaceIds: list[str]) -> dict[str, Any]:
@@ -1562,7 +1569,7 @@ class TestBastionCleanupMatrix:
     @pytest.mark.parametrize(
         "error",
         [
-            _error("AccessDenied", "denied", "DescribeNetworkInterfaces"),
+            client_error("AccessDenied", message="denied", operation="DescribeNetworkInterfaces"),
             RuntimeError("offline"),
         ],
     )
@@ -1580,15 +1587,17 @@ class TestBastionCleanupMatrix:
         ("delete_error", "remaining"),
         [
             (
-                _error(
+                client_error(
                     "InvalidNetworkInterfaceID.NotFound",
-                    "gone",
-                    "DeleteNetworkInterface",
+                    message="gone",
+                    operation="DeleteNetworkInterface",
                 ),
                 set(),
             ),
             (
-                _error("DependencyViolation", "busy", "DeleteNetworkInterface"),
+                client_error(
+                    "DependencyViolation", message="busy", operation="DeleteNetworkInterface"
+                ),
                 {"eni-a"},
             ),
             (RuntimeError("busy"), {"eni-a"}),
@@ -1618,11 +1627,11 @@ class TestVolumeDeleteBlockerMatrix:
         ("response_or_error", "expected"),
         [
             (
-                _error("InvalidVolume.NotFound", "gone", "DescribeVolumes"),
+                client_error("InvalidVolume.NotFound", message="gone", operation="DescribeVolumes"),
                 "already-absent",
             ),
             (
-                _error("AccessDenied", "denied", "DescribeVolumes"),
+                client_error("AccessDenied", message="denied", operation="DescribeVolumes"),
                 "recheck-failed: AccessDenied",
             ),
             (RuntimeError("offline"), "recheck-failed: RuntimeError"),

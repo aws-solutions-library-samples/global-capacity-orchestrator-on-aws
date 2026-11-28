@@ -15,7 +15,6 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from botocore.exceptions import (
-    ClientError,
     EndpointConnectionError,
     NoCredentialsError,
 )
@@ -29,10 +28,7 @@ from cli.managed_config import (
     ManagedConfigError,
 )
 from cli.vector_store import VectorStoreClient, VectorStoreError, VectorStoreUnavailableError
-
-
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, "Operation")
+from tests._aws import client_error
 
 
 def _vector_client(**kwargs) -> VectorStoreClient:
@@ -95,7 +91,7 @@ def test_vector_ssm_nonmissing_client_error_is_hard_failure() -> None:
     with (
         patch(
             "gco.services.aws_ssm.get_ssm_parameter",
-            side_effect=_client_error("AccessDeniedException"),
+            side_effect=client_error("AccessDeniedException"),
         ),
         pytest.raises(VectorStoreError, match="SSM lookup"),
     ):
@@ -141,7 +137,7 @@ def test_vector_sdk_clients_are_created_lazily_and_cached(
     ("error", "exception", "message"),
     [
         (NoCredentialsError(), VectorStoreUnavailableError, "no AWS credentials"),
-        (_client_error("AccessDeniedException"), VectorStoreError, "bedrock AccessDeniedException"),
+        (client_error("AccessDeniedException"), VectorStoreError, "bedrock AccessDeniedException"),
         (
             EndpointConnectionError(endpoint_url="https://bedrock"),
             VectorStoreUnavailableError,
@@ -200,7 +196,7 @@ def test_vector_search_omits_score_when_service_does_not_return_one() -> None:
     ("error", "exception"),
     [
         (NoCredentialsError(), VectorStoreUnavailableError),
-        (_client_error("AccessDeniedException"), VectorStoreError),
+        (client_error("AccessDeniedException"), VectorStoreError),
         (EndpointConnectionError(endpoint_url="https://dynamodb"), VectorStoreUnavailableError),
     ],
 )
@@ -242,7 +238,7 @@ def test_vector_ingest_rejects_nonfile_path(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "error",
     [
-        _client_error("AccessDeniedException"),
+        client_error("AccessDeniedException"),
         EndpointConnectionError(endpoint_url="https://s3"),
     ],
 )
@@ -261,8 +257,8 @@ def test_vector_ingest_translates_upload_failures(tmp_path: Path, error: Excepti
 @pytest.mark.parametrize(
     ("error", "exception"),
     [
-        (_client_error("ResourceNotFoundException"), VectorStoreUnavailableError),
-        (_client_error("AccessDeniedException"), VectorStoreError),
+        (client_error("ResourceNotFoundException"), VectorStoreUnavailableError),
+        (client_error("AccessDeniedException"), VectorStoreError),
         (EndpointConnectionError(endpoint_url="https://dynamodb"), VectorStoreUnavailableError),
     ],
 )

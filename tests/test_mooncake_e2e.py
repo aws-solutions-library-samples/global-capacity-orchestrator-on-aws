@@ -35,6 +35,8 @@ from unittest.mock import patch
 from botocore.exceptions import ClientError
 from kubernetes.client.rest import ApiException
 
+from tests._aws import client_error
+
 NAMESPACE = "gco-inference"
 OWN_REGION = "us-east-1"
 
@@ -214,10 +216,7 @@ class _FakeNetworkingApi:
 
 
 def _conditional_check_error() -> ClientError:
-    return ClientError(
-        {"Error": {"Code": "ConditionalCheckFailedException", "Message": "exists"}},
-        "PutItem",
-    )
+    return client_error("ConditionalCheckFailedException", message="exists", operation="PutItem")
 
 
 class _FakeDynamoTable:

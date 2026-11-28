@@ -12,6 +12,7 @@ from unittest.mock import ANY, MagicMock, call, patch
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 
+from tests._aws import client_error
 from tests._lambda_imports import load_lambda_module
 
 
@@ -73,10 +74,6 @@ def _make_tags(arn: str, tags: dict[str, str]) -> dict:
         "ResourceArn": arn,
         "Tags": [{"Key": key, "Value": value} for key, value in tags.items()],
     }
-
-
-def _client_error(code: str, operation: str = "Operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
 def _make_cfn_event(request_type: str = "Create", *, endpoint_group: bool = True) -> dict:
@@ -453,8 +450,8 @@ class TestGatewayHostnameLookup:
     def test_api_failures_are_logged_and_left_to_the_polling_caller(self, ga_module, caplog):
         handler, _, _ = ga_module
         elb = MagicMock()
-        elb.describe_load_balancers.side_effect = _client_error(
-            "Throttling", "DescribeLoadBalancers"
+        elb.describe_load_balancers.side_effect = client_error(
+            "Throttling", operation="DescribeLoadBalancers"
         )
 
         assert handler.find_alb_by_gateway_hostname(elb, PLATFORM_ALB_DNS, "test-cluster") == (
@@ -750,7 +747,9 @@ class TestGlobalAcceleratorConvergence:
                 ]
             }
         }
-        ga.remove_endpoints.side_effect = _client_error("AccessDeniedException", "RemoveEndpoints")
+        ga.remove_endpoints.side_effect = client_error(
+            "AccessDeniedException", operation="RemoveEndpoints"
+        )
 
         with pytest.raises(ClientError):
             handler.scrub_stale_ga_endpoints(ga, ENDPOINT_GROUP_ARN, PLATFORM_ALB_ARN)
@@ -960,8 +959,8 @@ class TestGlobalAcceleratorConvergence:
         handler, _, _ = ga_module
         ga = MagicMock()
         ga.describe_endpoint_group.return_value = {"EndpointGroup": {"HealthCheckProtocol": "TCP"}}
-        ga.update_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "UpdateEndpointGroup"
+        ga.update_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="UpdateEndpointGroup"
         )
 
         with pytest.raises(ClientError):
@@ -995,8 +994,8 @@ class TestGlobalAcceleratorConvergence:
         """AddEndpoints stays authoritative when DescribeEndpointGroup is denied."""
         handler, _, _ = ga_module
         ga = MagicMock()
-        ga.describe_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "DescribeEndpointGroup"
+        ga.describe_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="DescribeEndpointGroup"
         )
 
         handler.register_alb_with_ga(ga, ENDPOINT_GROUP_ARN, PLATFORM_ALB_ARN)
@@ -1012,7 +1011,9 @@ class TestGlobalAcceleratorConvergence:
         caplog.set_level(logging.INFO)
         ga = MagicMock()
         ga.describe_endpoint_group.return_value = {"EndpointGroup": {"EndpointDescriptions": []}}
-        ga.add_endpoints.side_effect = _client_error("EndpointAlreadyExists", "AddEndpoints")
+        ga.add_endpoints.side_effect = client_error(
+            "EndpointAlreadyExists", operation="AddEndpoints"
+        )
 
         handler.register_alb_with_ga(ga, ENDPOINT_GROUP_ARN, PLATFORM_ALB_ARN)
 
@@ -1022,7 +1023,9 @@ class TestGlobalAcceleratorConvergence:
         handler, _, _ = ga_module
         ga = MagicMock()
         ga.describe_endpoint_group.return_value = {"EndpointGroup": {"EndpointDescriptions": []}}
-        ga.add_endpoints.side_effect = _client_error("LimitExceededException", "AddEndpoints")
+        ga.add_endpoints.side_effect = client_error(
+            "LimitExceededException", operation="AddEndpoints"
+        )
 
         with pytest.raises(ClientError, match="LimitExceededException"):
             handler.register_alb_with_ga(ga, ENDPOINT_GROUP_ARN, PLATFORM_ALB_ARN)
@@ -1041,7 +1044,7 @@ class TestGlobalAcceleratorConvergence:
             }
         }
         ga.remove_endpoints.side_effect = [
-            _client_error("EndpointNotFoundException", "RemoveEndpoints"),
+            client_error("EndpointNotFoundException", operation="RemoveEndpoints"),
             {},
         ]
 
@@ -1274,8 +1277,8 @@ class TestRegisterGatewayEndpoint:
         handler, mock_boto_client, _ = ga_module
         elb = MagicMock()
         ga = MagicMock()
-        ga.describe_accelerator.side_effect = _client_error(
-            "AccessDeniedException", "DescribeAccelerator"
+        ga.describe_accelerator.side_effect = client_error(
+            "AccessDeniedException", operation="DescribeAccelerator"
         )
         mock_boto_client.side_effect = lambda service, **_kwargs: (
             ga if service == "globalaccelerator" else elb
@@ -1471,7 +1474,9 @@ class TestRegistryPublication:
         handler, mock_boto_client, _ = ga_module
         caplog.set_level(logging.INFO)
         ssm = MagicMock()
-        ssm.delete_parameter.side_effect = _client_error("ParameterNotFound", "DeleteParameter")
+        ssm.delete_parameter.side_effect = client_error(
+            "ParameterNotFound", operation="DeleteParameter"
+        )
         mock_boto_client.return_value = ssm
 
         handler.delete_alb_hostname_from_ssm("us-east-1", "eu-west-1", "project", strict=strict)
@@ -1483,7 +1488,9 @@ class TestRegistryPublication:
     def test_strict_registry_cleanup_raises_other_failures(self, ga_module):
         handler, mock_boto_client, _ = ga_module
         ssm = MagicMock()
-        ssm.delete_parameter.side_effect = _client_error("AccessDeniedException", "DeleteParameter")
+        ssm.delete_parameter.side_effect = client_error(
+            "AccessDeniedException", operation="DeleteParameter"
+        )
         mock_boto_client.return_value = ssm
 
         with pytest.raises(ClientError, match="AccessDeniedException"):
@@ -1492,7 +1499,9 @@ class TestRegistryPublication:
     def test_lenient_registry_cleanup_only_warns_on_other_failures(self, ga_module, caplog):
         handler, mock_boto_client, _ = ga_module
         ssm = MagicMock()
-        ssm.delete_parameter.side_effect = _client_error("AccessDeniedException", "DeleteParameter")
+        ssm.delete_parameter.side_effect = client_error(
+            "AccessDeniedException", operation="DeleteParameter"
+        )
         mock_boto_client.return_value = ssm
 
         handler.delete_alb_hostname_from_ssm("us-east-1", "eu-west-1", "project")
@@ -1594,9 +1603,8 @@ class TestDeletePaths:
     def test_strict_endpoint_cleanup_accepts_absent_endpoint_group(self, ga_module):
         handler, _, _ = ga_module
         ga = MagicMock()
-        ga.describe_endpoint_group.side_effect = _client_error(
-            "EndpointGroupNotFoundException",
-            "DescribeEndpointGroup",
+        ga.describe_endpoint_group.side_effect = client_error(
+            "EndpointGroupNotFoundException", operation="DescribeEndpointGroup"
         )
 
         handler.remove_ga_endpoints(ga, ENDPOINT_GROUP_ARN, strict=True)
@@ -1612,8 +1620,8 @@ class TestDeletePaths:
         """
         handler, _, _ = ga_module
         ga = MagicMock()
-        ga.describe_accelerator.side_effect = _client_error(
-            "AccessDeniedException", "DescribeAccelerator"
+        ga.describe_accelerator.side_effect = client_error(
+            "AccessDeniedException", operation="DescribeAccelerator"
         )
 
         with pytest.raises(ClientError, match="AccessDeniedException"):
@@ -1633,8 +1641,8 @@ class TestDeletePaths:
     def test_wait_treats_a_missing_accelerator_as_released(self, ga_module):
         handler, _, _ = ga_module
         ga = MagicMock()
-        ga.describe_accelerator.side_effect = _client_error(
-            "AcceleratorNotFoundException", "DescribeAccelerator"
+        ga.describe_accelerator.side_effect = client_error(
+            "AcceleratorNotFoundException", operation="DescribeAccelerator"
         )
 
         assert handler.wait_for_accelerator_deployed(ga, ENDPOINT_GROUP_ARN, strict=True) is True
@@ -1690,8 +1698,8 @@ class TestDeletePaths:
         }
         ga.remove_endpoints.side_effect = [
             {},
-            _client_error("EndpointNotFoundException", "RemoveEndpoints"),
-            _client_error("AccessDeniedException", "RemoveEndpoints"),
+            client_error("EndpointNotFoundException", operation="RemoveEndpoints"),
+            client_error("AccessDeniedException", operation="RemoveEndpoints"),
         ]
 
         handler.remove_ga_endpoints(ga, ENDPOINT_GROUP_ARN)
@@ -1713,7 +1721,9 @@ class TestDeletePaths:
                 ]
             }
         }
-        ga.remove_endpoints.side_effect = _client_error("AccessDeniedException", "RemoveEndpoints")
+        ga.remove_endpoints.side_effect = client_error(
+            "AccessDeniedException", operation="RemoveEndpoints"
+        )
 
         with pytest.raises(ClientError, match="AccessDeniedException"):
             handler.remove_ga_endpoints(ga, ENDPOINT_GROUP_ARN, strict=True)
@@ -1724,8 +1734,8 @@ class TestDeletePaths:
         handler, _, _ = ga_module
         caplog.set_level(logging.INFO)
         ga = MagicMock()
-        ga.describe_endpoint_group.side_effect = _client_error(
-            "AcceleratorNotFoundException", "DescribeEndpointGroup"
+        ga.describe_endpoint_group.side_effect = client_error(
+            "AcceleratorNotFoundException", operation="DescribeEndpointGroup"
         )
 
         handler.remove_ga_endpoints(ga, ENDPOINT_GROUP_ARN)
@@ -1736,8 +1746,8 @@ class TestDeletePaths:
     def test_lenient_endpoint_cleanup_warns_when_group_lookup_is_denied(self, ga_module, caplog):
         handler, _, _ = ga_module
         ga = MagicMock()
-        ga.describe_endpoint_group.side_effect = _client_error(
-            "AccessDeniedException", "DescribeEndpointGroup"
+        ga.describe_endpoint_group.side_effect = client_error(
+            "AccessDeniedException", operation="DescribeEndpointGroup"
         )
 
         handler.remove_ga_endpoints(ga, ENDPOINT_GROUP_ARN)
@@ -1924,7 +1934,10 @@ class TestInvocationContracts:
         ("describe", "status"),
         [
             ({"Accelerator": {"Status": "DEPLOYED"}}, "DEPLOYED"),
-            (_client_error("AcceleratorNotFoundException", "DescribeAccelerator"), "NOT_FOUND"),
+            (
+                client_error("AcceleratorNotFoundException", operation="DescribeAccelerator"),
+                "NOT_FOUND",
+            ),
         ],
     )
     def test_step_functions_check_accepts_a_deployed_or_absent_accelerator(
@@ -1961,8 +1974,8 @@ class TestInvocationContracts:
         handler, mock_boto_client, _ = ga_module
         ga = MagicMock()
         mock_boto_client.return_value = ga
-        ga.describe_accelerator.side_effect = _client_error(
-            "AccessDeniedException", "DescribeAccelerator"
+        ga.describe_accelerator.side_effect = client_error(
+            "AccessDeniedException", operation="DescribeAccelerator"
         )
 
         with pytest.raises(ClientError, match="AccessDeniedException"):

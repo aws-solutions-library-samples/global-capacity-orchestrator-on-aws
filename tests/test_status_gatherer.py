@@ -70,6 +70,7 @@ from cli.status import (
     one_line,
     resolve_regions,
 )
+from tests._aws import client_error
 
 _CDK_REGIONS = {
     "global": "us-east-2",
@@ -374,10 +375,6 @@ def test_stacks_section_classifies_absent_and_in_progress_stacks() -> None:
     assert expected["test-gco-global"]["updated_time"] is None
 
 
-def _client_error(code: str, message: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, "DescribeStacks")
-
-
 def test_stacks_section_reports_an_unreadable_stack_instead_of_an_absent_one() -> None:
     config = _config()
     present = {
@@ -389,9 +386,9 @@ def test_stacks_section_reports_an_unreadable_stack_instead_of_an_absent_one() -
 
     def describe(name: str, region: str) -> StackInfo | None:
         if name == "test-gco-us-west-2":
-            raise _client_error("AccessDenied", "not authorized to DescribeStacks")
+            raise client_error("AccessDenied", message="not authorized to DescribeStacks")
         if name == "test-gco-analytics":
-            raise _client_error("Throttling", "Rate exceeded")
+            raise client_error("Throttling", message="Rate exceeded")
         return _stack_info(name, region) if name in present else None
 
     manager = MagicMock()
@@ -624,7 +621,7 @@ def test_addons_section_with_records_in_only_some_regions_is_ok() -> None:
 def test_addons_section_an_unreadable_region_costs_only_itself() -> None:
     def read(project: str, region: str) -> list[AddonRecord]:
         if region == "us-west-2":
-            raise _client_error("AccessDeniedException", "not authorized")
+            raise client_error("AccessDeniedException", message="not authorized")
         return _base_pass_failed(project, region)
 
     with patch("cli.stacks.read_addon_status", side_effect=read):
@@ -1195,7 +1192,7 @@ def test_gather_never_calls_the_all_region_stack_scan() -> None:
 def test_gather_an_unreadable_regional_stack_gates_only_its_own_region() -> None:
     def describe(name: str, region: str) -> StackInfo:
         if name == "test-gco-us-west-2":
-            raise _client_error("Throttling", "Rate exceeded")
+            raise client_error("Throttling", message="Rate exceeded")
         return _stack_info(name, region)
 
     with _fleet_boundaries(_CDK_REGIONS) as boundaries:

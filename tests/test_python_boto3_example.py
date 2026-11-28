@@ -60,6 +60,8 @@ import requests
 from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 
+from tests._aws import client_error
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_PATH = REPO_ROOT / "docs" / "client-examples" / "python_boto3_example.py"
 
@@ -166,7 +168,7 @@ def _json_response(status_code: int, body: Any) -> requests.Response:
 def _missing_stack_error(stack_name: str) -> ClientError:
     """The ``ValidationError`` CloudFormation returns for ``DescribeStacks`` on an unknown stack."""
     message = f"Stack with id {stack_name} does not exist"
-    return ClientError({"Error": {"Code": "ValidationError", "Message": message}}, "DescribeStacks")
+    return client_error("ValidationError", message=message, operation="DescribeStacks")
 
 
 class _FakeRequests:

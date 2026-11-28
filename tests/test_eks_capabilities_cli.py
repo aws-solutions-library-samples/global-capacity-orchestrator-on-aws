@@ -27,6 +27,7 @@ from click.testing import CliRunner
 from cli import eks_capabilities
 from cli.main import cli
 from gco import eks_capabilities_config as caps
+from tests._aws import client_error
 
 _REGION = "us-east-1"
 _PROJECT = "gco"
@@ -59,10 +60,6 @@ def _live(
     if issues:
         detail["health"] = {"issues": issues}
     return detail
-
-
-def _client_error(code: str, operation: str = "DescribeCapability") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
 class _FakeEks:
@@ -314,7 +311,7 @@ class TestCapabilitiesStatus:
 
     def test_missing_cluster_reads_as_not_found(self) -> None:
         client = _FakeEks(pages=[], details={})
-        client.list_error = _client_error("ResourceNotFoundException", "ListCapabilities")
+        client.list_error = client_error("ResourceNotFoundException", operation="ListCapabilities")
         status = eks_capabilities.capabilities_status(
             _REGION, _PROJECT, config=caps.EKS_CAPABILITIES_DEFAULTS, eks_client=client
         )
@@ -323,7 +320,7 @@ class TestCapabilitiesStatus:
 
     def test_other_aws_errors_propagate(self) -> None:
         client = _FakeEks(pages=[], details={})
-        client.list_error = _client_error("AccessDeniedException", "ListCapabilities")
+        client.list_error = client_error("AccessDeniedException", operation="ListCapabilities")
         with pytest.raises(ClientError):
             eks_capabilities.capabilities_status(
                 _REGION, _PROJECT, config=caps.EKS_CAPABILITIES_DEFAULTS, eks_client=client

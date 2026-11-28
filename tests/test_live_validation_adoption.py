@@ -31,6 +31,7 @@ from scripts.live_release_validation.ownership import ecr as ownership_ecr
 from scripts.live_release_validation.ownership import kms as ownership_kms
 from scripts.live_release_validation.ownership import log_groups as ownership_log_groups
 from scripts.live_release_validation.ownership import stacks as ownership_stacks
+from tests._aws import client_error
 from tests.test_live_validation_ownership import (
     _ACCOUNT,
     _AUTHORITY_TAGS,
@@ -45,7 +46,6 @@ from tests.test_live_validation_ownership import (
     _STACK_ID,
     _absent,
     _CheckpointHarness,
-    _client_error,
     _ctx,
     _eks_identity,
     _identity,
@@ -115,7 +115,7 @@ def _cloudformation(
                 None,
             )
         if stack is None:
-            raise _client_error("ValidationError", message=f"Stack {StackName} does not exist")
+            raise client_error("ValidationError", message=f"Stack {StackName} does not exist")
         response = {
             "StackName": stack["name"],
             "StackId": stack["stack_id"],

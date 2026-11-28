@@ -27,6 +27,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from tests._aws import client_error
+
 
 class TestDeploySuccessStateVerification:
     """deploy() reconciles a cdk 'success' against the real CloudFormation status."""
@@ -2849,13 +2851,11 @@ class TestRoleInstanceProfileDetach:
         assert "the profile is kept" in capsys.readouterr().out
 
     def test_missing_stacks_roles_and_profiles_are_quiet_and_other_errors_recorded(self) -> None:
-        def cfn_error(code, message):
-            return ClientError({"Error": {"Code": code, "Message": message}}, "ListStackResources")
 
         cfn = MagicMock()
         stack_pages = {
-            "gco-us-east-1": cfn_error(
-                "ValidationError", "Stack with id gco-us-east-1 does not exist"
+            "gco-us-east-1": client_error(
+                "ValidationError", message="Stack with id gco-us-east-1 does not exist"
             ),
             "gco-us-west-2": [
                 {
@@ -2879,14 +2879,11 @@ class TestRoleInstanceProfileDetach:
 
         cfn.get_paginator.return_value.paginate.side_effect = paginate
 
-        def iam_error(code):
-            return ClientError({"Error": {"Code": code, "Message": code}}, "op")
-
         def list_profiles(RoleName):
             if RoleName == "gone-role":
-                raise iam_error("NoSuchEntity")
+                raise client_error("NoSuchEntity")
             if RoleName == "denied-role":
-                raise iam_error("AccessDenied")
+                raise client_error("AccessDenied")
             return [{"InstanceProfiles": [{"InstanceProfileName": f"{RoleName}-profile"}]}]
 
         iam = MagicMock()
@@ -2894,8 +2891,8 @@ class TestRoleInstanceProfileDetach:
 
         def remove(InstanceProfileName, RoleName):
             if RoleName == "racing-role":
-                raise iam_error("NoSuchEntity")
-            raise iam_error("LimitExceeded")
+                raise client_error("NoSuchEntity")
+            raise client_error("LimitExceeded")
 
         iam.remove_role_from_instance_profile.side_effect = remove
 

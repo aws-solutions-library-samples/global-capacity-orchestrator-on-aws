@@ -78,6 +78,7 @@ from cli.dashboard.data import (
     manifest_requests_gpu,
     serving_defaults,
 )
+from tests._aws import client_error
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
@@ -118,11 +119,6 @@ def http_response(
     response.encoding = "utf-8"
     response.raw = io.BytesIO(content)
     return response
-
-
-def client_error(code: str, message: str = "", operation: str = "DescribeStacks") -> ClientError:
-    """A botocore ``ClientError`` as a service raises it."""
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
 
 
 def caused_by(exc: BaseException, cause: BaseException) -> BaseException:
@@ -317,7 +313,7 @@ class TestDescribeError:
         ],
     )
     def test_rejected_credentials_say_the_session_expired(self, code: str) -> None:
-        error = describe_error(client_error(code, "The security token included is expired"))
+        error = describe_error(client_error(code, message="The security token included is expired"))
         assert str(error) == f"AWS rejected the credentials ({code})."
         assert error.hint == _EXPIRED
 
@@ -325,7 +321,9 @@ class TestDescribeError:
         "code", ["AccessDenied", "AccessDeniedException", "UnauthorizedOperation"]
     )
     def test_denials_quote_aws_and_blame_a_missing_permission(self, code: str) -> None:
-        exc = client_error(code, "  User is not authorized to perform: ce:GetCostAndUsage  ")
+        exc = client_error(
+            code, message="  User is not authorized to perform: ce:GetCostAndUsage  "
+        )
         error = describe_error(exc)
         assert str(error) == (
             "AWS denied the request: User is not authorized to perform: ce:GetCostAndUsage"
@@ -382,13 +380,18 @@ class TestDescribeError:
     @pytest.mark.parametrize(
         ("cause", "hint"),
         [
-            (client_error("ExpiredToken", "The security token included is expired"), _EXPIRED),
             (
-                client_error("AccessDenied", "not authorized: cloudformation:DescribeStacks"),
+                client_error("ExpiredToken", message="The security token included is expired"),
+                _EXPIRED,
+            ),
+            (
+                client_error(
+                    "AccessDenied", message="not authorized: cloudformation:DescribeStacks"
+                ),
                 _DENIED,
             ),
             (NoCredentialsError(), _SIGN_IN),
-            (client_error("Throttling", "Rate exceeded"), None),
+            (client_error("Throttling", message="Rate exceeded"), None),
             (EndpointConnectionError(endpoint_url="https://example.com"), None),
         ],
         ids=["expired", "denied", "no-credentials", "throttled", "unreachable"],
@@ -490,9 +493,11 @@ class TestWrappedFailures:
     @pytest.mark.parametrize(
         ("cause", "hint"),
         [
-            (client_error("ExpiredToken", _GATEWAY_EXPIRED), _EXPIRED),
+            (client_error("ExpiredToken", message=_GATEWAY_EXPIRED), _EXPIRED),
             (
-                client_error("AccessDenied", "not authorized: cloudformation:DescribeStacks"),
+                client_error(
+                    "AccessDenied", message="not authorized: cloudformation:DescribeStacks"
+                ),
                 _DENIED,
             ),
             (NoCredentialsError(), _SIGN_IN),
@@ -638,13 +643,13 @@ class TestWrappedFailures:
 
     def test_a_failure_raised_while_handling_another_takes_its_hint(self) -> None:
         exc = RuntimeError("Stack outputs could not be read")
-        exc.__context__ = client_error("ExpiredToken", _GATEWAY_EXPIRED)
+        exc.__context__ = client_error("ExpiredToken", message=_GATEWAY_EXPIRED)
         error = describe_error(exc)
         assert (str(error), error.hint) == ("Stack outputs could not be read", _EXPIRED)
 
     def test_a_context_raised_from_none_is_not_followed(self) -> None:
         exc = RuntimeError("Stack outputs could not be read")
-        exc.__context__ = client_error("ExpiredToken", _GATEWAY_EXPIRED)
+        exc.__context__ = client_error("ExpiredToken", message=_GATEWAY_EXPIRED)
         exc.__suppress_context__ = True
         error = describe_error(exc)
         assert (str(error), error.hint) == ("RuntimeError: Stack outputs could not be read", None)
@@ -972,7 +977,7 @@ class TestFanOut:
         # Pages print a RegionRead's error as one line, so the hint is part of it.
         def read(region: str) -> dict[str, Any]:
             if region == "us-east-1":
-                raise client_error("ExpiredToken", _GATEWAY_EXPIRED)
+                raise client_error("ExpiredToken", message=_GATEWAY_EXPIRED)
             raise APIRequestError(504, "Endpoint request timed out")
 
         reads = _fan_out(["us-east-1", "us-west-2"], read)

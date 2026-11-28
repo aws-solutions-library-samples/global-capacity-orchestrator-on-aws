@@ -515,12 +515,6 @@ def test_access_point_client_error_returns_empty_list() -> None:
         assert client.get_access_point_info("fs-123", "us-east-1") == []
 
 
-def _client_error(code: str):
-    from botocore.exceptions import ClientError
-
-    return ClientError({"Error": {"Code": code, "Message": code}}, "Operation")
-
-
 @pytest.mark.parametrize("method", ["list_storage_contents", "download_from_storage"])
 def test_storage_helper_methods_reject_invalid_type(method: str) -> None:
     client = _file_client()

@@ -29,9 +29,7 @@ from kubernetes import config as k8s_config
 from kubernetes.client.rest import ApiException
 from starlette.requests import Request
 
-
-def _client_error(code: str = "InternalError", operation: str = "Operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
+from tests._aws import client_error
 
 
 def _body(response: Any) -> dict[str, Any]:
@@ -167,7 +165,7 @@ def test_template_and_webhook_store_error_and_optional_update_paths() -> None:
 
     templates = object.__new__(TemplateStore)
     templates._table = MagicMock()
-    templates._table.scan.side_effect = _client_error()
+    templates._table.scan.side_effect = client_error("InternalError")
     with pytest.raises(ClientError):
         templates.list_templates()
 
@@ -186,7 +184,7 @@ def test_template_and_webhook_store_error_and_optional_update_paths() -> None:
         == '{"epochs": 2}'
     )
 
-    templates._table.get_item.side_effect = _client_error()
+    templates._table.get_item.side_effect = client_error("InternalError")
     with pytest.raises(ClientError):
         templates.template_exists("t")
 
@@ -202,7 +200,7 @@ def test_template_and_webhook_store_error_and_optional_update_paths() -> None:
     assert [item["id"] for item in webhooks.list_webhooks()] == ["a", "b"]
     assert webhooks._table.scan.call_args_list[1].kwargs["ExclusiveStartKey"] == {"webhook_id": "a"}
 
-    webhooks._table.scan.side_effect = _client_error()
+    webhooks._table.scan.side_effect = client_error("InternalError")
     with pytest.raises(ClientError):
         webhooks.list_webhooks()
 
@@ -270,7 +268,7 @@ def test_job_store_legacy_migration_outcomes_and_failures() -> None:
     }
     assert store._migrate_legacy_record(active, "us-east-1", JobStatus.RUNNING.value) == "migrated"
 
-    store._table.update_item.side_effect = _client_error("AccessDeniedException")
+    store._table.update_item.side_effect = client_error("AccessDeniedException")
     with pytest.raises(ClientError):
         store._migrate_legacy_record(active, "us-east-1", JobStatus.RUNNING.value)
 
@@ -428,14 +426,14 @@ def test_job_store_regional_query_errors_recovery_limits_counts_and_cancel() -> 
     from gco.services.template_store import JobStatus
 
     store = _bare_job_store()
-    store._query_region_status = MagicMock(side_effect=_client_error())
+    store._query_region_status = MagicMock(side_effect=client_error("InternalError"))
     with pytest.raises(ClientError):
         store.get_queued_jobs_for_region("us-east-1")
 
     store._query_region_status = MagicMock(return_value=[])
     assert store.get_active_jobs_for_region("us-east-1", limit=2) == []
 
-    store._query_expired_claims = MagicMock(side_effect=_client_error())
+    store._query_expired_claims = MagicMock(side_effect=client_error("InternalError"))
     with pytest.raises(ClientError):
         store.requeue_expired_jobs("us-east-1")
 
@@ -474,7 +472,7 @@ def test_job_store_regional_query_errors_recovery_limits_counts_and_cancel() -> 
     assert (evaluated, truncated) == (3, False)
     assert store._table.scan.call_args_list[1].kwargs["ExclusiveStartKey"] == {"job_id": "a"}
 
-    store._table.scan.side_effect = _client_error()
+    store._table.scan.side_effect = client_error("InternalError")
     with pytest.raises(ClientError):
         store.get_job_count_summary()
 
@@ -491,7 +489,7 @@ def test_job_store_regional_query_errors_recovery_limits_counts_and_cancel() -> 
             "updated_at": "then",
         }
     )
-    store._table.update_item.side_effect = _client_error("ConditionalCheckFailedException")
+    store._table.update_item.side_effect = client_error("ConditionalCheckFailedException")
     assert store.cancel_job("id") is False
 
 
@@ -1806,7 +1804,7 @@ def test_health_monitor_ssm_missing_and_nonmissing_parameter_errors(code: str) -
         "status": {"addresses": [{"type": "Hostname", "value": "alb.example"}]}
     }
     ssm = MagicMock()
-    ssm.get_parameter.side_effect = _client_error(code)
+    ssm.get_parameter.side_effect = client_error(code)
     with patch("gco.services.health_monitor.boto3.client", return_value=ssm):
         monitor._sync_alb_registration()
     if code == "ParameterNotFound":

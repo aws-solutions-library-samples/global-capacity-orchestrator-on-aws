@@ -22,6 +22,7 @@ from aws_cdk import assertions
 from botocore.exceptions import ClientError
 
 from cli import ecr_replication as replication
+from tests._aws import client_error
 
 ACCOUNT = "123456789012"
 REGION = "us-east-2"
@@ -72,10 +73,6 @@ def _template(policy: str | None) -> dict[str, Any]:
     if policy is not None:
         resource["DeletionPolicy"] = policy
     return {"Resources": {"Queue": {"Type": "AWS::SQS::Queue"}, "Repl": resource}}
-
-
-def _client_error(code: str, message: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, "GetTemplate")
 
 
 # ─── the stack ───────────────────────────────────────────────────────────────
@@ -179,12 +176,12 @@ def test_deployed_state_reads_the_last_deployed_deletion_policy(
 
 
 def test_deployed_state_treats_only_a_missing_stack_as_absent() -> None:
-    missing = _client_error("ValidationError", "Stack with id gco-global does not exist")
+    missing = client_error("ValidationError", message="Stack with id gco-global does not exist")
     assert replication.deployed_state(FakeCloudFormation(error=missing), "gco-global") == "absent"
-    denied = _client_error("AccessDenied", "not authorized")
+    denied = client_error("AccessDenied", message="not authorized")
     with pytest.raises(ClientError):
         replication.deployed_state(FakeCloudFormation(error=denied), "gco-global")
-    other_validation = _client_error("ValidationError", "Template format error")
+    other_validation = client_error("ValidationError", message="Template format error")
     with pytest.raises(ClientError):
         replication.deployed_state(FakeCloudFormation(error=other_validation), "gco-global")
 
@@ -306,7 +303,7 @@ def test_context_reader_handles_a_missing_or_odd_cdk_json(manager: Any, tmp_path
 def test_deploy_preflight_reads_the_stack_and_the_registry(manager: Any) -> None:
     ecr = FakeEcr([OTHER_RULE])
     with _clients(
-        FakeCloudFormation(error=_client_error("ValidationError", "does not exist")), ecr
+        FakeCloudFormation(error=client_error("ValidationError", message="does not exist")), ecr
     ):
         message = manager._ecr_replication_deploy_preflight()
     assert message is not None and "only in a registry without rules" in message
