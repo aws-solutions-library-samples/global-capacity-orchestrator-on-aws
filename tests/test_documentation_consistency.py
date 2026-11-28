@@ -10,6 +10,7 @@ only their own group.
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -245,6 +246,68 @@ def test_service_module_readme_inventory_is_exact() -> None:
         "gco/services/README.md module inventory drifted; "
         f"missing={sorted(actual - documented)!r}, "
         f"stale={sorted(documented - actual)!r}"
+    )
+
+
+#: One entry of README.md's repository tree: the box-drawing indent (four
+#: characters per level), the connector, then the name.
+_TREE_ENTRY = re.compile(r"^(?P<indent>(?:│   |    )*)(?:├── |└── )(?P<name>[^\s#]+)")
+
+
+def _readme_tree() -> set[str]:
+    """Every path the README's Project Structure tree lists, directories ending in ``/``."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    block = _section(readme, "## Project Structure", "## Contributing")
+    tree = block.split("```text\n", 1)[1].split("```", 1)[0]
+    entries: set[str] = set()
+    parents: list[str] = []
+    for line in tree.splitlines():
+        match = _TREE_ENTRY.match(line)
+        if match is None:
+            continue
+        depth = len(match["indent"]) // 4
+        del parents[depth:]
+        entries.add("".join(parents) + match["name"])
+        if match["name"].endswith("/"):
+            parents.append(match["name"])
+    return entries
+
+
+def _tracked_paths() -> tuple[set[str], set[str]]:
+    """``(tracked files, directories holding a tracked file)``, directories ending in ``/``."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+    files = {path for path in listed.split("\0") if path}
+    directories = {
+        "/".join(parts[:depth]) + "/"
+        for parts in (path.split("/")[:-1] for path in files)
+        for depth in range(1, len(parts) + 1)
+    }
+    return files, directories
+
+
+def test_readme_repository_tree_lists_every_directory() -> None:
+    """The tree names every top-level directory and every directory under gco/ and lambda/.
+
+    Those are the parents whose children the tree enumerates; a new Lambda
+    package or top-level directory fails here until it has a line. Every path
+    the tree names must also be tracked, so a removed directory cannot linger.
+    """
+    tree = _readme_tree()
+    files, directories = _tracked_paths()
+    assert len(tree) > 20, f"sanity floor: parsed only {sorted(tree)} from the README tree"
+    expected = {path for path in directories if path.count("/") == 1}
+    for parent in ("gco/", "lambda/"):
+        expected |= {
+            path for path in directories if path.startswith(parent) and path.count("/") == 2
+        }
+    missing = sorted(expected - tree)
+    stale = sorted(
+        path for path in tree if path not in (directories if path.endswith("/") else files)
+    )
+    assert not missing and not stale, (
+        f"README.md's Project Structure tree drifted; missing={missing!r}, not tracked={stale!r}"
     )
 
 

@@ -760,6 +760,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ├── cdk.json                             # CDK configuration (regions, features, thresholds)
 ├── pyproject.toml                       # Project metadata, dependencies, and CLI installation
 │
+├── .github/                             # CI workflows, composite actions, CI-only scripts and scanner configs (AUTOMATION.md maps it)
 ├── cli/                                 # GCO CLI (jobs, stacks, capacity, inference, costs, DAGs)
 ├── demo/                                # Recorded CLI demos (GIFs + asciinema sources) with walkthroughs and re-record scripts
 ├── diagrams/                            # Auto-generated architecture diagrams (infra_diagrams/), code flowcharts (code_diagrams/), API spec sheets (api_specs/)
@@ -788,12 +789,14 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 │   ├── inference-streaming-proxy/       # Node.js response-streaming proxy for global and regional inference routes
 │   ├── kubectl-applier-simple/          # Applies K8s manifests during deployment
 │   │   └── manifests/                   # Kubernetes manifests (nodepools, RBAC, services, storage)
+│   ├── pcs-lookup/                      # AWS PCS custom resources: node AMI, controller endpoint and subnet lookups
 │   ├── proxy-shared/                    # Shared utilities for proxy Lambdas
 │   ├── regional-api-proxy/              # Regional API Gateway → internal ALB proxy
 │   ├── secret-rotation/                 # Daily secret rotation
 │   ├── tls-certificate-manager/         # Private TLS root, regional ACM leaves, and trust publication
 │   ├── tls-shared/                      # Strict private-root TLS client shared by the proxy Lambdas
 │   ├── traffic-dial-controller/         # Health-driven Global Accelerator traffic dials
+│   ├── transaction-search/              # Custom resource that turns on CloudWatch Transaction Search for span export
 │   └── vector-ingest/                   # S3-triggered chunking + Bedrock embeddings for the vector store
 │
 ├── gco_mcp/                             # MCP server for LLM interaction (155 tools default, up to 216 with feature flags)
