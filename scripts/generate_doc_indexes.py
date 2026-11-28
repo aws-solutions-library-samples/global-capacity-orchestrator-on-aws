@@ -7,9 +7,10 @@ code it describes:
 ``tests-index``
     The "Test Files by Category" tables in ``tests/README.md``: one row per
     top-level ``tests/*.py`` module, whose text is the first paragraph of the
-    module's docstring, under the category ``tests/categories.toml`` assigns
-    it. The tables sit between the ``BEGIN TEST INDEX`` and ``END TEST INDEX``
-    markers; everything outside them is hand-written.
+    module's docstring (Sphinx roles such as ``:mod:`` dropped), under the
+    category ``tests/categories.toml`` assigns it. The tables sit between the
+    ``BEGIN TEST INDEX`` and ``END TEST INDEX`` markers; everything outside
+    them is hand-written.
 ``bats-index``
     The per-file ``@test`` counts in ``tests/BATS/README.md``'s "What's
     Tested" table and the total under it, counted the way
@@ -106,6 +107,9 @@ _DEFAULT_HEADER = ("File", "Description")
 _CATEGORY_KEYS = frozenset({"title", "modules", "level", "header", "intro"})
 _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
 _UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
+#: A Sphinx cross-reference role in front of a literal (":mod:`x`"): Markdown
+#: would print the role, so the row keeps only the literal.
+_SPHINX_ROLE = re.compile(r":(?:py:)?(?:attr|class|const|data|exc|func|meth|mod|obj):(?=`)")
 
 
 @dataclass(frozen=True)
@@ -263,7 +267,8 @@ def module_summary(path: Path, where: str) -> str:
 
 
 def _cell(text: str) -> str:
-    return _UNESCAPED_PIPE.sub(r"\\|", text)
+    """A docstring paragraph as a Markdown table cell."""
+    return _UNESCAPED_PIPE.sub(r"\\|", _SPHINX_ROLE.sub("", text))
 
 
 def render_tests_index(

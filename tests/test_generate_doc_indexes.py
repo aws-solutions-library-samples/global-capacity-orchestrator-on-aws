@@ -247,7 +247,7 @@ def test_render_tests_index_writes_headings_intros_and_escaped_rows() -> None:
     block = gdi.render_tests_index(
         categories,
         {"Alpha": ["test_a.py"], "Helpers": ["_h.py"]},
-        {"test_a.py": "a | b \\| c", "_h.py": "Help."},
+        {"test_a.py": "a | b \\| c", "_h.py": "Help for :mod:`x` and :py:func:`y`, not a:`z`."},
     )
     assert block == "\n".join(
         [
@@ -265,7 +265,7 @@ def test_render_tests_index_writes_headings_intros_and_escaped_rows() -> None:
             "",
             "| Helper | Purpose |",
             "|--------|---------|",
-            "| `_h.py` | Help. |",
+            "| `_h.py` | Help for `x` and `y`, not a:`z`. |",
             "",
             gdi.TESTS_INDEX_END,
         ]
