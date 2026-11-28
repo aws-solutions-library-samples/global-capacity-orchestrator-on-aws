@@ -59,12 +59,14 @@ Retrying the whole action keeps the GHA layer-cache semantics identical on every
 |------|---------|-------------|
 | `context` | `.` | Build context |
 | `file` | (required) | Dockerfile path |
+| `target` | `""` | Stage to build; empty builds the last stage |
+| `build-args` | `""` | Newline-separated `KEY=VALUE` build args |
 | `tags` | (required) | Image tag(s) |
 | `load` | `true` | Load the result into the local image store |
 | `cache-from` | `""` | Cache sources |
 | `cache-to` | `""` | Cache destinations |
 
-**Used by:** every `integration:docker:*` image job and the kind E2E builds in `integration-tests.yml`, and `security:trivy:container-scan` in `security.yml`. Drop-in replacement for `docker/build-push-action` for the input surface above.
+**Used by:** every `integration:docker:*` image job and the kind E2E builds in `integration-tests.yml`, `security:trivy:container-scan` in `security.yml`, and `cve-scan:trivy:container-scan` in `cve-scan.yml`. Drop-in replacement for `docker/build-push-action` for the input surface above.
 
 **Usage:**
 

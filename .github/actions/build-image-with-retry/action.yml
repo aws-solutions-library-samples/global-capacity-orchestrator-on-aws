@@ -35,6 +35,14 @@ inputs:
   file:
     description: "Dockerfile path (passed straight through)."
     required: true
+  target:
+    description: "Stage to build (passed straight through); empty builds the last stage."
+    required: false
+    default: ""
+  build-args:
+    description: "Newline-separated KEY=VALUE build args (passed straight through)."
+    required: false
+    default: ""
   tags:
     description: "Image tag(s) (passed straight through)."
     required: true
@@ -61,6 +69,8 @@ runs:
       with:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
+        target: ${{ inputs.target }}
+        build-args: ${{ inputs.build-args }}
         tags: ${{ inputs.tags }}
         load: ${{ inputs.load }}
         cache-from: ${{ inputs.cache-from }}
@@ -86,6 +96,8 @@ runs:
       with:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
+        target: ${{ inputs.target }}
+        build-args: ${{ inputs.build-args }}
         tags: ${{ inputs.tags }}
         load: ${{ inputs.load }}
         cache-from: ${{ inputs.cache-from }}
@@ -107,6 +119,8 @@ runs:
       with:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
+        target: ${{ inputs.target }}
+        build-args: ${{ inputs.build-args }}
         tags: ${{ inputs.tags }}
         load: ${{ inputs.load }}
         cache-from: ${{ inputs.cache-from }}
