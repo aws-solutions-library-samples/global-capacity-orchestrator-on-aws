@@ -438,8 +438,9 @@ hand-bumped epoch ARG that busts the CI layer cache. Bump the date to force a
 rebuild that pulls the latest fixes. The dependency scan flags an epoch older
 than 45 days; Trivy's container scan is the backstop.
 
-- `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev` and the six
-  `dockerfiles/Dockerfile.*` service images.
+- `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev`, `Dockerfile.dashboard`
+  and `dockerfiles/Dockerfile.service`, whose one builder stage serves all six
+  service images.
 - `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`.
 
 Set the ARG default to today's date (`YYYY-MM-DD`), rebuild, and re-run the

@@ -76,7 +76,9 @@ Retrying the whole action keeps the GHA layer-cache semantics identical on every
   uses: ./.github/actions/build-image-with-retry
   with:
     context: .
-    file: dockerfiles/Dockerfile.cost-monitor
+    file: dockerfiles/Dockerfile.service
+    target: cost-monitor
+    build-args: SERVICE=cost-monitor
     tags: cost-monitor:ci
     load: true
     cache-from: type=gha,scope=cost-monitor
@@ -251,9 +253,11 @@ Behaviour matches `docker/setup-buildx-action` for every successful path; the on
 - uses: ./.github/actions/setup-buildx-with-retry
 - uses: ./.github/actions/build-image-with-retry
   with:
-    file: dockerfiles/Dockerfile.my-image
-    tags: my-image:ci
-    cache-from: type=gha,scope=my-image
+    file: dockerfiles/Dockerfile.service
+    target: my-service
+    build-args: SERVICE=my-service
+    tags: my-service:ci
+    cache-from: type=gha,scope=my-service
 ```
 
 ### `upload-artifact-with-retry`

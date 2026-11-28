@@ -411,7 +411,7 @@ scripts/             # Utility scripts
 #### New Kubernetes Service
 
 1. Create service code in `gco/services/`
-2. Create Dockerfile in `dockerfiles/`
+2. Add its stage to `dockerfiles/Dockerfile.service` (see `dockerfiles/README.md`)
 3. Add manifest to `lambda/kubectl-applier-simple/manifests/`
 4. Update `regional_stack.py` to build image
 5. Document in README

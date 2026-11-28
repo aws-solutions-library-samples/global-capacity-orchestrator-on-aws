@@ -466,7 +466,7 @@ Rationale: Python deps are pinned through `requirements-lock.txt` with `pip-comp
 The AWS CDK CLI (`aws-cdk`) is held out of the weekly batch with an `ignore` entry: it synthesizes and deploys every stack, and its pin moves together with `Dockerfile.dev`'s `CDK_VERSION` in the monthly dependency PR. The `runtime` entries also carry the label themselves, because entry labels reach the security updates Dependabot raises outside the schedule. The ruleset on `main` requires a branch to be up to date before it merges, and every PR runs the full check suite, so separate PRs cost one sequential CI run each plus a rebase of every sibling; the batch costs one run. Batching also makes lockstep updates atomic, which is why each ecosystem sits whole inside one group. Two contracts reject a half-applied bump, so these could never pass CI as separate PRs:
 
 - every reference to one action repository, which the [Action pinning](#action-pinning) agreement check requires to resolve to one commit (`github/codeql-action/init` and `/analyze` once arrived as #287/#284)
-- the Python base image, which `tests/test_python_base_image_consistency.py` requires to be one tag across the root images (`Dockerfile.dev`, `Dockerfile.dashboard`) and every service Dockerfile (a bump used to arrive as one PR for `/` and another for `/dockerfiles`)
+- the Python base image, which `tests/test_python_base_image_consistency.py` requires to be one tag across the root images (`Dockerfile.dev`, `Dockerfile.dashboard`) and the service Dockerfile (a bump used to arrive as one PR for `/` and another for `/dockerfiles`)
 
 The `@aws-sdk/*` clients version in lockstep too; as separate PRs each one invalidated the others' `package-lock.json`.
 
