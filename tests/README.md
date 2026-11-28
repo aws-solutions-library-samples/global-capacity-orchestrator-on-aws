@@ -46,13 +46,10 @@ python -m pytest -k "health" -v
 ## Mission End-to-End Tests
 
 The `mission_e2e` marker (registered under `[tool.pytest.ini_options]` in
-`pyproject.toml`) tags 14 end-to-end tests across eight files that drive a
-complete Mission session through `MissionEngine`. The covered files are
-`test_metric_readers_observe.py`, `test_mission_e2e_train_to_loss.py`,
-`test_mission_e2e_search.py`, `test_mission_e2e_converge.py`,
-`test_mission_e2e_budget.py`, `test_mission_e2e_stagnation.py`,
-`test_mission_no_aws.py`, and `test_semantic_progress_observe.py`. Per-file
-descriptions live in the [Mission Tests](#mission-tests) section below.
+`pyproject.toml`) tags the end-to-end tests that drive a complete Mission
+session through `MissionEngine`, mostly in the `test_mission_e2e_*.py`
+modules. `python -m pytest -m mission_e2e --collect-only -q` lists them, and
+[Test Files by Category](#test-files-by-category) describes each module.
 
 ```bash
 # Run only the Mission e2e suite (about 11 seconds wall-clock on a laptop)
@@ -435,9 +432,9 @@ The MCP server has a layered test surface — unit tests for individual modules,
 The Mission goal-directed iteration loop has its own test surface that
 exercises the engine, the validators, the predicate / script sandbox,
 sampling, the filesystem state backend, the audit pipeline, the MCP
-tool gating, and the CLI subcommand group. Eight end-to-end files carry
-the `mission_e2e` marker (see [Mission End-to-End Tests](#mission-end-to-end-tests)
-for the dedicated invocation knobs); the rest run in the default suite.
+tool gating, and the CLI subcommand group. The end-to-end tests carry the
+`mission_e2e` marker (see [Mission End-to-End Tests](#mission-end-to-end-tests)
+for the dedicated invocation knobs).
 
 Every test runs offline against a `FilesystemBackend(root=tmp_path)`
 with a stub dispatcher — no AWS credentials, no network, no real LLM.

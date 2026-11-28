@@ -265,9 +265,9 @@ intro = '''
 The Mission goal-directed iteration loop has its own test surface that
 exercises the engine, the validators, the predicate / script sandbox,
 sampling, the filesystem state backend, the audit pipeline, the MCP
-tool gating, and the CLI subcommand group. Eight end-to-end files carry
-the `mission_e2e` marker (see [Mission End-to-End Tests](#mission-end-to-end-tests)
-for the dedicated invocation knobs); the rest run in the default suite.
+tool gating, and the CLI subcommand group. The end-to-end tests carry the
+`mission_e2e` marker (see [Mission End-to-End Tests](#mission-end-to-end-tests)
+for the dedicated invocation knobs).
 
 Every test runs offline against a `FilesystemBackend(root=tmp_path)`
 with a stub dispatcher — no AWS credentials, no network, no real LLM.
