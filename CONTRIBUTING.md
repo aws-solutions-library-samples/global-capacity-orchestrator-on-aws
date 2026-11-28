@@ -20,6 +20,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
   - [Running Tests Locally](#running-tests-locally)
   - [Pre-Pull-Request Verification](#pre-pull-request-verification)
   - [Live Release Validation Applicability](#live-release-validation-applicability)
+  - [CDK Logical IDs](#cdk-logical-ids)
   - [CI/CD Pipeline](#cicd-pipeline)
   - [Integration Tests](#integration-tests)
 - [Documentation](#documentation)
@@ -431,6 +432,27 @@ Changes under `examples/` carry their own validation bar, enforced by the same r
 - **Behavior changes** (image, command, resources, scheduler, target namespace, new or removed example): additionally run a live validation scoped to the affected examples — `gco examples validate --examples <name>` with the same account/consent/KMS flags as live release validation — and post a sanitized per-example summary on the pull request. The same report-privacy rules apply.
 
 See the [Example Job Validation guide](docs/EXAMPLE_VALIDATION.md) for the full pipeline, per-example criteria, and scoping flags.
+
+### CDK Logical IDs
+
+CloudFormation identifies each resource of a stack by its logical ID, and CDK derives that ID from the construct's path: the ids of the construct and of every construct above it in the stack. A refactor that moves a construct (under a new parent construct, into another stack, or to a new id) therefore gives its resource a new logical ID even when nothing else about it changed. On the next deploy CloudFormation creates a resource under the new ID and deletes the one under the old ID, and for a bucket, table, key, file system, database, cache, queue, log group, secret, user pool or cluster the data goes with it. This applies to every stack: `gco upgrade` updates the control-plane stacks in place (global, API Gateway, monitoring, analytics, and each Region's persistent bucket), and `gco stacks deploy-all` updates the regional stacks in place too.
+
+[`tests/snapshots/cdk_logical_ids.json`](tests/snapshots/README.md) records every stack's logical IDs and resource types for the shipped `cdk.json` and for the optional configurations that `SNAPSHOT_CONFIGS` in `tests/_cdk_logical_ids.py` names. `tests/test_cdk_logical_ids.py` compares the shipped configuration in `unit:pytest:core`, and `tests/test_cdk_synthesis_matrix.py` compares the others in `unit:cdk:config-matrix` as part of the synthesis it already runs. A failure lists first the stateful resources whose logical ID disappeared or whose type changed, each with the added resources of the same type it may have become, then every other difference.
+
+When the comparison fails:
+
+- **The change should not touch deployed resources** (a refactor): keep the old logical IDs. Create the construct in its old scope under its old id; a helper function can take the scope as a parameter. To wrap a resource in a new construct, give the wrapper the resource's old id and the resource the id `Default`, which CDK leaves out of the logical ID. As a last resort, pin the old ID on the CloudFormation resource with `override_logical_id`.
+- **The change adds, removes or replaces resources on purpose**: regenerate the snapshot and commit it with the change.
+
+  ```bash
+  python scripts/update_cdk_logical_id_snapshot.py                # every configuration
+  python scripts/update_cdk_logical_id_snapshot.py --config NAME  # one configuration
+  python scripts/update_cdk_logical_id_snapshot.py --check        # compare, write nothing
+  ```
+
+A stateful resource's logical ID must not change without a migration plan. The pull request names each stateful resource the change deletes or replaces, says why, and says how a running deployment keeps its data, for example through CloudFormation stack refactoring ([`cdk refactor`](https://docs.aws.amazon.com/cdk/v2/guide/refactor.html), in preview) or by retaining the resource and importing it under its new ID; `docs/UPGRADING.md` then tells operators what to do. A new logical ID for a stateless resource, such as a role, a function or an alarm, needs only the snapshot update. An aws-cdk-lib upgrade or a changed `@aws-cdk/` feature flag in `cdk.json` can change the logical IDs of resources CDK generates itself, and the same rules apply.
+
+A new optional feature whose resources no recorded configuration creates needs a configuration in `tests/_cdk_config_matrix.py` that turns it on; add that configuration's name to `SNAPSHOT_CONFIGS` and record it with `--config NAME`.
 
 ### CI/CD Pipeline
 

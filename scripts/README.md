@@ -11,6 +11,7 @@ Utility scripts for development, testing, and operations.
   - [Bump Version](#bump-version)
   - [Test CDK Synthesis](#test-cdk-synthesis)
   - [Dump cdk-nag Findings](#dump-cdk-nag-findings)
+  - [Update the CDK Logical-ID Snapshot](#update-the-cdk-logical-id-snapshot)
   - [Test Webhook Delivery](#test-webhook-delivery)
   - [Capture Mission Scaffolder Fixtures](#capture-mission-scaffolder-fixtures)
   - [Maintain the Accelerator Catalog](#maintain-the-accelerator-catalog)
@@ -36,6 +37,7 @@ Utility scripts for development, testing, and operations.
 | `split_bats.py` | Deterministically balances the BATS suite across CI shards: each suite's `@test` count times a per-suite cost (`SUITE_WEIGHTS`, with the measurement behind each entry), packed with `split_tests.py`'s greedy algorithm. Standard library only. |
 | `split_tests.py` | Collects and deterministically balances the core pytest suite across CI shards. |
 | `test_webhook_delivery.py` | Sends sample lifecycle events and verifies webhook delivery, signatures, and retries. |
+| `update_cdk_logical_id_snapshot.py` | Synthesizes the configurations `tests/_cdk_logical_ids.SNAPSHOT_CONFIGS` names and writes or checks `tests/snapshots/cdk_logical_ids.json`, every stack's logical IDs and resource types, printing each difference with stateful resources first. |
 | `example_job_validation/` | Static and authorized live validation harness for every shipped example manifest. See its [README](example_job_validation/README.md) for the layout and where a new example belongs. |
 | `live_release_validation/` | Checkpointed, explicitly authorized live deployment/recovery validation and sanitized reporting harness. See its [README](live_release_validation/README.md) for the layout and where a new check belongs. |
 | `upgrade_validation/` | Authorized live validation of `gco upgrade`: deploys the previous release with its own `gco` from a private clone, upgrades it to the checkout, verifies what the upgrade keeps and recreates, and tears it down. See its [README](upgrade_validation/README.md) for the layout and why it owns stacks by run tag. |
@@ -101,6 +103,16 @@ Once you've scoped the relevant `acknowledge_nag_findings` entries, re-run to ve
 
 ```bash
 pytest tests/test_nag_compliance.py -q
+```
+
+### Update the CDK Logical-ID Snapshot
+
+Run this when `tests/test_cdk_logical_ids.py` or `tests/test_cdk_synthesis_matrix.py` reports that the synthesized logical IDs differ from `tests/snapshots/cdk_logical_ids.json` and the change is intended. Read [CDK Logical IDs](../CONTRIBUTING.md#cdk-logical-ids) first: a stateful resource's logical ID must not change without a migration plan. Each configuration is one offline in-process synthesis of the whole app, and every difference from the recorded snapshot is printed before the file is written.
+
+```bash
+python3 scripts/update_cdk_logical_id_snapshot.py                           # every recorded configuration
+python3 scripts/update_cdk_logical_id_snapshot.py --config default-regions  # one; repeatable
+python3 scripts/update_cdk_logical_id_snapshot.py --check                   # compare only; exits 1 on a difference
 ```
 
 ### Test Webhook Delivery
