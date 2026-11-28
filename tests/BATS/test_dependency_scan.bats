@@ -2190,44 +2190,53 @@ EOF
     rm -rf "$tmpdir"
 }
 
-# ── extract_mooncake_default_image ───────────────────────────────────────────
+# ── extract_default_images ───────────────────────────────────────────────────
 
-@test "extract_mooncake_default_image: reads the pin from cli/images.py" {
-    run extract_mooncake_default_image "cli/images.py"
+@test "extract_default_images: reads every pin from gco/stacks/default_images.json" {
+    local pins="$REPO_ROOT/gco/stacks/default_images.json"
+    run extract_default_images "$pins"
     [ "$status" -eq 0 ]
-    # A single concrete repo:tag reference (e.g. vllm/vllm-openai:vX.Y.Z).
-    [[ "$output" =~ ^[^[:space:]:]+:[^[:space:]:]+$ ]]
+    # One concrete repository:tag per pinned image, the vLLM one among them.
+    [ "${#lines[@]}" -eq "$(jq '.images | length' "$pins")" ]
+    for line in "${lines[@]}"; do
+        [[ "$line" =~ ^[^[:space:]:]+:[^[:space:]:]+$ ]]
+    done
+    [[ "$output" == *"vllm/vllm-openai:"* ]]
 }
 
-@test "extract_mooncake_default_image: parses the constant from a fixture" {
-    run bash -c '
-        source .github/scripts/lib_dependency_scan.sh
-        tmpfile="$(mktemp)"
-        cat > "$tmpfile" <<EOF
-# comment line
-_DISAGGREGATED_DEFAULT_IMAGE = "vllm/vllm-openai:v9.9.9"
+@test "extract_default_images: prints repository:tag per image, in file order" {
+    local pins="$BATS_TEST_TMPDIR/default_images.json"
+    cat > "$pins" <<'EOF'
+{"_comment": "ignored", "images": {
+  "vllm": {"repository": "vllm/vllm-openai", "tag": "v9.9.9", "description": "d"},
+  "triton": {"repository": "nvcr.io/nvidia/tritonserver", "tag": "99.01-py3", "description": "d"}
+}}
 EOF
-        extract_mooncake_default_image "$tmpfile"
-        rm -f "$tmpfile"
-    '
+    run extract_default_images "$pins"
     [ "$status" -eq 0 ]
-    [ "$output" = "vllm/vllm-openai:v9.9.9" ]
+    [ "$output" = "$(printf 'vllm/vllm-openai:v9.9.9\nnvcr.io/nvidia/tritonserver:99.01-py3')" ]
 }
 
-@test "extract_mooncake_default_image: empty when constant absent" {
-    run bash -c '
-        source .github/scripts/lib_dependency_scan.sh
-        tmpfile="$(mktemp)"
-        echo "no image constant here" > "$tmpfile"
-        extract_mooncake_default_image "$tmpfile"
-        rm -f "$tmpfile"
-    '
+@test "extract_default_images: skips an entry without a string repository and tag" {
+    local pins="$BATS_TEST_TMPDIR/default_images.json"
+    printf '%s\n' '{"images": {"a": {"repository": "busybox", "tag": "1.0.0"}, "b": {"repository": "x"}, "c": {"repository": "y", "tag": 1}}}' > "$pins"
+    run extract_default_images "$pins"
     [ "$status" -eq 0 ]
-    [ -z "$output" ]
+    [ "$output" = "busybox:1.0.0" ]
 }
 
-@test "extract_mooncake_default_image: empty when file is missing" {
-    run extract_mooncake_default_image "/nonexistent/cli/images.py"
+@test "extract_default_images: empty for a file that is not the expected JSON" {
+    local pins="$BATS_TEST_TMPDIR/default_images.json" text
+    for text in 'not json' '{}' '{"images": null}' '{"images": {}}' '{"images": {"a": "busybox:1.0.0"}}'; do
+        printf '%s\n' "$text" > "$pins"
+        run extract_default_images "$pins"
+        [ "$status" -eq 0 ]
+        [ -z "$output" ]
+    done
+}
+
+@test "extract_default_images: empty when file is missing" {
+    run extract_default_images "$BATS_TEST_TMPDIR/absent.json"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }

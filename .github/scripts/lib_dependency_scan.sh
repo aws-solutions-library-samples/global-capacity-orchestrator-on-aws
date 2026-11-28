@@ -1758,33 +1758,33 @@ if candidates:
 }
 
 
-# extract_mooncake_default_image [images_py_path]
+# extract_default_images [default_images_json_path]
 #
-# Prints the default upstream Mooncake vLLM image reference (``repo:tag``)
-# pinned in ``cli/images.py`` as ``_DISAGGREGATED_DEFAULT_IMAGE`` — the image
-# GCO's disaggregated/store/both inference deploys pull when the operator
-# passes no ``--image``.
+# Prints one ``repository:tag`` line per default container image pinned in
+# ``gco/stacks/default_images.json``: the vLLM, SGLang and Triton serving
+# images (the vLLM one is also what disaggregated and Mooncake deploys pull
+# when the operator passes no ``--image``), and the Python, BusyBox, CUDA and
+# Neuron monitor images of the example Jobs.
 #
-# This image lives in a Python constant, not a Dockerfile ``FROM`` or a K8s
-# manifest, so neither Dependabot (docker ecosystem) nor the manifest/workflow
-# image sweep in dependency-scan.sh sees it. This extractor feeds it into the
-# Docker-image drift check so a newer vLLM release is surfaced in the monthly
-# report — the cue to validate and bump the pin (the ``mooncake-image``
-# workflow re-runs the image contract tests against the new tag).
+# The file is data, not a Dockerfile ``FROM`` or a manifest ``image:`` line,
+# so neither Dependabot (docker ecosystem) nor the manifest/workflow image
+# sweeps in dependency-scan.sh read it. This extractor feeds the pins into
+# the Docker-image drift check, so a newer upstream release shows up in the
+# monthly report: the cue to bump the pin and run
+# ``python scripts/sync_image_refs.py --write`` (for vLLM, the
+# ``mooncake-image`` workflow then runs the image contract tests against the
+# new tag).
 #
-# Prints nothing if the file or constant is absent — the caller treats an
-# empty result as "skip", same as the other extractors here.
-extract_mooncake_default_image() {
-  local file="${1:-cli/images.py}"
+# Prints nothing if the file is absent or is not the expected JSON; the
+# caller treats an empty result as a broken parse.
+extract_default_images() {
+  local file="${1:-gco/stacks/default_images.json}" refs
   [ -f "$file" ] || return 0
-  python3 -c "
-import re, sys
-with open(sys.argv[1]) as f:
-    text = f.read()
-m = re.search(r'^_DISAGGREGATED_DEFAULT_IMAGE\s*=\s*\"([^\"]+)\"', text, re.MULTILINE)
-if m:
-    print(m.group(1))
-" "$file" 2>/dev/null
+  refs="$(jq -r '.images | to_entries[] | .value
+    | select((.repository | type) == "string" and (.tag | type) == "string")
+    | "\(.repository):\(.tag)"' "$file" 2>/dev/null)" || return 0
+  [ -n "$refs" ] && printf '%s\n' "$refs"
+  return 0
 }
 
 # extract_chart_value_images [charts_yaml_path]
@@ -3314,7 +3314,7 @@ with open(sys.argv[1]) as f:
 # Prints the exact Claude Code release ``gco autopilot`` installs, read from
 # the ``CLAUDE_CODE_VERSION`` constant in ``cli/autopilot.py``.
 #
-# Like the Mooncake image above, this pin lives in a Python constant, so
+# Like the default images above, this pin lives outside any manifest, so
 # neither Dependabot nor the npm-graph sweep sees it — autopilot installs
 # Claude Code lazily via ``npm install -g`` rather than declaring it in any
 # package.json. This extractor feeds the autopilot-pins drift check so a

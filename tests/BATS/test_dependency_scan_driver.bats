@@ -768,7 +768,7 @@ PY
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+" lambda/kubectl-applier-simple/manifests/ examples/ scripts/live_release_validation/manifests/ 2>/dev/null \
                     | grep -v '{{' | sed 's/image: //'
                 extract_chart_value_images lambda/helm-installer/charts.yaml
-                extract_mooncake_default_image cli/images.py
+                extract_default_images gco/stacks/default_images.json
                 extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py | sed 's/@sha256:.*//'
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null \
                     | sed 's/^image: //; s/@sha256:.*//'
@@ -987,7 +987,15 @@ SAMPLE_NAME_PATTERN = "aws-pcs-sample_ami-al2023-{architecture}*"
 DLAMI_NAME_PATTERN = "aws-pcs-ready-dlami-base-ubuntu2404-{architecture}-*"
 DLAMI_SSM_PARAMETER = "/aws/service/pcs/ami/dlami-base-ubuntu2404/{architecture}/latest/ami-id"
 PY
-    printf '_DISAGGREGATED_DEFAULT_IMAGE = "vllm/vllm-openai:v0.28.0"\n' > "$root/cli/images.py"
+    # The default serving images, which the scan reads from their pin file
+    # rather than from the examples' copies.
+    cat > "$root/gco/stacks/default_images.json" <<'JSON'
+{"images": {
+  "vllm": {"repository": "vllm/vllm-openai", "tag": "v0.28.0", "description": "d"},
+  "sglang": {"repository": "lmsysorg/sglang", "tag": "v0.5.21", "description": "d"},
+  "triton": {"repository": "nvcr.io/nvidia/tritonserver", "tag": "26.01-py3", "description": "d"}
+}}
+JSON
     # The HyperPod health-monitoring agent copy: the two DaemonSets with the
     # capacity-provider expression first (an inline list the scan must step
     # over) and short instance-type lists, plus the tag and Region pins.
@@ -1266,6 +1274,10 @@ findings_path() {
     [[ "$output" == *"  - AWSCLI_VERSION: 2.36.41 -> 2.36.42"* ]]
     [[ "$output" == *"  - .: aws-cdk 2.1140.0 -> 3.1140.0"* ]]
     [[ "$output" == *"  - busybox:1.38.0 -> 2.38.0"* ]]
+    # The serving defaults drift from gco/stacks/default_images.json alone.
+    [[ "$output" == *"  - vllm/vllm-openai:v0.28.0 -> v1.28.0"* ]]
+    [[ "$output" == *"  - lmsysorg/sglang:v0.5.21 -> v1.5.21"* ]]
+    [[ "$output" == *"  - nvcr.io/nvidia/tritonserver:26.01-py3 -> 27.01-py3"* ]]
     [[ "$output" == *"  - public.ecr.aws/aws-cli/aws-cli:2.36.41: committed digest does not match the tag"* ]]
     [[ "$output" == *"  - xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5: committed digest does not match the tag (lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml)"* ]]
     [[ "$output" == *"  - kindest/node:v1.37.0: committed digest does not match the tag (.github/workflows/integration-tests.yml KIND_NODE_IMAGE)"* ]]
@@ -1829,7 +1841,7 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not parse [build-system] requirements from pyproject.toml."* ]]
     [[ "$output" == *"INCOMPLETE: Could not enumerate repository-owned npm package manifests."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart value images."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse the Mooncake default image from cli/images.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not read the default images from gco/stacks/default_images.json."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor.py."* ]]
     [[ "$output" == *"INCOMPLETE: No digest-pinned smoke images found under scripts/live_release_validation/manifests/."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse the Crossplane function-go-templating package from post-helm-crossplane.yaml."* ]]
@@ -1911,6 +1923,13 @@ YAML
     [ "$status" -eq 0 ]
     grep -qx 'has_drift=true' "$GITHUB_OUTPUT"
     [[ "$output" == *"Found "*" outdated Python package(s)"* ]]
+    # A newer vLLM, SGLang or Triton release reaches the report from the pins.
+    local name ref
+    for name in vllm sglang triton; do
+        ref="$(jq -r --arg name "$name" '.images[$name] | "\(.repository):\(.tag)"' \
+            "$REPO_ROOT/gco/stacks/default_images.json")"
+        [[ "$output" == *"  - ${ref} -> "* ]]
+    done
     local report
     report="$(report_path)"
     grep -qF -- "## Docker Images" "$report"

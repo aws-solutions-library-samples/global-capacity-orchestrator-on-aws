@@ -9,7 +9,8 @@
 #
 #   - Python packages pinned in pyproject.toml
 #   - Docker images referenced from workflows, K8s manifests, examples,
-#     local live-validation manifests, and Helm chart values
+#     local live-validation manifests, and Helm chart values, and the
+#     default images pinned in gco/stacks/default_images.json
 #   - Helm chart versions from charts.yaml
 #   - EKS add-on versions from gco/stacks/constants.py (AWS creds)
 #   - EKS Kubernetes minor from cdk.json (AWS creds)
@@ -491,17 +492,19 @@ else
   mark_scan_incomplete "Could not parse Helm chart value images."
 fi
 
-# Mooncake default image — pinned as a Python constant in cli/images.py
-# (_DISAGGREGATED_DEFAULT_IMAGE), so it is invisible to Dependabot (docker
-# ecosystem) and to the manifest/workflow sweeps above. Add it here so a newer
-# upstream vLLM release shows up in the monthly drift report — the cue to
-# validate and bump the pin.
-echo "Checking Mooncake default image (cli/images.py)..."
-MOONCAKE_IMAGE="$(extract_mooncake_default_image cli/images.py)"
-if [ -n "$MOONCAKE_IMAGE" ]; then
-  echo "$MOONCAKE_IMAGE" >> "$ALL_IMAGES"
+# Default images — the vLLM (also the Mooncake default), SGLang and Triton
+# serving images and the example Jobs' base images, pinned once in
+# gco/stacks/default_images.json. That file is invisible to Dependabot (docker
+# ecosystem) and to the manifest/workflow sweeps above, and the examples only
+# hold copies of it, so read the pins here: a newer upstream release shows up
+# in the monthly drift report, the cue to bump the pin and run
+# scripts/sync_image_refs.py --write.
+echo "Checking default images (gco/stacks/default_images.json)..."
+DEFAULT_IMAGE_REFS="$(extract_default_images gco/stacks/default_images.json)"
+if [ -n "$DEFAULT_IMAGE_REFS" ]; then
+  printf '%s\n' "$DEFAULT_IMAGE_REFS" >> "$ALL_IMAGES"
 else
-  mark_scan_incomplete "Could not parse the Mooncake default image from cli/images.py."
+  mark_scan_incomplete "Could not read the default images from gco/stacks/default_images.json."
 fi
 
 # The model-sync init container uses an official AWS CLI image pinned by both
