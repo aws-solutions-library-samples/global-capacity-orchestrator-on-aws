@@ -23,9 +23,10 @@ ENDPOINT_NAME = re.compile(r"^[a-z]([-a-z0-9]{0,53}[a-z0-9])?$")
 #: Serving runtimes the deploy dialog presets. The image, container port,
 #: health path (the readiness probe's) and default MODEL of each come from the
 #: example manifest it names, read from the checkout's ``examples/``: the files
-#: docs/INFERENCE.md links, the dependency scan's image sweep watches and
-#: ``gco examples validate`` runs, so bumping an example's image updates the
-#: dialog. Only the dialog's own choices live here: the label, the
+#: docs/INFERENCE.md links and ``gco examples validate`` runs, whose images
+#: ``scripts/sync_image_refs.py`` keeps on the pins in
+#: ``gco/stacks/default_images.json``, so bumping a pin updates the dialog.
+#: Only the dialog's own choices live here: the label, the
 #: ``--framework`` value and the default server arguments. Custom names no
 #: example, so it starts with no image and the port and health path
 #: ``gco inference deploy`` assumes, as does a preset whose example cannot be read.

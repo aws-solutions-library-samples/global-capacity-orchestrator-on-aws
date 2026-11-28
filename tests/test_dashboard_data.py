@@ -78,6 +78,7 @@ from cli.dashboard.data import (
     manifest_requests_gpu,
     serving_defaults,
 )
+from gco.stacks.default_images import default_image
 from tests._aws import client_error
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1608,12 +1609,12 @@ class TestInferenceExample:
         assert (vllm.port, vllm.health, vllm.model) == (8000, "/health", model)
         assert (sglang.port, sglang.health, sglang.model) == (30000, "/health", model)
         assert (triton.port, triton.health, triton.model) == (8000, "/v2/health/ready", "")
-        # The tags are the examples' to bump; the repository says which runtime each is.
-        images = [example.image.rpartition(":") for example in (vllm, sglang, triton)]
-        assert [(repository, bool(tag)) for repository, _, tag in images] == [
-            ("vllm/vllm-openai", True),
-            ("lmsysorg/sglang", True),
-            ("nvcr.io/nvidia/tritonserver", True),
+        # Each example serves its runtime's pin in gco/stacks/default_images.json,
+        # which scripts/sync_image_refs.py keeps the examples on.
+        assert [example.image for example in (vllm, sglang, triton)] == [
+            default_image("vllm"),
+            default_image("sglang"),
+            default_image("triton"),
         ]
 
 

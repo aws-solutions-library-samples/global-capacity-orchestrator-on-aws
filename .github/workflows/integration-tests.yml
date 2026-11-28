@@ -3165,8 +3165,18 @@ jobs:
           # envelope and the consumer's validation.
           assert labels["gco.io/submission-method"] == "sqs", labels
           assert labels["app"] == "ml-training", labels
+          # So must its image, read from the example rather than repeated
+          # here, so that a bump of the pinned image needs no edit here.
+          (example,) = [
+              doc
+              for doc in yaml.safe_load_all(
+                  Path("examples/sqs-job-submission.yaml").read_text(encoding="utf-8")
+              )
+              if doc and doc.get("metadata", {}).get("name") == "sqs-submitted-job"
+          ]
           image = job["spec"]["template"]["spec"]["containers"][0]["image"]
-          assert image == "python:3.14.9-slim", image
+          expected = example["spec"]["template"]["spec"]["containers"][0]["image"]
+          assert image == expected, (image, expected)
           print(f"applied {job['metadata']['namespace']}/{job['metadata']['name']} from SQS")
           PY
           kubectl -n gco-ci-sqs port-forward svc/sqs 4566:4566 >/dev/null 2>&1 &

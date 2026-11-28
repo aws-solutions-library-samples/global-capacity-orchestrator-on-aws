@@ -15,6 +15,7 @@ from click.testing import CliRunner
 from cli.capacity.advisor import BedrockCapacityAdvisor
 from cli.capacity.models import InstanceTypeInfo
 from cli.images import ImageManager
+from gco.stacks.default_images import default_image
 
 
 def _advisor() -> BedrockCapacityAdvisor:
@@ -454,7 +455,7 @@ class TestImageCatalogAndReplication:
             assert known == {**rows[1], "uri": "registry/gco/a-service:v2"}
             with pytest.raises(ValueError, match="Known images: a-service, z-service"):
                 manager.get_maintained_image("missing")
-        assert manager.default_disaggregated_image_uri().endswith(":v0.32.0")
+        assert manager.default_disaggregated_image_uri() == default_image("vllm")
         assert manager.default_disaggregated_image_uri("custom") == ("vllm/vllm-openai:custom")
 
     def test_replication_regions_filters_duplicates_and_falls_back(self) -> None:
