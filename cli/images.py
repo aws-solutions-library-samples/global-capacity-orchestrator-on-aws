@@ -44,6 +44,7 @@ from gco.service_images import (
     discover_services,
     service_build_args,
 )
+from gco.stacks.constants import MOONCAKE_MASTER_DEFAULT_IMAGE
 
 from ._container_runtime import detect_container_runtime
 from ._image_uri import (
@@ -106,10 +107,11 @@ _MAINTAINED_IMAGES: tuple[str, ...] = tuple(discover_services())
 # operator does not supply one. As of this tag the upstream vLLM OpenAI server
 # image bundles the Mooncake transfer engine as a first-class KV-connector
 # dependency, so GCO no longer builds or maintains its own image — deploys pull
-# this upstream image directly from Docker Hub. Pinned to an explicit version
-# for reproducibility; bump intentionally when validating a new vLLM release
-# and never use a mutable/rolling tag such as ``latest``.
-_DISAGGREGATED_DEFAULT_IMAGE = "vllm/vllm-openai:v0.32.0"
+# this upstream image directly from Docker Hub. It is the image the per-Region
+# Mooncake master runs, pinned once as ``vllm`` in
+# ``gco/stacks/default_images.json``; bump it there when validating a new vLLM
+# release.
+_DISAGGREGATED_DEFAULT_IMAGE = MOONCAKE_MASTER_DEFAULT_IMAGE
 
 # Default lifecycle policy parameters.
 _DEFAULT_KEEP_TAGGED = 20

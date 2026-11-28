@@ -30,6 +30,9 @@ namespaces = false
 # when the live EC2 lookup fails, so an installed gco answers the same way a
 # checkout does.
 "gco.config" = ["accelerator_catalog.json"]
+# The default container image pins (gco/stacks/default_images.py), which the
+# CLI's inference and storage defaults read at import.
+"gco.stacks" = ["default_images.json"]
 # The dashboard's offline world map (Natural Earth land outlines) and its
 # Streamlit theme, which Streamlit reads from beside the entrypoint (app.py).
 "cli.dashboard" = ["assets/*.json", ".streamlit/config.toml"]

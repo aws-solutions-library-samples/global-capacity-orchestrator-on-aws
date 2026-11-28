@@ -13,6 +13,8 @@ When updating a version here, also check:
 - ``lambda/helm-installer/charts.yaml`` for Helm chart versions
 - ``requirements-lock.txt`` for Python dependency versions
 - ``cdk.json`` context for ``kubernetes_version``
+- ``gco/stacks/default_images.json`` for the default container images
+  (then run ``python scripts/sync_image_refs.py --write``)
 
 The dependency scanner runs monthly and opens an issue when any of
 these fall behind the latest available release.
@@ -39,6 +41,7 @@ from gco.resource_governance import (
 from gco.resource_governance import (
     parse_k8s_quantity as parse_k8s_quantity,
 )
+from gco.stacks.default_images import default_image
 
 # ---------------------------------------------------------------------------
 # Lambda Runtimes
@@ -728,7 +731,7 @@ def cost_athena_workgroup_name(project_name: str) -> str:
     return f"{project_name}-cost"
 
 
-MOONCAKE_MASTER_DEFAULT_IMAGE = "vllm/vllm-openai:v0.32.0"
+MOONCAKE_MASTER_DEFAULT_IMAGE = default_image("vllm")
 """Default container image for the shared per-region Mooncake master.
 
 The master StatefulSet runs the ``mooncake_master`` daemon (RPC + built-in HTTP
@@ -739,7 +742,8 @@ a separate build. The inference monitor reads this through the
 ``MOONCAKE_MASTER_IMAGE`` environment variable and a per-endpoint
 ``spec.mooncake.store.master_image`` overrides it.
 
-Keep this tag in lockstep with ``cli/images.py:_DISAGGREGATED_DEFAULT_IMAGE``
-(the disaggregated role-pod default); bump both together when validating a new
-vLLM release and never use a mutable/rolling tag such as ``latest``.
+The tag is the ``vllm`` pin in ``gco/stacks/default_images.json``, which
+``cli/images.py:_DISAGGREGATED_DEFAULT_IMAGE`` (the disaggregated role-pod
+default) reads through this constant, so the two cannot drift. Bump it there
+when validating a new vLLM release.
 """
