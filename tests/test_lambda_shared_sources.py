@@ -13,14 +13,12 @@ This module enforces the sync at commit time instead of deploy time. The map
 of canonical sources to copies is
 ``gco.lambda_shared_sources.LAMBDA_SHARED_SOURCE_TARGETS`` — the same one the
 deploy path consumes — so the test cannot drift from the code. On failure,
-re-run the sync (any of):
+refresh the copies and commit the result::
 
-    gco stacks deploy ... (runs it implicitly), or
-    python -c "from pathlib import Path; from shutil import copy2;
-               from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS as M;
-               [copy2(s, t) for s, ts in M.items() for t in ts]"
+    python -m gco.lambda_shared_sources --write
 
-and commit the result.
+The second half tests that command (``--check`` lists the copies out of step,
+``--write`` replaces them) against synthetic trees.
 """
 
 from __future__ import annotations
@@ -29,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from gco import lambda_shared_sources
 from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -68,6 +67,94 @@ class TestSharedSourceIdentity:
         target_bytes = (PROJECT_ROOT / target).read_bytes()
         assert source_bytes == target_bytes, (
             f"{target} has drifted from its canonical source {source}. "
-            f"Deploy would silently rewrite it and dirty the worktree; "
-            f"copy {source} over {target} and commit (see module docstring)."
+            f"Deploy would silently rewrite it and dirty the worktree; run "
+            f"`python -m gco.lambda_shared_sources --write` and commit the result."
         )
+
+    def test_the_command_agrees_with_the_checkout(self):
+        assert lambda_shared_sources.copies_out_of_step(PROJECT_ROOT) == []
+
+
+_CANONICAL = "lambda/shared/util.py"
+_COPIES = ("lambda/fn-a/util.py", "lambda/fn-b/util.py")
+
+
+@pytest.fixture
+def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout with one canonical source and two copies, the first in step."""
+    monkeypatch.setattr(
+        lambda_shared_sources, "LAMBDA_SHARED_SOURCE_TARGETS", {_CANONICAL: _COPIES}
+    )
+    for relative, content in ((_CANONICAL, "VALUE = 2\n"), (_COPIES[0], "VALUE = 2\n")):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    (tmp_path / _COPIES[1]).parent.mkdir(parents=True)
+    return tmp_path
+
+
+def _run(root: Path, *flags: str) -> int:
+    return lambda_shared_sources.main([*flags, "--root", str(root)])
+
+
+class TestSyncCommand:
+    def test_check_lists_a_missing_and_a_drifted_copy(
+        self, tree: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tree / _COPIES[0]).write_text("VALUE = 1\n", encoding="utf-8")
+
+        assert _run(tree, "--check") == 1
+        captured = capsys.readouterr()
+        assert captured.out.splitlines() == [
+            f"{_COPIES[0]} differs from {_CANONICAL}",
+            f"{_COPIES[1]} is missing (a copy of {_CANONICAL})",
+        ]
+        assert "Out of step: 2. Run python -m gco.lambda_shared_sources --write" in captured.err
+        assert (tree / _COPIES[0]).read_text(encoding="utf-8") == "VALUE = 1\n"
+        assert not (tree / _COPIES[1]).exists()
+
+    def test_write_copies_the_canonical_bytes_and_leaves_no_temporary_file(
+        self, tree: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert _run(tree, "--write") == 0
+
+        assert capsys.readouterr().out == f"updated {_COPIES[1]} from {_CANONICAL}\n"
+        for copy in _COPIES:
+            assert (tree / copy).read_bytes() == (tree / _CANONICAL).read_bytes()
+        assert sorted(p.name for p in (tree / _COPIES[1]).parent.iterdir()) == ["util.py"]
+        assert _run(tree, "--check") == 0
+        assert capsys.readouterr().out == (
+            "Every shared Lambda source copy matches its canonical file.\n"
+        )
+
+    def test_write_leaves_copies_in_step_alone(self, tree: Path) -> None:
+        (tree / _COPIES[1]).write_text("VALUE = 2\n", encoding="utf-8")
+        before = [(tree / copy).stat().st_mtime_ns for copy in _COPIES]
+
+        assert _run(tree, "--write") == 0
+        assert [(tree / copy).stat().st_mtime_ns for copy in _COPIES] == before
+
+    def test_a_copy_in_a_missing_lambda_directory_is_an_error(
+        self, tree: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tree / _COPIES[1]).parent.rmdir()
+
+        assert _run(tree, "--write") == 2
+        assert capsys.readouterr().err.startswith("error: ")
+        assert not (tree / _COPIES[1]).parent.exists()
+
+    def test_a_missing_canonical_source_is_an_error(
+        self, tree: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tree / _CANONICAL).unlink()
+
+        assert _run(tree, "--check") == 2
+        assert _CANONICAL in capsys.readouterr().err
+
+    def test_check_or_write_is_required(self, tree: Path) -> None:
+        with pytest.raises(SystemExit) as exit_info:
+            _run(tree)
+        assert exit_info.value.code == 2
+
+    def test_the_default_root_is_this_checkout(self) -> None:
+        assert lambda_shared_sources.REPO_ROOT == PROJECT_ROOT
