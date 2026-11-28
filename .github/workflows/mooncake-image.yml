@@ -3,8 +3,9 @@
 # =============================================================================
 #
 # Runs integration-style tests against the *actual* upstream image GCO
-# defaults Mooncake (disaggregated/store/both) deploys to — pinned in
-# cli/images.py::_DISAGGREGATED_DEFAULT_IMAGE. These catch the class of
+# defaults Mooncake (disaggregated/store/both) deploys to — the vllm pin in
+# gco/stacks/default_images.json, which cli/images.py reads as
+# _DISAGGREGATED_DEFAULT_IMAGE. These catch the class of
 # regressions that only surface against the real image and bit us during live
 # testing, so an image-version bump is validated by CI rather than discovered
 # in production:
@@ -102,7 +103,7 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[image-inference-monitor,test]"
       - name: Resolve the Mooncake image (single source of truth)
         # The version is read from cli.images so this job always validates the
-        # exact image GCO defaults to — bump the constant and CI re-validates.
+        # exact image GCO defaults to — bump the pin and CI re-validates.
         id: mooncake-image
         run: |
           set -euo pipefail

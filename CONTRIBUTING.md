@@ -891,12 +891,34 @@ Dependency drift is tracked through three layers:
 
 - **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it
 - **Node/npm**: Node 24, npm, the CDK CLI, exact package pins, lockfile presence, and Dependabot coverage across every repository-owned `package.json`
-- **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values
+- **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values, and the default images pinned in `gco/stacks/default_images.json`
 - **Helm Charts**: from `lambda/helm-installer/charts.yaml`
 - **EKS Add-ons**: extracted from `gco/stacks/constants.py` (requires AWS credentials via OIDC; records an explicit skip otherwise)
 - **Accelerator Catalog and NodePools**: always runs `python scripts/accelerator_catalog.py validate` offline to reject deprecated scheduling, surface newer unreferenced generations, and require exact catalog/`watch_instance_types`/`ConfigLoader` synchronization; with AWS credentials, compares the catalog with NVIDIA GPU and AWS Neuron instance types returned by EC2 across enabled commercial Regions
 - **Pre-commit Hooks**: `rev:` pins in `.pre-commit-config.yaml` are compared against the latest tag published by the upstream GitHub repo
 - **NVIDIA Run:ai API**: the routes and fields `gco capacity runai` reads (`gco/config/runai_api_contract.json`) are checked against every published Run:ai API reference version from the contract's minimum, plus latest (public documentation, no credentials)
+
+#### Bumping a default container image
+
+The images that code, examples, docs and the demo repeat are pinned once in
+`gco/stacks/default_images.json`: the vLLM, SGLang and Triton serving images
+(the vLLM one is also the Mooncake default), and the Python, BusyBox, CUDA and
+Neuron monitor images of the example Jobs. Code reads the pins through
+`gco/stacks/default_images.py`. To bump one:
+
+1. Change its `tag` in `gco/stacks/default_images.json`.
+2. Run `python scripts/sync_image_refs.py --write`. It moves every copy in the
+   YAML examples, the Markdown, the demo and client scripts, and the docstrings
+   and help text to the new tag.
+3. Commit both. `tests/test_default_images.py` runs
+   `python scripts/sync_image_refs.py --check` and fails while a copy is on
+   another tag, and the dashboard presets and the demo tests read the pins.
+
+Dockerfile `FROM` lines are not copies: Dependabot bumps them. Neither are
+references pinned by digest (`<tag>@sha256:...`), tests (fixtures, where any tag
+is valid), CI configuration and the release history in `docs/UPGRADING.md`. A
+copy that must keep its tag gets an `ALLOWED` entry, with its reason, in
+`scripts/sync_image_refs.py`.
 
 #### Running the Dependency Check Manually
 
