@@ -14,7 +14,9 @@
   ``tests/conftest.py``, instead of a copy in each module.
 
 Each check parses the test modules (nothing is imported or run) and fails with
-the offending names, so the fix is mechanical.
+the offending names, so the fix is mechanical. A sample module with one example
+of every shape the checks report, and of the near misses they leave alone,
+shows that they still find what they look for.
 """
 
 from __future__ import annotations
@@ -109,6 +111,9 @@ _OWN_CONTEXT_NODES = frozenset(
 )
 
 
+_Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
 def _test_modules() -> list[Path]:
     modules = sorted(TESTS_DIR.glob("test_*.py"))
     assert len(modules) > 100, f"sanity floor: only discovered {len(modules)} test modules"
@@ -120,28 +125,30 @@ def _tree(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
-@functools.cache
-def _definitions(
-    path: Path,
-) -> tuple[list[ast.FunctionDef | ast.AsyncFunctionDef], list[ast.ClassDef]]:
-    """The functions and the classes a test module defines, at any depth."""
-    functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+def _definitions(tree: ast.Module) -> tuple[list[_Function], list[ast.ClassDef]]:
+    """The functions and the classes a module defines, at any depth."""
+    functions: list[_Function] = []
     classes: list[ast.ClassDef] = []
-    for node in ast.walk(_tree(path)):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+    for node in ast.walk(tree):
+        if isinstance(node, _Function):
             functions.append(node)
         elif isinstance(node, ast.ClassDef):
             classes.append(node)
     return functions, classes
 
 
-def _own_nodes(scope: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
+@functools.cache
+def _module_definitions(path: Path) -> tuple[list[_Function], list[ast.ClassDef]]:
+    return _definitions(_tree(path))
+
+
+def _own_nodes(scope: _Function) -> Iterator[ast.AST]:
     """Yield the nodes of a function body, without entering the functions and classes in it."""
     pending: list[ast.AST] = list(scope.body)
     while pending:
         node = pending.pop()
         yield node
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        if not isinstance(node, _Function | ast.ClassDef):
             pending.extend(ast.iter_child_nodes(node))
 
 
@@ -177,6 +184,55 @@ def _is_plain_client_error(node: ast.AST) -> bool:
     )
 
 
+def _is_plain_cli_runner_fixture(function: _Function) -> bool:
+    """Whether ``function`` is a fixture whose body only returns ``CliRunner()``."""
+    body = [
+        statement
+        for statement in function.body
+        if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
+    ]
+    return (
+        any(
+            ast.unparse(decorator).startswith("pytest.fixture")
+            for decorator in function.decorator_list
+        )
+        and len(body) == 1
+        and isinstance(body[0], ast.Return)
+        and ast.unparse(body[0].value or ast.Constant(None)) == "CliRunner()"
+    )
+
+
+def _collected_again(tree: ast.Module) -> list[str]:
+    """The module-level imports from ``tests.*`` that bind a name pytest collects."""
+    return [
+        f"{statement.lineno}: from {statement.module} import {alias.name}"
+        for statement in tree.body
+        if isinstance(statement, ast.ImportFrom) and (statement.module or "").startswith("tests.")
+        for alias in statement.names
+        if (alias.asname or alias.name).startswith(("Test", "test_"))
+    ]
+
+
+def _client_error_copies(functions: list[_Function]) -> list[_Function]:
+    return [
+        function
+        for function in functions
+        if any(_is_plain_client_error(node) for node in _own_nodes(function))
+    ]
+
+
+def _context_node_copies(classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
+    return [
+        cls
+        for cls in classes
+        if any(isinstance(item, _Function) and item.name == "try_get_context" for item in cls.body)
+    ]
+
+
+def _runner_fixture_copies(functions: list[_Function]) -> list[_Function]:
+    return [function for function in functions if _is_plain_cli_runner_fixture(function)]
+
+
 def test_no_new_coverage_named_test_modules() -> None:
     known = _NAMED_FOR_WHAT_THEY_CHECK | _COVERAGE_GAP_MODULES
     new = [
@@ -209,12 +265,9 @@ def test_the_coverage_named_lists_name_existing_modules_only() -> None:
 
 def test_test_classes_imported_from_other_test_modules_are_not_collected_again() -> None:
     collected_again = [
-        f"{path.name}:{statement.lineno}: from {statement.module} import {alias.name}"
+        f"{path.name}:{finding}"
         for path in _test_modules()
-        for statement in _tree(path).body
-        if isinstance(statement, ast.ImportFrom) and (statement.module or "").startswith("tests.")
-        for alias in statement.names
-        if (alias.asname or alias.name).startswith(("Test", "test_"))
+        for finding in _collected_again(_tree(path))
     ]
     assert not collected_again, (
         "pytest collects every Test* class and test_* function a test module holds, so "
@@ -227,10 +280,9 @@ def test_test_classes_imported_from_other_test_modules_are_not_collected_again()
 
 def test_client_error_builders_use_the_shared_helper() -> None:
     copies = [
-        f"{path.name}:{node.lineno}: {node.name}"
+        f"{path.name}:{function.lineno}: {function.name}"
         for path in _test_modules()
-        for node in _definitions(path)[0]
-        if any(_is_plain_client_error(child) for child in _own_nodes(node))
+        for function in _client_error_copies(_module_definitions(path)[0])
     ]
     assert not copies, (
         "These helpers build a botocore ClientError by hand:\n "
@@ -241,14 +293,10 @@ def test_client_error_builders_use_the_shared_helper() -> None:
 
 def test_config_loader_app_stand_ins_use_the_shared_fake() -> None:
     copies = [
-        f"{path.name}:{node.lineno}: {node.name}"
+        f"{path.name}:{cls.lineno}: {cls.name}"
         for path in _test_modules()
-        for node in _definitions(path)[1]
-        if (path.name, node.name) not in _OWN_CONTEXT_NODES
-        and any(
-            isinstance(item, ast.FunctionDef) and item.name == "try_get_context"
-            for item in node.body
-        )
+        for cls in _context_node_copies(_module_definitions(path)[1])
+        if (path.name, cls.name) not in _OWN_CONTEXT_NODES
     ]
     assert not copies, (
         "These classes re-implement the cdk App node ConfigLoader reads:\n "
@@ -258,36 +306,117 @@ def test_config_loader_app_stand_ins_use_the_shared_fake() -> None:
 
 
 def test_the_own_context_nodes_still_exist() -> None:
-    present = {(path.name, node.name) for path in _test_modules() for node in _definitions(path)[1]}
+    present = {
+        (path.name, cls.name)
+        for path in _test_modules()
+        for cls in _context_node_copies(_module_definitions(path)[1])
+    }
     gone = sorted(_OWN_CONTEXT_NODES - present)
     assert not gone, f"Delete these _OWN_CONTEXT_NODES entries: {gone}"
 
 
-def _is_plain_cli_runner_fixture(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Whether ``function`` is a fixture whose body only returns ``CliRunner()``."""
-    decorators = [ast.unparse(decorator) for decorator in function.decorator_list]
-    body = [
-        statement
-        for statement in function.body
-        if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
-    ]
-    return (
-        any(decorator.startswith("pytest.fixture") for decorator in decorators)
-        and len(body) == 1
-        and isinstance(body[0], ast.Return)
-        and ast.unparse(body[0].value or ast.Constant(None)) == "CliRunner()"
-    )
-
-
 def test_cli_runner_fixtures_come_from_conftest() -> None:
     copies = [
-        f"{path.name}:{node.lineno}: {node.name}"
+        f"{path.name}:{function.lineno}: {function.name}"
         for path in _test_modules()
-        for node in _definitions(path)[0]
-        if _is_plain_cli_runner_fixture(node)
+        for function in _runner_fixture_copies(_module_definitions(path)[0])
     ]
     assert not copies, (
         "These fixtures repeat the runner fixture tests/conftest.py provides:\n "
         + "\n ".join(copies)
         + "\nDelete them and take the runner fixture as a test argument."
     )
+
+
+#: A module holding one example of every shape the checks above must report,
+#: and of the near misses they must leave alone.
+_SAMPLE_MODULE = '''
+from fastapi.testclient import TestClient
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis
+from tests.test_regional_stack import TestRegionalStackSynthesis as _Fixtures
+from tests.test_storage import test_upload
+
+
+def plain(code):
+    return ClientError({"Error": {"Code": code, "Message": code}}, "Operation")
+
+
+def with_status(code):
+    """A docstring does not hide the copy."""
+    return ClientError(
+        {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": 404}}, "HeadObject"
+    )
+
+
+def from_variable(code):
+    error = {"Code": code}
+    return exceptions.ClientError({"Error": error}, "Operation")
+
+
+def test_outer():
+    def nested(code):
+        return ClientError({"Error": {"Code": code}}, "Operation")
+
+
+def cancellation(code):
+    return ClientError({"Error": {"Code": code}, "CancellationReasons": []}, "TransactWriteItems")
+
+
+def extra_error_field(code):
+    return ClientError({"Error": {"Code": code, "Type": "Sender"}}, "Operation")
+
+
+def prebuilt(response):
+    return ClientError(response, "Operation")
+
+
+def shared(code):
+    return client_error(code)
+
+
+def raised(code):
+    raise ClientError({"Error": {"Code": code}}, "Operation")
+
+
+class Node:
+    def try_get_context(self, key):
+        return None
+
+
+class NotANode:
+    def get_context(self, key):
+        return None
+
+
+@pytest.fixture
+def runner():
+    """A docstring does not hide the copy."""
+    return CliRunner()
+
+
+@pytest.fixture
+def configured_runner():
+    return CliRunner(env={"GCO_REGION": "us-east-1"})
+
+
+def not_a_fixture():
+    return CliRunner()
+'''
+
+
+def test_the_checks_report_every_copy_and_no_near_miss() -> None:
+    tree = ast.parse(_SAMPLE_MODULE)
+    functions, classes = _definitions(tree)
+    assert _collected_again(tree) == [
+        "4: from tests.test_regional_stack import TestRegionalStackSynthesis",
+        "6: from tests.test_storage import test_upload",
+    ]
+    assert [f.name for f in _client_error_copies(functions)] == [
+        "plain",
+        "with_status",
+        "from_variable",
+        "nested",
+    ]
+    assert [cls.name for cls in _context_node_copies(classes)] == ["Node"]
+    assert [f.name for f in _runner_fixture_copies(functions)] == ["runner"]
