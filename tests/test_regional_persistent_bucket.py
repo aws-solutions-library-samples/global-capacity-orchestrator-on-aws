@@ -58,7 +58,8 @@ from gco.stacks.regional_stack import (
     PersistentBucketIdentity,
     _compute_kubectl_regional_persistent_replacements,
 )
-from tests.test_config_loader import MockApp, minimal_context
+from tests._config_fakes import ContextApp
+from tests._minimal_cdk_context import minimal_context
 from tests.test_mooncake_regional_bucket_synthesis import (
     _pod_role_statements,
     _regional_template_json,
@@ -149,7 +150,7 @@ class TestConfiguration:
     def test_loading_the_app_validates_the_block(self) -> None:
         context = {**minimal_context(), "regional_persistent_bucket": {"enabled": "yes"}}
         with pytest.raises(ConfigValidationError, match=r"regional_persistent_bucket\.enabled"):
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
 
     def test_unknown_keys_are_rejected(self) -> None:
         context = {
@@ -157,7 +158,7 @@ class TestConfiguration:
             "regional_persistent_bucket": {"enabled": True, "retention_days": 7},
         }
         with pytest.raises(ConfigValidationError, match="retention_days"):
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
 
 
 class _PersistentStackConfig:

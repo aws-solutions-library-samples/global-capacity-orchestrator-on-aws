@@ -25,6 +25,7 @@ import yaml
 
 from gco.config.config_loader import ConfigLoader
 from gco.stacks.regional_stack import GCORegionalStack as RS
+from tests._config_fakes import ContextApp
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CHARTS_YAML = _REPO_ROOT / "lambda" / "helm-installer" / "charts.yaml"
@@ -32,19 +33,6 @@ _MANIFESTS = _REPO_ROOT / "lambda" / "kubectl-applier-simple" / "manifests"
 _COST_MONITOR_MANIFEST = _MANIFESTS / "34-cost-monitor.yaml"
 _COST_DASHBOARD_MANIFEST = _MANIFESTS / "post-helm-grafana-cost-dashboard.yaml"
 _COST_MONITOR_IMAGE = "123456789012.dkr.ecr.us-east-1.amazonaws.com/test:cost-monitor"
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
 
 
 @pytest.fixture
@@ -109,7 +97,7 @@ def _stub(
     ctx = copy.deepcopy(context)
     ctx["cluster_observability"] = {"enabled": observability_enabled}
     ctx["cost_monitoring"] = {"enabled": cost_enabled}
-    app = _MockApp(ctx)
+    app = ContextApp(ctx)
     config = ConfigLoader(app)
     stub = SimpleNamespace(
         config=config,

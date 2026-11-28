@@ -37,6 +37,7 @@ from click.testing import CliRunner
 from cli.stacks import CDK_TERMINATE_GRACE_SECONDS
 from cli.stacks import StackManager as _StackManager
 from tests._aws import client_error
+from tests._config_fakes import ContextApp
 from tests._minimal_cdk_context import minimal_context
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -51,29 +52,13 @@ _REAL_CLEANUP_EKS_SECURITY_GROUPS = _StackManager._cleanup_eks_security_groups
 _REAL_CLEANUP_CLUSTER_VOLUMES = _StackManager._cleanup_cluster_volumes
 
 
-class _ContextNode:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self.context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self.context.get(key)
-
-    def get_all_context(self) -> dict[str, Any]:
-        return self.context
-
-
-class _ContextApp:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self.node = _ContextNode(context)
-
-
 @pytest.fixture
 def config_loader() -> Any:
     from gco.config.config_loader import ConfigLoader
 
     # Validation always runs, so the loader starts from a valid context; the
     # tests below swap in the context of the one validator they exercise.
-    return ConfigLoader(_ContextApp(minimal_context()))
+    return ConfigLoader(ContextApp(minimal_context()))
 
 
 @pytest.fixture
@@ -117,7 +102,7 @@ def test_project_name_validation_rejects_non_dns_prefixes(
 ) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp({"project_name": project_name})
+    config_loader.app = ContextApp({"project_name": project_name})
     with pytest.raises(ConfigValidationError, match="Invalid project_name"):
         config_loader._validate_project_name()
 
@@ -126,7 +111,7 @@ def test_project_name_validation_rejects_non_dns_prefixes(
     "project_name", ["gco", "ab", "gco-staging", "team-b-prod", "a1-b2", "x" * 31]
 )
 def test_project_name_validation_accepts_dns_labels(config_loader: Any, project_name: str) -> None:
-    config_loader.app = _ContextApp({"project_name": project_name})
+    config_loader.app = ContextApp({"project_name": project_name})
     config_loader._validate_project_name()
 
 
@@ -178,7 +163,7 @@ def test_backend_tls_validation_relations(
 
 def test_deprecated_regional_api_enabled_is_not_type_checked(config_loader: Any) -> None:
     """The deprecated flag is ignored, so a non-boolean value does not fail validation."""
-    config_loader.app = _ContextApp(
+    config_loader.app = ContextApp(
         {
             "api_gateway": {
                 "throttle_rate_limit": 10,
@@ -197,7 +182,7 @@ def test_deprecated_regional_api_enabled_is_not_type_checked(config_loader: Any)
 def test_capacity_history_checks_every_enabled_region(config_loader: Any) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp(
+    config_loader.app = ContextApp(
         {"historical": {"enabled_regions": ["us-east-1", "not-a-region"]}}
     )
     with pytest.raises(ConfigValidationError, match="not-a-region"):
@@ -219,7 +204,7 @@ def test_mapping_getters_reject_truthy_non_mappings(
 ) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp({key: ["not", "a", "mapping"]})
+    config_loader.app = ContextApp({key: ["not", "a", "mapping"]})
     with pytest.raises(ConfigValidationError, match=message):
         getattr(config_loader, getter)()
 
@@ -246,7 +231,7 @@ def test_manifest_processor_worker_validation(
 ) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp({"manifest_processor": updates})
+    config_loader.app = ContextApp({"manifest_processor": updates})
     with pytest.raises(ConfigValidationError, match=message):
         config_loader.get_manifest_processor_config()
 
@@ -256,7 +241,7 @@ def test_fsx_node_groups_are_deprecated_and_never_returned() -> None:
     from gco.config.config_loader import ConfigLoader
 
     loader = ConfigLoader(
-        _ContextApp(
+        ContextApp(
             minimal_context(
                 fsx_lustre={"enabled": True, "node_group": {"min_size": 2}},
                 fsx_lustre_regions={"eu-west-1": {"node_group": {"max_size": 4}}},
@@ -287,7 +272,7 @@ def test_fsx_non_mapping_blocks_are_rejected(blocks: dict[str, Any], message: st
     from gco.config.config_loader import ConfigLoader, ConfigValidationError
 
     with pytest.raises(ConfigValidationError, match=re.escape(message)):
-        ConfigLoader(_ContextApp(minimal_context(**blocks)))
+        ConfigLoader(ContextApp(minimal_context(**blocks)))
 
 
 # ---------------------------------------------------------------------------
@@ -2255,7 +2240,7 @@ def test_fsx_region_overlay_inherits_the_global_block() -> None:
     from gco.config.config_loader import ConfigLoader
 
     inherited = ConfigLoader(
-        _ContextApp(
+        ContextApp(
             minimal_context(
                 fsx_lustre={"storage_capacity_gib": 2400},
                 fsx_lustre_regions={"us-east-1": {"enabled": True}},
@@ -2263,7 +2248,7 @@ def test_fsx_region_overlay_inherits_the_global_block() -> None:
         )
     ).get_fsx_lustre_config("us-east-1")
     absent = ConfigLoader(
-        _ContextApp(minimal_context(fsx_lustre={"storage_capacity_gib": 4800}))
+        ContextApp(minimal_context(fsx_lustre={"storage_capacity_gib": 4800}))
     ).get_fsx_lustre_config("us-east-1")
 
     assert inherited["storage_capacity_gib"] == 2400

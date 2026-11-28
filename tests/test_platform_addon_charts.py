@@ -41,6 +41,7 @@ from gco.enablement_overrides import HELM_CHART_CONFIG_KEYS
 from gco.stacks import regional_stack as rs
 from gco.stacks.regional_stack import GCORegionalStack as RS
 from tests._cfn_json import decode_cfn_json
+from tests._config_fakes import ContextNode
 from tests._lambda_imports import load_lambda_module
 from tests.test_regional_stack import MockConfigLoader
 from tests.test_regional_stack import TestRegionalStackSynthesis as _SynthFixtures
@@ -221,14 +222,6 @@ class TestShippedCdkJson:
 # ─── Chart selection ─────────────────────────────────────────────────────────
 
 
-class _MockNode:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
 def _selection_stub(
     cdk_context: dict[str, Any],
     *,
@@ -242,7 +235,7 @@ def _selection_stub(
         context["helm"] = helm
     if helm_enabled_overrides is not None:
         context["helm_enabled_overrides"] = helm_enabled_overrides
-    node = _MockNode(context)
+    node = ContextNode(context)
     config = ConfigLoader(SimpleNamespace(node=node))
     stub = SimpleNamespace(config=config, node=node)
     stub._cost_monitoring_active = lambda: RS._cost_monitoring_active(stub)

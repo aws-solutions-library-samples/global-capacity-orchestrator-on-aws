@@ -32,6 +32,7 @@ from gco.stacks.regional_stack import (
     _compute_kubectl_scheduler_replacements,
 )
 from gco.stacks.regional_stack import GCORegionalStack as RS
+from tests._config_fakes import ContextApp
 from tests._lambda_imports import load_lambda_module
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -79,19 +80,6 @@ def _node_pod_patches(spec: dict[str, Any]) -> list[dict[str, Any]]:
         for job in patch["trainingRuntimeSpec"]["template"]["spec"]["replicatedJobs"]
         if job["name"] == "node"
     ]
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
 
 
 @pytest.fixture
@@ -164,7 +152,7 @@ def _stub(
         ctx["helm"] = helm
     if helm_enabled_overrides is not None:
         ctx["helm_enabled_overrides"] = helm_enabled_overrides
-    app = _MockApp(ctx)
+    app = ContextApp(ctx)
     config = ConfigLoader(app)
     stub = SimpleNamespace(config=config, node=app.node)
     stub._cost_monitoring_active = lambda: RS._cost_monitoring_active(stub)

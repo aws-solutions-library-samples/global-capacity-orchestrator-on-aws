@@ -20,55 +20,8 @@ import pytest
 
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
 from gco.stacks.constants import cloudformation_region_partitions
-
-
-class MockNode:
-    """Mock CDK Node for testing."""
-
-    def __init__(self, context: dict):
-        self._context = context
-
-    def try_get_context(self, key: str):
-        return self._context.get(key)
-
-    def get_all_context(self) -> dict:
-        return self._context
-
-
-class MockApp:
-    """Mock CDK App for testing."""
-
-    def __init__(self, context: dict):
-        self.node = MockNode(context)
-
-
-def minimal_context() -> dict:
-    """The smallest context that passes validation: every optional block is omitted.
-
-    Validation always runs, so the getters' defaults for omitted blocks are
-    observed through a context that carries only the required fields.
-    """
-    return {
-        "deployment_regions": {
-            "global": "us-east-2",
-            "api_gateway": "us-east-2",
-            "monitoring": "us-east-2",
-        },
-        "kubernetes_version": "1.37",
-        "resource_thresholds": {"cpu_threshold": 80, "memory_threshold": 80, "gpu_threshold": -1},
-        "manifest_processor": {
-            "replicas": 3,
-            "resource_limits": {"cpu": "1000m", "memory": "2Gi"},
-        },
-        "job_validation_policy": {"allowed_namespaces": ["gco-jobs"], "resource_quotas": {}},
-        "api_gateway": {
-            "throttle_rate_limit": 1000,
-            "throttle_burst_limit": 2000,
-            "log_level": "INFO",
-            "metrics_enabled": True,
-            "tracing_enabled": True,
-        },
-    }
+from tests._config_fakes import ContextApp
+from tests._minimal_cdk_context import minimal_context
 
 
 @pytest.fixture
@@ -128,14 +81,14 @@ class TestConfigLoaderValidation:
 
     def test_valid_configuration(self, valid_context):
         """Test that valid configuration passes validation."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert config.get_project_name() == "gco"
 
     def test_missing_required_field(self, valid_context):
         """Test that missing required field raises error."""
         del valid_context["deployment_regions"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match="Required configuration field 'deployment_regions' must be a non-empty object",
@@ -145,7 +98,7 @@ class TestConfigLoaderValidation:
     def test_malformed_deployment_regions_object(self, valid_context):
         """Non-object Region configuration fails with an actionable error."""
         valid_context["deployment_regions"] = ["us-east-1"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match=re.escape("deployment_regions must be an object, got list")
         ):
@@ -157,7 +110,7 @@ class TestConfigLoaderValidation:
             ConfigValidationError,
             match="Required configuration field 'kubernetes_version' is missing",
         ):
-            ConfigLoader(MockApp({}))
+            ConfigLoader(ContextApp({}))
 
     def test_missing_project_name_defaults_and_still_validates(self):
         """Without project_name the documented default applies and every block is checked.
@@ -167,7 +120,7 @@ class TestConfigLoaderValidation:
         synthesized as written.
         """
         context = minimal_context()
-        config = ConfigLoader(MockApp(context))
+        config = ConfigLoader(ContextApp(context))
         assert config.get_project_name() == "gco"
         assert config.get_regions() == ["us-east-1"]
         invalid_blocks = {
@@ -178,14 +131,14 @@ class TestConfigLoaderValidation:
         }
         for key, value in invalid_blocks.items():
             with pytest.raises(ConfigValidationError):
-                ConfigLoader(MockApp({**context, key: value}))
+                ConfigLoader(ContextApp({**context, key: value}))
 
     @pytest.mark.parametrize("project_name", ["", "Invalid_Name", 7])
     def test_explicit_project_name_is_never_replaced_by_the_default(self, project_name):
         """Only an absent project_name defaults; an explicit invalid one is an error."""
         context = {**minimal_context(), "project_name": project_name}
         with pytest.raises(ConfigValidationError, match="Invalid project_name"):
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
 
 
 def test_config_and_public_stack_exports_import_in_a_clean_interpreter() -> None:
@@ -209,14 +162,14 @@ class TestRegionValidation:
     def test_valid_regions(self, valid_context):
         """SDK-known regions outside the former project subset pass validation."""
         valid_context["deployment_regions"]["regional"] = ["ap-south-1"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert config.get_regions() == ["ap-south-1"]
 
     def test_invalid_region(self, valid_context):
         """Test invalid region raises error."""
         valid_context["deployment_regions"]["regional"] = ["us-east-1", "invalid-region"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="Invalid region 'invalid-region'"):
             ConfigLoader(app)
 
@@ -224,7 +177,7 @@ class TestRegionValidation:
     def test_invalid_stack_region(self, valid_context, field):
         """Every scalar stack Region must be SDK-known for CloudFormation."""
         valid_context["deployment_regions"][field] = "invalid-region"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=rf"deployment_regions\.{field} is not a valid region: 'invalid-region'",
@@ -234,14 +187,14 @@ class TestRegionValidation:
     def test_duplicate_regions(self, valid_context):
         """Test duplicate regions raises error."""
         valid_context["deployment_regions"]["regional"] = ["us-east-1", "us-east-1"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="Duplicate regions"):
             ConfigLoader(app)
 
     def test_mixed_aws_partitions(self, valid_context):
         """A deployment cannot span accounts or credentials partitions."""
         valid_context["deployment_regions"]["regional"] = ["us-east-1", "cn-north-1"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="single AWS partition"):
             ConfigLoader(app)
 
@@ -260,7 +213,7 @@ class TestRegionValidation:
             "monitoring": region,
             "regional": [region],
         }
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_deployment_partition() == partition
         assert config.supports_global_accelerator() is False
 
@@ -273,7 +226,7 @@ class TestRegionValidation:
         )[:11]
         assert len(regions) == 11
         valid_context["deployment_regions"]["regional"] = regions
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert config.get_regions() == regions
 
@@ -283,7 +236,7 @@ class TestResourceThresholdsValidation:
 
     def test_valid_thresholds(self, valid_context):
         """Test valid thresholds pass validation."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         thresholds = config.get_resource_thresholds()
         assert thresholds.cpu_threshold == 80
@@ -293,7 +246,7 @@ class TestResourceThresholdsValidation:
     def test_threshold_out_of_range(self, valid_context):
         """Test threshold out of range raises error."""
         valid_context["resource_thresholds"]["cpu_threshold"] = 150
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="cpu_threshold must be an integer between 0 and 100"
         ):
@@ -302,7 +255,7 @@ class TestResourceThresholdsValidation:
     def test_missing_threshold(self, valid_context):
         """Test missing threshold raises error."""
         del valid_context["resource_thresholds"]["gpu_threshold"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match=r"resource_thresholds\.gpu_threshold is required"
         ):
@@ -314,7 +267,7 @@ class TestGlobalAcceleratorValidation:
 
     def test_valid_ga_config(self, valid_context):
         """Test valid GA config passes validation."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         ga_config = config.get_global_accelerator_config()
         assert ga_config["name"] == "gco-accelerator"
@@ -324,7 +277,7 @@ class TestGlobalAcceleratorValidation:
         """A probe of an authenticated path gets 401, so GA would mark every Region unhealthy."""
         valid_context["global_accelerator"]["health_check_path"] = path
         with pytest.raises(ConfigValidationError) as raised:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         message = str(raised.value)
         assert message.startswith(f"global_accelerator.health_check_path {path!r} needs request")
         assert "/api/v1/health, /healthz, /metrics, /readyz" in message
@@ -332,13 +285,13 @@ class TestGlobalAcceleratorValidation:
     @pytest.mark.parametrize("path", ["/healthz", "/readyz", "/api/v1/health?source=ga"])
     def test_health_check_path_the_services_answer_unauthenticated(self, valid_context, path):
         valid_context["global_accelerator"]["health_check_path"] = path
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_global_accelerator_config()["health_check_path"] == path
 
     def test_invalid_health_check_path(self, valid_context):
         """Test health check path not starting with / raises error."""
         valid_context["global_accelerator"]["health_check_path"] = "api/health"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="health_check_path must start with '/'"):
             ConfigLoader(app)
 
@@ -346,7 +299,7 @@ class TestGlobalAcceleratorValidation:
     def test_invalid_health_check_interval(self, valid_context, interval):
         """The API accepts only 10 or 30 seconds; everything else fails synth."""
         valid_context["global_accelerator"]["health_check_interval"] = interval
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("global_accelerator.health_check_interval must be one of"),
@@ -357,14 +310,14 @@ class TestGlobalAcceleratorValidation:
     def test_valid_health_check_interval(self, valid_context, interval):
         """Both API-supported probe intervals pass validation."""
         valid_context["global_accelerator"]["health_check_interval"] = interval
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_global_accelerator_config()["health_check_interval"] == interval
 
     @pytest.mark.parametrize("threshold", [0, 11, -1, True, "3"])
     def test_invalid_health_check_threshold(self, valid_context, threshold):
         """ThresholdCount outside the API's 1-10 range fails synth."""
         valid_context["global_accelerator"]["health_check_threshold"] = threshold
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("global_accelerator.health_check_threshold must be an integer between"),
@@ -374,13 +327,13 @@ class TestGlobalAcceleratorValidation:
     def test_valid_health_check_threshold(self, valid_context):
         """An in-range threshold passes validation and survives the merge."""
         valid_context["global_accelerator"]["health_check_threshold"] = 5
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_global_accelerator_config()["health_check_threshold"] == 5
 
     def test_client_affinity_defaults_to_none(self, valid_context):
         """Test client_affinity defaults to NONE when omitted."""
         valid_context["global_accelerator"].pop("client_affinity", None)
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         ga_config = config.get_global_accelerator_config()
         # When the key is present in context it is returned as-is; when the
@@ -393,21 +346,21 @@ class TestGlobalAcceleratorValidation:
     def test_valid_client_affinity(self, valid_context, affinity):
         """Test accepted client_affinity values pass validation."""
         valid_context["global_accelerator"]["client_affinity"] = affinity
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert config.get_global_accelerator_config()["client_affinity"] == affinity
 
     def test_invalid_client_affinity(self, valid_context):
         """Test an unknown client_affinity value raises an error."""
         valid_context["global_accelerator"]["client_affinity"] = "STICKY"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="client_affinity must be one of"):
             ConfigLoader(app)
 
     def test_non_string_client_affinity(self, valid_context):
         """Test a non-string client_affinity value raises an error."""
         valid_context["global_accelerator"]["client_affinity"] = 1
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="client_affinity must be one of"):
             ConfigLoader(app)
 
@@ -422,12 +375,12 @@ class TestRegionOverlayNames:
             ConfigValidationError,
             match=rf"{key}\.us-east1 is not an AWS Region known to the installed SDK",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("key", ["fsx_lustre_regions", "pcs_regions", "hyperpod_regions"])
     def test_a_region_that_is_not_deployed_warns(self, valid_context, key):
         valid_context[key] = {"eu-west-1": {"enabled": False}}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert [w for w in config.warnings if w.startswith(key)] == [
             f"{key}.eu-west-1 has no effect: eu-west-1 is not in deployment_regions.regional, "
             "so no regional stack reads it (expected while staging a Region before adding it)."
@@ -435,7 +388,7 @@ class TestRegionOverlayNames:
 
     def test_deployed_regions_draw_no_warning(self, valid_context):
         valid_context["fsx_lustre_regions"] = {"us-east-1": {"enabled": True}}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert not [w for w in config.warnings if "fsx_lustre_regions" in w]
 
 
@@ -445,7 +398,7 @@ class TestKubernetesVersion:
     @pytest.mark.parametrize("version", ["1.37", "1.30", "1.0", "2.10"])
     def test_minor_version_strings_are_accepted(self, valid_context, version):
         valid_context["kubernetes_version"] = version
-        assert ConfigLoader(MockApp(valid_context)).get_kubernetes_version() == version
+        assert ConfigLoader(ContextApp(valid_context)).get_kubernetes_version() == version
 
     @pytest.mark.parametrize("version", [1.30, 1.37, 2, "1.30.1", "v1.30", "1.030", " 1.30", True])
     def test_anything_else_fails_at_synth(self, valid_context, version):
@@ -454,7 +407,7 @@ class TestKubernetesVersion:
         with pytest.raises(
             ConfigValidationError, match=r'kubernetes_version must be a "<major>\.<minor>" string'
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
 
 class TestPublicAccessCidrs:
@@ -466,7 +419,7 @@ class TestPublicAccessCidrs:
             "endpoint_access": "PUBLIC_AND_PRIVATE",
             "public_access_cidrs": cidrs,
         }
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_eks_cluster_config()["public_access_cidrs"] == cidrs
 
     @pytest.mark.parametrize(
@@ -485,7 +438,7 @@ class TestPublicAccessCidrs:
         """A string used to be split into one-character "CIDRs"."""
         valid_context["eks_cluster"] = {"public_access_cidrs": cidrs}
         with pytest.raises(ConfigValidationError) as raised:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         message = str(raised.value)
         assert message.startswith("eks_cluster.public_access_cidrs must be a list of IPv4 CIDR")
         assert message.endswith(f"(invalid: {invalid})")
@@ -496,13 +449,13 @@ class TestManifestProcessorPolicyDefaults:
 
     def test_omitted_trust_lists_are_not_invented_by_the_getter(self, valid_context):
         """The getter's lists (with "gco" as a registry, without vllm) never reached a service."""
-        mp_config = ConfigLoader(MockApp(valid_context)).get_manifest_processor_config()
+        mp_config = ConfigLoader(ContextApp(valid_context)).get_manifest_processor_config()
         assert "trusted_registries" not in mp_config
         assert "trusted_dockerhub_orgs" not in mp_config
 
     def test_the_policy_block_is_merged_as_written(self, valid_context):
         valid_context["job_validation_policy"]["trusted_registries"] = ["registry.example.com"]
-        mp_config = ConfigLoader(MockApp(valid_context)).get_manifest_processor_config()
+        mp_config = ConfigLoader(ContextApp(valid_context)).get_manifest_processor_config()
         assert mp_config["trusted_registries"] == ["registry.example.com"]
         assert (
             mp_config["resource_quotas"]
@@ -515,13 +468,13 @@ class TestManifestProcessorImage:
 
     def test_absent_image_is_valid(self, valid_context):
         assert "image" not in valid_context["manifest_processor"]
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert not [w for w in config.warnings if "manifest_processor.image" in w]
         assert "image" not in config.get_manifest_processor_config()
 
     def test_an_image_key_warns_and_is_ignored(self, valid_context):
         valid_context["manifest_processor"]["image"] = "example.com/anything:1"
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert [w for w in config.warnings if w.startswith("manifest_processor.image")] == [
             "manifest_processor.image is deprecated and ignored: nothing reads it: the regional "
             "stack builds the manifest processor image from "
@@ -543,7 +496,7 @@ class TestPendingThresholdDefaults:
             "PENDING_REQUESTED_GPUS",
         ):
             monkeypatch.delenv(variable, raising=False)
-        loaded = ConfigLoader(MockApp(valid_context)).get_resource_thresholds()
+        loaded = ConfigLoader(ContextApp(valid_context)).get_resource_thresholds()
         monitor = thresholds_from_env()
         for field in (
             "pending_pods_threshold",
@@ -561,7 +514,7 @@ class TestPendingThresholdDefaults:
         context = json.loads(
             (Path(__file__).resolve().parents[1] / "cdk.json").read_text(encoding="utf-8")
         )["context"]
-        thresholds = ConfigLoader(MockApp(context)).get_resource_thresholds()
+        thresholds = ConfigLoader(ContextApp(context)).get_resource_thresholds()
         assert thresholds.pending_requested_gpus == -1
         assert thresholds.is_disabled("pending_requested_gpus")
 
@@ -572,13 +525,13 @@ class TestResourceQuota:
     def test_absent_block_is_the_default_quota(self, valid_context):
         from gco.resource_governance import DEFAULT_RESOURCE_QUOTA
 
-        assert ConfigLoader(MockApp(valid_context)).get_resource_quota() == dict(
+        assert ConfigLoader(ContextApp(valid_context)).get_resource_quota() == dict(
             DEFAULT_RESOURCE_QUOTA
         )
 
     def test_partial_block_keeps_the_other_defaults(self, valid_context):
         valid_context["resource_quota"] = {"max_cpu": "500", "_comment_max_cpu": "doc"}
-        quota = ConfigLoader(MockApp(valid_context)).get_resource_quota()
+        quota = ConfigLoader(ContextApp(valid_context)).get_resource_quota()
         assert quota["max_cpu"] == "500"
         assert "_comment_max_cpu" not in quota
 
@@ -597,7 +550,7 @@ class TestResourceQuota:
     def test_invalid_blocks_fail_validation(self, valid_context, block, message):
         valid_context["resource_quota"] = block
         with pytest.raises(ConfigValidationError, match=re.escape(message)):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_the_stack_keeps_its_old_import(self):
         from gco.resource_governance import validated_resource_quota
@@ -612,7 +565,9 @@ class TestGlobalAcceleratorName:
     @pytest.mark.parametrize("name", ["gco-accelerator", "A", "team.b-accelerator", "x" * 64])
     def test_valid_names_are_accepted(self, valid_context, name):
         valid_context["global_accelerator"]["name"] = name
-        assert ConfigLoader(MockApp(valid_context)).get_global_accelerator_config()["name"] == name
+        assert (
+            ConfigLoader(ContextApp(valid_context)).get_global_accelerator_config()["name"] == name
+        )
 
     @pytest.mark.parametrize(
         "name", ["", "-gco", "gco-", ".gco", "gco.", "gco accelerator", "gco_x", "x" * 65, 5]
@@ -622,12 +577,12 @@ class TestGlobalAcceleratorName:
         with pytest.raises(
             ConfigValidationError, match=r"global_accelerator\.name must be 1-64 letters"
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_the_default_name_follows_the_project(self, valid_context):
         del valid_context["global_accelerator"]["name"]
         valid_context["project_name"] = "team-b"
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_global_accelerator_config()["name"] == "team-b-accelerator"
 
 
@@ -636,7 +591,7 @@ class TestTrafficDialValidation:
 
     def test_defaults_are_disabled_monitor(self, valid_context):
         """The dial controller defaults to disabled, monitor mode."""
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         dial = config.get_global_accelerator_config()["traffic_dial"]
         assert dial == {
             "enabled": False,
@@ -651,7 +606,7 @@ class TestTrafficDialValidation:
     def test_partial_traffic_dial_block_deep_merges(self, valid_context):
         """Overriding one dial knob keeps the sub-block's other defaults."""
         valid_context["global_accelerator"]["traffic_dial"] = {"enabled": True}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         dial = config.get_global_accelerator_config()["traffic_dial"]
         assert dial["enabled"] is True
         assert dial["mode"] == "monitor"
@@ -664,7 +619,7 @@ class TestTrafficDialValidation:
             ConfigValidationError,
             match=re.escape("global_accelerator.traffic_dial must be an object, got int: 5"),
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("enabled", [1, "true", None])
     def test_non_bool_enabled_rejected(self, valid_context, enabled):
@@ -674,13 +629,13 @@ class TestTrafficDialValidation:
             ConfigValidationError,
             match=r"global_accelerator\.traffic_dial\.enabled must be a bool",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("mode", ["MONITOR", "Enforce", "monitor", "enforce"])
     def test_mode_is_case_insensitive(self, valid_context, mode):
         """Both controller modes validate regardless of case."""
         valid_context["global_accelerator"]["traffic_dial"] = {"mode": mode}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_global_accelerator_config()["traffic_dial"]["mode"] == mode
 
     @pytest.mark.parametrize("mode", ["observe", "dry-run", 1, None])
@@ -691,7 +646,7 @@ class TestTrafficDialValidation:
             ConfigValidationError,
             match=r"global_accelerator\.traffic_dial\.mode must be one of",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -715,12 +670,12 @@ class TestTrafficDialValidation:
             ConfigValidationError,
             match=rf"global_accelerator\.traffic_dial\.{field} must be an integer between",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_min_dial_zero_is_valid(self, valid_context):
         """A zero floor is legal — TrafficDialPercentage accepts 0."""
         valid_context["global_accelerator"]["traffic_dial"] = {"min_dial_percentage": 0}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_global_accelerator_config()["traffic_dial"]["min_dial_percentage"] == 0
 
 
@@ -729,7 +684,7 @@ class TestApiGatewayValidation:
 
     def test_valid_api_gateway_config(self, valid_context):
         """Test valid API Gateway config passes validation."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         api_config = config.get_api_gateway_config()
         assert api_config["throttle_rate_limit"] == 1000
@@ -737,14 +692,14 @@ class TestApiGatewayValidation:
     def test_invalid_log_level(self, valid_context):
         """Test invalid log level raises error."""
         valid_context["api_gateway"]["log_level"] = "DEBUG"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="log_level must be one of"):
             ConfigLoader(app)
 
     def test_burst_less_than_rate(self, valid_context):
         """Test burst limit less than rate limit raises error."""
         valid_context["api_gateway"]["throttle_burst_limit"] = 500
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="throttle_burst_limit must be greater than or equal"
         ):
@@ -753,19 +708,19 @@ class TestApiGatewayValidation:
     def test_invalid_boolean_flag(self, valid_context):
         """Test non-boolean metrics_enabled raises error."""
         valid_context["api_gateway"]["metrics_enabled"] = "yes"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="metrics_enabled must be a boolean"):
             ConfigLoader(app)
 
     def test_ip_address_type_defaults_to_dualstack(self, valid_context):
         valid_context["api_gateway"].pop("ip_address_type", None)
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_api_gateway_config()["ip_address_type"] == "dualstack"
 
     @pytest.mark.parametrize("value", ["ipv4", "dualstack"])
     def test_ip_address_type_accepts_api_gateways_values(self, valid_context, value):
         valid_context["api_gateway"]["ip_address_type"] = value
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_api_gateway_config()["ip_address_type"] == value
 
     @pytest.mark.parametrize("value", ["ipv6", "DUALSTACK", "dual-stack", "", None, True])
@@ -775,7 +730,7 @@ class TestApiGatewayValidation:
             ConfigValidationError,
             match=r"api_gateway.ip_address_type must be one of \['ipv4', 'dualstack'\]",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_ip_address_type_values_match_the_stacks(self):
         """Config validation and synthesis accept the same values and share a default."""
@@ -803,7 +758,7 @@ class TestApiGatewayValidation:
         whatever it says. Nothing reads it, so not even its type is checked.
         """
         valid_context["api_gateway"]["regional_api_enabled"] = value
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert [w for w in config.warnings if w.startswith("api_gateway.")] == [
             "api_gateway.regional_api_enabled is deprecated and ignored: it no longer changes "
             "anything: the API resource policies admit no principal of the account, so a caller "
@@ -814,7 +769,7 @@ class TestApiGatewayValidation:
 
     def test_regional_api_enabled_has_no_default(self, valid_context):
         """Without the key, the loader supplies none: nothing reads it."""
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert "regional_api_enabled" not in config.get_api_gateway_config()
         assert not [w for w in config.warnings if "regional_api_enabled" in w]
 
@@ -824,7 +779,7 @@ class TestConfigLoaderGetters:
 
     def test_get_cluster_config(self, valid_context):
         """Test getting cluster config for a region."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         cluster_config = config.get_cluster_config("us-east-1")
 
@@ -834,14 +789,14 @@ class TestConfigLoaderGetters:
 
     def test_get_tags(self, valid_context):
         """Test getting tags."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         tags = config.get_tags()
         assert tags["Environment"] == "test"
 
     def test_get_manifest_processor_config(self, valid_context):
         """Test getting manifest processor config."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         mp_config = config.get_manifest_processor_config()
         assert mp_config["replicas"] == 3
@@ -849,7 +804,7 @@ class TestConfigLoaderGetters:
 
     def test_alb_config_is_deprecated_and_its_values_are_ignored(self, valid_context):
         """alb_config validates with a warning; the ALB probe comes from gateway_health_check."""
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert not hasattr(config, "get_alb_config")
         assert config.get_gateway_health_check_config()["interval_seconds"] == 15
@@ -871,7 +826,7 @@ class TestInferenceProxyConfig:
     def test_omitted_section_uses_defaults(self, valid_context):
         """Legacy contexts without the optional block retain current behavior."""
         del valid_context["inference_proxy"]
-        assert ConfigLoader(MockApp(valid_context)).get_inference_proxy_config() == self.DEFAULTS
+        assert ConfigLoader(ContextApp(valid_context)).get_inference_proxy_config() == self.DEFAULTS
 
     @pytest.mark.parametrize(
         ("configured", "expected"),
@@ -894,7 +849,7 @@ class TestInferenceProxyConfig:
     def test_empty_and_partial_sections_merge_defaults(self, valid_context, configured, expected):
         """Empty and one-field objects preserve every unspecified default."""
         valid_context["inference_proxy"] = configured
-        assert ConfigLoader(MockApp(valid_context)).get_inference_proxy_config() == expected
+        assert ConfigLoader(ContextApp(valid_context)).get_inference_proxy_config() == expected
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -910,7 +865,7 @@ class TestInferenceProxyConfig:
     def test_exact_boundaries_are_accepted(self, valid_context, field, value):
         """Both inclusive boundaries survive validation and default merging."""
         valid_context["inference_proxy"] = {field: value}
-        assert ConfigLoader(MockApp(valid_context)).get_inference_proxy_config()[field] == value
+        assert ConfigLoader(ContextApp(valid_context)).get_inference_proxy_config()[field] == value
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -939,14 +894,14 @@ class TestInferenceProxyConfig:
             ConfigValidationError,
             match=rf"inference_proxy\.{field} must be an integer between",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [True, 1, 1.5, "invalid", []])
     def test_non_object_section_is_rejected(self, valid_context, value):
         """Malformed non-null sections never alias omission."""
         valid_context["inference_proxy"] = value
         with pytest.raises(ConfigValidationError, match="inference_proxy must be an object"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_json_null_uses_defaults_at_real_cdk_boundary(self):
         """CDK normalizes top-level JSON null to omission before validation."""
@@ -964,13 +919,13 @@ class TestInferenceProxyConfig:
             ConfigValidationError,
             match=r"inference_proxy\.max_replicas must be at least inference_proxy\.min_replicas",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_unknown_key_error_uses_fully_qualified_paths(self, valid_context):
         """Typos identify both the rejected and allowed fully qualified keys."""
         valid_context["inference_proxy"] = {"tls_proxy_cpu_request_millicore": 100}
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
         message = str(exc_info.value)
         assert "inference_proxy.tls_proxy_cpu_request_millicore" in message
@@ -996,7 +951,7 @@ class TestManifestProcessorSizingConfig:
 
     def test_defaults_when_autoscaling_is_omitted(self, valid_context):
         """No autoscaling block means off, with the documented bounds."""
-        config = ConfigLoader(MockApp(valid_context)).get_manifest_processor_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_manifest_processor_config()
         assert config["replicas"] == 3
         assert config["resource_limits"] == {"cpu": "1000m", "memory": "2Gi"}
         assert config["autoscaling"] == self.AUTOSCALING_DEFAULTS
@@ -1019,7 +974,7 @@ class TestManifestProcessorSizingConfig:
     ):
         """A nested JSON null or a one-key object keeps every other default."""
         valid_context["manifest_processor"]["autoscaling"] = configured
-        config = ConfigLoader(MockApp(valid_context)).get_manifest_processor_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_manifest_processor_config()
         assert config["autoscaling"] == expected
 
     def test_requests_constant_matches_the_manifest(self):
@@ -1056,7 +1011,7 @@ class TestManifestProcessorSizingConfig:
     )
     def test_limits_at_or_above_the_requests_are_accepted(self, valid_context, limits):
         valid_context["manifest_processor"]["resource_limits"] = limits
-        config = ConfigLoader(MockApp(valid_context)).get_manifest_processor_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_manifest_processor_config()
         assert config["resource_limits"] == limits
 
     @pytest.mark.parametrize(
@@ -1079,7 +1034,7 @@ class TestManifestProcessorSizingConfig:
             ConfigValidationError,
             match=rf"manifest_processor\.resource_limits\.{resource} {message}",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [True, 1, "on", []])
     def test_non_object_autoscaling_is_rejected(self, valid_context, value):
@@ -1087,12 +1042,12 @@ class TestManifestProcessorSizingConfig:
         with pytest.raises(
             ConfigValidationError, match=r"manifest_processor\.autoscaling must be an object"
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_unknown_autoscaling_key_lists_the_allowed_ones(self, valid_context):
         valid_context["manifest_processor"]["autoscaling"] = {"min_replicas": 2}
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         message = str(exc_info.value)
         assert (
             "manifest_processor.autoscaling contains unknown key(s): "
@@ -1110,7 +1065,7 @@ class TestManifestProcessorSizingConfig:
             ConfigValidationError,
             match=r"manifest_processor\.autoscaling\.enabled must be a boolean",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(
         ("key", "value"),
@@ -1131,7 +1086,7 @@ class TestManifestProcessorSizingConfig:
             ConfigValidationError,
             match=rf"manifest_processor\.autoscaling\.{key} must be an integer between 1 and 100",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(
         ("key", "value"),
@@ -1140,7 +1095,7 @@ class TestManifestProcessorSizingConfig:
     def test_autoscaling_boundaries_are_inclusive(self, valid_context, key, value):
         valid_context["manifest_processor"]["replicas"] = 1
         valid_context["manifest_processor"]["autoscaling"] = {key: value}
-        config = ConfigLoader(MockApp(valid_context)).get_manifest_processor_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_manifest_processor_config()
         assert config["autoscaling"][key] == value
 
     def test_autoscaling_ceiling_below_the_replica_floor_is_rejected(self, valid_context):
@@ -1154,20 +1109,20 @@ class TestManifestProcessorSizingConfig:
                 r"manifest_processor\.replicas, got 3 < 4"
             ),
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
 
 class TestNetworkPostureConfig:
     """eks_cluster.network_policy_enforcement and the vpc_endpoints block."""
 
     def test_enforcement_defaults_on(self, valid_context):
-        config = ConfigLoader(MockApp(valid_context)).get_eks_cluster_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_eks_cluster_config()
         assert config["network_policy_enforcement"] is True
 
     @pytest.mark.parametrize("value", [False, True])
     def test_enforcement_accepts_literal_booleans(self, valid_context, value):
         valid_context["eks_cluster"] = {"network_policy_enforcement": value}
-        config = ConfigLoader(MockApp(valid_context)).get_eks_cluster_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_eks_cluster_config()
         assert config["network_policy_enforcement"] is value
         # The merge keeps the other eks_cluster defaults intact.
         assert config["endpoint_access"] == "PRIVATE"
@@ -1180,21 +1135,21 @@ class TestNetworkPostureConfig:
             ConfigValidationError,
             match=r"eks_cluster\.network_policy_enforcement must be a boolean",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_vpc_endpoints_default_to_the_free_gateway_endpoints(self, valid_context):
         valid_context.pop("vpc_endpoints", None)
-        config = ConfigLoader(MockApp(valid_context)).get_vpc_endpoints_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_vpc_endpoints_config()
         assert config == {"gateway": ["s3", "dynamodb"], "interface": []}
 
     def test_vpc_endpoints_partial_block_keeps_the_other_default(self, valid_context):
         valid_context["vpc_endpoints"] = {"interface": ["sts", "ecr.api"]}
-        config = ConfigLoader(MockApp(valid_context)).get_vpc_endpoints_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_vpc_endpoints_config()
         assert config == {"gateway": ["s3", "dynamodb"], "interface": ["sts", "ecr.api"]}
 
     def test_vpc_endpoints_returns_copies(self, valid_context):
         """Callers mutating the result never bleed into the module defaults."""
-        loader = ConfigLoader(MockApp(valid_context))
+        loader = ConfigLoader(ContextApp(valid_context))
         loader.get_vpc_endpoints_config()["gateway"].append("mutated")
         assert loader.get_vpc_endpoints_config()["gateway"] == ["s3", "dynamodb"]
 
@@ -1205,7 +1160,7 @@ class TestNetworkPostureConfig:
             "gateway": [],
             "interface": list(module.VPC_INTERFACE_ENDPOINT_SERVICES),
         }
-        config = ConfigLoader(MockApp(valid_context)).get_vpc_endpoints_config()
+        config = ConfigLoader(ContextApp(valid_context)).get_vpc_endpoints_config()
         assert config["gateway"] == []
         assert config["interface"] == list(module.VPC_INTERFACE_ENDPOINT_SERVICES)
 
@@ -1213,12 +1168,12 @@ class TestNetworkPostureConfig:
     def test_vpc_endpoints_must_be_an_object(self, valid_context, value):
         valid_context["vpc_endpoints"] = value
         with pytest.raises(ConfigValidationError, match="vpc_endpoints must be an object"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_vpc_endpoints_unknown_key_lists_the_allowed_ones(self, valid_context):
         valid_context["vpc_endpoints"] = {"gateways": ["s3"]}
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         assert "vpc_endpoints contains unknown key(s): vpc_endpoints.gateways" in str(
             exc_info.value
         )
@@ -1233,7 +1188,7 @@ class TestNetworkPostureConfig:
         with pytest.raises(
             ConfigValidationError, match=rf"vpc_endpoints\.{key} must be a list of strings"
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(
         ("key", "value", "unsupported"),
@@ -1248,7 +1203,7 @@ class TestNetworkPostureConfig:
         """A typo must not silently create nothing (interface endpoints bill)."""
         valid_context["vpc_endpoints"] = {key: value}
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         message = str(exc_info.value)
         assert f"vpc_endpoints.{key} contains unsupported service(s): {unsupported}" in message
         assert "supported:" in message
@@ -1258,7 +1213,7 @@ class TestNetworkPostureConfig:
         with pytest.raises(
             ConfigValidationError, match=r"vpc_endpoints\.interface lists a service twice"
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
 
 class TestDefaultValues:
@@ -1266,31 +1221,31 @@ class TestDefaultValues:
 
     def test_default_project_name(self):
         """Test default project name."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         assert config.get_project_name() == "gco"
 
     def test_default_regions(self):
         """Test default regions."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         assert config.get_regions() == ["us-east-1"]
 
     def test_default_kubernetes_version(self):
         """Test default Kubernetes version."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         assert config.get_kubernetes_version() == "1.37"
 
     def test_omitted_valkey_config_is_disabled(self):
         """Valkey is opt-in when the entire context block is omitted."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         assert config.get_valkey_config()["enabled"] is False
 
     def test_default_resource_thresholds(self):
         """The optional thresholds a resource_thresholds block leaves out take their defaults."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         thresholds = config.get_resource_thresholds()
         # cpu/memory/gpu are required; minimal_context() sets the shipped values.
@@ -1308,7 +1263,7 @@ class TestFsxLustreConfig:
 
     def test_get_fsx_lustre_config_defaults(self):
         """Test getting FSx config with defaults."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         fsx_config = config.get_fsx_lustre_config()
 
@@ -1332,7 +1287,7 @@ class TestFsxLustreConfig:
             "deployment_type": "PERSISTENT_2",
             "per_unit_storage_throughput": 500,
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         fsx_config = config.get_fsx_lustre_config()
 
@@ -1355,7 +1310,7 @@ class TestFsxLustreConfig:
                 "deployment_type": "PERSISTENT_1",
             }
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         # Without region - should use global config
@@ -1378,7 +1333,7 @@ class TestFsxLustreConfig:
             "node_group": {"instance_types": ["m6i.2xlarge"], "max_size": 20},
         }
         valid_context["fsx_lustre_regions"] = {"us-west-2": {"node_group": {"max_size": 5}}}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert "node_group" not in config.get_fsx_lustre_config()
         assert "node_group" not in config.get_fsx_lustre_config(region="us-west-2")
         deprecated = [w for w in config.warnings if "node_group" in w]
@@ -1396,7 +1351,7 @@ class TestFsxLustreConfig:
     ):
         """PERSISTENT_2 has no 200 setting, so its default is 250; SCRATCH types take none."""
         valid_context["fsx_lustre"] = {"enabled": True, "deployment_type": deployment_type}
-        fsx_config = ConfigLoader(MockApp(valid_context)).get_fsx_lustre_config()
+        fsx_config = ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config()
         assert fsx_config["per_unit_storage_throughput"] == expected
 
     def test_fsx_scratch_ignores_a_configured_throughput(self, valid_context):
@@ -1405,7 +1360,7 @@ class TestFsxLustreConfig:
             "deployment_type": "SCRATCH_2",
             "per_unit_storage_throughput": 200,
         }
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_fsx_lustre_config()["per_unit_storage_throughput"] is None
         assert not [w for w in config.warnings if "fsx_lustre" in w]
 
@@ -1424,7 +1379,7 @@ class TestFsxLustreConfig:
                 "deployment_type": deployment_type,
                 "per_unit_storage_throughput": value,
             }
-            config = ConfigLoader(MockApp(valid_context))
+            config = ConfigLoader(ContextApp(valid_context))
             assert config.get_fsx_lustre_config()["per_unit_storage_throughput"] == value
         for value in (*rejected, True, "200"):
             valid_context["fsx_lustre"] = {
@@ -1436,12 +1391,12 @@ class TestFsxLustreConfig:
                 match=rf"fsx_lustre\.per_unit_storage_throughput must be one of .* for "
                 rf"{deployment_type}",
             ):
-                ConfigLoader(MockApp(valid_context))
+                ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(("value", "enabled"), [(True, True), (False, False)])
     def test_fsx_enabled_takes_json_booleans(self, valid_context, value, enabled):
         valid_context["fsx_lustre"] = {"enabled": value}
-        assert ConfigLoader(MockApp(valid_context)).get_fsx_lustre_config()["enabled"] is enabled
+        assert ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config()["enabled"] is enabled
 
     def test_fsx_region_overlay_string_false_is_rejected(self, valid_context):
         """An overlay flag follows the same rule, and the error names the overlay."""
@@ -1451,7 +1406,7 @@ class TestFsxLustreConfig:
             match=r"fsx_lustre_regions\.us-west-2\.enabled must be true or false .*"
             r"which deletes the FSx for Lustre file system and the data on it",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [1, 0, None, "yes", "", [True]])
     def test_fsx_enabled_rejects_non_booleans(self, valid_context, value):
@@ -1459,7 +1414,7 @@ class TestFsxLustreConfig:
         with pytest.raises(
             ConfigValidationError, match=r"fsx_lustre\.enabled must be true or false"
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(
         ("block", "message"),
@@ -1498,7 +1453,7 @@ class TestFsxLustreConfig:
     def test_fsx_invalid_values_fail_with_the_key_path(self, valid_context, block, message):
         valid_context["fsx_lustre"] = block
         with pytest.raises(ConfigValidationError, match=message):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_fsx_capacities_fsx_accepts(self, valid_context):
         for deployment_type, capacity in (
@@ -1512,7 +1467,7 @@ class TestFsxLustreConfig:
                 "deployment_type": deployment_type,
                 "storage_capacity_gib": capacity,
             }
-            config = ConfigLoader(MockApp(valid_context))
+            config = ConfigLoader(ContextApp(valid_context))
             assert config.get_fsx_lustre_config()["storage_capacity_gib"] == capacity
 
     def test_fsx_same_bucket_import_and_export_are_accepted(self, valid_context):
@@ -1520,7 +1475,7 @@ class TestFsxLustreConfig:
             "import_path": "s3://data-bucket/training",
             "export_path": "s3://data-bucket/results",
         }
-        fsx_config = ConfigLoader(MockApp(valid_context)).get_fsx_lustre_config()
+        fsx_config = ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config()
         assert fsx_config["export_path"] == "s3://data-bucket/results"
 
     def test_fsx_region_overlay_errors_name_the_overlay(self, valid_context):
@@ -1532,7 +1487,7 @@ class TestFsxLustreConfig:
             ConfigValidationError,
             match=r"fsx_lustre_regions\.us-west-2\.per_unit_storage_throughput must be one of",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_fsx_region_overlay_merges_over_a_global_value(self, valid_context):
         """A global PERSISTENT_2 throughput of 500 stays valid when an overlay changes size."""
@@ -1541,7 +1496,7 @@ class TestFsxLustreConfig:
             "per_unit_storage_throughput": 500,
         }
         valid_context["fsx_lustre_regions"] = {"us-west-2": {"storage_capacity_gib": 2400}}
-        west = ConfigLoader(MockApp(valid_context)).get_fsx_lustre_config("us-west-2")
+        west = ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config("us-west-2")
         assert (west["deployment_type"], west["per_unit_storage_throughput"]) == (
             "PERSISTENT_2",
             500,
@@ -1565,12 +1520,12 @@ class TestFsxLustreConfig:
     ):
         valid_context["fsx_lustre_regions"] = overlays
         with pytest.raises(ConfigValidationError, match=message):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_fsx_override_forces_enabled(self, valid_context):
         valid_context["fsx_lustre"] = {"enabled": False}
         valid_context["feature_enabled_overrides"] = "fsx_lustre"
-        assert ConfigLoader(MockApp(valid_context)).get_fsx_lustre_config()["enabled"] is True
+        assert ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config()["enabled"] is True
 
 
 class TestEksClusterConfig:
@@ -1578,7 +1533,7 @@ class TestEksClusterConfig:
 
     def test_get_eks_cluster_config_defaults(self):
         """Test getting EKS cluster config with defaults."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         eks_config = config.get_eks_cluster_config()
 
@@ -1587,7 +1542,7 @@ class TestEksClusterConfig:
     def test_get_eks_cluster_config_private(self, valid_context):
         """Test getting EKS cluster config with PRIVATE endpoint."""
         valid_context["eks_cluster"] = {"endpoint_access": "PRIVATE"}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         eks_config = config.get_eks_cluster_config()
 
@@ -1596,7 +1551,7 @@ class TestEksClusterConfig:
     def test_get_eks_cluster_config_public_and_private(self, valid_context):
         """Test getting EKS cluster config with PUBLIC_AND_PRIVATE endpoint."""
         valid_context["eks_cluster"] = {"endpoint_access": "PUBLIC_AND_PRIVATE"}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         eks_config = config.get_eks_cluster_config()
 
@@ -1605,7 +1560,7 @@ class TestEksClusterConfig:
     def test_eks_cluster_config_invalid_endpoint_access(self, valid_context):
         """Test that invalid endpoint_access raises validation error."""
         valid_context["eks_cluster"] = {"endpoint_access": "PUBLIC"}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match="endpoint_access must be one of",
@@ -1620,7 +1575,7 @@ class TestRegionAvailability:
         """Test validating region availability - success case."""
         from unittest.mock import MagicMock, patch
 
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         with patch("gco.config.config_loader.boto3") as mock_boto3:
@@ -1636,7 +1591,7 @@ class TestRegionAvailability:
         """Test validating region availability - failure case."""
         from unittest.mock import MagicMock, patch
 
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         with patch("gco.config.config_loader.boto3") as mock_boto3:
@@ -1651,7 +1606,7 @@ class TestRegionAvailability:
         """Test getting available regions - success case."""
         from unittest.mock import MagicMock, patch
 
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         with patch("gco.config.config_loader.boto3") as mock_boto3:
@@ -1675,7 +1630,7 @@ class TestRegionAvailability:
         """Test getting available regions - failure returns VALID_REGIONS."""
         from unittest.mock import MagicMock, patch
 
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         with patch("gco.config.config_loader.boto3") as mock_boto3:
@@ -1695,7 +1650,7 @@ class TestConfigValidationEdgeCases:
     def test_empty_regions_list_is_a_control_plane_only_topology(self, valid_context):
         """An empty workload list is valid: the control-plane stacks stand alone."""
         valid_context["deployment_regions"]["regional"] = []
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_regions() == []
         assert config.get_deployment_partition() == "aws"
 
@@ -1703,12 +1658,12 @@ class TestConfigValidationEdgeCases:
         """A scalar where the list belongs is still a configuration error."""
         valid_context["deployment_regions"]["regional"] = "us-east-1"
         with pytest.raises(ConfigValidationError, match="must be a list"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_missing_global_accelerator_config_applies_defaults(self, valid_context):
         """An absent global_accelerator block synthesizes with the defaults."""
         del valid_context["global_accelerator"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         ga_config = config.get_global_accelerator_config()
         assert ga_config["health_check_interval"] == 30
@@ -1721,13 +1676,13 @@ class TestConfigValidationEdgeCases:
     def test_missing_alb_config_is_valid(self, valid_context):
         """alb_config is deprecated, so leaving it out is valid and warns about nothing."""
         del valid_context["alb_config"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         assert ConfigLoader(app).warnings == []
 
     def test_missing_manifest_processor_config(self, valid_context):
         """Test that missing manifest_processor config raises error."""
         del valid_context["manifest_processor"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="manifest_processor configuration is required"
         ):
@@ -1736,14 +1691,14 @@ class TestConfigValidationEdgeCases:
     def test_missing_api_gateway_config(self, valid_context):
         """Test that missing api_gateway config raises error."""
         del valid_context["api_gateway"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="api_gateway configuration is required"):
             ConfigLoader(app)
 
     def test_invalid_manifest_processor_replicas(self, valid_context):
         """Test that invalid manifest_processor replicas raises error."""
         valid_context["manifest_processor"]["replicas"] = 0
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match=r"manifest_processor\.replicas must be a positive integer"
         ):
@@ -1753,7 +1708,7 @@ class TestConfigValidationEdgeCases:
     def test_invalid_manifest_processor_request_body_limit(self, valid_context, value):
         """Request limits must remain positive integers within API Gateway's cap."""
         valid_context["manifest_processor"]["max_request_body_bytes"] = value
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("manifest_processor.max_request_body_bytes must be an integer"),
@@ -1768,26 +1723,26 @@ class TestConfigValidationEdgeCases:
             ConfigValidationError,
             match=r"manifest_processor\.validation_enabled must be a boolean",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_missing_manifest_processor_resource_limits(self, valid_context):
         """Test that missing resource_limits fields raises error."""
         valid_context["manifest_processor"]["resource_limits"] = {"cpu": "1000m"}  # Missing memory
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="must contain 'cpu' and 'memory'"):
             ConfigLoader(app)
 
     def test_invalid_allowed_namespaces_type(self, valid_context):
         """allowed_namespaces now lives under job_validation_policy and must be a list."""
         valid_context["job_validation_policy"]["allowed_namespaces"] = "default"  # Should be list
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="allowed_namespaces must be a list"):
             ConfigLoader(app)
 
     def test_invalid_throttle_rate_limit(self, valid_context):
         """Test that invalid throttle_rate_limit raises error."""
         valid_context["api_gateway"]["throttle_rate_limit"] = 0
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="throttle_rate_limit must be a positive integer"
         ):
@@ -1796,7 +1751,7 @@ class TestConfigValidationEdgeCases:
     def test_invalid_throttle_burst_limit(self, valid_context):
         """Test that invalid throttle_burst_limit raises error."""
         valid_context["api_gateway"]["throttle_burst_limit"] = -1
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="throttle_burst_limit must be a positive integer"
         ):
@@ -1805,7 +1760,7 @@ class TestConfigValidationEdgeCases:
     def test_invalid_tracing_enabled_type(self, valid_context):
         """Test that non-boolean tracing_enabled raises error."""
         valid_context["api_gateway"]["tracing_enabled"] = "yes"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="tracing_enabled must be a boolean"):
             ConfigLoader(app)
 
@@ -1818,7 +1773,7 @@ class TestConfigValidationEdgeCases:
         """
         valid_context["global_accelerator"]["health_check_timeout"] = -5
         valid_context["global_accelerator"]["health_check_grace_period"] = "bogus"
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert config.get_global_accelerator_config()["health_check_interval"] == 30
 
@@ -1830,7 +1785,7 @@ class TestConfigValidationEdgeCases:
         getter fills it in.
         """
         del valid_context["global_accelerator"]["health_check_path"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         ga_config = config.get_global_accelerator_config()
         assert ga_config["health_check_path"] == "/api/v1/health"
@@ -1844,21 +1799,21 @@ class TestConfigValidationEdgeCases:
     def test_alb_config_contents_are_no_longer_validated(self, valid_context, alb_config):
         """The deprecated block is ignored whole: partial or invalid contents only warn."""
         valid_context["alb_config"] = alb_config
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         assert config.warnings[0].startswith("alb_config is deprecated and ignored")
 
     def test_missing_api_gateway_field(self, valid_context):
         """Test that missing API Gateway field raises error."""
         del valid_context["api_gateway"]["log_level"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match=r"api_gateway\.log_level is required"):
             ConfigLoader(app)
 
     def test_optional_pending_thresholds_negative(self, valid_context):
         """Test that -1 disables the pending pods threshold (no error)."""
         valid_context["resource_thresholds"]["pending_pods_threshold"] = -1
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         loader = ConfigLoader(app)
         thresholds = loader.get_resource_thresholds()
         assert thresholds.pending_pods_threshold == -1
@@ -1866,14 +1821,14 @@ class TestConfigValidationEdgeCases:
     def test_optional_pending_thresholds_invalid_negative(self, valid_context):
         """Test that negative values other than -1 raise error."""
         valid_context["resource_thresholds"]["pending_pods_threshold"] = -2
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(ConfigValidationError, match="pending_pods_threshold"):
             ConfigLoader(app)
 
     def test_optional_pending_cpu_vcpus_negative(self, valid_context):
         """Test that negative pending_requested_cpu_vcpus raises error."""
         valid_context["resource_thresholds"]["pending_requested_cpu_vcpus"] = -10
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match="pending_requested_cpu_vcpus must be a non-negative integer",
@@ -1883,7 +1838,7 @@ class TestConfigValidationEdgeCases:
     def test_optional_pending_memory_gb_negative(self, valid_context):
         """Test that negative pending_requested_memory_gb raises error."""
         valid_context["resource_thresholds"]["pending_requested_memory_gb"] = -100
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match="pending_requested_memory_gb must be a non-negative integer",
@@ -1893,7 +1848,7 @@ class TestConfigValidationEdgeCases:
     def test_optional_pending_gpus_negative(self, valid_context):
         """Test that negative pending_requested_gpus raises error."""
         valid_context["resource_thresholds"]["pending_requested_gpus"] = -4
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="pending_requested_gpus must be a non-negative integer"
         ):
@@ -1902,7 +1857,7 @@ class TestConfigValidationEdgeCases:
     def test_missing_manifest_processor_field(self, valid_context):
         """Missing a required manifest_processor-only field raises error."""
         del valid_context["manifest_processor"]["replicas"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=r"manifest_processor\.replicas is required",
@@ -1914,7 +1869,7 @@ class TestConfigValidationEdgeCases:
         both processors depend on the shared allowlist, so the error must
         point at the shared section, not a service-specific one."""
         del valid_context["job_validation_policy"]["allowed_namespaces"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=r"job_validation_policy\.allowed_namespaces is required",
@@ -1926,7 +1881,7 @@ class TestConfigValidationEdgeCases:
         both processors depend on it, so the error must point at the
         shared section, not a service-specific one."""
         del valid_context["job_validation_policy"]["resource_quotas"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=r"job_validation_policy\.resource_quotas is required",
@@ -1936,7 +1891,7 @@ class TestConfigValidationEdgeCases:
     def test_missing_job_validation_policy_section(self, valid_context):
         """Omitting the whole job_validation_policy section must fail."""
         del valid_context["job_validation_policy"]
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match="job_validation_policy configuration is required"
         ):
@@ -1947,7 +1902,7 @@ class TestConfigValidationEdgeCases:
         """The shared policy container cannot use a truthy non-object value."""
         valid_context["job_validation_policy"] = value
         with pytest.raises(ConfigValidationError, match="job_validation_policy must be an object"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [None, "false", 0, []])
     def test_manifest_security_policy_must_be_an_object(self, valid_context, value):
@@ -1957,7 +1912,7 @@ class TestConfigValidationEdgeCases:
             ConfigValidationError,
             match=r"job_validation_policy\.manifest_security_policy must be an object",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [None, "true", 1, 0, [], {}])
     def test_manifest_security_policy_values_must_be_booleans(self, valid_context, value):
@@ -1969,7 +1924,7 @@ class TestConfigValidationEdgeCases:
             ConfigValidationError,
             match=r"manifest_security_policy\.block_host_path must be a boolean",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_manifest_security_policy_rejects_unknown_fields(self, valid_context):
         """Misspelled controls cannot be silently ignored during synthesis."""
@@ -1977,7 +1932,7 @@ class TestConfigValidationEdgeCases:
             "block_host_paths": True
         }
         with pytest.raises(ConfigValidationError, match=r"unsupported fields.*block_host_paths"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [None, "true", 1, 0])
     def test_require_accelerator_toleration_must_be_boolean(self, valid_context, value):
@@ -1987,7 +1942,7 @@ class TestConfigValidationEdgeCases:
             ConfigValidationError,
             match=r"job_validation_policy\.require_accelerator_toleration must be a boolean",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
 
 class TestAuroraPgvectorConfig:
@@ -1995,7 +1950,7 @@ class TestAuroraPgvectorConfig:
 
     def test_get_aurora_pgvector_config_defaults(self):
         """Test getting Aurora pgvector config with defaults."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         aurora_config = config.get_aurora_pgvector_config()
 
@@ -2014,7 +1969,7 @@ class TestAuroraPgvectorConfig:
             "backup_retention_days": 14,
             "deletion_protection": True,
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         aurora_config = config.get_aurora_pgvector_config()
 
@@ -2030,7 +1985,7 @@ class TestAuroraPgvectorConfig:
             "enabled": True,
             "max_acu": 64,
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         aurora_config = config.get_aurora_pgvector_config()
 
@@ -2043,7 +1998,7 @@ class TestAuroraPgvectorConfig:
 
     def test_get_aurora_pgvector_config_min_acu_zero_for_scale_to_zero(self):
         """Test that min_acu=0 is the default for scale-to-zero support."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         aurora_config = config.get_aurora_pgvector_config()
 
@@ -2058,7 +2013,7 @@ class TestAuroraPgvectorConfig:
             "enabled": True,
             "min_acu": 0.5,
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         aurora_config = config.get_aurora_pgvector_config()
 
@@ -2066,13 +2021,13 @@ class TestAuroraPgvectorConfig:
 
     def test_get_aurora_pgvector_config_non_dict_context_is_rejected(self):
         """A scalar where the block belongs is an error, not a silent fall back to defaults."""
-        app = MockApp({**minimal_context(), "aurora_pgvector": "invalid"})
+        app = ContextApp({**minimal_context(), "aurora_pgvector": "invalid"})
         with pytest.raises(ConfigValidationError, match="aurora_pgvector must be an object"):
             ConfigLoader(app)
 
     def test_get_aurora_pgvector_config_disabled_by_default(self):
         """Test that Aurora pgvector is disabled by default."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         aurora_config = config.get_aurora_pgvector_config()
 
@@ -2083,7 +2038,7 @@ class TestValkeyConfigValidation:
     """The valkey block: strict flag, integer usage limits, known keys only."""
 
     def test_defaults(self, valid_context):
-        assert ConfigLoader(MockApp(valid_context)).get_valkey_config() == {
+        assert ConfigLoader(ContextApp(valid_context)).get_valkey_config() == {
             "enabled": False,
             "max_data_storage_gb": 5,
             "max_ecpu_per_second": 5000,
@@ -2115,11 +2070,11 @@ class TestValkeyConfigValidation:
     def test_invalid_values_fail_with_the_key_path(self, valid_context, block, message):
         valid_context["valkey"] = block
         with pytest.raises(ConfigValidationError, match=message):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_comment_keys_are_allowed(self, valid_context):
         valid_context["valkey"] = {"_comment_limits": "caps", "enabled": True}
-        assert ConfigLoader(MockApp(valid_context)).get_valkey_config()["enabled"] is True
+        assert ConfigLoader(ContextApp(valid_context)).get_valkey_config()["enabled"] is True
 
 
 class TestAuroraPgvectorConfigValidation:
@@ -2135,13 +2090,13 @@ class TestAuroraPgvectorConfigValidation:
     )
     def test_capacity_ranges_aurora_accepts(self, valid_context, block, expected):
         valid_context["aurora_pgvector"] = block
-        aurora = ConfigLoader(MockApp(valid_context)).get_aurora_pgvector_config()
+        aurora = ConfigLoader(ContextApp(valid_context)).get_aurora_pgvector_config()
         assert (aurora["min_acu"], aurora["max_acu"]) == expected
 
     @pytest.mark.parametrize("value", [True, False])
     def test_flags_take_json_booleans(self, valid_context, value):
         valid_context["aurora_pgvector"] = {"enabled": value, "deletion_protection": value}
-        aurora = ConfigLoader(MockApp(valid_context)).get_aurora_pgvector_config()
+        aurora = ConfigLoader(ContextApp(valid_context)).get_aurora_pgvector_config()
         assert aurora["enabled"] is value
         assert aurora["deletion_protection"] is value
 
@@ -2149,7 +2104,7 @@ class TestAuroraPgvectorConfigValidation:
         """Earlier releases failed the synth on a string here instead of reading it."""
         valid_context["aurora_pgvector"] = {"deletion_protection": "false"}
         with pytest.raises(ConfigValidationError) as raised:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         assert str(raised.value) == (
             "aurora_pgvector.deletion_protection must be true or false (a JSON boolean), "
             "not the string 'false'."
@@ -2157,7 +2112,7 @@ class TestAuroraPgvectorConfigValidation:
 
     def test_string_true_deletion_protection_reads_as_true_with_a_warning(self, valid_context):
         valid_context["aurora_pgvector"] = {"deletion_protection": "TRUE"}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_aurora_pgvector_config()["deletion_protection"] is True
         assert any(w.startswith("aurora_pgvector.deletion_protection is") for w in config.warnings)
 
@@ -2198,7 +2153,7 @@ class TestAuroraPgvectorConfigValidation:
     def test_invalid_values_fail_with_the_key_path(self, valid_context, block, message):
         valid_context["aurora_pgvector"] = block
         with pytest.raises(ConfigValidationError, match=message):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
 
 class TestBlockShapes:
@@ -2241,7 +2196,7 @@ class TestBlockShapes:
         """These used to read as absent blocks (defaults on) or crash later."""
         mutate(valid_context)
         with pytest.raises(ConfigValidationError, match=re.escape(message)):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize(
         ("mutate", "unknown"),
@@ -2268,13 +2223,13 @@ class TestBlockShapes:
     def test_unknown_keys_fail_with_their_full_path(self, valid_context, mutate, unknown):
         mutate(valid_context)
         with pytest.raises(ConfigValidationError, match=re.escape(f"unknown key(s): {unknown};")):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_comment_keys_and_null_blocks_are_allowed(self, valid_context):
         valid_context["queue_processor"] = {"_comment_enabled": "doc", "enabled": True}
         valid_context["cost_monitoring"] = None
         valid_context["helm"] = {"_comment": "charts", "kueue": {"enabled": False}}
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_cost_monitoring_config()["enabled"] is True
 
     def test_tag_values_must_be_strings(self, valid_context):
@@ -2282,18 +2237,18 @@ class TestBlockShapes:
         with pytest.raises(
             ConfigValidationError, match=re.escape("tags.CostCenter must be a string, got 42")
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_tags_must_be_an_object(self, valid_context):
         valid_context["tags"] = ["Environment=test"]
         with pytest.raises(ConfigValidationError, match=re.escape("tags must be an object")):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_legacy_global_accelerator_keys_are_deprecated(self, valid_context):
         valid_context["global_accelerator"].update(
             {"health_check_grace_period": 30, "health_check_timeout": 5}
         )
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert [w.split(" is deprecated")[0] for w in config.warnings if "global_acc" in w] == [
             "global_accelerator.health_check_grace_period",
             "global_accelerator.health_check_timeout",
@@ -2307,7 +2262,7 @@ class TestBlockShapes:
             "lifecycle": {"keep_tagged": 20, "expire_untagged_days": 7},
             "replication": {"enabled": True},
         }
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         deprecated = {w.split(" is deprecated")[0]: w for w in config.warnings if "images." in w}
         assert sorted(deprecated) == [
             "images.empty_on_delete",
@@ -2329,7 +2284,7 @@ class TestBlockShapes:
     def test_deprecated_images_values_are_not_validated(self, valid_context, images):
         """Ignored keys cannot fail the synth, whatever they hold."""
         valid_context["images"] = images
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert any(" is deprecated and ignored" in w for w in config.warnings)
 
     def test_unknown_top_level_keys_in_gco_style_warn(self, valid_context):
@@ -2344,7 +2299,7 @@ class TestBlockShapes:
                 "feature_enabled_overrides": "valkey",
             }
         )
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         unknown = [w for w in config.warnings if "is not a GCO cdk.json key" in w]
         assert unknown == [
             "cluster_observabilty is not a GCO cdk.json key and is ignored; check its "
@@ -2375,7 +2330,7 @@ class TestBlockShapes:
         context = json.loads(
             (Path(__file__).resolve().parents[1] / "cdk.json").read_text(encoding="utf-8")
         )["context"]
-        assert ConfigLoader(MockApp(context)).warnings == []
+        assert ConfigLoader(ContextApp(context)).warnings == []
 
 
 def _stateful_flag_context(valid_context: dict, block: str, value: object) -> dict:
@@ -2431,7 +2386,7 @@ class TestStatefulFlagStrings:
     ):
         context = _stateful_flag_context(valid_context, block, value)
         with pytest.raises(ConfigValidationError) as raised:
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
         assert str(raised.value) == (
             f"{block}.enabled must be true or false (a JSON boolean), not the string "
             f"{value!r}. Earlier releases read every non-empty string here as true, so this "
@@ -2445,7 +2400,7 @@ class TestStatefulFlagStrings:
     ):
         context = _stateful_flag_context(valid_context, block, "")
         with pytest.raises(ConfigValidationError) as raised:
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
         assert str(raised.value) == (
             f"{block}.enabled must be true or false (a JSON boolean), not the string ''. "
             "Earlier releases read an empty string here as false, so this setting has been "
@@ -2457,7 +2412,7 @@ class TestStatefulFlagStrings:
     def test_string_true_keeps_the_feature_on_with_a_warning(
         self, valid_context, block, deletes, read_flag, value
     ):
-        config = ConfigLoader(MockApp(_stateful_flag_context(valid_context, block, value)))
+        config = ConfigLoader(ContextApp(_stateful_flag_context(valid_context, block, value)))
         assert read_flag(config) is True
         assert (
             f"{block}.enabled is the string {value!r}, read as true; write the JSON boolean "
@@ -2469,7 +2424,7 @@ class TestStatefulFlagStrings:
     def test_json_booleans_are_read_as_written_without_a_warning(
         self, valid_context, block, deletes, read_flag, value
     ):
-        config = ConfigLoader(MockApp(_stateful_flag_context(valid_context, block, value)))
+        config = ConfigLoader(ContextApp(_stateful_flag_context(valid_context, block, value)))
         assert read_flag(config) is value
         assert not [w for w in config.warnings if f"{block}.enabled" in w]
 
@@ -2516,7 +2471,7 @@ class TestAnalyticsEnvironmentConfig:
 
     def test_get_analytics_config_defaults(self):
         """Missing analytics_environment block → defaults apply."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
         analytics_config = config.get_analytics_config()
 
@@ -2531,7 +2486,7 @@ class TestAnalyticsEnvironmentConfig:
 
     def test_get_analytics_enabled_defaults_to_false(self):
         """Missing analytics_environment block → get_analytics_enabled() is False."""
-        app = MockApp(minimal_context())
+        app = ContextApp(minimal_context())
         config = ConfigLoader(app)
 
         assert config.get_analytics_enabled() is False
@@ -2541,7 +2496,7 @@ class TestAnalyticsEnvironmentConfig:
         valid_context["analytics_environment"] = {
             "cognito": {"domain_prefix": "my-studio"},
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         analytics_config = config.get_analytics_config()
 
@@ -2559,7 +2514,7 @@ class TestAnalyticsEnvironmentConfig:
             "enabled": True,
             "efs": {"removal_policy": "retain"},
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         analytics_config = config.get_analytics_config()
 
@@ -2580,7 +2535,7 @@ class TestAnalyticsEnvironmentConfig:
             "efs": {"removal_policy": "retain"},
             "studio": {"user_profile_name_prefix": "dev-"},
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
         analytics_config = config.get_analytics_config()
 
@@ -2602,7 +2557,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_get_analytics_enabled_true_when_enabled_true(self, valid_context):
         """get_analytics_enabled() returns True when enabled=true."""
         valid_context["analytics_environment"] = {"enabled": True}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         assert config.get_analytics_enabled() is True
@@ -2610,7 +2565,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_get_analytics_enabled_false_when_enabled_false(self, valid_context):
         """get_analytics_enabled() returns False when enabled=false."""
         valid_context["analytics_environment"] = {"enabled": False}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         config = ConfigLoader(app)
 
         assert config.get_analytics_enabled() is False
@@ -2618,7 +2573,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_invalid_enabled_type_raises(self, valid_context):
         """Non-bool analytics_environment.enabled → raises ConfigValidationError."""
         valid_context["analytics_environment"] = {"enabled": "yes"}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError, match=re.escape("analytics_environment.enabled must be a bool")
         ):
@@ -2627,7 +2582,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_invalid_hyperpod_enabled_type_raises(self, valid_context):
         """Non-bool analytics_environment.hyperpod.enabled → raises ConfigValidationError."""
         valid_context["analytics_environment"] = {"hyperpod": {"enabled": 1}}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("analytics_environment.hyperpod.enabled must be a bool"),
@@ -2637,7 +2592,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_invalid_canvas_enabled_type_raises(self, valid_context):
         """Non-bool analytics_environment.canvas.enabled → raises ConfigValidationError."""
         valid_context["analytics_environment"] = {"canvas": {"enabled": "yes"}}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("analytics_environment.canvas.enabled must be a bool"),
@@ -2647,7 +2602,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_canvas_defaults_to_disabled_when_block_omitted(self, valid_context):
         """Omitting the canvas sub-block leaves canvas.enabled=false after merge."""
         valid_context["analytics_environment"] = {"enabled": True}
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         cfg = ConfigLoader(app).get_analytics_config()
         assert cfg["canvas"] == {"enabled": False}, (
             "Missing canvas sub-block should merge to the default "
@@ -2660,7 +2615,7 @@ class TestAnalyticsEnvironmentConfig:
             "enabled": True,
             "canvas": {"enabled": True},
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         cfg = ConfigLoader(app).get_analytics_config()
         assert cfg["canvas"] == {"enabled": True}
         # Sibling defaults must survive — the deep-merge logic is easy
@@ -2673,7 +2628,7 @@ class TestAnalyticsEnvironmentConfig:
         valid_context["analytics_environment"] = {
             "cognito": {"removal_policy": "delete"},
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("analytics_environment.cognito.removal_policy must be one of"),
@@ -2685,7 +2640,7 @@ class TestAnalyticsEnvironmentConfig:
         valid_context["analytics_environment"] = {
             "efs": {"removal_policy": "keep"},
         }
-        app = MockApp(valid_context)
+        app = ContextApp(valid_context)
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("analytics_environment.efs.removal_policy must be one of"),
@@ -2702,7 +2657,7 @@ class TestAnalyticsEnvironmentConfig:
             "cognito": {"removal_policy": "retain"},
         }
         valid_context["analytics_environment_overrides"] = overrides
-        config = ConfigLoader(MockApp(valid_context))
+        config = ConfigLoader(ContextApp(valid_context))
         assert config.get_analytics_enabled() is True
         # The block's other settings survive the deep merge.
         assert config.get_analytics_config()["cognito"] == {
@@ -2711,14 +2666,16 @@ class TestAnalyticsEnvironmentConfig:
         }
 
     def test_run_scoped_overrides_apply_without_a_block(self):
-        app = MockApp({**minimal_context(), "analytics_environment_overrides": '{"enabled": true}'})
+        app = ContextApp(
+            {**minimal_context(), "analytics_environment_overrides": '{"enabled": true}'}
+        )
         assert ConfigLoader(app).get_analytics_enabled() is True
 
     @pytest.mark.parametrize("overrides", [None, "", "   ", {}])
     def test_empty_run_scoped_overrides_change_nothing(self, valid_context, overrides):
         valid_context["analytics_environment"] = {"enabled": False}
         valid_context["analytics_environment_overrides"] = overrides
-        assert ConfigLoader(MockApp(valid_context)).get_analytics_enabled() is False
+        assert ConfigLoader(ContextApp(valid_context)).get_analytics_enabled() is False
 
     @pytest.mark.parametrize(
         ("overrides", "message"),
@@ -2735,7 +2692,7 @@ class TestAnalyticsEnvironmentConfig:
     def test_malformed_run_scoped_overrides_fail_at_synth(self, valid_context, overrides, message):
         valid_context["analytics_environment_overrides"] = overrides
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         assert message in str(exc_info.value)
 
     def test_run_scoped_overrides_are_validated_with_the_block(self, valid_context):
@@ -2743,7 +2700,7 @@ class TestAnalyticsEnvironmentConfig:
         with pytest.raises(
             ConfigValidationError, match=re.escape("analytics_environment.enabled must be a bool")
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_a_scalar_block_takes_no_overrides(self):
         from gco.config.config_loader import apply_analytics_environment_overrides
@@ -2753,7 +2710,7 @@ class TestAnalyticsEnvironmentConfig:
 
     def test_non_dict_analytics_environment_context_is_rejected(self):
         """A scalar where the block belongs fails instead of reading as the defaults."""
-        app = MockApp({**minimal_context(), "analytics_environment": "invalid"})
+        app = ContextApp({**minimal_context(), "analytics_environment": "invalid"})
         with pytest.raises(
             ConfigValidationError,
             match=re.escape("analytics_environment must be an object, got str: 'invalid'"),
@@ -2836,7 +2793,7 @@ class TestTracingConfig:
     """
 
     def test_absent_block_means_the_shipped_defaults(self, valid_context):
-        loader = ConfigLoader(MockApp(valid_context))
+        loader = ConfigLoader(ContextApp(valid_context))
 
         assert loader.get_tracing_config() == {
             "enabled": True,
@@ -2854,12 +2811,12 @@ class TestTracingConfig:
         shipped = json.loads((Path(__file__).resolve().parents[1] / "cdk.json").read_text())
         valid_context["tracing"] = shipped["context"]["tracing"]
 
-        assert ConfigLoader(MockApp(valid_context)).get_tracing_config() == TRACING_DEFAULTS
+        assert ConfigLoader(ContextApp(valid_context)).get_tracing_config() == TRACING_DEFAULTS
 
     def test_partial_block_keeps_the_other_defaults(self, valid_context):
         valid_context["tracing"] = {"sample_ratio": 0.2}
 
-        assert ConfigLoader(MockApp(valid_context)).get_tracing_config() == {
+        assert ConfigLoader(ContextApp(valid_context)).get_tracing_config() == {
             "enabled": True,
             "sample_ratio": 0.2,
             "enable_transaction_search": True,
@@ -2871,7 +2828,7 @@ class TestTracingConfig:
     ):
         valid_context["tracing"] = {"sample_ratio": value}
 
-        ratio = ConfigLoader(MockApp(valid_context)).get_tracing_config()["sample_ratio"]
+        ratio = ConfigLoader(ContextApp(valid_context)).get_tracing_config()["sample_ratio"]
 
         assert ratio == expected
         assert type(ratio) is float
@@ -2886,7 +2843,7 @@ class TestTracingConfig:
             ConfigValidationError,
             match=r"tracing\.sample_ratio must be a number from 0 to 1 \(inclusive\)",
         ):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("flag", ["enabled", "enable_transaction_search"])
     @pytest.mark.parametrize("value", ["true", "false", 1, 0, None])
@@ -2894,20 +2851,20 @@ class TestTracingConfig:
         valid_context["tracing"] = {flag: value}
 
         with pytest.raises(ConfigValidationError, match=rf"tracing\.{flag} must be a boolean"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     @pytest.mark.parametrize("value", [[], "enabled", True, 5])
     def test_block_must_be_an_object(self, valid_context, value):
         valid_context["tracing"] = value
 
         with pytest.raises(ConfigValidationError, match="tracing must be an object"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
     def test_unknown_key_lists_the_allowed_ones(self, valid_context):
         valid_context["tracing"] = {"sampling_ratio": 0.1}
 
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
         message = str(exc_info.value)
         assert "tracing contains unknown key(s): tracing.sampling_ratio" in message
@@ -2927,7 +2884,7 @@ class TestTracingConfig:
             "enabled": enabled,
             "enable_transaction_search": transaction_search,
         }
-        loader = ConfigLoader(MockApp(valid_context))
+        loader = ConfigLoader(ContextApp(valid_context))
 
         assert loader.get_tracing_enabled() is enabled
         assert loader.get_transaction_search_enabled() is expected
@@ -2940,7 +2897,7 @@ class TestTracingConfig:
         valid_context["tracing"] = {"sample_ratio": 0.05, "enable_transaction_search": False}
         valid_context["tracing_overrides"] = overrides
 
-        assert ConfigLoader(MockApp(valid_context)).get_tracing_config() == {
+        assert ConfigLoader(ContextApp(valid_context)).get_tracing_config() == {
             "enabled": True,
             "sample_ratio": 1.0,
             "enable_transaction_search": False,
@@ -2950,7 +2907,7 @@ class TestTracingConfig:
     def test_empty_overrides_change_nothing(self, valid_context, overrides):
         valid_context["tracing_overrides"] = overrides
 
-        assert ConfigLoader(MockApp(valid_context)).get_tracing_config()["sample_ratio"] == 0.05
+        assert ConfigLoader(ContextApp(valid_context)).get_tracing_config()["sample_ratio"] == 0.05
 
     @pytest.mark.parametrize(
         ("overrides", "message"),
@@ -2966,18 +2923,18 @@ class TestTracingConfig:
         valid_context["tracing_overrides"] = overrides
 
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
         assert message in str(exc_info.value)
 
     def test_overrides_are_validated_as_part_of_the_merged_block(self, valid_context):
         valid_context["tracing_overrides"] = '{"sample_ratio": 2}'
         with pytest.raises(ConfigValidationError, match=r"tracing\.sample_ratio"):
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
 
         valid_context["tracing_overrides"] = '{"sampling": 1}'
         with pytest.raises(ConfigValidationError) as exc_info:
-            ConfigLoader(MockApp(valid_context))
+            ConfigLoader(ContextApp(valid_context))
         assert "tracing (after tracing_overrides) contains unknown key(s): tracing.sampling" in str(
             exc_info.value
         )
@@ -3017,6 +2974,6 @@ class TestTracingConfig:
     def test_xray_is_a_supported_interface_endpoint(self, valid_context):
         valid_context["vpc_endpoints"] = {"interface": ["xray"]}
 
-        assert ConfigLoader(MockApp(valid_context)).get_vpc_endpoints_config()["interface"] == [
+        assert ConfigLoader(ContextApp(valid_context)).get_vpc_endpoints_config()["interface"] == [
             "xray"
         ]

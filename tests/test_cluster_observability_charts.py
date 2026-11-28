@@ -35,6 +35,7 @@ from gco.stacks.regional_stack import (
 from gco.stacks.regional_stack import (
     GCORegionalStack as RS,
 )
+from tests._config_fakes import ContextApp
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CHARTS_YAML = _REPO_ROOT / "lambda" / "helm-installer" / "charts.yaml"
@@ -45,19 +46,6 @@ _GP3_MANIFEST = (
     / "manifests"
     / "25-storage-observability-gp3.yaml"
 )
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
 
 
 def _stub(context: dict[str, Any], *, enabled: bool, observability: dict[str, Any] | None = None):
@@ -73,7 +61,7 @@ def _stub(context: dict[str, Any], *, enabled: bool, observability: dict[str, An
     if observability:
         obs.update(observability)
     ctx["cluster_observability"] = obs
-    app = _MockApp(ctx)
+    app = ContextApp(ctx)
     config = ConfigLoader(app)
     stub = SimpleNamespace(
         config=config,

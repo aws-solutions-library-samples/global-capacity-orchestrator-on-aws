@@ -16,19 +16,7 @@ from typing import Any
 import pytest
 
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
+from tests._config_fakes import ContextApp
 
 
 def _loader(context: dict[str, Any] | None = None) -> ConfigLoader:
@@ -82,7 +70,7 @@ def _loader(context: dict[str, Any] | None = None) -> ConfigLoader:
         "tags": {"Environment": "test"},
     }
     base.update(context or {})
-    return ConfigLoader(_MockApp(base))
+    return ConfigLoader(ContextApp(base))
 
 
 class TestCostMonitoringDefaults:

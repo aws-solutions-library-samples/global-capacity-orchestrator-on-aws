@@ -35,7 +35,7 @@ from gco.inference_proxy_config import (
     INFERENCE_PROXY_MIN_REPLICAS_DEFAULT,
 )
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS
-from tests.test_config_loader import MockApp
+from tests._config_fakes import ContextApp
 
 _BASE_CONTEXT: dict[str, Any] = json.loads(
     (Path(__file__).resolve().parent.parent / "cdk.json").read_text(encoding="utf-8")
@@ -86,7 +86,7 @@ class TestTrafficDialProperties:
     @given(dial=_dial_in_range)
     def test_in_range_dial_configs_merge_losslessly(self, dial: dict[str, Any]) -> None:
         context = _context_with("global_accelerator", {"traffic_dial": dial})
-        merged = ConfigLoader(MockApp(context)).get_global_accelerator_config()
+        merged = ConfigLoader(ContextApp(context)).get_global_accelerator_config()
         merged_dial = merged["traffic_dial"]
         for key, value in dial.items():
             assert merged_dial[key] == value
@@ -112,22 +112,22 @@ class TestTrafficDialProperties:
         in_range = isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
         context = _context_with("global_accelerator", {"traffic_dial": {field: value}})
         if in_range:
-            merged = ConfigLoader(MockApp(context)).get_global_accelerator_config()
+            merged = ConfigLoader(ContextApp(context)).get_global_accelerator_config()
             assert merged["traffic_dial"][field] == value
         else:
             with pytest.raises(ConfigValidationError):
-                ConfigLoader(MockApp(context))
+                ConfigLoader(ContextApp(context))
 
     @settings(max_examples=25, deadline=None)
     @given(mode=st.text(max_size=10))
     def test_arbitrary_mode_strings_never_leak_non_validation_errors(self, mode: str) -> None:
         context = _context_with("global_accelerator", {"traffic_dial": {"mode": mode}})
         if mode.lower() in ("monitor", "enforce"):
-            merged = ConfigLoader(MockApp(context)).get_global_accelerator_config()
+            merged = ConfigLoader(ContextApp(context)).get_global_accelerator_config()
             assert merged["traffic_dial"]["mode"] == mode
         else:
             with pytest.raises(ConfigValidationError):
-                ConfigLoader(MockApp(context))
+                ConfigLoader(ContextApp(context))
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +159,7 @@ class TestInferenceProxyProperties:
             "max_replicas": max(floor, ceiling),
         }
         merged = ConfigLoader(
-            MockApp(_context_with("inference_proxy", configured))
+            ContextApp(_context_with("inference_proxy", configured))
         ).get_inference_proxy_config()
         assert merged == configured
 
@@ -177,7 +177,7 @@ class TestInferenceProxyProperties:
             "tls_proxy_cpu_target_utilization_percentage": target,
         }
         merged = ConfigLoader(
-            MockApp(_context_with("inference_proxy", configured))
+            ContextApp(_context_with("inference_proxy", configured))
         ).get_inference_proxy_config()
         assert merged == {
             **configured,
@@ -195,7 +195,7 @@ class TestInferenceProxyProperties:
         assert ceiling < floor
         context = _context_with("inference_proxy", {"min_replicas": floor, "max_replicas": ceiling})
         with pytest.raises(ConfigValidationError, match="max_replicas must be at least"):
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
 
     @settings(max_examples=50, deadline=None)
     @given(
@@ -213,11 +213,11 @@ class TestInferenceProxyProperties:
         valid = type(value) is int and minimum <= value <= maximum
         context = _context_with("inference_proxy", {field: value})
         if valid:
-            merged = ConfigLoader(MockApp(context)).get_inference_proxy_config()
+            merged = ConfigLoader(ContextApp(context)).get_inference_proxy_config()
             assert merged[field] == value
         else:
             with pytest.raises(ConfigValidationError):
-                ConfigLoader(MockApp(context))
+                ConfigLoader(ContextApp(context))
 
 
 # ---------------------------------------------------------------------------
@@ -254,7 +254,7 @@ class TestGlobalAcceleratorProperties:
                 "client_affinity": affinity,
             },
         )
-        merged = ConfigLoader(MockApp(context)).get_global_accelerator_config()
+        merged = ConfigLoader(ContextApp(context)).get_global_accelerator_config()
         assert merged["health_check_interval"] == interval
         assert merged["health_check_threshold"] == threshold
         assert merged["health_check_path"] == path
@@ -272,17 +272,17 @@ class TestGlobalAcceleratorProperties:
         assume(path not in UNAUTHENTICATED_PATHS)
         context = _context_with("global_accelerator", {"health_check_path": path})
         with pytest.raises(ConfigValidationError, match="needs request authentication"):
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
 
     @settings(max_examples=40, deadline=None)
     @given(interval=st.integers(min_value=-100, max_value=200))
     def test_only_the_two_api_intervals_validate(self, interval: int) -> None:
         context = _context_with("global_accelerator", {"health_check_interval": interval})
         if interval in (10, 30):
-            ConfigLoader(MockApp(context))
+            ConfigLoader(ContextApp(context))
         else:
             with pytest.raises(ConfigValidationError):
-                ConfigLoader(MockApp(context))
+                ConfigLoader(ContextApp(context))
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +318,7 @@ class TestHistoricalProperties:
                 "spot_score_target_capacities": capacities,
             },
         )
-        merged = ConfigLoader(MockApp(context)).get_capacity_history_config()
+        merged = ConfigLoader(ContextApp(context)).get_capacity_history_config()
         assert merged["retention_days"] == retention
         assert merged["capacity_block_long_duration_hours"] == long_hours
         assert merged["spot_score_target_capacities"] == capacities
@@ -339,8 +339,8 @@ class TestHistoricalProperties:
         )
         context = _context_with("historical", {"spot_score_target_capacities": capacities})
         if valid:
-            merged = ConfigLoader(MockApp(context)).get_capacity_history_config()
+            merged = ConfigLoader(ContextApp(context)).get_capacity_history_config()
             assert merged["spot_score_target_capacities"] == capacities
         else:
             with pytest.raises(ConfigValidationError):
-                ConfigLoader(MockApp(context))
+                ConfigLoader(ContextApp(context))
