@@ -141,13 +141,7 @@ jobs:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
-      # Diagram provenance tests resolve the exact source commit recorded in
-      # generated markers/artifacts. The default depth-1 checkout contains only
-      # the PR head and cannot prove an older source commit, so this test job
-      # intentionally fetches complete history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
       # A full disk mid-run makes coverage.py's SQLite flush raise "database
       # or disk is full", which xdist reports as an INTERNALERROR /
       # KeyError: <WorkerController gwN> — a false failure. A shard holds the
