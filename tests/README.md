@@ -1020,11 +1020,13 @@ contract.
 
 2. **One assertion per test when possible**: Makes failures easier to diagnose.
 
-3. **Use fixtures for common setup**: Define reusable fixtures in `conftest.py` or at the module level.
+3. **Use the shared fakes and fixtures**: Take them from [Shared Fakes](#shared-fakes) before writing your own. Put a new fixture that several modules need in `conftest.py`, and a new fake in a `tests/_<topic>.py` helper module, not in a test module that others would have to import.
 
 4. **Test both success and failure paths**: Don't just test the happy path.
 
 5. **Mock external dependencies**: Use `unittest.mock` to isolate tests from external services.
+
+6. **Add tests to the main test module of the code they exercise**: Tests for `cli/storage.py` go in `tests/test_storage.py`. Do not start a module named `*_coverage.py`, `*_gap_coverage.py`, `*_extended.py` or `*_edge_cases.py`; `tests/test_suite_conventions.py` fails on a new one. The modules with those names from before the rule are listed in that test. When you change one, move its tests into the main module and delete its entry. A new test module needs a docstring whose first paragraph says what it tests, and a row in this README.
 
 ### Test Structure
 
@@ -1070,6 +1072,35 @@ class TestFeatureName:
 ```
 
 ## Mocking Patterns
+
+### Shared Fakes
+
+Use these instead of writing a local copy. Helper modules are named `tests/_<topic>.py`, so pytest does not collect them, and test modules import them as `from tests._<topic> import <name>`. `tests/test_shared_fakes.py` pins how the fakes in `tests/_aws.py` and `tests/_config_fakes.py` behave, and `tests/test_suite_conventions.py` fails on a new local copy of them: a function that returns a hand-built `ClientError`, a class with a `try_get_context` method, or a fixture that only returns `CliRunner()`.
+
+| Fake | Module | Use it for |
+|------|--------|------------|
+| `client_error(code, *, message=..., operation=..., http_status=...)` | `tests/_aws.py` | The `botocore.exceptions.ClientError` a failed AWS call raises. The message defaults to the code and the operation to `Operation`; pass either when the code under test shows it. `message=None` leaves the message out and `code=None` leaves the code out, for a caller's fallback for a missing field. `http_status` adds `ResponseMetadata.HTTPStatusCode`. |
+| `ContextApp(context)`, `ContextNode(context)` | `tests/_config_fakes.py` | The `aws_cdk.App` a real `ConfigLoader` reads. `node.try_get_context(key)` and `node.get_all_context()` answer from the dict, so validation and the unknown-key warning run as in a deployment. The dict is not copied, so a test can change it after building the loader. |
+| `GlobalStackConfigLoader` | `tests/_config_fakes.py` | A stand-in for the whole loader when a test synthesizes `GCOGlobalStack` without a cdk.json: project `gco-test`, Region `us-east-1`, global and monitoring Region `us-east-2`, optional features off. |
+| `minimal_context(**blocks)` | `tests/_minimal_cdk_context.py` | The smallest cdk.json context `ConfigLoader` accepts, with `blocks` set over it. |
+| `runner` fixture | `tests/conftest.py` | A Click `CliRunner()`. Take `runner` as a test argument instead of defining the fixture again. |
+| `load_lambda_module(...)` | `tests/_lambda_imports.py` | A Lambda handler loaded under a unique module name; see [Lambda Handler Import Helper](#lambda-handler-import-helper). |
+| `fake_ec2_client` | `tests/_ec2_instance_types.py` | A `boto3.client` stand-in whose `describe_instance_types` answers for a table of real instance types. |
+| `bypass_backend_auth()` | `tests/_auth.py` | API requests that pass the authentication middleware without signing them. |
+
+```python
+from tests._aws import client_error
+from tests._config_fakes import ContextApp
+from tests._minimal_cdk_context import minimal_context
+
+ssm.get_parameter.side_effect = client_error("ParameterNotFound")
+s3.head_object.side_effect = client_error("404", message="Not Found", http_status=404)
+loader = ConfigLoader(ContextApp(minimal_context(project_name="research")))
+```
+
+Keep a local fake only when it has to differ, and say why in a comment. `tests/test_config_loader.py`, for example, keeps a node without `get_all_context` to show that the loader then skips the unknown-key check.
+
+Some fakes still live in test modules, such as `MockConfigLoader` and `TestRegionalStackSynthesis._mock_helm_installer` in `tests/test_regional_stack.py`. Import a `Test*` class under a private name (`from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures`): pytest collects every `Test*` class a module holds, so the plain name runs that class's tests a second time.
 
 ### Mocking FastAPI Applications
 
