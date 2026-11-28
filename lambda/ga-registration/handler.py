@@ -44,12 +44,10 @@ from botocore.exceptions import ClientError
 from eks_bearer_token import eks_bearer_token
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-11T14:00:14Z
-# Generated from Git commit: 875626841c63952dfc3f54d0de46303435ee1678
 # Flowchart(s) generated from this file:
 #   * ``lambda_handler`` -> ``diagrams/code_diagrams/lambda/ga-registration/handler.lambda_handler.html``
 #     (PNG: ``diagrams/code_diagrams/lambda/ga-registration/handler.lambda_handler.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 

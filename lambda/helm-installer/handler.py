@@ -43,8 +43,6 @@ import yaml
 from eks_bearer_token import eks_bearer_token
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-18T16:59:04Z
-# Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f
 # Flowchart(s) generated from this file:
 #   * ``lambda_handler`` -> ``diagrams/code_diagrams/lambda/helm-installer/handler.lambda_handler.html``
 #     (PNG: ``diagrams/code_diagrams/lambda/helm-installer/handler.lambda_handler.png``)
@@ -52,7 +50,7 @@ from eks_bearer_token import eks_bearer_token
 #     (PNG: ``diagrams/code_diagrams/lambda/helm-installer/handler.handle_task.png``)
 #   * ``validate_releases`` -> ``diagrams/code_diagrams/lambda/helm-installer/handler.validate_releases.html``
 #     (PNG: ``diagrams/code_diagrams/lambda/helm-installer/handler.validate_releases.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 

@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="b4ffa88ff4790d0b">
+        <meta name="gco-source-digest" content="099be38fe48338b6a54e94115c86e9cf59cba4f8e540133ea90ec482774da076">
         <title>Mooncake prefill/decode dispatch (admin gate, KV handoff, streaming decode)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,51 +206,51 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op6004=>operation: 'Disaggregate one serving request: prime prefill, then stream decode.'
-op6006=>operation: path = request.url.path
-cond6009=>condition: if path.endswith(ADMIN_PATH)
-io6016=>inputoutput: output: await _admin_add(request)
-e6014=>end: end function return
-op6022=>operation: raw = await request.body()
-op6027=>operation: decoded = json.loads(raw or b'{}')
-cond6024=>condition: exception raised?
-cond6029=>condition: except ValueError
-io6036=>inputoutput: output: JSONResponse({'error': 'invalid JSON body'}, status_code=400)
-e6034=>end: end function return
-cond6043=>condition: if not isinstance(decoded, dict)
-io6050=>inputoutput: output: JSONResponse({'error': 'JSON body must be an object'}, status_code=400)
-e6048=>end: end function return
-op6056=>operation: request_headers = _request_headers(request)
-op6058=>operation: target = _request_target(request)
-cond6061=>condition: if not _is_serving_path(path)
-io6068=>inputoutput: output: await _stream_decode('POST', target, decoded, request_headers)
-e6066=>end: end function return
-op6074=>operation: prefill_kv_params = await _prime_prefill(path, decoded)
-io6079=>inputoutput: output: await _stream_decode('POST', target, _decode_body(decoded, prefill_kv_params), request_headers)
-e6077=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Disaggregate one serving request: prime prefill, then stream decode.'
+op4=>operation: path = request.url.path
+cond7=>condition: if path.endswith(ADMIN_PATH)
+io14=>inputoutput: output: await _admin_add(request)
+e12=>end: end function return
+op20=>operation: raw = await request.body()
+op25=>operation: decoded = json.loads(raw or b'{}')
+cond22=>condition: exception raised?
+cond27=>condition: except ValueError
+io34=>inputoutput: output: JSONResponse({'error': 'invalid JSON body'}, status_code=400)
+e32=>end: end function return
+cond41=>condition: if not isinstance(decoded, dict)
+io48=>inputoutput: output: JSONResponse({'error': 'JSON body must be an object'}, status_code=400)
+e46=>end: end function return
+op54=>operation: request_headers = _request_headers(request)
+op56=>operation: target = _request_target(request)
+cond59=>condition: if not _is_serving_path(path)
+io66=>inputoutput: output: await _stream_decode('POST', target, decoded, request_headers)
+e64=>end: end function return
+op72=>operation: prefill_kv_params = await _prime_prefill(path, decoded)
+io77=>inputoutput: output: await _stream_decode('POST', target, _decode_body(decoded, prefill_kv_params), request_headers)
+e75=>end: end function return
 
-op6004->op6006
-op6006->cond6009
-cond6009(yes)->io6016
-io6016->e6014
-cond6009(no)->op6022
-op6022->op6027
-op6027->cond6024
-cond6024(yes)->cond6029
-cond6029(yes)->io6036
-io6036->e6034
-cond6029(no)->cond6043
-cond6043(yes)->io6050
-io6050->e6048
-cond6043(no)->op6056
-op6056->op6058
-op6058->cond6061
-cond6061(yes)->io6068
-io6068->e6066
-cond6061(no)->op6074
-op6074->io6079
-io6079->e6077
-cond6024(no)->cond6043
+op2->op4
+op4->cond7
+cond7(yes)->io14
+io14->e12
+cond7(no)->op20
+op20->op25
+op25->cond22
+cond22(yes)->cond27
+cond27(yes)->io34
+io34->e32
+cond27(no)->cond41
+cond41(yes)->io48
+io48->e46
+cond41(no)->op54
+op54->op56
+op56->cond59
+cond59(yes)->io66
+io66->e64
+cond59(no)->op72
+op72->io77
+io77->e75
+cond22(no)->cond41
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -262,18 +260,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>b4ffa88ff4790d0b</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

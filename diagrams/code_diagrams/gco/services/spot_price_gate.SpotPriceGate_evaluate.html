@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-09-18T02:11:36Z">
-        <meta name="gco-source-commit" content="b8faa9689385cea16155a285a7f70cf6d488e512">
-        <meta name="gco-flow-digest" content="793e71a338dda1ad">
+        <meta name="gco-source-digest" content="47f500210e6f0828504a258ebf27e903af6574278797e6c60c5f90bb0510babe">
         <title>Spot price gate (unknown/malformed/above-cap dispatch policy)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,52 +206,52 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op5678=>operation: "Evaluate one queue record's gate; ``None`` means the job is ungated.\n\n        Malformed gate fields on a stored record gate the job closed (with a\n        descriptive reason) rather than dispatching a job whose cap cannot be\n        honored.\n        "
-op5680=>operation: raw_price = job.get('spot_max_price')
-op5682=>operation: instance_type = job.get('spot_instance_type')
-cond5685=>condition: if raw_price is None and instance_type is None
-io5692=>inputoutput: output: None
-e5690=>end: end function return
-op5701=>operation: max_price = float(str(raw_price))
-cond5698=>condition: exception raised?
-cond5703=>condition: except (TypeError, ValueError)
-op5707=>operation: max_price = float('nan')
-cond5713=>condition: if not isinstance(instance_type, str) or not instance_type or (not math.isfinite(max_price))
-io5720=>inputoutput: output: SpotGateDecision(gated=True, instance_type=str(instance_type or ''), max_price=0.0, observed_price=None, reason='spot gate fields are malformed; refusing to dispatch')
-e5718=>end: end function return
-op5726=>operation: observed = self.current_min_spot_price(instance_type)
-cond5729=>condition: if observed is None
-io5736=>inputoutput: output: SpotGateDecision(gated=True, instance_type=instance_type, max_price=max_price, observed_price=None, reason=f'current spot price for {instance_type} in {self.region} is unavailable; deferring')
-e5734=>end: end function return
-cond5743=>condition: if observed > max_price
-io5750=>inputoutput: output: SpotGateDecision(gated=True, instance_type=instance_type, max_price=max_price, observed_price=observed, reason=f'spot price {observed:.4f} USD/h for {instance_type} in {self.region} is above the {max_price:.4f} USD/h cap')
-e5748=>end: end function return
-io5759=>inputoutput: output: SpotGateDecision(gated=False, instance_type=instance_type, max_price=max_price, observed_price=observed, reason=f'spot price {observed:.4f} USD/h for {instance_type} in {self.region} clears the {max_price:.4f} USD/h cap')
-e5757=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Evaluate one queue record's gate; ``None`` means the job is ungated.\n\n        Malformed gate fields on a stored record gate the job closed (with a\n        descriptive reason) rather than dispatching a job whose cap cannot be\n        honored.\n        "
+op4=>operation: raw_price = job.get('spot_max_price')
+op6=>operation: instance_type = job.get('spot_instance_type')
+cond9=>condition: if raw_price is None and instance_type is None
+io16=>inputoutput: output: None
+e14=>end: end function return
+op25=>operation: max_price = float(str(raw_price))
+cond22=>condition: exception raised?
+cond27=>condition: except (TypeError, ValueError)
+op31=>operation: max_price = float('nan')
+cond37=>condition: if not isinstance(instance_type, str) or not instance_type or (not math.isfinite(max_price))
+io44=>inputoutput: output: SpotGateDecision(gated=True, instance_type=str(instance_type or ''), max_price=0.0, observed_price=None, reason='spot gate fields are malformed; refusing to dispatch')
+e42=>end: end function return
+op50=>operation: observed = self.current_min_spot_price(instance_type)
+cond53=>condition: if observed is None
+io60=>inputoutput: output: SpotGateDecision(gated=True, instance_type=instance_type, max_price=max_price, observed_price=None, reason=f'current spot price for {instance_type} in {self.region} is unavailable; deferring')
+e58=>end: end function return
+cond67=>condition: if observed > max_price
+io74=>inputoutput: output: SpotGateDecision(gated=True, instance_type=instance_type, max_price=max_price, observed_price=observed, reason=f'spot price {observed:.4f} USD/h for {instance_type} in {self.region} is above the {max_price:.4f} USD/h cap')
+e72=>end: end function return
+io83=>inputoutput: output: SpotGateDecision(gated=False, instance_type=instance_type, max_price=max_price, observed_price=observed, reason=f'spot price {observed:.4f} USD/h for {instance_type} in {self.region} clears the {max_price:.4f} USD/h cap')
+e81=>end: end function return
 
-op5678->op5680
-op5680->op5682
-op5682->cond5685
-cond5685(yes)->io5692
-io5692->e5690
-cond5685(no)->op5701
-op5701->cond5698
-cond5698(yes)->cond5703
-cond5703(yes)->op5707
-op5707->cond5713
-cond5713(yes)->io5720
-io5720->e5718
-cond5713(no)->op5726
-op5726->cond5729
-cond5729(yes)->io5736
-io5736->e5734
-cond5729(no)->cond5743
-cond5743(yes)->io5750
-io5750->e5748
-cond5743(no)->io5759
-io5759->e5757
-cond5703(no)->cond5713
-cond5698(no)->cond5713
+op2->op4
+op4->op6
+op6->cond9
+cond9(yes)->io16
+io16->e14
+cond9(no)->op25
+op25->cond22
+cond22(yes)->cond27
+cond27(yes)->op31
+op31->cond37
+cond37(yes)->io44
+io44->e42
+cond37(no)->op50
+op50->cond53
+cond53(yes)->io60
+io60->e58
+cond53(no)->cond67
+cond67(yes)->io74
+io74->e72
+cond67(no)->io83
+io83->e81
+cond27(no)->cond37
+cond22(no)->cond37
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -263,18 +261,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-09-18T02:11:36Z -->
-        <!-- Generated from Git commit: b8faa9689385cea16155a285a7f70cf6d488e512 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-09-18T02:11:36Z">2026-09-18T02:11:36Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>b8faa9689385cea16155a285a7f70cf6d488e512</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>793e71a338dda1ad</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

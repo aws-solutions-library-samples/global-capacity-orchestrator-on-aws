@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T00:26:15Z">
-        <meta name="gco-source-commit" content="b6581899649d40769798e294f2ea42237f493c03">
-        <meta name="gco-flow-digest" content="f848a73d7c5b1a44">
+        <meta name="gco-source-digest" content="eeabd9b478a6e9a585adbe7e514cd38595c40befb1c7ca046e31bf40e8153e0f">
         <title>MCP local-data path boundary (pinned root, traversal and symlink-escape rejection)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,96 +206,96 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2850=>operation: "Resolve ``local_path`` beneath the configured local-data root.\n\n    Relative paths (including short forms such as ``weights`` and\n    ``./weights``) resolve beneath ``GCO_STORAGE_LOCAL_ROOT`` rather than the\n    server process's working directory. Lexical traversal and realpath symlink\n    escapes are rejected. Existing source identity is captured so short upload\n    tools can verify it again while building a private no-follow snapshot.\n    "
-op2852=>operation: configured_root = os.environ.get(_LOCAL_ROOT_ENV, '').strip()
-cond2855=>operation: raise ValueError(f'{_LOCAL_ROOT_ENV} must be set before enabling local data access') if  not configured_root
-cond2866=>operation: raise ValueError('Local data access requires descriptor-relative no-follow filesystem support') if  os.name != 'posix' or not hasattr(os, 'O_NOFOLLOW') or (not hasattr(os, 'O_DIRECTORY'))
-op2879=>operation: root = Path(configured_root).expanduser().resolve(strict=True)
-cond2876=>condition: exception raised?
-cond2881=>condition: except OSError as exc
-cond2886=>operation: raise if  exc.errno != errno.ELOOP
-sub2896=>subroutine: raise ValueError(f'{_LOCAL_ROOT_ENV} could not be resolved safely') from exc
-cond2898=>condition: except RuntimeError as exc
-sub2902=>subroutine: raise ValueError(f'{_LOCAL_ROOT_ENV} could not be resolved safely') from exc
-op2907=>operation: root_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0)
-op2909=>operation: root_fd = os.open(root, root_flags)
-op2914=>operation: root_stat = os.fstat(root_fd)
-cond2911=>condition: exception raised?
-sub2920=>subroutine: os.close(root_fd)
-op2922=>operation: supplied = Path(local_path).expanduser()
-op2924=>operation: candidate = supplied if supplied.is_absolute() else root / supplied
-op2926=>operation: lexical = Path(os.path.abspath(candidate))
-op2931=>operation: relative = lexical.relative_to(root)
-cond2928=>condition: exception raised?
-cond2933=>condition: except ValueError as exc
-sub2937=>subroutine: raise ValueError(f'{purpose} path must stay within {_LOCAL_ROOT_ENV}: {local_path}') from exc
-op2945=>operation: resolved = lexical.resolve(strict=require_exists)
-cond2942=>condition: exception raised?
-cond2947=>condition: except FileNotFoundError as exc
-sub2951=>subroutine: raise ValueError(f'{purpose} source does not exist: {local_path}') from exc
-cond2953=>condition: except OSError as exc
-cond2958=>operation: raise if  exc.errno != errno.ELOOP
-sub2968=>subroutine: raise ValueError(f'{purpose} path could not be resolved safely: {local_path}') from exc
-cond2970=>condition: except RuntimeError as exc
-sub2974=>subroutine: raise ValueError(f'{purpose} path could not be resolved safely: {local_path}') from exc
-cond2980=>operation: raise ValueError(f'{purpose} path must stay within {_LOCAL_ROOT_ENV}: {local_path}') if  not resolved.is_relative_to(root)
-op2990=>operation: source_stat: os.stat_result | None
-op2995=>operation: source_stat = os.stat(resolved, follow_symlinks=False)
-cond2992=>condition: exception raised?
-cond2997=>condition: except FileNotFoundError
-cond3002=>operation: raise ValueError(f'{purpose} source does not exist: {local_path}') from None if  require_exists
-op3012=>operation: source_stat = None
-cond3018=>operation: raise ValueError(f'{purpose} source must be a regular file or directory: {local_path}') if  source_stat is not None and (not (stat.S_ISREG(source_stat.st_mode) or stat.S_ISDIR(source_stat.st_mode)))
-io3031=>inputoutput: output: LocalPathContract(local_argument=str(relative) if relative.parts else '.', resolved_path=resolved, root=root, device=root_stat.st_dev, inode=root_stat.st_ino, source_device=source_stat.st_dev if source_stat is not None else None, source_inode=source_stat.st_ino if source_stat is not None else None, source_mode=source_stat.st_mode if source_stat is not None else None)
-e3029=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Resolve ``local_path`` beneath the configured local-data root.\n\n    Relative paths (including short forms such as ``weights`` and\n    ``./weights``) resolve beneath ``GCO_STORAGE_LOCAL_ROOT`` rather than the\n    server process's working directory. Lexical traversal and realpath symlink\n    escapes are rejected. Existing source identity is captured so short upload\n    tools can verify it again while building a private no-follow snapshot.\n    "
+op4=>operation: configured_root = os.environ.get(_LOCAL_ROOT_ENV, '').strip()
+cond7=>operation: raise ValueError(f'{_LOCAL_ROOT_ENV} must be set before enabling local data access') if  not configured_root
+cond18=>operation: raise ValueError('Local data access requires descriptor-relative no-follow filesystem support') if  os.name != 'posix' or not hasattr(os, 'O_NOFOLLOW') or (not hasattr(os, 'O_DIRECTORY'))
+op31=>operation: root = Path(configured_root).expanduser().resolve(strict=True)
+cond28=>condition: exception raised?
+cond33=>condition: except OSError as exc
+cond38=>operation: raise if  exc.errno != errno.ELOOP
+sub48=>subroutine: raise ValueError(f'{_LOCAL_ROOT_ENV} could not be resolved safely') from exc
+cond50=>condition: except RuntimeError as exc
+sub54=>subroutine: raise ValueError(f'{_LOCAL_ROOT_ENV} could not be resolved safely') from exc
+op59=>operation: root_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0)
+op61=>operation: root_fd = os.open(root, root_flags)
+op66=>operation: root_stat = os.fstat(root_fd)
+cond63=>condition: exception raised?
+sub72=>subroutine: os.close(root_fd)
+op74=>operation: supplied = Path(local_path).expanduser()
+op76=>operation: candidate = supplied if supplied.is_absolute() else root / supplied
+op78=>operation: lexical = Path(os.path.abspath(candidate))
+op83=>operation: relative = lexical.relative_to(root)
+cond80=>condition: exception raised?
+cond85=>condition: except ValueError as exc
+sub89=>subroutine: raise ValueError(f'{purpose} path must stay within {_LOCAL_ROOT_ENV}: {local_path}') from exc
+op97=>operation: resolved = lexical.resolve(strict=require_exists)
+cond94=>condition: exception raised?
+cond99=>condition: except FileNotFoundError as exc
+sub103=>subroutine: raise ValueError(f'{purpose} source does not exist: {local_path}') from exc
+cond105=>condition: except OSError as exc
+cond110=>operation: raise if  exc.errno != errno.ELOOP
+sub120=>subroutine: raise ValueError(f'{purpose} path could not be resolved safely: {local_path}') from exc
+cond122=>condition: except RuntimeError as exc
+sub126=>subroutine: raise ValueError(f'{purpose} path could not be resolved safely: {local_path}') from exc
+cond132=>operation: raise ValueError(f'{purpose} path must stay within {_LOCAL_ROOT_ENV}: {local_path}') if  not resolved.is_relative_to(root)
+op142=>operation: source_stat: os.stat_result | None
+op147=>operation: source_stat = os.stat(resolved, follow_symlinks=False)
+cond144=>condition: exception raised?
+cond149=>condition: except FileNotFoundError
+cond154=>operation: raise ValueError(f'{purpose} source does not exist: {local_path}') from None if  require_exists
+op164=>operation: source_stat = None
+cond170=>operation: raise ValueError(f'{purpose} source must be a regular file or directory: {local_path}') if  source_stat is not None and (not (stat.S_ISREG(source_stat.st_mode) or stat.S_ISDIR(source_stat.st_mode)))
+io183=>inputoutput: output: LocalPathContract(local_argument=str(relative) if relative.parts else '.', resolved_path=resolved, root=root, device=root_stat.st_dev, inode=root_stat.st_ino, source_device=source_stat.st_dev if source_stat is not None else None, source_inode=source_stat.st_ino if source_stat is not None else None, source_mode=source_stat.st_mode if source_stat is not None else None)
+e181=>end: end function return
 
-op2850->op2852
-op2852->cond2855
-cond2855->cond2866
-cond2866->op2879
-op2879->cond2876
-cond2876(yes)->cond2881
-cond2881(yes)->cond2886
-cond2886->sub2896
-cond2881(no)->cond2898
-cond2898(yes)->sub2902
-cond2898(no)->op2907
-op2907->op2909
-op2909->op2914
-op2914->cond2911
-cond2911(yes)->sub2920
-sub2920->op2922
-op2922->op2924
-op2924->op2926
-op2926->op2931
-op2931->cond2928
-cond2928(yes)->cond2933
-cond2933(yes)->sub2937
-cond2933(no)->op2945
-op2945->cond2942
-cond2942(yes)->cond2947
-cond2947(yes)->sub2951
-cond2947(no)->cond2953
-cond2953(yes)->cond2958
-cond2958->sub2968
-cond2953(no)->cond2970
-cond2970(yes)->sub2974
-cond2970(no)->cond2980
-cond2980->op2990
-op2990->op2995
-op2995->cond2992
-cond2992(yes)->cond2997
-cond2997(yes)->cond3002
-cond3002->op3012
-op3012->cond3018
-cond3018->io3031
-io3031->e3029
-cond2997(no)->cond3018
-cond2992(no)->cond3018
-cond2942(no)->cond2980
-cond2928(no)->op2945
-cond2911(no)->sub2920
-cond2876(no)->op2907
+op2->op4
+op4->cond7
+cond7->cond18
+cond18->op31
+op31->cond28
+cond28(yes)->cond33
+cond33(yes)->cond38
+cond38->sub48
+cond33(no)->cond50
+cond50(yes)->sub54
+cond50(no)->op59
+op59->op61
+op61->op66
+op66->cond63
+cond63(yes)->sub72
+sub72->op74
+op74->op76
+op76->op78
+op78->op83
+op83->cond80
+cond80(yes)->cond85
+cond85(yes)->sub89
+cond85(no)->op97
+op97->cond94
+cond94(yes)->cond99
+cond99(yes)->sub103
+cond99(no)->cond105
+cond105(yes)->cond110
+cond110->sub120
+cond105(no)->cond122
+cond122(yes)->sub126
+cond122(no)->cond132
+cond132->op142
+op142->op147
+op147->cond144
+cond144(yes)->cond149
+cond149(yes)->cond154
+cond154->op164
+op164->cond170
+cond170->io183
+io183->e181
+cond149(no)->cond170
+cond144(no)->cond170
+cond94(no)->cond132
+cond80(no)->op97
+cond63(no)->sub72
+cond28(no)->op59
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -307,18 +305,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T00:26:15Z -->
-        <!-- Generated from Git commit: b6581899649d40769798e294f2ea42237f493c03 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T00:26:15Z">2026-11-19T00:26:15Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>b6581899649d40769798e294f2ea42237f493c03</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>f848a73d7c5b1a44</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

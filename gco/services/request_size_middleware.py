@@ -8,12 +8,10 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-09-01T14:42:56Z
-# Generated from Git commit: 89b000378ed5a912a38c06f4feab2b029936ebcc
 # Flowchart(s) generated from this file:
 #   * ``RequestSizeLimitMiddleware.__call__`` -> ``diagrams/code_diagrams/gco/services/request_size_middleware.RequestSizeLimitMiddleware___call__.html``
 #     (PNG: ``diagrams/code_diagrams/gco/services/request_size_middleware.RequestSizeLimitMiddleware___call__.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 

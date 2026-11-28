@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T06:05:34Z">
-        <meta name="gco-source-commit" content="1e6de1636d5418ba50126d6619a9bafc70839dad">
-        <meta name="gco-flow-digest" content="c9ab629f9839f00c">
+        <meta name="gco-source-digest" content="e1d5fa45f3e081fca7f977566df1c0a8b10b2c70e116e01f639f33b2a9ad17af">
         <title>Global stack constructor (Global Accelerator, SSM, DynamoDB)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,76 +206,76 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">sub480=>subroutine: super().__init__(scope, construct_id, **kwargs)
-op482=>operation: self.config = config
-op484=>operation: self.endpoint_groups: dict[str, ga.EndpointGroup] = {}
-op486=>operation: supports_global_accelerator = getattr(config, 'supports_global_accelerator', None)
-op488=>operation: self.global_accelerator_enabled = bool(supports_global_accelerator()) if callable(supports_global_accelerator) else True
-op490=>operation: ga_config = self.config.get_global_accelerator_config()
-op492=>operation: self.accelerator_name = ga_config.get('name') or f'{self.config.get_project_name()}-accelerator'
-sub494=>subroutine: self._create_dynamodb_tables()
-cond497=>operation: self._create_jobs_table_alarms() if  config.get_global_region() != config.get_monitoring_region()
-sub507=>subroutine: self._create_model_bucket()
-sub509=>subroutine: self._create_cluster_shared_kms_key()
-sub511=>subroutine: self._create_cluster_shared_bucket()
-sub513=>subroutine: self._publish_cluster_shared_bucket_ssm_params()
-sub515=>subroutine: self._create_backup_plan()
-op517=>operation: self.images_config = _parse_images_config(self.node.try_get_context('images'))
-sub519=>subroutine: self._create_image_replication_rule()
-sub521=>subroutine: self._create_image_lookup_lambda()
-cond524=>operation: self._create_capacity_poller() if  self.config.get_capacity_history_enabled()
-cond535=>operation: self._create_mission_memory() if  self.config.get_mission_memory_enabled()
-cond546=>condition: if self.config.get_vector_store_enabled()
-sub550=>subroutine: self._create_vector_store()
-sub552=>subroutine: self._create_vector_ingest()
-op557=>operation: self.accelerator: ga.Accelerator | None = None
-op559=>operation: self.listener: ga.Listener | None = None
-op561=>operation: self.accelerator_id: str | None = None
-cond564=>condition: if self.global_accelerator_enabled
-op568=>operation: self.accelerator = ga.Accelerator(self, 'GCOAccelerator', accelerator_name=self.accelerator_name, enabled=True)
-op570=>operation: self.accelerator_id = Fn.select(1, Fn.split('/', self.accelerator.accelerator_arn))
-op572=>operation: self.listener = self.accelerator.add_listener('GCOListener', port_ranges=[ga.PortRange(from_port=443, to_port=443)], protocol=ga.ConnectionProtocol.TCP, client_affinity=self._resolve_client_affinity(ga_config))
-cond575=>operation: self._create_endpoint_group(region) while  region in self.config.get_regions()
-sub584=>subroutine: self._create_outputs()
-op586=>operation: traffic_dial_config = ga_config.get('traffic_dial') or {}
-cond589=>operation: self._create_traffic_dial_controller(ga_config) if  bool(traffic_dial_config.get('enabled', False))
-sub602=>subroutine: self._apply_nag_suppressions()
+        <div><textarea id="code" style="width: 100%;" rows="11">sub2=>subroutine: super().__init__(scope, construct_id, **kwargs)
+op4=>operation: self.config = config
+op6=>operation: self.endpoint_groups: dict[str, ga.EndpointGroup] = {}
+op8=>operation: supports_global_accelerator = getattr(config, 'supports_global_accelerator', None)
+op10=>operation: self.global_accelerator_enabled = bool(supports_global_accelerator()) if callable(supports_global_accelerator) else True
+op12=>operation: ga_config = self.config.get_global_accelerator_config()
+op14=>operation: self.accelerator_name = ga_config.get('name') or f'{self.config.get_project_name()}-accelerator'
+sub16=>subroutine: self._create_dynamodb_tables()
+cond19=>operation: self._create_jobs_table_alarms() if  config.get_global_region() != config.get_monitoring_region()
+sub29=>subroutine: self._create_model_bucket()
+sub31=>subroutine: self._create_cluster_shared_kms_key()
+sub33=>subroutine: self._create_cluster_shared_bucket()
+sub35=>subroutine: self._publish_cluster_shared_bucket_ssm_params()
+sub37=>subroutine: self._create_backup_plan()
+op39=>operation: self.images_config = _parse_images_config(self.node.try_get_context('images'))
+sub41=>subroutine: self._create_image_replication_rule()
+sub43=>subroutine: self._create_image_lookup_lambda()
+cond46=>operation: self._create_capacity_poller() if  self.config.get_capacity_history_enabled()
+cond57=>operation: self._create_mission_memory() if  self.config.get_mission_memory_enabled()
+cond68=>condition: if self.config.get_vector_store_enabled()
+sub72=>subroutine: self._create_vector_store()
+sub74=>subroutine: self._create_vector_ingest()
+op79=>operation: self.accelerator: ga.Accelerator | None = None
+op81=>operation: self.listener: ga.Listener | None = None
+op83=>operation: self.accelerator_id: str | None = None
+cond86=>condition: if self.global_accelerator_enabled
+op90=>operation: self.accelerator = ga.Accelerator(self, 'GCOAccelerator', accelerator_name=self.accelerator_name, enabled=True)
+op92=>operation: self.accelerator_id = Fn.select(1, Fn.split('/', self.accelerator.accelerator_arn))
+op94=>operation: self.listener = self.accelerator.add_listener('GCOListener', port_ranges=[ga.PortRange(from_port=443, to_port=443)], protocol=ga.ConnectionProtocol.TCP, client_affinity=self._resolve_client_affinity(ga_config))
+cond97=>operation: self._create_endpoint_group(region) while  region in self.config.get_regions()
+sub106=>subroutine: self._create_outputs()
+op108=>operation: traffic_dial_config = ga_config.get('traffic_dial') or {}
+cond111=>operation: self._create_traffic_dial_controller(ga_config) if  bool(traffic_dial_config.get('enabled', False))
+sub124=>subroutine: self._apply_nag_suppressions()
 
-sub480->op482
-op482->op484
-op484->op486
-op486->op488
-op488->op490
-op490->op492
-op492->sub494
-sub494->cond497
-cond497->sub507
-sub507->sub509
-sub509->sub511
-sub511->sub513
-sub513->sub515
-sub515->op517
-op517->sub519
-sub519->sub521
-sub521->cond524
-cond524->cond535
-cond535->cond546
-cond546(yes)->sub550
-sub550->sub552
-sub552->op557
-op557->op559
-op559->op561
-op561->cond564
-cond564(yes)->op568
-op568->op570
-op570->op572
-op572->cond575
-cond575->sub584
-sub584->op586
-op586->cond589
-cond589->sub602
-cond564(no)->sub602
-cond546(no)->op557
+sub2->op4
+op4->op6
+op6->op8
+op8->op10
+op10->op12
+op12->op14
+op14->sub16
+sub16->cond19
+cond19->sub29
+sub29->sub31
+sub31->sub33
+sub33->sub35
+sub35->sub37
+sub37->op39
+op39->sub41
+sub41->sub43
+sub43->cond46
+cond46->cond57
+cond57->cond68
+cond68(yes)->sub72
+sub72->sub74
+sub74->op79
+op79->op81
+op81->op83
+op83->cond86
+cond86(yes)->op90
+op90->op92
+op92->op94
+op94->cond97
+cond97->sub106
+sub106->op108
+op108->cond111
+cond111->sub124
+cond86(no)->sub124
+cond68(no)->op79
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -287,18 +285,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T06:05:34Z -->
-        <!-- Generated from Git commit: 1e6de1636d5418ba50126d6619a9bafc70839dad -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T06:05:34Z">2026-11-19T06:05:34Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>1e6de1636d5418ba50126d6619a9bafc70839dad</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>c9ab629f9839f00c</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

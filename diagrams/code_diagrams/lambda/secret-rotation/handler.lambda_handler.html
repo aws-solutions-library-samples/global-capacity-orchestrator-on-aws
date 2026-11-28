@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-09-01T14:42:56Z">
-        <meta name="gco-source-commit" content="89b000378ed5a912a38c06f4feab2b029936ebcc">
-        <meta name="gco-flow-digest" content="de94b0e33caeb2b6">
+        <meta name="gco-source-digest" content="dc85778de2dec71f96bc86e2e11081060cafab7803b573b66dbd483dfcc6afe2">
         <title>Secrets Manager Rotation Lambda</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,36 +206,36 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op707=>operation: '\n    Handle Secrets Manager rotation request.\n\n    Args:\n        event: Rotation event with Step, SecretId, ClientRequestToken\n        context: Lambda context (unused)\n\n    Raises:\n        ValueError: If the rotation step is invalid\n    '
-op709=>operation: secret_id = event['SecretId']
-op711=>operation: token = event['ClientRequestToken']
-op713=>operation: step = event['Step']
-sub715=>subroutine: logger.info(f"Rotation step '{step}' for secret {secret_id}")
-op717=>operation: client = boto3.client('secretsmanager')
-cond720=>condition: if step == 'createSecret'
-sub724=>subroutine: create_secret(client, secret_id, token)
-cond729=>condition: if step == 'setSecret'
-sub733=>subroutine: set_secret(client, secret_id, token)
-cond738=>condition: if step == 'testSecret'
-sub742=>subroutine: test_secret(client, secret_id, token)
-cond747=>condition: if step == 'finishSecret'
-sub751=>subroutine: finish_secret(client, secret_id, token)
-sub755=>subroutine: raise ValueError(f'Invalid rotation step: {step}')
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: '\n    Handle Secrets Manager rotation request.\n\n    Args:\n        event: Rotation event with Step, SecretId, ClientRequestToken\n        context: Lambda context (unused)\n\n    Raises:\n        ValueError: If the rotation step is invalid\n    '
+op4=>operation: secret_id = event['SecretId']
+op6=>operation: token = event['ClientRequestToken']
+op8=>operation: step = event['Step']
+sub10=>subroutine: logger.info(f"Rotation step '{step}' for secret {secret_id}")
+op12=>operation: client = boto3.client('secretsmanager')
+cond15=>condition: if step == 'createSecret'
+sub19=>subroutine: create_secret(client, secret_id, token)
+cond24=>condition: if step == 'setSecret'
+sub28=>subroutine: set_secret(client, secret_id, token)
+cond33=>condition: if step == 'testSecret'
+sub37=>subroutine: test_secret(client, secret_id, token)
+cond42=>condition: if step == 'finishSecret'
+sub46=>subroutine: finish_secret(client, secret_id, token)
+sub50=>subroutine: raise ValueError(f'Invalid rotation step: {step}')
 
-op707->op709
-op709->op711
-op711->op713
-op713->sub715
-sub715->op717
-op717->cond720
-cond720(yes)->sub724
-cond720(no)->cond729
-cond729(yes)->sub733
-cond729(no)->cond738
-cond738(yes)->sub742
-cond738(no)->cond747
-cond747(yes)->sub751
-cond747(no)->sub755
+op2->op4
+op4->op6
+op6->op8
+op8->sub10
+sub10->op12
+op12->cond15
+cond15(yes)->sub19
+cond15(no)->cond24
+cond24(yes)->sub28
+cond24(no)->cond33
+cond33(yes)->sub37
+cond33(no)->cond42
+cond42(yes)->sub46
+cond42(no)->sub50
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -247,18 +245,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-09-01T14:42:56Z -->
-        <!-- Generated from Git commit: 89b000378ed5a912a38c06f4feab2b029936ebcc -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-09-01T14:42:56Z">2026-09-01T14:42:56Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>89b000378ed5a912a38c06f4feab2b029936ebcc</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>de94b0e33caeb2b6</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

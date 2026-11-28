@@ -58,8 +58,6 @@ from .config import GCOConfig, _load_cdk_json, get_config
 from .costs import PROJECT_TAG_KEY, project_tag_value
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-27T20:35:51Z
-# Generated from Git commit: 6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef
 # Flowchart(s) generated from this file:
 #   * ``ImageManager.build`` -> ``diagrams/code_diagrams/cli/images.ImageManager_build.html``
 #     (PNG: ``diagrams/code_diagrams/cli/images.ImageManager_build.png``)
@@ -67,7 +65,7 @@ from .costs import PROJECT_TAG_KEY, project_tag_value
 #     (PNG: ``diagrams/code_diagrams/cli/images.ImageManager_push.png``)
 #   * ``ImageManager.cleanup`` -> ``diagrams/code_diagrams/cli/images.ImageManager_cleanup.html``
 #     (PNG: ``diagrams/code_diagrams/cli/images.ImageManager_cleanup.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 

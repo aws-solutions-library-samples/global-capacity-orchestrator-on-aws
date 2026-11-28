@@ -15,76 +15,68 @@ stay out of each other's way:
 | Catalogue | What it shows | Canonical generator |
 |-----------|---------------|---------------------|
 | [`infra_diagrams/`](infra_diagrams/README.md) | Per-stack and whole-architecture [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) topologies synthesised from the [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) app ([cdk-dia](https://github.com/pistazie/cdk-dia)). PNG outputs for embedding in READMEs. | `python diagrams/generate.py --infra-only` |
-| [`code_diagrams/`](code_diagrams/README.md) | Per-function control-flow charts for [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) handlers, CLI entry points, CDK stack constructors, backend services, and the release-validation harnesses (pyflowchart + Playwright). Interactive HTML + rasterised PNG. | `SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only` |
+| [`code_diagrams/`](code_diagrams/README.md) | Per-function control-flow charts for [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) handlers, CLI entry points, CDK stack constructors, backend services, and the release-validation harnesses (pyflowchart + Playwright). Interactive HTML + rasterised PNG. | `python diagrams/generate.py --code-only` |
 | [`api_specs/`](api_specs/README.md) | One API spec sheet per HTTP surface — the two AWS API Gateways (read out of the synthesized CDK stacks), the in-cluster Gateway (composed from its HTTPRoute) and the four FastAPI services (their own `app.openapi()` exports) — with the endpoint table, every operation's parameters, request body and responses, every component schema, and for the gateways the servers, deployment, routing and backend hops; plus `api-topology.svg`, the interaction diagram drawn from the same documents (`docs/openapi/*.json`). Markdown for GitHub and the wiki; the generator also builds a Swagger UI console per document for the project site. | `python diagrams/generate.py --api-only` |
 
-Use `SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py` to reconcile
-all three catalogues in one run, or `python diagrams/generate.py --check` for the
-read-only artifact, index, marker, timestamp, and source-commit contract. The
-API spec sheets are a deterministic rendering of committed documents, so their
-part of the contract is a byte-for-byte re-render rather than a stamp: no
-timestamp or source commit is involved, and `--api-only` needs neither
-variable.
-Canonical code generation requires a fixed integer timestamp and an explicit
-clean source commit. Commit substantive source changes first, generate from
-that SHA, then commit derived artifacts separately; embedding the SHA of the
-same commit that contains an artifact would be self-referential. The generator
-compares every marker-stripped charted source with the supplied commit before
-rendering. Code artifacts also display a source-flow digest, forcing paired PNG
-freshness even when the renderer collapses a changed flow to the same SVG. A
-fixed timestamp does not imply byte-identical Chromium or Graphviz
-Graphviz rasterization across platforms; the contract is structural,
-and `tests/test_diagram_artifact_contract.py` uses Pillow to verify that each
+Use `python diagrams/generate.py` to reconcile all three catalogues in one run,
+or `python diagrams/generate.py --check` for the read-only contract. Neither
+needs a commit SHA, a timestamp or any environment variable, and both work
+from any checkout, shallow or not.
+
+- **Code flowcharts** are keyed to the code each chart draws: the charted
+  function's body as `ast.unparse` prints it, which is also what pyflowchart
+  builds its labels from. A change to that function and its regenerated charts
+  go in one commit. A comment, a reformat or an edit to any other function in
+  the file leaves every chart current, so nothing needs regenerating.
+  `code_diagrams/provenance.json` records the SHA-256 of that code per chart
+  and each chart's HTML and PNG carry the same digest, so the check proves
+  every artifact matches its source without rendering anything. See
+  [Freshness](code_diagrams/README.md#freshness).
+- **API spec sheets** are a deterministic rendering of committed documents, so
+  their part of the contract is a byte-for-byte re-render.
+- **Infrastructure diagrams** are checked for presence: one PNG per catalogued
+  stack view and no stray Graphviz output.
+
+Rendering is not byte-identical across Chromium or Graphviz versions and
+platforms, so the contract never compares pixels;
+`tests/test_diagram_artifact_contract.py` also uses Pillow to verify that each
 committed PNG is valid with nonzero dimensions. Output files are committed so
-GitHub's Markdown renderer can embed them in docs and pull requests. Interactive
-HTML is intended for local browsing because GitHub does not execute JavaScript
-from repository files.
+GitHub's Markdown renderer can embed them in docs and pull requests.
+Interactive HTML is intended for local browsing because GitHub does not
+execute JavaScript from repository files.
 
 ## Quick reference
 
 ```bash
-# Canonical regeneration from a clean, committed source revision.
-# The code catalogue is INCREMENTAL: only charted sources whose bytes
-# changed are re-rendered and restamped, so the diff stays proportional
-# to the code you touched. A run with nothing stale is a no-op.
-SOURCE_DATE_EPOCH=1788091200 \
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
+# Regenerate everything that is stale, in all three catalogues
 python diagrams/generate.py
 
-# Read-only committed-tree contract
+# Read-only contract; each failure names the command that fixes it
 python diagrams/generate.py --check
 
 # Reconcile just one catalogue
-SOURCE_DATE_EPOCH=1788091200 \
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
-python diagrams/generate.py --code-only
+python diagrams/generate.py --code-only    # only stale charts are re-rendered
 python diagrams/generate.py --infra-only
-python diagrams/generate.py --api-only   # after `python scripts/generate_openapi.py`
-
-# Force a full restamp of every code target (rarely needed — reach for
-# this only after changing the generator's own rendering or marker
-# format, which invalidates every artifact rather than one source).
-SOURCE_DATE_EPOCH=1788091200 \
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
-python diagrams/code_diagrams/generate.py --all
+python diagrams/generate.py --api-only     # after `python scripts/generate_openapi.py`
 
 # Direct code-generator maintenance operations
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
-python diagrams/code_diagrams/generate.py --skip-png
+python diagrams/code_diagrams/generate.py --all --require-png  # every chart, stale or not
+python diagrams/code_diagrams/generate.py --skip-png           # HTML only
 python diagrams/code_diagrams/generate.py --strip-markers
 ```
 
-Freshness is verified against `code_diagrams/provenance.json`, which records
-each charted source's marker-stripped SHA-256 digest alongside the timestamp
-and commit that produced its artifacts. Consequences worth knowing:
+Consequences of keying code charts to the drawn code:
 
-- The contract never resolves a recorded commit through Git, so a
-  squash-merged (and deleted) branch commit stays a valid provenance label.
-- The catalogue is legitimately a mix of vintages. Each source's marker and
-  artifacts must match *that source's* recorded stamp; the index header
-  reports the most recent generation.
-- A source is the unit of regeneration. Charting another function from an
-  already-charted source re-renders and restamps every chart of that source.
+- A chart is the unit of regeneration. Editing one charted function re-renders
+  that chart alone, and charting another function of a charted file leaves the
+  file's existing charts untouched.
+- A docstring counts, because pyflowchart draws it as the first box of the
+  chart. A function's signature and decorators do not.
+- The source marker in each charted file lists its charts and the command to
+  run. It changes only when the set of charts for that file changes.
+- After a generator change that alters the artifacts of unchanged code, bump
+  `RENDERER_VERSION` in `code_diagrams/_provenance.py`; the check then reports
+  every chart stale until the catalogue is regenerated.
 - Charted sources must live under `app.py`, `cli/`, `gco/`, `gco_mcp/`,
   `lambda/`, or `scripts/` (`MARKER_SOURCE_ROOTS` in
   `code_diagrams/_source_marker.py`), the only roots that marker pruning and
@@ -131,10 +123,8 @@ pip install -e '.[diagrams]'
 playwright install chromium
 ```
 
-The aggregate driver requires one UTC timestamp and one exact source commit for
-canonical code outputs and places both values in HTML, PNG pixels, the generated
-index, and source markers. Keep the reviewed epoch and source SHA stable when
-source has not changed, and always run the read-only contract after generation.
+The HTML pages load flowchart.js from cdnjs, so rendering code-chart PNGs
+needs network access.
 
 See each catalogue's own README for the full reference, including
 the list of stacks / targets each one chart.

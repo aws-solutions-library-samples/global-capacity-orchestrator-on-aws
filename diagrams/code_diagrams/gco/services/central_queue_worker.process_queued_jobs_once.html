@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-16T20:28:30Z">
-        <meta name="gco-source-commit" content="3c21b4eec4ebed24c6ca9e80a33302966592d8db">
-        <meta name="gco-flow-digest" content="9b86e459ece21743">
+        <meta name="gco-source-digest" content="190b81b2d1ad5102090dfff8d8c795e15a1697e18590b1a8a19f1807f1df9731">
         <title>Central queue activation pass (migration, fenced claim, heartbeat, deterministic apply)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,31 +206,31 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op54=>operation: "Claim and apply one bounded batch for the processor's region.\n\n    Price-gated jobs whose spot cap is not currently met are deferred (left\n    queued) without consuming the apply budget. To keep a run of gated\n    high-priority jobs from starving dispatchable work behind them, the\n    candidate fetch is wider than ``limit``; at most ``limit`` jobs are\n    claimed/applied per pass.\n    "
-op56=>operation: owner = owner_id or _worker_identity(processor.region)
-op58=>operation: renewal_seconds = lease_renewal_seconds or max(5.0, min(float(store.claim_lease_seconds) / 3.0, 60.0))
-op60=>operation: gate = spot_gate or SpotPriceGate(processor.region)
-op62=>operation: migration = await asyncio.to_thread(store.migrate_legacy_records_for_region, processor.region, max(limit * 20, 100))
-op64=>operation: migrated = int(migration.get('migrated', 0))
-op66=>operation: migration_failed = int(migration.get('failed', 0))
-cond69=>operation: logger.warning('Central queue migration for %s: backfilled=%d safely_failed=%d complete=%s', processor.region, migrated, migration_failed, migration.get('complete', False)) if  migrated or migration_failed
-op79=>operation: fetch_limit = min(max(limit * 4, 20), 100)
-op81=>operation: queued_jobs = await asyncio.to_thread(store.get_queued_jobs_for_region, processor.region, fetch_limit)
-op83=>operation: processed: list[dict[str, Any]] = []
-op85=>operation: attempted = 0
-cond88=>condition: for queued_job in queued_jobs
-cond93=>operation: break if  stop_event is not None and stop_event.is_set()
-cond104=>operation: break if  attempted >= limit
-op114=>operation: job_id = str(queued_job.get('job_id', ''))
-cond117=>condition: if not job_id
-sub121=>subroutine: logger.error('Ignoring central queue record without a job_id')
-sub123=>subroutine: continue
-op128=>operation: deferral = await _defer_price_gated_job(store, gate, queued_job, job_id)
-cond131=>condition: if deferral is not None
-sub135=>subroutine: processed.append(deferral)
-sub137=>subroutine: continue
-op142=>operation: claimed: dict[str, Any] | None = None
-op145=>operation: try:
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Claim and apply one bounded batch for the processor's region.\n\n    Price-gated jobs whose spot cap is not currently met are deferred (left\n    queued) without consuming the apply budget. To keep a run of gated\n    high-priority jobs from starving dispatchable work behind them, the\n    candidate fetch is wider than ``limit``; at most ``limit`` jobs are\n    claimed/applied per pass.\n    "
+op4=>operation: owner = owner_id or _worker_identity(processor.region)
+op6=>operation: renewal_seconds = lease_renewal_seconds or max(5.0, min(float(store.claim_lease_seconds) / 3.0, 60.0))
+op8=>operation: gate = spot_gate or SpotPriceGate(processor.region)
+op10=>operation: migration = await asyncio.to_thread(store.migrate_legacy_records_for_region, processor.region, max(limit * 20, 100))
+op12=>operation: migrated = int(migration.get('migrated', 0))
+op14=>operation: migration_failed = int(migration.get('failed', 0))
+cond17=>operation: logger.warning('Central queue migration for %s: backfilled=%d safely_failed=%d complete=%s', processor.region, migrated, migration_failed, migration.get('complete', False)) if  migrated or migration_failed
+op27=>operation: fetch_limit = min(max(limit * 4, 20), 100)
+op29=>operation: queued_jobs = await asyncio.to_thread(store.get_queued_jobs_for_region, processor.region, fetch_limit)
+op31=>operation: processed: list[dict[str, Any]] = []
+op33=>operation: attempted = 0
+cond36=>condition: for queued_job in queued_jobs
+cond41=>operation: break if  stop_event is not None and stop_event.is_set()
+cond52=>operation: break if  attempted >= limit
+op62=>operation: job_id = str(queued_job.get('job_id', ''))
+cond65=>condition: if not job_id
+sub69=>subroutine: logger.error('Ignoring central queue record without a job_id')
+sub71=>subroutine: continue
+op76=>operation: deferral = await _defer_price_gated_job(store, gate, queued_job, job_id)
+cond79=>condition: if deferral is not None
+sub83=>subroutine: processed.append(deferral)
+sub85=>subroutine: continue
+op90=>operation: claimed: dict[str, Any] | None = None
+op93=>operation: try:
     claimed = await asyncio.to_thread(store.claim_job, job_id, processor.region, owner)
 except Exception:
     attempted += 1
@@ -267,84 +265,84 @@ if pending:
     processed.append({'job_id': job_id, 'status': 'applied', 'k8s_job_name': resource.name, 'k8s_job_uid': resource.uid})
 else:
     processed.append({'job_id': job_id, 'status': 'fenced'})
-cond144=>condition: exception raised?
-cond147=>condition: except RetryableQueuedJobApplyError as exc
-op151=>operation: error = _bounded_error(exc)
-sub153=>subroutine: logger.warning('Deferring central queue job %s after an inconclusive Kubernetes result', sanitize_log_value(job_id))
-sub155=>subroutine: processed.append({'job_id': job_id, 'status': 'retryable', 'error': error})
-cond157=>condition: except Exception as exc
-op161=>operation: error = _bounded_error(exc)
-sub163=>subroutine: logger.exception('Failed to process central queue job %s', sanitize_log_value(job_id))
-op165=>operation: claim = claimed
-op167=>operation: token = claim.get('claim_token') if isinstance(claim, dict) else None
-op169=>operation: generation = claim.get('claim_generation') if isinstance(claim, dict) else None
-cond172=>condition: if token and generation
-op176=>operation: transition_options: dict[str, Any] = {}
-cond179=>operation: transition_options['workload_not_created'] = True if  isinstance(exc, QueuedJobNotCreatedError)
-op192=>operation: failed = await asyncio.to_thread(store.transition_job, job_id, target_region=processor.region, expected_status=JobStatus.APPLYING, status=JobStatus.FAILED, message='Failed to apply deterministic Kubernetes Job', error=error, claimed_by=owner, claim_token=str(token), claim_generation=int(generation), **transition_options)
-cond189=>condition: exception raised?
-cond194=>condition: except Exception
-sub198=>subroutine: logger.exception('Unable to persist failure for central queue job %s', sanitize_log_value(job_id))
-op200=>operation: failed = None
-sub205=>subroutine: processed.append({'job_id': job_id, 'status': 'failed' if failed else 'fenced', 'error': error})
-sub209=>subroutine: processed.append({'job_id': job_id, 'status': 'fenced', 'error': error})
-io220=>inputoutput: output: (len(queued_jobs), processed)
-e218=>end: end function return
+cond92=>condition: exception raised?
+cond95=>condition: except RetryableQueuedJobApplyError as exc
+op99=>operation: error = _bounded_error(exc)
+sub101=>subroutine: logger.warning('Deferring central queue job %s after an inconclusive Kubernetes result', sanitize_log_value(job_id))
+sub103=>subroutine: processed.append({'job_id': job_id, 'status': 'retryable', 'error': error})
+cond105=>condition: except Exception as exc
+op109=>operation: error = _bounded_error(exc)
+sub111=>subroutine: logger.exception('Failed to process central queue job %s', sanitize_log_value(job_id))
+op113=>operation: claim = claimed
+op115=>operation: token = claim.get('claim_token') if isinstance(claim, dict) else None
+op117=>operation: generation = claim.get('claim_generation') if isinstance(claim, dict) else None
+cond120=>condition: if token and generation
+op124=>operation: transition_options: dict[str, Any] = {}
+cond127=>operation: transition_options['workload_not_created'] = True if  isinstance(exc, QueuedJobNotCreatedError)
+op140=>operation: failed = await asyncio.to_thread(store.transition_job, job_id, target_region=processor.region, expected_status=JobStatus.APPLYING, status=JobStatus.FAILED, message='Failed to apply deterministic Kubernetes Job', error=error, claimed_by=owner, claim_token=str(token), claim_generation=int(generation), **transition_options)
+cond137=>condition: exception raised?
+cond142=>condition: except Exception
+sub146=>subroutine: logger.exception('Unable to persist failure for central queue job %s', sanitize_log_value(job_id))
+op148=>operation: failed = None
+sub153=>subroutine: processed.append({'job_id': job_id, 'status': 'failed' if failed else 'fenced', 'error': error})
+sub157=>subroutine: processed.append({'job_id': job_id, 'status': 'fenced', 'error': error})
+io168=>inputoutput: output: (len(queued_jobs), processed)
+e166=>end: end function return
 
-op54->op56
-op56->op58
-op58->op60
-op60->op62
-op62->op64
-op64->op66
-op66->cond69
-cond69->op79
-op79->op81
-op81->op83
-op83->op85
-op85->cond88
-cond88(yes)->cond93
-cond93->cond104
-cond104->op114
-op114->cond117
-cond117(yes)->sub121
-sub121->sub123
-cond117(no)->op128
-op128->cond131
-cond131(yes)->sub135
-sub135->sub137
-cond131(no)->op142
-op142->op145
-op145->cond144
-cond144(yes)->cond147
-cond147(yes)->op151
-op151->sub153
-sub153->sub155
-sub155->cond88
-cond147(no)->cond157
-cond157(yes)->op161
-op161->sub163
-sub163->op165
-op165->op167
-op167->op169
-op169->cond172
-cond172(yes)->op176
-op176->cond179
-cond179->op192
-op192->cond189
-cond189(yes)->cond194
-cond194(yes)->sub198
-sub198->op200
-op200->sub205
-sub205->cond88
-cond194(no)->sub205
-cond189(no)->sub205
-cond172(no)->sub209
-sub209->cond88
-cond157(no)->cond88
-cond144(no)->cond88
-cond88(no)->io220
-io220->e218
+op2->op4
+op4->op6
+op6->op8
+op8->op10
+op10->op12
+op12->op14
+op14->cond17
+cond17->op27
+op27->op29
+op29->op31
+op31->op33
+op33->cond36
+cond36(yes)->cond41
+cond41->cond52
+cond52->op62
+op62->cond65
+cond65(yes)->sub69
+sub69->sub71
+cond65(no)->op76
+op76->cond79
+cond79(yes)->sub83
+sub83->sub85
+cond79(no)->op90
+op90->op93
+op93->cond92
+cond92(yes)->cond95
+cond95(yes)->op99
+op99->sub101
+sub101->sub103
+sub103->cond36
+cond95(no)->cond105
+cond105(yes)->op109
+op109->sub111
+sub111->op113
+op113->op115
+op115->op117
+op117->cond120
+cond120(yes)->op124
+op124->cond127
+cond127->op140
+op140->cond137
+cond137(yes)->cond142
+cond142(yes)->sub146
+sub146->op148
+op148->sub153
+sub153->cond36
+cond142(no)->sub153
+cond137(no)->sub153
+cond120(no)->sub157
+sub157->cond36
+cond105(no)->cond36
+cond92(no)->cond36
+cond36(no)->io168
+io168->e166
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -354,18 +352,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-16T20:28:30Z -->
-        <!-- Generated from Git commit: 3c21b4eec4ebed24c6ca9e80a33302966592d8db -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-16T20:28:30Z">2026-11-16T20:28:30Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3c21b4eec4ebed24c6ca9e80a33302966592d8db</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>9b86e459ece21743</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

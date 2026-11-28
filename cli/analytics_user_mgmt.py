@@ -29,14 +29,12 @@ from collections.abc import Callable
 from typing import Any
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-24T19:00:27Z
-# Generated from Git commit: 21c18ee43b7d5814a559de944c67a84889dff8d5
 # Flowchart(s) generated from this file:
 #   * ``authenticate_with_password`` -> ``diagrams/code_diagrams/cli/analytics_user_mgmt.authenticate_with_password.html``
 #     (PNG: ``diagrams/code_diagrams/cli/analytics_user_mgmt.authenticate_with_password.png``)
 #   * ``fetch_studio_url`` -> ``diagrams/code_diagrams/cli/analytics_user_mgmt.fetch_studio_url.html``
 #     (PNG: ``diagrams/code_diagrams/cli/analytics_user_mgmt.fetch_studio_url.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 

@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T00:26:15Z">
-        <meta name="gco-source-commit" content="b6581899649d40769798e294f2ea42237f493c03">
-        <meta name="gco-flow-digest" content="561af9d7605b79a3">
+        <meta name="gco-source-digest" content="8172d6ec2266460c1bdec554e7b185dab7b3fb85a568fc7de0e68d9536f7173f">
         <title>MCP long-task runner (drain, progress, cancel + SIGTERM/SIGKILL)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,83 +206,83 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op1599=>operation: 'Run a long-lived command with bounded output and durable status.\n\n    Logical ``gco`` argv is resolved to the executable installed beside this\n    MCP environment and runs from the project root. Process wait and both pipe\n    drains are coordinated concurrently, so a drain error is surfaced promptly\n    instead of allowing an unread pipe to deadlock the child. Every exception\n    after spawn terminates/reaps the process and stamps terminal disk status.\n    Callers check their own path arguments before calling this (see\n    ``cli_runner.reject_paths_outside_project_root`` and\n    ``cli_runner.reject_traversal_segments``); argv is otherwise passed\n    through unchanged.\n    '
-op1601=>operation: logical_argv = list(argv)
-op1603=>operation: protocol_task_id = _try_get_task_id(ctx)
-cond1606=>condition: if len(logical_argv) >= 3 and logical_argv[0] == 'gco'
-op1610=>operation: tool_name = f"{logical_argv[1]}_{logical_argv[2].replace('-', '_')}"
-op1627=>operation: task_id = protocol_task_id if isinstance(protocol_task_id, str) and is_valid_task_id(protocol_task_id) else make_task_id(tool_name)
-op1629=>operation: spawn_argv = list(logical_argv)
-cond1632=>operation: spawn_argv = [cli_runner._gco_executable(), '--output', 'table', *spawn_argv[1:]] if  spawn_argv and spawn_argv[0] == 'gco'
-op1642=>operation: started = time.monotonic()
-op1644=>operation: status_writer = TaskStatusWriter(task_id=task_id, tool=tool_name, argv=logical_argv, pid=None, total_units=total_units)
-op1646=>operation: process: asyncio.subprocess.Process | None = None
-op1648=>operation: wait_task: asyncio.Task[int] | None = None
-op1650=>operation: drains: list[asyncio.Task[None]] = []
-op1652=>operation: coordination: asyncio.Future[list[Any]] | None = None
-op1654=>operation: heartbeat: asyncio.Task[None] | None = None
-op1656=>operation: stacks_completed = 0
-op1658=>operation: failed_lines: deque[str] = deque(maxlen=_FAILED_EVENT_LINES)
-op1660=>operation: stderr_tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
-op1662=>operation: last_activity = time.monotonic()
-op1664=>operation: last_stack: str | None = None
-op1666=>operation: completed_stacks: set[str] = set()
-op1668=>operation: return_code: int | None = None
-st1671=>start: start _drain
-io1673=>inputoutput: input: stream, label
-op1676=>operation: nonlocal stacks_completed, last_activity, last_stack
-cond1679=>operation: raise RuntimeError(f'{label} pipe was not created') if  stream is None
-cond1690=>condition: async for line in _bounded_stream_lines(stream)
-cond1695=>operation: continue if  not line
-op1705=>operation: last_activity = time.monotonic()
-sub1707=>subroutine: status_writer.record_line(line, stream=label)
-op1709=>operation: increment_progress = False
-op1711=>operation: stack_done = _CDK_STACK_DONE_RE.search(line)
-cond1714=>condition: if stack_done is not None
-op1718=>operation: name = stack_done.group(1)
-cond1721=>condition: if name not in completed_stacks
-sub1725=>subroutine: completed_stacks.add(name)
-op1727=>operation: stacks_completed += 1
-sub1729=>subroutine: status_writer.increment_stacks(name)
-op1731=>operation: increment_progress = True
-cond1740=>operation: failed_lines.append(_bounded_text(line, _DIAGNOSTIC_LINE_MAX_BYTES)) if  _CFN_FAILED_RE.search(line)
-op1750=>operation: stack_match = _CDK_STACK_LINE_RE.search(line)
-cond1753=>condition: if stack_match
-op1757=>operation: last_stack = stack_match.group(1)
-sub1759=>subroutine: status_writer.set_last_stack(last_stack)
-cond1765=>operation: stderr_tail.append(_bounded_text(line, _DIAGNOSTIC_LINE_MAX_BYTES)) if  label == 'stderr'
-op1775=>operation: await _best_effort_client_call(progress, 'set_message', line[:_CLIENT_MESSAGE_MAX_CHARS])
-cond1778=>operation: await _best_effort_client_call(progress, 'increment') if  increment_progress
-cond1789=>operation: await _best_effort_client_call(ctx, 'info', f'stderr: {line[:_CLIENT_MESSAGE_MAX_CHARS]}') if  label == 'stderr'
-e1801=>end: end _drain
-st1805=>start: start _heartbeat
-io1807=>inputoutput: input:
-cond1811=>condition: while True
-op1815=>operation: await asyncio.sleep(_HEARTBEAT_INTERVAL_SECONDS)
-cond1818=>operation: continue if  time.monotonic() - last_activity < _HEARTBEAT_INTERVAL_SECONDS
-op1828=>operation: elapsed = int(time.monotonic() - started)
-op1830=>operation: stack_part = f' (last: {last_stack})' if last_stack else ''
-op1832=>operation: message = f'still running … {_format_duration(elapsed)} elapsed{stack_part}'
-op1834=>operation: await _best_effort_client_call(progress, 'set_message', message)
-op1836=>operation: await _best_effort_client_call(ctx, 'info', message)
-e1840=>end: end _heartbeat
-st1844=>start: start _clean_process_tasks
-io1846=>inputoutput: input:
-op1849=>operation: 'Terminate/reap the child and consume every auxiliary task result.'
-op1851=>operation: nonlocal wait_task
-cond1854=>condition: if process is None
-e1859=>end: end function return
-cond1866=>operation: wait_task = asyncio.create_task(process.wait()) if  wait_task is None or wait_task.cancelled()
-op1876=>operation: await _terminate_and_reap(process, wait_task)
-cond1879=>condition: for drain in drains
-cond1884=>operation: drain.cancel() if  not drain.done()
-cond1897=>operation: await asyncio.gather(*drains, return_exceptions=True) if  drains
-cond1908=>condition: if coordination is not None
-cond1913=>operation: coordination.cancel() if  not coordination.done()
-op1923=>operation: with contextlib.suppress(asyncio.CancelledError, Exception):
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Run a long-lived command with bounded output and durable status.\n\n    Logical ``gco`` argv is resolved to the executable installed beside this\n    MCP environment and runs from the project root. Process wait and both pipe\n    drains are coordinated concurrently, so a drain error is surfaced promptly\n    instead of allowing an unread pipe to deadlock the child. Every exception\n    after spawn terminates/reaps the process and stamps terminal disk status.\n    Callers check their own path arguments before calling this (see\n    ``cli_runner.reject_paths_outside_project_root`` and\n    ``cli_runner.reject_traversal_segments``); argv is otherwise passed\n    through unchanged.\n    '
+op4=>operation: logical_argv = list(argv)
+op6=>operation: protocol_task_id = _try_get_task_id(ctx)
+cond9=>condition: if len(logical_argv) >= 3 and logical_argv[0] == 'gco'
+op13=>operation: tool_name = f"{logical_argv[1]}_{logical_argv[2].replace('-', '_')}"
+op30=>operation: task_id = protocol_task_id if isinstance(protocol_task_id, str) and is_valid_task_id(protocol_task_id) else make_task_id(tool_name)
+op32=>operation: spawn_argv = list(logical_argv)
+cond35=>operation: spawn_argv = [cli_runner._gco_executable(), '--output', 'table', *spawn_argv[1:]] if  spawn_argv and spawn_argv[0] == 'gco'
+op45=>operation: started = time.monotonic()
+op47=>operation: status_writer = TaskStatusWriter(task_id=task_id, tool=tool_name, argv=logical_argv, pid=None, total_units=total_units)
+op49=>operation: process: asyncio.subprocess.Process | None = None
+op51=>operation: wait_task: asyncio.Task[int] | None = None
+op53=>operation: drains: list[asyncio.Task[None]] = []
+op55=>operation: coordination: asyncio.Future[list[Any]] | None = None
+op57=>operation: heartbeat: asyncio.Task[None] | None = None
+op59=>operation: stacks_completed = 0
+op61=>operation: failed_lines: deque[str] = deque(maxlen=_FAILED_EVENT_LINES)
+op63=>operation: stderr_tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
+op65=>operation: last_activity = time.monotonic()
+op67=>operation: last_stack: str | None = None
+op69=>operation: completed_stacks: set[str] = set()
+op71=>operation: return_code: int | None = None
+st74=>start: start _drain
+io76=>inputoutput: input: stream, label
+op79=>operation: nonlocal stacks_completed, last_activity, last_stack
+cond82=>operation: raise RuntimeError(f'{label} pipe was not created') if  stream is None
+cond93=>condition: async for line in _bounded_stream_lines(stream)
+cond98=>operation: continue if  not line
+op108=>operation: last_activity = time.monotonic()
+sub110=>subroutine: status_writer.record_line(line, stream=label)
+op112=>operation: increment_progress = False
+op114=>operation: stack_done = _CDK_STACK_DONE_RE.search(line)
+cond117=>condition: if stack_done is not None
+op121=>operation: name = stack_done.group(1)
+cond124=>condition: if name not in completed_stacks
+sub128=>subroutine: completed_stacks.add(name)
+op130=>operation: stacks_completed += 1
+sub132=>subroutine: status_writer.increment_stacks(name)
+op134=>operation: increment_progress = True
+cond143=>operation: failed_lines.append(_bounded_text(line, _DIAGNOSTIC_LINE_MAX_BYTES)) if  _CFN_FAILED_RE.search(line)
+op153=>operation: stack_match = _CDK_STACK_LINE_RE.search(line)
+cond156=>condition: if stack_match
+op160=>operation: last_stack = stack_match.group(1)
+sub162=>subroutine: status_writer.set_last_stack(last_stack)
+cond168=>operation: stderr_tail.append(_bounded_text(line, _DIAGNOSTIC_LINE_MAX_BYTES)) if  label == 'stderr'
+op178=>operation: await _best_effort_client_call(progress, 'set_message', line[:_CLIENT_MESSAGE_MAX_CHARS])
+cond181=>operation: await _best_effort_client_call(progress, 'increment') if  increment_progress
+cond192=>operation: await _best_effort_client_call(ctx, 'info', f'stderr: {line[:_CLIENT_MESSAGE_MAX_CHARS]}') if  label == 'stderr'
+e204=>end: end _drain
+st208=>start: start _heartbeat
+io210=>inputoutput: input:
+cond214=>condition: while True
+op218=>operation: await asyncio.sleep(_HEARTBEAT_INTERVAL_SECONDS)
+cond221=>operation: continue if  time.monotonic() - last_activity < _HEARTBEAT_INTERVAL_SECONDS
+op231=>operation: elapsed = int(time.monotonic() - started)
+op233=>operation: stack_part = f' (last: {last_stack})' if last_stack else ''
+op235=>operation: message = f'still running … {_format_duration(elapsed)} elapsed{stack_part}'
+op237=>operation: await _best_effort_client_call(progress, 'set_message', message)
+op239=>operation: await _best_effort_client_call(ctx, 'info', message)
+e243=>end: end _heartbeat
+st247=>start: start _clean_process_tasks
+io249=>inputoutput: input:
+op252=>operation: 'Terminate/reap the child and consume every auxiliary task result.'
+op254=>operation: nonlocal wait_task
+cond257=>condition: if process is None
+e262=>end: end function return
+cond269=>operation: wait_task = asyncio.create_task(process.wait()) if  wait_task is None or wait_task.cancelled()
+op279=>operation: await _terminate_and_reap(process, wait_task)
+cond282=>condition: for drain in drains
+cond287=>operation: drain.cancel() if  not drain.done()
+cond300=>operation: await asyncio.gather(*drains, return_exceptions=True) if  drains
+cond311=>condition: if coordination is not None
+cond316=>operation: coordination.cancel() if  not coordination.done()
+op326=>operation: with contextlib.suppress(asyncio.CancelledError, Exception):
     await coordination
-e1928=>end: end _clean_process_tasks
-op1932=>operation: if total_units is not None and total_units > 0:
+e331=>end: end _clean_process_tasks
+op335=>operation: if total_units is not None and total_units > 0:
     await _best_effort_client_call(progress, 'set_total', int(total_units))
 process = await asyncio.create_subprocess_exec(*spawn_argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=str(cli_runner.PROJECT_ROOT), env=child_environment())
 status_writer.set_pid(process.pid)
@@ -295,149 +293,149 @@ coordination = asyncio.gather(wait_task, *drains)
 results = await asyncio.shield(coordination)
 return_code = int(results[0])
 await _cancel_heartbeat_task(heartbeat)
-cond1931=>condition: exception raised?
-cond1934=>condition: except asyncio.CancelledError
-op1939=>operation: if heartbeat is not None:
+cond334=>condition: exception raised?
+cond337=>condition: except asyncio.CancelledError
+op342=>operation: if heartbeat is not None:
     heartbeat.cancel()
 with contextlib.suppress(Exception):
     await _clean_process_tasks()
 if heartbeat is not None:
     await _cancel_heartbeat_task(heartbeat)
-cond1938=>condition: exception raised?
-sub1945=>subroutine: status_writer.finish(state='cancelled', exit_code=process.returncode if process is not None else None, error=_PARTIAL_STATE_DISCLAIMER if is_stack_op else 'cancelled')
-cond1948=>operation: raise asyncio.CancelledError(_PARTIAL_STATE_DISCLAIMER) from None if  is_stack_op
-sub1958=>subroutine: raise
-cond1960=>condition: except Exception as exc
-cond1965=>operation: heartbeat.cancel() if  heartbeat is not None
-op1975=>operation: with contextlib.suppress(Exception):
+cond341=>condition: exception raised?
+sub348=>subroutine: status_writer.finish(state='cancelled', exit_code=process.returncode if process is not None else None, error=_PARTIAL_STATE_DISCLAIMER if is_stack_op else 'cancelled')
+cond351=>operation: raise asyncio.CancelledError(_PARTIAL_STATE_DISCLAIMER) from None if  is_stack_op
+sub361=>subroutine: raise
+cond363=>condition: except Exception as exc
+cond368=>operation: heartbeat.cancel() if  heartbeat is not None
+op378=>operation: with contextlib.suppress(Exception):
     await _clean_process_tasks()
-sub1977=>subroutine: status_writer.finish(state='failed', exit_code=process.returncode if process is not None else None, error=_bounded_text(f'{type(exc).__name__}: {exc}', _DIAGNOSTIC_LINE_MAX_BYTES))
-cond1980=>operation: await _cancel_heartbeat_task(heartbeat) if  heartbeat is not None
-sub1990=>subroutine: raise
-op1995=>operation: duration = int(time.monotonic() - started)
-cond1998=>condition: if return_code != 0
-op2002=>operation: payload: dict[str, Any] = {'error': f'exit_code={return_code}', 'exit_code': return_code, 'task_id': task_id, 'stacks_completed': stacks_completed, 'duration_seconds': duration, 'last_stack': last_stack, 'failed_events': list(failed_lines), 'stderr_tail': list(stderr_tail)}
-cond2005=>operation: payload['disclaimer'] = _PARTIAL_STATE_DISCLAIMER if  is_stack_op
-sub2015=>subroutine: status_writer.finish(state='failed', exit_code=return_code, error=f'exit_code={return_code}')
-sub2017=>subroutine: raise ToolError(json.dumps(payload))
-sub2022=>subroutine: status_writer.finish(state='succeeded', exit_code=return_code)
-io2027=>inputoutput: output: json.dumps({'status': 'ok', 'task_id': task_id, 'stacks_completed': stacks_completed, 'duration_seconds': duration, 'last_stack': last_stack})
-e2025=>end: end function return
-cond1615=>condition: if len(logical_argv) >= 2 and logical_argv[0] == 'gco'
-op1619=>operation: tool_name = logical_argv[1]
-op1623=>operation: tool_name = logical_argv[0] if logical_argv else 'task'
+sub380=>subroutine: status_writer.finish(state='failed', exit_code=process.returncode if process is not None else None, error=_bounded_text(f'{type(exc).__name__}: {exc}', _DIAGNOSTIC_LINE_MAX_BYTES))
+cond383=>operation: await _cancel_heartbeat_task(heartbeat) if  heartbeat is not None
+sub393=>subroutine: raise
+op398=>operation: duration = int(time.monotonic() - started)
+cond401=>condition: if return_code != 0
+op405=>operation: payload: dict[str, Any] = {'error': f'exit_code={return_code}', 'exit_code': return_code, 'task_id': task_id, 'stacks_completed': stacks_completed, 'duration_seconds': duration, 'last_stack': last_stack, 'failed_events': list(failed_lines), 'stderr_tail': list(stderr_tail)}
+cond408=>operation: payload['disclaimer'] = _PARTIAL_STATE_DISCLAIMER if  is_stack_op
+sub418=>subroutine: status_writer.finish(state='failed', exit_code=return_code, error=f'exit_code={return_code}')
+sub420=>subroutine: raise ToolError(json.dumps(payload))
+sub425=>subroutine: status_writer.finish(state='succeeded', exit_code=return_code)
+io430=>inputoutput: output: json.dumps({'status': 'ok', 'task_id': task_id, 'stacks_completed': stacks_completed, 'duration_seconds': duration, 'last_stack': last_stack})
+e428=>end: end function return
+cond18=>condition: if len(logical_argv) >= 2 and logical_argv[0] == 'gco'
+op22=>operation: tool_name = logical_argv[1]
+op26=>operation: tool_name = logical_argv[0] if logical_argv else 'task'
 
-op1599->op1601
-op1601->op1603
-op1603->cond1606
-cond1606(yes)->op1610
-op1610->op1627
-op1627->op1629
-op1629->cond1632
-cond1632->op1642
-op1642->op1644
-op1644->op1646
-op1646->op1648
-op1648->op1650
-op1650->op1652
-op1652->op1654
-op1654->op1656
-op1656->op1658
-op1658->op1660
-op1660->op1662
-op1662->op1664
-op1664->op1666
-op1666->op1668
-op1668->st1671
-st1671->io1673
-io1673->op1676
-op1676->cond1679
-cond1679->cond1690
-cond1690(yes)->cond1695
-cond1695->op1705
-op1705->sub1707
-sub1707->op1709
-op1709->op1711
-op1711->cond1714
-cond1714(yes)->op1718
-op1718->cond1721
-cond1721(yes)->sub1725
-sub1725->op1727
-op1727->sub1729
-sub1729->op1731
-op1731->cond1740
-cond1740->op1750
-op1750->cond1753
-cond1753(yes)->op1757
-op1757->sub1759
-sub1759->cond1765
-cond1765->op1775
-op1775->cond1778
-cond1778->cond1789
-cond1789->cond1690
-cond1753(no)->cond1765
-cond1721(no)->cond1740
-cond1714(no)->cond1740
-cond1690(no)->e1801
-e1801->st1805
-st1805->io1807
-io1807->cond1811
-cond1811(yes)->op1815
-op1815->cond1818
-cond1818->op1828
-op1828->op1830
-op1830->op1832
-op1832->op1834
-op1834->op1836
-op1836(left)->cond1811
-cond1811(no)->e1840
-e1840->st1844
-st1844->io1846
-io1846->op1849
-op1849->op1851
-op1851->cond1854
-cond1854(yes)->e1859
-cond1854(no)->cond1866
-cond1866->op1876
-op1876->cond1879
-cond1879(yes)->cond1884
-cond1884->cond1879
-cond1879(no)->cond1897
-cond1897->cond1908
-cond1908(yes)->cond1913
-cond1913->op1923
-op1923->e1928
-e1928->op1932
-op1932->cond1931
-cond1931(yes)->cond1934
-cond1934(yes)->op1939
-op1939->cond1938
-cond1938(yes)->sub1945
-sub1945->cond1948
-cond1948->sub1958
-cond1938(no)->sub1945
-cond1934(no)->cond1960
-cond1960(yes)->cond1965
-cond1965->op1975
-op1975->sub1977
-sub1977->cond1980
-cond1980->sub1990
-cond1960(no)->op1995
-op1995->cond1998
-cond1998(yes)->op2002
-op2002->cond2005
-cond2005->sub2015
-sub2015->sub2017
-cond1998(no)->sub2022
-sub2022->io2027
-io2027->e2025
-cond1931(no)->op1995
-cond1908(no)->e1928
-cond1606(no)->cond1615
-cond1615(yes)->op1619
-op1619->op1627
-cond1615(no)->op1623
-op1623->op1627
+op2->op4
+op4->op6
+op6->cond9
+cond9(yes)->op13
+op13->op30
+op30->op32
+op32->cond35
+cond35->op45
+op45->op47
+op47->op49
+op49->op51
+op51->op53
+op53->op55
+op55->op57
+op57->op59
+op59->op61
+op61->op63
+op63->op65
+op65->op67
+op67->op69
+op69->op71
+op71->st74
+st74->io76
+io76->op79
+op79->cond82
+cond82->cond93
+cond93(yes)->cond98
+cond98->op108
+op108->sub110
+sub110->op112
+op112->op114
+op114->cond117
+cond117(yes)->op121
+op121->cond124
+cond124(yes)->sub128
+sub128->op130
+op130->sub132
+sub132->op134
+op134->cond143
+cond143->op153
+op153->cond156
+cond156(yes)->op160
+op160->sub162
+sub162->cond168
+cond168->op178
+op178->cond181
+cond181->cond192
+cond192->cond93
+cond156(no)->cond168
+cond124(no)->cond143
+cond117(no)->cond143
+cond93(no)->e204
+e204->st208
+st208->io210
+io210->cond214
+cond214(yes)->op218
+op218->cond221
+cond221->op231
+op231->op233
+op233->op235
+op235->op237
+op237->op239
+op239(left)->cond214
+cond214(no)->e243
+e243->st247
+st247->io249
+io249->op252
+op252->op254
+op254->cond257
+cond257(yes)->e262
+cond257(no)->cond269
+cond269->op279
+op279->cond282
+cond282(yes)->cond287
+cond287->cond282
+cond282(no)->cond300
+cond300->cond311
+cond311(yes)->cond316
+cond316->op326
+op326->e331
+e331->op335
+op335->cond334
+cond334(yes)->cond337
+cond337(yes)->op342
+op342->cond341
+cond341(yes)->sub348
+sub348->cond351
+cond351->sub361
+cond341(no)->sub348
+cond337(no)->cond363
+cond363(yes)->cond368
+cond368->op378
+op378->sub380
+sub380->cond383
+cond383->sub393
+cond363(no)->op398
+op398->cond401
+cond401(yes)->op405
+op405->cond408
+cond408->sub418
+sub418->sub420
+cond401(no)->sub425
+sub425->io430
+io430->e428
+cond334(no)->op398
+cond311(no)->e331
+cond9(no)->cond18
+cond18(yes)->op22
+op22->op30
+cond18(no)->op26
+op26->op30
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -447,18 +445,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T00:26:15Z -->
-        <!-- Generated from Git commit: b6581899649d40769798e294f2ea42237f493c03 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T00:26:15Z">2026-11-19T00:26:15Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>b6581899649d40769798e294f2ea42237f493c03</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>561af9d7605b79a3</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

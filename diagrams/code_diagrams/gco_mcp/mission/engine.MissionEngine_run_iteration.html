@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="63f8b0794ffec49e">
+        <meta name="gco-source-digest" content="17542f04f5a638f2dd2d4867daba2f17ad30289db072b4a4b53c5d2cca8a68fb">
         <title>Mission iteration loop (propose -> execute -> observe -> evaluate -> decide)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,82 +206,82 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op3883=>operation: 'Run one full iteration for ``session_id`` and return its record.\n\n        Lifecycle:\n\n        1. Load the session; raise ``session_not_found`` when missing.\n        2. Refuse a session in any terminal state (``failed`` →\n           ``session_failed``; ``completed`` / ``terminated`` →\n           ``session_terminal``) or in ``paused`` (``session_paused``).\n        3. Transition ``pending → running`` on the very first iteration\n           and stamp ``session["started_at"]``.\n        4. Allocate a fresh :class:`IterationRecord` and run the five\n           phases in order. Each phase emits exactly one\n           ``audit.emit_phase_event`` regardless of outcome.\n        5. On any phase exception: append the partial iteration to\n           ``session["iterations"]``, mark the session ``failed``, save,\n           and re-raise. The session JSON stays inspectable.\n        6. On success: stamp the verdict on the iteration, append it,\n           update the no-progress counter, save the session.\n        7. On terminal verdict (``complete`` / ``terminate``): transition\n           the session status, write the Final_Report, save again.\n        8. Emit one ``audit.emit_verdict_event`` regardless of outcome.\n        9. Return the iteration record.\n        '
-op3885=>operation: session = self.backend.load_session(session_id)
-cond3888=>operation: raise MissionEngineError('session_not_found') if  session is None
-op3898=>operation: status = session['status']
-cond3901=>operation: raise MissionEngineError('session_failed') if  status == 'failed'
-cond3912=>operation: raise MissionEngineError('session_terminal') if  status in TERMINAL_STATES
-cond3923=>operation: raise MissionEngineError('session_paused') if  status == 'paused'
-op3933=>operation: iteration_start = self.now()
-cond3936=>condition: if session['status'] == 'pending'
-op3940=>operation: session['status'] = 'running'
-op3942=>operation: session['started_at'] = iteration_start.isoformat()
-op3947=>operation: iteration_index = len(session['iterations'])
-op3949=>operation: record = self._make_iteration_record(iteration_index, iteration_start)
-op3952=>operation: strategy = await self._propose_phase(session, ctx, record)
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Run one full iteration for ``session_id`` and return its record.\n\n        Lifecycle:\n\n        1. Load the session; raise ``session_not_found`` when missing.\n        2. Refuse a session in any terminal state (``failed`` →\n           ``session_failed``; ``completed`` / ``terminated`` →\n           ``session_terminal``) or in ``paused`` (``session_paused``).\n        3. Transition ``pending → running`` on the very first iteration\n           and stamp ``session["started_at"]``.\n        4. Allocate a fresh :class:`IterationRecord` and run the five\n           phases in order. Each phase emits exactly one\n           ``audit.emit_phase_event`` regardless of outcome.\n        5. On any phase exception: append the partial iteration to\n           ``session["iterations"]``, mark the session ``failed``, save,\n           and re-raise. The session JSON stays inspectable.\n        6. On success: stamp the verdict on the iteration, append it,\n           update the no-progress counter, save the session.\n        7. On terminal verdict (``complete`` / ``terminate``): transition\n           the session status, write the Final_Report, save again.\n        8. Emit one ``audit.emit_verdict_event`` regardless of outcome.\n        9. Return the iteration record.\n        '
+op4=>operation: session = self.backend.load_session(session_id)
+cond7=>operation: raise MissionEngineError('session_not_found') if  session is None
+op17=>operation: status = session['status']
+cond20=>operation: raise MissionEngineError('session_failed') if  status == 'failed'
+cond31=>operation: raise MissionEngineError('session_terminal') if  status in TERMINAL_STATES
+cond42=>operation: raise MissionEngineError('session_paused') if  status == 'paused'
+op52=>operation: iteration_start = self.now()
+cond55=>condition: if session['status'] == 'pending'
+op59=>operation: session['status'] = 'running'
+op61=>operation: session['started_at'] = iteration_start.isoformat()
+op66=>operation: iteration_index = len(session['iterations'])
+op68=>operation: record = self._make_iteration_record(iteration_index, iteration_start)
+op71=>operation: strategy = await self._propose_phase(session, ctx, record)
 executed_calls = await self._execute_phase(session, strategy, ctx, record)
 await self._observe_phase(session, strategy, executed_calls, record)
 await self._evaluate_phase(session, record)
 verdict, reason = await self._decide_phase(session, record)
-cond3951=>condition: exception raised?
-cond3954=>condition: except Exception
-op3958=>operation: record['ended_at'] = self.now().isoformat()
-sub3960=>subroutine: session['iterations'].append(record)
-op3962=>operation: session['status'] = 'failed'
-op3964=>operation: session['ended_at'] = record['ended_at']
-op3966=>operation: with contextlib.suppress(Exception):
+cond70=>condition: exception raised?
+cond73=>condition: except Exception
+op77=>operation: record['ended_at'] = self.now().isoformat()
+sub79=>subroutine: session['iterations'].append(record)
+op81=>operation: session['status'] = 'failed'
+op83=>operation: session['ended_at'] = record['ended_at']
+op85=>operation: with contextlib.suppress(Exception):
     self._save_iteration(session, record)
-sub3968=>subroutine: raise
-op3973=>operation: record['verdict'] = verdict
-op3975=>operation: record['verdict_reason'] = reason
-op3977=>operation: record['ended_at'] = self.now().isoformat()
-sub3979=>subroutine: session['iterations'].append(record)
-sub3981=>subroutine: self._update_session_post_iteration(session, record)
-op3983=>operation: saved = self._save_iteration(session, record)
-cond3986=>condition: if verdict in TERMINAL_VERDICTS and saved is session
-op3990=>operation: await self._finalise_terminal_session(session, record, verdict, reason)
-sub3992=>subroutine: self._save_iteration(session, record)
-sub3997=>subroutine: audit.emit_verdict_event(session_id=session_id, iteration_index=iteration_index, verdict=verdict, verdict_reason=reason, revision_rationale=record.get('revision_rationale'))
-io4002=>inputoutput: output: record
-e4000=>end: end function return
+sub87=>subroutine: raise
+op92=>operation: record['verdict'] = verdict
+op94=>operation: record['verdict_reason'] = reason
+op96=>operation: record['ended_at'] = self.now().isoformat()
+sub98=>subroutine: session['iterations'].append(record)
+sub100=>subroutine: self._update_session_post_iteration(session, record)
+op102=>operation: saved = self._save_iteration(session, record)
+cond105=>condition: if verdict in TERMINAL_VERDICTS and saved is session
+op109=>operation: await self._finalise_terminal_session(session, record, verdict, reason)
+sub111=>subroutine: self._save_iteration(session, record)
+sub116=>subroutine: audit.emit_verdict_event(session_id=session_id, iteration_index=iteration_index, verdict=verdict, verdict_reason=reason, revision_rationale=record.get('revision_rationale'))
+io121=>inputoutput: output: record
+e119=>end: end function return
 
-op3883->op3885
-op3885->cond3888
-cond3888->op3898
-op3898->cond3901
-cond3901->cond3912
-cond3912->cond3923
-cond3923->op3933
-op3933->cond3936
-cond3936(yes)->op3940
-op3940->op3942
-op3942->op3947
-op3947->op3949
-op3949->op3952
-op3952->cond3951
-cond3951(yes)->cond3954
-cond3954(yes)->op3958
-op3958->sub3960
-sub3960->op3962
-op3962->op3964
-op3964->op3966
-op3966->sub3968
-cond3954(no)->op3973
-op3973->op3975
-op3975->op3977
-op3977->sub3979
-sub3979->sub3981
-sub3981->op3983
-op3983->cond3986
-cond3986(yes)->op3990
-op3990->sub3992
-sub3992->sub3997
-sub3997->io4002
-io4002->e4000
-cond3986(no)->sub3997
-cond3951(no)->op3973
-cond3936(no)->op3947
+op2->op4
+op4->cond7
+cond7->op17
+op17->cond20
+cond20->cond31
+cond31->cond42
+cond42->op52
+op52->cond55
+cond55(yes)->op59
+op59->op61
+op61->op66
+op66->op68
+op68->op71
+op71->cond70
+cond70(yes)->cond73
+cond73(yes)->op77
+op77->sub79
+sub79->op81
+op81->op83
+op83->op85
+op85->sub87
+cond73(no)->op92
+op92->op94
+op94->op96
+op96->sub98
+sub98->sub100
+sub100->op102
+op102->cond105
+cond105(yes)->op109
+op109->sub111
+sub111->sub116
+sub116->io121
+io121->e119
+cond105(no)->sub116
+cond70(no)->op92
+cond55(no)->op66
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -293,18 +291,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>63f8b0794ffec49e</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

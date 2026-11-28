@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-22T20:50:27Z">
-        <meta name="gco-source-commit" content="c904dd4dd0b819014ff781aa5d888d6c579a8868">
-        <meta name="gco-flow-digest" content="25854f50d15e2028">
+        <meta name="gco-source-digest" content="d798065e6fb0ce8dc813a3d9157b9659d09d32eb929649279b1b060beda03926">
         <title>Container runtime detection (docker > finch > podman)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,24 +206,24 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op112=>operation: '\n    Detect available container runtime (cached).\n\n    Returns:\n        Runtime name (``"docker"``, ``"finch"``, or ``"podman"``) if a\n        runtime is found and running, ``None`` if nothing is available.\n\n    Note:\n        If the ``CDK_DOCKER`` environment variable is set, that value\n        is returned without checking if the runtime is available.\n    '
-op114=>operation: global _container_runtime_cache
-cond117=>condition: if _container_runtime_cache is not _UNCHECKED
-io124=>inputoutput: output: _container_runtime_cache
-e122=>end: end function return
-op130=>operation: result = _detect_container_runtime_uncached()
-op132=>operation: _container_runtime_cache = result
-io137=>inputoutput: output: result
-e135=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: '\n    Detect available container runtime (cached).\n\n    Returns:\n        Runtime name (``"docker"``, ``"finch"``, or ``"podman"``) if a\n        runtime is found and running, ``None`` if nothing is available.\n\n    Note:\n        If the ``CDK_DOCKER`` environment variable is set, that value\n        is returned without checking if the runtime is available.\n    '
+op4=>operation: global _container_runtime_cache
+cond7=>condition: if _container_runtime_cache is not _UNCHECKED
+io14=>inputoutput: output: _container_runtime_cache
+e12=>end: end function return
+op20=>operation: result = _detect_container_runtime_uncached()
+op22=>operation: _container_runtime_cache = result
+io27=>inputoutput: output: result
+e25=>end: end function return
 
-op112->op114
-op114->cond117
-cond117(yes)->io124
-io124->e122
-cond117(no)->op130
-op130->op132
-op132->io137
-io137->e135
+op2->op4
+op4->cond7
+cond7(yes)->io14
+io14->e12
+cond7(no)->op20
+op20->op22
+op22->io27
+io27->e25
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -235,18 +233,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-22T20:50:27Z -->
-        <!-- Generated from Git commit: c904dd4dd0b819014ff781aa5d888d6c579a8868 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-22T20:50:27Z">2026-11-22T20:50:27Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>c904dd4dd0b819014ff781aa5d888d6c579a8868</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>25854f50d15e2028</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

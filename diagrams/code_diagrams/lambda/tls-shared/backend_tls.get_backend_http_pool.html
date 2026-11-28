@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-09-01T14:42:56Z">
-        <meta name="gco-source-commit" content="89b000378ed5a912a38c06f4feab2b029936ebcc">
-        <meta name="gco-flow-digest" content="f2bff9d31b8529f2">
+        <meta name="gco-source-digest" content="004e9540b642ed9218a7d69766bb2d31aba074d9ce540c9122705b8251248388">
         <title>Private-root backend TLS trust refresh and verified connection pool</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,18 +206,18 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op3292=>operation: 'Return a verified HTTPS pool, refreshing its public trust bundle safely.'
-op3294=>operation: global _cached_pool, _last_successful_refresh, _last_refresh_attempt
-op3296=>operation: server_name, parameter_name, parameter_region, ttl, max_stale, retry = _tls_settings()
-op3298=>operation: now = time.monotonic()
-op3300=>operation: age = now - _last_successful_refresh
-cond3303=>condition: if _cached_pool is not None and age < ttl
-io3310=>inputoutput: output: _cached_pool
-e3308=>end: end function return
-cond3317=>condition: if _cached_pool is not None and age <= max_stale and (now - _last_refresh_attempt < retry)
-io3324=>inputoutput: output: _cached_pool
-e3322=>end: end function return
-op3330=>operation: with _pool_lock:
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Return a verified HTTPS pool, refreshing its public trust bundle safely.'
+op4=>operation: global _cached_pool, _last_successful_refresh, _last_refresh_attempt
+op6=>operation: server_name, parameter_name, parameter_region, ttl, max_stale, retry = _tls_settings()
+op8=>operation: now = time.monotonic()
+op10=>operation: age = now - _last_successful_refresh
+cond13=>condition: if _cached_pool is not None and age < ttl
+io20=>inputoutput: output: _cached_pool
+e18=>end: end function return
+cond27=>condition: if _cached_pool is not None and age <= max_stale and (now - _last_refresh_attempt < retry)
+io34=>inputoutput: output: _cached_pool
+e32=>end: end function return
+op40=>operation: with _pool_lock:
     now = time.monotonic()
     age = now - _last_successful_refresh
     if _cached_pool is not None and age < ttl:
@@ -240,17 +238,17 @@ op3330=>operation: with _pool_lock:
     _last_successful_refresh = now
     return refreshed_pool
 
-op3292->op3294
-op3294->op3296
-op3296->op3298
-op3298->op3300
-op3300->cond3303
-cond3303(yes)->io3310
-io3310->e3308
-cond3303(no)->cond3317
-cond3317(yes)->io3324
-io3324->e3322
-cond3317(no)->op3330
+op2->op4
+op4->op6
+op6->op8
+op8->op10
+op10->cond13
+cond13(yes)->io20
+io20->e18
+cond13(no)->cond27
+cond27(yes)->io34
+io34->e32
+cond27(no)->op40
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -260,18 +258,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-09-01T14:42:56Z -->
-        <!-- Generated from Git commit: 89b000378ed5a912a38c06f4feab2b029936ebcc -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-09-01T14:42:56Z">2026-09-01T14:42:56Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>89b000378ed5a912a38c06f4feab2b029936ebcc</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>f2bff9d31b8529f2</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

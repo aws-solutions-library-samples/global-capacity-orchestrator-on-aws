@@ -1,9 +1,10 @@
 """Idempotently insert ``# Flowchart:`` markers into source files.
 
-The marker sits right under the module docstring and points readers to
-the generated flowchart artifacts. Re-running the generator is safe:
-existing marker blocks (identified by a sentinel) are replaced in place
-rather than duplicated.
+The marker sits right under the module docstring and imports, and tells a
+reader which functions of the file are charted and where the charts are. It is
+a pure function of the file's targets, so it changes only when the set of
+charts changes. Re-running the generator is safe: an existing marker block
+(identified by a sentinel) is replaced in place rather than duplicated.
 """
 
 from __future__ import annotations
@@ -16,9 +17,13 @@ import warnings
 from collections import defaultdict
 from pathlib import Path
 
-from diagrams.code_diagrams._renderer import RenderedTarget
+from diagrams.code_diagrams._provenance import REGENERATION_COMMAND
+from diagrams.code_diagrams._renderer import artifact_paths
+from diagrams.code_diagrams._targets import Target
 
 SENTINEL = "pyflowchart-code-diagram"
+MARKER_BEGIN = f"# <{SENTINEL}> BEGIN - auto-inserted, do not edit"
+MARKER_END = f"# <{SENTINEL}> END"
 _BLOCK_RE = re.compile(
     rf"(?s)# <{re.escape(SENTINEL)}> BEGIN.*?# <{re.escape(SENTINEL)}> END\n?",
 )
@@ -36,36 +41,61 @@ def is_marker_source(relative: str) -> bool:
     return any(relative == root or relative.startswith(f"{root}/") for root in MARKER_SOURCE_ROOTS)
 
 
+def marker_block_lines(targets: list[Target], *, project_root: Path, output_dir: Path) -> list[str]:
+    """Return the marker block for one source's ``targets``, BEGIN to END.
+
+    ``targets`` are that source's charts in catalogue order. The block names
+    each charted function with its HTML and PNG and the command that refreshes
+    them; it carries no timestamp or commit, so it is the same in every
+    checkout until a chart is added, renamed or retired.
+    """
+    lines = [MARKER_BEGIN, "# Flowchart(s) generated from this file:"]
+    for target in targets:
+        html_path, png_path = artifact_paths(target, output_dir=output_dir)
+        lines.append(
+            f"#   * ``{target.function}`` -> ``{html_path.relative_to(project_root).as_posix()}``"
+        )
+        lines.append(f"#     (PNG: ``{png_path.relative_to(project_root).as_posix()}``)")
+    lines.append(f"# After changing one of these functions, run ``{REGENERATION_COMMAND}``.")
+    lines.append(MARKER_END)
+    return lines
+
+
 def upsert_markers(
-    results: list[RenderedTarget],
+    targets: list[Target],
     *,
     project_root: Path,
-) -> None:
-    """Add or refresh a pointer comment in every source file we charted.
+    output_dir: Path,
+) -> list[Path]:
+    """Add or refresh the marker block in every charted source file.
 
     Multiple targets from the same source file collapse into a single
     comment block that lists every flowchart produced for that file.
-    After writing the marker, each touched file is normalised with
+    After writing a marker, each touched file is normalised with
     ``ruff format`` so the resulting layout is formatter-stable —
     otherwise the marker's leading/trailing blank lines can compose
     with the source file's existing PEP 8 spacing into three-blank-line
-    runs that break ``ruff format --check``.
+    runs that break ``ruff format --check``. Returns the files rewritten.
     """
-    by_source: dict[Path, list[RenderedTarget]] = defaultdict(list)
-    for result in results:
-        by_source[project_root / result.target.source].append(result)
+    by_source: dict[str, list[Target]] = defaultdict(list)
+    for target in targets:
+        by_source[target.source].append(target)
 
     touched: list[Path] = []
-    for source_path, source_results in by_source.items():
+    for source, source_targets in by_source.items():
+        source_path = project_root / source
         if _update_file(
             source_path=source_path,
-            results=source_results,
+            block_lines=marker_block_lines(
+                source_targets, project_root=project_root, output_dir=output_dir
+            ),
             project_root=project_root,
         ):
             touched.append(source_path)
 
     if touched:
         _ruff_format(touched, project_root=project_root)
+    return touched
 
 
 def _ruff_format(paths: list[Path], *, project_root: Path) -> None:
@@ -99,38 +129,50 @@ def _ruff_format(paths: list[Path], *, project_root: Path) -> None:
 def _update_file(
     *,
     source_path: Path,
-    results: list[RenderedTarget],
+    block_lines: list[str],
     project_root: Path,
 ) -> bool:
     """Insert or replace the marker block in ``source_path``.
 
-    Returns ``True`` iff the file was actually modified. Implementation
-    note: we always *strip* any existing marker first, then re-insert
-    at the current ``_insertion_point`` offset. Doing an in-place
-    ``re.sub`` when the block is present is correct for the idempotent
-    case, but fails silently when the placement rules change (e.g.
-    when we moved the block from "after ``from __future__ import ...``"
-    to "after all imports"). A strip-then-insert pipeline also makes
-    ``--skip-marker=False`` + an upstream schema change land the marker
-    in the right spot without the user having to run a separate
-    cleanup pass.
+    Returns ``True`` iff the file was rewritten, which happens only when its
+    block is missing or differs from ``block_lines``. Such a block is stripped
+    and re-inserted at the current ``_insertion_point`` offset rather than
+    replaced in place, so a block an older generator put elsewhere (for
+    example after ``from __future__ import ...`` instead of after all imports)
+    moves to where the placement rules now put it. A current block stays where
+    it is; to apply a new placement rule everywhere, run ``--strip-markers``
+    and then the generator.
 
     We don't try to normalise whitespace here — :func:`upsert_markers`
     runs ``ruff format`` on every touched file after all insertions
     complete, which handles the PEP 8 blank-line spacing consistently.
     """
     original = source_path.read_text(encoding="utf-8")
+    if existing_marker_block(original) == block_lines:
+        # Already current. Re-inserting would only re-run ruff format to undo
+        # the extra blank line the insertion leaves before a class or def.
+        return False
     stripped = strip_markers_from(original)
-    block = _format_block(results=results, project_root=project_root)
-
     insertion_point = _insertion_point(stripped)
-    updated = stripped[:insertion_point] + block + stripped[insertion_point:]
+    updated = stripped[:insertion_point] + _format_block(block_lines) + stripped[insertion_point:]
+    source_path.write_text(updated, encoding="utf-8")
+    print(f"   🖋  marker inserted/refreshed in {source_path.relative_to(project_root)}")
+    return True
 
-    if updated != original:
-        source_path.write_text(updated, encoding="utf-8")
-        print(f"   🖋  marker inserted/refreshed in {source_path.relative_to(project_root)}")
-        return True
-    return False
+
+def existing_marker_block(source: str) -> list[str] | None:
+    """Return the lines of ``source``'s one marker block, BEGIN to END.
+
+    ``None`` when there is no block, more than one, or the delimiters are out
+    of order.
+    """
+    begin = f"# <{SENTINEL}> BEGIN"
+    lines = source.splitlines()
+    begins = [index for index, line in enumerate(lines) if begin in line]
+    ends = [index for index, line in enumerate(lines) if MARKER_END in line]
+    if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
+        return None
+    return lines[begins[0] : ends[0] + 1]
 
 
 def strip_markers_from(source: str) -> str:
@@ -189,12 +231,8 @@ def strip_all_markers(project_root: Path) -> int:
     return modified
 
 
-def _format_block(
-    *,
-    results: list[RenderedTarget],
-    project_root: Path,
-) -> str:
-    """Build the comment block that points at the generated artifacts.
+def _format_block(block_lines: list[str]) -> str:
+    """Return the block as inserted: framed by a blank line on each side.
 
     The block is preceded *and* followed by a blank line so it cleanly
     separates from the surrounding statements — otherwise ruff's
@@ -205,33 +243,11 @@ def _format_block(
     imports, after a regular import block, before a class/def/module-level
     statement).
     """
-    lines = ["", f"# <{SENTINEL}> BEGIN - auto-inserted, do not edit"]
-    source_commits = {result.source_commit for result in results}
-    if len(source_commits) != 1:
-        raise ValueError("source marker results must share one Git source commit")
-    source_commit = next(iter(source_commits))
-    lines.append(f"# Generated at (UTC): {results[0].generated_at}")
-    lines.append(f"# Generated from Git commit: {source_commit}")
-    lines.append("# Flowchart(s) generated from this file:")
-    for result in results:
-        html_rel = result.html_path.relative_to(project_root)
-        lines.append(f"#   * ``{result.target.function}`` -> ``{html_rel}``")
-        if result.png_path is not None:
-            png_rel = result.png_path.relative_to(project_root)
-            lines.append(f"#     (PNG: ``{png_rel}``)")
-    lines.append(
-        "# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> "
-        "GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> "
-        "python diagrams/generate.py --code-only``.",
-    )
-    lines.append(f"# <{SENTINEL}> END")
-    # Trailing "" plus the final "\n" from ``join`` ensures the block
-    # ends with an empty line — combined with whatever line-terminator
-    # is already present in the source at the insertion point, this
-    # gives us the two-blank-line separator ruff format expects before
-    # the next class or def.
-    lines.append("")
-    return "\n".join(lines) + "\n"
+    # The trailing "" plus the final "\n" from ``join`` ensures the block
+    # ends with an empty line — combined with whatever line-terminator is
+    # already present in the source at the insertion point, this gives the
+    # two-blank-line separator ruff format expects before the next class or def.
+    return "\n".join(["", *block_lines, ""]) + "\n"
 
 
 def _insertion_point(source: str) -> int:

@@ -1,305 +1,88 @@
 {
-  "schema_version": 2,
-  "sources": {
-    "app.py": {
-      "digest": "24586e1a1407005f3376109a6034989a6062b386fa06c4faae27322bbca2aa9f",
-      "generated_at": "2026-11-23T02:28:23Z",
-      "source_commit": "1bf0ef9a749386c6fa50ac7edddbe6eb1b7a9fe0"
-    },
-    "cli/_container_runtime.py": {
-      "digest": "eace9dde5c74944155d13a0f95c92f10ced2f36c329f5dc207981ed7e202f37e",
-      "generated_at": "2026-11-22T20:50:27Z",
-      "source_commit": "c904dd4dd0b819014ff781aa5d888d6c579a8868"
-    },
-    "cli/_image_mirror.py": {
-      "digest": "04dd5a014e6a43a770ddec4d6ab224fff3f6ad3c55a13b3d5bd37faae744e530",
-      "generated_at": "2026-11-19T12:23:38Z",
-      "source_commit": "e192bb01bb7807a52e11e262c0cb44173133f894"
-    },
-    "cli/analytics_user_mgmt.py": {
-      "digest": "3ae7cf1de18df54311d0d49219908e2c5bba300f6ed7836d493d7c1f32ba6dba",
-      "generated_at": "2026-11-24T19:00:27Z",
-      "source_commit": "21c18ee43b7d5814a559de944c67a84889dff8d5"
-    },
-    "cli/commands/autopilot_cmd.py": {
-      "digest": "d7d53e45018c903a9a6905592f76bd3ecbe80f0dd0103091684a03898b4f5033",
-      "generated_at": "2026-09-22T01:41:35Z",
-      "source_commit": "e43f6110f7bed86e6c879a3f03c1f1ca34674311"
-    },
-    "cli/images.py": {
-      "digest": "fc1e0c6308dec36b44d5993aab24d9b0ff5838c7f831d055c05bdc807bbf7d3a",
-      "generated_at": "2026-11-27T20:35:51Z",
-      "source_commit": "6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef"
-    },
-    "cli/inference.py": {
-      "digest": "358011b19802f083894e1e814eb7f16abee495bb461841263cb58bdd46deaf93",
-      "generated_at": "2026-11-19T14:17:34Z",
-      "source_commit": "d0db0066b3e8f603134a252ab3753efd40d90493"
-    },
-    "cli/jobs.py": {
-      "digest": "d19f2ebdde4a6f4e626c5c72f36fcb064ea715b327859d1703a5cd27a091a5b2",
-      "generated_at": "2026-11-26T07:28:09Z",
-      "source_commit": "30e51b52aa66343af9e39715ecf06f6ef43d9100"
-    },
-    "cli/stacks.py": {
-      "digest": "55236e438afa5387e4d59710ea9962792c5c519ba5a6f31a6ef83114d01fcd43",
-      "generated_at": "2026-11-28T06:16:26Z",
-      "source_commit": "086c9d1e1079a1ca870dd71ad2751b77405d8f9a"
-    },
-    "cli/upgrade.py": {
-      "digest": "18a2eca19a50bf44a054e9aeb88fb84acc66f4bc96dcfd929e8637d9dbd455af",
-      "generated_at": "2026-11-27T20:35:51Z",
-      "source_commit": "6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef"
-    },
-    "gco/services/api_routes/inference_proxy.py": {
-      "digest": "7a1994ffbf77420d9f3d4e00c4c883b3d7a5e9b266f9bf4d7e011331a34ee17a",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco/services/auth_middleware.py": {
-      "digest": "79542e0398fd9889f2e46bf416dfd52690f14f576b1540b4b0b3e2a20ab66c3f",
-      "generated_at": "2026-11-19T00:26:15Z",
-      "source_commit": "b6581899649d40769798e294f2ea42237f493c03"
-    },
-    "gco/services/central_queue_worker.py": {
-      "digest": "3f1d4eb088d40dce911895cc3ddda49f18bc8ff96470accedbaf6ef481ec1400",
-      "generated_at": "2026-11-16T20:28:30Z",
-      "source_commit": "3c21b4eec4ebed24c6ca9e80a33302966592d8db"
-    },
-    "gco/services/health_monitor.py": {
-      "digest": "346c5f3053a790867a7d4f65bf39f9312ab4fd62bb1519cb767ccb6eeccdfb63",
-      "generated_at": "2026-11-27T16:40:18Z",
-      "source_commit": "2014e250f29ab01970d4ed077f00d1ad92f61adb"
-    },
-    "gco/services/inference_monitor.py": {
-      "digest": "48174db4858439d4e0d2aee24ff74fcf84d0630bfa7c84780615d9506c6127b8",
-      "generated_at": "2026-11-27T20:35:51Z",
-      "source_commit": "6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef"
-    },
-    "gco/services/manifest_api.py": {
-      "digest": "cab8b2cfbe7d852ead5626febaff2bff12ea06b0abd71e483a52c167c54dabe5",
-      "generated_at": "2026-11-26T07:28:09Z",
-      "source_commit": "30e51b52aa66343af9e39715ecf06f6ef43d9100"
-    },
-    "gco/services/manifest_processor.py": {
-      "digest": "5b3f09d3e56d626a26162e9b2aa43fc426ce41a5ad223140101dfa441c23ea55",
-      "generated_at": "2026-11-27T20:56:38Z",
-      "source_commit": "3bf3e3df42d9444e91f323e5aeeee6b0f0185c33"
-    },
-    "gco/services/mooncake_pd_proxy.py": {
-      "digest": "e86bcdf4a19f33472dde9d4f94b7473ea4ce512455cde9468bcd07b458eb034b",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco/services/queue_processor.py": {
-      "digest": "7d0e24de07bed95457a46737af86fc39894204fa737b2152338dd75b44106f64",
-      "generated_at": "2026-11-27T20:35:51Z",
-      "source_commit": "6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef"
-    },
-    "gco/services/request_size_middleware.py": {
-      "digest": "6e8ece973df61e63706e7e654dd1387f21175f8b60ff7dca31f2f2a34e3af8a6",
-      "generated_at": "2026-09-01T14:42:56Z",
-      "source_commit": "89b000378ed5a912a38c06f4feab2b029936ebcc"
-    },
-    "gco/services/spot_price_gate.py": {
-      "digest": "7a13e399b545327828cde7dbccb1435973b68e7e886b69f6eefb44760b6f9da8",
-      "generated_at": "2026-09-18T02:11:36Z",
-      "source_commit": "b8faa9689385cea16155a285a7f70cf6d488e512"
-    },
-    "gco/services/template_store.py": {
-      "digest": "48fe80209c7084f7fab5bfe65eea271769dc165134e644cde73d4a9ade8bc592",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco/services/webhook_dispatcher.py": {
-      "digest": "823cfd89f82e1e1ab1c60e0ffc32ae24e9ceae572af53755faf161048b86e061",
-      "generated_at": "2026-11-22T17:59:03Z",
-      "source_commit": "db3de8225c3e025f659096135ffaa4ea72d25097"
-    },
-    "gco/stacks/analytics_stack.py": {
-      "digest": "9a27d75fdca2d6ee2a906172848717f5ae9b745ded8b89589698781c566f10c1",
-      "generated_at": "2026-11-24T22:25:50Z",
-      "source_commit": "afbf93e626d691e7aa49495693b396b7ec7188ac"
-    },
-    "gco/stacks/api_gateway_global_stack.py": {
-      "digest": "e6f0a6adf85961cd8982b0f66b4d1e110bfdd64bafe34966d266dd5242c85a17",
-      "generated_at": "2026-11-27T20:35:51Z",
-      "source_commit": "6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef"
-    },
-    "gco/stacks/global_stack.py": {
-      "digest": "c101314ce3526d066f171ee71fae88d71177a486e6a8a30f032d9af04ed306e3",
-      "generated_at": "2026-11-19T06:05:34Z",
-      "source_commit": "1e6de1636d5418ba50126d6619a9bafc70839dad"
-    },
-    "gco/stacks/monitoring_stack.py": {
-      "digest": "75b30868e743f55370d910cae2a4c513946e607bd26b6d897b86d34deb0b7c53",
-      "generated_at": "2026-11-19T06:05:34Z",
-      "source_commit": "1e6de1636d5418ba50126d6619a9bafc70839dad"
-    },
-    "gco/stacks/regional_api_gateway_stack.py": {
-      "digest": "46c8d90d439db62c14535f551ec85a6e473fc0e80155971bba5b619f728e5f1b",
-      "generated_at": "2026-11-22T20:50:27Z",
-      "source_commit": "c904dd4dd0b819014ff781aa5d888d6c579a8868"
-    },
-    "gco/stacks/regional_stack.py": {
-      "digest": "80652a1a3cb8077b4b7d5491f1547281413b0987bea65c0827f73af4bf742ff1",
-      "generated_at": "2026-11-27T20:35:51Z",
-      "source_commit": "6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef"
-    },
-    "gco_mcp/audit.py": {
-      "digest": "1f59f38629f4afb688d78240715f616049e222beaae38d5644da14b196e00af5",
-      "generated_at": "2026-11-19T00:26:15Z",
-      "source_commit": "b6581899649d40769798e294f2ea42237f493c03"
-    },
-    "gco_mcp/local_data.py": {
-      "digest": "105e60d780bef2fbb6b7b076ad46a23c782145dfba460779a892beb883d27440",
-      "generated_at": "2026-11-19T00:26:15Z",
-      "source_commit": "b6581899649d40769798e294f2ea42237f493c03"
-    },
-    "gco_mcp/mission/_engine_factory.py": {
-      "digest": "a16ff971191959ec053ee5e5345e39b7b2d16365881007f8582cc1a23473b6c9",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco_mcp/mission/criteria_scaffold.py": {
-      "digest": "8a7c80a3d9405dac893e7de7a59208c7003db0db47936dc08aff11500f1fca49",
-      "generated_at": "2026-11-19T00:26:15Z",
-      "source_commit": "b6581899649d40769798e294f2ea42237f493c03"
-    },
-    "gco_mcp/mission/decide.py": {
-      "digest": "3086c6142ade29bd058b572b30e031d261bae931c9c3e369d70815536b79b127",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco_mcp/mission/engine.py": {
-      "digest": "267be2b332ff5e543e2e94580dd9eb1892a238e5bb7462bee331baec2ec7ce3d",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco_mcp/mission/sampling.py": {
-      "digest": "b7e35e849a73a745576eea636ad62754ae5ffbda952be5b3c995960acd0d9b5c",
-      "generated_at": "2026-11-19T00:26:15Z",
-      "source_commit": "b6581899649d40769798e294f2ea42237f493c03"
-    },
-    "gco_mcp/mission/sandbox.py": {
-      "digest": "3419fba22a0d5d68d8bbd8b14ccbddb0734e3d0db87acaa65ed9395bec1adea2",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "gco_mcp/mission/swarm_runner.py": {
-      "digest": "1747f0fb18d33601c8e86305e274fd59e944764244f6046c5879ead2ba25637a",
-      "generated_at": "2026-09-18T02:11:36Z",
-      "source_commit": "b8faa9689385cea16155a285a7f70cf6d488e512"
-    },
-    "gco_mcp/tools/_long_task.py": {
-      "digest": "a92e90614eac94de3291afd08a683609ec1d7a914d7c31dc1307d5fe31b4602a",
-      "generated_at": "2026-11-19T00:26:15Z",
-      "source_commit": "b6581899649d40769798e294f2ea42237f493c03"
-    },
-    "lambda/analytics-cleanup/handler.py": {
-      "digest": "c50c37b3444ed039cc29c0697f066eb74e4782fc41d151e1044756a3e690b566",
-      "generated_at": "2026-11-24T22:25:50Z",
-      "source_commit": "afbf93e626d691e7aa49495693b396b7ec7188ac"
-    },
-    "lambda/analytics-presigned-url/handler.py": {
-      "digest": "46289ad4d013817f48a24025803c972e460e89d58a3791a1d3dd0629743513de",
-      "generated_at": "2026-11-24T22:25:50Z",
-      "source_commit": "afbf93e626d691e7aa49495693b396b7ec7188ac"
-    },
-    "lambda/api-gateway-proxy/handler.py": {
-      "digest": "ea050c7f0fd20212940b536648e0723316a975f063d2e327a47a28a6251a8a9a",
-      "generated_at": "2026-11-19T12:23:38Z",
-      "source_commit": "e192bb01bb7807a52e11e262c0cb44173133f894"
-    },
-    "lambda/capacity-poller/handler.py": {
-      "digest": "654ef5a75c662905ee034bc39262eed4b60c81b8fc370f2b258e38cc2ad7b604",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "lambda/cross-region-aggregator/handler.py": {
-      "digest": "1762e1f0ef46a232fb9a6fe05d273e10839d12c19aa7b8ac590bbc16cc52c94b",
-      "generated_at": "2026-11-26T07:28:09Z",
-      "source_commit": "30e51b52aa66343af9e39715ecf06f6ef43d9100"
-    },
-    "lambda/drift-detection/handler.py": {
-      "digest": "311f9d1fa7d1e575665bc89dbceae5df0e312edd1aa0e7a475b936c0940b0642",
-      "generated_at": "2026-11-19T06:05:34Z",
-      "source_commit": "1e6de1636d5418ba50126d6619a9bafc70839dad"
-    },
-    "lambda/ga-registration/handler.py": {
-      "digest": "9337089762dd6318b68ccb45aaabfc955969b3d51621a964397666c7a0b23e8c",
-      "generated_at": "2026-11-11T14:00:14Z",
-      "source_commit": "875626841c63952dfc3f54d0de46303435ee1678"
-    },
-    "lambda/helm-installer/handler.py": {
-      "digest": "07e9b9ebb9d7f9bf90db643e84f1cc99509dd33e5774eae9aff2ac44e054daf5",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "lambda/helm-installer/teardown_provider.py": {
-      "digest": "846fa5eb74ffc9ff796a97d04542084e1782a62826ceceb1a7efc9013158fb9c",
-      "generated_at": "2026-09-27T04:10:54Z",
-      "source_commit": "590c275a9cd8dc0e0ba9f8ea74acefb63754df46"
-    },
-    "lambda/helm-orchestrator/handler.py": {
-      "digest": "78ca72fd0ecc6e5e13c5727fa2c9dc72dd257ba0c6b2881e7f1862b572180c90",
-      "generated_at": "2026-11-19T16:50:06Z",
-      "source_commit": "682ef1b5797ef18690cfc2a021264ed06b70f252"
-    },
-    "lambda/image-lookup/handler.py": {
-      "digest": "46c93f35f7ef1dfa8d5ffdd0472b4b8459b48d5713fda0a80931eaf70d28619f",
-      "generated_at": "2026-09-18T02:11:36Z",
-      "source_commit": "b8faa9689385cea16155a285a7f70cf6d488e512"
-    },
-    "lambda/kubectl-applier-simple/handler.py": {
-      "digest": "4a7fa49dd1bf25624387a75981487344279e6b29975c554edec739614be5fbe3",
-      "generated_at": "2026-11-26T07:28:09Z",
-      "source_commit": "30e51b52aa66343af9e39715ecf06f6ef43d9100"
-    },
-    "lambda/proxy-shared/proxy_utils.py": {
-      "digest": "46672e430446c04a9897234a755ba248e4c63cc378be78e21c358ca80a78caca",
-      "generated_at": "2026-11-22T17:59:03Z",
-      "source_commit": "db3de8225c3e025f659096135ffaa4ea72d25097"
-    },
-    "lambda/regional-api-proxy/handler.py": {
-      "digest": "83a54f0dc14f05162f11f625214d5cd94792e9fec4619f54ddf8f81fc2e801fb",
-      "generated_at": "2026-11-19T12:23:38Z",
-      "source_commit": "e192bb01bb7807a52e11e262c0cb44173133f894"
-    },
-    "lambda/secret-rotation/handler.py": {
-      "digest": "ae97df80b16c6a581ad15b3b9436f03e36c1d1a235dbc456d95e18e1f2e3d4c1",
-      "generated_at": "2026-09-01T14:42:56Z",
-      "source_commit": "89b000378ed5a912a38c06f4feab2b029936ebcc"
-    },
-    "lambda/tls-certificate-manager/handler.py": {
-      "digest": "e001ae6bf4fefdf7ab8c730a2ba6ca1dd7513cee73068a85a702a378c3e0f721",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "lambda/tls-shared/backend_tls.py": {
-      "digest": "11652b71e59034d77aabe5f0030abaece7c5575f702bae5551cad004b11d95cd",
-      "generated_at": "2026-09-01T14:42:56Z",
-      "source_commit": "89b000378ed5a912a38c06f4feab2b029936ebcc"
-    },
-    "lambda/traffic-dial-controller/handler.py": {
-      "digest": "0a9bff7c963952b5dce23b5416fe9dfd6a84a5ba14d495abe60d18bd1369e157",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "lambda/vector-ingest/handler.py": {
-      "digest": "24a0e1de1aa26be1da4327c593d2362e438beeadb0649c0879a591c6a1bf26d1",
-      "generated_at": "2026-11-18T16:59:04Z",
-      "source_commit": "3d3ba1381c5c16d0c44942f3b542591f571c3f1f"
-    },
-    "scripts/live_release_validation/ownership/stacks.py": {
-      "digest": "00f2384569fbe08fef2f0276c97f7f6a3d6075598125ee87d4bc100719bfb3ef",
-      "generated_at": "2026-09-29T11:35:23Z",
-      "source_commit": "a081fbf678ca3f3fa3f7edb74687de923efe6657"
-    },
-    "scripts/upgrade_validation/actions.py": {
-      "digest": "bd758ac34dc8588ed557a63f970535159eefe0bd15478ec64df498758a4b4515",
-      "generated_at": "2026-11-23T10:50:39Z",
-      "source_commit": "cf45a5ae125b4562c0cb686ea4e8c6e5ec2bec4d"
-    }
+  "schema_version": 3,
+  "renderer_version": 1,
+  "charts": {
+    "app.py::main": "33805b597025415209eb7bdd64186f7cb303658da8ddc333a67597837d81ebe6",
+    "cli/_container_runtime.py::detect_container_runtime": "d798065e6fb0ce8dc813a3d9157b9659d09d32eb929649279b1b060beda03926",
+    "cli/_image_mirror.py::mirror_images": "f9ebce6358ce3b1f60c02f5746468d1597dcc419cd3138f6944e9d0ec273c3f8",
+    "cli/_image_mirror.py::read_mirror_config": "e43d23a2dc50616b060c77b9f6ad89cf7e93c71f558face45244265caa8315fa",
+    "cli/analytics_user_mgmt.py::authenticate_with_password": "5064f5fb407130bc2d292dcf1489bb95a8052bab2a89e1854d9c40c5c6668cd4",
+    "cli/analytics_user_mgmt.py::fetch_studio_url": "867b1a536bceaaad6024005134544e66fa96bd4ba126ff5b15674f2e5903a90c",
+    "cli/commands/autopilot_cmd.py::_plan": "7c3fd954750ac52d196f1621d091f17f5da19bca52d138a0dd2ced2fde92639d",
+    "cli/images.py::ImageManager.build": "30bc7cb1f0382d4a7ec020b6eff8cc1a0d293804ff3f4fa283c38b93f2fc3b06",
+    "cli/images.py::ImageManager.cleanup": "bae6e169f34edef92de0254e27fa5e6de64825c7ef8e19ab2d6e5f5d13b921d4",
+    "cli/images.py::ImageManager.push": "5cc470bcb14c0075130fedfb2af321e39730a705d548b1a0c173229a910d2974",
+    "cli/inference.py::InferenceManager.canary_deploy": "ebb9c6d4454cd175f7f59c3ee7e99b20b0a282a117daff9db82dd140c76734e5",
+    "cli/inference.py::InferenceManager.deploy": "b3653d45ccfb33813ed74de7819fcbf1234ea9d3eca5245cb11520d16ede5c2e",
+    "cli/jobs.py::JobManager.get_job_logs": "b875757d9b6edc3df05bdd9e834c7901588f9a811788cb8d190ee1a46992e93b",
+    "cli/jobs.py::JobManager.submit_job": "238840f5ff7532a0048cac55fa0b8cf1c3af1519290367e85183a957062a4f5d",
+    "cli/jobs.py::JobManager.submit_job_sqs": "b9e9d39e924d1ba68b419a31a553a203e693fd45984cfb45d74fc2bbccbbd08b",
+    "cli/stacks.py::StackManager._execute_prepared_change_set": "b13732cb24b7ca94cbd3c13609123e7bea9145c7e8542b8b43db0477a06c170b",
+    "cli/stacks.py::StackManager._mirror_images_if_enabled": "a0ca974d2b8411ff3020ee816085f310313323893726c2be397623a9d6576cd5",
+    "cli/stacks.py::StackManager.deploy_orchestrated": "fd2d066c0be13f8a674eb503ce65accaf06a37fcc097820441c2f87a6932e634",
+    "cli/stacks.py::StackManager.destroy_orchestrated": "a581a8e3e8f35b2f976ee010dadfbf6402b60fc4d9e4de43f48a448f404e5e43",
+    "cli/upgrade.py::run_stack_cycle": "0e3c84380869ab9c52eba712ed7d8e56d577c6ac1c7b7e957eee226a105361da",
+    "gco/services/api_routes/inference_proxy.py::_proxy": "3086c17957c24f079f1e93106ae31c99c4fb754d2fcceabaad9df2107aba5c59",
+    "gco/services/api_routes/inference_proxy.py::_resolve_upstream": "f3111ac3d35788efeccd4a49634790bfd53d827c701d071e63e576d0b2206f06",
+    "gco/services/auth_middleware.py::AuthenticationMiddleware.dispatch": "6b42891e698bf3c9a20ee6bf255011cb13a2c16f1c702ff609242ecfadf9067a",
+    "gco/services/central_queue_worker.py::process_queued_jobs_once": "190b81b2d1ad5102090dfff8d8c795e15a1697e18590b1a8a19f1807f1df9731",
+    "gco/services/central_queue_worker.py::reconcile_active_jobs_once": "20a76ebae222e0ed141c3727ec9b6fb09b150272fe33a8ec5c3b3d0afbd1b148",
+    "gco/services/health_monitor.py::HealthMonitor.get_health_status": "76f86ecf46ca0ddb17c368a4681a0e545bec70ea43196981b94dd853c853b819",
+    "gco/services/inference_monitor.py::InferenceMonitor._reconcile_endpoint_authorized": "58b80ebde32c209822158aca4605b3ccc8a710f8c9268844b5245f8ae7b5522c",
+    "gco/services/manifest_api.py::lifespan": "728d9bc7455199f60b73f314aaa3217e7a933e5140006258866767d5858a2423",
+    "gco/services/manifest_processor.py::ManifestProcessor.apply_queued_job": "b23b09390fde7921b18534fcd30ab21b20c2538db5a63788fc5e6dbe55dd8d92",
+    "gco/services/manifest_processor.py::ManifestProcessor.validate_manifest": "4cacd0c05e6111b6f86d2d60e51014fcf7317a5970b2f0d73fbca098994d9cdc",
+    "gco/services/mooncake_pd_proxy.py::_dispatch": "099be38fe48338b6a54e94115c86e9cf59cba4f8e540133ea90ec482774da076",
+    "gco/services/queue_processor.py::validate_manifest": "0075de4cde54ceb08117724085921be67a144550a73c9e9fa942bc03b0ad7d34",
+    "gco/services/request_size_middleware.py::RequestSizeLimitMiddleware.__call__": "297994953cdebf2a8bbcb9af1f2351b19f1c5d35c0f9bab156b3a7349c7def0e",
+    "gco/services/spot_price_gate.py::SpotPriceGate.evaluate": "47f500210e6f0828504a258ebf27e903af6574278797e6c60c5f90bb0510babe",
+    "gco/services/template_store.py::JobStore.claim_job": "a71979ae211ef2aa08953fb19306fac115a8680dac2e84d10c04901d6098e0f5",
+    "gco/services/template_store.py::JobStore.transition_job": "97bc0b2a09802a9f7b7597f0b58e926f7add6c08b242384b13e9f5d6b2b0a90a",
+    "gco/services/webhook_dispatcher.py::WebhookDispatcher._deliver_webhook": "24e4fdbc88b17b0fa5dbdcb6792bb340e36877c4e34c8a744ea083ce2f7d8ddb",
+    "gco/stacks/analytics_stack.py::GCOAnalyticsStack.__init__": "514cea061884da858cc3cbc9e62b358793f8ee2c68d8bd7a142041df75ea2429",
+    "gco/stacks/analytics_stack.py::GCOAnalyticsStack._create_execution_role_and_grants": "276a078758ba711d4b63fb1af3cdcd4e1fb91c888e6935767b1fb67fe0a59215",
+    "gco/stacks/analytics_stack.py::GCOAnalyticsStack._create_studio_domain": "d3e35e603fd06ad3a722fe9aad2196821ef45e381bbada944fc8c8a0a51c05ad",
+    "gco/stacks/api_gateway_global_stack.py::GCOApiGatewayGlobalStack.__init__": "8956775108a58ca663afff00ebc3d43efe32e0a6feb3b282bee827473a809e73",
+    "gco/stacks/global_stack.py::GCOGlobalStack.__init__": "e1d5fa45f3e081fca7f977566df1c0a8b10b2c70e116e01f639f33b2a9ad17af",
+    "gco/stacks/global_stack.py::GCOGlobalStack._create_image_replication_rule": "53d97a9c0fa0832dc787a58dfa3e56bf1980aea8ec4187bc636575bdfde755af",
+    "gco/stacks/monitoring_stack.py::GCOMonitoringStack.__init__": "cb98da1ccc7640a7809c5702e6edfb17fcc29f163bff24075a5217bc90100c87",
+    "gco/stacks/regional_api_gateway_stack.py::GCORegionalApiGatewayStack.__init__": "5863052c5a3602bd0ac0570b65e96efec09196f43568a8cf68147347d04a4ffd",
+    "gco/stacks/regional_stack.py::GCORegionalStack.__init__": "d3753c131dce29a314aa7d7e205e9bf4d63aece5fa97d9a13fbb06568eef4dc8",
+    "gco/stacks/regional_stack.py::GCORegionalStack._get_volcano_image_mirror_config": "d6c063abda3f2b6845fb1b039166a8256318469849eda0b0cd98e72a02a61f1c",
+    "gco_mcp/audit.py::audit_logged": "a2dc29d5ec4256097e9527a6c4fd8cb9cd372a354fa2b34709c85c0065e8d4f8",
+    "gco_mcp/local_data.py::resolve_local_path": "eeabd9b478a6e9a585adbe7e514cd38595c40befb1c7ca046e31bf40e8153e0f",
+    "gco_mcp/mission/_engine_factory.py::build_engine_dependencies": "0a73cdc7eec1fbaaa3a824be344321bc7f8f2f76ce28bcbeab539de06ef2cbe4",
+    "gco_mcp/mission/criteria_scaffold.py::generate_sampled_criteria": "6bdb28e95fea67ff726d02bc1f068712489a3718774c7e39a0d6272796e05071",
+    "gco_mcp/mission/decide.py::decide_verdict": "99d1bfd4f7fbccce1bc9476452b5dd1d9f7dfc2d231c2310fa48769b7a8c0b70",
+    "gco_mcp/mission/engine.py::MissionEngine.run_iteration": "17542f04f5a638f2dd2d4867daba2f17ad30289db072b4a4b53c5d2cca8a68fb",
+    "gco_mcp/mission/sampling.py::maybe_sample_strategy_revision": "3a3aaa4441ec35cf6880402e637975951ecc890d642365eabf9810ff8468db0c",
+    "gco_mcp/mission/sandbox.py::validate_script_ast": "3e5670d43a7f0d1cd957cf85c826bfc149fb477e2eadf7271d7ecde65bf0bc25",
+    "gco_mcp/mission/swarm_runner.py::SwarmRunner.run_to_completion": "51bb5dcb4a8b6f4ef28af018ebdef4a04c041e1bbf0d1ac62964494714b13eb0",
+    "gco_mcp/tools/_long_task.py::_run_long_task": "8172d6ec2266460c1bdec554e7b185dab7b3fb85a568fc7de0e68d9536f7173f",
+    "lambda/analytics-cleanup/handler.py::handler": "8a2bb591f6c9dc3f8026a2a8c5a7a493a151d6612bd4f9c65d35af24c01e49b1",
+    "lambda/analytics-presigned-url/handler.py::lambda_handler": "5336a37096fb8138d2f3731b8e8f67b2129f8b8941fc269f40b49f066a93fbb0",
+    "lambda/api-gateway-proxy/handler.py::lambda_handler": "13c4fdc32ce621cc82e12076cb3aa9823a0908412ca22a70dfe5809b975256f5",
+    "lambda/capacity-poller/handler.py::lambda_handler": "3859992cd6b6eb51fda5e23f39064946454747261afd06b042ded76fdbd88cfb",
+    "lambda/cross-region-aggregator/handler.py::lambda_handler": "07191422312d6c8694bb7e3d85ecb6f8cce7f7b6ed1bc764f7fb7b0f88f95910",
+    "lambda/drift-detection/handler.py::lambda_handler": "20ff40cf784ad359391e2f3998658f04048fc4a6db7c0bc3d86f65d3b554e00b",
+    "lambda/ga-registration/handler.py::lambda_handler": "f7567e793355427a1f5631b624763d23c96deca7dfddd561403abf7c9b0b7e40",
+    "lambda/helm-installer/handler.py::handle_task": "03881d569bd46c86406ec39c25c6105698c7c578ed6a9a261cbe47a2d5874126",
+    "lambda/helm-installer/handler.py::lambda_handler": "470f008d04a11f25e7982fa02f197afca2ae85600f9c461c645cae18fe506e6d",
+    "lambda/helm-installer/handler.py::validate_releases": "60cdec6b1dec4b47da5de112b541c553ecf4851061e52f0fbdcf0702920d411e",
+    "lambda/helm-installer/teardown_provider.py::is_complete": "4d386711268ac4f8d6f70b5f79637a1df29e2613102706f48011dec4c3ee41d6",
+    "lambda/helm-installer/teardown_provider.py::on_event": "c1d9e4074345b2a491e0f7c6ed996e1f8476f322a3a7a3b8dfacd812a84e7e55",
+    "lambda/helm-orchestrator/handler.py::on_event": "41b92814e80b3fda046d52018b4ec81bbb7cc89ed19bf563bc617db63e1d32b6",
+    "lambda/image-lookup/handler.py::lambda_handler": "9f074f102e921795be9347d7463b8b63a7a02d447722c4d4fc4062f246f26d6d",
+    "lambda/kubectl-applier-simple/handler.py::lambda_handler": "510f52d6a35403306d0931d9e1c3c914972bc8c5b7079f04d47fd9d0efb242ea",
+    "lambda/proxy-shared/proxy_utils.py::build_signed_headers": "fd767e8890b076f8f221d0aed7bf9fc6309ec7f2e9386980a7848f7730add87a",
+    "lambda/proxy-shared/proxy_utils.py::forward_request": "be3aa149f0ced9b2db201ead8580cbd173980ecd9845508950b8801550b38921",
+    "lambda/regional-api-proxy/handler.py::lambda_handler": "aa14c95eb8c71da5a42b9c2e07781c6ad2cd91fa0a0813b81d4e831abd2d4293",
+    "lambda/secret-rotation/handler.py::lambda_handler": "dc85778de2dec71f96bc86e2e11081060cafab7803b573b66dbd483dfcc6afe2",
+    "lambda/tls-certificate-manager/handler.py::lambda_handler": "c467b5aa5c1987604b5f1cde9abbe8627b830fe855c733becadfa81114be994c",
+    "lambda/tls-shared/backend_tls.py::get_backend_http_pool": "004e9540b642ed9218a7d69766bb2d31aba074d9ce540c9122705b8251248388",
+    "lambda/traffic-dial-controller/handler.py::lambda_handler": "7990c6b429fecdb3d4325813e29d60cf3e67bb918d83741d88f5c5845b0a329b",
+    "lambda/vector-ingest/handler.py::lambda_handler": "08da65b7fdf33c69fe5696c1603283bd36bf66f14a1b89457b4f649f8b010ccf",
+    "scripts/live_release_validation/ownership/stacks.py::_adopt_run_tagged_stacks": "3a69f91c1ba9bcc74d7a08274c881ede7020478c6483ca347974855f67f3adf4",
+    "scripts/upgrade_validation/actions.py::action_upgrade": "e44b8037dcd4eab979eb7e2862d7e0df777dff54d57f395b5e627e7f9053e114"
   }
 }

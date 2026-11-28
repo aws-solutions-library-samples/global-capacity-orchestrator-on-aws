@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="8ef9587df4ea6f25">
+        <meta name="gco-source-digest" content="60cdec6b1dec4b47da5de112b541c553ecf4851061e52f0fbdcf0702920d411e">
         <title>Helm release-set validation (charts.yaml expected set, deployed vs absent)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,28 +206,28 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op5207=>operation: 'Validate exact Helm state and Kubernetes convergence for every release.'
-op5209=>operation: configurations, enabled_releases = _release_configurations(event)
-op5211=>operation: release_evidence: list[dict[str, Any]] = []
-op5213=>operation: failures: list[str] = []
-op5215=>operation: expected_resources = 0
-op5217=>operation: validated_resources = 0
-op5219=>operation: validated_releases = 0
-op5221=>operation: deadline = time.monotonic() + HELM_VALIDATION_TOTAL_TIMEOUT_SECONDS
-op5223=>operation: gateway_crd_evidence: list[dict[str, Any]] = []
-cond5226=>condition: if LBC_CHART_NAME in enabled_releases
-op5233=>operation: gateway_crd_evidence = _validate_gateway_crds(kubeconfig, deadline)
-cond5230=>condition: exception raised?
-cond5235=>condition: except _ValidationTimeout
-sub5239=>subroutine: raise
-cond5241=>condition: except Exception as exc
-sub5245=>subroutine: raise RuntimeError(f'pinned Gateway CRD validation failed: {_bounded_diagnostic(exc, 800)}') from exc
-op5250=>operation: gateway_resource_count = sum((item['object_count'] for item in gateway_crd_evidence))
-op5252=>operation: expected_resources += gateway_resource_count
-op5254=>operation: validated_resources += gateway_resource_count
-cond5260=>condition: for release, config in configurations
-op5264=>operation: enabled = release in enabled_releases
-op5267=>operation: chart, version, namespace = _release_metadata(release, config)
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Validate exact Helm state and Kubernetes convergence for every release.'
+op4=>operation: configurations, enabled_releases = _release_configurations(event)
+op6=>operation: release_evidence: list[dict[str, Any]] = []
+op8=>operation: failures: list[str] = []
+op10=>operation: expected_resources = 0
+op12=>operation: validated_resources = 0
+op14=>operation: validated_releases = 0
+op16=>operation: deadline = time.monotonic() + HELM_VALIDATION_TOTAL_TIMEOUT_SECONDS
+op18=>operation: gateway_crd_evidence: list[dict[str, Any]] = []
+cond21=>condition: if LBC_CHART_NAME in enabled_releases
+op28=>operation: gateway_crd_evidence = _validate_gateway_crds(kubeconfig, deadline)
+cond25=>condition: exception raised?
+cond30=>condition: except _ValidationTimeout
+sub34=>subroutine: raise
+cond36=>condition: except Exception as exc
+sub40=>subroutine: raise RuntimeError(f'pinned Gateway CRD validation failed: {_bounded_diagnostic(exc, 800)}') from exc
+op45=>operation: gateway_resource_count = sum((item['object_count'] for item in gateway_crd_evidence))
+op47=>operation: expected_resources += gateway_resource_count
+op49=>operation: validated_resources += gateway_resource_count
+cond55=>condition: for release, config in configurations
+op59=>operation: enabled = release in enabled_releases
+op62=>operation: chart, version, namespace = _release_metadata(release, config)
 if enabled:
     resource_count = _validate_enabled_release(release, chart, version, namespace, kubeconfig, deadline)
     state = 'deployed'
@@ -241,59 +239,59 @@ else:
     state = 'absent'
 release_evidence.append({'release': release, 'namespace': namespace, 'chart': chart, 'version': version, 'enabled': enabled, 'status': state, 'resource_count': resource_count})
 validated_releases += 1
-cond5266=>condition: exception raised?
-cond5269=>condition: except _ValidationTimeout as exc
-sub5273=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
-sub5275=>subroutine: break
-cond5277=>condition: except Exception as exc
-sub5281=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
-cond5289=>condition: if failures
-op5293=>operation: shown = failures[:8]
-cond5296=>operation: shown.append(f'... and {len(failures) - len(shown)} more failure(s)') if  len(failures) > len(shown)
-op5306=>operation: summary = f'validated {validated_releases}/{len(configurations)} releases; ' + '; '.join(shown)
-sub5308=>subroutine: raise RuntimeError(_bounded_diagnostic(summary))
-io5316=>inputoutput: output: {'status': 'validated', 'DeploymentToken': event.get('DeploymentToken'), 'expected_release_count': len(configurations), 'validated_release_count': validated_releases, 'expected_resource_count': expected_resources, 'validated_resource_count': validated_resources, 'enabled_release_count': len(enabled_releases), 'disabled_release_count': len(configurations) - len(enabled_releases), 'gateway_crd_bundles': gateway_crd_evidence, 'releases': release_evidence}
-e5314=>end: end function return
+cond61=>condition: exception raised?
+cond64=>condition: except _ValidationTimeout as exc
+sub68=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
+sub70=>subroutine: break
+cond72=>condition: except Exception as exc
+sub76=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
+cond84=>condition: if failures
+op88=>operation: shown = failures[:8]
+cond91=>operation: shown.append(f'... and {len(failures) - len(shown)} more failure(s)') if  len(failures) > len(shown)
+op101=>operation: summary = f'validated {validated_releases}/{len(configurations)} releases; ' + '; '.join(shown)
+sub103=>subroutine: raise RuntimeError(_bounded_diagnostic(summary))
+io111=>inputoutput: output: {'status': 'validated', 'DeploymentToken': event.get('DeploymentToken'), 'expected_release_count': len(configurations), 'validated_release_count': validated_releases, 'expected_resource_count': expected_resources, 'validated_resource_count': validated_resources, 'enabled_release_count': len(enabled_releases), 'disabled_release_count': len(configurations) - len(enabled_releases), 'gateway_crd_bundles': gateway_crd_evidence, 'releases': release_evidence}
+e109=>end: end function return
 
-op5207->op5209
-op5209->op5211
-op5211->op5213
-op5213->op5215
-op5215->op5217
-op5217->op5219
-op5219->op5221
-op5221->op5223
-op5223->cond5226
-cond5226(yes)->op5233
-op5233->cond5230
-cond5230(yes)->cond5235
-cond5235(yes)->sub5239
-cond5235(no)->cond5241
-cond5241(yes)->sub5245
-cond5241(no)->op5250
-op5250->op5252
-op5252->op5254
-op5254->cond5260
-cond5260(yes)->op5264
-op5264->op5267
-op5267->cond5266
-cond5266(yes)->cond5269
-cond5269(yes)->sub5273
-sub5273->sub5275
-cond5269(no)->cond5277
-cond5277(yes)->sub5281
-sub5281->cond5260
-cond5277(no)->cond5260
-cond5266(no)->cond5260
-cond5260(no)->cond5289
-cond5289(yes)->op5293
-op5293->cond5296
-cond5296->op5306
-op5306->sub5308
-cond5289(no)->io5316
-io5316->e5314
-cond5230(no)->op5250
-cond5226(no)->cond5260
+op2->op4
+op4->op6
+op6->op8
+op8->op10
+op10->op12
+op12->op14
+op14->op16
+op16->op18
+op18->cond21
+cond21(yes)->op28
+op28->cond25
+cond25(yes)->cond30
+cond30(yes)->sub34
+cond30(no)->cond36
+cond36(yes)->sub40
+cond36(no)->op45
+op45->op47
+op47->op49
+op49->cond55
+cond55(yes)->op59
+op59->op62
+op62->cond61
+cond61(yes)->cond64
+cond64(yes)->sub68
+sub68->sub70
+cond64(no)->cond72
+cond72(yes)->sub76
+sub76->cond55
+cond72(no)->cond55
+cond61(no)->cond55
+cond55(no)->cond84
+cond84(yes)->op88
+op88->cond91
+cond91->op101
+op101->sub103
+cond84(no)->io111
+io111->e109
+cond25(no)->op45
+cond21(no)->cond55
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -303,18 +301,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>8ef9587df4ea6f25</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

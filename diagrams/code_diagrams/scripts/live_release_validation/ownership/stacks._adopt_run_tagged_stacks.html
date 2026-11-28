@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-09-29T11:35:23Z">
-        <meta name="gco-source-commit" content="a081fbf678ca3f3fa3f7edb74687de923efe6657">
-        <meta name="gco-flow-digest" content="375ebcae5a8d29d0">
+        <meta name="gco-source-digest" content="3a69f91c1ba9bcc74d7a08274c881ede7020478c6483ca347974855f67f3adf4">
         <title>Run-tag stack adoption (exact tag, creation window, replaceable workload generations)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,94 +206,94 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2196=>operation: "Adopt the target stacks a ``gco`` subprocess created or replaced for this run.\n\n    The deliberate relaxation of prepared-change-set authority, open only to a\n    harness whose settings opt in. A live target stack is adopted when it\n    carries this run's exact tag and CloudFormation reports it created no\n    earlier than ``window_started_at``, the server time checkpointed before\n    the phase's command started. A stack this run already owns under the same\n    ID is left as it is. One owned under a different ID is a replacement,\n    accepted only for a ``replaceable`` name: the previous generation must be\n    deleted, and it is kept in ``replaced_generations`` so what it retained\n    (its EKS key, its log groups) stays attributable to the run. Anything else\n    (a missing tag, an earlier creation time, a replaced control-plane stack)\n    fails closed and adopts nothing further.\n    "
-cond2199=>operation: raise RuntimeError('Run-tag stack adoption is not enabled for this harness') if  not _run_tag_adoption_allowed(ctx)
-cond2210=>operation: raise ValueError('The adoption window must start at a timezone-aware time') if  window_started_at.tzinfo is None
-op2220=>operation: target_regions = ctx.checkpoint.state.get('target_stack_regions')
-cond2223=>operation: raise RuntimeError('Checkpoint lacks target stack Regions for run-tag adoption') if  not isinstance(target_regions, dict) or not target_regions
-op2233=>operation: unknown = sorted(set(replaceable) - set(target_regions))
-cond2236=>operation: raise RuntimeError('Replaceable stacks are not targets: ' + ', '.join(unknown)) if  unknown
-op2246=>operation: window = window_started_at.astimezone(UTC)
-op2248=>operation: evidence: dict[str, Any] = {'phase': phase, 'window_started_at': window.isoformat(), 'adopted': [], 'replaced': [], 'unchanged': [], 'absent': []}
-cond2251=>condition: for stack_name, raw_region in sorted(target_regions.items())
-op2255=>operation: region = str(raw_region)
-op2257=>operation: record = _owned_stack_record(ctx, region, stack_name)
-op2259=>operation: live = describe_stack(ctx.session, region, stack_name)
-cond2262=>condition: if live is None or live.get('status') == 'DELETE_COMPLETE'
-sub2266=>subroutine: evidence['absent'].append({'name': stack_name, 'region': region, 'owned_stack_id': (record or {}).get('stack_id')})
-sub2268=>subroutine: continue
-op2273=>operation: partition = ctx.session.get_partition_for_region(region)
-cond2276=>operation: raise RuntimeError(f'Could not resolve AWS partition for {region}') if  not partition
-op2286=>operation: stack_id = str(live.get('stack_id') or '')
-op2288=>operation: prefix = f'arn:{partition}:cloudformation:{region}:{ctx.settings.expected_account}:stack/{stack_name}/'
-cond2291=>operation: raise RuntimeError(f'CloudFormation returned an invalid identity for {region}:{stack_name}') if  live.get('name') != stack_name or not stack_id.startswith(prefix)
-cond2302=>operation: raise RuntimeError(f'Stack {region}:{stack_name} is not tagged for run {ctx.settings.run_id!r}; refusing adoption') if  (live.get('tags') or {}).get(_RUN_STACK_TAG) != ctx.settings.run_id
-op2312=>operation: summary = {'name': stack_name, 'region': region, 'stack_id': stack_id}
-cond2315=>condition: if record is not None and record.get('stack_id') == stack_id
-sub2319=>subroutine: _require_stack_authority(ctx, record, region=region, stack_name=stack_name)
-sub2321=>subroutine: evidence['unchanged'].append({**summary, 'status': live.get('status')})
-sub2323=>subroutine: continue
-cond2329=>operation: raise RuntimeError(f'Stack {region}:{stack_name} changed identity during {phase}, which may not replace it; refusing adoption') if  record is not None and stack_name not in replaceable
-op2339=>operation: created = _stack_creation_time(ctx, region, stack_id)
-cond2342=>operation: raise RuntimeError(f'Stack {region}:{stack_name} was created at {created.isoformat()}, before {phase} started at {window.isoformat()}; refusing adoption') if  created + _ADOPTION_CLOCK_RESOLUTION < window
-op2352=>operation: generations: list[dict[str, Any]] = []
-cond2355=>condition: if record is not None
-sub2359=>subroutine: _require_stack_authority(ctx, record, region=region, stack_name=stack_name)
-op2361=>operation: previous_id = str(record.get('stack_id') or '')
-op2363=>operation: previous = describe_stack(ctx.session, region, previous_id)
-cond2366=>operation: raise RuntimeError(f'Stack {region}:{stack_name} has two live generations; refusing adoption') if  previous is not None and previous.get('status') != 'DELETE_COMPLETE'
-op2376=>operation: generations = [*copy.deepcopy(record.get('replaced_generations') or []), {'stack_id': previous_id, 'authority': record.get('authority'), 'adoption': copy.deepcopy(record.get('adoption')), 'replaced_by': stack_id, 'replaced_during': phase, 'observed_status': (previous or {}).get('status', 'absent')}]
-op2381=>operation: with ctx.state_lock:
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Adopt the target stacks a ``gco`` subprocess created or replaced for this run.\n\n    The deliberate relaxation of prepared-change-set authority, open only to a\n    harness whose settings opt in. A live target stack is adopted when it\n    carries this run's exact tag and CloudFormation reports it created no\n    earlier than ``window_started_at``, the server time checkpointed before\n    the phase's command started. A stack this run already owns under the same\n    ID is left as it is. One owned under a different ID is a replacement,\n    accepted only for a ``replaceable`` name: the previous generation must be\n    deleted, and it is kept in ``replaced_generations`` so what it retained\n    (its EKS key, its log groups) stays attributable to the run. Anything else\n    (a missing tag, an earlier creation time, a replaced control-plane stack)\n    fails closed and adopts nothing further.\n    "
+cond5=>operation: raise RuntimeError('Run-tag stack adoption is not enabled for this harness') if  not _run_tag_adoption_allowed(ctx)
+cond16=>operation: raise ValueError('The adoption window must start at a timezone-aware time') if  window_started_at.tzinfo is None
+op26=>operation: target_regions = ctx.checkpoint.state.get('target_stack_regions')
+cond29=>operation: raise RuntimeError('Checkpoint lacks target stack Regions for run-tag adoption') if  not isinstance(target_regions, dict) or not target_regions
+op39=>operation: unknown = sorted(set(replaceable) - set(target_regions))
+cond42=>operation: raise RuntimeError('Replaceable stacks are not targets: ' + ', '.join(unknown)) if  unknown
+op52=>operation: window = window_started_at.astimezone(UTC)
+op54=>operation: evidence: dict[str, Any] = {'phase': phase, 'window_started_at': window.isoformat(), 'adopted': [], 'replaced': [], 'unchanged': [], 'absent': []}
+cond57=>condition: for stack_name, raw_region in sorted(target_regions.items())
+op61=>operation: region = str(raw_region)
+op63=>operation: record = _owned_stack_record(ctx, region, stack_name)
+op65=>operation: live = describe_stack(ctx.session, region, stack_name)
+cond68=>condition: if live is None or live.get('status') == 'DELETE_COMPLETE'
+sub72=>subroutine: evidence['absent'].append({'name': stack_name, 'region': region, 'owned_stack_id': (record or {}).get('stack_id')})
+sub74=>subroutine: continue
+op79=>operation: partition = ctx.session.get_partition_for_region(region)
+cond82=>operation: raise RuntimeError(f'Could not resolve AWS partition for {region}') if  not partition
+op92=>operation: stack_id = str(live.get('stack_id') or '')
+op94=>operation: prefix = f'arn:{partition}:cloudformation:{region}:{ctx.settings.expected_account}:stack/{stack_name}/'
+cond97=>operation: raise RuntimeError(f'CloudFormation returned an invalid identity for {region}:{stack_name}') if  live.get('name') != stack_name or not stack_id.startswith(prefix)
+cond108=>operation: raise RuntimeError(f'Stack {region}:{stack_name} is not tagged for run {ctx.settings.run_id!r}; refusing adoption') if  (live.get('tags') or {}).get(_RUN_STACK_TAG) != ctx.settings.run_id
+op118=>operation: summary = {'name': stack_name, 'region': region, 'stack_id': stack_id}
+cond121=>condition: if record is not None and record.get('stack_id') == stack_id
+sub125=>subroutine: _require_stack_authority(ctx, record, region=region, stack_name=stack_name)
+sub127=>subroutine: evidence['unchanged'].append({**summary, 'status': live.get('status')})
+sub129=>subroutine: continue
+cond135=>operation: raise RuntimeError(f'Stack {region}:{stack_name} changed identity during {phase}, which may not replace it; refusing adoption') if  record is not None and stack_name not in replaceable
+op145=>operation: created = _stack_creation_time(ctx, region, stack_id)
+cond148=>operation: raise RuntimeError(f'Stack {region}:{stack_name} was created at {created.isoformat()}, before {phase} started at {window.isoformat()}; refusing adoption') if  created + _ADOPTION_CLOCK_RESOLUTION < window
+op158=>operation: generations: list[dict[str, Any]] = []
+cond161=>condition: if record is not None
+sub165=>subroutine: _require_stack_authority(ctx, record, region=region, stack_name=stack_name)
+op167=>operation: previous_id = str(record.get('stack_id') or '')
+op169=>operation: previous = describe_stack(ctx.session, region, previous_id)
+cond172=>operation: raise RuntimeError(f'Stack {region}:{stack_name} has two live generations; refusing adoption') if  previous is not None and previous.get('status') != 'DELETE_COMPLETE'
+op182=>operation: generations = [*copy.deepcopy(record.get('replaced_generations') or []), {'stack_id': previous_id, 'authority': record.get('authority'), 'adoption': copy.deepcopy(record.get('adoption')), 'replaced_by': stack_id, 'replaced_during': phase, 'observed_status': (previous or {}).get('status', 'absent')}]
+op187=>operation: with ctx.state_lock:
     _owned_stacks(ctx).setdefault(region, {})[stack_name] = {**summary, 'run_tag': ctx.settings.run_id, 'authority': _RUN_TAG_ADOPTION_AUTHORITY, 'adoption': {'phase': phase, 'window_started_at': window.isoformat(), 'creation_time': created.isoformat(), 'adopted_at': utc_now(), 'status': live.get('status')}, 'replaced_generations': generations}
     ctx.persist_callback(ctx.checkpoint)
-op2383=>operation: key = 'replaced' if record is not None else 'adopted'
-sub2385=>subroutine: evidence[key].append({**summary, 'created_at': created.isoformat()})
-io2392=>inputoutput: output: evidence
-e2390=>end: end function return
+op189=>operation: key = 'replaced' if record is not None else 'adopted'
+sub191=>subroutine: evidence[key].append({**summary, 'created_at': created.isoformat()})
+io198=>inputoutput: output: evidence
+e196=>end: end function return
 
-op2196->cond2199
-cond2199->cond2210
-cond2210->op2220
-op2220->cond2223
-cond2223->op2233
-op2233->cond2236
-cond2236->op2246
-op2246->op2248
-op2248->cond2251
-cond2251(yes)->op2255
-op2255->op2257
-op2257->op2259
-op2259->cond2262
-cond2262(yes)->sub2266
-sub2266->sub2268
-cond2262(no)->op2273
-op2273->cond2276
-cond2276->op2286
-op2286->op2288
-op2288->cond2291
-cond2291->cond2302
-cond2302->op2312
-op2312->cond2315
-cond2315(yes)->sub2319
-sub2319->sub2321
-sub2321->sub2323
-cond2315(no)->cond2329
-cond2329->op2339
-op2339->cond2342
-cond2342->op2352
-op2352->cond2355
-cond2355(yes)->sub2359
-sub2359->op2361
-op2361->op2363
-op2363->cond2366
-cond2366->op2376
-op2376->op2381
-op2381->op2383
-op2383->sub2385
-sub2385(left)->cond2251
-cond2355(no)->op2381
-cond2251(no)->io2392
-io2392->e2390
+op2->cond5
+cond5->cond16
+cond16->op26
+op26->cond29
+cond29->op39
+op39->cond42
+cond42->op52
+op52->op54
+op54->cond57
+cond57(yes)->op61
+op61->op63
+op63->op65
+op65->cond68
+cond68(yes)->sub72
+sub72->sub74
+cond68(no)->op79
+op79->cond82
+cond82->op92
+op92->op94
+op94->cond97
+cond97->cond108
+cond108->op118
+op118->cond121
+cond121(yes)->sub125
+sub125->sub127
+sub127->sub129
+cond121(no)->cond135
+cond135->op145
+op145->cond148
+cond148->op158
+op158->cond161
+cond161(yes)->sub165
+sub165->op167
+op167->op169
+op169->cond172
+cond172->op182
+op182->op187
+op187->op189
+op189->sub191
+sub191(left)->cond57
+cond161(no)->op187
+cond57(no)->io198
+io198->e196
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -305,18 +303,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-09-29T11:35:23Z -->
-        <!-- Generated from Git commit: a081fbf678ca3f3fa3f7edb74687de923efe6657 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-09-29T11:35:23Z">2026-09-29T11:35:23Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>a081fbf678ca3f3fa3f7edb74687de923efe6657</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>375ebcae5a8d29d0</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>
