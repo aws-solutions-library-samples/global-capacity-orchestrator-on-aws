@@ -389,13 +389,13 @@ jobs:
 
   # --------------------------------------------------------------------------
   # The BATS suite is sharded the way the core pytest suite is: each shard runs
-  # its slice twice (plain, then traced under bashcov) and uploads its
-  # resultset; unit:bats:shell below merges every slice and enforces the floor.
-  # One job ran the whole suite in 21-22 minutes (353 s plain, 907 s traced on
-  # 2026-10-30), twice the longest pytest shard, and everything else in this
-  # workflow waited for it. Five shards bring every slice but one to a few
-  # minutes; the worst slice is the heaviest single .bats file by itself
-  # (about 10 minutes on 2026-10-31), which no shard count shortens.
+  # its slice traced under bashcov (on pushes and dispatched runs, plain first
+  # as well) and uploads its resultset; unit:bats:shell below merges every
+  # slice and enforces the floor. One job ran the whole suite in 21-22 minutes
+  # (353 s plain, 907 s traced on 2026-10-30), twice the longest pytest shard,
+  # and everything else in this workflow waited for it. Five shards bring
+  # every slice but one to a few minutes; the worst slice is the heaviest
+  # single .bats file by itself, which no shard count shortens.
   #
   # TO CHANGE THE SHARD COUNT, edit `matrix.shard` below and nothing else: the
   # slice is computed at run time by scripts/split_bats.py from
@@ -405,10 +405,11 @@ jobs:
   unit-bats-shell-shard:
     name: "unit:bats:shell (shard ${{ matrix.shard }}/${{ strategy.job-total }})"
     runs-on: ubuntu-26.04
-    # The heaviest slice is test_dependency_scan_driver.bats on its own:
-    # 262 s plain plus 335 s traced on 2026-10-31, about 10.5 minutes with
-    # setup. Twice that, the margin the other jobs carry, so a script that
-    # genuinely hangs is still killed promptly.
+    # The heaviest slice is test_dependency_scan_driver.bats on its own: 5.0
+    # minutes plain plus 6.0 traced on the v9.4.0 push, 11.4 with setup.
+    # Pull requests skip the plain run, so theirs takes about 6.5. Twenty
+    # minutes is still close to twice the longest run, the margin the other
+    # jobs carry, so a script that genuinely hangs is killed promptly.
     timeout-minutes: 20
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
@@ -453,7 +454,7 @@ jobs:
       - name: Select this shard's suites
         # Every .bats file is weighed (its @test count times the suite's
         # per-test cost) and greedily packed; the list is written to a file the
-        # two runs below read, so plain and traced execute exactly the same
+        # runs below read, so plain and traced execute exactly the same
         # suites. --summary prints the whole partition for the log.
         env:
           SHARD: ${{ matrix.shard }}
@@ -468,8 +469,19 @@ jobs:
           # the combining job merges every shard's files into one directory.
           cp shard-suites.txt "bash-coverage-shard-${SHARD}.suites.txt"
       - name: Run BATS suite
-        # The correctness gate: the slice as a contributor runs it, with no
-        # instrumentation anywhere in the process tree.
+        # The slice as a contributor runs it, with no instrumentation anywhere
+        # in the process tree. Pull requests skip it and rely on the traced
+        # run below, whose exit code gates the job on every event: since
+        # tests/BATS/bashcov_wrapper.sh stopped instrumentation from leaking
+        # into the scripts under test, both runs execute the same tests the
+        # same way, and in the 1,000 Unit Tests runs before v9.4.0 (back to
+        # 2026-08-20) no shard failed one run and passed the other. Skipping
+        # it saves 4.98 of shard 1's 11.43 minutes, and 7.6 runner-minutes
+        # across the shards. Pushes to main and dispatched runs, which the
+        # release PR's checks are, keep it as a canary: if a script ever
+        # behaves differently under tracing again, the next run on main
+        # shows it.
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           mapfile -t SHARD_FILES < shard-suites.txt
@@ -485,9 +497,10 @@ jobs:
         # header has the full account.
         #
         # With those two fixed, the instrumented run executes exactly what the
-        # run above executed, so its exit code is a gate too: a failure here
-        # that the plain run did not show means instrumentation is leaking into
-        # a script again, and that is something to fix rather than note.
+        # plain run executes, so its exit code is the gate on every event (on
+        # pull requests the only one): a failure here that the plain run does
+        # not show means instrumentation is leaking into a script again, and
+        # that is something to fix rather than note.
         # `.simplecov` at the repository root decides which files the report
         # may contain.
         #
@@ -515,8 +528,8 @@ jobs:
   # Merges every shard's resultset and enforces the shell coverage floor.
   # Keeping the display name `unit:bats:shell` means a branch protection rule
   # that already requires this check keeps working, and the check still means
-  # "the whole BATS suite passed, plain and traced, and every tracked script
-  # is fully covered".
+  # "the whole BATS suite passed traced (and plain, outside pull requests),
+  # and every tracked script is fully covered".
   # --------------------------------------------------------------------------
   unit-bats-shell:
     name: "unit:bats:shell"

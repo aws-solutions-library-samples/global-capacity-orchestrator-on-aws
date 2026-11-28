@@ -2015,13 +2015,14 @@ def test_shell_coverage_gate_installs_the_committed_gem_lock() -> None:
     )
     assert "bundle install" in install
 
-    # The correctness gate stays uninstrumented: the suite runs once plain, as a
-    # contributor runs it, and once traced. The traced run goes through
-    # tests/BATS/bashcov_wrapper.sh rather than `bashcov -- bats`, because
-    # bashcov's own SHELLOPTS propagation dragged bats's `nounset`/`errexit`/
-    # `pipefail` into scripts that never opted into them; the wrapper carries
-    # tracing through BASH_ENV instead, so both runs execute the same suite and
-    # both exit codes gate the job.
+    # Outside pull requests the suite runs once plain, as a contributor runs
+    # it, and once traced; a pull request runs the traced pass only
+    # (tests/test_split_bats.py pins which run gates which event). The traced
+    # run goes through tests/BATS/bashcov_wrapper.sh rather than
+    # `bashcov -- bats`, because bashcov's own SHELLOPTS propagation dragged
+    # bats's `nounset`/`errexit`/`pipefail` into scripts that never opted into
+    # them; the wrapper carries tracing through BASH_ENV instead, so both runs
+    # execute the same suite and both exit codes gate the job.
     plain = _workflow_job_step(
         ".github/workflows/unit-tests.yml", "unit-bats-shell-shard", "Run BATS suite"
     )["run"]
