@@ -134,7 +134,7 @@ HTTP clients use [`httpx2`](https://pypi.org/project/httpx2/), the maintained su
 
 CDK dependencies are in a separate `[cdk]` extras group so operators who only use the CLI don't need to install the full CDK toolchain. The six `image-*` groups are build metadata and the single source of each production service image's direct dependencies: each Dockerfile extracts only its own group with `tomllib`, constrains it with `requirements-lock.txt`, and deletes the generated requirements file in the same layer. The lock fixes the version of every package an image installs, so the groups name their packages without versions (see [One pin per package](#one-pin-per-package)). Do not add per-image requirements files or install `.[image-*]` inside production images, because either approach introduces extra dependencies or another synchronization surface.
 
-The three Lambda builds that install packages (the `kubectl-applier-simple` package and the `helm-installer` and `tls-certificate-manager` images) keep their direct pins in their own `requirements.txt` and install it constrained by `requirements-lock.txt` in the same way, so the lock also fixes every indirect dependency they deploy. Every package those files pin must be in the lock at the same version (`tests/test_dependency_pin_consistency.py`), and a lock change rebuilds all three; see [lambda/README.md](lambda/README.md#build).
+The three Lambda builds that install packages (the `kubectl-applier-simple` package and the `helm-installer` and `tls-certificate-manager` images) keep their direct pins in their own `requirements.txt` and install it constrained by `requirements-lock.txt` in the same way, so the lock also fixes every indirect dependency they deploy. A lock change rebuilds all three; see [lambda/README.md](lambda/README.md#build). The versions in every `lambda/*/requirements.txt` are copies of the lock's: after regenerating the lock, run `python scripts/sync_lambda_requirements.py --write`, which rewrites only the version on each line. `tests/test_dependency_pin_consistency.py` fails while any pin differs from the lock, and the script refuses a line that is not one exact `name==version` pin or names a package the lock does not list.
 
 #### One pin per package
 
@@ -209,9 +209,16 @@ Running on Linux directly (native or WSL) matches the container's environment
 — macOS-only resolutions will produce a different lockfile that CI rejects,
 which is why the Docker path is the only supported workflow.
 
-Commit the updated `requirements-lock.txt` alongside your `pyproject.toml`
-changes. The lockfile pins all transitive dependencies to ensure reproducible
-builds across environments.
+Then copy the new versions into the Lambda `requirements.txt` files (any
+Python 3.14, no container needed):
+
+```bash
+python scripts/sync_lambda_requirements.py --write
+```
+
+Commit the updated `requirements-lock.txt` and Lambda `requirements.txt`
+files alongside your `pyproject.toml` changes. The lockfile pins all
+transitive dependencies to ensure reproducible builds across environments.
 
 #### Installing from the Lockfile
 

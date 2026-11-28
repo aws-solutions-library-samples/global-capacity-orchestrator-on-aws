@@ -710,9 +710,11 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
   exact `==` pins of their direct dependencies in each Lambda's
   `requirements.txt`, installed with `requirements-lock.txt` as a constraints
   file, as the service images are, so the lock also fixes their indirect
-  dependencies. Each of those pins must be in the lock at the same version
-  (`tests/test_dependency_pin_consistency.py`), and a lock change rebuilds all
-  three (see [lambda/README.md](../lambda/README.md#build)).
+  dependencies. Each pin in every `lambda/*/requirements.txt` must be in the
+  lock at the same version (`tests/test_dependency_pin_consistency.py`;
+  `python scripts/sync_lambda_requirements.py --write` copies them), and a
+  lock change rebuilds all three (see
+  [lambda/README.md](../lambda/README.md#build)).
 - Repository development tooling — exact `devDependencies` in the root
   `package.json` with the full graph in the adjacent `package-lock.json`.
 - The deployable response-streaming Lambda — exact `dependencies` in

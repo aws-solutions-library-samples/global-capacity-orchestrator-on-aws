@@ -36,6 +36,7 @@ Utility scripts for development, testing, and operations.
 | `setup-dev-alias.sh` | Builds the dev image and installs the shell function that runs `gco` through the containerized toolchain. |
 | `split_bats.py` | Deterministically balances the BATS suite across CI shards: each suite's `@test` count times a per-suite cost (`SUITE_WEIGHTS`, with the measurement behind each entry), packed with `split_tests.py`'s greedy algorithm. Standard library only. |
 | `split_tests.py` | Collects and deterministically balances the core pytest suite across CI shards. |
+| `sync_lambda_requirements.py` | Copies each `lambda/*/requirements.txt` pin's version from `requirements-lock.txt`: `--check` lists stale pins, `--write` rewrites them. Run `--write` after regenerating the lock. Standard library only. |
 | `test_webhook_delivery.py` | Sends sample lifecycle events and verifies webhook delivery, signatures, and retries. |
 | `update_cdk_logical_id_snapshot.py` | Synthesizes the configurations `tests/_cdk_logical_ids.SNAPSHOT_CONFIGS` names and writes or checks `tests/snapshots/cdk_logical_ids.json`, every stack's logical IDs and resource types, printing each difference with stateful resources first. |
 | `example_job_validation/` | Static and authorized live validation harness for every shipped example manifest. See its [README](example_job_validation/README.md) for the layout and where a new example belongs. |

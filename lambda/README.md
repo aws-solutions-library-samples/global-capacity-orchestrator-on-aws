@@ -68,8 +68,10 @@ container images, install their `requirements.txt` with the repository's
 `requirements.txt` pins a Lambda's direct dependencies and the lock pins every
 indirect one, so what deploys is the graph the lock records and its scans cover.
 Every package a `requirements.txt` pins must therefore be in the lock at the
-same version (`tests/test_dependency_pin_consistency.py`). The lock is an input
-of all three builds, and a change to it rebuilds them:
+same version (`tests/test_dependency_pin_consistency.py`); after regenerating
+the lock, `python scripts/sync_lambda_requirements.py --write` copies the
+versions into every `lambda/*/requirements.txt`. The lock is an input of all
+three builds, and a change to it rebuilds them:
 
 - `kubectl-applier-simple`: pip reads the lock from the repository root (it is
   not copied into the package), and the CLI's build manifest records the

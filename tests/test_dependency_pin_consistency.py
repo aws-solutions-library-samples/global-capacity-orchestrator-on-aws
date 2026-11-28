@@ -18,13 +18,12 @@ states for contributors:
 The rules keep exactly the pins some install path needs, so the lock compiled
 from the file does not depend on where a duplicate pin used to sit. The checks
 run them over the real file and over small synthetic projects, one per way of
-breaking them. The second half holds every Lambda ``requirements.txt`` pin to
-the lock.
+breaking them. The last test holds every ``lambda/*/requirements.txt`` pin to
+the lock, through ``scripts/sync_lambda_requirements.py``.
 """
 
 from __future__ import annotations
 
-import re
 import tomllib
 from collections import defaultdict
 from pathlib import Path
@@ -35,19 +34,12 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 
+from scripts import sync_lambda_requirements
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 #: The section name the rules use for ``[project] dependencies``.
 BASE = "[project] dependencies"
-
-#: The Lambda builds that install a requirements.txt, each constrained by
-#: requirements-lock.txt: the kubectl-applier-simple package the CLI builds
-#: (``StackManager._build_kubectl_lambda``) and the two container images.
-LOCKED_LAMBDA_REQUIREMENTS = (
-    "lambda/helm-installer/requirements.txt",
-    "lambda/kubectl-applier-simple/requirements.txt",
-    "lambda/tls-certificate-manager/requirements.txt",
-)
 
 
 def _sections(project: dict[str, Any]) -> list[tuple[str, list[str]]]:
@@ -259,50 +251,21 @@ def test_pin_rules_catch_each_break(project: dict[str, Any], expected: list[str]
     assert pin_problems(project) == expected
 
 
-def _locked_versions() -> dict[str, str]:
-    """Package name -> version for every ``name==version`` line of the lock."""
-    text = (PROJECT_ROOT / "requirements-lock.txt").read_text(encoding="utf-8")
-    return {
-        canonicalize_name(name): version
-        for name, version in re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", text, re.M)
-    }
+def test_lambda_requirements_are_pinned_at_their_locked_versions() -> None:
+    """Every ``lambda/*/requirements.txt`` pin is the version requirements-lock.txt records.
 
-
-def test_lambda_build_requirements_are_pinned_at_their_locked_versions() -> None:
-    """Every package a Lambda build installs directly is in the lock at that version.
-
-    The builds install requirements.txt with requirements-lock.txt as a
-    constraints file. A pin the lock disagrees with makes pip refuse to
-    resolve, and a package the lock does not list would leave that package's
-    own dependencies outside the lock, so both fail here first. The tuple is
-    held to the builds: the kubectl-applier package plus every Lambda image.
+    The builds that install a requirements.txt (kubectl-applier-simple and the
+    two container images) do so with the lock as a constraints file, so a pin
+    the lock disagrees with stops the build, and a package the lock does not
+    list would leave its own dependencies outside the lock. The files the
+    runtime-provided SDK satisfies are held to the lock too, so no version in
+    them is chosen by hand. ``python scripts/sync_lambda_requirements.py
+    --write`` copies the versions from the lock.
     """
-    images = {
-        f"lambda/{path.parent.name}/requirements.txt"
-        for path in (PROJECT_ROOT / "lambda").glob("*/Dockerfile")
-        if not path.parent.name.endswith("-build")
-    }
-    assert set(LOCKED_LAMBDA_REQUIREMENTS) == images | {
-        "lambda/kubectl-applier-simple/requirements.txt"
-    }
-
-    locked = _locked_versions()
-    assert locked["boto3"]  # the parser reads the lock's pins
-    problems = []
-    for relative_path in LOCKED_LAMBDA_REQUIREMENTS:
-        for raw_line in (PROJECT_ROOT / relative_path).read_text(encoding="utf-8").splitlines():
-            line = raw_line.split("#", 1)[0].strip()
-            if not line:
-                continue
-            requirement = Requirement(line)
-            name = canonicalize_name(requirement.name)
-            pins = [spec.version for spec in requirement.specifier if spec.operator == "=="]
-            if len(requirement.specifier) != 1 or len(pins) != 1:
-                problems.append(f"{relative_path}: {line} is not one exact == pin")
-            elif locked.get(name) != pins[0]:
-                problems.append(
-                    f"{relative_path}: {line}, but requirements-lock.txt has "
-                    f"{name}=={locked.get(name, '<missing>')}"
-                )
-
-    assert not problems, "Lambda pins disagree with the lock:\n" + "\n".join(problems)
+    assert sync_lambda_requirements.requirements_files(PROJECT_ROOT), "no Lambda files found"
+    stale = sync_lambda_requirements.sync(PROJECT_ROOT, write=False)
+    assert not stale, (
+        "Lambda pins differ from requirements-lock.txt; run "
+        "python scripts/sync_lambda_requirements.py --write and commit the result:\n"
+        + "\n".join(map(str, stale))
+    )
