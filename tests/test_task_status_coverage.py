@@ -1,4 +1,7 @@
-"""Additional edge and error-path coverage for tools._task_status.
+"""Additional edge and error-path coverage for tools._task_status. Branch
+coverage for the disk-backed task-status reader and writer
+(`gco_mcp/tools/_task_status.py`): orphaned-PID rewrite, prune edge cases, and
+malformed-record guards.
 
 The primary suite in test_task_status.py exercises the happy paths.
 This module targets the branches it leaves uncovered: the pid

@@ -1,5 +1,15 @@
 """
-Tests for the ``lambda/image-lookup/handler.py`` ECR custom resource handler.
+`lambda/image-lookup/handler.py`
+[ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html)
+adopt-or-create custom resource — `_describe_repository` (typed
+`RepositoryNotFoundException`, generic `ClientError` translation, error
+propagation, empty-list short-circuit), `_create_repository` (project-standard
+`MUTABLE` + `scanOnPush=true`), lifecycle policy applier (no-op on empty /
+whitespace / `None`, JSON-validation failure), `_has_retain_tag`,
+`_delete_all_images` (paginated digest collection, 100-id chunked deletes,
+missing-digest skip, empty-repo no-op), every Create / Update / Delete
+`lambda_handler` branch, and dispatcher errors (unsupported / missing
+`RequestType`, `None` `ResourceProperties`).
 
 Covers every branch of the adopt-or-create flow: fresh creation,
 adoption when the repo already exists, both translations of

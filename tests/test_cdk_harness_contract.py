@@ -1,4 +1,18 @@
-"""Contracts that keep the full-app CDK test harness honest.
+"""Contracts that keep the full-app CDK test harness honest. Structural guards
+(AST and workflow YAML, no synth) on the full-app CDK harness. Each registered
+full-app builder (`tests/_cdk_app_builder.py::build_all_stacks` and the infra
+diagrams' `_build_full`) must construct every `GCO*Stack` class `app.py`'s
+`main()` constructs, with the same keyword arguments (`description` excepted),
+and make the same calls on them (dependency edges, `set_analytics_config`), so
+nothing checks a stack set, a default or a call production never has; these
+caught builders skipping `GCORegionalApiGatewayStack`, building the API Gateway
+stack without `registry_region`, and calling the dead `add_regional_endpoint`.
+Any other function constructing four or more stack classes fails until it uses
+the shared builder or is registered. `synthesize_app` must build and synthesize
+inside both the Lambda build-directory lock and the Docker image stand-in. And
+every test in `test_nag_compliance.py` must be named in the
+`unit:cdk:nag-compliance` job's `pytest` invocation, because the core shards
+skip that module and the job selects by node ID.
 
 The cdk-nag gate, the synthesis matrix, and the project-name scoping and
 analytics property suites only ever check the stacks

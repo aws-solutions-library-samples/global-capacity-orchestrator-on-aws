@@ -1,4 +1,23 @@
-"""Offline tests for the example harness's platform add-on and EKS Capability examples.
+"""Offline tests for the example harness's platform add-on and EKS Capability
+examples. `scripts/example_job_validation/`: The harness's platform add-on and
+EKS Capability examples (`argocd-gitops-job`, `crossplane-batch-{api,job}`,
+`kro-batch-{api,job}`, `ack-sqs-queue`) with scripted kubectl and fake boto3:
+the capability overrides a selection derives (canonical
+`eks_capabilities_overrides` JSON, ACK managed policies, identity), spec-shape
+errors (unknown capability, ACK policy without ACK, a companion that is not
+one), the Argo CD fence, reading what an Application syncs from this checkout
+(other repositories, paths outside the checkout and missing directories read as
+nothing) and what an RGD or a go-templating Composition composes (templated
+namespaces resolve to gco-jobs, whole-line template actions dropped, the XR
+status document skipped), the namespace/image/governance findings over those
+workloads, the three new waiters (Application `Synced`/`Healthy` at the pinned
+revision with its Git Jobs managed and complete; the composed Job;
+`ACK.ResourceSynced` with `ACK.Terminal` failing fast), the cleanup wait for
+derived Jobs, the Argo CD readiness wait, `CompanionApi` for kro and Crossplane
+(prerequisites, served API, apply/delete failures), `AckSqsQueues` (queue
+resolved after sync and gone after cleanup), the revision pin, and the
+`_run_one_example` dispatch for every new driver including companion deletion
+on failure.
 
 Covers what ``scripts/example_job_validation`` gained for
 ``argocd-gitops-job``, ``crossplane-batch-{api,job}``, ``kro-batch-{api,job}``

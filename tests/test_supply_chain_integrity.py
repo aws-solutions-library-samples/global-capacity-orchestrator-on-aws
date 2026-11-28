@@ -1,4 +1,39 @@
-"""Offline contracts for CI and runtime artifact provenance controls."""
+"""Offline contracts for CI and runtime artifact provenance controls. Offline
+provenance and workflow-policy guards: binds downloaded releases to committed
+checksums, rejects mutable remote installers, requires authenticated kind/Finch
+inputs (and the platform add-ons kind job's prefetched charts, fail-fast
+installs and CLI-code dashboard captures), runs
+`integration:kind:cluster-e2e`'s API server with the ExtendedResourceToleration
+admission plugin on and pins that job's proof of the gco-jobs GPU cap (a pod
+over the cap refused with the policy's own message, one at the cap admitted
+with its GPU toleration, a defaulted CPU-only pod given CPU and memory defaults
+and no GPU toleration), keeps new pins such as the Crossplane function package
+in monthly drift inventory, enforces fail-closed dependency-scan reporting,
+pins the official AWS CLI image by digest, preserves atomic release publication
+and native amd64/arm64 image coverage, and verifies the runtime-verifier and
+bounded scanner-prepull wiring. Also enforces cross-job pin agreement in
+`integration-tests.yml`: any `*_VERSION`/`*_SHA256` pinned by more than one job
+must hold a single value (the per-step checksum assertions above are substring
+matches and cannot see a second, drifted declaration), every job that installs
+Calico carries its own version **and** checksum because job `env` does not
+inherit, and any job adopting the `disableDefaultCNI` kind config must actually
+install a CNI. It also requires the core pytest shard and required Linux
+CDK/NAG jobs to install `requirements-lock.txt` before the checkout with
+`--no-deps`, while preserving the intentionally resolver-backed fresh-install
+job, and rejects any workflow step that pip-installs a distribution
+`pyproject.toml` declares, in any form including a bare name or an interpolated
+version — CI installs the project or the lock instead, after a
+`moto[server]==5.2.2` copy sat against a lock constraining 5.2.3 and made pip
+unresolvable. Targets that are not declared distributions stay legal (`pip`
+itself, `uv`, lock-derived `"$pin"`), and `deps-scan.yml` is exempt because
+resolving against latest is its purpose. The examples-smoke job's MLflow HTTPS
+hop is pinned too: trust-manager installed from the shipped values (and
+upgraded once) with its Secret and ConfigMap scope checked, the stack-built
+`mlflow-tls-proxy` executed from the stack source, the published
+`gco-jobs/gco-internal-ca` bundle checked against the CA and the write fence,
+and the real MLflow example run over verified HTTPS with only DNS and 443 added
+for its pods.
+"""
 
 import ast
 import json

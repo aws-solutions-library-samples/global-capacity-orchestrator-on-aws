@@ -1,4 +1,19 @@
 """Floci layer: the live-validation harness's inventory machinery for real.
+Floci emulator layer: the live-validation harness's inventory machinery through
+its own `ThrottleResilientSession` — partition/EC2 cross-checked region
+discovery, the fail-closed project scanners observing then proving absence of
+created SQS/DynamoDB/CloudFormation resources (the exact final-inventory gate),
+and protected-baseline capture/comparison detecting protected-stack loss.
+Applies the documented Floci-gap shims from `tests/_floci_gap_shims.py`
+(unparseable `GetStackPolicy`; X-Ray absent; SageMaker and AWS PCS
+`ListClusters` absent; the public global-infrastructure parameters unserved);
+the Global Accelerator scanner runs against the emulator unshimmed since Floci
+2.2.0, and the zone-id-filtered `DescribeAvailabilityZones` since 2.4.0. Also
+proves the Region a service without SDK endpoint data is placed in comes from
+the public `…/services/pcs/regions` parameters (AWS PCS's Regions, not
+botocore's every-Region list — the live runs had scanned PCS nowhere), and that
+the `pcs` and `hyperpod` scanners ran in the Region and found nothing of the
+project's.
 
 ``scripts/live_release_validation`` decides what it may destroy from what its
 inventory scanners observe, and ``final-inventory`` passes only when the

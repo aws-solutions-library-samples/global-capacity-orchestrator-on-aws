@@ -1,4 +1,7 @@
-"""Behavior coverage for deterministic MCP CLI-wrapper branches.
+"""Deterministic behavior coverage for MCP CLI-wrapper branches. Tool modules
+are loaded under unique names with local stubs for registration, decorators,
+feature flags, CLI and long-task runners, context dependencies, and backend
+helpers, preventing network access and shared-registry mutation.
 
 The tool modules register functions at import time.  These tests load each source
 file into a stand-in for the ``gco_mcp`` package, under a unique name, whose

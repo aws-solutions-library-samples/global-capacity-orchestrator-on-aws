@@ -1,4 +1,13 @@
-"""Mission's DynamoDB state and memory reach the deployment's project and global Region.
+"""Mission's DynamoDB state backend and mission memory reach the deployment's
+project and global Region (moto: an `acme` deployment whose global stack is in
+us-east-2, operator default us-west-2): `DynamoDBBackend` and
+`MissionMemoryStore` read `/acme/...` parameters and tables in us-east-2 from
+cdk.json in the project root, explicit arguments and
+`GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION` override it, memory keeps
+`DYNAMODB_REGION`/`GLOBAL_REGION` first and `AWS_REGION` last, `gco mission
+memory list` and `gco swarm list` pass the CLI's project and global Region, the
+MCP server reads cdk.json from `cli_runner.PROJECT_ROOT`, and unusable cdk.json
+falls back to `gco` and the SDK default Region.
 
 The ``<project>-missions`` state table, the mission-memory table and their
 SSM name parameters are created by the global stack, so they carry cdk.json's

@@ -1,5 +1,12 @@
 """
-Property tests for the Mission predicate sandbox.
+Property tests for the Mission predicate sandbox. Hypothesis property tests for
+the predicate sandbox parser. Two invariants: forbidden source (e.g.
+`__import__("os")`, `().__class__`, `eval("1")`, `lambda x: x`, walrus
+assignments, attribute walks, subscript-then-call, `getattr(obs, ...)`) always
+raises `PredicateRejected` — the evaluator is monkey-patched to raise on entry
+as a tripwire — and well-formed expressions over `obs` plus the eight
+allowlisted callables (`len` / `min` / `max` / `sum` / `abs` / `any` / `all` /
+`sorted`) evaluate without raising.
 
 The Mission predicate evaluator runs operator-supplied Python expressions
 against an ``Observation`` dict. The source crosses MCP, the CLI, and

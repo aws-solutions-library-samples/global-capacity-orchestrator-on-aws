@@ -1,5 +1,12 @@
 """
 Tests for the live-validation opencost action and its checks module.
+`scripts/live_release_validation/actions/opencost.py` + `checks/opencost.py`:
+The cost monitoring validation action: the cdk.json configuration
+short-circuit, the bounded `/api/v1/cost/status` readiness poll
+(healthy-with-data proceeds; unhealthy or data-less OpenCost fails with a
+diagnostic), region-identity verification, the ad-hoc report requirement (S3
+key present, non-zero rows), the S3 object existence/size proof, per-region
+evidence checkpointing, and registry wiring.
 
 Covers the configuration short-circuit (cost monitoring or observability
 disabled in cdk.json passes with a note), the bounded readiness poll over

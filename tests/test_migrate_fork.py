@@ -1,4 +1,16 @@
-"""Tests for ``scripts/migrate_fork.py``, the fork-migration assistant.
+"""Tests for `scripts/migrate_fork.py`, the fork-migration assistant. The
+headline case walks every git-tracked file and asserts each occurrence of the
+upstream organization or repository name is claimed by exactly one
+classification rule, so a reference in an unanticipated shape (a
+`raw.githubusercontent.com` URL, a new package name) fails CI until a rule
+handles it deliberately. Also pins the preservation rules that keep links to
+other AWS Labs projects, the runtime-resolved `awslabs.*` MCP package names,
+and the two AWS pages whose slugs end in the repository name (the Solutions
+Library guidance page and the AWS Startups case study) intact, the rewrite
+cases including the percent-encoded Pages URL in the coverage badge and the
+OIDC trust-policy subject, idempotency, `--repo-url` parsing and rejection of
+malformed or upstream targets, and that a dry run leaves the working tree
+untouched.
 
 The headline case is ``test_every_upstream_reference_is_classified``: it walks
 every git-tracked file and asserts that each occurrence of the upstream

@@ -1,4 +1,24 @@
-"""Placing Jobs on the keep-warm GPU pool: ``--keep-warm`` and the admission check.
+"""Placing Jobs on the keep-warm GPU pool: ``--keep-warm`` and the admission
+check. `--keep-warm` and the keep-warm admission check
+(`gco/job_admission.py`): `apply_keep_warm` adds the `gco.aws/keep-warm` node
+selector and toleration to each Job, CronJob and Pod, keeps other selectors,
+passes ConfigMaps and Services through, and refuses another kind, a pod without
+`nvidia.com/gpu`, a node selector naming a label value no keep-warm node
+carries (another NodePool, architecture, workload type, instance family or an
+instance type outside them, SageMaker HyperPod's capacity provider; every
+conflict named, labels the pool does not fix left alone), malformed scheduling
+fields and a submission with nothing to place; `check_keep_warm` judges only
+pods that select the label (DaemonSets may, Deployments and StatefulSets may
+not, TrainJobs by their merged runtime-patch templates), and refuses a
+selection no keep-warm node matches and one labelled for the HyperPod Kueue
+queue; the REST and SQS paths give the same verdict; the CLI policy pre-check
+reports it; every `JobManager` transport and submit command, `submit-queue`
+included, applies it before any request; and the MCP submit tools pass
+`--keep-warm`. Required node affinity is judged too, as the scheduler reads it
+(terms ORed, expressions ANDed, refused only when no term fits on a keep-warm
+node; preferred terms, `matchFields`, unknown labels and malformed expressions
+pass), and a pod whose required affinity pins it to the pool is judged as if it
+selected the pool, on the REST, SQS, pre-check and `--keep-warm` paths.
 
 ``gco.job_admission.apply_keep_warm`` is what every submit command's
 ``--keep-warm`` runs: it adds the ``gco.aws/keep-warm`` node selector and the

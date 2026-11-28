@@ -1,4 +1,10 @@
-"""Tests for the MCP ``deps_scan`` tool (gco_mcp/tools/deps.py)."""
+"""Tests for the MCP ``deps_scan`` tool (gco_mcp/tools/deps.py). The MCP
+`deps_scan` tool — ungated low-risk/observability registration (not `safe`,
+since the full scan pip-installs into the server's environment, so a swarm
+treats it as mutating), argv translation to `gco deps scan` (with
+`--nodepools-only`) including the widened `timeout_seconds`, pass-through of
+`cli_runner`'s JSON error envelopes, and the unparseable-output guard.
+"""
 
 import asyncio
 import json

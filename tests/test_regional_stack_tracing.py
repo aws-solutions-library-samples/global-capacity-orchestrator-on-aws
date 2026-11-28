@@ -1,4 +1,18 @@
-"""Regional-stack wiring for OpenTelemetry -> X-Ray tracing.
+"""Regional-stack wiring for OpenTelemetry -> X-Ray tracing. Everything
+`GCORegionalStack` synthesizes for the `cdk.json` `tracing` block and its
+`tracing_overrides` context: the always-present `{{TRACING_ENABLED}}` /
+`{{TRACING_SAMPLE_RATIO}}` replacements (plain decimals, `"false"` when off, so
+no core Deployment is ever skipped), the write-only `xray:PutTraceSegments` /
+`xray:PutSpans` grant on exactly the four traced service roles with cdk-nag
+reasons for its `Resource: *`, the one-directional Transaction Search custom
+resource (its Lambda, least-privilege role, retained provider log group under
+live validation, acknowledgments, absent when tracing is off or opted out), the
+chart TLS sidecars (hardened, never gating readiness, Grafana's block-list
+string), the CloudWatch Observability add-on's Application Signals exclusions
+and its DCGM exporter's node affinity (every node EKS Auto Mode labels with an
+NVIDIA GPU, instead of the add-on's instance-type list, which missed newer
+families such as g7), both validated against the add-on schema, and the opt-in
+`xray` interface endpoint.
 
 Covers everything ``GCORegionalStack`` synthesizes for the cdk.json
 ``tracing`` block and its ``tracing_overrides`` context:

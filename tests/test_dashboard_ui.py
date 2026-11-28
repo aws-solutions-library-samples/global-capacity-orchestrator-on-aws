@@ -1,4 +1,14 @@
-"""The dashboard's shared Streamlit plumbing (``cli.dashboard.ui``) and its entrypoint (``app.py``).
+"""The dashboard's shared Streamlit plumbing (``cli.dashboard.ui``) and its
+entrypoint (``app.py``). The shared Streamlit plumbing (`cli/dashboard/ui.py`)
+and the entrypoint (`app.py`): every cached `load_*` reader reads its
+`FleetData` method once (a failed read is not cached; **Refresh now** drops the
+live reads and endpoint discovery but keeps the billed ones), toasts queued
+across a rerun, prefetch threads that carry the script run context and share
+one timeout, `attempt` / `act` / `confirm` (error cards, toasts, a confirmation
+that stays open with the error), the access-token gate (no token configured, a
+missing, wrong or right token), the sidebar (the deployment, the signed-in
+principal, auto-refresh), the Region picker, label parsing and shell quoting,
+and the page set-up with its eight-page navigation, the Fleet page first.
 
 The cached ``load_*`` readers are called directly against the in-memory
 ``FakeFleet`` from ``tests/_dashboard_fakes.py``. Everything that needs a

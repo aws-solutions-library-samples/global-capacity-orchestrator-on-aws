@@ -1,4 +1,11 @@
 """Browser-free tests for ``scripts/capture_monitoring_screenshots.py``.
+`scripts/capture_monitoring_screenshots.py` with `playwright.sync_api` replaced
+by an in-memory fake: one headless Chromium launch, a 1600x900 context carrying
+a proactive HTTP basic-auth header, kiosk-mode dashboard URLs with optional
+`from`/`to` overrides, the fixed panel-render wait, full-page screenshots,
+`browser.close()` even when a navigation fails, the unauthenticated OpenCost UI
+capture, and `main()`'s option forwarding, defaults, required password and
+failure reporting. No browser is launched and Grafana is never contacted.
 
 Covers the two Playwright-driven capture functions (``capture`` for the
 curated Grafana dashboards and ``capture_opencost_ui`` for the native OpenCost

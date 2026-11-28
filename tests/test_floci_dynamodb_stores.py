@@ -1,4 +1,12 @@
-"""Floci layer: the DynamoDB store classes over the real wire protocol.
+"""Floci emulator layer (opt-in via `GCO_FLOCI_ENDPOINT`; see
+`docs/FLOCI_TESTING.md`): the production DynamoDB store classes
+(`TemplateStore`, `WebhookStore`, `JobStore`, `InferenceEndpointStore`) over
+the real wire protocol against tables shaped exactly like
+`gco/stacks/global_stack.py` provisions them — server-enforced conditional
+writes and duplicate rejection, idempotent job replay vs conflict, the
+region-status GSI the queue worker reads, exclusive fenced claims,
+namespace-GSI webhook queries, event routing, and multi-page scan pagination
+that follows real `LastEvaluatedKey` cursors.
 
 The moto-based unit tests validate store logic in-process; this module runs
 the same production classes (``TemplateStore``, ``WebhookStore``, ``JobStore``

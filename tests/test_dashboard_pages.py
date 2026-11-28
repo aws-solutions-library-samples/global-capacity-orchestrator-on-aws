@@ -1,4 +1,7 @@
-"""Every dashboard page renders against the in-memory fleet without an exception."""
+"""Every dashboard page renders against the in-memory fleet without an
+exception. Smoke test: each of the eight pages renders through `app.py` against
+`FakeFleet` with no exception and no error card.
+"""
 
 from __future__ import annotations
 

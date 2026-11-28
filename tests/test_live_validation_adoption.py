@@ -1,4 +1,21 @@
 """Run-tag adoption in the shared live-validation ownership layer.
+`scripts/live_release_validation/ownership/{stacks,kms,log_groups,ecr}.py`:
+Run-tag adoption, the ownership authority only the upgrade harness may use:
+closed to any settings without the `allows_run_tag_adoption` class attribute;
+adopted records need their evidence and pass the existing record, authorize,
+and prepared-change-set primitives (a change set prepared on an adopted stack
+keeps the adoption); `_adopt_run_tagged_stacks` adopts a tagged target created
+in the phase's window (one second of server-clock resolution allowed), refuses
+an untagged stack, one created earlier, an invalid identity, a replaced stack
+whose name is not replaceable, and two live generations, and keeps a replaced
+generation in `replaced_generations`; the KMS and log-group validators accept a
+replaced generation's retained resources through `_owned_stack_ids`; a log
+group the recreated stack derives under a replaced generation's name (EKS
+cluster groups, a named Lambda function's) is rebound when it outlived the old
+stack and superseded then checkpointed afresh when it was deleted or absent,
+while an unstable generation, any other ownership change, and the release
+harness still fail closed (the run pr429-upgrade-513adf93 regression); and a
+prior release's ECR targets merge with the checkout's.
 
 The upgrade harness (``scripts/upgrade_validation``) cannot own its stacks
 through change sets it prepared, because ``gco`` deploys them from another

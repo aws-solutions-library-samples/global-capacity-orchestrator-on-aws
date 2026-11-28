@@ -1,4 +1,16 @@
-"""A ``gco`` command that reports failing checks as a JSON document reaches MCP as data.
+"""A `gco` status command that prints one JSON document and exits non-zero
+reaches MCP as data: both CLI runners return the parsed document under `output`
+next to `error` (stderr, else `gco exited with status N`) and `exit_code`,
+while text, `NaN`, two documents or empty stdout keep the plain envelope;
+`addons_status`, `eks_capabilities_status`, `hyperpod_status`,
+`hyperpod_preflight` and `analytics_doctor` return the document with the
+failure; the real `gco stacks addons status` prints its rows and exits 1 when
+an add-on is unhealthy; `gco -o json analytics doctor` prints one `{"passed",
+"checks"}` document (exit 1 when a check fails, table output unchanged); and
+`gco -o json stacks access` prints one document with the cluster, principal,
+`api_server_reachable`, `node_count`, `kubectl_error` and `warning` when
+kubectl connects and when the API server is unreachable, which
+`setup_cluster_access` returns as is.
 
 Several status commands print one JSON document and exit 1 when something
 they inspect is unhealthy: ``gco stacks addons status`` (add-on rows),

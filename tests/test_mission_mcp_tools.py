@@ -1,4 +1,15 @@
-"""Tool gating tests for the Mission tool surface.
+"""Tool gating tests for the Mission tool surface. Gating tests for the ten
+`mission_*` MCP tools plus functional `mission_memory_search` tests over the
+FastMCP Client with a stubbed store (results + argument forwarding,
+unavailable-infrastructure envelope, unexpected-failure envelope). Mirrors the
+precedent in `test_mcp_destructive_gating.py`: snapshots the registry via the
+async `mcp._list_tools()` and asserts the expected names appear or are absent
+depending on `GCO_ENABLE_MISSION` (or the umbrella `GCO_ENABLE_ALL_TOOLS`). The
+pre-test cleanup strips every `mission_*` registration off the live FastMCP
+singleton via `local_provider.remove_tool` and pops `tools.mission` from
+`sys.modules` plus the `tools` package attribute — required so
+`register_all_tools()` re-evaluates the gating flag on every reload rather than
+resolving a cached module reference.
 
 Verifies that the ten ``mission_*`` tools are registered against the
 FastMCP server only when ``GCO_ENABLE_MISSION`` (or the umbrella flag

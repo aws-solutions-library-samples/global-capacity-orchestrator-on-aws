@@ -1,5 +1,16 @@
 """
-Help-text smoke tests for every GCO CLI command and subcommand.
+Help-text smoke tests across every Click command tree node (top-level `gco`
+plus jobs / stacks / capacity / files / inference / queue / templates /
+webhooks / costs / models). Invokes `--help` on each and asserts exit code 0 —
+catches regressions where a command raises at import time or fails option
+validation before the help screen renders. Also parses every `gco ... stacks
+...` example in the stacks help texts and in the code blocks of `docs/CLI.md`
+and `docs/EKS_CAPABILITIES.md` with Click (nothing is invoked), so an example
+that puts a root option such as `-o/--output` after the subcommand fails. The
+same parse checks every `gco ...` line in the code blocks and inline code of
+every scanned Markdown file, and every `gco ...` example in the help of every
+command in the tree, for an `-o/--output` placed after a subcommand that has no
+`--output` of its own.
 
 Walks the Click command tree — top-level `gco`, and the jobs, stacks,
 capacity, files, inference, queue, templates, webhooks, costs, and

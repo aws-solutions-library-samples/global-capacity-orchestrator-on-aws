@@ -1,5 +1,22 @@
 """
-One hosting contract for every GCO platform workload, pinned to the manifests.
+The one hosting contract every `gco-system` Deployment (30–34) and the
+queue-processor ScaledJob template must meet, parsed from the shipped manifests
+with typed placeholder rendering: bounded rollouts (`revisionHistoryLimit: 3`,
+`minReadySeconds: 10`, RollingUpdate 0/1 for multi-replica, Recreate +
+`karpenter.sh/do-not-disrupt` only for the singleton, one
+`deployment-timestamp` trigger), zone+hostname spread, preferred anti-affinity
+and a `maxUnavailable: 1` PDB for every multi-replica Deployment, pod/container
+hardening (non-root 1000, RuntimeDefault, read-only root, no capabilities,
+automount off, no service links, requests+limits on every container,
+`IfNotPresent`, bounded emptyDirs), three probes per container with a ≥120 s
+startup budget and shell-less loopback exec probes, credentials only on the
+application container (projected STS token, TLS sidecar skipped), a Kubernetes
+API token projected exactly for RBAC-bound accounts, Services targeting named
+container ports, HPA ↔ `gco.aws/hpa-controls-replicas` pairing in both
+directions (floor == replicas, gated manifest-processor pair), every workload
+admitted by a gco-system ingress rule on a port it listens on,
+`handler.PLATFORM_DEPLOYMENTS`/`WORKLOAD_SERVICE_ACCOUNTS` equal to the
+manifests, and the manifests README contract table naming each property.
 
 The five ``gco-system`` Deployments (``30``–``34``) and the queue-processor
 ``ScaledJob`` share one pod shape — documented in

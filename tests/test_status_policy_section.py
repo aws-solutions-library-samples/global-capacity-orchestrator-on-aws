@@ -1,4 +1,9 @@
-"""The ``policy`` section of ``gco status`` and the findings it derives.
+"""The `policy` section of `gco status --with-policy` and its findings.
+Cross-region policy divergence is invisible to every other section — each
+region is individually healthy — so this pins that a differing field becomes a
+warn (not error) finding whose message explains that no per-region overrides
+exist, and that an unreadable live quota becomes a finding pointing at the
+manifest-processor Role.
 
 Cross-region policy divergence is invisible to every other section: each region
 is individually healthy and internally consistent, and the only symptom is a

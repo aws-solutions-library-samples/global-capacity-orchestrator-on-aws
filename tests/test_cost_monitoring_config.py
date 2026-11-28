@@ -1,5 +1,8 @@
 """
 Tests for the cost_monitoring block in gco/config/config_loader.py.
+`ConfigLoader.get_cost_monitoring_config` defaults/merge,
+`_validate_cost_monitoring_config` type/range and lifecycle-invariant
+validation, and the effective-enable conjunction with `cluster_observability`.
 
 Covers the merged defaults (on by default), nested deep-merge of the
 reports/athena sub-blocks, type/range validation failing at synth, the

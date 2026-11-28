@@ -1,4 +1,10 @@
-"""`gco stacks eks endpoint set` and the endpoint drift/discoverability surface.
+"""`gco stacks eks endpoint set` and the endpoint drift/discoverability
+surface: refusal to widen to PUBLIC_AND_PRIVATE without an explicit `--cidr`
+(0.0.0.0/0 must be spelled out), CIDR validation, config-only cdk.json writes
+that preserve unrelated keys, the confirmation prompt, the `gco stacks status`
+drift warning (configured-vs-live endpoint, probe failures never break status),
+and the post-deploy access hint pointing at `gco stacks access` / `gco cluster
+tunnel` / `gco cluster doctor`.
 
 The command is an audited, synth-time-only cdk.json mutation following the
 `gco stacks fsx` pattern. The properties pinned here:

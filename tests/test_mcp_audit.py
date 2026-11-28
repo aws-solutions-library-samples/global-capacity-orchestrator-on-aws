@@ -1,5 +1,11 @@
 """
-Tests for the MCP server's audit logging and argument sanitization.
+Tests for the MCP server's audit logging and argument sanitization. Audit
+logging — argument sanitization (redaction, truncation), `@audit_logged`
+decorator (sync + async dispatch), startup log fields (`tool_search`,
+`code_mode_experimental`, `all_tools_enabled`), `request_id` / `client_id` /
+`task_id` capture from FastMCP Context, and `client_messages` / `elicitations`
+capture via the `AuditCaptureMiddleware`. Hypothesis property tests for
+sanitization completeness.
 
 Exercises gco_mcp/run_mcp.py's _sanitize_arguments helper that scrubs
 incoming tool arguments before they hit the audit log: case-insensitive

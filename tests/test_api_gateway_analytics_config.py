@@ -1,4 +1,8 @@
-"""Tests for ``GCOApiGatewayGlobalStack`` ``analytics_config`` wiring.
+"""Tests for the `AnalyticsApiConfig` mutator and the `/studio/*` route wiring
+it attaches to the existing API Gateway when analytics is enabled, and the
+global API's resource policy: with or without analytics its only statement
+admits `GET /studio/*`, so IAM routes are authorized by the caller's identity
+policy alone
 
 Two scenarios are exercised against ``assertions.Template.from_stack``:
 

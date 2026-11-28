@@ -1,4 +1,11 @@
-"""The Floci emulator pin agrees everywhere it is written down.
+"""The Floci emulator pin agrees everywhere it is written down. Text-only
+consistency guard for the Floci emulator pin: every
+`floci/floci:<tag>@sha256:<digest>` occurrence in `floci-tests.yml` is
+identical across jobs, no unpinned reference sneaks into the workflow, and the
+concrete tag shown in `docs/FLOCI_TESTING.md`'s local-run example matches the
+workflow pin (upgrade-instruction placeholders excluded). Deliberately not
+named `test_floci_*` so the workflow's emulator-suite discovery globs never
+select it.
 
 The pinned image appears in two kinds of places with different strictness:
 

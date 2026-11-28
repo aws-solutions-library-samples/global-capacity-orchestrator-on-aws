@@ -1,4 +1,13 @@
-"""Floci layer: ``gco storage`` inventory and alias resolution over real stacks.
+"""Floci emulator layer: `gco storage` inventory and alias resolution
+(`cli/storage.py`) over the five owning stacks (global, regional, the Region's
+persistent stack, monitoring, analytics) as real CloudFormation stacks with
+CloudFormation-named buckets and the SSM parameters the CDK stacks publish —
+every descriptor reported `deployed` under its physical name (STS account,
+per-Region SSM, `list_stack_resources` for the CDK-named access-log and Studio
+buckets), an undeployed Region reported `not-deployed` from the real
+`ValidationError: Stack ... does not exist`, each alias resolving to its bucket
+and home Region, and missing stacks raising `StorageBucketNotFoundError` rather
+than leaking a `ClientError`.
 
 ``cli/storage.py`` answers "which buckets does this deployment have, and what
 are their names?" from two sources the unit suite fabricates with MagicMocks:

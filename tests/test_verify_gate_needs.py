@@ -1,4 +1,19 @@
-"""Unit tests for ``.github/scripts/verify_gate_needs.py``.
+"""Unit tests for `.github/scripts/verify_gate_needs.py`, the script behind
+every `gate:*` check, on synthetic `needs` documents. Allowance parsing (`JOB`
+and `JOB=DEP.OUTPUT=VALUE`, every malformed shape refused), `needs` decoding
+(invalid JSON, a non-object, an empty object — a gate that needs nothing must
+not pass vacuously — and entries without a string `result`), and the verdict
+itself: every result but `success` is a violation, a skip needs an allowance,
+an allowance never excuses a failure, a conditional allowance holds only while
+the dependency's output carries the value (absent output, missing `outputs`
+object and a non-object `outputs` all refuse), and an allowance naming an
+unneeded job or dependency, or the same job twice, is a policy error. The
+rendered table marks passes and excused skips green and everything else red,
+the step summary is appended only when `GITHUB_STEP_SUMMARY` is set, and
+`main()` exits `0`/`1`/`2` for pass / failed jobs / misconfigured gate with a
+`::error::` annotation per failed job. Finally runs the script as a file under
+the system interpreter with an empty environment, since the gate job invokes it
+with `python3` and no dependency install.
 
 The gate jobs are the only required status checks on ``main``, so this script
 is the merge rule: it must refuse every result but ``success`` unless a skip

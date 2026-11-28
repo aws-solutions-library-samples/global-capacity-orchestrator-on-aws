@@ -1,4 +1,18 @@
-"""Focused security and streaming tests for the managed inference proxy."""
+"""Focused security and streaming tests for the managed inference proxy.
+Managed inference proxy security and streaming behavior —
+endpoint/region/namespace readiness checks, strict service-label and
+upstream-path validation, request/response header filtering, bounded
+per-request HTTP timeouts, percent-encoded
+`https://<service>.<namespace>.svc.cluster.local:8443` URL construction,
+transport-error mapping, a new `httpx2` upstream client per request
+(internal-CA verification, keep-alive off, no default `Accept-Encoding`), a CA
+file replaced under a running proxy (`os.replace`) reaching the next request's
+transport as a new context, a missing internal CA failing closed with 502 and
+retried on the next request, and cancellation-safe cleanup that closes the
+response and its client after the stream, on every error path (timeouts,
+transport errors, unbuildable requests, cancellation, mid-body failures), and
+when the caller disconnects before the first chunk.
+"""
 
 from __future__ import annotations
 

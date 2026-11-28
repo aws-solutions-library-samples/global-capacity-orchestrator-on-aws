@@ -1,9 +1,15 @@
-# Tests for gco/config/config_loader.py mission-memory config block.
-# Covers the shipped defaults (feature ON — resolved design decision: memory is
-# cheap and silently missing recall is the worse failure mode), partial
-# override merging, and every validation error path, with special attention to
-# the one-way-door fields (dimensions, distance_function) that cannot be
-# corrected after the vector index exists.
+"""Tests for the `mission_memory.*` config getters and validation in
+gco/config/config_loader.py — shipped defaults (feature ON), cdk.json/code
+default agreement, partial-override merging, and every validation error path
+including the one-way-door `dimensions` / `distance_function` fields.
+
+Tests for gco/config/config_loader.py mission-memory config block. Covers the
+shipped defaults (feature ON — resolved design decision: memory is cheap and
+silently missing recall is the worse failure mode), partial override merging,
+and every validation error path, with special attention to the one-way-door
+fields (dimensions, distance_function) that cannot be corrected after the
+vector index exists.
+"""
 
 import re
 

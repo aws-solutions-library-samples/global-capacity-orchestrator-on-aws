@@ -1,4 +1,17 @@
-"""Tests for ``scripts/split_tests.py``, which shards the core pytest suite.
+"""Tests for `scripts/split_tests.py`, which shards the core pytest suite
+across parallel CI jobs. The headline case asserts that a partition never loses
+or duplicates a test file, for shard counts from 1 to 6 — a splitter that
+silently dropped files would leave every shard green while part of the suite
+stopped running. Also pins determinism (a rerun of a commit reproduces the same
+split), rough balance, that the excluded modules are exactly the ones owned by
+dedicated jobs, and the workflow contract for exactly five dynamic shards:
+`matrix.shard` is the contiguous range `[1, 2, 3, 4, 5]`, `--of` comes from
+`strategy.job-total` rather than a second literal, shard-one owns
+whole-repository policy checks, artifact names are matrix-derived, shards pass
+`--cov-fail-under=0`, and the stable `unit:pytest:core` aggregate — scheduled
+with `always()`, narrowed only by the draft-PR clause — explicitly rejects any
+non-success matrix result before combining coverage and enforcing pyproject's
+real floor.
 
 The property that matters is that sharding neither loses nor duplicates a test.
 A bug there would not fail CI loudly — it would quietly stop running part of the

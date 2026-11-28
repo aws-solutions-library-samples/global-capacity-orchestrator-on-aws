@@ -1,4 +1,13 @@
-"""Unit tests for ``gco_mcp/mission/criteria_scaffold.py``.
+"""Three groups against `gco_mcp/mission/criteria_scaffold.py`. Deterministic
+generator — keyword-template lookups produce the expected criterion shape with
+the placeholder fallback when no keyword matches. Validator contract — every
+output of the deterministic generator is accepted by `validate_criteria` (so
+the file is immediately usable with `mission start --criteria-file`). Sampling
+path — `generate_sampled_criteria` walks the retry loop correctly: well-formed
+array succeeds in one attempt; garbage-then-valid succeeds on retry; garbage
+every attempt eventually raises `ScaffoldSamplingError`. Plus the metric-path
+normaliser, the predicate-attribute autofix, and the prompt-content assertions
+(rejected examples, `tool_call_succeeded` guidance, dict-method allowlist).
 
 Three groups of tests:
 

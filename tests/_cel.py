@@ -1,4 +1,13 @@
-"""CEL for the ValidatingAdmissionPolicy tests, compiled and run by cel-expr-python.
+"""CEL for the ValidatingAdmissionPolicy tests, compiled and run by
+cel-expr-python. How the admission-policy suites
+(`test_resource_quota_manifest.py`, `test_internal_tls_manifests.py`,
+`test_tenant_write_fence.py`) run the shipped policies' CEL: compiled and
+evaluated by cel-expr-python, the CEL project's binding of cel-cpp (in the
+`test` extra), with CEL's standard library and the request roots declared. Each
+policy variable compiles against the ones defined before it and keeps its own
+value or error for the request, as in the API server. A forward or unknown
+reference, a root the tests do not bind or a function outside the standard
+library does not compile, and any evaluation error fails the test.
 
 The admission policies' own expressions (``04-resource-quotas.yaml``'s GPU
 cap, ``08-internal-ca-issuance.yaml``, ``09-tenant-write-fence.yaml``) run here

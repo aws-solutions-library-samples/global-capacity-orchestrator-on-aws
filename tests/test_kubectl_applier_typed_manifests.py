@@ -1,5 +1,14 @@
-"""Every platform manifest the kubectl-applier Lambda applies through a typed method
-deserializes under the pinned kubernetes client's models.
+"""Every platform manifest the kubectl-applier Lambda applies through a typed
+`create_*` / `patch_*` method
+(`lambda/kubectl-applier-simple/manifests/*.yaml`, rendered by the handler's
+own `plan_manifests` with every feature on) deserializes under the pinned
+kubernetes client's Pydantic models and serializes back to the identical wire
+body. Since kubernetes-client 37.0 those methods validate a `dict` body before
+sending it, so a manifest edit that trips the models (an unknown field, a
+numeric quantity, a string where the model wants an integer) would otherwise
+surface only inside the convergence Step Function at deploy time. Custom
+resources, which the handler routes to `CustomObjectsApi` untyped, are out of
+scope.
 
 Since kubernetes-client 37.0 the generated ``create_*`` / ``patch_*`` methods
 validate a ``dict`` body against Pydantic models before sending it: an unknown

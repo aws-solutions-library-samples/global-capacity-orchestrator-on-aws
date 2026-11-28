@@ -1,4 +1,10 @@
 """``os.fstat`` stand-ins that answer only the descriptors a test owns.
+`fstat_answering()` and `fstat_altering()`: `os.fstat` stand-ins for the
+descriptor-hardening suites that answer only the descriptors a test fabricated,
+or only the file whose identity it is racing, and defer every other descriptor
+to the real call — pytest's fd capture reads `os.fstat(...).st_size` on its own
+descriptors while a test runs (9.2+), so a process-wide stub that answers
+everything breaks the runner
 
 The descriptor-hardening suites (``test_task_status_coverage.py``,
 ``test_storage_and_file_boundary_behaviors.py``) stage identity races and

@@ -1,9 +1,27 @@
-# Tests for the gco vector CLI: the VectorStoreClient core
-# (cli/vector_store.py) with stubbed AWS clients, the click veneer
-# (cli/commands/vector_cmd.py) via CliRunner, the defaults-vs-cdk.json
-# agreement, and the cross-implementation Titan embedding contract that
-# keeps query vectors and corpus vectors from ever diverging in request
-# shape.
+"""Tests for the `gco vector` CLI: the `VectorStoreClient` core
+(`cli/vector_store.py`) with stubbed clients — SearchVectors request shape
+(plain N-attr `SearchVector`, `--source` inline condition) and response parse,
+the building-index/absent-table → unavailable taxonomy, status describe walk
+(defensive vector-index key scan), ingest
+upload/suffix-refusal/duplicate-file-name refusal (case-sensitive
+keys)/`--wait` polling with real pagination cursors, cached SSM resolution with
+the ParameterNotFound hint; the deployment target against moto (a non-`gco`
+cdk.json project found in its global Region while `AWS_REGION` names another,
+`--region` retargeting only the data client,
+`GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION` and the
+`DYNAMODB_REGION`/`GLOBAL_REGION` precedence, the hint naming the project's
+global stack, the library's environment-only fallback); the click veneer via
+CliRunner (option forwarding, envelopes, exit codes); the
+client-defaults-vs-`cdk.json` `vector_store` block agreement; and the
+cross-implementation Titan embedding contract pinning the CLI, the ingest
+Lambda, and mission memory's embedder to one request shape.
+
+Tests for the gco vector CLI: the VectorStoreClient core (cli/vector_store.py)
+with stubbed AWS clients, the click veneer (cli/commands/vector_cmd.py) via
+CliRunner, the defaults-vs-cdk.json agreement, and the cross-implementation
+Titan embedding contract that keeps query vectors and corpus vectors from ever
+diverging in request shape.
+"""
 
 import functools
 import hashlib

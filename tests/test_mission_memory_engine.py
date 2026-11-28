@@ -1,4 +1,18 @@
-"""Engine and prompt wiring tests for mission memory.
+"""Engine and prompt wiring tests for mission memory, all hermetic.
+Terminal-verdict write path: `MissionEngine._maybe_write_memory` fires after
+the Final_Report lands (ordering asserted via the report file existing at call
+time), reuses the sampled overlay without re-sampling, writes on both
+`complete` and `terminate`, and swallows every store failure — absent table,
+backfilling index, Bedrock down, and an unexpected bug all leave the mission
+completed with its report on disk. Prompt block: the optional `prior_missions`
+field renders under `=== Prior similar missions ===` with its own byte-cap
+domain (tail/least-similar dropped first, oversize `lessons` field-truncated),
+and its `None` default keeps the prompt byte-identical to the pre-memory shape.
+Factory retrieval: the sampler closure retrieves once per wiring (cached),
+passes results to `maybe_sample_strategy_revision`, degrades to `None` on
+empty/raising/absent stores, the `--dry-run` dependency set stays memory-free,
+and the suite-wide conftest neutraliser for the store-construction seam is
+itself regression-tested.
 
 Three surfaces, all hermetic (no AWS, no Bedrock):
 

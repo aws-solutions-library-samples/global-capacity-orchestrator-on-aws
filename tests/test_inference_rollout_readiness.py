@@ -1,4 +1,10 @@
-"""Readiness counts only pods of the Deployment's current template.
+"""Readiness counts only pods of the Deployment's current template. Readiness
+during a rollout, against wire-JSON Deployments: a canary counts only pods
+known to run its current template (an unobserved generation, surged unready
+pods and a half-rolled template keep it out of `running`), and a classic
+primary keeps its region `running` on the previous template's pods with
+`rollout_complete: false` and no promotion from `deploying` until the current
+template meets the floor, in this or any other target region.
 
 ``readyReplicas`` counts every Ready pod a Deployment selects, including the
 previous template's pods while a rollout replaces them. Right after

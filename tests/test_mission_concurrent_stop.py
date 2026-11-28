@@ -1,4 +1,10 @@
-"""An abort, pause or completion that lands while an iteration runs is kept.
+"""An abort, pause or completion written while an iteration runs is kept (real
+`MissionEngine`, FilesystemBackend): the iteration's record and no-progress
+count are added but the stored status, verdict and end time stay, the next
+iteration reports `session_terminal`/`session_paused`, an iteration that would
+have completed does not finalise, a stop during finalisation or before a failed
+phase keeps one record, and without a stop (or after a concurrent delete) the
+iteration saves as before.
 
 ``MissionEngine.run_iteration`` loads the session, awaits its tool calls, then
 saves its in-memory copy. ``mission_abort`` / ``mission_complete`` /

@@ -1,4 +1,9 @@
-"""Gating tests for the swarm feature flag and allowlist exclusions.
+"""Gating tests for `GCO_ENABLE_SWARM`: flag constant and `ALL_FLAGS`
+membership, default-off, own-flag and umbrella enablement, allowlist exclusions
+(the all-tools expansion never resolves `mission_*`, `swarm_*`, or supervisor
+names), and MCP registration via the reload pattern — the six `swarm_*` tools
+absent without the flag, present with it, each carrying the `[gated by
+GCO_ENABLE_SWARM]` docstring prefix.
 
 ``GCO_ENABLE_SWARM`` follows the house feature-flag contract: a constant
 in ``gco_mcp/feature_flags.py`` registered in ``ALL_FLAGS`` (so the

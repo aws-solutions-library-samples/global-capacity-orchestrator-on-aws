@@ -1,5 +1,8 @@
 """
-Tests for the spot price gate fields on POST /api/v1/queue/jobs.
+The spot price gate on `POST /api/v1/queue/jobs` — canonical cap serialization
+to the store, 422 rejection of half-specified or malformed pairs before any
+write, gate fields folding into the idempotency request hash, and gate-free
+submissions hashing exactly as pre-gate deployments did.
 
 Exercises the QueuedJobRequest surface: a valid cap+type pair reaches the
 job store as a canonically-serialized pair, half-specified or malformed

@@ -1,5 +1,14 @@
 """
 Tests for the container image registry MCP tools (gco_mcp/tools/images.py).
+Image-publish gating (`images_build` / `images_push` under
+`GCO_ENABLE_IMAGE_PUBLISH`), destructive image tools (`images_cleanup` /
+`images_prune` / `images_delete_tag` / `images_delete_repo` under
+`GCO_ENABLE_DESTRUCTIVE_OPERATIONS`), `task=TaskConfig(mode="optional")` on
+`images_build`, `ctx.warning` capture on every destructive image tool via the
+audit middleware, and the image-mirror tools — `images_mirror_plan` /
+`images_mirror_status` (read-only, default-on) and `images_mirror` (gated by
+`GCO_ENABLE_IMAGE_PUBLISH`) — invoked through a FastMCP `Client` with
+`cli._image_mirror` patched.
 
 Covers four behaviours:
 

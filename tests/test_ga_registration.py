@@ -1,4 +1,5 @@
-"""Focused tests for the Gateway ALB registration Lambda.
+"""Focused tests for the Gateway ALB registration Lambda. Tests for the Global
+Accelerator registration Lambda (lambda/ga-registration/handler.py).
 
 The suite covers exact Gateway API discovery, fail-closed tag fallback,
 optional Global Accelerator registration, mandatory SSM publication, temporary

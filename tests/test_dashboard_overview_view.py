@@ -1,4 +1,12 @@
-"""The Fleet page (``cli.dashboard.views.overview``) rendered through the dashboard's entrypoint.
+"""The Fleet page (`views/overview.py`), the default page: the headline badge
+(all systems healthy, errors listed before warnings, an unreadable status
+document), the KPI strip with its session sparklines (the last 40 readings),
+the world map (globe toggle, light theme) and the Region cards (health gauges,
+a monitor that did not answer, a stack that could not be read reading unknown
+rather than degraded, Regions whose Jobs could not be read), the live panel
+that reruns on the auto-refresh interval, one utilization tab per metric
+(five-minute samples over a day), the eight newest Jobs, the sidebar Region
+filter on every panel, and the pure `_kpis` / `_series` / `_gauge` helpers.
 
 Each test starts the real ``app.py`` under Streamlit's AppTest. The Fleet is
 the default page, so the first run renders it against the ``fake_fleet``

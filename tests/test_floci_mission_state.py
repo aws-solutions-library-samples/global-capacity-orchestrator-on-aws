@@ -1,4 +1,14 @@
 """Floci layer: the Mission ``DynamoDBBackend`` over a production-shaped table.
+Floci emulator layer: the Mission `DynamoDBBackend`
+(`gco_mcp/mission/state.py`, excluded from unit coverage as boto3-only) over a
+table shaped like the global stack's `MissionsTable` with its `status-index`
+GSI and the `/<project>/missions-table-name` parameter — a session with float
+criterion targets and metrics saving and loading back as plain `int`/`float`
+(the module's first run found the backend could not save any real session:
+boto3 rejects `float`), a missing session as `None`, an unsupported schema
+version refused with a warning, delete reporting whether anything was removed,
+GSI-backed status listing, and the lazy SSM table-name resolution under
+`GCO_PROJECT_NAME`.
 
 ``gco_mcp/mission/state.py`` ships two session backends. The filesystem one
 is unit-tested in depth; the DynamoDB one was excluded from coverage with a

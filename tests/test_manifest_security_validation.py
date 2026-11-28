@@ -1,5 +1,7 @@
 """
-Security-focused validation tests for ManifestProcessor.
+Security-focused validation tests for ManifestProcessor. Manifest security
+validation (hostNetwork, hostPID, hostIPC, hostPath, capabilities,
+init/ephemeral containers, kind allowlist, auth middleware)
 
 Pins the rejection rules for dangerous pod-level toggles: hostNetwork,
 hostPID, hostIPC, and related incomplete-security-context scenarios.

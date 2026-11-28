@@ -1,4 +1,22 @@
-"""Each workload Region's persistent bucket, which ``gco upgrade`` leaves standing.
+"""Each workload Region's persistent bucket (`<project>-<region>-persistent`,
+[docs/REGIONAL_PERSISTENT_BUCKET.md](../docs/REGIONAL_PERSISTENT_BUCKET.md)):
+the `regional_persistent_bucket` block is off when absent (a v9.1.0 cdk.json,
+whose upgrade runs that release's CLI) and on in the shipped cdk.json,
+`expiration_days` is null or a positive integer, and other values or unknown
+keys fail while the app loads; the persistent stack's bucket, access-logs
+bucket and KMS key delete with the stack (auto-delete on both buckets,
+rotation, 7-day pending window), the bucket is versioned, KMS-encrypted with a
+bucket key, private, TLS-only and logged, its lifecycle aborts incomplete
+uploads after 7 days and expires noncurrent versions after 30 (plus current
+objects after `expiration_days` when set), and its identity goes to four SSM
+parameters with no export; with the bucket on, the regional stack reads those
+parameters as template parameters, grants the job-pod role read/write on
+exactly that bucket and its key, and fills the three
+`{{REGIONAL_PERSISTENT_BUCKET*}}` replacements, and with it off none of them
+appear; the CLI reads the Region between project prefix and suffix, deploys the
+stacks with the global tier, deletes them after the regional stacks on a full
+destroy, and keeps them in the control plane for `--keep-control-plane` and
+`gco upgrade`.
 
 ``cdk.json::regional_persistent_bucket`` adds a ``<project>-<region>-persistent``
 stack per workload Region. It sits in the control-plane tier, so the teardown

@@ -1,4 +1,10 @@
-"""Synthesis checks for the deploy-time EKS access surface (W3).
+"""Synthesis checks for the deploy-time EKS access surface:
+`eks_cluster.developer_access` entries (absent config synthesizes exactly the
+platform entries; defaults to `AmazonEKSEditPolicy` namespace-scoped to
+`gco-jobs`; `scope: cluster` opts into cluster admin; config errors fail
+synthesis) and `public_access_cidrs` (an allowlist restricts the public
+endpoint; enabling public access with no allowlist emits the loud 0.0.0.0/0
+synth warning; PRIVATE stays warning-free).
 
 Two knobs on the ``eks_cluster`` block:
 

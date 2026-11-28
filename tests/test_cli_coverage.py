@@ -1,5 +1,9 @@
 """
-Additional CLI coverage tests aimed at edge cases and error paths.
+Additional CLI coverage tests aimed at edge cases and error paths. Edge-case
+CLI branches the other suites don't reach — pod-logs success / empty / error
+paths with container selection, error handling in command handlers, formatter
+interaction matrix. Mocks `get_job_manager` and `get_output_formatter` from the
+command modules so Click wiring is also exercised.
 
 Complements the other test_cli_* files by exercising less common
 branches: pod-logs success/empty/error paths with container

@@ -1,4 +1,18 @@
-"""Tests for the self-managed platform add-ons: Argo CD, Crossplane and Crossview.
+"""The self-managed platform add-ons' chart wiring: the argo-cd entry (upstream
+chart pinned, off in charts.yaml, release `argocd` in `argocd`, namespaced mode
+with the in-cluster destination fenced to the tenant namespaces,
+`resource.respectRBAC`, the plain-HTTP server behind the port-forward, no exec,
+no Dex, no notifications, no chart NetworkPolicies, CRDs kept on uninstall,
+bounded controllers); the Crossplane and Crossview entries (pins in lockstep,
+auth none, no database, no chart RBAC, the ServiceAccount the post-Helm
+bindings name, install order before Kueue); the shipped cdk.json blocks; chart
+selection (absent blocks mean off unlike the historical charts, toggles and
+`helm_enabled_overrides` turn them on, one toggle installs Crossplane and
+Crossview); the kubectl-applier replacements and the Argo CD chart values (the
+repo-server autoscaler, including under `helm_enabled_overrides`) the stack
+hands the post-Helm pass and the helm installer, checked on stubs and two
+synths; the stack-delete budgets; and the helm installer's custom-resource
+cleanup groups and install/uninstall convergence.
 
 Mirrors tests/test_kubeflow_trainer_charts.py for the two opt-in add-ons:
 

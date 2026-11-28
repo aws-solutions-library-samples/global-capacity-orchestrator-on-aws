@@ -1,4 +1,9 @@
-"""Tests for the traffic-dial CLI: manager logic and click commands.
+"""Tests for `gco capacity traffic-dial` (cli/capacity/traffic_dial.py +
+capacity_cmd.py): SSM-registry endpoint-group discovery, status assembly from
+controller state plus overrides, manual `set` asserting the dial-only
+UpdateEndpointGroup shape, the no-fully-dialed-region warning, override
+lifecycle, and the click commands' confirmation, error, and range-validation
+paths.
 
 ``TrafficDialManager`` (cli/capacity/traffic_dial.py) is exercised with
 mocked boto3 clients: endpoint-group discovery through the SSM registry,

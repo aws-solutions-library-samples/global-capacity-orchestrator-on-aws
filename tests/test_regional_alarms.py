@@ -1,4 +1,12 @@
-"""Tests for gco/stacks/regional_alarms.RegionalAlarms and where per-Region alarms live.
+"""Tests for gco/stacks/regional_alarms.RegionalAlarms and where per-Region
+alarms live. `gco/stacks/regional_alarms.py`: each workload Region's alarms
+(SQS message age and dead-letter messages, EKS node CPU/memory, manifest
+failures, the CPU-and-memory composite and its two action-less inputs) keep the
+thresholds the monitoring stack used and notify the Region's own TLS-only SNS
+topic, exported as `RegionalAlertTopicArn`; the real regional stack wires them
+to its own queues; and, as the regression, the monitoring stack creates no
+alarm on SQS, Container Insights or manifest-processor metrics, whose data is
+never in the monitoring Region.
 
 CloudWatch evaluates an alarm only against metrics in the alarm's own Region,
 and an alarm's SNS action must be in that Region too. The monitoring stack used

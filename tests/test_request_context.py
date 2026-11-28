@@ -1,4 +1,12 @@
-"""Request correlation ids (gco/services/request_context.py + the 500 helper).
+"""Request correlation ids (`gco/services/request_context.py` and
+`api_shared.internal_server_error`): server-generated 32-hex ids never taken
+from client input, bind-on-first-use stability so a handler's log line and
+response detail always carry the same id, bind/unbind context hygiene, the
+generic-500 helper embedding the id while leaking no exception text (with the
+full exception in the paired log line), and the global exception handler
+reporting the bound id in its JSON body. The `X-Request-ID` response-header
+middleware itself is pinned in `test_manifest_api.py`
+(`TestRequestCorrelation`).
 
 The manifest API's generic 500s deliberately carry no exception text, so the
 correlation id is the only thread from a client-reported failure back to the

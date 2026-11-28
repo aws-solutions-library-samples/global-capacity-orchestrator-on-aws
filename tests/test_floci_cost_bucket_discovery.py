@@ -1,4 +1,17 @@
-"""Floci layer: the SSM-published cost report bucket contract (ADR-0005).
+"""Floci emulator layer: the SSM-published cost report bucket contract
+([ADR-0005](../docs/adr/0005-cloudformation-generated-s3-bucket-names.md)) with
+the monitoring stack as a real CloudFormation stack (unnamed `AWS::S3::Bucket`
+plus the `/<project>/cost-report-bucket/{name,arn,region}` parameters, named
+through the same `cost_report_ssm_parameter_prefix` every consumer imports) —
+`CostReportBucketLocator` inside a regional `CostMonitor` skipping the
+scheduled pass on the real `ParameterNotFound` before the stack exists, writing
+into the CloudFormation-named bucket once published, the manifest's
+`COST_REPORT_BUCKET_PARAMETER[_REGION]` environment contract through
+`create_cost_monitor_from_env`, refresh following a replaced monitoring stack
+while a missing parameter keeps the cached name; the release-validation
+OpenCost check reading the same parameter and heading the written object (real
+404 for a missing key); and `StorageManager` resolving the same name and ARN.
+OpenCost is a local HTTP stub.
 
 The monitoring stack lets CloudFormation name the cost report bucket and
 publishes ``/<project>/cost-report-bucket/{name,arn,region}`` in the

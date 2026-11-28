@@ -1,5 +1,32 @@
 """
-Tests for the kubectl-applier Lambda (lambda/kubectl-applier-simple/handler.py).
+Tests for the kubectl-applier Lambda
+(`lambda/kubectl-applier-simple/handler.py`), including the inference proxy's
+typed TLS CPU request/HPA defaults, fixed application resources and HPA
+behavior, complete-file skip behavior when either required autoscaling token is
+unresolved, the PriorityClass branch's cluster-scoped create, patch-on-409
+convergence, and loud failure paths, and the self-managed Argo CD and
+Crossplane manifests (`post-helm-argocd-access.yaml`,
+`post-helm-argocd-gitops.yaml`, `post-helm-crossplane.yaml`): API versions that
+match the applier's non-overlapping custom-object maps, post-Helm placement
+behind their feature gates with exact prune inventories (bindings before the
+roles they reference), the Crossplane Function package pinned by release tag
+and image-index digest, the fenced `gco-tenants` AppProject planned alone
+without GitOps and the root Application rendered with it, tenant write grants
+that agree with the Argo CD fence, and read-only grants that never cover
+Secrets cluster-wide. Also the internal-PKI plumbing: the cluster-scoped
+`ClusterIssuer` custom-object dispatch and readiness alongside `Issuer` and
+`Certificate`, and the legacy sweep of the retired `gco-api-selfsigned` Issuer
+(a no-op before cert-manager's CRDs exist) and of the v0.1.0–v4.1.0 ALB entry
+point (Ingress `gco-system/gco-ingress`, then IngressClass and
+IngressClassParams `alb`, cluster-scoped deletes without a namespace, a no-op
+without EKS Auto Mode's API), with legacy entries compared to the shipped
+manifests by kind and name. Also the issuance fence
+(`08-internal-ca-issuance.yaml`): cluster-scoped `ValidatingAdmissionPolicy` /
+`ValidatingAdmissionPolicyBinding` create and patch-on-409 dispatch with
+existence-only readiness. The EKS bearer token presigns the STS client's
+resolved endpoint (aws-cn's `.amazonaws.com.cn` host, checked offline with real
+botocore), and every Kubernetes call, typed or dynamic, reaches urllib3 with
+the bounded default request timeout unless it sets its own.
 
 Covers the manifest-application state machine that bootstraps the
 cluster: the two-phase apply that defers `post-helm-*.yaml` files to

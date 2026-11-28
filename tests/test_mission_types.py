@@ -1,5 +1,10 @@
 """
 Round-trip property test for the Mission domain types JSON serializability.
+Hypothesis round-trip property test for the `SessionState` JSON serializability
+invariant — for every well-formed shape, `json.loads(json.dumps(s)) == s` must
+hold. Strategy uses `st.fixed_dictionaries` for every required key set defined
+in `gco_mcp/mission/types.py` and `st.sampled_from(get_args(...))` for every
+`Literal`-typed label.
 
 The Mission filesystem-backed state store writes session payloads with
 ``json.dumps`` and reloads them with ``json.loads``. This test pins down

@@ -1,4 +1,25 @@
-"""Tests for the bundle-freshness regression (``.github/scripts/verify_inference_streaming_bundle_freshness.py``).
+"""Tests for `.github/scripts/verify_inference_streaming_bundle_freshness.py`,
+the CI-only regression that damages the real git-ignored streaming-Lambda
+bundle and proves `StackManager.synth` / `diff` rebuild it with the pinned npm.
+The end-to-end run needs the real bundle and a Node toolchain, which is why it
+lives in `unit:cdk:synth`; what is testable here is the script's own logic. It
+runs against a synthetic project under `tmp_path` with exactly one seam faked —
+`StackManager._build_inference_streaming_proxy_lambda`, the npm step — replaced
+by a builder that produces the same end state through the repository's *real*
+staging-and-publish machinery (`_prepare_lambda_asset`), so every freshness
+manifest the script inspects is genuine. Covers marker discovery (one
+`package.json` per direct dependency; a dependency-free package is refused),
+transitive-marker selection (skips direct dependencies including scoped ones,
+refuses a flat tree), every `_assert_fresh` rejection (stale manifest, a
+package file the manifest was lied about, a missing marker), and the full
+`main()` sequence — two damages, two repairs, exactly one rebuild each — plus
+each assertion `main()` can trip when a repair or detection is wrong, including
+a CDK run that starts before the repair, runs with another argv or without
+captured output, or runs twice; either `prepare_assets` value is accepted.
+Asserts the seam still exists so a rename in `cli/stacks.py` fails here rather
+than turning the suite into a test of a stub, that the `unit:cdk:synth`
+workflow still invokes the script, and that the script imports `cli` when run
+as a file from outside the repository root.
 
 In CI this script damages the real, git-ignored ``inference-streaming-proxy-build``
 bundle and proves ``StackManager.synth`` / ``diff`` rebuild it with the pinned npm.

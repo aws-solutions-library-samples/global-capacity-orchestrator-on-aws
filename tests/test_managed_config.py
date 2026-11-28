@@ -1,4 +1,12 @@
 """Tests for the managed deployment-config engine and its CLI/MCP veneers.
+Managed deployment-config engine (`cli/managed_config.py`) and its veneers:
+writable-config resolution (installed-mode refusal), result-only validation
+incl. the repair path, idempotent no-ops, atomic writes preserving
+comments/order/mode/trailing-newline, flat and nested scalar keys (Region roles
+plus all five Bedrock model defaults and Codex reasoning effort) with sibling
+preservation, `gco.cli.managed_config` audit lines, full `gco stacks regions` /
+`gco stacks bedrock` CliRunner coverage, and all eleven
+`GCO_ENABLE_CONFIG_MANAGEMENT`-gated MCP tools (registration + argv).
 
 Covers the three layers introduced for issue #221:
 

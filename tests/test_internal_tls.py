@@ -1,4 +1,12 @@
-"""Tests for the in-cluster client trust helper (gco.services.internal_tls)."""
+"""`gco/services/internal_tls.py`, the trust helper every in-cluster HTTPS
+client uses: the projected `/var/run/gco/ca/ca.crt` default and the
+`GCO_INTERNAL_CA_FILE` override, fail-closed `InternalTLSError` for a missing
+or invalid bundle, hostname verification and TLS 1.2 minimum, the
+per-file-identity context cache that picks up a rotated bundle,
+`verify_for_url` returning the internal-CA context only for `https` URLs, and
+real handshakes that accept a leaf for the dialled Service and reject one for
+another Service or from a foreign CA.
+"""
 
 from __future__ import annotations
 

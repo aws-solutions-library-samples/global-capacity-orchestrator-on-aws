@@ -1,4 +1,26 @@
-"""Behavioral tests for CI import and container-version verification helpers."""
+"""Behavioral tests for CI import and container-version verification helpers.
+Behavioral contracts for `.github/scripts/verify_lambda_imports.py` and
+`verify_container_tool_versions.py`: the Lambda verifier's 17 targets match
+every zipped Python handler `gco/stacks` deploys (read from the stack source,
+no synth) and their packaging, and every `DockerImageFunction` is imported
+inside its built image by its `integration:docker:*` job (each step's program
+is run against stand-in task roots); the image Lambdas' FROM lines name the
+`LAMBDA_PYTHON_RUNTIME` base image (digest optional) and match
+`.python-version`, and FROM lines that disagree or name another image are
+refused; the real check program, run by a stdlib-only interpreter against a
+fake site-packages, allows boto3 and the closure of its requirements (PEP 508
+markers evaluated for the interpreter, no extras) and refuses the image's other
+modules (reached only through an extra or a false marker, the runtime interface
+client, pip, a module no distribution owns, a namespace package, one a `.pth`
+file imports at start) unless the task root ships its own copy; it keeps
+`PYTHONPATH` out, processes the task root's `.pth` files, reports an unmounted
+task root, stops a hanging import and refuses a marker or requirement it cannot
+evaluate; with the container runner injected, each import runs in its own
+read-only, offline container after one pull (retried when refused) and every
+failure carries its packaging hint; the container verifier parses every
+reviewed Dockerfile tool pin, accepts exact runtime matches for the development
+and helm-installer images, and rejects valid-but-different versions.
+"""
 
 from __future__ import annotations
 

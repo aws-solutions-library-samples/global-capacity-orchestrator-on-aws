@@ -1,4 +1,21 @@
 """Offline safety contracts for the live release-validation harness.
+`scripts/live_release_validation/`: Offline contracts for the local-only
+release-validation harness: exact identity and resume checks, private
+checkpoint/report writes, action ordering and partial-report semantics,
+destructive-resource ownership gates, the Transaction Search baseline record
+carried in checkpoint state (a reused baseline without it fails closed),
+smoke-manifest security, contributor documentation, the requirement to share
+reports through manual PR upload only, and the protected-baseline comparison —
+including that untagged multi-arch child manifests in mirror repositories are
+not drift (only the manifest list carries a tag, and the retained-image
+acceptance mechanism keys on tags, so comparing the children made the check
+unsatisfiable for any run that mirrored a multi-arch image) while every tagged
+change still is: a repointed digest, an added or removed tag, and a repository
+appearing or disappearing. All AWS, Kubernetes, subprocess, and time-dependent
+boundaries are stubbed. Replaces harness helpers through
+`tests/_live_validation_patching.patch_live_validation_helper`, which binds one
+shared mock into every module that references the name so a stale patch target
+fails loudly instead of silently running production code.
 
 Every AWS/API boundary is mocked. These tests are intended for CI and must
 never create, mutate, or delete live infrastructure.

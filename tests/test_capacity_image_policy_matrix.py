@@ -1,4 +1,10 @@
-"""Focused capacity-rendering, advisor-evidence, and image-safety tests."""
+"""Focused capacity-rendering, advisor-evidence, and image-safety tests.
+Focused capacity-rendering and image-safety matrix — advisor prompt evidence
+and per-region historical degradation, instance/history/prediction table versus
+structured output, Dockerfile context confinement and build/push ordering,
+maintained-image and ECR replication behavior, immutable-tag collision
+handling, and prune failure isolation.
+"""
 
 from __future__ import annotations
 

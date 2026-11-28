@@ -1,4 +1,35 @@
-"""Umask-proof Lambda asset builds, staged copies, and the deploy-time readability preflight.
+"""Umask-proof Lambda asset builds, staged copies, and the deploy-time
+readability preflight in `cli/stacks.py`, plus what the stacks zip from a
+`lambda/` source directory. Staged builds get git's modes (`0644`, `0755` for
+directories and executables) before the completion manifest is written,
+whatever the process umask, without following symlinks out of the tree and
+without changing a default-umask build's digest; the manifest itself is
+published `0644`; a build an older CLI published owner-only, whose own manifest
+still matches it, stops counting as fresh and is rebuilt once.
+`normalize_staged_asset_modes` gives every copy a cloud assembly's asset
+manifests publish (directory, single-file and image copies, nested assemblies
+included) git's modes without following symlinks, leaves unpublished copies,
+templates and manifests alone, removes the zip cdk-assets cached from a copy it
+corrected, and tolerates an assembly with nothing to publish; real CDK synths
+in child processes started under `umask 077` and then `022` show CDK staging
+owner-only directories, reusing the copy as it is, and the correction applied
+each time. Every `lambda/` source directory is zipped through
+`lambda_source_code` and only CLI builds through `Code.from_asset`, the
+preflight skips only the caches those source assets leave out, and a working
+checkout with test, type-check and Finder caches zips the same files under the
+same asset hash as a clean clone. `check_asset_sources_readable` reports the
+deployable paths (plain Lambda directories, `gco/`, `dockerfiles/`,
+`pyproject.toml`, `requirements-lock.txt`) other users cannot read, skips what
+never ships as it is (`*-build` trees and their locks and staging siblings,
+CLI-built sources, caches, `node_modules`, `gco/stacks`, `cli/`), tolerates
+entries that vanish mid-walk, truncates a long list, and names the `chmod` that
+fixes it. `deploy` and `deploy_orchestrated` refuse before packaging or the
+stack listing, a keep-control-plane teardown refuses at its monitoring detach
+before deleting anything, the checkout is walked once per manager, and
+`destroy` never checks. Every asset directory the stacks declare is walked by
+the preflight or built by the CLI, the service-image scope matches
+`.dockerignore` and the regional stack's excludes, and the real checkout
+passes. Windows, where modes do not gate reads, is a no-op throughout.
 
 ``pip install -t``, ``npm ci`` and ``shutil.copytree`` create a staged build
 under the process umask (or copy a checkout's own modes), and CDK's asset hash

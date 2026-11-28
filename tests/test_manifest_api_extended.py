@@ -1,5 +1,9 @@
 """
-Extended tests for gco/services/manifest_api.py.
+Extended tests for gco/services/manifest_api.py. Async lifespan startup (wires
+a `ManifestProcessor` into the module global, propagates failures), the
+`submit_manifests` endpoint with a full `ResourceStatus` response, and other
+endpoint wiring driven by direct route-function calls after mutating
+module-level state so the handler logic is asserted in isolation.
 
 Covers the async lifespan (successful startup wires a
 ManifestProcessor into the module global, failures propagate), the

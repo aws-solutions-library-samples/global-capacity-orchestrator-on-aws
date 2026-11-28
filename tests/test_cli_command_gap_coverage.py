@@ -1,4 +1,8 @@
-"""Behavior-focused coverage for CLI command branches left open by the CI report.
+"""Behavior-focused coverage for CLI command branches left open by the CI
+report. Behavior-focused branch coverage for the config, costs, capacity,
+stacks, images, models, and webhooks Click commands. Every command runs through
+`CliRunner`, with AWS, managers, image mirroring, subprocesses, and timing
+boundaries mocked.
 
 Every command is driven through :class:`click.testing.CliRunner`. Manager,
 AWS, image-mirror, and timing boundaries are mocked so this module performs no

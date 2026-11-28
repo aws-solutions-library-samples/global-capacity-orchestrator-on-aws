@@ -1,4 +1,18 @@
-"""Behaviour of ``cli.dashboard.data``'s shared machinery: errors, discovery, fan-out, parsers.
+"""Behaviour of ``cli.dashboard.data``'s shared machinery: errors, discovery,
+fan-out, parsers. `cli/dashboard/data.py`'s shared machinery: `describe_error`,
+which turns any failure from the CLI layers into an operator message and hint
+(missing or expired credentials, IAM denials, a missing regional bridge, API
+errors with their status and the API's own message, an unreachable API, hints
+followed down an exception chain), the endpoint discovery memo the signed
+clients share across threads (per deployment and Region, with the CLI's TTL and
+force refresh), the per-Region fan-out (each Region's answer or error in order,
+bounded concurrency), manifest and example-header parsing, example discovery (a
+`tmp_path` tree and, read-only, the checkout's `examples/`), the image, port,
+health path and model each inference example gives the deploy dialog (each
+field, a multi-document file, a missing or malformed example, any document
+shape), and the client, session, topology and identity plumbing. CloudFormation
+and STS answer through the CLI client's own lookups or `botocore.stub.Stubber`,
+and HTTP answers are real `requests.Response` objects.
 
 ``FleetData`` is the dashboard's only path to AWS and the GCO API. This file
 covers what every read and action relies on: ``describe_error`` (any failure

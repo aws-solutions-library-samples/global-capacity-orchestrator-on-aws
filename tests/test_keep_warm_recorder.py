@@ -1,4 +1,22 @@
-"""The health monitor's keep-warm idle recorder (gco.services.keep_warm_recorder).
+"""The health monitor's keep-warm idle recorder
+(`gco/services/keep_warm_recorder.py`) against fake clients that apply its
+merge patches: an idle node opens an interval on the Job whose pod finished
+last (DaemonSet and mirror pods ignored, a running pod keeps the node busy, no
+record without a Job in a job namespace, the same UID, or a readable Job), a
+later pass opens nothing more, the next pod closes it as `reused` (including a
+pod that ran entirely between passes), a node that is gone closes it as
+`reclaimed`, a new leader finds open intervals by their label, the predecessor
+pod never closes its own interval; gaps rebuilt from the pod list (one that
+began and ended between two passes is recorded as `reused`, each gap of a busy
+node goes to the Job that left it idle, a recorded gap sends no further read, a
+refused read is warned once and not retried, a failed read is retried next pass
+once per Job, a Job replaced by one of the same name is not charged, and the
+remembered gaps shrink with the pod lists); pod finish and start fallbacks,
+refused (once per namespace, not retried), vanished and conflicting patches, a
+replica without the Lease doing nothing, a failed pass never raising, and the
+Lease release; plus the health monitor's wiring: its own Lease and window from
+the environment, the pass off the event loop, the health loop running it after
+the ALB sync, and shutdown releasing the Lease.
 
 Each pass looks at the ``gco.aws/keep-warm`` nodes and the pods bound to each,
 rebuilds each node's idle gaps from those pods, records each gap on the Job

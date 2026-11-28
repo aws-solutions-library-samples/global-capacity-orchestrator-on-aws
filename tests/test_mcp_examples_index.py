@@ -1,5 +1,11 @@
 """
-Tests for the GCO MCP server's example-discovery surface.
+Tests for the GCO MCP server's example-discovery surface. Example-manifest
+discovery — `EXAMPLE_METADATA` enrichment (`keywords` / `instance_types` /
+`use_cases` / `related`), `find_examples` tool ranking,
+`docs://gco/examples/by-category/{category}` and
+`docs://gco/examples/by-use-case/{use_case}` resource paths, Hypothesis
+property tests covering keyword-match recall and `related` reference closure
+(every name in any `related` list resolves to a valid example key).
 
 Covers ``EXAMPLE_METADATA`` consistency (every metadata key resolves to a
 real ``examples/*.yaml`` file and every YAML file has a metadata entry),

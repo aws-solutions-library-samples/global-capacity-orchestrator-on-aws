@@ -1,4 +1,11 @@
-"""End-to-end Mission session driven to completion by a predicate criterion.
+"""End-to-end Mission session driven to completion by a `predicate` criterion
+declaring success when an iteration's `tool_results` has at least five entries
+and any entry has `score > 0.9`. Two non-obvious structural overrides:
+`MissionEngine._build_strategy` is monkey-patched to return a five-call
+Strategy each iteration (the deterministic Propose fallback synthesises a
+single-call Strategy, which can never satisfy the five-entry predicate), and
+the dispatcher's `score` field grows monotonically `0.10, 0.15, 0.20, ...`
+*across* the entire session rather than resetting per iteration.
 
 Walks one full Mission session through the engine without going near the
 MCP or CLI surfaces. A stub tool dispatcher returns a ``score`` field

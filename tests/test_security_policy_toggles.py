@@ -1,5 +1,7 @@
 """
-Tests for the configurable manifest_security_policy toggles on ManifestProcessor.
+Tests for the configurable manifest_security_policy toggles on
+ManifestProcessor. Security policy toggle configuration tests — verifies each
+toggle can be individually enabled/disabled
 
 Exercises each toggle from cdk.json's job_validation_policy.manifest_security_policy
 independently in both ON and OFF states: block_privileged, block_privilege_escalation,

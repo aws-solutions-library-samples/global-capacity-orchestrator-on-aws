@@ -1,5 +1,16 @@
 """
 Tests for gco/services/manifest_api.py — the FastAPI manifest service.
+`gco/services/manifest_api.py` core route set — `/`, `/healthz`, `/readyz`,
+`/api/v1/health`, `/api/v1/status`, `/api/v1/manifests`,
+`/api/v1/manifests/validate`, plus `ManifestSubmissionAPIRequest` /
+`ResourceIdentifier` request shapes. An autouse fixture seeds the auth
+middleware token cache so the real `AuthenticationMiddleware` runs end-to-end
+against `TestClient` traffic — same code path as production. Also pins that no
+route calls the synchronous Kubernetes client on the event loop: with a real
+`ManifestProcessor` whose client methods record whether they ran on the loop's
+thread, every job, manifest, template, health and policy route makes each of
+its client calls (typed, dynamic and the sandbox RuntimeClass read) in a worker
+thread and still answers with its usual status.
 
 Covers the create_app factory, the core route set (/, /healthz, /readyz,
 /api/v1/health, /api/v1/status, /api/v1/manifests, /api/v1/manifests/validate),

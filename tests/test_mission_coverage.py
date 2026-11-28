@@ -1,4 +1,14 @@
-"""Focused unit tests that backfill coverage gaps in the Mission package.
+"""Focused unit tests that backfill coverage gaps the rest of the corpus
+misses. Each test targets a narrow line range from `--cov-report=term-missing`:
+`gco_mcp/mission/predicate.py` comprehension target shadows / dunder-name
+rejections / dict `**` unpacking / sliced-with-step rejections,
+`gco_mcp/mission/sandbox.py` `_rewrite_mission_helpers` and
+`validate_script_ast` rejection branches,
+`gco_mcp/mission/audit.py::replay_audit_entries` shape reconstruction,
+`gco_mcp/resources/mission.py` non-filesystem report fallback and
+`_make_not_found` exception chain, and
+`gco_mcp/tools/mission.py::_strip_private_fields` plus the iterations-shape
+variant.
 
 Each test targets a narrow line range that was uncovered by the
 existing test corpus. The targets are taken straight from the

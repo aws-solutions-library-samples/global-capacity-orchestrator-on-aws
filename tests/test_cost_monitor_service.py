@@ -1,5 +1,12 @@
 """
-Tests for gco/services/cost_monitor.py — the cost-monitor service core.
+The cost-monitor core (`gco/services/cost_monitor.py`) — the OpenCost
+allocation client (one lazily built verifying `httpx2` client shared across
+threads, the `https://opencost-tls.monitoring.svc.cluster.local:9443` default,
+fail-closed while the internal CA is missing, released and rebuilt on close),
+row normalization, real pyarrow Parquet serialization, deterministic scheduled
+report keys, aligned window math, the CostMonitor orchestrator
+(generate/skip/list/status), the startup preload of the Parquet writer, and the
+environment factory.
 
 Covers the OpenCost allocation client (a verifying client per call that
 trusts a rotated internal CA from the next call,

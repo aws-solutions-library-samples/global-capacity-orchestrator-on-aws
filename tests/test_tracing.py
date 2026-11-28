@@ -1,4 +1,23 @@
 """Tests for gco.services.tracing and the trace fields it adds to JSON logs.
+`gco/services/tracing.py` and the trace fields `structured_logging` adds to
+JSON lines, with no network (an `httpx2.MockTransport` stands in for X-Ray,
+credentials are static fakes, spans are captured in memory). Pins the switches
+(only `GCO_TRACING_ENABLED=true` enables; a ratio outside 0–1 warns and falls
+back to 0.05; region from `REGION`, then the SDK variables), that inactive
+tracing imports no OpenTelemetry, botocore or httpx2, the one-warning disabled
+paths (no region, malformed region, non-https endpoint override, missing
+package, no credentials, unexpected setup error), one provider with W3C
+trace-context-only propagation, the trace-id ratio sampler shared by roots and
+remote parents (a caller's sampled flag can neither force nor suppress
+recording), server spans for API routes but not `/healthz`, `/readyz`,
+`/metrics`, `/api/v1/health`, client spans nested under the server span and
+carrying `traceparent` on, the exporter (one gzipped protobuf batch per export
+with SigV4 `Authorization`, `X-Amz-Date` and, with a session token,
+`X-Amz-Security-Token`; fresh credentials per attempt; bounded exponential
+retries on 429/5xx/transport errors inside the deadline; a warning at most once
+a minute; partial-success rejections reported; its own client never
+instrumented), and log lines carrying `trace_id`/`span_id`/`trace_sampled`
+after the default fields and before `extra`.
 
 Nothing here reaches the network: an autouse fixture swaps the exporter's
 default client for an ``httpx2.MockTransport`` standing in for X-Ray,

@@ -1,4 +1,17 @@
-"""A Studio user's first sign-in with a temporary password, and their removal with the Studio profile.
+"""A Studio user's first sign-in and removal. `gco analytics studio login`
+answers Cognito's `NEW_PASSWORD_REQUIRED` challenge with `--new-password`,
+`$GCO_STUDIO_NEW_PASSWORD` or a prompt on a terminal (stdout keeps only the
+URL), says what to do without either, and names a refused new password. `gco
+analytics users remove` deletes the user's Studio profile before the Cognito
+user, against a fake domain whose deletions finish as time passes: apps (each
+once, an app already deleting left to finish), then the spaces the profile
+owns, then the profile, a missing or untagged profile, one tagged for another
+user left in place, refused calls raised, resources already gone tolerated, a
+failed space deletion and a deletion that does not finish in time; the CLI
+keeps the Cognito user whenever the profile is not deleted,
+`--keep-studio-profile` deletes only the Cognito user, and JSON output is one
+document. Also the Cognito `sub` lookup and the Studio domain id from the stack
+output or, for an older stack, its domain name.
 
 ``gco analytics studio login`` answers Cognito's ``NEW_PASSWORD_REQUIRED``
 challenge (``--new-password``, ``$GCO_STUDIO_NEW_PASSWORD`` or a prompt on a

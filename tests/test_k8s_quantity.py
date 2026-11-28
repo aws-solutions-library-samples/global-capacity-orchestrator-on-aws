@@ -1,4 +1,14 @@
-"""``gco.k8s_quantity`` parses Kubernetes resource quantities as the API server does.
+"""``gco.k8s_quantity`` parses Kubernetes resource quantities as the API server
+does. `gco/k8s_quantity.py`, the one Kubernetes quantity parser behind the
+admission gate, the SQS consumer's gate, the health monitor, the Job metrics
+endpoint and the synth-time quota checks: the `resource.Quantity` grammar
+(signed decimals, `n u m k M G T P E` and `Ki`-`Ei` suffixes, decimal
+exponents, with `E` alone meaning exa), quantities written as YAML/JSON numbers
+or DynamoDB `Decimal`s, refusal of booleans, non-finite numbers, malformed
+strings and empty values, the int64 cap and its sign, the round-up conversions
+(`cpu_millicores` as `MilliValue()`, `memory_bytes` as `Value()`), whole-number
+device counts, negative quantities refused by every conversion, bounded error
+messages, and the standard-library-only import contract.
 
 The admission gate, the SQS consumer's gate, the health monitor, the Job
 metrics endpoint and the synth-time quota checks all read quantities through

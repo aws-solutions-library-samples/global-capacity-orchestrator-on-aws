@@ -1,4 +1,16 @@
-"""Alphabetical-order contracts for the documentation that is an inventory.
+"""Alphabetical-order contracts for the documentation that is an inventory: a
+declarative registry of file/module inventory tables (`.github/AUTOMATION.md`,
+`.github/scripts/README.md`, `cli/README.md`, `cli/commands/README.md`,
+`gco/{models,services,stacks}/README.md`,
+`gco_mcp/{resources,tools}/README.md`, `lambda/README.md`, the numbered and
+post-Helm applier manifest tables, `scripts/README.md`, the ADR index), of
+file-named heading sequences (composite actions, `.github/config`, MCP tool
+modules, the `docs/CLI.md` command groups), and of every workflow header that
+announces `Jobs (alphabetical by display name)` — which must also list every
+job exactly once, matrix suffixes aside. Case-insensitive, natural where names
+carry ordinals, directories after files where mixed; failures name the first
+misplaced entry and print the expected order. Every registered anchor must
+resolve, so a renamed heading fails instead of un-enforcing the contract.
 
 Some documentation is read top to bottom; some is scanned for one name. The
 second kind — file inventories in package READMEs, the per-module MCP tool

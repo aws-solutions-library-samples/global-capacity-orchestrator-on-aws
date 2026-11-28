@@ -1,4 +1,15 @@
-"""Floci E2E: the real live-validation harness against the emulator.
+"""Floci emulator layer, deepest stage: runs the real `gco release validate
+--emulator-endpoint` command, which executes the unmodified live-validation
+harness as a subprocess against the emulator inside CI — the verified emulator
+opt-in in `require_local_execution`, full preflight (git identity pinning, STS
+account verification, EC2 region discovery, `cdk list` over the real cloud
+assembly, per-region CDKToolkit health, fresh-run refusal of pre-existing
+project stacks), baseline capture, report/checkpoint writing, and
+PARTIAL-status semantics for subset runs — started with `--eks-capabilities
+all`, so the real synth carries the run-scoped ACK and kro capability overrides
+and the static identity records them; plus the negative path proving an account
+mismatch fails the run and still writes its report. Requires the Node CDK
+toolchain.
 
 This is the deepest layer of the Floci suite: it executes ``gco release
 validate --emulator-endpoint`` — the actual operator command — which runs

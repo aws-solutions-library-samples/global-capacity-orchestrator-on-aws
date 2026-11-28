@@ -1,4 +1,9 @@
-"""Focused unit tests for ``cli/analytics_user_mgmt.py``.
+"""Focused unit tests for ``cli/analytics_user_mgmt.py``. Tests for the Cognito
+authentication and auto-discovery helpers in `cli/analytics_user_mgmt.py` (used
+by `gco analytics studio login`), the Studio username rule (equal to the
+presigned-URL Lambda's), the same-name-ignoring-case lookup across every
+`ListUsers` page, and reading the Lambda's error token from a failed
+`/studio/login` response
 
 The happy-path flows are already covered through the Click-level tests in
 ``tests/test_analytics_cmd.py`` — this module adds targeted tests for the

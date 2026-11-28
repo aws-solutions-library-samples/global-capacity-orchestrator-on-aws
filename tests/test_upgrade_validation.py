@@ -1,4 +1,33 @@
-"""Offline coverage for the upgrade-validation harness (``scripts/upgrade_validation``).
+"""Offline coverage for the upgrade-validation harness
+(``scripts/upgrade_validation``). `scripts/upgrade_validation/`: The upgrade
+harness, which deploys the previous release with its own `gco`, runs its `gco
+upgrade` to the checkout, and verifies the result. Against a real temporary git
+repository: the private mirror holding only the base tag and the candidate
+(objects borrowed through alternates, a moved branch or tag refused), the
+detached clone at the base tag under `umask 022`, the synthetic release tag
+created only in the mirror (idempotent, never in the operator's repository),
+the run tag and run-scoped context merged into cdk.json, and the workspace
+marker that keeps any other directory from being cleared. Real subprocesses
+cover `run_logged`: output logged, echoed and kept, `umask 022`, a timeout and
+a SIGTERM-ignoring command stopped by their process group, and an interrupted
+harness stopping the command before re-raising. Also the cloud-assembly reader
+(properties and metadata stack tags), the scrubbed and pinned command
+environment, the `gco -o json` result document (after streamed output,
+unwrapped from the plain-text envelope), the sentinel template's retries,
+conflict read-back, drift, creation-time and deletion rules, every action
+against fakes (the preflight's base pinning and interrupted-phase recovery,
+`prepare`'s assembly and tag checks, `deploy`'s refusal to let either release's
+image mirror create a repository the baseline lacks, the phase bookkeeping that
+adopts whatever a failed or crashed command left and never reruns a resumed
+one, the `upgrade --check` plan validation, and each promise `verify-upgrade`
+checks, reported together), the entry point's base-release default and
+workspace removal, and the registry in lockstep with
+`docs/UPGRADE_VALIDATION.md` and the package README. The run's targets are the
+checkout synthesized under the base release's cdk.json (the context `prepare`
+writes, read from the base commit, the app run with it from a file into the
+checkout's `cdk.out`, a stale assembly removed first, a failed synth stopping
+the preflight), and the base release is pinned before the release preflight
+lists them.
 
 The harness deploys the previous release with that release's own ``gco``,
 upgrades it to the checked-out commit with ``gco upgrade``, verifies the

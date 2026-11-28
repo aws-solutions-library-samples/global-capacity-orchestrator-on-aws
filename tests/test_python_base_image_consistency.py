@@ -1,4 +1,6 @@
-"""Python base-image pins stay consistent across service containers and root images.
+"""Python base-image pins stay consistent across the service containers and the
+root images (`Dockerfile.dev` and `Dockerfile.dashboard`), all found through
+the image discovery in `gco/service_images.py`.
 
 The platform's service containers and the root images (the dev image and the
 dashboard image) all build from a single pinned

@@ -1,4 +1,12 @@
 """Engine-level happy-path and failure-path tests for ``MissionEngine``.
+`MissionEngine.run_iteration` happy path and failure paths against a real
+`FilesystemBackend(tmp_path)` — one normal `continue` iteration with all five
+phases `succeeded`, completion-on-criteria-met (Final_Report written next to
+the session JSON), `max_iterations=1` terminating on the first call, an empty
+`tool_allowlist` failing Propose with
+`MissionEngineError("propose_no_tool_available")` and the engine refusing
+subsequent calls with `session_failed`, and the per-iteration five-call
+`mission_phase_event` audit cadence.
 
 Five end-to-end cases that exercise ``MissionEngine.run_iteration``
 through a real :class:`FilesystemBackend` against ``tmp_path``, with

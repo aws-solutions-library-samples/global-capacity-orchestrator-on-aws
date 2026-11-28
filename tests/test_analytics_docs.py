@@ -1,4 +1,12 @@
 """Checks that keep ``docs/ANALYTICS.md`` in step with what the code does.
+Keeps `docs/ANALYTICS.md` in step with the code: every `section (x)` reference
+is a link to that section's heading (no plain references, which named a missing
+section and the wrong one before), the Studio sections' code blocks run only
+what the Studio execution role can (no `pip install -e`, `python -m
+mcp.run_mcp`, `jobs submit-direct`, `jobs submit-sqs`, `inference deploy` or
+`capacity`), the in-Studio `uv tool install` pins Python 3.14 and a `GCO_REF`
+equal to `VERSION`, and every MCP server example runs a `[project.scripts]`
+console script with no `args` or `cwd`
 
 Each test pins a way the guide went wrong before:
 

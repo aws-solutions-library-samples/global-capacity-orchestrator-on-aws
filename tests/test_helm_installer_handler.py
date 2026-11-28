@@ -1,4 +1,23 @@
-"""Unit tests for the helm-installer Lambda handler.
+"""`lambda/helm-installer/handler.py` — `run_helm` timeout handling,
+`_clear_stuck_release` preflight that recovers releases wedged in
+`pending-install` / `pending-upgrade` / `pending-rollback` state from a prior
+interrupted deploy, and `install_chart` integration against the preflight
+(never invokes the legacy `helm rollback --wait` path that hangs on stuck
+operators). Pre-uninstall custom-resource purges for finalizer-bearing charts
+(`CHART_CUSTOM_RESOURCE_API_GROUPS`: KEDA, Kueue, Argo CD, Crossplane and the
+Slinky cluster): the `helm status` gate that runs no kubectl at all when GCO's
+release is absent and fails closed when the lookup errors, discovery-driven
+delete ordering (namespaced then cluster-scoped; Argo CD in its release
+namespace only) while the finalizer-clearing controller is still live,
+purge-before-`helm uninstall` sequencing, and the self-healing path where a
+stalled `delete --wait` strips finalizers from survivors and retries once (the
+wedged-Terminating-CRD state that deadlocked live run sched241-350ffc7d's
+teardown) — including namespaced-instance patching and tolerance of resource
+types that vanish mid-strip. The legacy custom-resource path decodes the
+JSON-string `Charts` property with its types and reports a malformed one as
+FAILED. The EKS bearer token presigns the STS client's resolved endpoint
+(aws-cn's `.amazonaws.com.cn` host, checked offline with real botocore). Mocks
+`subprocess.run` directly; does not invoke helm or kubectl.
 
 Focus areas:
 - ``run_helm`` maps ``subprocess.TimeoutExpired`` to a typed

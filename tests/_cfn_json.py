@@ -1,4 +1,7 @@
-"""Decode a synthesized ``Stack.to_json_string`` property back into data.
+"""`decode_cfn_json()`: turns a synthesized `Stack.to_json_string` property (a
+plain string, or an `Fn::Join` of JSON fragments and intrinsics) back into data
+with its JSON types, each intrinsic back in place, for template assertions on
+the Helm custom resources' `Charts`.
 
 CDK renders a JSON string that embeds tokens as an ``Fn::Join`` of literal
 JSON fragments and intrinsics (a string with no tokens stays a plain string).

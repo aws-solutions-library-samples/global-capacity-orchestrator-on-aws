@@ -1,4 +1,15 @@
-"""Guardrail test that fails if Python 3.15 deprecation surface appears in the codebase.
+"""Guardrail test that fails if Python 3.15 deprecation surface appears in the
+codebase. Walks the production tree (`gco_mcp/`, `cli/`, `gco/`, `lambda/`,
+`tests/`, `dockerfiles/`, project README) and fails if any pattern Python 3.15
+soft-deprecates re-appears: `collections.abc.ByteString`, `typing.ByteString` /
+`no_type_check_decorator`, `cProfile` import, `glob.glob0` / `glob1`,
+`platform.java_ver`, `load_module` / `find_module` / `zipimporter`,
+`NamedTuple` keyword-argument syntax, zero-field `TypedDict("Name")`, and bare
+`re.match(` calls outside two intentional carve-outs. Failures are emitted as
+`path:line: [pattern] line-content`. A companion drift assertion requires the
+filename to target the minor immediately after `[project].requires-python`;
+raising the floor from 3.14 to 3.15 therefore fails until this suite is renamed
+and updated for Python 3.16 deprecations.
 
 The Python 3.15 release schedule soft-deprecates a number of stdlib symbols and
 syntactic forms. This test walks the production tree, plus the project README, and

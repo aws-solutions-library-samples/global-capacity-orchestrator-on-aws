@@ -1,4 +1,13 @@
-"""Behavioral coverage for the jobs CLI policy and safety boundaries.
+"""Behavioral coverage for the jobs CLI policy and safety boundaries. `gco
+jobs` Click policy and safety behavior with AWS, Kubernetes, and queue seams
+mocked — submission warnings, waits, labels, and priority bounds; non-blocking
+advisory prechecks; offline/no-AWS and online/deployed policy rendering; output
+and error state matrices (`jobs list --all-regions` exits 1 when the global API
+reports an unreadable Region, refuses a `--limit` above the global API's
+1000-job page before any request, a bound `--region` lists do not have, and
+names the aggregator's reason when the listing fails; `jobs queue-status
+--all-regions` names each Region it could not read and exits 1); and
+fail-closed destructive confirmations.
 
 All AWS, Kubernetes, and queue boundaries are mocked.  The tests exercise the
 operator-visible contracts: advisory checks never block submission, offline

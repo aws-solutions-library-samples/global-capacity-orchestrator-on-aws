@@ -1,4 +1,14 @@
 """Architecture guards for the live-release-validation harness.
+`scripts/live_release_validation/` (architecture): Architecture guards that
+keep the harness from collapsing back into one 6,900-line module: every
+registry action has exactly one owning module and is exported from
+`actions/__init__.py`; the registry agrees with the contract table in
+`docs/LIVE_RELEASE_VALIDATION.md` on action names, order, and dependencies;
+dependencies are declared in an executable order; layer imports flow one way
+(`actions` → `checks`/`cleanup`/`ownership` → root) so the graph cannot go
+cyclic and only `runner.py`/`__main__.py` import `registry`; no module exceeds
+the review-size ceiling; and every module, action handler, and README guidance
+section stays documented.
 
 The harness used to be one 6,900-line ``actions.py``. These tests keep it from
 drifting back and keep its moving parts honest with each other, so the failure

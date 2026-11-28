@@ -1,4 +1,12 @@
-"""CLI tests for the ``gco mission`` subcommand group.
+"""CLI tests for the `gco mission` subcommand group through `CliRunner`. Each
+test points the module-level `_BACKEND_INSTANCE` at a per-test `tmp_path` so
+sessions don't leak across cases, and sets `GCO_ENABLE_MISSION` per-test
+through `monkeypatch` so the gate doesn't block the subcommand under test.
+Covers `start` (creates a session), `start --run` (runs to completion
+synchronously), `status` against an unknown id (exits 1 with a
+`session_not_found` envelope on stderr), `list --output table`, and the
+`--max-iterations -1` opt-out sentinel acceptance plus the rejection of
+`--max-iterations 0`.
 
 Drives the Click subcommands through ``CliRunner`` against a
 ``FilesystemBackend`` rooted at ``tmp_path``: every test points the

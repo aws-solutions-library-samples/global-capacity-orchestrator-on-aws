@@ -1,4 +1,8 @@
-"""MCP confinement and cancellation tests for local S3 storage sync."""
+"""S3 storage MCP wrappers and shared local-path confinement — model-upload
+versus sync gating, short-path resolution beneath `GCO_STORAGE_LOCAL_ROOT`,
+identity-bound sync contracts, traversal/symlink rejection, `--` argv
+boundaries, and async CLI cancellation handling.
+"""
 
 from __future__ import annotations
 

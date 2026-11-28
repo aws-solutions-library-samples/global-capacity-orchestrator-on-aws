@@ -1,5 +1,15 @@
 """
-Tests for ``cli/commands/analytics_cmd.py``.
+Tests for ``cli/commands/analytics_cmd.py``. CLI tests for `gco analytics
+enable/disable/status/users/studio login/doctor` including the toggle
+round-trip Hypothesis property, the `--hyperpod` (deprecated; it still writes
+the key and warns that it changes nothing) and `--canvas` sub-toggle flags
+(individually and combined), a `disable` test that proves `canvas.enabled=true`
+survives a disable/enable cycle, `users add` refusing a username SageMaker
+cannot use as a profile name or one that differs only in case from an existing
+user's (no user is created), `studio login` printing the Lambda's error token
+and what to do about `UnsupportedUsername` / `UserProfileOwnedByAnotherUser`,
+and a `cdk synth` integration test that exercises the full analytics pipeline
+from CLI toggle to template
 
 Covers:
 * ``enable`` / ``disable`` / ``status`` against a temporary ``cdk.json``.

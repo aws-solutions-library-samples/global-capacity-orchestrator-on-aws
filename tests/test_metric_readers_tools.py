@@ -1,4 +1,8 @@
-"""Success-path tests for the metric-reader MCP tool wrappers.
+"""Success-path tests for the metric-reader MCP tool wrappers. The job-log
+tests feed the reader what `_run_cli` really returns: the real `gco --output
+json jobs logs` output (CliRunner, job manager mocked), i.e. the `{"status":
+"ok", "output": "<log>"}` envelope, so JSON-key and regex extraction run over
+the log lines.
 
 The pure ``metric_readers`` package is exercised in isolation by its sibling
 test modules; this file pins down the *tool* surface in ``gco_mcp/tools/metrics.py``

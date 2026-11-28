@@ -1,4 +1,9 @@
 """The inference monitor's metrics listener can be narrowed to loopback.
+`start_metrics_server`'s keyword-only `host`: it defaults to every interface
+for bare local runs, reaches `prometheus_client.start_http_server` as the bind
+address, and a loopback listener serves the collector — the bind the deployed
+inference monitor uses (`METRICS_HOST=127.0.0.1`) behind its
+`metrics-tls-proxy` sidecar.
 
 The deployed monitor sets ``METRICS_HOST=127.0.0.1`` so its plaintext
 Prometheus endpoint is reachable only inside the pod; the ``metrics-tls-proxy``

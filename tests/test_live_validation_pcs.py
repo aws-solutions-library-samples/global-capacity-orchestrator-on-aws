@@ -1,4 +1,26 @@
-"""Tests for the AWS PCS pieces of the live release validation harness.
+"""`scripts/live_release_validation/{checks/pcs.py,actions/preflight.py,cleanup/pcs_nodes.py}`:
+The AWS PCS pieces of the live release validation harness. `checks/pcs.py`: the
+canonical `pcs_overrides` the release run carries, the merged block (cdk.json,
+its `pcs_regions` overlay, then the override; an invalid block named), the
+enablement and its source, and the probe against a scripted
+`make_authenticated_request` — the `/api/v1/slurm/backends` listing (missing or
+erroring `pcs`, not `ACTIVE`, REST off, a version the API does not speak, a
+name or version other than the block's, `selection_required` / `default` wrong
+for the backends present), the submission body and its answer, the job polled
+to `COMPLETED` with a deduplicated state history (a terminal failure named with
+its reason, the run's job timeout), the slurmdbd record (lag tolerated, a
+failed state or a lost attribution refused, a record that never arrives), the
+real `gco slurm output --backend pcs` argv read back through a patched
+`subprocess.run` (transient failures retried, non-JSON, a missing marker, all
+attempts failing), the read skipped without a managed login node, an existing
+cluster probed without the managed expectations, and HTTP / non-JSON /
+non-object transport answers. `actions/preflight.py::_pcs_preflight`: every
+Region with PCS on checked with the merged block and the run's session, Regions
+without PCS recorded, a failing check named. `cleanup/pcs_nodes.py`: the wait
+for PCS-launched instances to leave `shutting-down` and for their tagged root
+volumes to finish deleting (the EC2 filters for both, the poll count, nothing
+to wait for, a lone `deleting` volume, nodes and volumes still present at the
+deadline named, an instance or volume without an ID refused).
 
 ``checks/pcs.py`` is the probe behind the ``schedulers`` action's ``pcs``
 entry and the ``pcs_overrides`` CDK context every release run carries;

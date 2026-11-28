@@ -1,5 +1,20 @@
 """
-The MCP server role (``McpServerRole``) on the regional stack.
+The MCP server role (`McpServerRole`, `GCO_MCP_ROLE_ARN`) on one regional-stack
+synthesis: exactly the statements `gco/stacks/mcp_role_permissions.py` derives
+from the default MCP tools (GCO API invoke per API Region, job queues per
+workload Region, project-scoped stack/parameter/cluster/repository/log-group
+reads, the model bucket listing, the capacity-history query, the
+inference-endpoints scan `images_orphans` makes (recorded from the code's own
+DynamoDB call) and the record reads, read-only calls without resource scoping),
+reads only besides the GCO API, job submission, Bedrock and Logs Insights
+queries, no role assumption or pass; every default inference tool and the
+`gco://inference/{endpoint_name}` resource run in-process on moto (an `acme`
+deployment) with their DynamoDB calls recorded: a tool the role covers makes
+only granted calls, and each tool listed outside the role makes a `PutItem` or
+`UpdateItem` the role does not grant; the account trust policy; the EKS access
+entry (view policy plus the group `02-rbac.yaml` binds to node and NodePool
+reads); nothing with `mcp_server.enabled=false`; and that every default tool
+the role leaves out is registered and named in gco_mcp/README.md.
 
 With ``GCO_MCP_ROLE_ARN`` set, the MCP server and every ``gco``/``kubectl``
 process it starts run as this role, so it must grant what the default

@@ -1,4 +1,17 @@
-"""Tests for ``.github/scripts/render_coverage_badges.py``.
+"""The badge renderer (`.github/scripts/render_coverage_badges.py`) that
+`pages.yml` runs to write the README's three shields.io endpoint files. Each
+reader is checked against the document its gate produces and against documents
+that are not it: coverage.py's `totals.percent_covered` (missing totals,
+non-numeric or boolean values, unparseable or non-object JSON, a missing file),
+the shell checker's `summary.json` (a run recording a failed floor — or no
+verdict at all — is refused rather than badged; a missing percent), and an lcov
+tracefile (lines and branches summed across every `SF:` record; exact at the
+floor; no records, nothing to measure, or a malformed count rejected). The
+colour rule is the floor and nothing else (99.96% displays as 100.0% but stays
+red); `main()` writes exactly the three files with the labels the README uses,
+writes nothing when any input is broken, and requires every input. A
+repo-facing test pins the three file names to what `pages.yml` publishes and
+the README reads.
 
 The renderer turns three differently shaped coverage documents into three
 shields.io endpoint files for the README. What matters is that each reader

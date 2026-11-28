@@ -1,14 +1,34 @@
-# CDK synthesis tests for the mission-memory add-on folded into
-# GCOGlobalStack (gated by mission_memory.enabled, ON by default in the
-# shipped cdk.json; the shared MockConfigLoader disables it so unrelated
-# stack tests keep their pre-feature templates).
-#
-# The vector index cannot be expressed in CloudFormation, so the enabled
-# assertions target the Custom::AWS resource's Create/Delete payloads —
-# NOT AWS::DynamoDB::Table properties, where no vector configuration will
-# ever appear. The disabled test asserts the template is byte-identical to
-# a pre-feature synth: with the feature shipped on by default, the
-# disabled path is the compatibility contract.
+"""CDK synthesis tests for the mission-memory add-on in
+gco/stacks/global_stack.GCOGlobalStack (present when `mission_memory.enabled`,
+absent otherwise) — table shape (PAY_PER_REQUEST, PITR, TTL, AWS-managed
+encryption), the `AwsCustomResource` vector-index Create payload (index name,
+embedding attribute, filter/projection schema resolved through nested
+`Fn::Join`s), the pre-created index role's exact-ARN scoping, SSM parameter
+names, backup-plan selection, and the disabled state contributing zero
+`MissionMemory` resources. Three live-deploy regression guards:
+`InstallLatestAwsSdk: true` is pinned (the Lambda runtime's bundled JS SDK
+predates vector indexes and silently drops `VectorIndexUpdates`, failing the
+create), the absence of any on-delete call is pinned (it makes rollback a
+no-op, and an index delete would park the table in `UPDATING` — the deadlock
+that wedged the vector store's global table live on 2026-08-14; this table is
+single-region so the hazard is latent, and the call sites are kept identical so
+the fix cannot be half-applied), and the synthesized Create payload is walked
+recursively against botocore's `UpdateTable` model (unknown members and missing
+required members both fail — the second live failure was a nested
+`VectorConfiguration` draft shape whose members serialized as nulls).
+
+CDK synthesis tests for the mission-memory add-on folded into GCOGlobalStack
+(gated by mission_memory.enabled, ON by default in the shipped cdk.json; the
+shared MockConfigLoader disables it so unrelated stack tests keep their
+pre-feature templates).
+
+The vector index cannot be expressed in CloudFormation, so the enabled
+assertions target the Custom::AWS resource's Create/Delete payloads — NOT
+AWS::DynamoDB::Table properties, where no vector configuration will ever
+appear. The disabled test asserts the template is byte-identical to a
+pre-feature synth: with the feature shipped on by default, the disabled path is
+the compatibility contract.
+"""
 
 import json
 

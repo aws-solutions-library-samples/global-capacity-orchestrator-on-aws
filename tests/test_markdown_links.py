@@ -1,4 +1,18 @@
-"""Repository-wide Markdown link guard.
+"""Repository-wide Markdown link guard for every tracked `.md` outside `wiki/`
+(the wiki pages are validated by the strict Zensical build and `test_wiki.py`),
+plus `wiki/README.md` — the directory README is left out of the tree Zensical
+builds and its links resolve against the source tree like every other README's,
+so it is the one wiki file scanned here. Proves that relative path links,
+images, and HTML `src`/`href` targets resolve to paths inside the checkout;
+that same-file and cross-file `#fragment` links match a heading under GitHub's
+slug rules (underscores survive, punctuation is dropped, duplicates get `-1`,
+`-2` suffixes) or an explicit `<a id>`; and that
+`github.com/<org>/<repo>/blob|tree/main/<path>` deep links (bracketed,
+autolinked, or bare) name existing paths. Fenced code, inline code spans, and
+HTML comments are never scanned; external URLs are deliberately out of scope
+(no network in unit tests). Asserts a sanity floor on the number of files and
+links discovered so an empty scan fails instead of passing vacuously, and
+self-tests the slugger against known GitHub anchors.
 
 Every tracked Markdown file outside ``wiki/`` is scanned and three classes
 of link are proven to resolve against the checkout:

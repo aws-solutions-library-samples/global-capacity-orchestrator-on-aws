@@ -1,4 +1,13 @@
-"""A Region without GPU nodes is not idle GPU capacity.
+"""A Region without GPU nodes is not idle GPU capacity: the checker reads the
+health monitor's `ClusterGpuAllocatable` and `ClusterGpuRequested` (newest
+datapoint, never a negative free count, unread when a series is missing or a
+read fails, with the telemetry untouched) into `RegionCapacity.total_gpus` and
+`available_gpus`; a producer/consumer contract pins the checker's queries to
+the publisher's exact series; the simple and weighted recommendations say `no
+GPU nodes running` instead of `100% GPU available` and carry the counts; `gco
+capacity status` shows `none` with a footnote, the verbose ranking `gpu=none`,
+the `gco status` document and text carry the counts, the capacity advisor's
+prompt and the mission environment block pass them.
 
 The health monitor's ``ClusterGpuUtilization`` share is 0 both for a cluster
 with no GPU nodes and for one whose GPUs are all free. It also publishes the

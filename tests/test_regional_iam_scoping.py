@@ -1,4 +1,25 @@
-"""Least-privilege IAM and network scoping of the regional stack's Lambdas and roles.
+"""Least-privilege IAM and network scoping of the regional stack's Lambdas and
+roles, against one real `GCORegionalStack` synthesis from the checked-in
+`cdk.json` (the Helm installer included, service images stood in): the
+kubectl-applier and Helm installer roles hold exactly `eks:DescribeCluster` on
+the cluster, `ssm:PutParameter` on `/<project>/addons/*` and the tracing grant,
+and their handlers assume no role and list no clusters; the role every
+`AwsCustomResource` runs as holds `ssm:GetParameter` on exactly the parameters
+those custom resources read, and no custom resource attaches its own policy;
+the GA registration and deregistration Lambdas reach only this Region's
+`/<project>/alb-hostname-<region>` parameter and its endpoint group and
+accelerator (and no Global Accelerator action where the partition has none);
+and the EKS cluster security group admits no CIDR, the registration Lambda by
+its own security group; the FSx CSI driver role holds only
+`fsx:DescribeFileSystems` on the stack's file system; the regional bucket key
+names no `s3`, `logs` or `logging.s3` service principal (only CDK's account
+statement: the access-logs bucket is SSE-S3); the drift-detection role holds
+the documented drift actions (stack actions on the stack's own ARN) and the
+read-handler permissions of every resource type in the default and
+all-data-services templates (`gco/stacks/drift_read_permissions.py` must map
+each type), with bucket, parameter and function reads on the stack's own
+resources, no secret value, decrypt or role pass, and inline policies inside
+IAM's 10,240-character role limit.
 
 One real synthesis of ``GCORegionalStack`` from the checked-in ``cdk.json``
 (the Helm installer included, service images stood in), then one test per

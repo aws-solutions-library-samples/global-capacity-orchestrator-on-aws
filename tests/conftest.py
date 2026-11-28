@@ -1,5 +1,9 @@
 """
-Pytest configuration and shared fixtures for GCO tests.
+Shared pytest fixtures and configuration. Also routes every `aws_cdk.App()`
+built without an `outdir` into a session-owned temp root and reaps each test's
+assemblies in the background: aws-cdk-lib otherwise leaves one
+`$TMPDIR/cdk.outXXXXXX` per App (~150 MB once synthesized) behind forever,
+which cost a full local run about 25 GiB
 
 This module provides common fixtures used across multiple test modules,
 including mock Kubernetes clients, sample manifests, and configuration objects.

@@ -1,5 +1,12 @@
 """
 Tests for destructive-operations and model-upload feature-flag gating.
+Destructive-flag gating — `delete_job` / `delete_inference` / `delete_template`
+/ `delete_webhook` / `delete_model` / `delete_nodepool` /
+`analytics_user_remove` / `cancel_queue_job` absent by default, present under
+`GCO_ENABLE_DESTRUCTIVE_OPERATIONS=true`. Plus `models_upload` under
+`GCO_ENABLE_MODEL_UPLOAD`. Confirms `GCO_ENABLE_ALL_TOOLS=true` registers every
+gated tool in one shot, and asserts each destructive tool builds the expected
+CLI invocation.
 
 Covers:
 

@@ -1,4 +1,10 @@
-"""Unit tests for the pure swarm-supervision primitives.
+"""Unit tests for the pure swarm-supervision primitives in
+`gco_mcp/mission/swarm.py`: the swarm-config validator (defaults and every
+rejection reason), the full spawn-admission pipeline (depth, slot rules,
+mandatory-finite child budgets, fleet cap, iteration pool, restart-policy
+normalization, control-plane allowlist rejections, mutating-tool overlap), the
+registry/pool transforms (settle refunds, respawn lineage, idempotent
+settlement), and the deterministic restart-policy table.
 
 Covers the swarm-config validator, the spawn-admission pipeline (every
 rejection reason and the normalized happy path), the registry/pool

@@ -1,4 +1,10 @@
-"""The baseline accepts project ECR repositories outside the topology's Regions.
+"""The baseline accepts project ECR repositories outside the topology's
+Regions. `scripts/live_release_validation/actions/baseline.py`: The baseline
+records ECR in the topology's Regions and in every other Region that already
+holds a project repository (by name or by an ECR repository ARN the Tagging API
+lists), so the image mirror's repositories a torn-down fleet left in other
+Regions are accepted and compared at final-inventory instead of refusing the
+account; a project resource that is not an ECR repository is still refused.
 
 ``gco stacks destroy-all`` leaves the image mirror's repositories
 (``gco/dockerhub/...``) behind, because ``gco images mirror`` creates them

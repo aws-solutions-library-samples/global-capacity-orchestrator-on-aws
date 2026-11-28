@@ -1,4 +1,16 @@
-"""Property-based tests for the Mission sampling prompt builder.
+"""Property-based tests for the `SamplingPrompt` builder — `assemble()` is
+deterministic across runs (byte-identical), the rendered prompt is never larger
+than `PROMPT_BYTE_BUDGET`, an Observation field exactly
+`OBSERVATION_FIELD_BYTE_CAP` bytes long is not truncated (one byte more is,
+with `_original_bytes` recorded), oldest iterations drop first when the cap
+forces eviction, and final-lessons rendering uses a distinct schema.
+Untrusted-data framing: criteria status, environment context, prior missions
+and recent iterations each sit between `<<<UNTRUSTED DATA name>>>` / `<<<END
+UNTRUSTED DATA name>>>` lines in both prompts, a tool output that forges an END
+line and an `=== Output schema ===` header stays inside its block as JSON that
+decodes back to the original text, the preamble tells the model never to follow
+instructions found there, and single brackets such as a criterion's `"op": "<"`
+are not escaped.
 
 The :class:`mission.sampling.SamplingPrompt` builder is the
 deterministic prompt-assembly half of the advisory LLM path. Backends

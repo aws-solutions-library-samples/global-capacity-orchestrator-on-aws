@@ -1,4 +1,16 @@
-"""Tests for the Slurm backend seam: ``slurm_backends``, backend resolution and ``/backends``.
+"""Tests for the Slurm backend seam: ``slurm_backends``, backend resolution and
+``/backends``. The Slurm backend seam: the `SlurmBackend` protocol and
+`SlinkyBackend` (both defined in `gco/services/slurm_client.py`, re-exported by
+`gco/services/slurm_backends.py`) keeping the in-cluster behaviour
+(Secret-backed token, `X-SLURM-USER-NAME`/`X-SLURM-USER-TOKEN`, the fixed
+`SLURM_RESTAPI_URL`), and the registry in `slurm_backends.py` — `build_backend`
+by name and the per-backend `get_client` cache, including the legacy
+`GCO_SLURM_ENABLED=true` pod still getting one Slinky client;
+`gco/services/slurm_client.py`'s backend resolution — `GCO_SLURM_BACKENDS` as a
+comma list with the legacy `GCO_SLURM_ENABLED=true` read as `slinky`, an
+explicit unknown backend → 400, an explicit disabled one → 404 with its
+enablement remedy, an omitted backend resolving when one is on and refused
+(400) when both are, nothing on → the disabled 404.
 
 The API can front two Slurm clusters, the Slinky one on the EKS cluster and an
 AWS PCS one in the VPC. These tests pin the rules that decide which one a

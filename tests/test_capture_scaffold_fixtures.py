@@ -1,4 +1,11 @@
-"""Hermetic tests for broad Bedrock scaffold-fixture discovery."""
+"""Hermetic tests for broad Bedrock scaffold-fixture discovery. Hermetic
+contracts for `scripts/capture_scaffold_fixtures.py` — active text-generation
+filtering, inference-profile geography preference and model-line deduplication,
+existing-fixture skipping, explicit-model ordering, list-only zero-invocation
+behavior, the bounded discovery timeout, and semaphore-limited model
+concurrency. Catalog and capture seams are stubbed; no AWS credentials, network
+calls, or paid inference are used.
+"""
 
 from __future__ import annotations
 

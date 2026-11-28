@@ -1,5 +1,11 @@
 """
-Static contract for the S3 bucket naming policy (ADR-0005).
+Static contract for the S3 bucket naming policy
+([ADR-0005](../docs/adr/0005-cloudformation-generated-s3-bucket-names.md)): no
+`s3.Bucket`/`CfnBucket` in any stack sets a physical name, no stack f-string
+reconstructs a `<project>-<bucket>-<account>-<region>` name, `constants.py`
+exposes no `*_bucket_name` helper, and every bucket owner (global, regional,
+monitoring) publishes the full `/name`, `/arn`, `/region` SSM identity its
+consumers resolve. Reads sources, no synth.
 
 S3 bucket names live in one global namespace and a deleted name is not reliably
 reusable, so no GCO stack may pin a physical bucket name: every bucket takes the

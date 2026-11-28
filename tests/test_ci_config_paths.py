@@ -1,4 +1,11 @@
-"""Guard against stale path references in CI configuration.
+"""Guard against stale path references in CI configuration. Guards CI config
+against stale path references left by a package rename (the `mcp` to `gco_mcp`
+move broke the CodeQL autobuilder with FileNotFoundError). Asserts every
+`paths:` entry in `.github/codeql/codeql-config.yml` is a real directory, every
+`--cov=<pkg>` target across `.github/workflows/*.yml` resolves to an existing
+top-level directory, and every `[tool.coverage.run] source` dir in
+`pyproject.toml` exists. Catches the silent failure mode where a renamed
+package leaves coverage recording nothing and CodeQL crashing at scan time.
 
 A package rename (for example mcp to gco_mcp) can leave a CI config pointing
 at a directory that no longer exists. The CodeQL autobuilder then crashes with

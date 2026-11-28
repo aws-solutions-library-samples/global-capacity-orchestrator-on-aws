@@ -1,5 +1,15 @@
 """
-Tests for gco/stacks/regional_stack.GCORegionalStack.
+`gco/stacks/regional_stack.GCORegionalStack` —
+[VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html),
+[EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html)
+cluster, [EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html),
+optional FSx, kubectl-applier Lambda, helm-installer Lambda, MCP role, drift
+detection, and the NetworkPolicy / RBAC apply pipeline against a
+`MockConfigLoader`. Pins default and tuned inference TLS CPU/HPA
+`ImageReplacements`, including a real ConfigLoader-to-rendered-YAML
+quantity/integer contract. Patches `DockerImageAsset` and the helm-installer
+builder so tests don't need a Docker daemon. The `MockConfigLoader` here is
+reused by sibling test files.
 
 Synthesizes the regional stack — VPC, EKS cluster, EFS, optionally FSx,
 kubectl-applier Lambda, helm-installer Lambda, the MCP role, drift

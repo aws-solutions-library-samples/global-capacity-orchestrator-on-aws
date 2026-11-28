@@ -1,4 +1,17 @@
-"""Guard: trailing comments that were aligned into a column stay in it.
+"""Trailing comments that were padded into one column stay in it. Walks every
+tracked TOML, YAML, shell, Dockerfile, ignore-list and requirements file, `//`
+comments in JavaScript, and the fenced code blocks of every Markdown file
+(Python is left to `ruff format`, which already normalizes its trailing
+comments), grouping consecutive same-indent lines that carry a trailing comment
+into runs; a run fails only when its comment columns *and* its code-to-marker
+gaps both vary — the exact shape left behind when a longer entry is appended to
+an aligned list with the minimum gap (`"PLW1510", # ...` under a column of
+`"E", # ...`). Constant-gap blocks and fully aligned blocks never trip it; a
+marker inside a string, a URL fragment, or a shell `${#array[@]}` is not a
+comment. The failure message prints each block re-padded so the fix is a paste,
+and a blank line between groups or a comment moved above the code are the
+escape hatches. Self-tests pin the rule against each of those shapes plus a
+scan floor so an empty enumeration cannot pass vacuously.
 
 A block such as the ``[tool.ruff.lint] select`` list pads every ``# ...``
 comment to one column. The failure mode is a later edit that appends a longer

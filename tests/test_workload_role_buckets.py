@@ -1,4 +1,10 @@
-"""S3 and KMS reach of the shared workload role (``gco-service-account``).
+"""S3 and KMS reach of the shared workload role (`gco-service-account`): no
+bucket or key granted by name prefix (the `<project>-*` read and `key/*`
+decrypt are gone); exactly three buckets reachable (model weights read-only,
+cluster-shared and regional-shared read/write); the model bucket's name read
+from `/<project>/model-bucket-name` in the global region through the shared
+custom-resource role; and both cross-stack key grants tied to their bucket by
+`kms:ViaService` plus `kms:EncryptionContext:aws:s3:arn`.
 
 The role used to read every bucket whose name starts with the project name
 (``arn:<partition>:s3:::<project>-*``) and to decrypt with any key in the

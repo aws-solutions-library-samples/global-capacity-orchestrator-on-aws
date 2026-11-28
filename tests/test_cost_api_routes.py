@@ -1,5 +1,13 @@
 """
 Tests for gco/services/api_routes/cost.py — the /api/v1/cost/* proxy router.
+The `/api/v1/cost/*` proxy router on the manifest API, answered by an
+`httpx2.MockTransport` at the tracing seam so the real client runs — happy
+relays to the internal cost-monitor over verified HTTPS (the
+`https://cost-monitor.gco-system.svc.cluster.local:8443` default, internal-CA
+transport, no environment trust), error-status propagation, connection failures
+and a missing internal CA both mapping to the clear 503, non-JSON/non-object
+bodies mapping to 502, the `COST_MONITOR_URL` override (an `http` override
+needs no CA bundle), and router registration.
 
 The router relays authenticated requests to the internal cost-monitor
 service over verified HTTPS. These tests mount the router alone (no auth

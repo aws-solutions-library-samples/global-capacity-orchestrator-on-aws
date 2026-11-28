@@ -1,5 +1,10 @@
 """
-Tests for the cost monitoring resources in gco/stacks/monitoring_stack.py.
+Tests for the cost monitoring resources in gco/stacks/monitoring_stack.py. The
+cost pipeline in the monitoring stack — the deterministic cost report bucket
+(KMS, deny-insecure-transport, cdk.json-driven lifecycle rules, an SSE-S3
+access-logs bucket), the Glue database/table with partition projection matching
+the service's write layout, the enforced KMS-encrypted Athena workgroup, and
+full absence when disabled.
 
 Synthesizes GCOMonitoringStack (reusing the mock scaffolding from
 tests/test_monitoring_stack.py) and asserts the cost pipeline half of the

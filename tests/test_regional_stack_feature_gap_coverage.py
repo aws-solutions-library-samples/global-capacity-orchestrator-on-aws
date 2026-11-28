@@ -1,4 +1,12 @@
-"""Feature-gap coverage for the regional CDK stack.
+"""Feature-gap coverage for optional regional services and Helm workflows. It
+synthesizes real CDK constructs while mocking Docker assets and AWS lookups,
+then inspects their security,
+[IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html)
+scoping, convergence, and teardown lifecycle properties — including both Helm
+custom resources carrying `Charts` as one JSON string that decodes to exactly
+the stack's overrides with their types (the TLS sidecars' Secret volumes and
+OpenCost's sidecar container), because CloudFormation stringifies every number
+and boolean in an object property.
 
 These tests intentionally execute the real optional-service and Helm workflow
 builders. Docker image assets and AWS lookups are replaced with deterministic

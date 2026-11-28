@@ -1,4 +1,6 @@
-"""Tests that exercise the Python 3.14+ minimum-version commitment.
+"""Tests that exercise the Python 3.14+ minimum-version commitment. Asserts the
+Python 3.14+ floor explicitly, imports the current raw-CDK config resource, and
+scans version-bump docs for legacy `Python 3.10/3.11/3.12/3.13` support claims.
 
 The config resource import is kept as a direct compatibility smoke check, and
 the interpreter floor is asserted explicitly. Documentation is scanned for

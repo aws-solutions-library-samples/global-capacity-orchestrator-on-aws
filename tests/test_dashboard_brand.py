@@ -1,5 +1,11 @@
-"""Unit tests for the dashboard's palette (``cli.dashboard.brand``) and Region table
-(``cli.dashboard.regions``).
+"""Unit tests for the dashboard's palette (``cli.dashboard.brand``) and Region
+table (``cli.dashboard.regions``). The palette (`cli/dashboard/brand.py`) and
+the Region table (`cli/dashboard/regions.py`): the icon is the checkout's own,
+byte for byte, and paints with the brand colours; every status and health
+colour has a badge and the reverse, in colours Streamlit draws; Region labels
+come from botocore's bundled endpoint data (read once per process; odd entries
+and names without a city tried against a hand-written endpoints document);
+every placed Region is one AWS publishes, at latitude then longitude.
 
 The palette is checked against the checkout's icon file and against itself
 (every status that has a colour has a badge, and the reverse). Region labels

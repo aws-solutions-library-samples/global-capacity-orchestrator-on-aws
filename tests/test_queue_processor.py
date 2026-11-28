@@ -1,5 +1,7 @@
 """
-Tests for the GCO queue processor (gco/services/queue_processor.py).
+Tests for the GCO queue processor (gco/services/queue_processor.py). SQS queue
+processor — manifest validation, security policy toggles (parity with
+`manifest_processor`), SA-token auto-mount injection, structural parity checks
 
 Covers manifest validation (namespace allowlist, security policy toggles,
 image registry allowlist, resource caps), SA-token auto-mount injection,

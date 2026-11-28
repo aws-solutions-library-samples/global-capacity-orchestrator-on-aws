@@ -1,4 +1,22 @@
 """Offline coverage for the live-validation ``ownership/`` layer.
+`scripts/live_release_validation/ownership/`: The durable proof of what a run
+created and may destroy, pinned as fail-closed identity matching: stacks owned
+only through persisted prepared-change-set authority plus the exact ARN and run
+tag; log groups only when the name derives from a checkpointed stack resource
+with a stable observed generation and both authority tags (a SageMaker HyperPod
+cluster's `/aws/sagemaker/Clusters/<name>/<id>` group through the cluster's
+live `DescribeCluster` identity, or the surviving group itself once a rollback
+has removed the cluster), the stack's resources read only once an in-flight
+rollback has settled (the groups a rollback leaves behind are identifiable only
+from the terminal tombstones; a rollback that outlasts the 90-minute budget
+fails closed); KMS keys only as exact `AWS::KMS::Key` stack resources whose
+live tag matches the run; the delegated log-cleanup helper stack, role,
+template hash and STS principal re-validated on every touch; ECR residue
+retained rather than deleted; EFS automatic-backup recovery points,
+deleted-table DynamoDB streams, and Tagging-API records of deleted VPC
+endpoints stripped only after the owning service proves the source is gone (the
+endpoint acceptance itself is pinned in
+`test_live_release_validation.py::TestStripDeletedVpcEndpoints`).
 
 Covers ``scripts/live_release_validation/ownership/{stacks, log_groups, kms,
 cleanup_role, ecr, efs_automatic_backups, dynamodb_streams}.py``. The ownership

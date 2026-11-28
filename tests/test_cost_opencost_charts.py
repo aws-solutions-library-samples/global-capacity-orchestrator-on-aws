@@ -1,5 +1,13 @@
 """
 Tests for OpenCost chart wiring, cost manifests, and regional cost gating.
+OpenCost chart wiring and cost manifests — the pinned charts.yaml entry
+(monitoring namespace, Prometheus wiring, ServiceMonitor, MCP off, non-blocking
+install), regional chart-enable/override behavior under the toggle conjunction,
+the `opencost-tls-proxy` sidecar the regional stack injects (TLS on 9443 in
+front of the exporter API on loopback 9003, an optional world-readable
+`opencost-tls` volume, the amd64 pin), the gated cost-monitor and Grafana cost
+dashboard manifests, the applier prune inventory, and the tunnel service
+entries.
 
 Mirrors tests/test_cluster_observability_charts.py for the cost pipeline:
 the static opencost entry in charts.yaml (version pin, monitoring namespace,

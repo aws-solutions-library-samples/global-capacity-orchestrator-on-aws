@@ -1,4 +1,9 @@
-"""Reading keep-warm idle time back: Get Job, Get Job Pods and ``gco jobs get``.
+"""Reading keep-warm idle time back: Get Job's `keep_warm` block from the
+annotation (`null` without a readable record), the keep-warm label among Get
+Job Pods' node labels, the CLI's `JobInfo.keep_warm`, and the `gco jobs get`
+table block (each interval, still-open ones, the closed total), and the same
+block in `-o json` and `-o yaml` output (one parseable document, `null` without
+records, no table).
 
 The health monitor writes each interval onto the Job's
 ``gco.aws/keep-warm-idle`` annotation. Get Job reports it parsed as a

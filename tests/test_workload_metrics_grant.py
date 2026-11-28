@@ -1,4 +1,9 @@
-"""Synthesis checks for the job-pod CloudWatch metrics grant (W4).
+"""Synthesis checks for the job-pod CloudWatch metrics grant (W4). The job-pod
+CloudWatch metrics grant: exactly one namespace-conditioned
+`cloudwatch:PutMetricData` statement on the `gco-service-account` pod role
+(`Resource: *` carried entirely by the `cloudwatch:namespace` condition), the
+namespace following `cdk.json::workload_metrics.cloudwatch_namespace`, the
+empty-value fallback to `GCO/Workloads`, and the shipped cdk.json default.
 
 Workload pods must run as ``gco-service-account`` to write artifacts (it is
 the only identity with RW on the regional shared bucket plus KMS encrypt),

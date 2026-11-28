@@ -1,4 +1,8 @@
-"""CLI tests for human-friendly S3 bucket discovery and storage sync."""
+"""CLI tests for human-friendly S3 bucket discovery and storage sync. `gco
+storage list` and `gco storage sync` Click behavior — table/JSON output,
+download/upload and dry-run summaries, hidden MCP confinement contract
+propagation, errors, and cooperative SIGTERM handling.
+"""
 
 from __future__ import annotations
 

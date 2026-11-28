@@ -1,5 +1,13 @@
 """
-Extended unit coverage for ``cli/stacks.py``.
+Extended unit coverage for ``cli/stacks.py``. Long tail of `cli/stacks.py`
+destroy-flow helpers — `_stack_exists_in_cloudformation`,
+`_cloudformation_delete_stack`, `_get_destroy_region`, the analytics-toggle
+wrappers, `_api_gateway_imports_from_analytics`, `_cleanup_backup_vault`,
+`_cleanup_eks_security_groups`, and the `_start_eks_sg_watchdog` background
+thread. Plus the `gco stacks fsx / valkey / aurora` CLI subcommand handlers —
+happy paths, every validation rejection (FSx storage capacity floor, Aurora
+`min_acu < 0`, `max_acu < 1`, `max_acu < min_acu`), and `update_*_config`
+exception branches. Every AWS call is mocked.
 
 Targets the long tail of destroy-flow helpers and supporting AWS
 plumbing that the existing test suite doesn't reach:

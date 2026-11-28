@@ -1,4 +1,39 @@
-"""Tests for ``.github/scripts/validate_helm_charts.py``.
+"""Pins the contract of `.github/scripts/validate_helm_charts.py`, which gates
+the `integration:helm:charts-valid` job in
+`.github/workflows/integration-tests.yml`. Every `(chart, version)` pinned in
+`lambda/helm-installer/charts.yaml` must be a real, installable Helm chart. The
+offline tier checks required fields, SemVer versions, and `oci://`/`use_oci`
+consistency, builds the same chart reference the installer Lambda uses, and
+runs the committed `charts.yaml` through `main()`; an opt-in online tier (gated
+behind `GCO_HELM_CHART_VALIDATION=1` plus a `helm` binary) resolves each chart
+at its exact version (`helm show chart`) and renders it (`helm template`) so a
+typo'd name or a version that never shipped fails in CI rather than mid-deploy.
+Covers structural happy/failure fixtures, classic-vs-OCI reference
+construction, `main()` exit codes (0/1/2), the live charts.yaml, and the four
+lockstep contracts: the Volcano image lockstep (offline: every pinned tag,
+per-component overrides included, is `v<chart version>`, and the committed
+charts.yaml passes; fixture-driven online: an `appVersion` other than the chart
+version, a failed `helm show chart` or a chart without `appVersion` is
+reported; plus an opt-in live read of the pinned chart), the Gateway API
+CRD-bundle/chart pairing, the Slurm REST API version lockstep (offline: the
+committed example job, live-validation probe, API doc sample and route-module
+shape note all repeat `SLURM_API_VERSION` from `gco/slurm_config.py`, and the
+regex the script uses parses to the very constant the API imports;
+fixture-driven online: a pin the pinned slurmrestd image does not serve fails
+naming every `data_parser` version it does, a newer served version is only
+noted, the image run is `--network none` through the retry ladder with its
+failure and a changed listing format reported rather than raised, and `main()`
+requires the container runtime in `--mode online`, skips that one check with a
+note in auto mode and honours `GCO_CONTAINER_RUNTIME`/`--container-runtime`;
+plus an opt-in live run of the pinned image), and the Kubeflow Trainer runtime
+lockstep — the always-on offline half proves the committed `torch-distributed`
+extraction, the TrainJob example image, and the `docs/DISTRIBUTED_TRAINING.md`
+snippet agree, while fixture-driven online tests (plus an opt-in live render)
+prove a chart bump without re-extraction, a non-image spec drift beyond the
+documented pod-template deviations (`automountServiceAccountToken: false`,
+NoNewPrivs on the `node` container, the `kubernetes.io/arch: amd64` node
+selector), or a dropped `trainer.kubeflow.org/*` label fails with an actionable
+message.
 
 The validator gates a CI job (``integration:helm:charts-valid`` in
 ``integration-tests.yml``) that proves every ``(chart, version)`` pinned in

@@ -1,4 +1,11 @@
-"""Repository-wide contracts for root JSON/YAML output normalization."""
+"""Repository-wide contracts for root JSON/YAML output normalization.
+Repository-wide JSON/YAML output transaction contract — native schema
+preservation, empty/scalar/raw envelopes, strict JSON constants, machine-safe
+prompts and eager options, table/nonzero compatibility, inherited-FD capture,
+concurrency and nested restoration, CRLF/non-UTF-8 handling, mission/swarm
+native documents, and static ownership/interaction guards across all registered
+CLI subsystems.
+"""
 
 from __future__ import annotations
 

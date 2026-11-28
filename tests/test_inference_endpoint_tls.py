@@ -1,4 +1,12 @@
-"""In-cluster TLS for managed model pods: the ``endpoint-tls-proxy`` contract.
+"""In-cluster TLS for managed model pods: the `endpoint-tls-proxy` sidecar on
+every pod kind (classic, canary, prefill, decode, both-mode, store `single`, PD
+proxy) with its hardened shape and digest annotation, the `{name}-tls-proxy`
+ConfigMap carrying `tls_proxy.py` byte for byte (create, current, stale, race
+and error paths), Services publishing only `8443 https`, in-place Service and
+Deployment convergence for pre-sidecar endpoints, the reserved sidecar port and
+a Mooncake bootstrap window that would contain it refused at render, the PD
+router's loopback bind and CA-only trust with its exec probe run for real, the
+pinned multi-arch image and its override, fencing, and `METRICS_HOST`.
 
 The inference monitor puts every managed model pod behind a TLS sidecar: the
 classic Deployment, its canary, the prefill/decode (or store ``single``) role

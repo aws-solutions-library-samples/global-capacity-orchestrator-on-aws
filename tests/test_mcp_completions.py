@@ -1,4 +1,11 @@
-"""Tests for gco_mcp/completions.py — MCP argument completion (FastMCP 4).
+"""Tests for gco_mcp/completions.py — MCP argument completion (FastMCP 4). MCP
+argument completion (FastMCP 4) — `_match` ranking (prefix before substring,
+case-insensitive, 100-value protocol cap), per-template dispatch for the
+registry-backed parameters (`doc_name`, `package_name`, `example_name`,
+`category`, `topic`, `adr_id`, config-file allowlist), decline paths (unknown
+template/argument, prompt references, provider exceptions), and an end-to-end
+`completion/complete` round trip through the in-memory FastMCP `Client`
+asserting the advertised `completions` capability.
 
 Covers the completion handler end-to-end through the in-memory FastMCP
 client (``completion/complete`` requests against the live registry) and

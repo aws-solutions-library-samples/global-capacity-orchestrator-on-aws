@@ -1,5 +1,10 @@
-# Tests for cli/capacity/history.py -- Historical Capacity Surface storage layer.
-# Pure helpers plus CapacityHistoryStore DynamoDB methods against a MagicMock table.
+"""Tests for cli/capacity/history.CapacityHistoryStore (time-series store,
+statistics, and temporal patterns).
+
+Tests for cli/capacity/history.py -- Historical Capacity Surface storage layer.
+Pure helpers plus CapacityHistoryStore DynamoDB methods against a MagicMock
+table.
+"""
 
 import re
 from datetime import UTC, datetime

@@ -1,5 +1,22 @@
 """
-The network posture GCO ships, pinned to the manifests that implement it.
+The network posture pinned to `03-network-policies.yaml`: default-deny ingress
+in `gco-system`/`gco-jobs`/`gco-inference`, every platform Deployment admitted
+on exactly the TLS port its sidecar serves by a source-less rule (8443 API
+sidecars, 9443 for the inference monitor's metrics sidecar matching the
+PodMonitor, with the plaintext listeners on pod loopback), DNS on 53 to any
+resolver in all three namespaces (Auto Mode node-local DNS), `gco-jobs`
+same-namespace allow + HTTPS-anywhere + in-VPC `vpc_endpoint_cidrs` egress with
+no other all-pods Egress isolator, the retired VPC-endpoint-only and Ray-only
+rules gone and in the applier's legacy sweep, the `gco-inference` proxy-only
+isolation on the model pods' TLS sidecar port 8443 (no cross-namespace rule
+reaches any other model port), a NetworkPolicy evaluator over every shipped
+policy (and the inference monitor's copies of its four rules) proving each
+Service the monitor renders (classic, canary, prefill, decode, PD proxy, store,
+Mooncake master) admits exactly its documented clients, the model servers' own
+ports only other model pods, and any other `gco-inference` pod nobody, the
+`06-network-policy-controller.yaml` enforcement ConfigMap (both documented
+keys, rendered by the regional stack, applied by kind CI), and the
+`{{VPC_ENDPOINT_CIDR_BLOCKS}}` substitution replay.
 
 ``lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`` is the
 single source of truth for three namespaces:

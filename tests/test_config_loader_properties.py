@@ -1,4 +1,11 @@
 """Property-based tests for ConfigLoader validation and merge behavior.
+Hypothesis properties over the `ConfigLoader` validation/merge layer (the fast
+complement to the curated synthesis matrix): in-range `traffic_dial`, inference
+TLS proxy request/target, Global Accelerator health-check, and `historical`
+configs merge losslessly with sibling defaults preserved, while out-of-range or
+wrongly typed values always raise `ConfigValidationError` — never a leaked
+`KeyError`/`TypeError`. Base context is the shipped `cdk.json`, so the valid
+starting point tracks the repo.
 
 The synthesis matrix (``tests/_cdk_config_matrix.py``) proves *named,
 curated* configurations synthesize — each entry encodes a reason. Full-app

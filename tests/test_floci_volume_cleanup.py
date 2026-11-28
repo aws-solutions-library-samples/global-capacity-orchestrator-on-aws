@@ -1,4 +1,16 @@
-"""Floci coverage for the post-teardown orphaned-EBS-volume sweep.
+"""Floci coverage for the post-teardown orphaned-EBS-volume sweep. Floci
+emulator layer: `StackManager._cleanup_cluster_volumes` — the post-teardown
+sweep of EBS volumes an EKS cluster's CSI driver provisioned (#268) — run
+unmodified against real emulator state. Proves what the `MagicMock` unit tests
+cannot: that the `tag-key` + `status` filter pair actually selects the right
+volumes server-side, that `DeleteVolume` really removes them (verified by
+re-reading EC2, not by asserting on a mock), that volumes owned by another
+cluster and untagged volumes are left untouched, and that a genuinely absent
+cluster produces the `ResourceNotFoundException` the ordering gate depends on
+while a live cluster stops the sweep before any deletion. The retain path
+doubles as real coverage of the pricing fallback: Floci has no Price List API,
+so the sweep must report that it could not establish the monthly cost rather
+than print a hardcoded rate.
 
 ``StackManager._cleanup_cluster_volumes`` deletes the EBS volumes an EKS
 cluster's CSI driver provisioned once the cluster is gone (#268). The unit

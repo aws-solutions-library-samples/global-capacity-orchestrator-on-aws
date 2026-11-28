@@ -1,4 +1,21 @@
-"""Draft PRs must not spend shared runner capacity.
+"""Draft PRs must not spend shared runner capacity. Keeps draft pull requests
+off the shared GitHub Actions runner pool, where every push to a draft
+previously started all nine PR workflows — roughly 66 jobs for a branch its
+author had marked not ready. Three invariants have to hold together or the gate
+is useless or harmful: every job in a PR-triggered workflow carries
+`pull_request.draft == false` (GitHub has no workflow-level `if:`, so one
+ungated job — especially a matrix — silently reopens the hole);
+`ready_for_review` is in every PR workflow's trigger `types`, without which a
+PR leaving draft never re-fires and could reach a mergeable state having never
+run CI; and because declaring `types` *replaces* the default `[opened,
+synchronize, reopened]`, the gated workflows must restate all three, the
+dangerous omission being `synchronize` (lose it and pushes to an open PR stop
+running CI while opened/reopened keep working well enough to pass review). The
+pull_request workflow inventory is pinned so a new workflow must opt in or out
+deliberately, `pr-type-label.yml` is asserted to be the one *un*gated workflow
+so drifting into the exemption also fails, and every PR workflow is required to
+carry the per-ref concurrency group with `cancel-in-progress: true` so a
+superseded run stops holding a slot.
 
 Every push to a draft pull request used to start all nine PR workflows,
 matrices included — roughly 66 jobs for a branch its author has explicitly

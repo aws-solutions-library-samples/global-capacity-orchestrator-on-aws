@@ -1,4 +1,12 @@
-"""Floci layer: the traffic-dial controller against real emulated AWS.
+"""Floci layer: the traffic-dial controller against real emulated AWS. Floci
+emulator layer: the traffic-dial controller with only its Global Accelerator
+client mocked (the dial's GA half needs a live accelerator in front of real
+regional endpoints, so it stays in the patched-client unit tests, like
+`ga-registration`'s) — the manual-override read through a real
+`GetParametersByPath`, the missing-telemetry hold driven by the emulator's
+genuinely empty `GetMetricData` answer, the state parameter's real SSM round
+trip, decision-metric writes accepted by the real CloudWatch wire protocol, and
+a probe recording whether the emulator ever starts answering metric queries.
 
 Covered here, through the production handler module with the session
 environment pointing boto3 at the emulator:

@@ -1,4 +1,15 @@
-"""AWS Nitro Sandboxes: admission rules, the RuntimeClass check, and ``--sandbox``.
+"""AWS Nitro Sandboxes ([NITRO_SANDBOXES.md](../docs/NITRO_SANDBOXES.md)). The
+admission rules in `gco/job_admission` (no GPU, Neuron or EFA request, no
+`hostNetwork: true` or `hostUsers: false`, `sandbox.amazonaws.com/` annotations
+only on the pod template, a confidential pod's policy annotation and explicit
+`automountServiceAccountToken`, no confidential TrainJob), the RuntimeClass
+check and its cache (only a 404 counts as missing; RBAC errors and timeouts
+read as present, uncached), the REST and SQS paths giving each case the same
+verdict and message, `--sandbox isolated` reaching every transport and failing
+before any request for a TrainJob, a conflicting runtime class, a GPU Job or a
+submission with no pods, `--check-policy` judging the sandboxed manifest, every
+allowed kind being set, passed through or refused, and `gco-cluster-queue`
+covering the `eks.amazonaws.com/nitro-sandbox` slot.
 
 Every admission rule here is a documented Nitro Sandbox constraint that would
 otherwise surface late (a pod accepted, then Pending forever or refused at

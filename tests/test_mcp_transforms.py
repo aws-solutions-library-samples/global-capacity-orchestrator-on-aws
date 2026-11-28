@@ -1,5 +1,12 @@
 """
-Tests for the GCO MCP server's FastMCP transforms (gco_mcp/server.py).
+Tests for the GCO MCP server's FastMCP transforms (gco_mcp/server.py). FastMCP
+transform behaviour — `ResourcesAsTools` round-trip, BM25 / Regex / Code Mode /
+`off` selection via `GCO_MCP_TOOL_SEARCH` (default + unknown-value fallback),
+always-visible entry-point set survives catalog replacement, Code Mode
+discovery-tool order (`[GetTags, Search, GetSchemas]`), `MontySandboxProvider`
+limits via the duration / memory env knobs (defaults + overrides +
+invalid-value fallback), and startup audit log carries `code_mode_experimental:
+true` under Code Mode.
 
 Covers the always-on Resources As Tools transform — the tool-only
 clients (Cursor, etc.) reach resources through synthetic

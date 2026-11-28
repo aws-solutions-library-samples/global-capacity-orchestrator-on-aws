@@ -1,5 +1,11 @@
 """
-Tests for the live-state resources under gco_mcp/resources/.
+Tests for the live-state resources under gco_mcp/resources/. Live-state
+resource paths — explicit-region `gco://jobs/{region}/{job_name}` and
+`gco://k8s/{region}/{namespace}/{kind}/{name}` kubectl reads, account-qualified
+EKS context resolution, `gco://inference/{endpoint_name}`,
+`gco://cluster/{region}/topology`, `costs://gco/summary/{days_window}`, and
+`tasks://gco/{task_id}`. Regionless kubectl URIs fail closed instead of using
+the ambient context.
 
 Covers the six live-state resource paths:
 

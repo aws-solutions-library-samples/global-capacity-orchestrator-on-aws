@@ -1,5 +1,12 @@
 """
-Property tests for the Mission script sandbox.
+Hypothesis property tests for the script-sandbox AST validator
+(`gco_mcp/mission/sandbox.py`). Same two invariants as the predicate tests but
+against multi-statement Python source — `import` / `__import__` / class-walk
+chains / `eval` / `exec` / `compile` / lambdas / async / walrus / decorators /
+`class` defs / bare `except` / `with` / `match` / `global` / `nonlocal` / `del`
+/ `assert` / subscript-then-call all raise `ScriptRejected`, and a tripwire
+patched onto `mission.sandbox` confirms the runtime entry point is never
+reached for any rejected source.
 
 The Mission script surface accepts multi-statement Python source from
 the operator and runs it inside a restricted sandbox to drive an

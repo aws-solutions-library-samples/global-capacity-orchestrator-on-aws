@@ -1,4 +1,9 @@
-"""Lease, provenance, and deletion-quorum tests for the inference monitor."""
+"""Lease, provenance, and deletion-quorum tests for the inference monitor.
+`InferenceMonitor` lease, provenance, and deletion fencing — persisted epoch
+adoption and renewal, current-leadership checks, endpoint and Kubernetes-object
+authority claims, legacy lifecycle normalization and delete races,
+generation-matched cleanup quorum, and UID-exact delete confirmation failures.
+"""
 
 from __future__ import annotations
 

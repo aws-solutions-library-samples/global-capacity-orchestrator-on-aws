@@ -1,4 +1,9 @@
-"""Tests for ``scripts/split_bats.py``, which shards the BATS suite across CI jobs.
+"""Tests for `scripts/split_bats.py`, which shards the BATS suite across
+parallel CI jobs: no suite lost or duplicated for any shard count, the
+per-suite weights name real suites with a dated measurement and are what give
+the dependency-scan driver suite a shard to itself, the workflow matrix and
+`--of` agree, the plain and traced runs read one shard list, and the aggregate
+keeps the `unit:bats:shell` name and the artifact layout `pages.yml` publishes.
 
 The same property that matters for the pytest splitter matters here: sharding
 must neither lose nor duplicate a suite, because a splitter that drops a

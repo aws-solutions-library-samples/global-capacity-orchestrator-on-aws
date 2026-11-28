@@ -1,4 +1,7 @@
 """
+Tests for `tests://`, `config://`, and `docs://gco/examples/guide` resource
+groups, enhanced example metadata, module structure verification.
+
 Tests for the new MCP resource groups added during the refactor:
 - tests:// — Test suite documentation and patterns
 - config:// — CDK configuration, feature toggles, environment variables

@@ -1,4 +1,18 @@
-"""CI guard: the ALB HTTPRoute must send every live path to a Service that serves it.
+"""CI guard: the ALB HTTPRoute must send every live path to a Service that
+serves it. Guards the shared ALB `HTTPRoute` (`gco-system/gco-routes` in
+`post-helm-gateway.yaml`) against sending traffic to a Service that does not
+serve it. Resolves every live path from `docs/openapi/` through the manifest's
+`PathPrefix` rules using Gateway API precedence (longest segment-wise match
+wins, independent of document order) and fails when the winning backend lacks
+the route — the bug that left the health monitor's `/api/v1/metrics` answering
+`404` through both API Gateways because the `/` catch-all claimed it. Also pins
+the intended winner for every path more than one application implements, each
+with its reason (notably `/api/v1/status` staying with the manifest processor,
+whose fields the cross-region aggregator consumes), fails when a *newly* shared
+path has no recorded decision, asserts the cost monitor is never an ALB backend
+and its `/internal/*` paths never become routable, and keeps the rule list
+ordered most-specific-first with a single trailing catch-all so the file reads
+the way traffic resolves.
 
 The shared Gateway API ``HTTPRoute`` (``gco-system/gco-routes`` in
 ``lambda/kubectl-applier-simple/manifests/post-helm-gateway.yaml``) fronts three

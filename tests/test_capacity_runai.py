@@ -1,4 +1,19 @@
-"""``cli/capacity/runai.py`` and ``gco capacity runai``: the read-only Run:ai capacity reader.
+"""`cli/capacity/runai.py` and `gco capacity runai` against
+`tests/runai_fake_control_plane.py`, a fake NVIDIA Run:ai control plane over
+real HTTPS with its own CA: verification only through `GCO_RUNAI_CA_FILE` (no
+CA and an unrelated CA both fail with the CA guidance), the form-encoded token
+exchange and bearer GETs (one token and seven GETs per read, none cached to
+disk), paging past 500 items, at page size 1, a full last page, a server
+ignoring `offset` and the item ceiling, every status (401 on the token and on a
+GET, 403 never reported as 0, 404 naming the 2.24 floor, 503, redirects not
+followed), malformed documents, telemetry parsing, quota shapes (an `allocated`
+object without a number read as 0, a missing one as unknown), the whole-GPU
+bound under fractional allocations, filters and fit columns, GPU-model matching
+against the catalog, the table and JSON outputs, environment validation, log
+redaction of the secret and token, the MCP tool's argument list, and the scope
+boundaries: only `capacity_cmd.py` imports the reader, `BACKENDS` has no Run:ai
+entry, and the contract declares exactly the routes the reader calls with every
+field present in the fixtures.
 
 The transport is proven against ``tests/runai_fake_control_plane.py``, a real
 HTTPS server with its own CA: certificate verification (trusted only through

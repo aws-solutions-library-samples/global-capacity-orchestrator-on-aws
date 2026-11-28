@@ -1,5 +1,11 @@
-"""Shared overlay and synthesis helpers for the analytics-environment
-property tests and the project-name scoping tests.
+"""Shared overlay and synthesis helpers for the analytics-environment property
+tests and the project-name scoping tests. Materializes a strategy draw into a
+real cdk.json context dict that `ConfigLoader` can consume; kept separate from
+the strategies so the same overlay shape can be written as a fixture without
+running Hypothesis. `synth_all_stacks` synthesizes an overlay through
+`tests/_cdk_app_builder.py`, so these suites and `test_project_name_scoping.py`
+see every stack `app.py` deploys, regional API bridges and Helm installer
+included
 
 Two public entry points:
 

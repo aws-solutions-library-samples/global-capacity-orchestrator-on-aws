@@ -1,5 +1,9 @@
 """
-Coverage-focused tests for gco/services/manifest_api.py.
+Coverage-focused tests for gco/services/manifest_api.py. Edge-case branches the
+main suites don't hit — health endpoint returning 503 when `list_namespace`
+raises, job metrics when pod-metrics retrieval errors out, and similar
+error-path branches. Shares the autouse auth-cache seeding pattern with
+`test_manifest_api.py`.
 
 Targets edge-case branches the main manifest-api suites don't hit:
 the health endpoint returning 503 when the Kubernetes API is

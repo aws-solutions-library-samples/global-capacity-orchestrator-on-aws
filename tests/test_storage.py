@@ -1,4 +1,12 @@
-"""Behavioral tests for GCO S3 bucket discovery and safe storage sync."""
+"""Behavioral tests for GCO S3 bucket discovery and safe storage sync.
+Human-friendly
+[S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) bucket
+discovery and safe explicit download/upload sync — authoritative
+SSM/CloudFormation alias resolution, pagination and incrementality, SHA-256
+upload metadata and checksums, no-delete semantics, unsafe-key/collision
+rejection, source mutation detection, and descriptor-pinned POSIX confinement.
+Uses an in-memory S3 fake; no AWS calls.
+"""
 
 from __future__ import annotations
 

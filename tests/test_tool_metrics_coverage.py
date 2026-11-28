@@ -1,4 +1,10 @@
-"""Coverage-focused tests for the metric-reader MCP tool wrappers.
+"""Coverage-focused tests for the metric-reader MCP tool wrappers. Validation
+and error-envelope coverage for the metric-reader MCP tools
+(`gco_mcp/tools/metrics.py`): invalid extraction and aggregation modes, bad
+regex, and the CloudWatch, job-log, and shared-storage failure paths; the
+job-log reader extracts from the log inside the CLI's JSON envelope (all three
+matches, `last` is the newest), treats `{"status": "ok"}` as an empty log, and
+reads other payload shapes as log text.
 
 These tests target the validation guards, error envelopes, and read-helper
 branches of ``gco_mcp/tools/metrics.py`` that the success-path suite in

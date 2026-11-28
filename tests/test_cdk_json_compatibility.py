@@ -1,4 +1,11 @@
-"""Released cdk.json files keep passing the configuration validation.
+"""Released cdk.json files keep passing the configuration validation. Every
+released `cdk.json` under `tests/fixtures/cdk_json/` (today `v8.23.0.json`, the
+file `gco upgrade` preserves byte for byte) still passes the full
+`ConfigLoader` validation through a real `aws_cdk.App`, resolves its project
+and Regions, and raises no warning other than "<key> is deprecated and
+ignored"; the set of deprecated `v8.23.0` keys is pinned, so a validation
+change cannot break an upgraded deployment and every new deprecation is a
+reviewed change.
 
 ``gco upgrade`` keeps an operator's cdk.json byte for byte, so the current
 ``ConfigLoader`` must accept every cdk.json an earlier release shipped. Each

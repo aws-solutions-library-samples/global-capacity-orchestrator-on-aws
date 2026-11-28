@@ -1,4 +1,10 @@
-"""The operator surface of EKS Capabilities: ``gco stacks capabilities``.
+"""The operator surface of EKS Capabilities: `cli/eks_capabilities.py`
+(cdk.json block loading with region validation, paginated `ListCapabilities` +
+`DescribeCapability` against a duck-typed EKS client, the configured-vs-live
+merge with its drift sentences — configured-but-missing, attached-but-disabled,
+non-`ACTIVE` with health issues — unmanaged capabilities, the missing-cluster
+case), the `gco stacks capabilities status` command through `CliRunner` in
+table and JSON modes with exit codes, and the CDK-free import posture.
 
 * ``cli/eks_capabilities.py`` — the configured-vs-live merge behind
   ``gco stacks capabilities status`` (cdk.json intent, ``ListCapabilities`` /

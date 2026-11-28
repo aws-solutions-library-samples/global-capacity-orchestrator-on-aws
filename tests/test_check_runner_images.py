@@ -1,4 +1,20 @@
-"""Tests for the runner-image drift check (``.github/scripts/check_runner_images.py``).
+"""The runner-image drift check (`.github/scripts/check_runner_images.py`),
+which compares the `runs-on:` labels in the workflows against the catalog
+`actions/runner-images` publishes. The distinction the whole check rests on
+gets the most attention: a newer **GA** image is drift worth acting on, a newer
+**preview** image is only context — reporting a preview as actionable would
+push CI onto an unannounced platform. Also covers deprecated-label reporting
+(with and without a catalogued successor), the refusal to compare across image
+families or architectures (macOS is not an upgrade for Ubuntu; x64 is not one
+for arm64), preferring an explicit recommendation over a floating `-latest`
+label, label collection from both direct `runs-on:` values and `runner:` matrix
+values, and self-hosted labels being surfaced rather than guessed about.
+Because the catalog is parsed from Markdown, the realistic failure is a
+harmless-looking upstream edit yielding an empty catalog that reads as "no
+drift" — so every malformed shape is asserted to produce *nothing*, and
+`main()` to turn nothing into exit 2 with empty stdout. Network access goes
+through an injected opener, so the suite never reaches
+raw.githubusercontent.com.
 
 ``runs-on: ubuntu-latest`` is not a version pin, so nothing else in the project
 watches it. This check compares the labels the workflows use against the

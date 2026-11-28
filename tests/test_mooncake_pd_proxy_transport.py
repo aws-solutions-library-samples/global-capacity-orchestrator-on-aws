@@ -1,4 +1,11 @@
-"""Transport contract of the Mooncake PD proxy program.
+"""Transport contract of the Mooncake PD proxy program, each check on a fresh
+copy of its source: `httpx2` when the image provides it, else the image's
+`httpx`; all interfaces by default and `PD_PROXY_HOST` when set;
+`PD_PROXY_CA_FILE` trusting exactly that bundle with hostname verification on
+(proven against a real local TLS server, a decode signed by another CA refused
+as no backend) and a configured-but-missing bundle stopping the program at
+start; the library's default `Accept-Encoding` never reaching a backend while a
+caller-supplied one does.
 
 The proxy is shipped to the ``{name}-proxy`` pod as a standalone script and
 runs on the upstream vLLM image, so its transport setup happens at import

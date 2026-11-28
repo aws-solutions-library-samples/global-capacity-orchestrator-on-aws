@@ -1,5 +1,7 @@
 """
-Tests for the inference monitor health watchdog.
+Tests for the inference monitor health watchdog. Inference endpoint health
+watchdog — recovery-from-failure logic, status synchronisation between
+Kubernetes and DynamoDB, and restart-on-CrashLoopBackOff orchestration.
 
 Covers `_check_health_watchdog`, which tracks per-endpoint unready timestamps
 and reports when zero ready replicas have persisted beyond the configured

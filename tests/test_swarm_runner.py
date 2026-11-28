@@ -1,4 +1,11 @@
-"""Tests for the swarm runner: drivers, supervisor tools, cascade, guard.
+"""Tests for the concurrent swarm runner: two completing children flip the
+orchestrator's fleet criteria; the augmented Observation carries slot-ordered
+children; orchestrator budget exhaustion aborts live children with refunds;
+restart policies respawn with lineage (including the directive-revision seam);
+the semaphore bounds concurrent child iterations; spawn rejections surface as
+envelopes; `child_abort` settles; the single-runner heartbeat guard refuses a
+live foreign PID and takes over a dead one; unreadable children surface with
+the distinct status token.
 
 Everything runs against the filesystem state backend in a tmp dir, a
 stub dispatcher, and the disk task-status channel redirected via

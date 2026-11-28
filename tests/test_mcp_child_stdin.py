@@ -1,4 +1,12 @@
-"""Processes the MCP server starts never read the server's stdin.
+"""Processes the MCP server starts never read its stdin (the client's message
+stream under the stdio transport): `_run_cli`, `_run_cli_async` and
+`_run_long_task` children, run from a fresh interpreter whose stdin holds
+queued JSON-RPC lines, read end-of-file and leave every queued byte to the
+server, and a CLI confirmation prompt fails at once instead of consuming
+messages or waiting for the timeout; the kubectl-backed `gco://` resources
+start kubectl with `stdin=DEVNULL`; and `analytics_login_url` with neither a
+`password` argument nor `GCO_STUDIO_PASSWORD` returns `code: password_required`
+without running the CLI.
 
 Under the stdio transport the server's stdin is the client's JSON-RPC message
 stream. The CLI runners (``cli_runner._run_cli``, ``_run_cli_async``,

@@ -1,5 +1,18 @@
 """
 Tests for the live-validation ``tracing`` action and ``checks/tracing.py``.
+`scripts/live_release_validation/actions/tracing.py` + `checks/tracing.py` +
+`models.RunSettings`: The `tracing` action: the run-scoped `tracing_overrides`
+context (canonical JSON threaded through `RunSettings.extra_cdk_context` into
+the resume identity), the effective configuration (the `cdk.json` `tracing`
+defaults merged with the override, fail-closed on a malformed value), traffic
+sizing for a sampling ratio below one, the Transaction Search destination gate
+(`ACTIVE` required, `PENDING` waited out, an `XRay` destination a skip only
+when the operator opted out), the authenticated traffic driven per Region, the
+Logs Insights queries on `aws/spans` (per-service span counts, the
+manifest-processor/cost-monitor trace join, transient and fatal query failures,
+bounded polling), which services are expected (cost-monitor only with cost
+monitoring, inference-proxy only where the `inference` action sent requests),
+and counts-only evidence.
 
 Covers the run-scoped ``tracing_overrides`` context (canonical JSON, threaded
 through ``RunSettings.extra_cdk_context`` into the resume identity), the

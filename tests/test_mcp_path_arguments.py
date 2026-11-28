@@ -1,4 +1,14 @@
-"""Path arguments the MCP tools hand to the ``gco`` CLI.
+"""Path arguments the MCP tools hand to the `gco` CLI.
+`cli_runner.reject_paths_outside_project_root` resolves a local path against
+the project root (symlinks followed, `~` not expanded) and refuses `..`,
+absolute, prefix-sibling, symlink and NUL-byte escapes;
+`cli_runner.reject_traversal_segments` refuses a `..` segment in a name or ID
+bound for an API request path. Every tool with a local path (`manifest_path`,
+`script_path`, `context`, `outputs_file`) or a request-path name or ID (job,
+pod, namespace, template, webhook, queue job, `api_path`) refuses a bad value
+before the CLI runs and passes a good one unchanged; prompts, chat messages,
+descriptions and remote working directories containing `..` reach the CLI; and
+the runners no longer filter argv.
 
 The CLI runners (``cli_runner._run_cli``, ``_run_cli_async`` and the
 long-task runner) pass argv through unchanged. Each tool checks its own path

@@ -1,4 +1,18 @@
-"""``scripts/generate_api_gateway_openapi.py`` — the API Gateway OpenAPI documents.
+"""`scripts/generate_api_gateway_openapi.py`, the API Gateway OpenAPI
+documents: the CloudFormation-to-OpenAPI conversion on hand-built templates
+shaped like the synthesized stacks (resources chained through `ParentId`,
+`AWS_PROXY` integrations naming their Lambda by `Fn::GetAtt`, a MOCK
+integration, a stage with method settings, a WebACL, a Cognito authorizer and
+request validator) — intrinsics rendered as `${…}` placeholders, full paths,
+method-level security requirements, `x-amazon-apigateway-integration`, the
+`x-gco-backend` Lambda + hop chain from the `BACKENDS` table, response
+descriptions, the three-variant synthesis diff that yields `x-gco-condition`,
+the regional bridge's aggregator-only resource policy — and every refusal (zero
+or two REST APIs, an unresolvable parent or resource, a non-Lambda target, an
+undocumented route or Lambda, an unsupported authorization type, non-nesting
+variants). The CLI is exercised with a stubbed synthesis (write, unchanged,
+`--check` missing/stale, exit 2 on a description error); the committed
+documents are then checked against a real in-process synthesis of both stacks.
 
 Two layers are pinned. The CloudFormation-to-OpenAPI conversion is exercised on
 hand-built templates shaped like the ones the stacks synthesize (resources

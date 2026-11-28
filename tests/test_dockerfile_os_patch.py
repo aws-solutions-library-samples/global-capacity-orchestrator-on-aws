@@ -1,4 +1,11 @@
 """Guard: every OS-base Dockerfile applies security patches at build time.
+Every tracked OS-base Dockerfile (final stage using a package manager) must run
+a build-time security upgrade (`apt-get`/`dnf`/`apk` upgrade), the convention
+the Debian service images already follow and the helm-installer image was
+missing when it shipped HIGH CVEs. `scratch`/distroless bases are skipped
+automatically; a Dockerfile may opt out with a `# os-patch-lint: skip -
+<reason>` comment. Includes a sanity floor on the number of Dockerfiles
+discovered.
 
 The helm-installer Lambda image shipped HIGH CVEs (util-linux, sqlite-libs)
 because it was the one image that never ran a build-time OS package upgrade —

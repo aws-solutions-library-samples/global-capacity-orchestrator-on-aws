@@ -1,4 +1,8 @@
-"""Tests for the engine's observation-augmenter seam.
+"""Tests for the engine's observation-augmenter seam: a contribution's
+`children` list lands on the Observation verbatim and its `metrics` merge like
+tool results; no augmenters is byte-identical to the pre-seam engine; a raising
+augmenter degrades to a structured Observation error instead of failing the
+phase; later augmenters win and junk contributions are skipped.
 
 The seam is the one engine change swarm makes: an optional sequence of
 callables applied at the end of every Observe phase. A contribution's

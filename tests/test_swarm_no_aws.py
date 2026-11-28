@@ -1,4 +1,8 @@
-"""A two-child swarm that completes without any AWS access at all.
+"""End-to-end two-child swarm that completes without any AWS access at all,
+mirroring the Mission no-AWS smoke test: `boto3.Session` patched to raise, a
+validated two-entry plan primed through the runner's spawn seam, concurrent
+children completing over safe-tier tool shapes, the orchestrator completing
+through fleet metrics, and pool arithmetic settling honestly.
 
 The swarm layer inherits Mission's portability contract: an orchestrator
 whose children run safe-tier tools must drive its whole fleet — plan

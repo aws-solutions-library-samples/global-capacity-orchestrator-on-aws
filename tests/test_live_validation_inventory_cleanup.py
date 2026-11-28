@@ -1,4 +1,21 @@
-"""Offline coverage for the live-validation inventory, cleanup, and ownership boundary.
+"""Offline coverage for the live-validation inventory, cleanup, and ownership
+boundary. `scripts/live_release_validation/{inventory,cleanup}/` +
+`protected.py`: Every per-service inventory scanner claims a resource only on
+an explicit ownership signal and fails closed on records without an identity,
+reporting the unfiltered live authority separately from the owned subset;
+`protected.py` matches a pre-existing account resource only by exact physical
+identity in the right partition, Region and account, never by prefix; cleanup
+re-validates deletion authority against the live resource immediately before
+every destructive request, refuses identity or run-tag drift, retains ECR
+residue, and keeps every blocked log group and workload visible in the returned
+evidence. Also the `pcs` scanner: clusters owned by project name or
+`gco:project` tag with every node group and queue under them, identities that
+fail closed, and the project inventory's `pcs` coverage entry; and the Regions
+a scanner runs in — a service botocore lists no Region for (AWS PCS ships only
+an endpoint ruleset) is placed by the public
+`/aws/service/global-infrastructure/services/<service>/regions` parameters, and
+the collection fails closed when neither names one instead of scanning nowhere
+and calling the scanner complete.
 
 Covers ``scripts/live_release_validation/inventory/{_shared,ecr,project,scanners,
 stacks}.py``, ``scripts/live_release_validation/cleanup/{ecr,log_groups,retained,

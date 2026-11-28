@@ -1,4 +1,18 @@
-"""Contract guard: every MCP tool builds a ``gco`` invocation the real CLI parses.
+"""Contract guard: every MCP tool that shells out builds a `gco` invocation the
+real CLI parses. A subprocess (with `GCO_ENABLE_ALL_TOOLS`) calls each tool
+whose body uses `_run_cli`, `_run_cli_async` or `_run_long_task` with
+representative arguments (every parameter with booleans both ways, then only
+the required ones; values for parameters the CLI constrains, such as
+`click.Choice` options and existing paths, come from a small table), recording
+each argv and the `env` the tool hands the child. The parent parses every argv
+with `make_context` at each level of the live Click tree, with the recorded
+variables set (`webhooks_create`'s URL arrives as `GCO_WEBHOOK_URL`), so
+unknown commands and options, missing required arguments and options, extra
+arguments, invalid choices and missing files fail, as does a tool that never
+reached the CLI. Three focused tests pin `templates_create` (manifest
+positional, `--name`), `analytics_user_add` (`--username`) and
+`files_access_points` (file system ID, required Region), whose earlier argv
+this guard rejects.
 
 Most MCP tools shell out through ``cli_runner._run_cli`` /
 ``cli_runner._run_cli_async`` or the long-task runner (``_run_long_task``).

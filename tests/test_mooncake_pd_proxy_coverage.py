@@ -1,4 +1,7 @@
-"""Upstream-facing behavior of the Mooncake PD proxy program.
+"""Upstream-facing behavior of the Mooncake PD proxy program. Handler coverage
+for the Mooncake PD proxy program (`gco/services/mooncake_pd_proxy.py`):
+prefill priming, decode streaming, the admin path, request dispatch, and the
+health endpoints.
 
 The request-shaping helpers are pinned elsewhere; these checks drive the parts
 of the proxy that talk to the prefill and decode Services and answer the admin

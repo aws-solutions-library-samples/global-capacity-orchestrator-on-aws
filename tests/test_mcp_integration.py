@@ -1,5 +1,11 @@
 """
 Integration tests for the MCP server through the FastMCP protocol layer.
+End-to-end MCP protocol tests via FastMCP `Client` — tool discovery, tool call
+round trips, resource reading, schema validation, stdio subprocess transport.
+The `test_list_tools_returns_all_registered_tools` test asserts against
+`mcp._list_tools()` (the underlying registry) rather than the public
+`client.list_tools()` so the BM25 catalog-replacement transform doesn't hide
+real tools from the assertion.
 
 Unlike test_mcp_server.py which mocks subprocess.run, this suite runs
 the real FastMCP server end-to-end via two transports: an in-process

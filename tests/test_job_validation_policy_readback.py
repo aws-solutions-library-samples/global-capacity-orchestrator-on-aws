@@ -1,4 +1,21 @@
-"""Reading back the job validation policy a region actually enforces.
+"""Reading back the job validation policy a region actually enforces. `GET
+/api/v1/policy` and the two `ManifestProcessor` methods behind it. The headline
+case asserts the payload's exact key set and all eight `block_*` flags, because
+a dimension that is enforced but unreported is a trap — a caller cannot
+distinguish "not enforced" from "not reported". Also pins that caps are
+reported in the units the validator actually compares in (millicores, bytes),
+that non-default namespace / registry / security values are reflected rather
+than defaults echoed (the deploy-time ECR augmentation of `trusted_registries`
+is exactly why this must be read back from the cluster), that
+`allowed_api_versions` is scoped to `allowed_kinds` so a disallowed kind never
+looks submittable, that the live LimitRange / ResourceQuota read degrades to
+`status="unavailable"` with a reason per namespace instead of raising or
+silently omitting a layer, and that the route is a read-only entry in the
+aggregator allowlist. The per-container GPU cap is read from the
+`gco-jobs-container-gpu-limit` admission policy's `gco.io/container-max-gpu`
+annotation into `admission_policies`: reported for gco-jobs only, none when the
+policy or its annotation is absent (as for an absent LimitRange), and a refused
+read (403) marks the namespace unavailable rather than uncapped.
 
 A caller needs to know whether a cluster will admit a job *before* paying to
 run it. Reading a local ``cdk.json`` cannot answer that: it is the input to a

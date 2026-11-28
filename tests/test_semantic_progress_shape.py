@@ -1,4 +1,13 @@
-"""Tests for the semantic-progress judge's canonical-shape builder.
+"""Tests for the semantic-progress judge's canonical-shape builder. Property
+and unit tests for the pure `gco_mcp/mission_judge/shape.py` helpers — the
+canonical-shape builder (`metrics_result` maps exactly one output name to the
+finite score with every provenance field placed *outside* `metrics`), the
+finite-float Numeric_Value guard (`is_finite_float` is true iff a non-bool int
+or finite float), the Output_Name validator round-trip (1..128 chars, no `.` /
+whitespace, else `JudgeError(INVALID_OUTPUT_NAME)`), and the error-envelope
+builder (`error_envelope` never carries a top-level `metrics` key, and a
+details field named `code` does not collide with its positional-only `code`).
+Hypothesis-driven with ≥100 examples per property.
 
 A successful judge result has a fixed shape: a top-level ``metrics`` object
 that maps a single well-formed output name to one finite progress score,

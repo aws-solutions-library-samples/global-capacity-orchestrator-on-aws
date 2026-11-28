@@ -1,6 +1,8 @@
-# Tests for the gco capacity history CLI commands in cli/commands/capacity_cmd.py.
-# Drives capacity history show/stats/patterns and capacity check --enrich-historical
-# with CliRunner, patching the history store (and checker) so no AWS is touched.
+"""Tests for the gco capacity history CLI commands in
+cli/commands/capacity_cmd.py. Drives capacity history show/stats/patterns and
+capacity check --enrich-historical with CliRunner, patching the history store
+(and checker) so no AWS is touched.
+"""
 
 from unittest.mock import MagicMock, patch
 

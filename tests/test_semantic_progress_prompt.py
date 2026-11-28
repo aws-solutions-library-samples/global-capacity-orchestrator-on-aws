@@ -1,4 +1,12 @@
 """Tests for the semantic-progress judge's deterministic prompt builder.
+Property tests for the deterministic prompt builder in
+`gco_mcp/mission_judge/prompt.py` — two independent
+`build_prompt(...).assemble()` calls render byte-identical output, the
+folded-in context never exceeds `MAX_CONTEXT_CHARS`, oversized context is
+truncated keep-newest (tail retained behind `TRUNCATION_MARKER`, oldest head
+discarded), an absent/empty context yields a directive-only prompt, and a
+non-empty context is framed as untrusted data that a marker inside it cannot
+close.
 
 Building the request the judge sends to the model is the pure half of the
 flow: given a directive, some optional recent progress context, and a rubric

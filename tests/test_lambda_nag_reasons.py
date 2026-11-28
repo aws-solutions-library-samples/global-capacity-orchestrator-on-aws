@@ -1,4 +1,12 @@
-"""The facts behind the stack-wide Lambda cdk-nag acknowledgments.
+"""The facts behind the stack-wide Lambda cdk-nag acknowledgments in
+`gco/stacks/nag_suppressions.add_lambda_suppressions`, on one full-app synth
+with analytics, the traffic dial and the vector store on: every function GCO
+defines sets its memory size (only aws-cdk-lib's provider and singleton
+functions use the default), the functions in a VPC are exactly the ones the VPC
+reason names, only the backend TLS manager reserves concurrency, every
+EventBridge target of a function retries twice into a dead-letter queue, the
+S3-invoked vector ingest function has its own dead-letter queue, and every API
+Gateway stage throttles.
 
 ``gco/stacks/nag_suppressions.add_lambda_suppressions`` acknowledges the
 reserved-concurrency, dead-letter-queue, VPC, runtime and default-memory

@@ -1,4 +1,36 @@
-"""Unit tests for the distroless image build scripts under ``dockerfiles/``.
+"""Hermetic unit tests for the distroless image build scripts under
+`dockerfiles/` (loaded by file path — they are deliberately not a package).
+Covers `runtime_smoke.py` end to end via doctored manifests: usage errors, the
+all-green path, missing stdlib extensions and entry modules, wrong runtime
+user, the empty-manifest hard failure (a gutted manifest must never pass
+vacuously), failure aggregation, and monkeypatched zero-CA / broken-trust-store
+/ missing-tzdata reporting. Covers `build_scratch_rootfs.py`'s pure path
+canonicalization (merged-/usr aliasing, rootfs staging), the stdlib import
+probe (importable/broken split against a fake `lib-dynload` tree,
+critical-floor enforcement, empty-enumeration abort, and that every floor
+anchor is a real importable extension), manifest content/placement, and the
+`ldd`/`dpkg -S` output parsers faked at the `subprocess.run` seam (per-seed
+attribution, builder-broken `_tkinter`-style skips whose resolvable libraries
+must not ride along, unresolved-dependency aborts, diversion-line and
+`/usr/local` tolerance). Per-Dockerfile drift guards assert each smoke `RUN`'s
+entry module matches its `CMD` and resolves to a real `gco/services` module,
+and that both build scripts are COPY'd together. `runtime_smoke.py --tracing`:
+the deferred imports it derives from `gco/services/tracing.py`'s source (every
+statement shape: plain, attribute and submodule from-imports, relative imports,
+nested and async functions; module-level, `TYPE_CHECKING` and class-body
+imports left out) all succeed in the locked environment, a missing module or
+name is reported with its statement, an unfindable, unparseable or empty
+derivation fails the build, and httpx2's default truststore context must load
+CA anchors (stubbed, plus a Linux-only real check); drift guards pass
+`--tracing` in exactly the images whose entry module calls `configure_tracing`
+and require traced `image-*` groups to declare every distribution those imports
+come from while untraced groups declare no OpenTelemetry. The application trees
+`build_scratch_rootfs.py` stages: `/app/gco` without arguments, else the trees
+it is given, in order (each directly under `/app`, present in the builder and
+named once, all checked before anything is staged; symlinks kept), and a drift
+guard requires every Dockerfile that assembles a scratch rootfs (the six
+services and `Dockerfile.dashboard`) to stage exactly the trees its builder
+copies.
 
 ``build_scratch_rootfs.py`` assembles the scratch rootfs in the builder stage
 and derives the runtime verification manifest; ``runtime_smoke.py`` enforces

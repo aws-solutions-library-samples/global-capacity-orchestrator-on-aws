@@ -1,4 +1,36 @@
-"""Tests for the action-pinning verifier (.github/scripts/verify_action_pins.py).
+"""Tests for `.github/scripts/verify_action_pins.py`, the single source of the
+Actions SHA-pinning contract that both the PR-time security contract and the
+`lint:actions:pinning` job call into — so a hole here is a hole in both. Pins
+the failure modes on synthetic workflow fixtures: a tag or branch ref reported
+as unpinned, a missing version comment, and every sloppy comment shape rejected
+(`# v7`, `# v7.0`, `# latest`, `# 7.0.1`, a pre-release) because an inexact
+comment is unfalsifiable; two commits or two versions claimed for one action;
+`github/codeql-action/init` and `…/analyze` forced onto one commit since they
+are one repository; and the deliberate tolerances — local `./` refs exempt,
+commented-out prose not mistaken for a ref, quoted refs unwrapped, and
+malformed pins left to the format check instead of double-reported. Upstream
+verification runs through an injected resolver, so the network path is covered
+without the suite reaching api.github.com: a matching tag reports nothing, a
+tag resolving to a different commit is a definitive mismatch naming both SHAs
+and the file:line, an unresolvable lookup is reported but never presented as a
+bad pin, and each repository/version pair is resolved exactly once so 75
+checkout refs don't become 75 API calls. `resolve_tag` is covered against a
+stubbed `urlopen` for the URL and `Authorization` header it sends,
+404/403/429/500 mapping, network failure, and a response carrying no SHA — plus
+the token-refused fallback: an org can block the GitHub Actions app, so a
+401/403 with a token retries anonymously (observed with
+`aquasecurity/setup-trivy`, which answers 403 to a workflow token and 200 to an
+anonymous read), while a 404 is an answer rather than a credential problem and
+is not retried, and an already-anonymous request is never retried since that
+would only burn the rate limit. Request-URL safety is covered too, since both
+path components come from workflow files a fork pull request authors: a
+malformed `owner/repo` (traversal, query, fragment, credentials, spaces, empty)
+or a non-semver tag is refused *without issuing a request* — the stub raises if
+called — every issued URL is asserted to start with
+`https://api.github.com/repos/`, and the shape check is confirmed not to reject
+any action repository the repo actually pins. Finally it runs the verifier
+against the real repository and asserts a sanity floor on the refs discovered,
+so a broken enumeration fails loudly instead of passing vacuously.
 
 The verifier is the single source of the SHA-pinning contract: the PR-time
 suite in ``test_workflow_security_contract.py`` and the

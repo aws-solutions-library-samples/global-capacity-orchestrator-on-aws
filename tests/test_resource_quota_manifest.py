@@ -1,6 +1,21 @@
 """
 Tests for the gco-jobs resource-governance manifest
-(lambda/kubectl-applier-simple/manifests/04-resource-quotas.yaml).
+(lambda/kubectl-applier-simple/manifests/04-resource-quotas.yaml): the
+ResourceQuota, the LimitRange, which must name no GPU (any `nvidia.com/gpu`
+entry, even `0`, gave every CPU-only pod a toleration of the GPU taint through
+ExtendedResourceToleration), and the per-container GPU cap, the
+`gco-jobs-container-gpu-limit` ValidatingAdmissionPolicy and its binding. The
+policy's CEL runs through cel-expr-python (`_cel.py`): CPU-only pods and GPUs
+up to the cap are admitted, containers and init containers over it are refused
+with a message naming the container, the count, the cap and the setting, a
+count not written in plain digits is refused, the annotation `GET
+/api/v1/policy` reports is the cap the CEL enforces, and every shipped gco-jobs
+pod template fits the default cap; `resource_quota.container_max_gpu` must be a
+whole number from 0 to 999 in plain digits at synth and in `ConfigLoader`. Also
+covers the Kueue ClusterQueues that mirror the quota: both shipped queues cover
+every accelerator resource a NodePool taints for, give Neuron the GPU quota and
+EFA `kueue_efa_quota`'s five interfaces per unit, and admit every shipped
+example Job once labelled.
 
 Renders the manifest by replacing {{QUOTA_*}} and {{LIMIT_*}}
 placeholders with the default values from cdk.json, then asserts the

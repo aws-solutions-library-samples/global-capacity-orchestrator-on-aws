@@ -1,4 +1,21 @@
-"""``gco capacity ai-recommend``: sized gathering, the prompt, and checks of the model's answer.
+"""`gco capacity ai-recommend` end to end, with no AWS calls. Gathering:
+aliases and repeats collapsed, each (type, Region) pair sized for the
+workload's GPU total (Spot placement score target, Capacity Block instance
+count), the block searches skipped for types EC2 does not sell as blocks,
+offerings soonest first, failed lookups as gaps carrying the AWS error code
+(also through a wrapping error), unread cluster signals as unknown, and the
+region ranking kept to the analyzed Regions. The prompt: the workload framed as
+untrusted data that cannot close its own frame and is cut at 4000 characters,
+per-type specifications with the instances needed, the Spot price range with
+its 7-day average and stability, and at most three block offerings per pair.
+The answer: found inside a fence with braces in the prose after it, never a
+nested object standing in for a malformed answer, capacity-type spellings and
+aliases normalized, and checks against the data (not analyzed, no GPUs, too few
+instances, not offered, over the cost limit, no free ODCR or block offering)
+that lower the confidence once. Also the `--bedrock-region` override,
+`--data-only` (no Bedrock call, stdout one document), the instance-type and
+Region name checks, and the table report's instance count, reservation advice,
+checks, data gaps and provenance.
 
 The advisor (``cli/capacity/advisor.py``) reads every (instance type, Region)
 pair in a thread pool, sizes the Spot placement score and Capacity Block

@@ -1,4 +1,17 @@
 """The live-validation ``policy`` action.
+`scripts/live_release_validation/actions/policy.py` + `checks/policy.py`: The
+deployed-policy readback action. `GET /api/v1/policy` degrades to **HTTP 200**
+with a per-namespace `{"status": "unavailable"}` when it cannot read the
+cluster, so every transport-level check passes while the endpoint reports
+nothing usable — which is what happened on 2026-08-26 with all ten actions
+green and `cluster_enforcement."gco-jobs"` at `403 Forbidden`. Pins that a
+degraded body fails despite the 200, that a `status: ok` carrying no
+ResourceQuota/LimitRange also fails, as does a gco-jobs layer without the
+per-container GPU cap from the `gco-jobs-container-gpu-limit` admission policy
+(another allowed namespace needs none), that the identity guards catch a
+response from the wrong Region or a config-file source, and that the project's
+synth-time ECR hostnames must appear in `trusted_registries` (their absence
+would reject every job pulling a project-built image).
 
 The regression this action exists for is subtle in exactly one way, and that way
 is what most of these tests are about: ``GET /api/v1/policy`` degrades to **HTTP

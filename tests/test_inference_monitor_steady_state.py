@@ -1,4 +1,11 @@
-"""The inference monitor's steady-state cost.
+"""The inference monitor's steady-state cost. The monitor's steady-state cost:
+a pass over a split Mooncake endpoint whose objects all exist attempts no
+create and makes one strong DynamoDB read per write it fences, every typed API
+(Coordination, Autoscaling, CustomObjects included) is built on the process's
+one `BoundedApiClient` (an AST check over the module), and `_read_or_create`
+returns an existing object unfenced, creates a missing one under the mutation
+fence, returns the winner of a lost create race (409, the PD proxy included)
+and propagates other API errors.
 
 Every pass used to try to create each object a Mooncake endpoint needs and
 take the 409 as "already there". Each attempt was a failed request preceded by

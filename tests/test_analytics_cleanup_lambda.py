@@ -1,4 +1,9 @@
-"""Tests for the analytics-cleanup Lambda (lambda/analytics-cleanup/handler.py).
+"""Tests for the analytics-cleanup Lambda
+(lambda/analytics-cleanup/handler.py), including the teardown order: apps,
+spaces and user profiles drained (a failure there fails the custom resource),
+then the EFS resource policy, then every access point on the Studio EFS but the
+stack's own `/home` access point (CloudFormation deletes it), then the
+SageMaker-managed EFS.
 
 Covers:
 - Create/Update events are no-ops (return SUCCESS immediately)

@@ -1,4 +1,11 @@
-"""Bidirectional contracts for human-facing repository inventories."""
+"""Bidirectional contracts for human-facing repository inventories.
+Bidirectional human-index contracts: all 43 top-level guides exactly match
+`docs/README.md`; all 32 Click command modules exactly match the `docs/CLI.md`
+TOC and `cli/README.md`; all 14 workflows have the same
+six-primary/eight-satellite partition in the three authoritative inventories;
+and all six `image-*` dependency groups map one-to-one to Dockerfiles selecting
+only their own group.
+"""
 
 from __future__ import annotations
 

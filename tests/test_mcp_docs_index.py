@@ -1,5 +1,11 @@
 """
-Tests for the GCO MCP server's docs-discovery surface.
+Tests for the GCO MCP server's docs-discovery surface. Documentation discovery
+across all three catalogs: `DOC_METADATA` for `docs/*.md`, `ROOT_DOC_METADATA`
+for registered project-root guidance such as `TENETS.md`, and
+`PACKAGE_DOC_METADATA` for package READMEs. Enforces file/catalog symmetry
+where applicable, pairwise-disjoint keys, related-reference closure,
+`find_docs` recall and exact resource URIs, root-document content/TOC
+registration, and topic/related resource paths.
 
 Covers the three searchable catalogs: ``DOC_METADATA`` for ``docs/*.md``,
 ``ROOT_DOC_METADATA`` for normative project-root documents, and

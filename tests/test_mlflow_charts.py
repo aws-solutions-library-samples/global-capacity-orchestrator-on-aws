@@ -1,5 +1,25 @@
 """
-Tests for MLflow chart wiring, the client-egress manifest, and gating.
+Tests for MLflow chart wiring, the client-egress manifest, and gating. MLflow
+chart wiring and gating — the pinned charts.yaml entry (official OCI chart +
+`-full` server image pins, `fullnameOverride: mlflow` naming contract,
+chart-managed SQLite claim on the observability gp3 class with no strategy pin
+so the chart auto-Recreates, ClusterIP/no-ingress/no-app-auth posture,
+telemetry env kill, chart-built pod NetworkPolicy, metrics + ServiceMonitor,
+deployment tokens deliberately absent from static values), the
+`cluster_observability.mlflow` conjunction in both directions plus the
+no-clobber sub-block merge, the value overrides carrying the S3 artifact
+destination, IRSA role annotation, claim size and the `mlflow-tls-proxy`
+sidecar (on the `mlflow-tls` Service's port, from the leaf's Secret,
+amd64-pinned, with every `mlflow-tls` Host spelling allowed), the trust-manager
+entry (pinned jetstack chart after cert-manager, its own namespace as its trust
+namespace, ConfigMap targets in `gco-jobs` only, no public CA package or Secret
+targets) installed with MLflow, the `{{MLFLOW_ENABLED}}`-gated NetworkPolicies
+(the client egress on 5443 matched to the example's HTTPS tracking URI, the
+server admitting 5000 and 5443, example carrying the client label), the prune
+inventory covering the manifest resources plus what they leave behind (the
+chart-managed claim `helm uninstall` keeps, the leaves' Secrets, the Bundle's
+ConfigMap), the tunnel service entry, and helm-installer `handle_task`
+convergence both ways.
 
 Mirrors tests/test_cost_opencost_charts.py for the experiment-tracking
 pipeline: the static mlflow entry in charts.yaml (the official OCI chart +

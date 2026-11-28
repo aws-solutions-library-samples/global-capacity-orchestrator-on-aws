@@ -1,5 +1,15 @@
 """
-Extended tests for lambda/proxy-shared/proxy_utils.py.
+Extended tests for lambda/proxy-shared/proxy_utils.py, including the replay
+rule: mutating methods are replayed only after the ALB's own 503 page (captured
+byte for byte from a real load balancer), never after a target's 503, an ALB
+502/504, or a transport failure. Read-only retries carry the envelope
+`resign_headers` returns, checked against a nonce-checking fake of the
+backend's auth middleware (503 then 200 returns 200, not the replay 403); the
+mutating replay after the ALB's 503 stays byte-identical. Transport failures as
+urllib3 raises them from the retries-disabled pool: refused, unresolvable,
+reset, closed and truncated connections are retried for read-only methods and
+end in 503, connect and read timeouts in 504, and a mutating request reports a
+dropped connection after one attempt.
 
 Covers the forward_request paths the base proxy suite doesn't reach:
 transport failures as urllib3 raises them with retries disabled (timeouts →

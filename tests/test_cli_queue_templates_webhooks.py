@@ -1,5 +1,11 @@
 """
-Tests for the queue, templates, and webhooks CLI subgroups.
+`gco queue / templates / webhooks` subgroups — `queue submit` with manifest
+files, priority, and labels (writing real temp YAML files and mocking
+`aws_client.call_api`) plus the templates and webhooks subgroups, including
+`webhooks create`'s hidden secret prompt (asked only on a terminal when neither
+`--secret` nor `$GCO_WEBHOOK_SECRET` is set; Enter or `--secret ''` registers
+without one). Contract test between the Click commands and the `/queue`
+endpoints.
 
 Exercises `gco queue submit` with manifest files, priority, and
 labels (writing real temp YAML files and mocking the AWS client's

@@ -1,5 +1,16 @@
 """
 Tests for the live-validation Transaction Search baseline, restore, and verify.
+`scripts/live_release_validation/ownership/transaction_search.py` +
+`cleanup/transaction_search.py`: The Transaction Search baseline, restore, and
+verify: the per-Region capture of the X-Ray trace segment destination, the GCO
+CloudWatch Logs resource policy reduced to a document hash and its
+span-delivery shape, and the two span log groups reduced to presence and
+creation time; strict validation of the checkpointed record; the
+baseline-versus-current comparison with its one accepted retention; switching a
+run-enabled Region back to `XRay` with bounded `PENDING` waits; stopping a
+Region that does not settle; deleting only a run-written policy and run-created
+log groups; never touching pre-existing state; partial evidence when one Region
+fails. In-memory X-Ray and CloudWatch Logs stand-ins.
 
 Covers ``ownership/transaction_search.py`` (the per-Region capture of the X-Ray
 trace segment destination, the GCO CloudWatch Logs resource policy reduced to

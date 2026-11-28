@@ -1,4 +1,13 @@
-"""Round-trip and atomic-write tests for the Mission ``FilesystemBackend``.
+"""Round-trip and atomic-write tests for `FilesystemBackend` — `save_session` →
+`load_session` is byte-identical, schema-version mismatches log a single
+warning and return `None`, the `tempfile` → `flush` → `fsync` → `os.replace`
+write path leaves the prior on-disk version intact when `os.fsync` raises
+mid-write, POSIX 0o700/0o600 mode tightening, status-filtered listing, atomic
+deletion of the session and its sibling `.report.json`, plus a skip-marked
+DynamoDB placeholder so the deferred coverage shows in `pytest -v`. The
+DynamoDB backend's `list_sessions` follows `LastEvaluatedKey` through every
+`scan` page and every `status-index` `query` page (empty pages included)
+against a paged fake table.
 
 The Mission state backend persists every ``SessionState`` as a JSON file
 under ``~/.gco/missions/`` (overridable via the constructor's ``root``

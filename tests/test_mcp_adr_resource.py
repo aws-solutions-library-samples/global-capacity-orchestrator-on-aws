@@ -1,4 +1,11 @@
 """Tests for the directory-driven ADR resources on the GCO MCP server.
+Directory-driven Architecture Decision Record resources — the
+`docs://gco/adr/index` listing and the `docs://gco/adr/{id}` per-record
+resource (resolution by four-digit id / filename stem / the `README` and
+`template` guides, the not-found message, and path-traversal rejection),
+`_parse_adr` title-and-status extraction, the directory-driven invariant that
+any `NNNN-*.md` record appears in the index with no per-file registration, and
+the advertisement of the ADR resources from the top-level `docs://gco/index`.
 
 Covers the ``docs://gco/adr/index`` listing and the ``docs://gco/adr/{id}``
 per-record resource: numeric-id / filename-stem / guide resolution, the

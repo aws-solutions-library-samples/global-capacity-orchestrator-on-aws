@@ -1,4 +1,11 @@
 """Floci layer: the SQS job submission path with production discovery wiring.
+Floci emulator layer: the producer half of the regional job queue and the
+produce→consume seam — `JobManager.submit_job_sqs` discovers the regional stack
+over real CloudFormation, reads its `JobQueueUrl` output, and sends the
+envelope over real SQS; pins the envelope schema (body keys plus
+`Priority`/`JobId` message attributes), namespace fallback-not-override
+semantics, the loud missing-stack error, and drains the exact produced message
+through the unmodified production consumer.
 
 ``test_floci_sqs_job_path.py`` proves the consumer half of the regional job
 queue. This module covers the producer half and the seam between them:

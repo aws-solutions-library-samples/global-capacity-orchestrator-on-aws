@@ -1,4 +1,9 @@
-"""Deterministic Mission/Swarm runtime edge contracts."""
+"""Deterministic Mission/Swarm runtime edge contracts — bounded runner detach,
+cancellation, progress, and budget settlement; script
+AST/tool-wrapper/observation assembly; and `MissionEngine` isolation of
+malformed, disallowed, or failed tool calls plus shape-safe cumulative
+criterion evaluation.
+"""
 
 from __future__ import annotations
 

@@ -1,5 +1,8 @@
 """
-Tests for the GCO MCP server (gco_mcp/run_mcp.py).
+Tests for the GCO MCP server (gco_mcp/run_mcp.py). Core unit tests — `_run_cli`
+wrapper, tool registration, per-tool argv translation (every public tool),
+resource registration counts, resource content reading. The single largest MCP
+test file.
 
 Drives the thin _run_cli wrapper that subprocesses the `gco` CLI with
 --output json, covering success, empty-stdout → {"status":"ok"}, non-zero

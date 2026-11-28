@@ -1,4 +1,16 @@
-"""Tests for the Global Accelerator traffic-dial controller Lambda.
+"""Tests for the Global Accelerator traffic-dial controller Lambda
+(lambda/traffic-dial-controller/handler.py): the health→dial mapping
+(full-health restore, floor, per-run step limiting), the last-healthy-region
+guard (forcing, abstention on a fully dialed or operator-pinned region,
+missing-signal ranking), endpoint-group listing/override/health-signal helpers,
+and full `lambda_handler` cycles — monitor mode never writing, enforce mode
+issuing dial-only `UpdateEndpointGroup` calls (never `EndpointConfigurations`),
+override/no-data/no-group holds, the mid-deployment skip, and update-failure
+isolation; and the stored state against Parameter Store's tier limits (14
+Regions fit a Standard parameter without their endpoint-group ARNs, failed
+Regions' long errors are cut to 200 characters and overflow into an Advanced
+one through Intelligent-Tiering, the fields `traffic-dial show` reads are kept,
+and a value too large for either tier is an error log with its size).
 
 Covers the pure decision helpers (target mapping, step limiting, the
 last-healthy-region guard), the AWS-facing helpers (endpoint-group listing,

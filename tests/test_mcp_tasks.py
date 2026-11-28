@@ -1,6 +1,13 @@
 """
 Tests for the shared async subprocess runner used by long-running MCP tools
-(`gco_mcp/tools/_long_task.py::_run_long_task`).
+(`gco_mcp/tools/_long_task.py::_run_long_task`). FastMCP background-task
+tooling — `_run_long_task` lifecycle (drain stdout / stderr, increment progress
+on CFN `*_COMPLETE` lines), cancellation with `SIGTERM` → 45s grace →
+`SIGKILL`, partial-CloudFormation-state disclaimer in cancelled stack ops, and
+argv passed through unchanged (the tools check their own path arguments). Plus
+the deploy / destroy gating tests (`deploy_stack` / `deploy_all` /
+`bootstrap_cdk` / `destroy_stack` / `destroy_all` absent without their feature
+flags), argv kick-off tests, and the audit-log task-id correlation.
 
 Covers four behaviours of the helper:
 

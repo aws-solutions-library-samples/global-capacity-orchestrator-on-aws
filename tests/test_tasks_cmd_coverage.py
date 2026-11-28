@@ -1,4 +1,6 @@
-"""Coverage for the gco tasks CLI command group and its helpers.
+"""Coverage for the `gco tasks` command helpers and subcommands
+(`cli/commands/tasks_cmd.py`): PID liveness, state colorization, duration
+formatting, and the list, show, tail, and prune paths.
 
 Drives cli.commands.tasks_cmd directly with click.testing.CliRunner
 plus unit calls into the pure helpers. Covers _status_dir override

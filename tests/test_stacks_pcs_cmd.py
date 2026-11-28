@@ -1,4 +1,20 @@
-"""Tests for ``gco stacks pcs`` and the AWS PCS preflight hook on ``gco stacks deploy``.
+"""`gco stacks pcs status / enable / disable / preflight` and the AWS PCS
+preflight hook on `gco stacks deploy` / `deploy-all`, through `CliRunner`
+against a real cdk.json in a temporary working directory (only AWS faked: the
+regional stack's outputs, `run_preflight`, the stack manager): status in table
+and JSON for managed and existing blocks with the `Pcs*` outputs stripped of
+their prefix, a stack that cannot be read as a warning, an invalid block as
+exit 1; enable writing the global block or a `pcs_regions` overlay after
+validating the merged block (existing mode without a cluster id refused, the
+confirmation prompt and its decline, read and write failures); disable globally
+or per Region with its retain warning; preflight's table report and JSON
+summary with exit 1 on a failing Region or an invalid block; and the deploy
+hook: a passing report relays warnings and lets the deploy run, a failing one
+renders the report and stops before the stack manager is built,
+`--skip-pcs-preflight`, stacks without a PCS cluster (global, API Gateway, an
+unconfigured Region, another project's prefix) untouched, a disabled block
+checked only with `--enable pcs`, and `deploy-all` covering every Region with
+PCS on while an invalid overlay is left to the synth.
 
 Every command runs through ``CliRunner`` against a real ``cdk.json`` in a
 temporary working directory, so the block is read, validated and written the

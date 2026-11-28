@@ -1,4 +1,28 @@
-"""Tests for fleet status document assembly (``cli/status.py``).
+"""Fleet status document assembly in `cli/status.py` — region resolution from
+`cdk.json` (configured, flag-narrowed, missing → `unavailable` naming both
+remedies, and never the all-region stack scan), each section gatherer against
+its mocked manager factory using real
+`StackInfo`/`RegionCapacity`/`CostSummary` payloads (success, empty, partial,
+the specific `unavailable` classifications, unexpected-exception escape), the
+queue/capacity gates that keep discovery-based managers unreachable when no
+regional stack exists, opt-in costs/nodepools behavior including the
+private-endpoint branch asserting the NodePool list is never attempted, the
+section-boundary and per-section timeout (a stuck gatherer degrades without
+holding the document; with `--with-policy` the budget outlasts the per-region
+policy timeout, so a hung region is reported unreadable while the others still
+compare), the seven findings rules one test per rule, and the
+`overall`/`degraded` derivation table. A stack whose read fails is listed with
+health `unknown`, never as absent: the stacks section is `partial` (`error`
+when no stack could be read), only that Region's queue and capacity gathers are
+skipped, and the expected-stack finding says the stack could not be read,
+keeping "is not deployed" for a stack CloudFormation says does not exist. The
+jobs section retries an answer the API client would retry (a throttle, a
+502/503/504) once when the first attempt left room in the section budget, and
+never retries any other; a Region the capacity gather cannot reach names every
+signal the checker reads as unavailable. Also: the `addons` section (the SSM
+records `gco stacks addons status` reads, per Region and fail-soft; a failed
+phase or chart is an error finding, a teardown or unknown record a warning, a
+finished gateway teardown healthy).
 
 Covers region topology resolution, each section gatherer against its mocked
 manager, the boundary that converts an escaping exception into a degraded

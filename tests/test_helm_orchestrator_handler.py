@@ -1,4 +1,13 @@
-"""Unit tests for the Helm orchestrator custom-resource provider.
+"""Unit tests for the helm-orchestrator custom-resource provider handler,
+including the JSON-string `Charts` property decoded into a typed execution
+input and a malformed one refused before any SSM write or execution start; a
+replay input whose encoding exceeds one 8 KiB SSM value (the live failure's 143
+digest-pinned image replacements) stored as parts written before their `_input`
+header, an input that fits kept as the single value byte for byte, the parts of
+a replaced header deleted after the execution is recorded and kept on a retry,
+read and delete failures logged without failing the deployment, a failed part
+write leaving the previous input whole, and only an input over Step Functions'
+256 KiB refused, before anything is written.
 
 The handler starts fire-and-forget Step Functions convergence on Create/Update,
 persists the exact input and execution identity for topology consumers, and

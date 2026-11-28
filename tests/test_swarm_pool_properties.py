@@ -1,4 +1,10 @@
-"""Property-based tests for the swarm iteration-pool accounting.
+"""Property-based tests for the swarm iteration-pool accounting. Hypothesis
+property tests for the swarm iteration-pool accounting: under arbitrary
+admission-gated interleavings of spawn, settle, and respawn operations the
+remaining balance never goes negative, reserved plus consumed never exceed the
+pool, consumption is monotonic, and settled entries hold no reservation; plus
+an exactness property that settling frees precisely the unconsumed part of a
+reservation.
 
 The pool contract: every spawn reserves the child's iteration budget,
 settling a terminal child folds actual consumption in and refunds the

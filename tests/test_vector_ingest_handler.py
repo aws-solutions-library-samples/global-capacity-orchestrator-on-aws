@@ -1,8 +1,22 @@
-# Tests for lambda/vector-ingest/handler.py — the S3-triggered write half
-# of the opt-in vector store. Loaded via load_lambda_module so the module
-# name cannot collide with other Lambdas' handlers; the three lazily built
-# boto3 clients are replaced by presetting the module globals, so no test
-# touches the network.
+"""Tests for the S3-triggered vector-store ingest Lambda
+(`lambda/vector-ingest/handler.py`) via `load_lambda_module` with stubbed
+clients: the deterministic ~2000-char paragraph chunker (packing, hard-split,
+CRLF, title extraction), the pre-chunked `.jsonl` path and its per-line
+validation, the Titan request contract (`dimensions` key by model family) and
+vector-width fail-closed check, and the handler's event walk — URL-decoded
+keys, prefix guard, suffix routing, per-object isolation with batch-level
+re-raise, provenance-laden item shapes with deterministic `doc_id`s, and env
+fail-closed; and the per-object limits that keep an invocation inside its
+timeout (an object over the byte limit refused unread and closed, one over 500
+chunks refused before any Bedrock call, 500 accepted, and no chunk started with
+under 30 s left, each a `too_large` or `out_of_time` failure in the summary
+line that is still logged).
+
+Tests for lambda/vector-ingest/handler.py — the S3-triggered write half of the
+opt-in vector store. Loaded via load_lambda_module so the module name cannot
+collide with other Lambdas' handlers; the three lazily built boto3 clients are
+replaced by presetting the module globals, so no test touches the network.
+"""
 
 import hashlib
 import io

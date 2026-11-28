@@ -1,4 +1,17 @@
-"""Tests for cli/cluster_ui.py — the plumbing behind ``gco gitops`` and ``gco crossplane``.
+"""`cli/cluster_ui.py`, the plumbing behind `gco gitops` and `gco crossplane`:
+cdk.json and charts.yaml reads (missing, invalid, odd shapes), manifest parsing
+around bare structural tokens, kubectl `--server` / `--tls-server-name` flags,
+the Secret read (list-form argv, validated names, missing kubectl, timeouts,
+failures carrying stderr, a missing key never leaking other values), the
+background port-forward against a real stand-in kubectl (ready only at
+kubectl's own `Forwarding from 127.0.0.1:PORT` line; a port another process
+listens on refused before kubectl starts, as are an IPv6-only listener, an exit
+before the line with kubectl's error or exit code; the terminate-then-kill
+cleanup, also when the body fails), the foreground port-forward (announced only
+once a real stand-in kubectl reports its listener; exits before it, deadlines,
+Ctrl-C and later failures reported, the process always stopped), the Playwright
+capture against a fake `playwright.sync_api` (cookies, full page, browser
+closed on failure, install hint), and the shared tunnel options.
 
 Everything here runs without a cluster: kubectl, the port-forward process and
 Playwright are replaced by fakes, and the one real socket test binds an

@@ -1,4 +1,11 @@
-"""The weekly cve-scan scans exactly what the per-PR security gate scans.
+"""The weekly cve-scan scans exactly what the per-PR security gate scans. Holds
+the weekly `cve-scan.yml` to the per-PR `security.yml` scans: both filesystem
+scans read `requirements-lock.txt` through `--file-patterns` and gate on
+identical flags, the image scans gate on identical flags over the same
+`gco.service_images` matrix, the weekly build reads the PR layer cache without
+writing it, and the report job needs every scan job, runs under `always()`,
+holds only `contents: read` and `issues: write`, and hands `toJSON(needs)` to
+`cve_scan_report.py`.
 
 ``cve-scan.yml`` exists to say on Monday what the next pull request will hit.
 That only holds while both workflows run Trivy over the same inputs with the

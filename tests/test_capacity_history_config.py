@@ -1,6 +1,10 @@
-# Tests for gco/config/config_loader.py historical capacity surface config block.
-# Covers defaults (feature off), partial override merging, and validation errors
-# for the optional cdk.json "historical" block.
+"""Tests for the `historical.*` config getters and validation in
+gco/config/config_loader.py.
+
+Tests for gco/config/config_loader.py historical capacity surface config block.
+Covers defaults (feature off), partial override merging, and validation errors
+for the optional cdk.json "historical" block.
+"""
 
 import re
 

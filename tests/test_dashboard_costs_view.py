@@ -1,4 +1,10 @@
-"""The Costs page (``cli.dashboard.views.costs``) rendered through the dashboard's entrypoint.
+"""The Costs page (`views/costs.py`) and its two lazy tabs. Kubernetes
+allocation, the default tab: OpenCost spend by namespace, Region and day,
+report errors above the figures, an empty window, partial breakdowns,
+unreadable cost monitors. The AWS bill, opened through the tabs' session key:
+Cost Explorer is asked only when its button is pressed and the answer kept
+until Reload, with the forecast, the breakdowns and the cost allocation tag
+status, and a zero bill explained by the inactive `Project` tag.
 
 Each test starts the real ``app.py`` under Streamlit's AppTest, switches to
 the Costs page and checks its two lazy tabs against the ``fake_fleet``

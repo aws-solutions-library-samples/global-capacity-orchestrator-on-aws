@@ -1,5 +1,8 @@
 """
-Tests for the inference endpoint feature.
+Tests for the inference endpoint feature. `InferenceManager` deploy / list /
+describe / scale / delete (CLI surface) and `InferenceMonitor` reconciliation
+loop (Deployment / internal Service lifecycle, complete classic and Mooncake
+teardown, status reporting, leader-election bootstrap).
 
 Covers the EndpointState / RegionSyncState / RegionStatus /
 InferenceEndpoint / InferenceEndpointSpec dataclasses and their

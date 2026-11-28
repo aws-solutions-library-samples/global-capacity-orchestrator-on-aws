@@ -1,4 +1,10 @@
 """Floci layer: Secrets Manager auth tokens and the S3 cost-report pipeline.
+Floci emulator layer: `auth_middleware` token loading against a real Secrets
+Manager secret (ARN region parsing, rotation overlap where AWSCURRENT and
+AWSPENDING both validate, fail-closed empty token set for an unfetchable
+secret) and the `CostMonitor` S3 pipeline (real Parquet upload, `list_reports`
+round trip, byte-level Parquet read-back, and per-window scheduled idempotency
+via `head_object`) with OpenCost stubbed by a local HTTP server.
 
 Two production paths that unit tests cover only with in-process mocks:
 

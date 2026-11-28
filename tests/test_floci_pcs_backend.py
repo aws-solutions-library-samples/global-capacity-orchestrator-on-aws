@@ -1,4 +1,12 @@
-"""Floci emulator layer: the PCS Slurm backend's JWT signing key over the wire.
+"""Floci emulator layer: `PcsBackend`'s JWT signing-key read against real
+Secrets Manager state, with `GetCluster` (absent from the emulator) answered by
+a stub carrying a real cluster's facts — the version-pinned read of a base64
+`SecretString` and of raw `SecretBinary` each signing a verifiable HS256 token
+with the identity claims, a rotation that keeps signing with the pinned version
+until the cluster's pin moves and then switches keys, a pin to a version the
+secret no longer has and a deleted secret both surfacing as
+`SlurmUnavailableError` naming only the error type, and `describe()` carrying
+the cluster facts and never the key.
 
 ``gco.services.pcs_backend.PcsBackend`` signs every slurmrestd request with
 an HS256 token minted from the key AWS PCS keeps in Secrets Manager

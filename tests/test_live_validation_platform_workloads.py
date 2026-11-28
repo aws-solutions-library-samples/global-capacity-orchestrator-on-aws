@@ -1,6 +1,22 @@
 """
-Tests for the live-validation platform-workloads action, its checks module,
-and the kubectl plumbing the cluster-facing checks share.
+Tests for the live-validation platform-workloads action, its checks module, and
+the kubectl plumbing the cluster-facing checks share.
+`scripts/live_release_validation/actions/platform_workloads.py` +
+`checks/platform_workloads.py` + `checks/cluster.py`: The platform hosting
+readback action against a scripted kubectl: which `gco-system` Deployments,
+budgets, and autoscalers cdk.json makes expected (cost-monitor only with cost
+monitoring, the manifest-processor HPA only when opted in, the `amazon-vpc-cni`
+switch value), the split between contract breaches that fail on the first
+snapshot (a missing object, a restarted or failed container, a budget not at
+`maxUnavailable: 1`, an autoscaler missing/unexpected/mis-targeted, a wrong
+switch value) and transient states polled to a deadline (a rollout in flight, a
+budget allowing no disruption, an HPA not yet active), terminating pods
+excluded from the service, malformed payloads read as empty rather than
+crashing, the per-Region tunnel session and evidence shape, and the shared
+`checks/cluster.py` plumbing: fail-closed JSON reads that distinguish NotFound
+from a broken read, bounded error capture in the checkpoint, and the
+isolated-kubeconfig guard. Pins the expected names against the applier's
+`PLATFORM_DEPLOYMENTS` and the shipped manifests.
 
 Covers the cdk.json-derived expectations (cost-monitor only when cost
 monitoring is configured, the manifest-processor HPA only when opted in, the

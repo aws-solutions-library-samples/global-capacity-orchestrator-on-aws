@@ -1,4 +1,17 @@
-"""Contracts for TLS re-encryption from the regional ALB to GCO API pods."""
+"""Contracts for TLS re-encryption from the regional ALB to GCO API pods.
+TLS-only ALB target contracts for health-monitor, manifest-processor, and
+inference-proxy: same-image proxy termination and forwarding, in-place
+certificate rotation (same listener before and after, established streams
+untouched, SNI-less and SNI handshakes both served the rotated leaf,
+fail-closed before activation), loopback-only application listeners,
+sidecar-scoped key mounts and credentials, `ca.crt`-only CA mounts for the two
+applications that are in-cluster HTTPS clients (manifest-processor,
+inference-proxy), fixed health/manifest TLS resource profiles, inference-only
+autoscaling token scope, HTTPS probes/Services, PodMonitors that verify each
+leaf against the internal CA with the Service `serverName`, leaves issued by
+the `gco-internal-ca` ClusterIssuer with the four Service DNS forms, Gateway
+target protocol/ports, and NetworkPolicy ingress on 8443.
+"""
 
 from __future__ import annotations
 

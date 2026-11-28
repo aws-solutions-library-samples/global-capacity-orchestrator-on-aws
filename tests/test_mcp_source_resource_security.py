@@ -1,4 +1,7 @@
-"""Security and error-path tests for the ``source://`` MCP resources."""
+"""Security and error-path tests for the `source://` MCP resources —
+path-escape refusal, skipped-directory refusal, unserved suffixes, and missing
+files.
+"""
 
 from __future__ import annotations
 

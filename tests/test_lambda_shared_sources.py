@@ -1,4 +1,10 @@
-"""Checked-in Lambda shared-source copies stay identical to their canonical files.
+"""Checked-in Lambda shared-source copies stay identical to their canonical
+files. Commit-time enforcement of
+`gco.lambda_shared_sources.LAMBDA_SHARED_SOURCE_TARGETS`: every checked-in
+Lambda shared-source copy (`proxy_utils.py`, `backend_tls.py` per consumer) is
+byte-identical to its canonical file, plus sanity checks on the map itself.
+Prevents the drift where a deploy's `_sync_lambda_sources` rewrites tracked
+files and dirties the worktree mid-run.
 
 ``StackManager._sync_lambda_sources`` copies the canonical shared sources
 (``lambda/proxy-shared/proxy_utils.py``, ``lambda/tls-shared/backend_tls.py``)

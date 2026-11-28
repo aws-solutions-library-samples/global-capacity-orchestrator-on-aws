@@ -1,4 +1,11 @@
-"""Tests for the CloudWatch Transaction Search custom resource handler.
+"""`lambda/transaction-search/handler.py`, the CloudWatch Transaction Search
+custom resource, against real botocore clients behind `Stubber`: the resource
+policy admits only this account's X-Ray to the two span log groups;
+Create/Update switch the trace segment destination to `CloudWatchLogs` only
+when it is not already there (policy first) and report string
+`Destination`/`Status`/`Changed`; Delete never calls AWS; malformed properties
+fail before any call; every AWS or transport error fails the resource with a
+message naming the `tracing.enable_transaction_search` opt-out.
 
 ``lambda/transaction-search/handler.py`` is the ``cr.Provider`` on-event
 handler each regional stack runs while ``tracing.enabled`` and

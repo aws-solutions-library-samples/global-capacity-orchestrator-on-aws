@@ -1,4 +1,12 @@
-"""The platform ALB health check: cdk.json gateway_health_check and alb_config.
+"""The platform ALB target-group health check
+(`gco/gateway_health_check_config.py`): cdk.json `gateway_health_check`
+defaults to the 15 / 5 / 2 / 2 probe `post-helm-gateway.yaml` always shipped
+(and `docs/openapi/cluster-gateway.json` documents), partial blocks keep the
+other defaults, every value is an integer inside the Elastic Load Balancing
+range with the timeout below the interval, unknown keys are named with their
+path, and the replacements render bare integers. The deprecated `alb_config`
+block validates with one warning and changes nothing; the regional stack's
+accessor answers through the loader or, for config doubles, its own context.
 
 ``gateway_health_check`` sets the target-group health check of the internal
 platform ALB (the default ``TargetGroupConfiguration`` in

@@ -1,5 +1,43 @@
 """
-Tests for gco/config/config_loader.ConfigLoader.
+`gco/config/config_loader.ConfigLoader` happy-path loading of every top-level
+field (`project_name`, `deployment_regions`, `kubernetes_version`,
+`resource_thresholds`, `global_accelerator`, `inference_proxy`,
+`manifest_processor`, `job_validation_policy`, `api_gateway`, `tags`) and
+`ConfigValidationError` on missing required fields; the deprecated `alb_config`
+block validates with a warning and is ignored. The data-service blocks are
+validated too: `fsx_lustre` and its `fsx_lustre_regions` overlays (deployment
+types, per-type throughput with PERSISTENT_2 defaulting to 250 and SCRATCH
+ignoring it, capacity increments, Lustre versions, S3 paths, the deprecated
+`node_group`), `valkey` and `aurora_pgvector` (integer limits, ACU steps,
+unknown keys named with their path). A string flag in a storage block
+(`fsx_lustre`, `valkey`, `aurora_pgvector`, `cluster_observability.mlflow`) is
+never reinterpreted: `"true"` reads as true with a deprecation warning, and
+`"false"`, `"0"`, `""` and every other string fail with a message saying how
+earlier releases read them, so an upgrade cannot delete a running storage
+feature; `parse_bool_flag` and `parse_block_flag` are also tested directly.
+Block shapes: a scalar where a block belongs (`"cluster_observability": false`,
+`cost_monitoring.reports: 30`) and an unknown key in a block or sub-block fail
+with the full path, `_comment*` keys and null blocks are allowed, tag values
+must be strings, the legacy Global Accelerator keys are deprecated, unknown
+top-level keys in GCO's style warn (CDK's own keys do not), and the shipped
+`cdk.json` draws no warning at all. `resource_quota` resolves through the
+shared `gco.resource_governance.validated_resource_quota` merge (defaults when
+absent, `_comment*` skipped, unknown keys, bad quantities and container >
+namespace ceilings rejected), and `global_accelerator.name` follows the
+CreateAccelerator naming rule (1-64 alphanumerics, periods and hyphens, neither
+first nor last a period or hyphen). The optional `inference_proxy` contract
+covers omitted/empty/partial default merging, exact inclusive integer
+boundaries, bool/float/string rejection, malformed sections, and fully
+qualified unknown-key errors. The optional `tracing` block covers the shipped
+defaults, partial blocks, `sample_ratio` as an inclusive 0–1 probability,
+literal-boolean flags, unknown keys, Transaction Search only with tracing, and
+`tracing_overrides` deep-merged and validated as part of the whole block;
+`xray` is a supported interface endpoint. The run-scoped
+`analytics_environment_overrides` context is deep-merged over the
+`analytics_environment` block (or stands in for an absent one) and validated
+with it; an empty one changes nothing, a malformed one fails the synth, and a
+scalar block takes none. Drives a MockApp / MockNode pair surfacing a
+hand-crafted CDK context dict.
 
 Drives ConfigLoader against a MockApp/MockNode pair that surfaces a
 hand-crafted CDK context dict. Verifies happy-path loading of every

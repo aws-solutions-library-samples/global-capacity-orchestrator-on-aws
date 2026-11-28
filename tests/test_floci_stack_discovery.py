@@ -1,4 +1,8 @@
-"""Floci layer: GCOAWSClient stack discovery against real CloudFormation.
+"""Floci emulator layer: `GCOAWSClient` stack discovery against real
+CloudFormation stacks — the configured-region fast path reading regional stack
+outputs (cluster name, EFS id), the missing-stack `ClientError`-to-`None` path,
+global API endpoint resolution from stack outputs with api-id parsing, and
+TTL-cache behavior proven by deleting the backing stack.
 
 ``cli/aws_client.py`` is how every CLI command and the live-validation
 harness find deployed GCO infrastructure: it reads CloudFormation stacks by

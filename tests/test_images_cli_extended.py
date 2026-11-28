@@ -1,5 +1,25 @@
 """
-Extended unit coverage for ``cli/images.py``.
+Extended unit coverage for ``cli/images.py``. Extended `ImageManager` —
+`replication_get` / `replication_sync` and `gco images replication get` /
+`sync` against a real ECR client built from botocore's service model with a
+`Stubber` (rules read with DescribeRegistry, written with
+PutReplicationConfiguration, a call to an operation ECR does not have fails, no
+rules printed as the same document with an empty `rules` list in JSON),
+`list_repos` / `list_tags` / `describe` / `replication_get` /
+`replication_status` / `lifecycle_get` / `lifecycle_set` / `replication_sync` /
+`delete_tag` / `delete_repo` / `cleanup` (100-id chunked) / `prune` (dry-run vs
+actual) / `orphans` (a tag named by an endpoint or job, by tag or digest,
+through any Region's replica, or as a bare `:latest` reference is in use; an
+unreadable source fails the scan), the `_ecr_login` and
+`_check_tag_immutable_collision` pre-flight branches, `_isoformat` /
+`_parse_iso` / `get_image_manager`, `_collect_inference_image_refs` (every
+`image` in an endpoint record plus `region_image_uris`; an unreadable endpoint
+table raises), plus `_collect_recent_job_image_refs` covering a per-Region
+union, unfinished jobs counted however old and finished ones only within the
+threshold, missing `created_time` treated as in-window, naive datetime
+normalisation, a Region whose jobs cannot be listed raising instead of being
+skipped, no regional stack meaning no jobs, and skipping non-string / empty
+image-ref entries.
 
 The base ``tests/test_images_cli.py`` covers the property-based
 validation surface plus build/push happy paths. This module fills in

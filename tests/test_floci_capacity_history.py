@@ -1,4 +1,11 @@
-"""Floci layer: ``CapacityHistoryStore`` over the production-shaped history table.
+"""Floci emulator layer: `CapacityHistoryStore` (`cli/capacity/history.py`)
+over the production-shaped capacity-history table (`pk`/`sk`, `by-timestamp`
+GSI, TTL) — a float-metric snapshot round-tripping as plain numbers with absent
+metrics never stored, windowed trend queries through real sort-key comparisons
+oldest first, statistics and temporal patterns computed over what DynamoDB
+returned, and cross-Region discovery through the GSI; the unit suite keeps
+these against a MagicMock table that cannot validate key conditions or index
+schemas.
 
 ``cli/capacity/history.py`` is the read side of the capacity time series the
 ``capacity-poller`` Lambda writes (its writes already run on the emulator in

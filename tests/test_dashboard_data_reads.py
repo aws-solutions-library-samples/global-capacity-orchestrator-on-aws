@@ -1,4 +1,16 @@
-"""Behaviour of ``FleetData``'s reads: what every dashboard page shows, from status to the console.
+"""Behaviour of ``FleetData``'s reads: what every dashboard page shows, from
+status to the console. `FleetData`'s reads, driven through autospecs of the
+signed API client and the CLI's managers and through real CloudWatch and EC2
+clients behind `botocore.stub.Stubber`: the status document, utilization
+history (every page of every Region; a failing Region named beside the others),
+Jobs in global and regional API mode, queue reads (an ID that would climb the
+path refused), Spot price history and placement scores (the daily query limit
+as an error with a hint), instance reports and recommendations, endpoint health
+probes and the served model, the streamed chat (server-sent events, an early
+stop, the stream closed), Cost Explorer and Athena allocation costs (a failing
+query keeps its hint; an expired session is not blamed on a missing feature),
+and the console's `api_get` (only listed routes; a global route never pinned to
+a Region).
 
 Each read is driven through the boundary ``cli.dashboard.data`` itself uses:
 the signed API client (an autospec of ``SharedDiscoveryClient``, so a call

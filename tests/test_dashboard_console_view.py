@@ -1,4 +1,10 @@
-"""The Console page (``cli.dashboard.views.console``) rendered through the dashboard's entrypoint.
+"""The Console page (`views/console.py`) used as an operator would: the route
+and Region pickers, query parameters (malformed ones stop the page before it
+sends), Send against the global API or a picked Region, the answer as a table
+and as JSON with JSON and CSV downloads (read back from the recorded download
+buttons), a failed read, regional API mode (no global-only routes, and the page
+says why), the Recent list (newest first, the last twelve, sent again), the
+fleet status document download, and request times on a fake clock.
 
 Each test starts the real ``app.py`` under Streamlit's AppTest, switches to the
 Console page and uses it as an operator would: pick a route and a Region, type

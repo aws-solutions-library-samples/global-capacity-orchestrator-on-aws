@@ -1,5 +1,13 @@
 """
-Extended tests for gco/services/health_api.py.
+Extended tests for gco/services/health_api.py. Async lifespan context manager
+(successful startup and failure propagation), the stale-status refresh logic
+where the API reruns the health monitor when the cached `HealthStatus` is older
+than two minutes, and `cluster_id` / `region` attribute passthrough. Also pins
+that errors reach callers without internals: `/api/v1/metrics` keeps a 503 for
+an uninitialized monitor and answers other failures with a generic 500,
+`/api/v1/health` names the failed read but not its error (which is logged), and
+`/api/v1/status` reports the thresholds the monitor applies
+(`thresholds_from_env` defaults 80/80/60).
 
 Covers the async lifespan context manager (successful startup and
 failure propagation), the stale-status refresh logic where the API

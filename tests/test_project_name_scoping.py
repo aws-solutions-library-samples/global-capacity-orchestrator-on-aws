@@ -1,4 +1,21 @@
-"""Project-name scoping guardrails (issue #139).
+"""Project-name scoping guardrails (issue #139). Issue #139 project-name
+isolation. `ConfigLoader` `project_name` format validation; a backward-compat
+check that `project_name="gco"` still renders the pre-#139 physical names; a
+**classification guard** that fails if a full multi-region + analytics synth
+produces any named resource type not explicitly classified as collision-prone
+or documented-safe (so coverage can't silently rot); and parametrized full-app
+synths asserting every collision-prone physical name (S3 buckets, CFN exports,
+[WAF](https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html),
+auth secret, log groups, SSM params, DynamoDB tables, Lambda functions, SQS
+queues, EKS clusters, KMS aliases, SNS topics, SageMaker domain, EMR app,
+Cognito domain, composite alarms, backup vaults, …) embeds the project name and
+that two deployments share **zero** collision-prone names — both in the
+**same** regions and in **different** regions, plus a hyphen-variant edge case
+and a single-deployment multi-region / co-located self-collision check. The
+synths come from `tests/_cdk_app_builder.py` (through
+`_analytics_cdk_overlays.synth_all_stacks`), so the regional API bridge stacks
+and the Helm installer's names are scanned too. Runs in the dedicated
+`unit:cdk:project-name-scoping` CI job.
 
 Two GCO deployments must be able to coexist in the **same AWS account** — in the
 same region(s) *or* different regions — by using a different ``project_name``

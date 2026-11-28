@@ -1,6 +1,15 @@
 """
-Tests for cli/images.py — the ImageManager surface for ECR-backed
-container image registries.
+Tests for cli/images.py — the ImageManager surface for ECR-backed container
+image registries. `ImageManager` validation, public methods, and CLI-surface
+argv translation — name/tag regex round-trip, ECR-URI rewrite identity for
+non-ECR refs, path-traversal rejection on the build context, idempotent `init`
+(a new repository tagged `Project` with the stacks' cdk.json value, not the
+project name), default lifecycle policy shape (keep 20 tagged + expire untagged
+after 7d), build-runtime detection, every child process (`git rev-parse`,
+build, tag, push) started with `/dev/null` as stdin and only the registry login
+fed the password, immutable-tag rejection on a second build of the same tag.
+Hypothesis property tests for the regex round-trips and the URI-rewrite
+identity.
 
 Property-based tests verify that the validation regexes round-trip
 across the full input space, that the URI rewrite helper is identity

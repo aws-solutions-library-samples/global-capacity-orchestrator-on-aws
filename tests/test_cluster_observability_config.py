@@ -1,4 +1,10 @@
 """Tests for the in-cluster observability configuration in ConfigLoader.
+`ConfigLoader.get_cluster_observability_config` defaults/merge and
+`_validate_cluster_observability_config`
+(enabled/persistence/retention/rotation-schedule validation, every
+`persistence_size` a positive Kubernetes quantity, and the `mlflow` sub-block:
+an object of known keys, its flag read as written), with a Hypothesis toggle
+round-trip.
 
 Drives ``ConfigLoader.get_cluster_observability_config`` /
 ``get_cluster_observability_enabled`` and the synth-time validator against a

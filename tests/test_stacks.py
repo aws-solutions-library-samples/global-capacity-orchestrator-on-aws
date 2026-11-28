@@ -1,6 +1,18 @@
 """
-Tests for cli/stacks.py — the stack management helpers used by
-`gco stacks` commands.
+Tests for cli/stacks.py — the stack management helpers used by `gco stacks`
+commands. `cli/stacks._detect_container_runtime` — `CDK_DOCKER` env override,
+docker selected when on PATH and `docker info` returns 0, finch fallback when
+docker isn't running, `None` when nothing is available, and `docker info`
+timeout handling. Autouse fixture resets the module-level runtime cache so
+tests run in any order. Also the Lambda asset locks with real `flock`
+contention: consumers never see a publish's rename gap, fresh assets are
+validated under shared locks only, a publisher waiting for the exclusive lock
+behind a session-long shared lock returns once another process has published a
+fresh build (and still times out when none does), and the warning and timeout
+name the lock file. `StackManager.get_stack_status` returns `None` only for
+CloudFormation's "does not exist" answer and raises every other failure
+(denied, throttled, malformed), so an unreadable stack is never taken for an
+absent one.
 
 Focuses on _detect_container_runtime: CDK_DOCKER env override takes
 priority, docker is selected when the binary is on PATH and

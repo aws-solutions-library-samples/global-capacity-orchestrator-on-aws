@@ -1,5 +1,18 @@
 """
-Extended unit coverage for the MCP server modules.
+Extended unit coverage for the MCP server modules. Branch coverage across the
+long tail of MCP modules — `gco_mcp/iam.py` (env-unset no-op, STS failure
+propagation; the role itself is in `test_mcp_role_credentials.py`),
+`gco_mcp/resources/tasks.py` (task-id validation, delegation to the tasks
+extension's `tasks_get` handler, not-found mapping, `_coerce_to_dict`
+fall-throughs across dict / `model_dump` / `__dict__` / `str()` for slotted
+records, protocol-unavailable stub when the extension or `server` import
+fails), `gco_mcp/resources/docs.py` per-bucket resource handlers and
+metadata-header rendering, `gco_mcp/resources/cluster.py` and `k8s.py`
+(validation + kubectl branches), `gco_mcp/resources/iam_policies.py` and
+`ci.py`, `gco_mcp/tools/docs.py` (`find_docs` query / topic / no-match / `limit
+<= 0`), `gco_mcp/tools/images.py` plus the lazy `_get_manager`,
+`AuditCaptureMiddleware` ContextVar reset, and every error path in
+`gco_mcp/cli_runner._run_cli`.
 
 Targets the uncovered branches in:
 

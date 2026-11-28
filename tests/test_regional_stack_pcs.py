@@ -1,4 +1,24 @@
-"""Regional-stack wiring for AWS PCS (``cdk.json`` ``pcs``).
+"""Regional-stack wiring for AWS PCS (``cdk.json`` ``pcs``). What
+`GCORegionalStack` synthesizes for the `pcs` block through
+`gco/stacks/pcs_cluster.py`: PCS off (no resources, no grants, the
+always-emitted tokens empty); existing mode (the `GetCluster` facts custom
+resource through the shared custom-resource role, exact `pcs:GetCluster` and
+Secrets Manager grants on the manifest-processor role, the backend list and
+cluster id in the manifest replacements, the NetworkPolicy gate with the VPC
+CIDR or `endpoint_cidr`, coexistence with Slinky, the outputs); managed mode in
+two synths (everything on, everything optional off): the cluster, its
+self-referencing security group with tcp/6820 from the EKS cluster, the node
+role under `/aws-pcs/` with exact grants (no `logs:CreateLogGroup`: the stack
+owns the tagged, 30-day lifecycle log group and every node group depends on
+it), one launch template and compute node group per declared group (every
+purchase option, EFA on one and many network cards, a cluster placement group,
+ODCR / Capacity Block / interruptible targeting, three AMI sources with one
+lookup per kind and architecture, subnets narrowed by named zone or, without
+zones, by a per-group `Custom::PcsSubnetLookup` that feeds `SubnetIds` through
+`Fn::GetAtt`), every security-group rule description inside the set EC2
+accepts, queues with `Default=YES`, the login node, the EFS home access point,
+the storage security-group rules and the ordered node lifecycle actions; and
+the construct's guards on a bare stack.
 
 Covers what ``GCORegionalStack`` synthesizes for the ``pcs`` block through
 :class:`gco.stacks.pcs_cluster.PcsCluster`:

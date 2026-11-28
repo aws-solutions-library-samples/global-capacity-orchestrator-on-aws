@@ -1,4 +1,36 @@
-"""Tests for ``.github/scripts/validate_k8s_manifests.py``.
+"""Pins the contract of `.github/scripts/validate_k8s_manifests.py`, which
+gates the `integration:k8s:manifest-schema` job in
+`.github/workflows/integration-tests.yml`. Schema-validates the kubectl-applier
+manifests and the `examples/` gallery with kubeconform (not just YAML syntax).
+The offline tier covers placeholder rendering (`{{...}}` tokens to
+schema-shaped stubs — generic string, bare integer, quoted Kubernetes quantity,
+and the structural VPC-CIDR ipBlock — including the inference TLS request/HPA
+target typing), the API-server defaults the rendered copy gains (a kro
+`ResourceGraphDefinition` without `spec.schema.scope` gets `Namespaced`, and
+the shipped kro example leaves the field out and renders with it; a scope the
+manifest sets, a graph with no schema, a document with no `apiVersion`, other
+kinds and versions, and invalid YAML pass through unchanged; only empty
+documents are dropped from a multi-document file; EKS Auto Mode's
+`NodeNotHealthy` budget reason gets upstream Karpenter's name `Unhealthy` in
+the rendered copy, only inside a `karpenter.sh/v1` NodePool's budgets (other
+kinds, versions and shapes, comments and invalid YAML pass through, and the
+shipped keep-warm pool renders with it), while every shipped NodePool names
+only reasons EKS Auto Mode accepts), the schema-download retry (a run whose
+only failures are schema downloads runs again from one schema cache kept
+outside the rendered tree; a download that recovers passes, downloads that keep
+failing exit 2 after every attempt with no fix-the-manifest advice, any other
+failure is reported without a retry, and only `failed downloading schema at`
+and `error while downloading schema at` errors count as downloads), target-file
+selection (only `*.yaml`/`*.yml`, `pipeline-dag.yaml` and `*.json` fixtures
+excluded, `dag-step-*.yaml` included), `format_failures` parsing
+(`statusInvalid`/`statusError` fail; `statusValid`/`statusSkipped` don't), the
+binary-missing exit code, the `-kubernetes-version` derivation (`<cdk.json
+kubernetes_version>.0`, rejected shapes, passed to kubeconform ahead of the
+schema locations, and `main` failing closed with exit `2` when it cannot be
+derived), and the design constants (GVK-qualified Ray/Volcano skips, Datree
+CRD-catalog URL); an opt-in online tier (gated behind
+`GCO_KUBECONFORM_VALIDATION=1` plus a `kubeconform` binary) runs the committed
+manifests and confirms a schema violation is caught.
 
 The validator gates a CI job (``integration:k8s:manifest-schema`` in
 ``integration-tests.yml``) that schema-validates every hand-authored

@@ -1,5 +1,10 @@
 """
-Tests for scripts/test_webhook_delivery.py.
+`scripts/test_webhook_delivery.py`: The script's own helpers and argparse
+`main()` without spinning up a real dispatcher or hitting the network —
+`WebhookHandler.do_POST` capture and 200 response, silenced `log_message`,
+`start_local_server` port binding + daemon thread + clean shutdown,
+`create_mock_job` fixture shape, and the local-server vs. external-URL `main()`
+branches.
 
 The script itself is a manual integration harness — it starts a local HTTP
 server, dispatches a webhook through the real ``WebhookDispatcher``, and

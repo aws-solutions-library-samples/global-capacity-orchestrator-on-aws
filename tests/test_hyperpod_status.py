@@ -1,4 +1,10 @@
-"""Tests for ``cli/hyperpod_status.py``: the deployed HyperPod cluster behind ``gco stacks hyperpod status``.
+"""`cli/hyperpod_status.py`, the deployed-cluster read behind `gco stacks
+hyperpod status`, against real botocore clients (CloudFormation, SageMaker)
+behind `Stubber`: the regional stack's `Hyperpod*` outputs with the prefix
+stripped (a missing stack, no stacks, no outputs, other errors and transport
+failures as `HyperpodStatusError`), the published cluster described with every
+instance group's current / target counts, status and training plan, a failure
+message, no cluster without the output, and a cluster that cannot be described.
 
 Real botocore clients (CloudFormation, SageMaker) run behind ``Stubber`` so
 every call and its parameters are asserted without a network.

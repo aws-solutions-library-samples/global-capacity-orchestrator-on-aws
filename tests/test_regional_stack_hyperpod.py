@@ -1,4 +1,16 @@
-"""Regional-stack wiring for SageMaker HyperPod (``cdk.json`` ``hyperpod``).
+"""Regional-stack wiring for SageMaker HyperPod
+(`gco/stacks/hyperpod_cluster.py`): off synthesizes nothing and emits no
+`{{HYPERPOD_*}}` token; on synthesizes the EKS-orchestrated
+`AWS::SageMaker::Cluster` (labels, taint, deep health checks, data volume,
+Training Plan, lifecycle script), the execution role with the managed policy
+and exact grants, the `HYPERPOD_LINUX` access entry, the node security group
+and reciprocal EKS rule, the lifecycle-script custom resource, the
+convergence-trigger dependency, the cluster's dependency on the execution
+role's default policy (CloudFormation deletes the cluster before the policy, so
+HyperPod's node ENI cleanup keeps its permissions — the fourth #502 release
+attempt's teardown lost them mid-way), the replacements, the NVIDIA device
+plugin chart and the exact-key outputs; construct guards for the zone pin and
+an empty subnet list
 
 Covers what ``GCORegionalStack`` synthesizes for the ``hyperpod`` block
 through :class:`gco.stacks.hyperpod_cluster.HyperpodCluster`:

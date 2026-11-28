@@ -1,4 +1,19 @@
-"""Credentials never reach the CLI's log output, in any verbosity mode.
+"""Credentials never reach the CLI's log output (`cli/log_redaction.py`,
+`cli/main.py` logging bootstrap): `redact` and `CredentialRedactionFilter`
+against the shapes botocore, STS and the config file produce (SigV4
+`CanonicalRequest` token, `Authorization` signature, `Signature:` line,
+presigned query parameters, STS XML and JSON credential fields, `SecretString`
+reprs, form-encoded `WebIdentityToken`, bearer and Slurm tokens, config-file
+keys; clean text untouched, lazy formatting kept, an unformattable record
+passed through); the `_configure_cli_logging` level matrix (`-v` opens the SDK
+loggers to INFO and no further, `--debug-aws` to DEBUG except
+`botocore.parsers` and the Kubernetes client, the filter on the root handler in
+every mode); the `--debug-aws` stderr notice and its deliberate lack of a
+config or environment spelling; and the reporter's repro end to end, the real
+CLI as a subprocess with fake credentials, a canary session token and a local
+endpoint, in `-v`, `GCO_VERBOSE=true` (the MCP runner's path) and `--debug-aws`
+mode, plus a local fake STS proving an assume-role response body is never
+logged.
 
 Pins the fix for the privately reported v8.15.2 exposure: ``gco -v`` raised
 the AWS SDK loggers to DEBUG, and botocore's debug output carries the SigV4

@@ -1,4 +1,10 @@
-"""The Grafana credential rotator talks to Grafana over verified HTTPS.
+"""The Grafana credential rotator talks to Grafana over verified HTTPS. The
+rotator's verified HTTPS to Grafana on the real `requests` stack: the
+`https://grafana-tls.monitoring.svc.cluster.local:3443` default, trust in the
+GCO internal CA bundle only (a certificate from another CA or for another host
+refused, the public trust store not consulted), a missing or unusable bundle
+failing closed with an actionable error before any credential is read, and a
+plain `http` override for local runs needing no bundle.
 
 The rotator sends the Grafana admin credential with every call, so the shipped
 CronJob reaches Grafana through the ``grafana-tls`` Service (the

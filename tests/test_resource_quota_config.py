@@ -1,6 +1,10 @@
 """
-End-to-end tests that cdk.json resource quota values flow into the
-Kubernetes manifests applied on the cluster.
+End-to-end tests that cdk.json resource quota values flow into the Kubernetes
+manifests applied on the cluster; every manifest placeholder has a replacement
+in the stack sources, and every replacement token the sources render is read by
+a manifest or a Helm installer file; every setting the queue processor reads
+that the REST Deployment sets is set on the SQS ScaledJob too (`YAML_MAX_DEPTH`
+from the REST Deployment's own `{{MP_YAML_MAX_DEPTH}}` token).
 
 Replays the kubectl-applier Lambda's {{MP_*}} and {{QP_*}} placeholder
 substitutions against 31-manifest-processor.yaml and

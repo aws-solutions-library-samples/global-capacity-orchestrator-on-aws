@@ -1,4 +1,14 @@
 """Replay captured Bedrock model output through the scaffolder pipeline.
+Cross-model regression net for the scaffolder pipeline. Replays every captured
+[Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html)
+model response under `tests/fixtures/scaffold_responses/*.json` through
+`_parse_response` -> `_normalize_sampled_criteria` -> `validate_criteria` ->
+`_validate_sampled_criteria_context` and asserts the round-trip succeeds. Each
+test id is `<model_slug>::<directive_slug>` so a regression points directly at
+the (model, directive) pair that broke. New fixtures captured via
+`scripts/capture_scaffold_fixtures.py` automatically join the parametrize
+matrix on the next run; see `tests/fixtures/scaffold_responses/README.md` for
+the runbook.
 
 The Mission scaffolder's sampling path is sensitive to the shapes a model emits.
 ``scripts/capture_scaffold_fixtures.py`` writes one JSON file per model, and the

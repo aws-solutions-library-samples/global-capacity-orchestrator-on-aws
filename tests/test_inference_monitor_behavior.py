@@ -1,4 +1,9 @@
-"""Focused behavior coverage for the inference monitor's orchestration branches."""
+"""Focused behavior coverage for the inference monitor's orchestration
+branches. Focused `InferenceMonitor` orchestration branches — endpoint
+reconciliation and stale cleanup, Mooncake service resolution, regional-scope
+and master-readiness gates, admin-key failures, materialization ordering, and
+region-status transitions with mocked Kubernetes clients and endpoint storage.
+"""
 
 from __future__ import annotations
 

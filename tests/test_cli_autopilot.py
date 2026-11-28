@@ -1,4 +1,29 @@
-"""Behavior coverage for ``gco autopilot``.
+"""Behavior coverage for ``gco autopilot``. Three-engine `gco autopilot`
+behavior through `CliRunner` with install/exec boundaries mocked. Preserves
+explicit Claude Code default regressions (raw JSON MCP config, strict mode,
+pinned lazy install, plugins/imports, and transcript-aware resume) while
+covering Codex selection by flag/environment, the exact `@openai/codex@0.166.0`
+lazy install, official Amazon Bedrock TOML provider schema, canonical-only
+`xhigh` reasoning, model/region precedence and whitespace rejection, isolated
+`CODEX_HOME`, MCP environment conversion, Codex skills, Claude-only option
+refusals, dry-run/print-config side-effect isolation, native resume/passthrough
+argv, and engine-specific remediation errors; and the OpenCode mirror — the
+exact `opencode-ai@1.19.5` `--allow-scripts` lazy install, the generated
+`opencode.json` (the `amazon-bedrock/<model>` selector, the always-pinned
+`small_model` and its `--small-fast-model` override, autoupdate/share/ask-first
+permission floor, `local` MCP entries with a 60 s timeout, `skills.paths`), the
+Kimi K3 model-card declarations with geography labels and an empty declaration
+for catalogued models, the AWS-profile rule across every credential-source
+variable, `OPENCODE_CONFIG`/project-config/autoupdate environment isolation,
+`--continue`/`--session` resume mapping with the bare `--resume` refusal,
+utility-subcommand passthrough without session flags (and its refusal alongside
+a resume selector), native `--model`/`upgrade` rejection, and the
+malformed-MCP-entry errors of `build_opencode_config`. Also retains lockstep
+guards for the companion registry, `gco_mcp/README.md` tables (including the
+OpenCode `mcp` example), dependency-scan source literals for all three pins,
+the live-recorder contracts for Codex and OpenCode, and Claude/Codex/OpenCode
+parity across the root README, Quick Start, CLI/docs indexes, MCP setup guide,
+and wiki entry points.
 
 Everything is driven through :class:`click.testing.CliRunner` with the
 install/exec boundaries mocked, so no test installs npm packages, launches

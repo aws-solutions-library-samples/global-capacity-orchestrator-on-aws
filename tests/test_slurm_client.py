@@ -1,5 +1,13 @@
 """
-Tests for gco/services/slurm_client.py — the slurmrestd client behind /api/v1/slurm.
+`gco/services/slurm_client.py`, the slurmrestd client behind `/api/v1/slurm/*`,
+answered by an `httpx2.MockTransport` at the tracing seam so the real client
+runs — the Slurm auth headers and versioned paths of every endpoint, the
+Secret-backed token cache (re-read after the refresh window, after
+`invalidate()`, once more on a 401 and never looped), the Secret failure modes
+(missing key, empty token, Kubernetes client error) as the token 503, error
+decoding (non-JSON and non-object bodies → 502, Slurm's `errors` list → 404 for
+an unknown job, 400 for a bad request, 502 otherwise), the `GCO_SLURM_ENABLED`
+/ `SLURM_RESTAPI_URL` / `SLURM_API_VERSION` knobs.
 
 The client reads the operator-minted JWT from a Kubernetes Secret and talks
 to slurmrestd over plain HTTP inside gco-jobs. These tests answer its calls

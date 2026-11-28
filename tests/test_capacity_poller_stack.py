@@ -1,9 +1,14 @@
-# Tests for the optional Historical Capacity Surface add-on folded into
-# GCOGlobalStack (gated by historical.enabled). Synthesizes the global stack
-# with the add-on enabled/disabled and asserts the capacity-history DynamoDB
-# table (TTL, by-timestamp GSI), the poller Lambda env (including the
-# serialized SPS target-capacity mapping and instance-pool catalog), the
-# EventBridge schedule, and the DLQ are present only when enabled.
+"""CDK synthesis tests for the capacity-poller add-on folded into
+gco/stacks/global_stack.GCOGlobalStack (present when historical.enabled, absent
+otherwise).
+
+Tests for the optional Historical Capacity Surface add-on folded into
+GCOGlobalStack (gated by historical.enabled). Synthesizes the global stack with
+the add-on enabled/disabled and asserts the capacity-history DynamoDB table
+(TTL, by-timestamp GSI), the poller Lambda env (including the serialized SPS
+target-capacity mapping and instance-pool catalog), the EventBridge schedule,
+and the DLQ are present only when enabled.
+"""
 
 import json
 

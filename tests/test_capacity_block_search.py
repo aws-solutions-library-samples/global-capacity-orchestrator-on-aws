@@ -1,7 +1,12 @@
 """
-Tests for the Capacity Block search expansion: date-range, duration-range,
-multi-region fan-out, instance-type validation, pagination, and the
-consolidated ``find_capacity_blocks`` report (CLI + MCP).
+Tests for the [Capacity
+Block](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html)
+search expansion — `cli/capacity/blocks.py` duration/normalization/pricing
+helpers, `validate_instance_type`, date-range + pagination on
+`list_capacity_block_offerings`, the consolidated `find_capacity_blocks` region
+x duration sweep (de-dup, ranking, longest, the p6-b200 acceptance scenario),
+multi-region `check_reservation_availability`, and the `gco capacity
+find-blocks` CLI plus `find_capacity_blocks` / `reservation_check` MCP argv.
 
 Covers:
 * ``cli/capacity/blocks.py`` pure helpers — the AWS duration ladder (1-day

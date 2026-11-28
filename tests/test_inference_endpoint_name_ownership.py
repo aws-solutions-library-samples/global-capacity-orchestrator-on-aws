@@ -1,4 +1,16 @@
-"""Endpoint names and object ownership: no endpoint touches another endpoint's objects.
+"""Endpoint names and object ownership: an endpoint without a canary leaves the
+endpoint named `{name}-canary` alone (labelled, or unlabelled from an older
+release while another endpoint derives the name), a stale object of this
+endpoint is still handed off, a claim adds the `gco.io/endpoint` label to
+object metadata only, deleting an endpoint skips another endpoint's objects and
+their pods and completes, the PD proxy never patches a classic endpoint named
+`{name}-proxy`, created objects carry the label on metadata but not pod
+templates, deleting an endpoint removes the `inference-{name}` and
+`inference-{name}-proxy` Ingresses releases up to v4.1.0 created (a legacy
+Ingress name is compared only with other endpoints' legacy Ingress names, and
+one another endpoint also derives is left alone unlabelled), and the
+deploy-time rules: DNS-1035 names of at most 55 characters and no derived-name
+collision in either direction.
 
 The inference monitor names an endpoint's Kubernetes objects after it
 (``{name}-canary``, ``-prefill``, ``-decode``, ``-proxy`` and more), so the

@@ -1,4 +1,26 @@
-"""One required status check per PR workflow: the ``gate:*`` jobs.
+"""One required status check per PR workflow: the ``gate:*`` jobs. The merge
+rule for `main`, pinned in the repository: branch protection requires one
+`gate:<workflow>` status check per PR-triggered workflow instead of every job
+by name (85 hand-maintained entries, matrix legs included, where a name that
+drifted from its job left every PR blocked at *Expected — Waiting for status to
+be reported* with nothing in the tree able to notice). Every gated workflow
+must end in exactly one `gate-<file>` job named `gate:<file>` whose `needs`
+lists every other job alphabetically — a job absent from `needs` is a failure
+that can no longer block a merge — scheduled with `always()` composed with the
+draft clause (a skipped required check counts as passing, so a failed or
+cancelled dependency has to produce a *failing* gate), a checkout of
+`.github/scripts` only, and one step handing `toJSON(needs)` to
+`verify_gate_needs.py`. The `--allow-skipped` grants are pinned to exactly the
+jobs whose `if:` is conditional beyond the draft clause (`changes`, and the two
+dependency-path jobs only while `changes.outputs.deps == 'false'`), each
+conditional allowance must name an output its dependency declares, and the
+contract's parse of every committed spec is checked against the verifier's.
+Around the gates: no job-level `continue-on-error` (it reports `success` to
+`needs` after failing), no `paths` filter on a gated workflow (a filtered
+workflow never reports on a PR outside its paths, blocking the merge instead of
+skipping the job), `release.yml` dispatches exactly the gated workflows, the
+`.github/CI.md` *Required checks* table lists exactly the gates, and the
+draft-gating contract's one exemption is the same file as this one's.
 
 Branch protection on ``main`` used to require every CI job by name — 85
 entries, matrix legs included, each of which had to be edited by hand when a

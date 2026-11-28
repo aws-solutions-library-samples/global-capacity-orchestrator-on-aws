@@ -1,4 +1,8 @@
-"""Coverage-focused unit tests for the file-format metric reader.
+"""Coverage-focused unit tests for the file-format metric reader. Edge and
+error-path coverage for the file-format metric reader
+(`gco_mcp/metric_readers/files.py`): value description, non-numeric and
+malformed-file errors, JSONL skip rules, Hugging Face trainer-state paths, and
+the Parquet and tfevents handlers.
 
 These tests target the error and edge branches of
 ``gco_mcp/metric_readers/files.py`` that the round-trip property suite in

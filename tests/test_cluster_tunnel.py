@@ -1,6 +1,22 @@
-"""Tests for the shared cluster-tunnel core (cli/cluster_tunnel.py), the
-`gco cluster tunnel` command (cli/commands/cluster_cmd.py), and the
-`--via-ssm auto` path of `gco monitoring open`.
+"""Tests for the shared cluster-tunnel core (cli/cluster_tunnel.py), the `gco
+cluster tunnel` command (cli/commands/cluster_cmd.py), and the `--via-ssm auto`
+path of `gco monitoring open`. The shared cluster-tunnel core
+(`cli/cluster_tunnel.py`): `TunnelPlan` connection-plan builders, the
+`open_api_server_tunnel` lifecycle (all branches), the route for every endpoint
+access mode crossed with every `--via-ssm` value (an explicit instance id or
+`auto` tunnels on `PUBLIC_AND_PRIVATE`; an explicit request without private
+access, or with an unreadable access mode, fails before any bastion), the
+bastion confirmation, TTL and teardown on that route, the `gco cluster tunnel`
+command (interactive + `--print`), and `gco monitoring open` over each route,
+including a forward that never listens printing no URL. Real SIGTERM/SIGHUP
+delivered to the test process's main thread (each test first sets both to their
+default actions, so a run started under `nohup` still covers SIGHUP) while a
+session is open (or while an `auto` bastion waits for SSM) stop the tunnel and
+terminate the bastion before `TunnelTerminated` (128 + signal) propagates, `gco
+cluster tunnel` exits 143, a repeated signal cannot interrupt the cleanup, a
+caller's handler or an ignored SIGHUP stays installed, nothing is installed off
+the main thread, and bastion teardown still terminates the instance when every
+write to the closed terminal fails.
 
 The pure ``TunnelPlan`` builders (ssm_command / kubectl_flags / as_dict) are
 tested directly — they back both ``--print`` and the MCP connection-plan tool.

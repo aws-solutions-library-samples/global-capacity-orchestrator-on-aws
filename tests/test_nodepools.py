@@ -1,5 +1,18 @@
 """
 Tests for cli/nodepools.py — Karpenter NodePool management utilities.
+`cli/nodepools.py` Karpenter NodePool utilities — `NodePoolInfo` dataclass,
+[ODCR](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html)
+and Capacity Block manifest generation (the EKS Auto Mode `NodeClass` bound
+through `capacityReservationSelectorTerms`, instance types, the per-type vCPU
+and accelerator facts one
+[EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html)
+`DescribeInstanceTypes` call provides, the reviewed
+`gco/config/accelerator_catalog.json` and `DEFAULT_VCPUS_PER_NODE` fallbacks
+when that call fails, and the GPU/Neuron taints that follow — including that
+every shipped NodePool family resolves to its pool's taint), CPU limit
+calculation, EKS token generation for kubectl auth, Kubernetes client
+configuration, and list / describe operations. EC2 is the record table in
+`tests/_ec2_instance_types.py` behind a fake boto3 client; no real AWS.
 
 Covers the NodePoolInfo dataclass, ODCR NodePool manifest generation
 (instance types, capacity reservation wiring, the per-type vCPU and

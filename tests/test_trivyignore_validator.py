@@ -1,4 +1,10 @@
-"""Expiration/format guard for ``.github/config/.trivyignore``.
+"""Expiration/format guard for ``.github/config/.trivyignore``. Applies the
+shared `.github/scripts/check_pip_audit_ignore.py` validator (its line format —
+`<ID> exp:YYYY-MM-DD` — is identical) to `.github/config/.trivyignore`: every
+suppression must carry a future `exp:` marker, and the committed file must
+validate clean against today so an expired Trivy suppression can't silently
+outlive its fix. Covers valid/expired/missing-marker fixtures plus a live-file
+check and a well-formed-token check.
 
 ``.trivyignore`` uses the same ``<ID> exp:YYYY-MM-DD`` line format as
 ``.pip-audit-ignore`` (both files' headers say each entry MUST carry a dated

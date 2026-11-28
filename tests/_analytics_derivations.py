@@ -1,4 +1,7 @@
-"""Template-to-toggle derivation helpers for the round-trip property test.
+"""Template-to-toggle derivation helpers for the round-trip property test. The
+inverse-direction helpers used by `test_analytics_roundtrip_property.py` —
+given a set of synthesized templates, derive back the `enabled` toggle and list
+the SageMaker execution role's actions
 
 :func:`derive_enabled_from_templates` recovers ``analytics_environment.enabled``
 from the synthesized CloudFormation templates: True iff any template contains

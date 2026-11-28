@@ -1,4 +1,10 @@
 """The "no container runtime" message distinguishes absent from not-running.
+`cli/_container_runtime.container_runtime_error_message` — the message branches
+on whether a runtime is absent or merely not running, since detection requires
+one that answers `<runtime> info`. Pins that an installed-but-stopped runtime
+gets a start command rather than an install link (a stopped Finch VM cost a
+full live-validation run on 2026-08-26), and that the `CDK_DOCKER` hint appears
+only for the caller that honors it.
 
 Detection requires a runtime that answers ``<runtime> info``, not merely one
 that is installed, so those two states need different advice. Telling someone

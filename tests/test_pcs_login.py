@@ -1,4 +1,16 @@
-"""Tests for ``cli/pcs_login.py``, the PCS login node behind ``gco slurm shell`` / ``output``.
+"""`cli/pcs_login.py`, the AWS PCS login node behind `gco slurm shell` /
+`output --backend pcs`, against real botocore clients behind `Stubber`: the
+regional stack's outputs by key (a missing stack reads as none, other failures
+are reported), the running login instance found through PCS's
+`aws:pcs:compute-node-group-id` tag with the newest chosen while PCS replaces
+the node, every refusal with its remedy (PCS not deployed, `pcs.mode existing`
+so no managed login node, the login group disabled, no running instance yet, an
+odd instance id, an invalid Region), the `aws ssm start-session` argv for a
+login shell as the identity (non-POSIX names refused) and for `tail -f` with
+the path quoted, and the `SendCommand` + `GetCommandInvocation` read: the
+`InvocationDoesNotExist` retry, polling with the injected clock and sleep, the
+24,000-character truncation marker, a failed command's stderr, the timeout and
+other SSM errors.
 
 Real botocore clients run behind ``Stubber`` so every AWS call and its exact
 parameters are asserted without a network: the regional stack's outputs

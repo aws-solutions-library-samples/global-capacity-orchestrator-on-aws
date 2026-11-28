@@ -1,4 +1,15 @@
 """Doc-hygiene guard: shipped feature files must carry no spec breadcrumbs.
+Per-feature companion to `test_no_spec_references.py` for the *aggressive*
+spec-breadcrumb patterns (requirement IDs like `R12.6`, bare `Property N`,
+`Requirement N`, `task N`, `Validates:`, planning-doc filenames, and "the
+design" / "the spec" prose) that would false-positive if run repo-wide. One
+parametrized case per spec-driven feature (currently
+`mission-metric-reader-tools`, `mission-allow-all-tools`,
+`mission-semantic-progress-judge`), each scanning only that feature's explicit
+source files and its own `tests/test_<feature>_*.py` modules; documentation,
+examples, and a feature's functional flag names / `[gated by ...]` prefixes are
+out of scope. Adding a feature means appending one `_Feature` row, not a new
+test file.
 
 Each spec-driven feature ships standalone code — a package, its tool/CLI
 call sites, and its test modules. Those files should read as production

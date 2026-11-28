@@ -1,4 +1,9 @@
-"""Property-based test for the analytics toggle round-trip.
+"""Property-based test for the analytics toggle round-trip. Hypothesis property
+test over the two-bit `(enabled, hyperpod_enabled)` toggle state: `enabled` is
+recovered from the synthesized CloudFormation templates alone (resource
+presence/absence), and the deprecated `hyperpod_enabled` leaves the analytics
+stack's template unchanged, with no `sagemaker:ClusterInstance*` or
+`CreateTrainingJob` grant on the SageMaker role
 
 *For any* ``(enabled, hyperpod_enabled) ∈ {true, false}²``, synthesizing
 the full CDK app with that toggle pair SHALL:

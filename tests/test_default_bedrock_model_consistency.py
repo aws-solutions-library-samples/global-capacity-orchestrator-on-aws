@@ -1,4 +1,15 @@
 """Every checked-in Bedrock model default has one source in ``cdk.json``.
+Guards the exact `cdk.json` `context.bedrock` mapping for Mission, capacity
+advisor, Claude Code, Codex (`global.openai.gpt-6.1-sol` plus independent
+`xhigh`), OpenCode (`global.moonshotai.kimi-k3`), embeddings, and
+`generation_reasoning`. Verifies each accessor's isolated failure domain and
+strict whitespace/type/effort validation, canonical package-data resolution,
+default-only Converse reasoning, the provider-specific sampling normalization
+(GPT, Grok, and Kimi K3 dropping `temperature`; Kimi K2.5 keeping it because
+the Moonshot rule is an enumerated allowlist), the complete Mission scaffold
+replay fixtures for every session default, retirement of the pre-v6 shared
+model API, and fail-closed migration guidance from legacy `thinking` to
+`generation_reasoning` even when both keys appear.
 
 Four independent interactive/generation model keys live under
 ``context.bedrock``: Mission sampling, the capacity advisor, Claude Code, and

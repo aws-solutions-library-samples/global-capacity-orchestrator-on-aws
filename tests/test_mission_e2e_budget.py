@@ -1,4 +1,13 @@
-"""End-to-end Mission session terminated by the iteration budget cap.
+"""End-to-end Mission session terminated by the iteration budget cap. Three
+end-to-end budget-cap scenarios. `test_terminate_on_max_iterations` configures
+an unreachable Criterion and caps the run at three iterations — asserts the
+cascade returns `("terminate", "max_iterations")` on the iteration where the
+budget first flips.
+`test_uncapped_iterations_does_not_terminate_on_iteration_count` uses
+`max_iterations=-1` (the opt-out sentinel) and lets the heuristic terminate the
+session via `no_progress` instead.
+`test_uncapped_wall_clock_does_not_terminate_on_time` does the same with
+`max_wall_clock_seconds=-1`.
 
 Walks one full Mission session through the engine without going near
 the MCP or CLI surfaces. The session configures a Criterion the

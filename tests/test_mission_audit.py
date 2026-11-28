@@ -1,4 +1,11 @@
-"""End-to-end audit-log reconstruction test for ``MissionEngine``.
+"""End-to-end audit-log reconstruction. Drives a complete Mission session
+through several iterations to a terminal verdict, captures every
+`gco.mcp.audit` JSON line via `caplog`, filters by `event_type`, and rebuilds
+the iteration history (`iteration_index`, ordered `(phase, status)` pairs,
+terminal verdict / verdict_reason) from the audit stream alone. The rebuild
+must equal the persisted session's `iterations` list on those fields.
+Determinism enforced via stagnation-threshold-disabled, `max_iterations=4`, and
+a fixed-result dispatcher.
 
 Drives a complete Mission session through several iterations to a
 terminal verdict, captures every audit entry the engine emits, and

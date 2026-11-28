@@ -1,5 +1,16 @@
 """
-Tests for Kubeflow Trainer chart wiring, the runtime manifest, and gating.
+Kubeflow Trainer chart wiring and TrainJob gating — the pinned charts.yaml
+entry (OCI source, chart version + controller image tag in lockstep,
+chart-shipped runtimes disabled, own namespace, bounded wait, before-kueue
+ordering), regional enablement in both directions plus the
+`helm_enabled_overrides` force-on path, the `{{KUBEFLOW_TRAINER_ENABLED}}` gate
+replacements, the extracted torch-distributed runtime manifest and its
+exact-GVK prune inventory, CRUD acceptance of the pinned TrainJob GVK only, the
+CRD shapes the example and the GPU variant documented in its header and in
+`docs/DISTRIBUTED_TRAINING.md` must honor (integer `numProcPerNode`, a unique
+`manager` on every `runtimePatches` entry, a GPU request with the amd64 pin),
+helm-installer `handle_task` convergence both ways, and the deliberate absence
+of a finalizer pre-purge (verified against upstream v2.3.0).
 
 Mirrors tests/test_cost_opencost_charts.py for the training pipeline: the
 static kubeflow-trainer entry in charts.yaml (OCI source, version + image

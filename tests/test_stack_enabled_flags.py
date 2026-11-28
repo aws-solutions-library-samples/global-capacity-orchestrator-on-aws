@@ -1,4 +1,16 @@
-"""The enabled flags the regional stack reads from the raw cdk.json context.
+"""The enabled flags the stacks read from the raw context (`queue_processor`,
+`drift_detection`, `mcp_server`, `volcano_image_mirror`, the optional `helm`
+charts, `images.replication`), which earlier releases read by truthiness:
+`read_block_flag` (absent block or key reads as the default, JSON booleans as
+they are, `"true"` as true with a deprecation warning, any other string fails
+saying the setting has been on, or off for `""`, and what `false` deletes;
+numbers, `null` and scalar blocks fail; `helm.argocd` / `helm.slurm` make no
+claim about the past), `ConfigLoader` validating every flag the same way
+(mandatory charts' toggles unread, Argo CD left to its own validator), the
+top-level `_explicit_context_bool` delegating to `parse_bool_flag` with a
+`ValueError`, and each stack site (`_helm_chart_enabled`, the queue processor,
+the Volcano mirror, drift detection, the MCP role) failing on `"false"` and
+enabling on `"true"`.
 
 ``queue_processor.enabled``, ``drift_detection.enabled``,
 ``mcp_server.enabled``, ``volcano_image_mirror.enabled`` and the optional

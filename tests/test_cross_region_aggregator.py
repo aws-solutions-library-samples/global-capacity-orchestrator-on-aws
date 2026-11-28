@@ -1,5 +1,18 @@
 """
-Tests for the cross-region aggregator Lambda (lambda/cross-region-aggregator).
+`lambda/cross-region-aggregator/handler.py` — deterministic project-scoped
+regional CloudFormation stack discovery, strict `RegionalApiEndpoint`
+validation, SigV4-signed AWS-managed HTTPS requests, bounded endpoint caching,
+and the `aggregate_*` helpers that merge job lists, health status, metrics, and
+bulk-delete results across every required region. Each regional request is sent
+once (a local socket that never answers sees exactly one connection) and must
+finish before the invocation's deadline, so a stalled region is one error
+rather than a timed-out aggregate; a malformed `limit` or `DELETE` body is a
+400. A Region's failure carries the regional API's message after its status
+(`HTTP 403: ...`), made safe to repeat: ARNs and access key IDs masked, control
+characters turned into spaces, a signature mismatch cut to its first sentence,
+the Authorization header API Gateway quotes removed, a long message cut, the
+status alone when the body has nothing usable. Loaded via
+`tests._lambda_imports.load_lambda_module` for `sys.modules` isolation.
 
 Covers CloudFormation-based regional API discovery, per-region SigV4
 requests over AWS-managed HTTPS, and the higher-level aggregate_* helpers

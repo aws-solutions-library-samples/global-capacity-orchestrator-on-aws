@@ -1,4 +1,9 @@
-"""CI guard: every BATS suite must have a row in the BATS README table.
+"""Keeps the BATS suite index honest: every `tests/BATS/*.bats` file must have
+a row in the "What's Tested" table of `tests/BATS/README.md`, and the table
+must not carry rows for suites that no longer exist. Scoped to backtick-wrapped
+`test_*.bats` names on table-row lines, so the `test_my_script.bats`
+placeholder in the README's "Adding New Tests" prose neither satisfies the
+forward check nor trips the reverse one.
 
 ``tests/BATS/README.md`` carries a "What's Tested" table that the team treats
 as the index of shell-script coverage. It's easy to land a new ``*.bats`` file

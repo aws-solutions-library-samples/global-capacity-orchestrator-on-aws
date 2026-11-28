@@ -1,4 +1,16 @@
-"""The dashboard's Inference page: endpoint list, detail tabs, lifecycle actions, deploy dialog.
+"""The dashboard's Inference page: endpoint list, detail tabs, lifecycle
+actions, deploy dialog. The Inference page (`views/inference.py`): the endpoint
+list and its state badges, the overview (replicas by Region, unsynced and
+failing Regions as reported, the spec), the chat playground (routes through the
+global API or a target Region, regional API mode, a system prompt and settings,
+the conversation carried over and cleared, time to first token and throughput
+on a fake clock, a failed or empty reply), the health probes of every route
+(only on request), the Manage tab (scaling a fixed-size endpoint, rollout and
+canary only with a different image, lifecycle and Region controls, confirmed
+and refused writes, the CLI hint) and the deploy dialog (vLLM, SGLang and
+Triton presets read from their example manifests, a preset whose example cannot
+be read, the custom preset, name and image validation, every option reaching
+the registration).
 
 ``cli/dashboard/views/inference.py`` is rendered through the dashboard's real
 entrypoint with Streamlit's AppTest, against the in-memory ``FakeFleet`` from

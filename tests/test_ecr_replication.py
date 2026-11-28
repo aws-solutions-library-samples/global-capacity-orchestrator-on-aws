@@ -1,4 +1,15 @@
-"""Tests for cli/ecr_replication.py and its wiring into StackManager deploy and destroy.
+"""`cli/ecr_replication.py` and its StackManager wiring: the global stack
+retains its `AWS::ECR::ReplicationConfiguration` under the same logical id;
+GCO's rule is recognized by its `<project>/` prefix filter and same-account
+destinations; the desired rule mirrors the stack (default on,
+`all_deployed_regions`, explicit lists, the global Region dropped); the
+deployed state comes from the last deployed `DeletionPolicy` (only a missing
+stack is `absent`); every deploy refusal (stale GCO rule, create or rule change
+over other rules, removing an unretained configuration) and the destroy
+refusal; a destroy keeps every other rule and writes nothing when GCO has no
+rule; `deploy()` runs the guard whenever CDK can reach the global stack and
+raises before building anything; `destroy()` refuses, and removes GCO's rule
+only after a successful global delete.
 
 The global stack's ``AWS::ECR::ReplicationConfiguration`` is the registry's
 whole replication configuration: CloudFormation's create handler fails when

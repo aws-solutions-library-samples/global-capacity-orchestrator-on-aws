@@ -1,4 +1,10 @@
-"""The DynamoDB Mission backend keeps a long session under the 400 KB item limit.
+"""The DynamoDB Mission backend keeps long sessions under the 400 KB item limit
+(moto): 30 iterations of two 8 KB tool results all save, older iterations lose
+their tool output (with a `compacted` count) while the newest keeps it and the
+in-memory session is untouched, small sessions are written unchanged, records
+are cut down to their verdict fields once tool output is gone (newest last),
+script results and sampling text are dropped too, and a session that cannot fit
+raises `SessionTooLargeError` before writing.
 
 A whole session, every iteration's tool results included, is one DynamoDB
 item. Past 400 KB ``put_item`` fails, and because the engine saves after an

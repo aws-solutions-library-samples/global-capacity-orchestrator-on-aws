@@ -1,4 +1,15 @@
-"""The central queue's Job create, through the real kubernetes client to a fake API server.
+"""The central queue's Job create through the real kubernetes client to an
+in-process fake API server, under whichever client version is installed:
+`create_job_from_manifest` puts the user's manifest on the wire as written (an
+unquoted `nvidia.com/gpu: 1` stays a number, an unknown field reaches the
+server), sets `Content-Type` explicitly and carries the bearer token, returns
+the server's Job as a plain dict with unknown response fields intact, keeps
+`ApiException` statuses (409, 429) for the caller's classification, and
+surfaces a timeout as a transport error rather than an API answer; the typed
+`create_namespaced_job` on the same manifest is shown rejecting it before any
+request (why the helper exists); and `apply_queued_job` end to end creates the
+GPU Job with the queue's deterministic name, labels and annotations and treats
+a create timeout as retryable.
 
 Every other test of ``apply_queued_job`` mocks the client, so none of them can
 see what kubernetes-client 37.0 changed: the generated typed methods now

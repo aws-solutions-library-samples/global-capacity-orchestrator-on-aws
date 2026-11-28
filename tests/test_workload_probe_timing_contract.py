@@ -1,4 +1,34 @@
-"""Every container probe must state its own timeout and cold-start budget.
+"""Every container probe must state its own timeout and cold-start budget. Pins
+the probe timing that a live release validation failure exposed. The kubelet
+defaults `timeoutSeconds` to **1**, and an absent key looks like nothing is
+wrong, so every `startupProbe` in the repo silently ran on a 1s budget while
+the liveness and readiness probes on the same containers set 5s and 3s — the
+probe that runs when a process is coldest got the least time. These probes
+shell out to `python -c`, paying interpreter startup and an import before
+opening a socket, so on a CPU-contended node the kubelet reported `command
+timed out after 1s` and killed a container whose own log said `Application
+startup complete` a second later; two health-monitor replicas crash-looped 11
+times each and failed the topology check, while the same workload on a less
+crowded node was fine. Four invariants close it: every probe declares
+`timeoutSeconds` explicitly (no invisible default); exec probes allow at least
+3s for interpreter startup; each startup probe's `failureThreshold *
+periodSeconds` floor covers at least 120s, against a ~80s measured cold start;
+and no startup timeout is tighter than the liveness timeout on the same
+container, which is the exact inversion that caused the incident and which an
+absolute floor alone would miss. The cost monitor keeps a two-minute liveness
+window (its in-process report pass held the event loop for about 55 s on a
+saturated node, and the one-minute floor restarted it), pinned so a tidy-up to
+the common floor cannot bring that back. A non-trivial-inventory test guards
+the guard, since a parsing regression in the placeholder-stubbing helper would
+otherwise turn every parametrized case green while checking no manifest at all.
+The rendered managed-inference Deployments (not manifests — the inference
+monitor builds them from the DDB record) are held to the same rules through the
+real renderer: every vLLM and SGLang probe declares its timeout, SGLang's
+clears the one-second floor of its generation-backed `/health` (which killed a
+healthy A10G container every ~3 minutes under the 1 s default) while staying
+under the readiness period with startup no tighter than liveness, liveness
+restarts only after a minute of failure, and the SGLang startup budget covers
+the model download.
 
 The kubelet defaults ``timeoutSeconds`` to **1**. That is invisible in a
 manifest — the key is simply absent — and it is far too short for the probes

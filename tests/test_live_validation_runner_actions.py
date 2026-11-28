@@ -1,4 +1,16 @@
-"""Offline coverage for the live-release-validation runner, models, CLI, and actions.
+"""Offline coverage for the live-release-validation runner, models, CLI, and
+actions.
+`scripts/live_release_validation/{runner,models,context,artifact_io,cli_args,__main__,inference_contract}.py`
++ `actions/`: The runner driven end to end against a throwaway repository root
+with a fake action registry: guaranteed cleanup plus reporting once runtime
+construction succeeds, checkpoint identity and resume rules, signal and
+`KeyboardInterrupt` exit codes, strict `cdk.json` parsing, owner-only artifact
+I/O fallbacks, CLI argument validation and the blocked recovery report, the
+`RunContext` Job-record state machine (including `reject_job_submission`: only
+from `submitting`, lands in `not_submitted` with the API's answer as
+`submission_rejection`, and cannot begin another submission), and every action
+module's fail-closed error branches. Every AWS, git, subprocess, signal and
+clock boundary is faked.
 
 Covers ``scripts/live_release_validation/{runner,models,context,artifact_io,
 cli_args,__main__,inference_contract}.py`` and the action modules

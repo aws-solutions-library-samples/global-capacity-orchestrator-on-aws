@@ -1,4 +1,20 @@
-"""Tests for the semantic-progress judge tool wrapper.
+"""Tests for the semantic-progress judge tool wrapper. The tool-wrapper surface
+in `gco_mcp/tools/semantic_progress.py`, exercised against a stub sampling
+backend (no live LLM). Covers the success path (canonical shape with finite
+`progress_score`, provenance outside `metrics`, exactly-once `sample()`,
+`"<backend>:<model>"` source identifier preserving embedded colons, MCP vs
+Bedrock backend provenance, out-of-range clamp keeping the pre-clamp
+`raw_score`), one failure-class assertion per stable code
+(`invalid_output_name`, `missing_directive`, `no_sampling_backend`,
+`sampling_transport_error`, `invalid_model_score` — each returns an envelope
+and nothing escapes the tool), flag-gated registration (absent default-off,
+present under the per-tool flag or the `GCO_ENABLE_ALL_TOOLS` umbrella,
+gating-prefixed description and `{"safe","metrics"}` tags), and Hypothesis
+property tests for the determinism boundary (fixed inputs + fixed `sample()` →
+identical result) and tool-registry determinism (repeated `_list_tools()` is
+stable and gates the judge exactly). Module-scope helpers force-unregister the
+gated tool on teardown so registration never leaks into sibling tool-count
+snapshots.
 
 The pure ``mission_judge`` package is exercised in isolation by its sibling
 test modules; this file pins down the *tool* surface in

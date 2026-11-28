@@ -1,5 +1,10 @@
 """
-Tests for gco/services/auth_middleware.py.
+Tests for gco/services/auth_middleware.py. FastAPI backend HMAC middleware —
+unauthenticated-path allowlist (`/healthz`, `/readyz`, `/metrics`,
+`/api/v1/health`), exact method/target/body binding, timestamp freshness, nonce
+replay rejection, explicit `GCO_DEV_MODE` bypass, AWSCURRENT/AWSPENDING
+rotation, and bounded stale-key fallback. Autouse fixtures reset both key and
+replay caches.
 
 Exercises the FastAPI authentication middleware that validates unique,
 short-lived HMAC request envelopes using signing keys cached from Secrets

@@ -1,4 +1,9 @@
-"""Direct behavioral tests for the gated swarm MCP tools.
+"""Direct behavioral tests for the gated swarm MCP tools. Direct offline
+behavior of the six gated swarm MCP tools against an isolated
+`FilesystemBackend` — start validation and persistence, registry metadata,
+stable lookup/status/list/abort envelopes, bounded iterate result/error
+mapping, and sampled-plan success with deterministic fallback; no MCP
+transport, AWS call, live sampler, or child process.
 
 The module is re-imported under the feature flag for each test and uses an
 isolated filesystem backend.  No MCP transport, AWS call, sampling backend, or

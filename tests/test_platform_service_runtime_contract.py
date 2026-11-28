@@ -1,4 +1,18 @@
-"""Runtime contract shared by the platform services and their pod manifests.
+"""Runtime contract the platform manifests make about the processes inside
+them: every FastAPI service (`health_api`, `manifest_api`, `inference_api`,
+`cost_api`) forwards `GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS` to Uvicorn's
+`timeout_graceful_shutdown`, the value each manifest injects equals the module
+default and fits inside preStop + `terminationGracePeriodSeconds` (and equals
+the TLS sidecar's drain where one exists), each entrypoint keeps uvicorn's
+`auto` loop/HTTP selection and logs the implementations it resolved
+(`gco.services.uvicorn_runtime`, which reads uvicorn's own auto modules and
+resolves to uvloop + httptools under the lock), and the inference monitor's
+`seconds_since_last_pass` and `seconds_since_last_progress` staleness gauges
+exist from construction and reset after every loop iteration; the manifest's
+own liveness command, run against a real metrics listener, passes for a standby
+and a progressing pass and fails once progress is older than
+`liveness_window_seconds` ((`PASS_STALL_INTERVALS` +
+`LEASE_DURATION_INTERVALS`) x the manifest's reconcile interval, 195 s).
 
 Two things the manifests promise about the processes inside them, pinned
 against the code that has to keep the promise:

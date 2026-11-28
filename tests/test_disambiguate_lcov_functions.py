@@ -1,4 +1,16 @@
-"""Tests for ``.github/scripts/disambiguate_lcov_functions.py``.
+"""The lcov tracefile fixer (`.github/scripts/disambiguate_lcov_functions.py`)
+that `unit:node:inference-streaming-proxy` runs before `genhtml`, because lcov
+2.4 refuses a tracefile in which two functions of one source share a name and
+`index.mjs` has two `onAbort` closures. Covers the rename of repeated names to
+`<name>@L<line>` in both `FN` and `FNDA` records with the k-th `FNDA` following
+the k-th `FN` (hit counts stay with their own line), tracefiles without repeats
+returned unchanged (trailing newline preserved), several `SF:` blocks handled
+independently, lcov 2's optional end line and names containing commas, and
+every refusal (a record before any `SF:`, a line that is not an lcov record,
+`FN`/`FNDA` multiplicity disagreements both ways, an `FNF` that disagrees with
+the list), plus the command: in-place rewrite, `--output`, and a missing or
+unpairable file reported as a `::error::` annotation with exit 1 and the input
+untouched.
 
 ``unit:node:inference-streaming-proxy`` renders its lcov tracefile with
 ``genhtml``. lcov 2.4 (the Ubuntu 26.04 package) refuses a tracefile in which

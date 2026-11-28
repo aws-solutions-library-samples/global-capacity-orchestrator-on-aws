@@ -1,4 +1,23 @@
-"""Tests for ``cli/pcs_preflight.py``, the AWS PCS preflight behind ``gco stacks pcs preflight``.
+"""`cli/pcs_preflight.py`, the AWS PCS preflight behind `gco stacks pcs
+preflight` and the deploy hook, against real botocore clients (PCS, EC2, EKS,
+Secrets Manager, IAM) behind `Stubber` so every call and its parameters are
+asserted: the `pcs` block read out of cdk.json with its `pcs_regions` overlay
+deep-merged, the Region's `fsx_lustre` toggle, `--enable pcs` forcing it on, a
+missing / broken / invalid cdk.json as `PcsPreflightError`; existing mode (a
+missing cluster fails and stops, a denied `GetCluster` warns and stops, status
+/ Slurm version / REST mode / endpoint / JWT key findings with their remedies,
+the network check: same VPC, `endpoint_cidr` covering a peered endpoint, before
+the first deploy skipped, the wrong VPC failed; the security-group check by EKS
+group id or by a CIDR covering the regional VPC, with every lookup failure a
+warning); managed mode (PCS answering and the cluster name free or taken,
+instance types with the `InvalidInstanceType` per-type retry and the
+architecture-vs-name check, EFA support and network-card counts, zone offerings
+including the login node, the zones a group without `availability_zones` can
+launch in (the skipped zones named, no zone at all a failure, an unavailable
+zone list a warning), capacity reservations of every kind with each mismatch
+named, the Spot service-linked role); `_rule_admits` over protocols, port
+ranges, group pairs and IPv4 / IPv6 ranges; a transport error guarded like a
+`ClientError`; and the terminal and JSON renderings.
 
 Real botocore clients (PCS, EC2, EKS, Secrets Manager, IAM) run behind
 ``Stubber`` so every call and its parameters are asserted without a network.

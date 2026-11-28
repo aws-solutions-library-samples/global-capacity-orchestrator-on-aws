@@ -1,4 +1,17 @@
-"""Every Ubuntu job keeps its temporary files on the runner's work disk.
+"""Every Ubuntu job keeps its temporary files on the runner's work disk. Every
+job that runs on an Ubuntu label starts with the `Keep temporary files on the
+work disk` step, which exports `TMPDIR=$RUNNER_TEMP` through `GITHUB_ENV`. The
+Ubuntu 26.04 runner image mounts `/tmp` as a tmpfs with a per-user quota of a
+few gigabytes (actions/runner-images#14777); `unit:cdk:config-matrix` and three
+`unit:pytest:core` shards hit it with `EDQUOT` while the work disk had over a
+hundred gigabytes free, and the kind image loader writes whole image archives
+to `TMPDIR`. The `runner` context is not available to `jobs.<id>.env`, so the
+export is a step; the test pins it as the identical first step of every Ubuntu
+job (matrix `runs-on` resolved against the job's include list), appearing once,
+pointed at `${{ github.workspace }}` exactly when the job has a
+`defaults.run.working-directory` that checkout has yet to create, absent from
+the two-step `gate:*` jobs and from macOS and Windows jobs, and checks the jobs
+that hit the quota are covered.
 
 The Ubuntu 26.04 runner image mounts ``/tmp`` as a tmpfs sized to half the
 machine's memory with a per-user quota of a few gigabytes

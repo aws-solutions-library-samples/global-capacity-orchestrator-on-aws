@@ -1,4 +1,16 @@
-"""Guard what ``[tool.coverage.run] omit`` is allowed to exclude.
+"""Guard what ``[tool.coverage.run] omit`` is allowed to exclude. Guards what
+`[tool.coverage.run] omit` may exclude now that every authored Python file is
+at 100%. The only permitted exclusions are structural — the test-suite,
+`__init__.py` markers, generated or vendored trees, and the byte-identical
+shared Lambda copies (`gco.lambda_shared_sources.LAMBDA_SHARED_SOURCE_TARGETS`,
+whose canonical file is measured and whose copies
+`test_lambda_shared_sources.py` keeps in lockstep). Checks with coverage's own
+`GlobMatcher` that no other source file is matched (catching an over-matching
+glob — a bare `app.py` once excused `.github/oidc_provider/app.py` — as well as
+an exact path), that every exact-path entry is a shared copy and every shared
+copy is listed, that the retired `# coverage ratchet: BEGIN`/`END` block has
+not been reintroduced, and that `source = ["."]`, `branch = true`, `fail_under
+= 100` and `include_namespace_packages` remain in force.
 
 The repository measures coverage from the root (``source = ["."]``) and
 enforces a 100% floor over every authored Python file. The only things

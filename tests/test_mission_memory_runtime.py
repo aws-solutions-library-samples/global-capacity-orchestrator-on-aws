@@ -1,4 +1,15 @@
-"""Unit tests for the mission-memory runtime modules.
+"""Unit tests for the mission-memory runtime modules
+(`gco_mcp/mission/embeddings.py`, `gco_mcp/mission/memory.py`) with mocked
+boto3 — no live AWS. Pins the two request-shape gotchas (`SearchVector` is a
+plain list of `{"N": ...}` values, never `L`-wrapped; the written
+`directive_embedding` attribute *is* the `L`-wrapped form) and the degradation
+taxonomy: absent table/index, backfilling index, missing SSM parameters, and
+missing credentials all raise `MissionMemoryUnavailableError`, while write-path
+`ValidationException` stays a hard `MissionMemoryError`. Also covers the
+Bedrock FTU escalation, malformed-embedding responses, SSM-lazy name caching,
+the `DYNAMODB_REGION` → `GLOBAL_REGION` → `AWS_REGION` resolution order, the
+runtime-defaults-mirror-cdk.json agreement test, and a skip-marked Floci
+placeholder (the emulator does not implement `SearchVectors`).
 
 Covers ``gco_mcp/mission/embeddings.py`` and ``gco_mcp/mission/memory.py``
 with mocked boto3 — no live AWS. The two request-shape gotchas from the

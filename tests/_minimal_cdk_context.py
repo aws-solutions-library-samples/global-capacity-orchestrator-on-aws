@@ -1,4 +1,7 @@
-"""The smallest cdk.json context ``ConfigLoader`` accepts.
+"""`minimal_context(**blocks)`: the smallest cdk.json context `ConfigLoader`
+accepts (the required fields only, every optional block left at its default),
+for tests that read a getter's defaults or call one validator in isolation,
+since validation now runs for every context.
 
 ``ConfigLoader`` validates every context (an absent ``project_name`` no
 longer skips the checks), so a test that reads a getter's defaults, or calls

@@ -1,5 +1,8 @@
 """
 Property-based test — the cluster-shared ConfigMap is always present.
+Hypothesis property test that the `gco-cluster-shared-bucket` ConfigMap is
+present in every regional cluster regardless of the
+`analytics_environment.enabled` toggle — the cluster-shared bucket is always-on
 
 *For any* ``analytics_environment.enabled ∈ {true, false}`` **and** for every
 region in ``cdk.json.deployment_regions.regional``, the synthesized regional

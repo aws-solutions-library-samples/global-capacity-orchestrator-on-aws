@@ -1,4 +1,31 @@
-"""Tests for the analytics pieces of the live release validation harness.
+"""`scripts/live_release_validation/{checks/analytics.py,actions/analytics.py,cleanup/analytics.py,ownership/analytics_resources.py}`
++ `models.RunSettings`: The analytics pieces of the live release validation
+harness. `checks/analytics.py`: the canonical `analytics_environment_overrides`
+the release run carries and its place in the CDK context and the resume
+identity; the enablement and its source (the override, cdk.json alone, an
+override that leaves `enabled` alone, a malformed block); the `gco` runner
+(passwords only in the CLI's environment variables, the operator's own never
+passed on, every password, JSON `password` field and presigned token redacted
+from the record, the output tail kept, a timeout recorded); the deployment read
+from the stack's outputs and resources and the domain; and every probe step
+against scripted SageMaker, Cognito, IAM and S3 clients and a scripted `gco`:
+`doctor`, the username rule, the first sign-in replacing the temporary
+password, the presigned URL for the domain, the refusals (HTTP 400
+`UnsupportedUsername`, HTTP 403 `UserProfileOwnedByAnotherUser`), the profile's
+state, owner tag and `/home/<username>`, the EFS home probe (its lifecycle
+configuration checkpointed before it exists, the app and its report polled to a
+deadline, an unwritable directory or a mounted root refused), the second user's
+removal with its space, and the Studio execution role's simulated decisions.
+`probe_analytics`: the steps in order, the domain checkpointed for the
+teardown, a failed step's commands kept. `actions/analytics.py`: validated with
+the override, skipped with the source without it. `cleanup/analytics.py`: the
+recorded lifecycle configurations deleted or already gone, the home EFS proved
+gone, and anything left raised with the partial evidence.
+`ownership/analytics_resources.py`: a Tagging API record of a user pool Cognito
+no longer knows, or of an EMR Serverless application that is `TERMINATED` or
+unknown, accepted with its authority; a live one, another account's or
+Region's, and every other ARN kept; an unexpected error raised; the input left
+unchanged.
 
 ``checks/analytics.py``: the release override and the enablement with its
 source, the ``gco`` runner (passwords only through the environment, the

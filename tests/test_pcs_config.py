@@ -1,4 +1,21 @@
-"""Tests for gco/pcs_config.py — the AWS PCS block (``pcs`` / ``pcs_regions``).
+"""`gco/pcs_config.py`, the AWS PCS block (`cdk.json` `pcs`, `pcs_regions`):
+the shipped defaults (off; managed mode with one On-Demand CPU node group
+behind one default queue, accounting with a 30-day purge, EFS `/home`, FSx
+`/scratch` when the region has it, a login node) copied rather than shared,
+null sub-blocks keeping their defaults, every validation error named (unknown
+keys at every level, PCS name and id patterns, versions and sizes, purge days,
+instance types of one architecture, min/max nodes, purchase options against
+capacity reservation types, Capacity Blocks pinning one instance type, EFA /
+placement groups / reservations needing exactly one availability zone, AMI
+choices, Spot strategies, gres records, exactly one default queue, `Default`
+reserved, the identity's POSIX shape and its home straight under `/home` when
+the managed cluster mounts EFS, slurmdbd settings needing accounting,
+`storage.scratch: fsx` needing FSx), the derived views (cluster name, scratch
+backend, cluster ARN, backend list, JWT identity claims) and the
+kubectl-applier replacements (always-emitted tokens empty when off, the
+YAML-single-quoted identity JSON, the VPC CIDR or `endpoint_cidr` for the
+NetworkPolicy), plus the config loader wiring (global block, per-region
+overlays, the run-scoped `feature_enabled_overrides=pcs`).
 
 The module is the single source of the block's shape: the config loader, the
 regional stack, the kubectl-applier manifests, the ``gco stacks pcs`` and

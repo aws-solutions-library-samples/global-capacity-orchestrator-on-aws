@@ -1,6 +1,9 @@
 """
 Tests for the `gco monitoring` CLI (cli/commands/monitoring_cmd.py) plus the
-port-forward / SSM-tunnel helpers it relies on.
+port-forward / SSM-tunnel helpers it relies on. The `gco monitoring` CLI
+(status/enable/disable/open) plus the validated `kubectl port-forward` and SSM
+remote-host tunnel argv builders, including private-endpoint detection and the
+`--via-ssm` path.
 
 The command layer is exercised through click's CliRunner with the AWS/kubectl
 side mocked, so nothing touches a cluster. The pure argv builders

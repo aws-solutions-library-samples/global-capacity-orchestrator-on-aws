@@ -1,4 +1,11 @@
-"""Floci layer: the central queue worker's dispatch pass on real DynamoDB.
+"""Floci emulator layer: `central_queue_worker.process_queued_jobs_once`
+orchestrating one dispatch pass on real DynamoDB — queued-work discovery
+through the unified `region-status-work-index`, fenced claim and
+CLAIMED→APPLYING→PENDING transitions with the Kubernetes identity persisted,
+spot-price-gated deferral that consumes no apply budget and leaves the record
+claimable, and permanent apply failures persisted as FAILED with the bounded
+error; only the worker's two designed seams (the Kubernetes apply and the EC2
+spot gate) are doubled.
 
 ``test_floci_dynamodb_stores.py`` proves the ``JobStore`` primitives —
 including that claims are exclusive and fenced. This module covers the layer

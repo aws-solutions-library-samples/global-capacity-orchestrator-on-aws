@@ -1,4 +1,19 @@
-"""Tests for the AWS PCS lookup custom resource handler.
+"""`lambda/pcs-lookup/handler.py`, the custom resource provider behind a
+managed PCS cluster's deploy-time lookups, against real botocore clients behind
+`Stubber`: `Custom::PcsAmiLookup` (the newest sample AMI whose description
+lists the cluster's Slurm version by name search; the PCS-ready DLAMI through
+its SSM public parameter first, kept only when it lists the version, the name
+search as the fallback; a missing parameter, an empty value and other SSM
+errors; no match raising by pattern; Delete a no-op; properties validated by
+name, the kind case-insensitive, the physical id stable per node group) and
+`Custom::PcsControllerLookup` (the `SLURMCTLD` endpoint picked by type from a
+`GetCluster` document whatever its position, a cluster without one failing with
+its status, the `pcs:GetCluster` error propagating) and
+`Custom::PcsSubnetLookup` (the candidate subnets narrowed to the zones that
+offer every instance type, in the caller's order, with the dropped zones named;
+no zone left and an undescribed subnet failing by name; the physical id stable
+per node group; EC2 errors propagating; the list properties validated); an
+unknown `ResourceType` refused.
 
 ``lambda/pcs-lookup/handler.py`` is the ``cr.Provider`` on-event handler
 behind two resource types. ``Custom::PcsAmiLookup`` runs once per distinct

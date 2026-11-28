@@ -1,5 +1,9 @@
 """
 Tests for the container image registry resources (gco_mcp/resources/images.py).
+Image-registry resource paths — `images://gco/index`,
+`images://gco/{name}/tags`, `images://gco/{name}/{tag}`,
+`images://gco/replication/status`. Each test mocks the underlying
+`ImageManager` so the resource handlers never reach ECR.
 
 Covers the four resource paths:
 

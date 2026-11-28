@@ -1,4 +1,14 @@
-"""Floci emulator layer: the SageMaker HyperPod preflight and status over the wire.
+"""Floci emulator layer: `cli.hyperpod_preflight.run_preflight` and
+`cli.hyperpod_status` over the wire — against a mock-mode EKS cluster in `API`
+mode the agent-image, zone and access-mode checks pass while a real Service
+Quotas page without the `for cluster usage` quota fails the instance-type check
+by name; a `CONFIG_MAP` cluster and an unconfigured zone are named; every
+SageMaker refusal (HyperPod and training plans are not modeled) lands as a
+`could not check` warning, and through the documented `ListClusters` shim the
+cluster-name check reads as free; the status reads `Hyperpod*` outputs with
+their prefix stripped, treats an absent or HyperPod-less stack as not deployed,
+and turns a published cluster SageMaker refuses to describe into a
+`HyperpodStatusError` naming stack, cluster and SageMaker's answer.
 
 ``gco stacks hyperpod preflight`` (``cli.hyperpod_preflight.run_preflight``)
 asks six services whether a Region can take the configured HyperPod block;

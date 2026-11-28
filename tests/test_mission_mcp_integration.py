@@ -1,4 +1,18 @@
-"""Live MCP integration tests for the Mission tool surface.
+"""Live MCP integration tests for the Mission tool surface. End-to-end Mission
+lifecycle through `Client(run_mcp.mcp)` over the FastMCP in-process protocol
+layer. Drives every Mission tool over real JSON-RPC: tool discovery (gated and
+ungated), `mission_start` (wired against the live FastMCP tool registry,
+dispatching real `find_examples` calls so the Observation carries
+production-shape `tool_results`), `mission_iterate`, `mission_status`,
+`mission_history`, `mission_checkpoint`, `mission_list`, plus the
+`mission_abort --pause` → `mission_iterate` refusal → `mission_resume` →
+`mission_complete` round-trip and the second-call idempotent rejection. Also
+exercises the `mission://sessions/{id}` resource (persisted state) and the
+`mission://sessions/{id}/audit-replay` resource (reconstructs the iteration
+history from the in-process audit collector). The `_reload_with_mission_flag`
+helper strips `tools.mission` from `sys.modules` AND removes the `mission`
+attribute from the `tools` package before reloading `run_mcp`, so the `if
+is_enabled(FLAG_MISSION):` gate at module-import time re-evaluates the env var.
 
 Boots the FastMCP server in-process via ``Client(run_mcp.mcp)`` and
 drives the full ten-tool ``mission_*`` lifecycle through the actual

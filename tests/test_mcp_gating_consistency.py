@@ -1,4 +1,16 @@
 """Registry / re-export / gating-table consistency under the umbrella flag.
+Umbrella-flag drift guard for the hand-maintained tool rosters. Snapshots the
+registry twice — flag-free and under `GCO_ENABLE_ALL_TOOLS` — each in a fresh
+**subprocess** (importing `run_mcp` cold and shipping JSON back), so the test
+process's FastMCP singleton is never touched and no resource/tool pollution can
+reach neighbouring files regardless of ordering or xdist scheduling. Holds four
+invariants: every umbrella-registered tool is reachable as `run_mcp.<name>`,
+every one appears in `__all__`, every flag-only tool is mapped in
+`resources/self.py`'s `_TOOL_GATING_TABLE`, and every table entry names a real
+registered tool under a known flag, and the `GCO_ENABLE_MISSION` README row
+exactly lists the ten tools mapped to that flag. Closes the flag-off blind spot
+in `test_mcp_transforms.py` that let `mission_memory_search` and the nine
+config-management tools ship half-wired.
 
 ``tests/test_mcp_transforms.py`` proves every *default-registered* tool is
 reachable as ``run_mcp.<name>`` and listed in ``__all__`` — but it runs

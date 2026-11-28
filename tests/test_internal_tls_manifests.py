@@ -1,4 +1,28 @@
-"""GCO's internal PKI and verified in-cluster HTTPS, pinned to the manifests.
+"""GCO's internal PKI and verified in-cluster HTTPS, parsed from the shipped
+manifests the way the applier plans them: the chain (selfSigned bootstrap
+ClusterIssuer, the `gco-internal-ca` CA Certificate in `cert-manager` keeping
+its key, the CA ClusterIssuer, no other issuers), the complete leaf inventory
+(rotating P-256 server leaves, one-label wildcard for `gco-inference`,
+optional-feature leaves in files gated like their feature, all post-Helm), each
+sidecar alone mounting its leaf and no client container mounting a key, every
+client's CA source and the Service host it verifies (manifest-processor →
+cost-monitor, cost-monitor → OpenCost, rotator → Grafana, MLflow's clients →
+`mlflow-tls` trusting the trust-manager ConfigMap whose only source is the
+carrier leaf in trust-manager's own namespace, Prometheus → every GCO scrape,
+with Kueue's own certificate the one unverified scrape), loopback application
+listeners, TLS-only NetworkPolicy ports, the tracing switches on exactly the
+four traced containers, and the applier's cert-manager and trust-manager kind
+maps, cluster-scoped issuers and Bundle, and certificate-before-secret (and
+Bundle-before-ConfigMap) prune inventory. Also the `tests/_cel.py` adapter (the
+logical operators, `?:` and `all()` settling over an error, heterogeneous
+equality, variables composed in order with their own errors, unbound roots and
+non-standard functions refused at compile time) and the issuance fence
+(`08-internal-ca-issuance.yaml`): the policy and binding shape, and the shipped
+CEL, compiled and run in cel-expr-python, so every shipped Certificate (and
+cert-manager's request for it) is admitted while tenant Certificates, tampered
+`gco-inference-tls` names, bootstrap-issuer misuse, CA requests and requests
+from any other user are refused, a tenant's own Issuer is left alone, and the
+allowlist equals the shipped leaves and their dnsNames.
 
 Every in-cluster hop GCO owns is HTTPS verified against one private CA:
 

@@ -1,4 +1,10 @@
 """State-machine and identity-fence coverage for :mod:`cli.stacks`.
+`cli.stacks` CloudFormation state machines with mocked clients — exact
+stack/change-set identity fences, stuck-stack and replacement handling,
+status/event/delete convergence and cancellation, checkpointed
+preflight/execution authority, dependency-phase barriers, strict teardown
+resource resolution, bastion ENI convergence, and exact-volume deletion
+blockers.
 
 These tests use CloudFormation-shaped mocks only.  They concentrate on the
 branches where an unknown/replaced stack, stale change set, cancellation, or

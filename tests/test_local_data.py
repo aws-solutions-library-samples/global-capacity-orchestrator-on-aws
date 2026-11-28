@@ -1,4 +1,11 @@
-"""POSIX security and lifecycle tests for :mod:`gco_mcp.local_data`."""
+"""POSIX security and lifecycle tests for :mod:`gco_mcp.local_data`. POSIX
+descriptor-relative local-data confinement and lifecycle — secure root
+creation, traversal/symlink/special-file rejection, the snapshot handoff
+(`/dev/fd/<n>/<name>` where it resolves, else the snapshot's path, refused when
+other users could modify the root or a parent), immutable upload snapshots,
+source-mutation detection, removal of snapshots left by a dead process, and
+deterministic consume/abort/descriptor cleanup. Runs on Linux and macOS.
+"""
 
 from __future__ import annotations
 

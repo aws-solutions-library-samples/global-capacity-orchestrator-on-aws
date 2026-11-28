@@ -1,4 +1,29 @@
-"""Tests for the SVG content-policy validator (``.github/scripts/validate_svg_assets.py``).
+"""Tests for `.github/scripts/validate_svg_assets.py`, the content policy every
+SVG git sees must satisfy — pinned because each tracked SVG is also published
+as its own document on the Pages origin, where it would run whatever it
+carried, and `generate.py --check` only proves the bytes match the renderer.
+One capability per test on minimal hand-written documents: `<script>`,
+`<foreignObject>`, `<image>`, `<use>`, `<style>`, animation and a
+harmless-but-unlisted `<g>` all fail the element allowlist; `on*` handlers,
+`style`, `class` and `transform` fail the attribute allowlist; `xlink`
+(rejected at the namespace declaration, before its `href` is seen), a foreign
+default namespace, a missing namespace and the implicit `xml:` namespace; every
+DOCTYPE shape (the SVG 1.1 public DTD, an entity-expansion internal subset, an
+external `SYSTEM` entity), `<?xml-stylesheet?>`, CDATA, an undeclared entity
+reference and malformed XML; `href` on anything but `<a>`, and `javascript:`,
+`data:`, foreign-host, plain-`http`, scheme-relative, other-site, relative and
+empty anchor targets against the `site_url` read from `zensical.toml`; remote
+or malformed `url(…)` paint and marker references, dangling `#id`, `url(#id)`
+and `aria-labelledby` references, duplicate ids. File-level: symlinks and
+oversized files. Inventory against a throwaway git repository: tracked and
+untracked-but-not-ignored SVGs are seen, ignored ones are not, and the
+allowlist names every unreviewed and every vanished file. `main()` reports each
+PASS and fails closed on a violation, a missing `zensical.toml` and unparseable
+TOML. Then the real repository: the committed allowlist matches the SVGs git
+sees, every one satisfies the policy, the interaction diagram links exactly one
+page per exported OpenAPI document, and `security:bandit:sast` still runs the
+script. A last guard refuses any future widening of the allowlists that would
+admit executable or fetching vocabulary.
 
 An SVG is XML with a scripting model, and every SVG the repository tracks is
 published as its own document on the Pages origin — so the validator pins what a

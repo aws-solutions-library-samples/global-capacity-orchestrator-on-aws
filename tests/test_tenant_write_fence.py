@@ -1,4 +1,29 @@
-"""The tenant write fence on GCO's objects in gco-inference and gco-jobs.
+"""The tenant write fence (`09-tenant-write-fence.yaml`), its CEL compiled and
+run in cel-expr-python through `tests/_cel.py`: the policy and binding shape
+(base pass, ungated, fail closed, Deny, creates and updates of ConfigMaps,
+Secrets, Services, Deployments and StatefulSets in `gco-inference` and
+`gco-jobs` only), then every rule evaluated. In `gco-inference` only the
+inference monitor creates objects labelled `gco.io/type: inference` or the
+shared `mooncake-master`, adds or removes the label, changes a managed object's
+data or spec (a sidecar program, an admin key, a model image, a Service
+selector), creates the `<name>-tls-proxy` / `-pd-proxy` / `-mooncake`
+ConfigMaps its pods mount (so a deleted one cannot come back unlabelled), sets,
+changes or removes the `gco.io/endpoint` label of a managed object (relabelled
+for another endpoint, stripped, or set on one created before the label; a
+tenant's own object may carry it), or sets its provenance annotations; only
+cert-manager writes `gco-inference-tls` (the monitor and the applier are
+refused too) and only trust-manager the `gco-jobs/gco-internal-ca` bundle;
+annotations, the garbage collector, re-applies and the tenants' own objects are
+admitted, and DELETE, status and scale, pods, HPAs, ScaledObjects and other
+namespaces are never evaluated. The names are pinned to their owners (the
+monitor's label and endpoint label, provenance keys, endpoint ConfigMap
+inventory, shared-master and keypair constants, its Deployment's
+ServiceAccount, the cert-manager and trust-manager releases, the shipped
+Bundle), the unfenced kinds a tenant role reaches are exactly the documented
+HPAs and ScaledObjects, every object the applier ships and every example and
+harness manifest is admitted, no example labels an object (as opposed to a pod
+template) as the monitor's, and the kind probes expect the messages evaluated
+here.
 
 ``09-tenant-write-fence.yaml`` is a ValidatingAdmissionPolicy for the gap the
 optional kro, Argo CD and Crossplane tenant roles leave: they may write

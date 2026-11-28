@@ -1,4 +1,13 @@
-"""End-to-end cdk-nag compliance regression test.
+"""End-to-end cdk-nag regression — synthesizes the full CDK app (Global, API
+Gateway, a Regional and a regional API bridge stack per Region, Monitoring,
+Analytics when enabled) against each entry in
+`tests/_cdk_config_matrix.NAG_CONFIGS`, and the default config once more with a
+concrete account, and asserts zero unsuppressed findings across all five rule
+packs (AwsSolutions, HIPAA Security, NIST 800-53 R5, PCI DSS 3.2.1,
+Serverless). Builds through `tests/_cdk_app_builder.py`, whose only stand-in is
+the Docker image assets, so the Helm installer Lambda and its convergence state
+machine are checked too. See [cdk-nag Compliance
+Testing](#cdk-nag-compliance-testing).
 
 What this catches
 -----------------

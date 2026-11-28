@@ -1,4 +1,9 @@
-"""Front-door routing for disaggregated prefill-decode endpoints.
+"""Front-door routing for disaggregated prefill-decode endpoints: the proxy
+Service resolves to proxy pods only and publishes only the TLS sidecar's `8443`
+(`https`), the proxy dials `https://<name>-prefill.<ns>.svc.cluster.local:8443`
+and its `-decode` twin with `PD_PROXY_CA_FILE` set and binds
+`PD_PROXY_HOST=127.0.0.1`, the CA arrives through a read-only `ca.crt`-only
+mount, and no endpoint-specific Ingress, Gateway, or HTTPRoute exists.
 
 A disaggregated (or ``both``-mode) endpoint is reached through a lightweight
 proxy that coordinates the prefill and decode pods. The shared ``gco-system/gco-gateway`` HTTPRoute sends ``/inference`` to

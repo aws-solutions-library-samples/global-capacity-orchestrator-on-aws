@@ -1,4 +1,10 @@
-"""Tests for the ``gco swarm`` CLI group.
+"""Tests for the ``gco swarm`` CLI group. `gco swarm` CLI tests via `CliRunner`
+with an isolated filesystem backend and a canned registry snapshot: exit 2
+without the flag, `run --dry-run` end to end (plan, spawn envelopes, iteration
+stream, Final_Report on stdout), `--save-plan`, `start` persisting the
+supervisor-bracketed allowlist, the `status`/`abort`/`list` round trip,
+non-orchestrator rejection, and `scaffold-plan` to stdout or file with nothing
+persisted.
 
 CliRunner against a FilesystemBackend pinned to ``tmp_path`` (the
 module-level backend cache is replaced directly, the same isolation

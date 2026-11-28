@@ -1,4 +1,10 @@
-"""Tests for Swarm_Plan generation: deterministic fallback and sampled path.
+"""Tests for Swarm_Plan generation: the deterministic single-worker fallback
+(pool-bounded budgets, spawn re-admission, JSON safety), whole-plan validation
+(pool and mutating-tool overlap enforced across entries), the sampled path with
+retry-and-feedback against a stub backend (rejection feedback, junk-JSON
+recovery, retry exhaustion, transport errors not retried, byte-identical
+prompts), and the advisory respawn directive reviser (validated first line,
+lessons in the prompt, degrade-to-None).
 
 The sampled path uses a stub backend (canned ``sample`` responses), the
 same duck-typing seam the shipped backends satisfy — no transport, no

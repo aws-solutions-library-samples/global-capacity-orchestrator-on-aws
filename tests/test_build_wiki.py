@@ -1,4 +1,19 @@
-"""Tests for ``scripts/build_wiki.py``, the wiki staging step in front of Zensical.
+"""`scripts/build_wiki.py`, the staging step in front of Zensical (which has no
+build hooks or `exclude_docs`): the mapping covers every `wiki/*.md` but the
+directory README, every regular file in `images/` but its README as
+`assets/images/<name>`, and the `.md`/`.svg` files of `diagrams/api_specs/` as
+`api/<name>` — never the generator; the sync copies missing or changed files
+(mtime counts, so a same-bytes save still syncs), removes staged files whose
+source vanished, prunes emptied directories and never deletes the tree the
+preview server watches; `zensical` is found next to the running interpreter
+before `PATH`, and its absence is a clean error naming `pip install -e
+".[docs]"`; `build` stages then runs `zensical build --clean --strict` and
+passes the exit status through; `serve` stops at a failed strict build,
+otherwise starts `zensical serve --dev-addr 127.0.0.1:<port>`, re-stages when a
+source's size or mtime changes, returns the server's status, and terminates it
+on Ctrl-C; the argparse front end dispatches `stage`/`build`/`serve --port`. A
+last test checks the real repository's mapping against the published pages,
+tracked images and shipped sheets, and that `build/wiki` is gitignored.
 
 The script owns the one thing Zensical cannot do for this repository: assemble
 the site's source tree (``build/wiki``) from ``wiki/`` (minus its README), the

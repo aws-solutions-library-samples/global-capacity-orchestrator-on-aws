@@ -1,4 +1,7 @@
 """Shared Hypothesis strategies for the analytics-environment property tests.
+Hypothesis strategies for randomized `analytics_environment` cdk.json overlays
+(enabled/disabled, hyperpod on/off, removal-policy choices, cognito prefix
+overrides)
 
 Centralizes the Hypothesis strategies used by the analytics correctness
 property tests:

@@ -1,4 +1,29 @@
-"""``diagrams/api_specs/generate.py`` — the API spec sheets and Swagger consoles.
+"""``diagrams/api_specs/generate.py`` — the API spec sheets and Swagger
+consoles. The third diagram catalogue, `diagrams/api_specs/generate.py`: one
+Markdown spec sheet per FastAPI service rendered from the committed
+`docs/openapi/*.json` (endpoint table with explicit `<a id>` anchors that
+GitHub and python-markdown both honour — the two disagree on the root path's
+heading slug — every operation's parameters, request body and responses, every
+component schema as a property table), plus FastAPI's own Swagger UI console
+per service for the Pages site. Pins the rendering on synthetic documents
+covering every JSON Schema shape the renderer distinguishes (`$ref`, nullable
+`anyOf`, `oneOf`/`allOf`, enums, consts, typed arrays, free-form and typed-map
+objects, formats, type lists, constraints folded in from nullable variants,
+malformed fragments), the Markdown it must emit to stay lint-clean (padded
+table rows, escaped pipes, one blank line between blocks), colliding-anchor
+refusal, the catalogue contract (missing, stale and orphan sheets each named
+with the regeneration remedy; a root that cannot be rendered is one issue
+rather than a traceback), the Swagger tree against a stand-in `swagger-ui-dist`
+(local asset URLs only, the injected `charset`, copied notices, refusal of a
+page that reaches a remote host or has no `<head>`, validator and try-it-out
+disabled), the CLI exit codes, and that the render path runs under `python -S`.
+Against the real repository: the committed sheets equal a fresh render, cover
+exactly the documents every generator exports (`scripts/generate_openapi.py`,
+`scripts/generate_api_gateway_openapi.py`,
+`scripts/generate_cluster_gateway_openapi.py`) with the generated banner and
+the right kind, link only to anchors, headings and files that exist, use the
+`site_url`/`repo_url` from `zensical.toml`, and the committed interaction
+diagram links every document's sheet and nothing else.
 
 The sheets are a deterministic rendering of the committed OpenAPI documents,
 so two things are pinned here: the rendering itself on synthetic documents

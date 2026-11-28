@@ -1,4 +1,11 @@
-"""CLI tests for the ``gco mission memory`` subcommand group.
+"""CLI tests for the `gco mission memory` subcommand group (`search` / `list` /
+`backfill`) through `CliRunner`, with `MissionMemoryStore` patched at its
+import site so no AWS is reached. Pins the `GCO_ENABLE_MISSION` gate (exit 2 +
+hint), argument forwarding and JSON/table output shapes, the deployment hint +
+structured envelope + exit 1 on `MissionMemoryUnavailableError`, and the
+backfill contract: terminal reports written, non-terminal shapes skipped,
+unreadable files and per-report write failures isolated (run continues, exit
+flips to 1), and infrastructure absence stopping the run immediately.
 
 Drives ``search`` / ``list`` / ``backfill`` through ``CliRunner`` with the
 ``MissionMemoryStore`` class patched at its import site

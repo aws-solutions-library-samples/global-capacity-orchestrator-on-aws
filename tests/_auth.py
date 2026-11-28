@@ -1,4 +1,7 @@
-"""Authentication helpers for tests that exercise non-authentication behavior."""
+"""Authentication helpers for tests that exercise non-authentication behavior.
+Shared cache-state and signature-verifier isolation for API tests whose subject
+is not authentication.
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,12 @@
-"""Tests for ``gco gitops`` — cli/gitops.py and cli/commands/gitops_cmd.py.
+"""`gco gitops` (`cli/gitops.py`, `cli/commands/gitops_cmd.py`): the validated
+`helm.argocd` read, the status document with the GitOps path rendered per
+Region and the repo-server size or autoscaler, the admin password from
+`argocd-initial-admin-secret` (a rotated password explained, other failures
+passed through), the Argo CD session login and the cookie-authenticated
+capture, and the `status` / `open` / `password` / `screenshot` commands through
+`CliRunner` — exact port-forward argv through the tunnel, the password from the
+Secret, `--password` or `$GCO_ARGOCD_ADMIN_PASSWORD`, exit 1 on failure — plus
+the CDK-free import posture of both add-on CLIs.
 
 The status document is pure (cdk.json + charts.yaml), so it is checked against
 temporary files. The cluster-facing commands run through click's CliRunner

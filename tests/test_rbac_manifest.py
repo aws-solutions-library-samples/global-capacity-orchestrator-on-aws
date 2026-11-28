@@ -1,5 +1,16 @@
 """
-Tests for the RBAC manifest at lambda/kubectl-applier-simple/manifests/02-rbac.yaml.
+Tests for the RBAC manifest at
+lambda/kubectl-applier-simple/manifests/02-rbac.yaml. RBAC manifest regression
+tests — verifies every runtime API path (pod logs, events, patch, metrics) has
+the Kubernetes RBAC grants the services need, that the inference monitor keeps
+only get/patch/delete on legacy Ingresses and no Gateway API grant, and that
+the health monitor's and the manifest processor's grants match the Kubernetes
+API calls their processes make, read from the source by AST over each entry
+point's import closure (the cluster-scoped roles exactly; the manifest
+processor's gco-jobs Role names only default submittable kinds and typed-call
+targets), and that the manifest processor's cluster-read role may `get` the
+`gco-jobs-container-gpu-limit` ValidatingAdmissionPolicy, which `GET
+/api/v1/policy` reads the GPU cap from, and no other policy
 
 Asserts least-privilege separation across the per-service service
 accounts: gco-health-monitor-role is cluster-wide but read-only (only

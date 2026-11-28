@@ -1,4 +1,14 @@
-"""Unit tests for ``cli.dashboard.charts``: the Altair specs and the deck.gl world map.
+"""Unit tests for ``cli.dashboard.charts``: the Altair specs and the deck.gl
+world map. `cli/dashboard/charts.py`, asserted through what Streamlit receives:
+the Vega-Lite spec (`chart.to_dict()`) and pydeck's JSON (`deck.to_json()`).
+The status colour scale; the packaged Natural Earth land outline (the pinned
+v5.1.2 file, its checksum and license; closed rings rounded to 0.1 degree; read
+once); the world map (no basemap, Region dots coloured by health and sized by
+work, labels and tooltips, arcs from the control plane, globe and flat framing,
+light and dark palettes) and its fit-to-view math; the Job, queue, utilization,
+capacity, inference and cost charts (a failed Job's bar ends at its failure);
+and the topology diagram's DOT text (escaping, sanitized node IDs). One AppTest
+render checks that the Fleet page frames the map for the height it draws it at.
 
 Each Altair builder is fed frames built by ``cli.dashboard.frames`` from the
 canned fleet in ``tests/_dashboard_fakes.py`` and asserted through

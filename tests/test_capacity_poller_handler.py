@@ -1,7 +1,16 @@
-# Tests for lambda/capacity-poller/handler.py -- Historical Capacity Surface poller.
-# Drives the env parsing, the pooled/batched/multi-capacity SPS collector with its
-# bounded completeness retry and throttle visibility, the region-enablement
-# pre-check, and lambda_handler (write path, env guard, isolation).
+"""Capacity-poller Lambda contracts: pooled/retried Spot Placement Scores,
+spot-price and short/long Capacity Block summaries (every page read through
+botocore's real paginators against a stubbed client, a failure on a later page
+omitting the metric), authoritative/unknown Region enablement, omission of
+failed metrics, no write when every signal fails, and preservation of
+successful empty Capacity Block responses as real zeros.
+
+Tests for lambda/capacity-poller/handler.py -- Historical Capacity Surface
+poller. Drives the env parsing, the pooled/batched/multi-capacity SPS collector
+with its bounded completeness retry and throttle visibility, the
+region-enablement pre-check, and lambda_handler (write path, env guard,
+isolation).
+"""
 
 import json
 import logging

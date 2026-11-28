@@ -1,4 +1,21 @@
-"""CDK configuration-matrix synthesis test.
+"""CDK configuration-matrix synthesis test. `tests/_cdk_config_matrix.CONFIGS`:
+Full-app `app.synth()` validation parameterised over every entry in the shared
+matrix, run serially to avoid shared CDK asset-staging races. Pairs with
+`test_nag_compliance.py` which fans the IAM-relevant subset across CI runners
+for cdk-nag; both build through `tests/_cdk_app_builder.py`. Each synthesized
+config is also checked for one thing cdk-nag cannot see: every Secrets Manager
+grant names exactly one secret (an exact reference, or an ARN ending in the
+six-character suffix or `-??????`, never `*`), and every grant on the API
+Gateway auth secret targets the API Gateway Region; and every CloudWatch alarm
+reads metrics of, and notifies a topic in, its own Region (a dimension's
+`Ref`/`Fn::GetAtt`/`Fn::ImportValue` or literal resource name places the
+metric, CDK's cross-Region reader is another Region, and a metric naming no
+resource must come from a namespace with a known publisher Region); and every
+bucket that receives S3 server access logs is SSE-S3, as S3 requires of a log
+destination. Also holds the knob-coverage guard: every `try_get_context` key
+the `ConfigLoader` reads (AST-extracted) must be varied by at least one matrix
+entry or carry a justification in `MATRIX_COVERAGE_ALLOWLIST` — with staleness
+checks in both directions.
 
 Parameterized over every entry in ``tests/_cdk_config_matrix.CONFIGS``
 (the full set a user can pick from cdk.json — multi-region, FSx

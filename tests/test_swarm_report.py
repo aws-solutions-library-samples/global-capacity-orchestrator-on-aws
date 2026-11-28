@@ -1,4 +1,7 @@
-"""Tests for the orchestrator Final_Report's per-child outcome table.
+"""Tests for the orchestrator Final_Report's per-child outcome table: absent on
+standalone sessions, slot-ordered rows with respawn lineage, and — through a
+real two-child swarm run — the on-disk report refreshed after the abort cascade
+so settled outcomes are what the durable artifact records.
 
 The table appears only on sessions carrying a child registry; standalone
 and child session reports are unchanged. The runner's happy path already

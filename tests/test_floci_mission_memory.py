@@ -1,4 +1,16 @@
-"""Floci emulator tests for the mission-memory store's plain-DynamoDB paths.
+"""Floci emulator layer: the mission-memory store's plain-DynamoDB paths over
+the real wire protocol against a table shaped like `gco/stacks/global_stack.py`
+provisions it (minus the vector index, which the emulator cannot create;
+Bedrock embedding is stubbed). Validates what no client-side fake can — the
+hand-rolled typed-attribute serialisation in `write_memory` round-trips (L-of-N
+embedding vectors including scientific-notation number strings, TTL numbers,
+string lists), `PutItem` overwrite semantics back the backfill idempotency
+claim, `list_memories`' `ProjectionExpression` is valid server-side and
+actually suppresses the embedding vector, and the multi-page `Scan` loop
+follows real `LastEvaluatedKey` cursors. The final test pins the
+`SearchVectors` gap itself: `search_similar` against an environment without the
+API surfaces a typed `MissionMemoryError`, and fails loudly the day the
+emulator implements it.
 
 Opt-in via ``GCO_FLOCI_ENDPOINT`` (see ``docs/FLOCI_TESTING.md``). The
 emulator does not implement ``SearchVectors``, so the similarity-search

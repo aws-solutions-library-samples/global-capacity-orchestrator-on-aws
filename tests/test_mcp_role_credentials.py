@@ -1,4 +1,18 @@
-"""The MCP role reaches every process the server starts, and keeps refreshing.
+"""`GCO_MCP_ROLE_ARN` reaches every process the MCP server starts and keeps
+refreshing, with real boto3/botocore and a fake STS client: child Python
+processes resolve the role's key through the container credentials provider
+whatever profile they select, while ambient env credentials,
+`[default]`/`[admin]` profiles with keys, a `role_arn` profile, an SSO profile,
+`credential_process` and `~/.boto` would otherwise win; `_run_cli`,
+`_run_cli_async`, `_run_long_task` and the kubectl-backed resources pass the
+role environment; the default session and the endpoint refresh near expiry and
+serve each key with its own expiry and account; the endpoint answers only its
+path and token (403 otherwise, 500 plus an audit error on a failed refresh);
+the private AWS config keeps profile names and settings but no credentials; and
+startup uses a Regional STS endpoint (configured Region, else the ARN
+partition's default), stops on a non-numeric duration, missing ambient
+credentials or an endpoint that cannot start (leaving no files), and audits
+success without secrets.
 
 ``GCO_MCP_ROLE_ARN`` used to replace only boto3's in-process default session,
 with static credentials that stopped working after

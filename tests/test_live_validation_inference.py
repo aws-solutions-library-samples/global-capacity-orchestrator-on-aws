@@ -1,4 +1,26 @@
-"""Credential-free tests for the main live-validation inference action."""
+"""Credential-free tests for the main live-validation inference action. Main
+`scripts/live_release_validation` `inference` action, `RunSettings` contract,
+and `checks/inference.py` lifecycle: Credential-free contracts for the required
+four-scenario vLLM/SGLang matrix: separate digest-pinned images and immutable
+model commits, literal anti-collapse request/response/deploy adapters (OpenAI
+`/v1/completions` versus SGLang's native `/generate`), exact-checkout CLI argv,
+authenticated health plus `/v1/models` or SGLang `/server_info` identity,
+shared TLS-sidecar `ContainerResource` HPA readback, endpoint HPA stability,
+checkpointed owner/lifecycle/incarnation rotation, action/finally cleanup,
+complete Kubernetes inventory (including `keda-hpa-*` and the
+`inference-<name>` / `inference-<name>-proxy` Ingresses releases up to v4.1.0
+created, the monitor's names), double stable absence, replacement races,
+isolated/default kubeconfig behavior, and the run directory's owner-only
+`model-repositories/` (written `0700` by the Triton upload and accepted by the
+resume's run-directory check; any other mode or a symlink is refused). The
+restart audit that ends every leg: a serving pod with zero restarts passes and
+is recorded (`restart_audit`), a container liveness killed once — Running,
+ready, exit 0, restartCount 1, the exact shape a 1 s probe timeout produced
+against SGLang's one-second `/health` — fails the leg naming the container, the
+previous attempt's output and the `Unhealthy`/`Killing` events, an unlistable
+or empty pod set fails closed, and the audit runs last in `run_endpoint` so it
+covers the whole leg.
+"""
 
 from __future__ import annotations
 

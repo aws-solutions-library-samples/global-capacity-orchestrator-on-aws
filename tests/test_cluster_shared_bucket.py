@@ -1,5 +1,10 @@
 """
-Tests for the always-on ``Cluster_Shared_Bucket`` owned by ``GCOGlobalStack``.
+Tests for the always-on `Cluster_Shared_Bucket` (CloudFormation-generated name,
+[KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html)
+encryption, versioning, public-access-block, `DenyInsecureTransport` policy) +
+its KMS key + the `/gco/cluster-shared-bucket/{name,arn,region}`
+[SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html)
+parameters written by `GCOGlobalStack`
 
 Synthesizes ``GCOGlobalStack`` against a minimal ``MockConfigLoader`` and
 asserts that the ``Cluster_Shared_Bucket`` invariants hold in the

@@ -1,4 +1,11 @@
-"""Example Jobs that allow no retries survive a preemption.
+"""Example Jobs that allow no retries survive a preemption: every Job spec
+under `examples/` with `backoffLimit: 0` (a Job's own, a CronJob's
+`jobTemplate` or a ScaledJob's `jobTargetRef`) carries a `podFailurePolicy`
+rule that ignores the `DisruptionTarget` condition, with `restartPolicy:
+Never`, because the `gco-platform-critical` class preempts default-priority
+pods on full nodes (a live example run lost `pipeline-dag` that way). Also pins
+why it matters (the class preempts) and that the check is not vacuous, and
+covers the rule matcher and the Job-spec finder on fixtures.
 
 GCO's platform pods run at the ``gco-platform-critical`` priority class
 (lambda/kubectl-applier-simple/manifests/05-priority-classes.yaml), which

@@ -1,4 +1,11 @@
-"""The Capacity page (``cli.dashboard.views.capacity``) rendered through the dashboard's entrypoint.
+"""The Capacity page (`views/capacity.py`): each Region's capacity signals from
+the status document, the placement recommendation (asked for with a button;
+GPUs, instance type and backend reaching the API; partial telemetry noted; a
+changed request hiding the old answer), the instance explorer (where a type is
+offered, its On-Demand and Spot prices and discount, Spot price history for a
+Region and window, a type offered nowhere) and Spot placement scores, read only
+on request and kept in the cache. Each panel is also checked with its read
+failing or empty.
 
 Each test starts the real ``app.py`` under Streamlit's AppTest, switches to
 the Capacity page and checks its three panels against the ``fake_fleet``

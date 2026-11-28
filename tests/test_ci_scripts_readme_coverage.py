@@ -1,4 +1,15 @@
-"""CI guard: every helper in ``.github/scripts`` must have a README table row.
+"""The same index guard for CI helpers: every `*.sh` / `*.py` in
+`.github/scripts` must have a row in the "Files" table of
+`.github/scripts/README.md`, and the table must not carry rows for scripts that
+no longer exist. Added after four helpers (`check_npm_audit.py`,
+`use-pinned-npm.sh`, `validate_k8s_manifests.py`,
+`verify_inference_streaming_bundle_freshness.py`) drifted out of that table —
+since it is the only index of what the pipeline shells out to, a missing row
+makes a script invisible to anyone auditing CI. Reads only the *first* cell of
+each row, because later cells legitimately reference files from other
+directories (the `dev_alias_live.sh` row names `scripts/setup-dev-alias.sh`),
+which would otherwise make the reverse check demand they live in
+`.github/scripts`.
 
 ``.github/scripts/README.md`` carries a "Files" table that maps each helper to
 the job that invokes it. Four scripts had drifted out of that table before this

@@ -1,4 +1,10 @@
-"""Tracing wiring of the four traced GCO API services.
+"""Tracing wiring of the four traced GCO API services. The four traced
+services' use of `gco.services.tracing`: each module configures tracing under
+its own service name and instruments the app it builds at import time (checked
+on a fresh copy of the module, since a service module runs twice per process),
+and each lifespan flushes spans at shutdown — the cost monitor after closing
+its OpenCost client, the inference proxy with nothing else to close (each
+request releases its own upstream client), even when the server fails.
 
 Each service configures the process tracer provider under its own service
 name and instruments the FastAPI app it builds, at import time (a service

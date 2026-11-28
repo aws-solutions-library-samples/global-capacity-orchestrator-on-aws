@@ -1,4 +1,6 @@
-"""Branch-coverage tests for ``cli/commands/analytics_cmd.py``.
+"""Branch-coverage tests for ``cli/commands/analytics_cmd.py``. Edge-case
+coverage for the analytics CLI command branches (error paths, missing-config
+fallbacks, mixed-toggle scenarios)
 
 The happy-path flows are covered by ``tests/test_analytics_cmd.py``; this
 module fills in the error/recovery branches (ClientError paths, missing

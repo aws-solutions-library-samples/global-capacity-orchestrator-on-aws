@@ -1,4 +1,6 @@
-"""Unit tests for :mod:`tests._lambda_imports`.
+"""Contract tests for the `tests/_lambda_imports.py` helper — unique module
+naming, fresh-load semantics, collateral module cleanup when `shared_dirs` is
+used, input validation against path traversal
 
 The helper is infrastructure that several other test files lean on.
 Breaking it silently would break fixture isolation across Lambda

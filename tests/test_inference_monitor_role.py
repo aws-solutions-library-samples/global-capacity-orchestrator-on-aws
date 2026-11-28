@@ -1,4 +1,12 @@
-"""The inference monitor's dedicated IAM role on the regional stack.
+"""The inference monitor's own IAM role on `GCORegionalStack`: trusted only by
+`gco-system/gco-inference-monitor-sa` (IRSA and EKS Pod Identity), holding
+exactly the DynamoDB calls the monitor's `InferenceEndpointStore` methods make
+on the inference endpoints table (an AST walk of the monitor and the store pins
+the action list; no PutItem, no index) plus `ssm:GetParameter` on the regional
+bucket's `/name` parameter; the shared workload role trusting only
+`gco-service-account` in `gco-jobs`/`gco-inference` with neither grant; and the
+Pod Identity association, IRSA annotation, `AWS_ROLE_ARN` and convergence
+dependency all naming the monitor role.
 
 The monitor used to run as the shared workload role, which every job and model
 pod also assumes as ``gco-service-account``, so any submitted pod could rewrite

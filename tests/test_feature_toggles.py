@@ -1,5 +1,11 @@
 """
-Tests for the Valkey and Aurora CLI feature toggles.
+Tests for the Valkey and Aurora CLI feature toggles. Generic feature toggle
+helpers (including `remove=`, which deletes the settings a command leaves out
+from the global block or a Region's overlay), `gco stacks fsx enable` writing
+exactly the settings its summary shows into a real cdk.json, the shared on-disk
+format (`serialize_cdk_json`) and the committed cdk.json being byte for byte in
+it, Valkey config (get/update/enable/disable), Aurora config
+(get/update/enable/disable), FSx refactor regression
 
 Covers the generic _get_feature_config / _update_feature_config helpers,
 the Valkey and Aurora config functions, and verifies the FSx refactor

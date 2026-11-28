@@ -1,5 +1,12 @@
 """
-Tests for the ``gco images`` Click subgroup.
+`gco images` Click subgroup driven through `CliRunner` — every subcommand
+surface (`init`, `list`, `tags`, `describe`, `uri`, `build`, `push`,
+`delete-tag`, `delete-repo`, `cleanup`, `prune`, `orphans`, `lifecycle
+get/set`, `replication get/status/sync`) with success and error branches (empty
+`replication get`/`status` results keep their JSON/YAML shape), the `--yes`
+confirmation gate on every destructive command, `--build-arg` parsing, and the
+`--no-dry-run` toggle on `prune`. Mocks the `ImageManager` factory so no AWS or
+runtime calls happen.
 
 Each command is exercised through ``CliRunner`` against a mocked
 ``ImageManager`` so tests stay isolated from boto3 and any container
