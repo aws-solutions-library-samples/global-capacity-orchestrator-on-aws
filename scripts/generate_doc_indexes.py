@@ -241,7 +241,7 @@ def assign(
         raise DocIndexError(
             f"{where} does not place every test module:\n  "
             + "\n  ".join(problems)
-            + f"\nEdit {where}, then run: {command('write', ['tests-index'])}"
+            + f"\nEdit {where}."
         )
     return {title: sorted(names, key=_sort_key) for title, names in members.items()}
 
@@ -298,7 +298,6 @@ def tests_index(root: Path) -> list[Rendered]:
     tests = root / TESTS_DIR
     categories = load_categories(root / CATEGORIES_FILE)
     modules = sorted((path.name for path in tests.glob("*.py")), key=_sort_key)
-    members = assign(modules, categories)
     summaries: dict[str, str] = {}
     problems: list[str] = []
     for name in modules:
@@ -306,6 +305,11 @@ def tests_index(root: Path) -> list[Rendered]:
             summaries[name] = module_summary(tests / name, f"{TESTS_DIR}/{name}")
         except DocIndexError as exc:
             problems.append(str(exc))
+    members: dict[str, list[str]] = {}
+    try:
+        members = assign(modules, categories)
+    except DocIndexError as exc:
+        problems.append(str(exc))
     if problems:
         raise DocIndexError(
             "\n".join(problems) + f"\nThen run: {command('write', ['tests-index'])}"

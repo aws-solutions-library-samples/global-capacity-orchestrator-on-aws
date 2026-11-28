@@ -207,10 +207,7 @@ def test_assign_lists_every_problem_with_the_fix() -> None:
     assert "tests/test_ambiguous.py matches the patterns of ['A', 'B']" in message
     assert "tests/helper.py has no category; add its name to one" in message
     assert "category 'C' has no modules" in message
-    assert message.endswith(
-        "Edit tests/categories.toml, then run: "
-        "python scripts/generate_doc_indexes.py --write tests-index"
-    )
+    assert message.endswith("\nEdit tests/categories.toml.")
 
 
 # ─── tests-index: docstrings and rendering ───────────────────────────────────
@@ -308,6 +305,21 @@ def test_tests_index_collects_every_docstring_problem(checkout: Path) -> None:
     assert "tests/_broken.py does not parse" in message
     assert "tests/test_alpha_three.py has no module docstring" in message
     assert message.endswith("Then run: python scripts/generate_doc_indexes.py --write tests-index")
+
+
+def test_tests_index_reports_a_missing_docstring_and_category_together(checkout: Path) -> None:
+    """A new module that lacks both learns about both from one run."""
+    _module(checkout, "test_new.py", None)
+    with pytest.raises(gdi.DocIndexError) as error:
+        gdi.tests_index(checkout)
+    assert str(error.value).splitlines() == [
+        "tests/test_new.py has no module docstring; give it one whose first paragraph says "
+        "what the module tests",
+        "tests/categories.toml does not place every test module:",
+        "  tests/test_new.py has no category; add its name to one",
+        "Edit tests/categories.toml.",
+        "Then run: python scripts/generate_doc_indexes.py --write tests-index",
+    ]
 
 
 def test_tests_index_requires_the_markers(checkout: Path) -> None:
