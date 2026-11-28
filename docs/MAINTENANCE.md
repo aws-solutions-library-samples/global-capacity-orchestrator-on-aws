@@ -282,9 +282,9 @@ shipping a skew.
    (`extract_helm_installer_pins` into `GITHUB_ENV`), and
    `test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile`
    (`tests/test_supply_chain_integrity.py`) fails if a literal workflow pin is
-   reintroduced. The `deps-scan` **Version Consistency** check cross-checks the
-   `Dockerfile.dev` ARG against the installer pin, so a half-done bump is
-   reported rather than shipped.
+   reintroduced. `lint:pins:consistency` cross-checks the `Dockerfile.dev` ARG
+   against the installer pin on every pull request, so a half-done bump fails
+   before it merges.
 6. Helm pin — if a new Helm is needed for the minor, bump the `get.helm.sh`
    URL and its `sha256sum -c` line in `lambda/helm-installer/Dockerfile` (the
    checksum is published alongside the tarball as `<url>.sha256sum`). That
@@ -301,7 +301,8 @@ shipping a skew.
    `test_kind_examples_smoke_issues_the_shipped_internal_pki` requires the digest form;
    the monthly scan checks the digest still matches the tag (**Docker
    Images**), the tag for a newer patch in the same minor (**CI tooling**),
-   and reports a pin that lost its digest (**Version consistency**). Move
+   and `lint:pins:consistency` fails a pin that lost its digest (the scan's
+   **Version consistency** row). Move
    `CALICO_VERSION` and
    `CALICO_SHA256` alongside it to a Calico release whose requirements page
    lists the new minor as tested; the checksum is `sha256sum` over
@@ -503,7 +504,9 @@ To act on the report:
      `npm install --save-dev --save-exact --ignore-scripts --no-audit --no-fund <package>@<version>`.
    - Streaming Lambda: run
      `npm --prefix lambda/inference-streaming-proxy install --save-exact --ignore-scripts --no-audit --no-fund <package>@<version>`.
-4. Reconcile any **Version Consistency** rows so every copy of a pin agrees.
+4. Reconcile any **Version Consistency** rows so every copy of a pin agrees:
+   `python3 .github/scripts/check_version_pins.py` lists them, and
+   `lint:pins:consistency` fails the PR until they agree.
 5. Run the affected checks and open a PR; CI independently audits both npm
    graphs and rejects lock, runtime, or dependency-management drift.
 
@@ -1143,7 +1146,7 @@ length 100, target `py314`, rules `E,W,F,I,B,C4,UP,ARG,SIM`). mypy runs in a
   [Pre-Pull-Request Verification](../CONTRIBUTING.md#pre-pull-request-verification).
 
 Keep the Ruff pin identical in `pyproject.toml`, `.pre-commit-config.yaml`, and
-`lint.yml`; the scan's **Version consistency** row fails if they drift.
+`lint.yml`; `lint:pins:consistency` fails a pull request that leaves them apart.
 
 ### Dead code
 

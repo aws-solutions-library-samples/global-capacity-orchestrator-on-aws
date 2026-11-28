@@ -160,9 +160,19 @@ exact npm release declared by `packageManager`:
 bash .github/scripts/use-pinned-npm.sh package.json
 ```
 
-Keep these graphs separate: root development tools must never enter the deployable Lambda bundle. Direct versions must be exact, lockfiles must be committed, and every new repository-owned `package.json` must add a matching npm entry in `.github/dependabot.yml`. CI's `check_npm_package_management` guard fails on an unlocked, ranged, unpinned, or unmanaged graph. Node 24, npm 12.2.1, and the root CDK CLI pin are also checked against `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests by the monthly dependency scan.
+Keep these graphs separate: root development tools must never enter the deployable Lambda bundle. Direct versions must be exact, lockfiles must be committed, and every new repository-owned `package.json` must add a matching npm entry in `.github/dependabot.yml`. CI's `check_npm_package_management` guard fails on an unlocked, ranged, unpinned, or unmanaged graph. Node 24 and npm 12.2.1 must also agree with `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
 
 An npm `overrides` entry is the one sanctioned way to lift a transitive package to an advisory's fixed release when the direct dependency pins the vulnerable version exactly and no release of that dependency has caught up (bundled copies are out of its reach and get an `.npm-audit-ignore` entry instead). Overrides must be exact versions and must go when the direct dependency catches up; `tests/test_supply_chain_integrity.py` fails the moment the lockfile shows the dependency requesting the fixed line itself.
+
+#### Pins With More Than One Copy
+
+Some versions are written in more than one file, because more than one tool reads them: ruff (`pyproject.toml`, the pre-commit hook and `lint.yml`), the other pre-commit hooks (their `rev:` and the package pin CI installs), the Node.js major (`.nvmrc`, `LAMBDA_NODEJS_RUNTIME`, `Dockerfile.dev` and both `package.json` files), npm (`packageManager` and `Dockerfile.dev`), kubectl (`Dockerfile.dev` and `lambda/helm-installer/Dockerfile`), and boto3 and other packages (`pyproject.toml` and each Lambda's `requirements.txt`). Bump every copy in the same change. `lint:pins:consistency` fails a pull request whose copies disagree, and its message names each file and the value it holds. Run the same check from the repository root:
+
+```bash
+python3 .github/scripts/check_version_pins.py
+```
+
+It reads files only and needs PyYAML, which the project already depends on. The script's docstring lists every copy it compares, and [`.github/CI.md`](.github/CI.md#single-source-pins) lists the pins that have one source.
 
 #### Regenerating the Lockfile
 
@@ -449,11 +459,11 @@ pytest tests/ -m integration
 
 ### Pre-Pull-Request Verification
 
-Before you open a pull request, run the core test, lint/format, and type-check
-commands plus the deterministic accelerator maintenance guard. These are the
-same surfaces invoked by `unit:pytest:core`, `lint:ruff:python`,
-`lint:mypy:strict`, and the explicit accelerator validation steps described
-under [CI/CD Pipeline](#cicd-pipeline).
+Before you open a pull request, run the core test, lint/format, type-check and
+version-pin commands plus the deterministic accelerator maintenance guard. These
+are the same surfaces invoked by `unit:pytest:core`, `lint:ruff:python`,
+`lint:mypy:strict`, `lint:pins:consistency`, and the explicit accelerator
+validation steps described under [CI/CD Pipeline](#cicd-pipeline).
 
 Run them from your dev-container shell (the recommended path — see
 [Using the Dev Container (Recommended)](#using-the-dev-container-recommended)):
@@ -462,13 +472,15 @@ Run them from your dev-container shell (the recommended path — see
 ruff format --check .   # CI lints the whole checkout, not a directory list
 ruff check .
 mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ dockerfiles/ docs/client-examples/ --exclude 'gco/stacks/'
+python3 .github/scripts/check_version_pins.py
 python scripts/accelerator_catalog.py validate
 pytest tests/test_accelerator_catalog.py -q
 pytest tests/ --cov --cov-fail-under=100
 ```
 
-**Success indicator:** all six commands complete with no reported failures —
+**Success indicator:** all seven commands complete with no reported failures —
 Ruff reports no formatting diffs or lint findings, mypy reports no type errors,
+the version-pin check reports that every copy agrees,
 the accelerator validator and focused tests report a current internally
 consistent catalog, and the aggregate pytest run passes at or above the coverage
 threshold. Fix any failure and re-run the full sequence before submitting.
@@ -537,7 +549,7 @@ Open a PR as a draft while you iterate and CI stays idle: every job in a PR-trig
 | `.github/workflows/integration-tests.yml` | Integration Tests | Container, dev-image, kind, manifest, Lambda, and MCP integration contracts |
 | `.github/workflows/security.yml` | Security | Python/npm/container/IaC/secret scans and Python+JavaScript CodeQL |
 | `.github/workflows/inference-streaming-proxy.yml` | — (no badge) | Native Node.js 24 streaming-Lambda tests with exact 100% line/function/branch gates |
-| `.github/workflows/lint.yml` | Linting | actionlint, hadolint, markdownlint, strict Zensical wiki build, mypy, Ruff, ShellCheck, and yamllint |
+| `.github/workflows/lint.yml` | Linting | actionlint, hadolint, markdownlint, strict Zensical wiki build, mypy, version-pin consistency, Ruff, ShellCheck, and yamllint |
 
 Each workflow file has a comment header documenting triggers and per-job purpose. Every job uses `category:tool:test_name` display names (for example, `unit:pytest:core`) and `category-tool-test_name` job IDs.
 
@@ -570,6 +582,7 @@ pip install -e ".[dev]"
 ruff format --check .   # CI lints the whole checkout, not a directory list
 ruff check .
 yamllint -c .github/config/.yamllint.yml --strict .
+python3 .github/scripts/check_version_pins.py
 
 # Install locked tooling and the isolated production-Lambda graph.
 bash .github/scripts/use-pinned-npm.sh package.json
@@ -891,6 +904,7 @@ Dependency drift is tracked through three layers:
 
 - **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it
 - **Node/npm**: Node 24, npm, the CDK CLI, exact package pins, lockfile presence, and Dependabot coverage across every repository-owned `package.json`
+- **Version Consistency**: copies of one pin that disagree, from `.github/scripts/check_version_pins.py` (which `lint:pins:consistency` also runs on every pull request), plus the SageMaker HyperPod EKS minor against `cdk.json`
 - **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values, and the default images pinned in `gco/stacks/default_images.json`
 - **Helm Charts**: from `lambda/helm-installer/charts.yaml`
 - **EKS Add-ons**: extracted from `gco/stacks/constants.py` (requires AWS credentials via OIDC; records an explicit skip otherwise)
