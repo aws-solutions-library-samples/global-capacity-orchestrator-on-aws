@@ -41,7 +41,8 @@ from aws_cdk import assertions
 
 from gco import pcs_config as pc
 from gco.stacks import regional_stack as rs
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 _ACCOUNT = "123456789012"
 _REGION = "us-east-1"
@@ -88,7 +89,7 @@ def _synth(
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
-            TestRegionalStackSynthesis._mock_helm_installer,
+            _RegionalStackSynthesisFixtures._mock_helm_installer,
         ),
     ):
         mock_image = MagicMock()

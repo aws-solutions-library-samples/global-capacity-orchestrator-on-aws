@@ -17,7 +17,8 @@ from unittest.mock import MagicMock, patch
 import aws_cdk as cdk
 from aws_cdk import assertions
 
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 
 def _synth(app: cdk.App, construct_id: str) -> assertions.Template:
@@ -36,7 +37,7 @@ def _synth(app: cdk.App, construct_id: str) -> assertions.Template:
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",
-            TestRegionalStackSynthesis._mock_helm_installer,
+            _RegionalStackSynthesisFixtures._mock_helm_installer,
         ),
     ):
         mock_image = MagicMock()

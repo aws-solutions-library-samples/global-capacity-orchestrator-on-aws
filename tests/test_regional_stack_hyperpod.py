@@ -43,7 +43,8 @@ from gco import hyperpod_config as hp
 from gco.stacks import constants
 from gco.stacks import hyperpod_cluster as hc
 from gco.stacks import regional_stack as rs
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 #: ``AmazonEKS_CNI_Policy`` as published (the VPC CNI's needs): HyperPod's
 #: documented EKS execution-role policy is this list plus ECR and Pod Identity.
@@ -124,7 +125,7 @@ def _synth(
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
-            TestRegionalStackSynthesis._mock_helm_installer,
+            _RegionalStackSynthesisFixtures._mock_helm_installer,
         ),
     ):
         mock_image = MagicMock()
@@ -195,7 +196,7 @@ class TestHyperpodOff:
             patch.object(
                 rs.GCORegionalStack,
                 "_create_helm_installer_lambda",
-                TestRegionalStackSynthesis._mock_helm_installer,
+                _RegionalStackSynthesisFixtures._mock_helm_installer,
             ),
         ):
             mock_docker.return_value = MagicMock(image_uri=_IMAGE_URI)

@@ -34,7 +34,8 @@ from gco.enablement_overrides import HELM_CHART_CONFIG_KEYS
 from gco.stacks import regional_stack as rs
 from gco.stacks.regional_stack import GCORegionalStack
 from tests._minimal_cdk_context import minimal_context
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 #: Every flag ConfigLoader validates itself (helm.argocd and helm.slurm are
 #: left to their blocks' own validators).
@@ -269,7 +270,7 @@ class TestStackSites:
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
-                TestRegionalStackSynthesis._mock_helm_installer,
+                _RegionalStackSynthesisFixtures._mock_helm_installer,
             ),
         ):
             GCORegionalStack(

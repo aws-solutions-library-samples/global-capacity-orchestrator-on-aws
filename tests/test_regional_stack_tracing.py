@@ -36,7 +36,8 @@ from aws_cdk import aws_ec2 as ec2
 from gco.services import tls_proxy
 from gco.stacks import regional_stack as rs
 from gco.stacks.nag_suppressions import _ACK_METADATA_KEY
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 _ACCOUNT = "123456789012"
 _REGION = "us-east-1"
@@ -187,7 +188,7 @@ def _synth(config_factory, *, context: dict[str, Any] | None = None, name: str):
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
-            TestRegionalStackSynthesis._mock_helm_installer,
+            _RegionalStackSynthesisFixtures._mock_helm_installer,
         ),
     ):
         mock_image = MagicMock()
