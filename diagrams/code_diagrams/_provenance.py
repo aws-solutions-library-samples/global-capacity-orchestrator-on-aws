@@ -6,7 +6,9 @@ rendered. That code is the charted function's body (or, for a target with
 pyflowchart builds every label from the same ``ast.unparse`` text, so comments,
 blank lines and formatting never reach a chart, while a docstring does
 (pyflowchart draws it as the first box). Editing anything else in a charted file
-leaves its charts current.
+leaves its charts current. A Python upgrade that prints some construct
+differently changes the digest of every chart that uses it, which is right:
+pyflowchart's labels change with it.
 
 Each chart's SHA-256 of that text is recorded in ``provenance.json`` and embedded
 in its HTML (a ``<meta>`` tag) and its PNG (a ``tEXt`` chunk), so the read-only

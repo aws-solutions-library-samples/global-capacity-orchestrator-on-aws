@@ -140,6 +140,10 @@ class TestTargetSlug:
         t = Target(source="x.py", function="Foo.bar")
         assert t.slug() == "Foo_bar"
 
+    def test_page_title_falls_back_to_the_selector(self) -> None:
+        assert Target(source="x.py", function="Foo.bar").page_title() == "x.py::Foo.bar"
+        assert Target(source="x.py", function="f", title="Flow").page_title() == "Flow"
+
 
 class TestTargetsCatalogue:
     """Every entry in :data:`TARGETS` must resolve to a real source file
@@ -1251,10 +1255,9 @@ def _seed_catalogue(root: Path, targets: list[Target]) -> Path:
     for target in targets:
         html_path, png_path = artifact_paths(target, output_dir=output_dir)
         html_path.parent.mkdir(parents=True, exist_ok=True)
-        title = target.title or chart_key(target)
         html_path.write_text(
             f"<html><head>{html_digest_meta(digests[chart_key(target)])}"
-            f"<title>{title}</title></head></html>\n",
+            f"<title>{target.page_title()}</title></head></html>\n",
             encoding="utf-8",
         )
         png_path.write_bytes(embed_png_digest(_tiny_png(), digests[chart_key(target)]))

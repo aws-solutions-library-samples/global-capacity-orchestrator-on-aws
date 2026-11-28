@@ -97,8 +97,7 @@ def _render_one(
     png_path = stem.parent / f"{stem.name}.png"
     html_path.parent.mkdir(parents=True, exist_ok=True)
 
-    title = target.title or f"{target.source}::{target.function}"
-    output_html(str(html_path), title, dsl)
+    output_html(str(html_path), target.page_title(), dsl)
     # pyflowchart's HTML template includes trailing spaces on some generated
     # lines. Normalize every artifact here so regeneration remains compatible
     # with ``git diff --check`` across pyflowchart releases.

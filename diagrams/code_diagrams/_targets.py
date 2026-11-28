@@ -40,6 +40,10 @@ class Target:
         """File-safe slug for the function component of output names."""
         return self.function.replace(".", "_")
 
+    def page_title(self) -> str:
+        """Title of the chart's HTML page: ``title``, else ``source::function``."""
+        return self.title or f"{self.source}::{self.function}"
+
 
 # Order matters only for the progress output; README groups by source
 # directory regardless. New targets go at the end of the appropriate

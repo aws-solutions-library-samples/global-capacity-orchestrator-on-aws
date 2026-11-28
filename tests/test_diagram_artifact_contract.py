@@ -219,7 +219,7 @@ def _write_catalogue(root: Path, sources: list[str]) -> list[Target]:
         html_path, png_path = artifact_paths(target, output_dir=output_dir)
         html_path.parent.mkdir(parents=True, exist_ok=True)
         html_path.write_text(
-            f"<html><head>{html_digest_meta(digest)}<title>{chart_key(target)}</title></head>"
+            f"<html><head>{html_digest_meta(digest)}<title>{target.page_title()}</title></head>"
             "</html>\n",
             encoding="utf-8",
         )

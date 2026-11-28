@@ -157,8 +157,7 @@ def _stale_reason(
     html = html_path.read_text(encoding="utf-8")
     if read_html_digests(html) != [digest]:
         return "its HTML was rendered from other code"
-    title = target.title or f"{target.source}::{target.function}"
-    if f"<title>{title}</title>" not in html:
+    if f"<title>{target.page_title()}</title>" not in html:
         return "its HTML carries another title"
     if not png_path.is_file():
         return "its PNG is missing"
