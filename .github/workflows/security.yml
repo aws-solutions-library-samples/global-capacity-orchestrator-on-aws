@@ -11,7 +11,7 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
-#   - changes                            — path filter: a documentation-only PR skips the image scans
+#   - changes                            — path filter, and whether a PR changes an image input
 #   - gate:security                      — the single required check: needs every job here
 #   - security:bandit:sast               — bandit on every authored Python file
 #                                          (repo root) + demo GIF and SVG asset
@@ -77,7 +77,9 @@ jobs:
   # runs only while its category is "true". Here the image discovery and the
   # per-image Trivy builds skip a documentation-only pull request; every other
   # scanner, the secret scanners above all, reads documentation too and runs
-  # on every pull request. Pushes and dispatched runs get every category
+  # on every pull request. The images category decides whether the two Trivy
+  # scans fail on findings or only report them (see
+  # security:trivy:filesystem). Pushes and dispatched runs get every category
   # "true" and run everything. The gate accepts a filtered job's skip only
   # while its category is "false". .github/CI.md ("Path filters") lists what
   # each category covers.
@@ -89,6 +91,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      images: ${{ steps.classify.outputs.images }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -375,7 +378,20 @@ jobs:
     name: "security:trivy:filesystem"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    needs: changes
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    # Trivy's verdict on a pull request. A new upstream CVE in a base image or
+    # a locked package fails whichever run happens to scan first, and a pull
+    # request that changes no image input (no Dockerfile, .dockerignore,
+    # dependency manifest or lock file, no file an image copies, and none of
+    # this scan's own configuration) cannot have caused it or fix it. Such a
+    # pull request reports the findings as a warning and in the step summary
+    # instead of failing; one that does change an image input still fails, as
+    # do every push to main and every dispatched run (the release PR's
+    # checks). The weekly cve-scan.yml keeps failing on findings and keeps the
+    # rolling issue, so nothing goes unreported.
+    env:
+      TRIVY_EXIT_CODE: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.images == 'true') && '1' || '0' }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -410,13 +426,30 @@ jobs:
             --output trivy-fs-report.json \
             .
           trivy fs \
-            --exit-code 1 \
+            --exit-code "${TRIVY_EXIT_CODE}" \
             --severity HIGH,CRITICAL \
             --scanners vuln \
             --skip-version-check \
             --ignorefile .github/config/.trivyignore \
             --file-patterns 'pip:requirements-lock\.txt$' \
             .
+      - name: Report findings this pull request does not own
+        # Report mode only (TRIVY_EXIT_CODE is 0; see the job's env): the scan
+        # above passed whatever it found, so the count goes to a warning and
+        # the step summary. The table is in the scan step's log, and every
+        # finding is in the trivy-fs-report artifact.
+        if: env.TRIVY_EXIT_CODE == '0'
+        run: |
+          set -euo pipefail
+          count="$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-fs-report.json)"
+          message="No HIGH/CRITICAL findings in the source tree."
+          if [ "$count" -gt 0 ]; then
+            message="${count} HIGH/CRITICAL finding(s) in the source tree."
+            message+=" This pull request changes no image input, so the scan reports them"
+            message+=" instead of failing; pushes to main and the weekly cve-scan still fail on them."
+            echo "::warning title=Trivy filesystem scan::${message}"
+          fi
+          printf '### Trivy filesystem scan (report only)\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload trivy report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -474,6 +507,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.security-discover-images.outputs.matrix) }}
+    # Trivy's verdict on a pull request: the same policy as
+    # security:trivy:filesystem (see its comment).
+    env:
+      TRIVY_EXIT_CODE: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.images == 'true') && '1' || '0' }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -536,13 +573,29 @@ jobs:
             --output "trivy-${IMAGE}-report.json" \
             "${IMAGE}:scan"
           trivy image \
-            --exit-code 1 \
+            --exit-code "${TRIVY_EXIT_CODE}" \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
             --scanners vuln \
             --skip-version-check \
             --ignorefile .github/config/.trivyignore \
             "${IMAGE}:scan"
+      - name: Report findings this pull request does not own
+        # Report mode only, as in security:trivy:filesystem.
+        if: env.TRIVY_EXIT_CODE == '0'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          count="$(jq '[.Results[]?.Vulnerabilities[]?] | length' "trivy-${IMAGE}-report.json")"
+          message="No HIGH/CRITICAL findings in the ${IMAGE} image."
+          if [ "$count" -gt 0 ]; then
+            message="${count} HIGH/CRITICAL finding(s) in the ${IMAGE} image."
+            message+=" This pull request changes no image input, so the scan reports them"
+            message+=" instead of failing; pushes to main and the weekly cve-scan still fail on them."
+            echo "::warning title=Trivy image scan (${IMAGE})::${message}"
+          fi
+          printf '### Trivy image scan: %s (report only)\n\n%s\n' "$IMAGE" "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload trivy report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry

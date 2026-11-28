@@ -122,6 +122,62 @@ def test_weekly_images_come_from_the_pr_layer_cache_without_writing_it() -> None
         assert weekly[key] == security[key]
 
 
+#: The pull-request policy both security.yml scans share: fail on findings
+#: unless the run is a pull request that changes no image input.
+TRIVY_EXIT_CODE = (
+    "${{ (github.event_name != 'pull_request' || needs.changes.outputs.images == 'true')"
+    " && '1' || '0' }}"
+)
+
+
+def _exit_codes(argv: list[str]) -> list[str]:
+    return [argv[index + 1] for index, token in enumerate(argv) if token == "--exit-code"]
+
+
+@pytest.mark.parametrize(
+    ("job", "step", "tool"),
+    [
+        ("security-trivy-filesystem", "Trivy filesystem scan", "fs"),
+        ("security-trivy-container-scan", "Trivy image scan", "image"),
+    ],
+)
+def test_pull_requests_fail_on_findings_only_when_they_change_an_image_input(
+    job: str, step: str, tool: str
+) -> None:
+    """An upstream CVE must not fail a pull request that could not have caused it.
+
+    Each scan writes its JSON report with ``--exit-code 0`` and gates with
+    ``$TRIVY_EXIT_CODE``, which is ``1`` on every push and dispatched run and on
+    a pull request whose ``changes`` job saw an image input, and ``0`` (report
+    only) otherwise. The report step then surfaces what the scan let through.
+    """
+    spec = _jobs(SECURITY)[job]
+    needs = spec["needs"]
+    assert "changes" in ([needs] if isinstance(needs, str) else needs)
+    assert spec["env"]["TRIVY_EXIT_CODE"] == TRIVY_EXIT_CODE
+    invocations = _invocations(_step(spec, step)["run"], tool)
+    assert [_exit_codes(argv) for argv in invocations] == [["0"], ["${TRIVY_EXIT_CODE}"]]
+    assert "--output" in invocations[0], "the first pass writes the JSON report"
+    report = _step(spec, "Report findings this pull request does not own")
+    assert report["if"] == "env.TRIVY_EXIT_CODE == '0'"
+    assert "::warning" in report["run"] and "$GITHUB_STEP_SUMMARY" in report["run"]
+    output = invocations[0][invocations[0].index("--output") + 1]
+    assert output in report["run"], "the report step must read the report the scan wrote"
+    assert "images" in _jobs(SECURITY)["changes"]["outputs"]
+
+
+def test_the_weekly_scan_keeps_failing_on_findings() -> None:
+    """cve-scan.yml reports through its rolling issue, so its gating passes stay strict."""
+    jobs = _jobs(CVE_SCAN)
+    for job, step, tool in (
+        ("cve-scan", "Trivy CVE scan (table → log, JSON → artifact)", "fs"),
+        ("container-scan", "Trivy image scan", "image"),
+    ):
+        invocations = _invocations(_step(jobs[job], step)["run"], tool)
+        assert [_exit_codes(argv) for argv in invocations] == [["0"], ["1"]]
+        assert "TRIVY_EXIT_CODE" not in str(jobs[job].get("env", {}))
+
+
 def test_the_report_job_judges_every_scan_job() -> None:
     jobs = _jobs(CVE_SCAN)
     report = jobs["report"]

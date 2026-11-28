@@ -244,6 +244,21 @@ the images never exercise, and every image is rebuilt on a security epoch that
 picks up the OS patches regardless (see the *Base-image security epochs* row
 under [What it checks](#what-it-checks)).
 
+Trivy's floor applies to a pull request only when the pull request changes an
+image input: a Dockerfile or `.dockerignore`, a dependency manifest or lock
+file, a file an image build copies (`gco/`, `cli/`, `dockerfiles/`, the two
+container Lambdas' directories), or the scan's own configuration
+(`.trivyignore`, `security.yml`, the Trivy and image-build actions). A new
+upstream CVE in a base image or a locked package used to fail whichever pull
+request ran next, whatever it changed. Now `security:trivy:filesystem` and
+`security:trivy:container-scan` gate with `--exit-code "$TRIVY_EXIT_CODE"`,
+which is `0` on a pull request whose `changes` job reports `images=false` and
+`1` everywhere else; in the `0` case a follow-up step turns the report's count
+into a warning and a step-summary line. Pushes to `main`, dispatched runs (the
+release PR's checks) and the weekly `cve-scan.yml` still fail on every finding,
+and `cve-scan.yml` keeps its rolling issue. `tests/test_ci_trivy_scan_parity.py`
+pins both halves.
+
 ### Action pinning
 
 Every third-party action is pinned to a **40-character commit SHA** with its tag
