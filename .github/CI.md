@@ -108,7 +108,7 @@ Each file maps to one row in the README badge table.
 
 ### Satellites
 
-Workflows outside the four badged gates. Most are schedule- or dispatch-driven; `mooncake-image.yml` and `grafana-dashboards.yml` also run on every push and PR (each carries a required `gate:*` check, see [Required checks](#required-checks)) but are narrow, feature-specific contract tests rather than headline gates.
+Workflows outside the primary set. Most are schedule- or dispatch-driven; `mooncake-image.yml` and `grafana-dashboards.yml` also run on every push and PR (each carries a required `gate:*` check, see [Required checks](#required-checks)) but are narrow, feature-specific contract tests rather than headline gates.
 
 | File | Trigger | Purpose |
 |------|---------|---------|

@@ -24,7 +24,7 @@ Six primary workflows run on every push to `main` and every pull request that is
 
 ## Satellite Workflows
 
-Eight workflows sit outside the four badged gates above. Most are schedule- or dispatch-driven; `mooncake-image.yml` also runs on push and PR but is a narrow, feature-specific contract test rather than a headline gate.
+Eight satellite workflows sit outside the primary workflows above. Most are schedule- or dispatch-driven; `mooncake-image.yml` also runs on push and PR but is a narrow, feature-specific contract test rather than a headline gate.
 
 | File | Trigger | Description |
 |------|---------|-------------|

@@ -942,7 +942,7 @@ There is no auto-retry wrapper — a flake is treated as a bug, not hidden.
 
 ### CI pipeline maintenance
 
-- The four badged gates and the satellites are documented in
+- The primary and satellite workflows are documented in
   [`.github/CI.md`](../.github/CI.md) — that file is the single source of truth
   for what each workflow covers.
 - **Caches:** `actions/setup-python` keys the pip cache on
