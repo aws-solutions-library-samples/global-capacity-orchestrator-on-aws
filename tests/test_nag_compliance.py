@@ -181,8 +181,7 @@ class TestCdkNagCompliance:
         ``applies_to`` previously matched only the pseudo-parameter form (see
         ``acknowledge_nag_findings`` in ``gco/stacks/nag_suppressions.py``). The
         account rendering is config-independent, so the default config suffices,
-        and CI runs this in the ``default-regions`` cell of
-        ``unit:cdk:nag-compliance``.
+        and ``unit:cdk:nag-compliance`` runs it with the configuration matrix.
         """
         app = _build_app()
         synthesize_app(app, account=self._CONCRETE_ACCOUNT)

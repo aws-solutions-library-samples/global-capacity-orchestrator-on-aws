@@ -132,9 +132,9 @@ Branch protection on `main` (the ruleset *main — required CI (no bypass)*, wit
 | `gate:lint` | `workflows/lint.yml` | every linter, type checker, the version-pin consistency check and the strict Zensical wiki build |
 | `gate:mooncake-image` | `workflows/mooncake-image.yml` | the upstream Mooncake image contract |
 | `gate:security` | `workflows/security.yml` | every scanner, including each discovered trivy image leg and both CodeQL languages |
-| `gate:unit-tests` | `workflows/unit-tests.yml` | every pytest shard and the combined 100% floor, BATS, CLI smoke, CDK synth, each cdk-nag matrix leg, and the dependency-path jobs |
+| `gate:unit-tests` | `workflows/unit-tests.yml` | every pytest shard and the combined 100% floor, BATS, CLI smoke, CDK synth, the cdk-nag run over every configuration, and the dependency-path jobs |
 
-Each gate is the last job of its workflow. It `needs` every other job in the file, is scheduled with `if: always() && (draft clause)`, and hands `toJSON(needs)` to `.github/scripts/verify_gate_needs.py`, which prints one row per needed job to the log and the step summary and refuses to pass unless every result is `success`. A matrix job is covered by its one entry in `needs` — `needs.<job>.result` is the aggregate over every leg — so the discovered trivy image matrix, the cdk-nag config matrix, the pytest shards and the dev-container architectures are all gated without being named anywhere outside their workflow.
+Each gate is the last job of its workflow. It `needs` every other job in the file, is scheduled with `if: always() && (draft clause)`, and hands `toJSON(needs)` to `.github/scripts/verify_gate_needs.py`, which prints one row per needed job to the log and the step summary and refuses to pass unless every result is `success`. A matrix job is covered by its one entry in `needs` — `needs.<job>.result` is the aggregate over every leg — so the discovered trivy image matrix, the pytest shards and the dev-container architectures are all gated without being named anywhere outside their workflow.
 
 What this buys over requiring jobs individually:
 

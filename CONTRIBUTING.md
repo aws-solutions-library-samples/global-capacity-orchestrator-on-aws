@@ -637,7 +637,7 @@ bandit -r . -c pyproject.toml --severity-level low
 pytest tests/ --cov --cov-report=html --cov-fail-under=100 \
     --ignore=tests/test_nag_compliance.py
 
-# Run cdk-nag compliance matrix serially (matches unit:cdk:nag-compliance)
+# Run cdk-nag compliance for every configuration, serially (matches unit:cdk:nag-compliance)
 pytest tests/test_nag_compliance.py
 
 # Run CDK config matrix serially (matches unit:cdk:config-matrix)
@@ -911,7 +911,7 @@ namespace.
 Branch protection on `main` requires one `gate:*` status check per
 PR-triggered workflow rather than every job by name (see
 [Required checks](.github/CI.md#required-checks)). A new or renamed job —
-a cdk-nag matrix entry, a trivy image leg, a new kind run — therefore
+a pytest shard, a trivy image leg, a new kind run — therefore
 never needs a ruleset edit: add it to the gate's `needs` list in its
 workflow, which `tests/test_workflow_gate_contract.py` enforces. Only a
 new PR-triggered *workflow* touches the ruleset: give it a `gate:<file>`
