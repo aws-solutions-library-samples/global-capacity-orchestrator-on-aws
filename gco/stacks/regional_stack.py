@@ -167,7 +167,7 @@ from gco.keep_warm import (
 )
 from gco.manifest_security_policy import validate_manifest_security_policy
 from gco.pcs_config import compute_pcs_replacements, pcs_enabled, validate_pcs_config
-from gco.resource_governance import kueue_efa_quota, validated_resource_quota
+from gco.resource_governance import kueue_efa_quota, parse_k8s_quantity, validated_resource_quota
 from gco.service_images import SERVICE_DOCKERFILE, discover_services, service_build_args
 from gco.slurm_config import (
     SLURM_ACCOUNTING_BACKUP_PREFIX,
@@ -197,7 +197,6 @@ from gco.stacks.constants import (
     backend_tls_certificate_arn_parameter_name,
     cluster_shared_ssm_parameter_prefix,
     cost_report_ssm_parameter_prefix,
-    parse_k8s_quantity,
     regional_persistent_ssm_parameter_prefix,
     regional_shared_ssm_parameter_prefix,
     s3_bucket_kms_conditions,

@@ -486,7 +486,8 @@ def _governance_findings(
     parsed: ParsedExample, documents: list[dict[str, Any]]
 ) -> list[StaticFinding]:
     """Per-container ceiling / ResourceQuota (and front-door cap) fit for ``documents``."""
-    from gco.stacks.constants import DEFAULT_RESOURCE_QUOTA, parse_k8s_quantity
+    from gco.resource_governance import parse_k8s_quantity
+    from gco.stacks.constants import DEFAULT_RESOURCE_QUOTA
 
     findings: list[StaticFinding] = []
     for doc in documents:
@@ -579,7 +580,8 @@ def _manifest_cap_findings(
     total; an example the front door rejects while kubectl admits it (or
     vice versa) means the layers contradict each other.
     """
-    from gco.stacks.constants import DEFAULT_MANIFEST_RESOURCE_CAPS, parse_k8s_quantity
+    from gco.resource_governance import parse_k8s_quantity
+    from gco.stacks.constants import DEFAULT_MANIFEST_RESOURCE_CAPS
 
     findings: list[StaticFinding] = []
     for dimension, cap_key in _MANIFEST_CAP_DIMENSIONS.items():

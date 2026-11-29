@@ -16,7 +16,7 @@ from typing import Any
 _MANIFEST_DIR = Path(__file__).resolve().with_name("manifests")
 
 
-_TERMINAL_QUEUE_STATUSES = {"succeeded", "failed", "cancelled"}
+TERMINAL_QUEUE_STATUSES = {"succeeded", "failed", "cancelled"}
 
 
 HEALTHY_STACK_STATUSES = {"CREATE_COMPLETE", "UPDATE_COMPLETE"}

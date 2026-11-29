@@ -38,9 +38,6 @@ from gco.resource_governance import (
 from gco.resource_governance import (
     DEFAULT_RESOURCE_QUOTA as DEFAULT_RESOURCE_QUOTA,
 )
-from gco.resource_governance import (
-    parse_k8s_quantity as parse_k8s_quantity,
-)
 from gco.stacks.default_images import default_image
 
 # ---------------------------------------------------------------------------
