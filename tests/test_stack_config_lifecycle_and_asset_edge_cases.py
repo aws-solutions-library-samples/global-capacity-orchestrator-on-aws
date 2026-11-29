@@ -1622,8 +1622,7 @@ def test_safe_rmtree_uses_validated_fallback(tmp_path: Path) -> None:
 def test_container_runtime_none_result_is_cached() -> None:
     import cli.stacks as stacks
 
-    stacks.deploy._container_runtime_checked = False
-    stacks.deploy._container_runtime_cache = None
+    stacks.deploy._container_runtime_probe = None
     with patch.object(
         stacks.deploy, "_detect_container_runtime_uncached", return_value=None
     ) as probe:

@@ -56,8 +56,7 @@ def stacks_module(monkeypatch: pytest.MonkeyPatch) -> Any:
     """
     import cli.stacks as stacks_mod
 
-    monkeypatch.setattr(stacks_mod.deploy, "_container_runtime_cache", None)
-    monkeypatch.setattr(stacks_mod.deploy, "_container_runtime_checked", False)
+    monkeypatch.setattr(stacks_mod.deploy, "_container_runtime_probe", None)
     return stacks_mod
 
 

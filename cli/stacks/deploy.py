@@ -37,9 +37,9 @@ _LIVE_VALIDATION_PROVIDER_LOG_CONTEXT = "gco_live_validation_retain_provider_log
 # this module keeps its own small cache, which tests reset here without
 # touching the shared module's cache.
 
-# Cached result for container runtime detection (None = not yet checked)
-_container_runtime_cache: str | None = None
-_container_runtime_checked: bool = False
+# The cached probe result: None until the first probe, then a one-element
+# tuple holding the runtime (None inside it when there is none).
+_container_runtime_probe: tuple[str | None] | None = None
 
 
 def _detect_container_runtime() -> str | None:
@@ -49,15 +49,12 @@ def _detect_container_runtime() -> str | None:
     Thin caching wrapper around the shared
     ``cli._container_runtime._detect_container_runtime_uncached`` probe.
     The cache state is held on this module, so a test can reset
-    ``_container_runtime_cache`` here without touching the shared one.
+    ``_container_runtime_probe`` here without touching the shared one.
     """
-    global _container_runtime_cache, _container_runtime_checked
-    if _container_runtime_checked:
-        return _container_runtime_cache
-
-    _container_runtime_cache = _detect_container_runtime_uncached()
-    _container_runtime_checked = True
-    return _container_runtime_cache
+    global _container_runtime_probe
+    if _container_runtime_probe is None:
+        _container_runtime_probe = (_detect_container_runtime_uncached(),)
+    return _container_runtime_probe[0]
 
 
 class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMixin):

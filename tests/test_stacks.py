@@ -165,11 +165,9 @@ class TestContainerRuntimeDetection:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module.deploy._container_runtime_checked = False
-        stacks_module.deploy._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
         yield
-        stacks_module.deploy._container_runtime_checked = False
-        stacks_module.deploy._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
 
     def test_detect_cdk_docker_env_var(self):
         """Test that CDK_DOCKER env var is respected."""
@@ -2644,11 +2642,9 @@ class TestStackManagerContainerRuntimeExtended:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module.deploy._container_runtime_checked = False
-        stacks_module.deploy._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
         yield
-        stacks_module.deploy._container_runtime_checked = False
-        stacks_module.deploy._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
 
     def test_detect_container_runtime_docker(self):
         """Test container runtime detection finds docker."""
@@ -4546,11 +4542,9 @@ class TestContainerRuntimeDetectionExtended:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module.deploy._container_runtime_checked = False
-        stacks_module.deploy._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
         yield
-        stacks_module.deploy._container_runtime_checked = False
-        stacks_module.deploy._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
 
     def test_detect_finch_when_docker_fails(self):
         """Test finch detection when docker command fails."""
