@@ -16,10 +16,10 @@ package file the manifest was lied about, a missing marker), and the full
 each assertion `main()` can trip when a repair or detection is wrong, including
 a CDK run that starts before the repair, runs with another argv or without
 captured output, or runs twice; either `prepare_assets` value is accepted.
-Asserts the seam still exists so a rename in `cli/stacks.py` fails here rather
-than turning the suite into a test of a stub, that the `unit:cdk:synth`
-workflow still invokes the script, and that the script imports `cli` when run
-as a file from outside the repository root.
+Asserts the seam still exists so a rename in `cli/stacks/asset_builds.py` fails
+here rather than turning the suite into a test of a stub, that the
+`unit:cdk:synth` workflow still invokes the script, and that the script imports
+`cli` when run as a file from outside the repository root.
 
 In CI this script damages the real, git-ignored ``inference-streaming-proxy-build``
 bundle and proves ``StackManager.synth`` / ``diff`` rebuild it with the pinned npm.
@@ -35,8 +35,9 @@ step -- replaced by a builder that produces the same end state through the
 repository's *real* staging-and-publish machinery (``_prepare_lambda_asset``),
 so every freshness manifest the script inspects is a genuine one.
 
-The seam is asserted to still exist, so a rename in ``cli/stacks.py`` fails here
-rather than turning this suite into a test of a stub.
+The seam is asserted to still exist, so a rename in
+``cli/stacks/asset_builds.py`` fails here rather than turning this suite into a
+test of a stub.
 """
 
 from __future__ import annotations

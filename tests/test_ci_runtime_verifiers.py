@@ -1100,7 +1100,11 @@ def test_verify_handlers_prints_each_new_sdk_report(
     ("packaging", "hint"),
     [
         ("source", "deploys as a zip of its source directory, so only its own files"),
-        ("build", "deploys lambda/applier-build, which the build action stages (cli/stacks.py)"),
+        (
+            "build",
+            "deploys lambda/applier-build, which the build action stages "
+            "(cli/stacks/asset_builds.py)",
+        ),
     ],
 )
 def test_a_failed_import_reports_the_tail_of_its_output_and_the_packaging(

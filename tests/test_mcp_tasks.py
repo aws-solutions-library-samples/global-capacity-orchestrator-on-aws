@@ -604,11 +604,11 @@ def test_cancel_grace_outlasts_the_cli_cdk_termination_window() -> None:
     )
 
 
-# A stand-in for ``gco`` with the CLI's SIGTERM contract (cli/stacks.py): CDK
-# starts in its own session; the SIGTERM handler only raises, and the unwinding
-# code terminates the CDK process group, waits for it within the CLI's grace,
-# and exits 143. The CDK stand-in takes a moment to exit on SIGTERM, as a real
-# deploy does.
+# A stand-in for ``gco`` with the CLI's SIGTERM contract
+# (cli/stacks/cdk_cli.py): CDK starts in its own session; the SIGTERM handler
+# only raises, and the unwinding code terminates the CDK process group, waits
+# for it within the CLI's grace, and exits 143. The CDK stand-in takes a moment
+# to exit on SIGTERM, as a real deploy does.
 _FAKE_GCO = """
 import os, signal, subprocess, sys
 pid_file, cdk_exit_delay, cli_grace = sys.argv[1], sys.argv[2], float(sys.argv[3])

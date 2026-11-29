@@ -1171,7 +1171,7 @@ def test_addons_install_reports_an_unreadable_stack() -> None:
 
 
 # ---------------------------------------------------------------------------
-# cli/stacks.py -- asset, locking, process, and small manager contracts
+# cli/stacks/ -- asset, locking, process, and small manager contracts
 # ---------------------------------------------------------------------------
 
 

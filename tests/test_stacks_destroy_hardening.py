@@ -1,10 +1,9 @@
-"""Tests for the destroy/deploy hardening in cli/stacks.py. Deploy/destroy
-hardening in `cli/stacks.py`. State-aware deploy verification: a cdk-success
-deploy is reconciled against the live CloudFormation status, so a silent
-`*_ROLLBACK_COMPLETE` reads as failure while `CREATE_COMPLETE` /
-`UPDATE_COMPLETE` pass, an unknown `None` leaves cdk's verdict intact, and
-`--all` skips the per-stack check. Orphaned-ENI sweep: `_classify_orphaned_eni`
-buckets by `InterfaceType` / description ([Global
+"""Tests for the destroy/deploy hardening in cli/stacks/. State-aware deploy
+verification: a cdk-success deploy is reconciled against the live
+CloudFormation status, so a silent `*_ROLLBACK_COMPLETE` reads as failure while
+`CREATE_COMPLETE` / `UPDATE_COMPLETE` pass, an unknown `None` leaves cdk's
+verdict intact, and `--all` skips the per-stack check. Orphaned-ENI sweep:
+`_classify_orphaned_eni` buckets by `InterfaceType` / description ([Global
 Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html)
 / ELB / EKS / other), `_summarize_orphaned_enis` counts per category and
 deletes only detached, non-service-managed interfaces (service-managed GA/ELB

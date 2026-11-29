@@ -1,5 +1,6 @@
 """
-Tests for stack ordering helpers and FSx configuration in cli/stacks.py.
+Tests for the stack ordering helpers (cli/stacks/ordering.py) and the FSx
+configuration (cli/stacks/feature_toggles.py).
 
 Drives ``get_stack_deployment_order`` to confirm global stacks land
 before regional ones and priority ties break deterministically, then

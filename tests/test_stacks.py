@@ -1,10 +1,10 @@
 """
-Tests for cli/stacks.py — the stack management helpers used by `gco stacks`
-commands. `cli/stacks._detect_container_runtime` — `CDK_DOCKER` env override,
-docker selected when on PATH and `docker info` returns 0, finch fallback when
-docker isn't running, `None` when nothing is available, and `docker info`
-timeout handling. Autouse fixture resets the module-level runtime cache so
-tests run in any order. Also the Lambda asset locks with real `flock`
+Tests for cli/stacks/ — the stack management helpers used by `gco stacks`
+commands. `cli.stacks.deploy._detect_container_runtime` — `CDK_DOCKER` env
+override, docker selected when on PATH and `docker info` returns 0, finch
+fallback when docker isn't running, `None` when nothing is available, and
+`docker info` timeout handling. Autouse fixture resets the module-level runtime
+cache so tests run in any order. Also the Lambda asset locks with real `flock`
 contention: consumers never see a publish's rename gap, fresh assets are
 validated under shared locks only, a publisher waiting for the exclusive lock
 behind a session-long shared lock returns once another process has published a
@@ -2632,7 +2632,7 @@ class TestParallelDeployment:
 
 
 # =============================================================================
-# Additional coverage tests for cli/stacks.py
+# Additional coverage tests for cli/stacks/
 # =============================================================================
 
 
@@ -2788,7 +2788,7 @@ class TestStackDeploymentOrderExtended:
 
 
 # =============================================================================
-# Additional coverage tests for uncovered lines in cli/stacks.py
+# Additional coverage tests for uncovered lines in cli/stacks/
 # =============================================================================
 
 

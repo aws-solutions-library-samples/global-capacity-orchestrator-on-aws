@@ -1,6 +1,6 @@
 """Umask-proof Lambda asset builds, staged copies, and the deploy-time
-readability preflight in `cli/stacks.py`, plus what the stacks zip from a
-`lambda/` source directory. Staged builds get git's modes (`0644`, `0755` for
+readability preflight in `cli/stacks/assets.py`, plus what the stacks zip from
+a `lambda/` source directory. Staged builds get git's modes (`0644`, `0755` for
 directories and executables) before the completion manifest is written,
 whatever the process umask, without following symlinks out of the tree and
 without changing a default-umask build's digest; the manifest itself is
@@ -38,12 +38,12 @@ upload Lambda code that the Lambda runtime cannot read, and the bootstrap
 bucket then served that zip to every later deploy of the same content. CDK's
 own copy of each asset in the cloud assembly takes the umask too: its
 directories were owner-only, so the service images failed as their non-root
-users. These tests pin the defences in ``cli/stacks.py``: staged builds are
-given git's modes before their completion manifest is written, an owner-only
-build published before that no longer counts as fresh, every copy a cloud
-assembly publishes is given git's modes once ``app.py`` has synthesized it,
-and ``deploy`` refuses a checkout whose deployable sources other users cannot
-read. They also pin what the stacks package from a ``lambda/`` source
+users. These tests pin the defences in ``cli/stacks/assets.py``: staged builds
+are given git's modes before their completion manifest is written, an
+owner-only build published before that no longer counts as fresh, every copy a
+cloud assembly publishes is given git's modes once ``app.py`` has synthesized
+it, and ``deploy`` refuses a checkout whose deployable sources other users
+cannot read. They also pin what the stacks package from a ``lambda/`` source
 directory: never the caches a local test run leaves in it. The TLS
 certificate manager image builds from the repository root, and it stages and
 hashes only its own inputs and requirements-lock.txt.

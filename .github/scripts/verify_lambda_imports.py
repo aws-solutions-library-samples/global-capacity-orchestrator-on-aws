@@ -510,7 +510,8 @@ def _packaging_hint(target: HandlerTarget) -> str:
         )
     return (
         f"lambda/{target.name} deploys lambda/{target.code_directory.name}, which the build "
-        f"action stages (cli/stacks.py); only what it stages, {runtime} are importable."
+        f"action stages (cli/stacks/asset_builds.py); only what it stages, {runtime} are "
+        "importable."
     )
 
 

@@ -1,8 +1,8 @@
 """
-Extended unit coverage for ``cli/stacks.py``. Long tail of `cli/stacks.py`
-destroy-flow helpers — `_stack_exists_in_cloudformation`,
-`_cloudformation_delete_stack`, `_get_destroy_region`, the analytics-toggle
-wrappers, `_api_gateway_imports_from_analytics`, `_cleanup_backup_vault`,
+Extended unit coverage for ``cli/stacks/``. Long tail of its destroy-flow
+helpers — `_stack_exists_in_cloudformation`, `_cloudformation_delete_stack`,
+`_get_destroy_region`, the analytics-toggle wrappers,
+`_api_gateway_imports_from_analytics`, `_cleanup_backup_vault`,
 `_cleanup_eks_security_groups`, and the `_start_eks_sg_watchdog` background
 thread. Plus the `gco stacks fsx / valkey / aurora` CLI subcommand handlers —
 happy paths, every validation rejection (FSx storage capacity floor, Aurora
