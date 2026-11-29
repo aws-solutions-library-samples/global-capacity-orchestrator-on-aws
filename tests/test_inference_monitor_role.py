@@ -117,8 +117,14 @@ def _oidc_subjects(resources: dict, role_id: str) -> list[str]:
 
 
 def _monitor_store_methods() -> set[str]:
-    source = (REPO_ROOT / "gco" / "services" / "inference_monitor.py").read_text(encoding="utf-8")
-    return set(re.findall(r"self\.store\.([a-z_]+)\(", source))
+    # Every module of the monitor; tests/test_inference_monitor_layout.py holds
+    # this glob to the modules the entry module imports.
+    sources = sorted((REPO_ROOT / "gco" / "services").glob("inference_monitor*.py"))
+    return {
+        method
+        for path in sources
+        for method in re.findall(r"self\.store\.([a-z_]+)\(", path.read_text(encoding="utf-8"))
+    }
 
 
 def _table_actions(cls: type, method: str, seen: set[str]) -> set[str]:
