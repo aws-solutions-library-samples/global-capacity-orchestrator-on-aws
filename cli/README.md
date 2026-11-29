@@ -146,6 +146,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `regions.py` | The Region each stack is deployed to and destroyed in; orphaned regional API bridges |
 | `cdk_cli.py` | Finding, running and stopping the CDK CLI; `list_stacks`, `synth` and `diff`; the CDK version-mismatch hint |
 | `cloudformation.py` | Stack state reads, settle and delete waits, deletion by stack ID, `StackInfo` |
+| `deploy_diagnostics.py` | The stuck-stack pre-check and the report of a failed deploy |
 
 ## Installation
 
