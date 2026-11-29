@@ -179,7 +179,11 @@ from gco.stacks.constants import (
 from gco.stacks.hyperpod_cluster import HyperpodCluster
 from gco.stacks.lambda_assets import lambda_source_code
 from gco.stacks.pcs_cluster import PcsCluster
-from gco.stacks.regional.base import RegionalStackBase
+from gco.stacks.regional.network import (
+    _GATEWAY_ENDPOINT_SERVICES,
+    _INTERFACE_ENDPOINT_SERVICES,
+    NetworkMixin,
+)
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -189,6 +193,14 @@ from gco.stacks.regional.base import RegionalStackBase
 #     (PNG: ``diagrams/code_diagrams/gco/stacks/regional_stack.GCORegionalStack__get_volcano_image_mirror_config.png``)
 # After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
+
+#: GCORegionalStack, and the names other modules and tests import from here
+#: that are defined in the gco.stacks.regional module each is imported from.
+__all__ = [
+    "_GATEWAY_ENDPOINT_SERVICES",
+    "_INTERFACE_ENDPOINT_SERVICES",
+    "GCORegionalStack",
+]
 
 
 _LIVE_VALIDATION_PROVIDER_LOG_CONTEXT = "gco_live_validation_retain_provider_log_groups"
@@ -441,31 +453,6 @@ _SERVICE_IMAGE_COMMON_EXCLUDES = (
     # image's root-context build; no service image copies them.
     "lambda/**",
 )
-
-
-#: cdk.json ``vpc_endpoints`` service keys → CDK endpoint services. The key
-#: sets are pinned to ``ConfigLoader``'s validation lists by
-#: ``tests/test_regional_stack.py`` so a name the loader accepts always maps.
-_GATEWAY_ENDPOINT_SERVICES: dict[str, ec2.GatewayVpcEndpointAwsService] = {
-    "s3": ec2.GatewayVpcEndpointAwsService.S3,
-    "dynamodb": ec2.GatewayVpcEndpointAwsService.DYNAMODB,
-}
-_INTERFACE_ENDPOINT_SERVICES: dict[str, ec2.InterfaceVpcEndpointAwsService] = {
-    "sts": ec2.InterfaceVpcEndpointAwsService.STS,
-    "ecr.api": ec2.InterfaceVpcEndpointAwsService.ECR,
-    "ecr.dkr": ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER,
-    "logs": ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS,
-    "monitoring": ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_MONITORING,
-    "sqs": ec2.InterfaceVpcEndpointAwsService.SQS,
-    "ssm": ec2.InterfaceVpcEndpointAwsService.SSM,
-    "secretsmanager": ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
-    "kms": ec2.InterfaceVpcEndpointAwsService.KMS,
-    "eks": ec2.InterfaceVpcEndpointAwsService.EKS,
-    "elasticfilesystem": ec2.InterfaceVpcEndpointAwsService.ELASTIC_FILESYSTEM,
-    "bedrock-runtime": ec2.InterfaceVpcEndpointAwsService.BEDROCK_RUNTIME,
-    # com.amazonaws.<region>.xray: the traced API services' OTLP span export.
-    "xray": ec2.InterfaceVpcEndpointAwsService.XRAY,
-}
 
 
 #: CDK context key that force-enables optional Helm charts for one deploy
@@ -1017,7 +1004,7 @@ def _load_helm_chart_order() -> list[str]:
     return list(charts)
 
 
-class GCORegionalStack(RegionalStackBase):
+class GCORegionalStack(NetworkMixin):
     """
     Regional resources stack for a single AWS region.
 
@@ -1249,81 +1236,6 @@ class GCORegionalStack(RegionalStackBase):
 
         # Apply cdk-nag suppressions for this stack
         self._apply_nag_suppressions()
-
-    def _create_vpc_flow_logs(self) -> None:
-        """Create VPC Flow Logs for network traffic monitoring.
-
-        Flow logs capture information about IP traffic going to and from
-        network interfaces in the VPC. This is required for security
-        monitoring and compliance (HIPAA, SOC2, etc.).
-        """
-        # Create CloudWatch Log Group for flow logs
-        flow_log_group = logs.LogGroup(
-            self,
-            "VpcFlowLogGroup",
-            # log_group_name intentionally omitted - let CDK generate unique name
-            retention=logs.RetentionDays.ONE_MONTH,
-            removal_policy=RemovalPolicy.DESTROY,
-        )
-
-        # Create IAM role for VPC Flow Logs
-        flow_log_role = iam.Role(
-            self,
-            "VpcFlowLogRole",
-            assumed_by=iam.ServicePrincipal("vpc-flow-logs.amazonaws.com"),
-        )
-
-        flow_log_role.add_to_policy(
-            iam.PolicyStatement(
-                actions=[
-                    "logs:CreateLogStream",
-                    "logs:PutLogEvents",
-                    "logs:DescribeLogGroups",
-                    "logs:DescribeLogStreams",
-                ],
-                resources=[flow_log_group.log_group_arn, f"{flow_log_group.log_group_arn}:*"],
-            )
-        )
-
-        # Create VPC Flow Log
-        ec2.FlowLog(
-            self,
-            "VpcFlowLog",
-            resource_type=ec2.FlowLogResourceType.from_vpc(self.vpc),
-            destination=ec2.FlowLogDestination.to_cloud_watch_logs(flow_log_group, flow_log_role),
-            traffic_type=ec2.FlowLogTrafficType.ALL,
-        )
-
-    def _create_vpc_endpoints(self) -> None:
-        """Create the VPC endpoints selected by ``cdk.json`` ``vpc_endpoints``.
-
-        Gateway endpoints (S3, DynamoDB) are free route-table entries: with
-        them, the platform's largest data path — model and dataset pulls,
-        checkpoints, MLflow artifacts, cost reports — stops flowing through the
-        NAT gateways' per-GB metering and never leaves the VPC. Interface
-        endpoints are PrivateLink ENIs billed per AZ-hour, so they are opt-in;
-        CDK gives each one a security group admitting HTTPS from the VPC CIDR
-        and private DNS, so callers keep using the public service hostnames.
-
-        NetworkPolicy egress is unaffected either way: S3 traffic still
-        resolves to public S3 addresses that the route table steers into the
-        endpoint, which is why 03-network-policies.yaml allows HTTPS by port
-        rather than by destination.
-        """
-        selection = self.config.get_vpc_endpoints_config()
-        self.vpc_gateway_endpoints: dict[str, ec2.GatewayVpcEndpoint] = {}
-        self.vpc_interface_endpoints: dict[str, ec2.InterfaceVpcEndpoint] = {}
-        for service in selection["gateway"]:
-            self.vpc_gateway_endpoints[service] = self.vpc.add_gateway_endpoint(
-                f"VpcEndpoint-{service}",
-                service=_GATEWAY_ENDPOINT_SERVICES[service],
-            )
-        for service in selection["interface"]:
-            self.vpc_interface_endpoints[service] = self.vpc.add_interface_endpoint(
-                f"VpcEndpoint-{service.replace('.', '-')}",
-                service=_INTERFACE_ENDPOINT_SERVICES[service],
-                subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS),
-            )
 
     def _apply_nag_suppressions(self) -> None:
         """Apply cdk-nag suppressions for this stack."""
