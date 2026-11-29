@@ -292,6 +292,7 @@ def test_without_github_output_the_verdicts_are_only_printed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     assert classifier.main(["--event", "push"]) == 0
     assert capsys.readouterr().out == "code=true\ndeps=true\nimages=true\n"
 
