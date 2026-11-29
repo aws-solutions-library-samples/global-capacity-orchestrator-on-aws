@@ -1,6 +1,7 @@
 # Volcano Integration
 
-GCO includes [Volcano](https://volcano.sh/) as a batch scheduler for AI/ML and HPC workloads. Volcano is enabled by default and provides gang scheduling, fair-share queuing, and job lifecycle management purpose-built for compute-intensive jobs.
+GCO includes [Volcano](https://volcano.sh/) as a batch scheduler for AI/ML and HPC workloads.
+Volcano is enabled by default and provides gang scheduling, fair-share queuing, and job lifecycle management purpose-built for compute-intensive jobs.
 
 ## Table of Contents
 
@@ -43,7 +44,10 @@ The `gco-jobs` namespace is created automatically by GCO during stack deployment
 
 ## Image Source
 
-Volcano's images (`vc-controller-manager`, `vc-scheduler`, `vc-webhook-manager`) are published only to Docker Hub (`docker.io/volcanosh/*`). On a cold, private cluster those anonymous pulls can be slow or Docker Hub rate-limited, which can stall the Helm install. GCO can mirror the images into the project's own ECR and point Volcano at the mirror, so the cluster pulls from same-account ECR over the node role it already has — on by default, and no Docker Hub credential required. See [Image Mirror](IMAGE_MIRROR.md).
+Volcano's images (`vc-controller-manager`, `vc-scheduler`, `vc-webhook-manager`) are published only to Docker Hub (`docker.io/volcanosh/*`).
+On a cold, private cluster those anonymous pulls can be slow or Docker Hub rate-limited, which can stall the Helm install.
+GCO can mirror the images into the project's own ECR and point Volcano at the mirror, so the cluster pulls from same-account ECR over the node role it already has — on by default, and no Docker Hub credential required.
+See [Image Mirror](IMAGE_MIRROR.md).
 
 ## Key Concepts
 
@@ -51,7 +55,8 @@ Volcano's images (`vc-controller-manager`, `vc-scheduler`, `vc-webhook-manager`)
 
 A Volcano Job groups multiple tasks (master, workers) into a single unit. The `minAvailable` field enables gang scheduling — the job only starts when all required pods can be placed.
 
-The `schedulerName: volcano` field is required for gang scheduling and Volcano-specific features. If omitted, the job goes to the default kube-scheduler and pods schedule individually — gang guarantees silently don't apply.
+The `schedulerName: volcano` field is required for gang scheduling and Volcano-specific features.
+If omitted, the job goes to the default kube-scheduler and pods schedule individually — gang guarantees silently don't apply.
 
 ```yaml
 apiVersion: batch.volcano.sh/v1alpha1
@@ -134,7 +139,9 @@ spec:
     nvidia.com/gpu: "8"
 ```
 
-**Important:** Queue `capability` values are hard caps enforced by Volcano. If you set `nvidia.com/gpu: "8"` but only have 4 physical GPUs, jobs requesting more than 4 will pend indefinitely. Coordinate queue capacity values with your actual cluster resources and with [Kueue](https://kueue.sigs.k8s.io/) ClusterQueue quotas to avoid overcommitment (see [Coexistence with Kueue](#coexistence-with-kueue-and-slurm)).
+**Important:** Queue `capability` values are hard caps enforced by Volcano.
+If you set `nvidia.com/gpu: "8"` but only have 4 physical GPUs, jobs requesting more than 4 will pend indefinitely.
+Coordinate queue capacity values with your actual cluster resources and with [Kueue](https://kueue.sigs.k8s.io/) ClusterQueue quotas to avoid overcommitment (see [Coexistence with Kueue](#coexistence-with-kueue-and-slurm)).
 
 ### Job Policies
 
@@ -152,11 +159,13 @@ policies:
 
 Available actions: `RestartJob`, `AbortJob`, `CompleteJob`, `TerminateJob`. Available events: `PodEvicted`, `PodFailed`, `TaskCompleted`, `OutOfSync`, `CommandIssued`, `JobUpdated`.
 
-**Warning:** Using `RestartJob` on `PodFailed` without `maxRetry` can cause infinite restart loops if the failure is deterministic (e.g., OOM, bad code). Always set `maxRetry` on the Job spec to cap retries.
+**Warning:** Using `RestartJob` on `PodFailed` without `maxRetry` can cause infinite restart loops if the failure is deterministic (e.g., OOM, bad code).
+Always set `maxRetry` on the Job spec to cap retries.
 
 ### Gang Scheduling Deadlocks
 
-Gang scheduling guarantees all-or-nothing placement, but this can cause deadlocks. If two gang-scheduled jobs each need 4 GPUs but only 6 are available, neither can start — classic resource deadlock (the same hazard applies to YuniKorn gang scheduling; see [Limitations](SCHEDULERS.md#limitations)).
+Gang scheduling guarantees all-or-nothing placement, but this can cause deadlocks.
+If two gang-scheduled jobs each need 4 GPUs but only 6 are available, neither can start — classic resource deadlock (the same hazard applies to YuniKorn gang scheduling; see [Limitations](SCHEDULERS.md#limitations)).
 
 Mitigation strategies:
 
@@ -176,7 +185,8 @@ kubectl logs -n gco-jobs -l volcano.sh/job-name=distributed-training
 
 ## Distributed Training with Checkpointing
 
-For long-running gang-scheduled training, mount shared storage so progress survives restarts. This is especially important with `RestartJob` policies — when a job restarts, all pods are recreated and all in-memory state is lost.
+For long-running gang-scheduled training, mount shared storage so progress survives restarts.
+This is especially important with `RestartJob` policies — when a job restarts, all pods are recreated and all in-memory state is lost.
 
 ```yaml
 tasks:
@@ -212,13 +222,16 @@ tasks:
 
 ## Coexistence with Kueue and Slurm
 
-Volcano runs alongside Kueue by default, and alongside Slurm and YuniKorn when those are enabled. [Scheduler Coexistence](SCHEDULERS.md#scheduler-coexistence) is the one page that covers how every tool interacts; the Volcano-specific points:
+Volcano runs alongside Kueue by default, and alongside Slurm and YuniKorn when those are enabled.
+[Scheduler Coexistence](SCHEDULERS.md#scheduler-coexistence) is the one page that covers how every tool interacts; the Volcano-specific points:
 
 - **Volcano** is a pod scheduler — it decides *where* and *when* pods run, with gang scheduling guarantees. Volcano jobs use `schedulerName: volcano` and bypass the default kube-scheduler.
 - **Kueue** is an admission controller — it decides *whether* a job is allowed to start based on quota. Kueue manages standard Kubernetes Jobs, not Volcano Jobs.
 - **Slurm** is a separate scheduling system — it manages its own worker pods and job queue.
 
-**Key point:** Volcano Jobs are not subject to Kueue admission control. Kueue only manages resources for jobs it admits (those with `kueue.x-k8s.io/queue-name` labels). Volcano manages its own resource accounting via Queues.
+**Key point:** Volcano Jobs are not subject to Kueue admission control.
+Kueue only manages resources for jobs it admits (those with `kueue.x-k8s.io/queue-name` labels).
+Volcano manages its own resource accounting via Queues.
 
 **Avoiding GPU overcommitment:** If you configure both Volcano Queues and Kueue ClusterQueues with GPU quotas, ensure the sum doesn't exceed your physical GPU count. For example, if you have 8 GPUs:
 
@@ -281,7 +294,10 @@ rules:
 
 ### Network Policies
 
-Distributed Volcano jobs need inter-pod communication (e.g., master↔worker on custom ports). GCO's `gco-jobs` network policies allow all traffic between pods in the namespace (`allow-same-namespace`), deny ingress from other namespaces, and allow egress to DNS, HTTPS, and the in-VPC ranges from `vpc_endpoint_cidrs`. If you add stricter policies, ensure Volcano task pods can still communicate on the ports your training framework uses (e.g., 23456 for PyTorch distributed, 2222 for MPI). See [Network Security](ARCHITECTURE.md#network-security).
+Distributed Volcano jobs need inter-pod communication (e.g., master↔worker on custom ports).
+GCO's `gco-jobs` network policies allow all traffic between pods in the namespace (`allow-same-namespace`), deny ingress from other namespaces, and allow egress to DNS, HTTPS, and the in-VPC ranges from `vpc_endpoint_cidrs`.
+If you add stricter policies, ensure Volcano task pods can still communicate on the ports your training framework uses (e.g., 23456 for PyTorch distributed, 2222 for MPI).
+See [Network Security](ARCHITECTURE.md#network-security).
 
 ## Scheduler Plugins
 
@@ -319,7 +335,8 @@ The `backfill` action allows smaller jobs to fill gaps while larger gang-schedul
 
 ## Customization
 
-Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default. Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
+Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default.
+Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
 
 ```json
 { "context": { "helm": { "volcano": { "enabled": false } } } }

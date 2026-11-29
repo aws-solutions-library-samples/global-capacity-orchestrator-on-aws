@@ -1,6 +1,9 @@
 # Supported Schedulers & Orchestrators
 
-GCO ships with seven scheduling and orchestration tools, each designed for different workload patterns. [Volcano](https://volcano.sh/), [Kueue](https://kueue.sigs.k8s.io/), [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html), [KEDA](https://keda.sh/) and [Kubeflow Trainer](https://github.com/kubeflow/trainer) are enabled by default; Slurm (Slinky) and [YuniKorn](https://yunikorn.apache.org/) are opt-in. ([cert-manager](https://cert-manager.io/docs/) is installed alongside them for the schedulers' webhooks and the platform's API TLS, but it is not a scheduler.) This page is the one place that describes how they coexist; each tool's own guide covers using it.
+GCO ships with seven scheduling and orchestration tools, each designed for different workload patterns.
+[Volcano](https://volcano.sh/), [Kueue](https://kueue.sigs.k8s.io/), [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html), [KEDA](https://keda.sh/) and [Kubeflow Trainer](https://github.com/kubeflow/trainer) are enabled by default; Slurm (Slinky) and [YuniKorn](https://yunikorn.apache.org/) are opt-in.
+([cert-manager](https://cert-manager.io/docs/) is installed alongside them for the schedulers' webhooks and the platform's API TLS, but it is not a scheduler.)
+This page is the one place that describes how they coexist; each tool's own guide covers using it.
 
 ## Table of Contents
 
@@ -25,7 +28,8 @@ GCO ships with seven scheduling and orchestration tools, each designed for diffe
 | [Slurm (AWS PCS)](PCS.md) | Managed HPC scheduler | Opt-in | The same Slurm workflows on AWS Parallel Computing Service: EC2 node groups with native EFA, placement groups and Capacity Blocks, behind the same API and CLI as Slinky (`--backend pcs`) |
 | [YuniKorn](YUNIKORN.md) | App-aware scheduler | Opt-in | Multi-tenant queues, hierarchical quotas, fair sharing |
 
-> **Warning:** If you enable multiple schedulers with GPU quotas (Kueue ClusterQueues, Volcano Queues, YuniKorn queues, Slurm GPU NodeSets), ensure the total doesn't exceed your physical GPU count. See [GPU Quota Coordination](#gpu-quota-coordination) below — misconfiguration can deadlock your cluster.
+> **Warning:** If you enable multiple schedulers with GPU quotas (Kueue ClusterQueues, Volcano Queues, YuniKorn queues, Slurm GPU NodeSets), ensure the total doesn't exceed your physical GPU count.
+> See [GPU Quota Coordination](#gpu-quota-coordination) below — misconfiguration can deadlock your cluster.
 
 ## How They Relate
 
@@ -93,7 +97,8 @@ Use **KubeRay**. It manages Ray clusters with autoscaling worker groups.
 
 ### "My team uses Slurm and I want to keep sbatch/srun"
 
-Use **Slurm (Slinky)**. Enable it (`helm.slurm.enabled` in `cdk.json`) and GCO deploys a production Slurm cluster: autoscaled CPU and GPU partitions, accounting with backups, a login pod, metrics and alerts, and `sbatch`/`squeue`/`sacct` through the GCO API (`gco slurm ...`).
+Use **Slurm (Slinky)**.
+Enable it (`helm.slurm.enabled` in `cdk.json`) and GCO deploys a production Slurm cluster: autoscaled CPU and GPU partitions, accounting with backups, a login pod, metrics and alerts, and `sbatch`/`squeue`/`sacct` through the GCO API (`gco slurm ...`).
 → `examples/slurm-cluster-job.yaml`, [SLURM_OPERATOR.md](SLURM_OPERATOR.md)
 
 For Slurm's control plane run by AWS and whole EC2 instances as nodes (native EFA on every network card, cluster placement groups, Capacity Blocks), turn on the **AWS PCS** backend instead of, or next to, Slinky (`pcs.enabled`): the same `gco slurm` commands and `/api/v1/slurm` routes address it with `--backend pcs`. → [PCS.md](PCS.md)
@@ -117,7 +122,8 @@ Common combinations:
 
 ## Scheduler Coexistence
 
-All of these tools can run on one cluster at the same time — the defaults plus whichever you opt into. This works because they operate at different layers, but you need to understand how they interact to avoid resource conflicts.
+All of these tools can run on one cluster at the same time — the defaults plus whichever you opt into.
+This works because they operate at different layers, but you need to understand how they interact to avoid resource conflicts.
 
 ### How Pod Routing Works
 
@@ -148,7 +154,8 @@ This is the most important thing to get right. GPU quotas are defined independen
 | Volcano | Queue `capability` | Volcano Jobs only |
 | Slurm | `helm.slurm.partitions.<name>.max_nodes` × `gpus` per worker (checked against `resource_quota` at synth) | Slurm jobs only |
 
-**The quotas don't talk to each other.** If you configure 8 GPUs in YuniKorn queues, 8 in Kueue ClusterQueues, 4 in Volcano Queues, and 2 in Slurm GPU workers, you've promised 22 GPUs across systems — but you might only have 8 physical GPUs.
+**The quotas don't talk to each other.**
+If you configure 8 GPUs in YuniKorn queues, 8 in Kueue ClusterQueues, 4 in Volcano Queues, and 2 in Slurm GPU workers, you've promised 22 GPUs across systems — but you might only have 8 physical GPUs.
 
 **Recommended approach:** Partition GPU capacity across the systems you actually use:
 
@@ -160,7 +167,8 @@ Example: 8 physical GPUs
 └── YuniKorn queue max: 8 GPUs (YuniKorn sees all pods, so set to total)
 ```
 
-Since Kueue controls admission and YuniKorn controls scheduling, a Kueue-admitted job's pods flow through YuniKorn. Set YuniKorn's queue max to total cluster capacity, and use Kueue's quotas for the actual per-team limits.
+Since Kueue controls admission and YuniKorn controls scheduling, a Kueue-admitted job's pods flow through YuniKorn.
+Set YuniKorn's queue max to total cluster capacity, and use Kueue's quotas for the actual per-team limits.
 
 ### What to Disable If You Don't Need It
 
@@ -179,9 +187,12 @@ KEDA, KubeRay and Kubeflow Trainer are lightweight operators that don't conflict
 
 ## Configuration
 
-A useful subset of schedulers is enabled by default, but every cluster is different. Experiment to find which tools best suit your workloads and disable the ones you don't need — each enabled chart runs controller pods that consume CPU and memory on your system nodes. Fewer charts means less overhead and faster deploys.
+A useful subset of schedulers is enabled by default, but every cluster is different.
+Experiment to find which tools best suit your workloads and disable the ones you don't need — each enabled chart runs controller pods that consume CPU and memory on your system nodes.
+Fewer charts means less overhead and faster deploys.
 
-Every optional scheduler is toggled via the `helm` section in `cdk.json` — not by editing `lambda/helm-installer/charts.yaml`, whose `enabled` values are only defaults that cdk.json overrides. KEDA has no toggle (it is always installed):
+Every optional scheduler is toggled via the `helm` section in `cdk.json` — not by editing `lambda/helm-installer/charts.yaml`, whose `enabled` values are only defaults that cdk.json overrides.
+KEDA has no toggle (it is always installed):
 
 ```json
 {
@@ -199,11 +210,20 @@ Every optional scheduler is toggled via the `helm` section in `cdk.json` — not
 }
 ```
 
-Then redeploy: `gco stacks deploy-all -y`. To try a scheduler for one run without editing `cdk.json`, pass `--enable slurm,yunikorn` — see [Run-scoped Enablement Overrides](CUSTOMIZATION.md#run-scoped-enablement-overrides). Chart versions and values live in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the full chart table is in the [Customization Guide](CUSTOMIZATION.md#helm-chart-configuration).
+Then redeploy: `gco stacks deploy-all -y`.
+To try a scheduler for one run without editing `cdk.json`, pass `--enable slurm,yunikorn` — see [Run-scoped Enablement Overrides](CUSTOMIZATION.md#run-scoped-enablement-overrides).
+Chart versions and values live in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the full chart table is in the [Customization Guide](CUSTOMIZATION.md#helm-chart-configuration).
 
 ## Limitations
 
-- **Enabling all schedulers adds resource overhead.** Each scheduler runs controller pods that consume CPU and memory. If scheduler pods are stuck Pending, Karpenter needs to provision more system nodes — check `kubectl get nodes` and `kubectl get pods -A --field-selector=status.phase=Pending`.
+- **Enabling all schedulers adds resource overhead.**
+  Each scheduler runs controller pods that consume CPU and memory.
+  If scheduler pods are stuck Pending, Karpenter needs to provision more system nodes — check `kubectl get nodes` and `kubectl get pods -A --field-selector=status.phase=Pending`.
 - **No cross-scheduler quota enforcement.** GPU quotas in Kueue, Volcano, YuniKorn, and Slurm are independent. You must manually coordinate them to avoid overcommitting physical resources.
-- **Gang scheduling deadlocks.** Both Volcano and YuniKorn support gang scheduling, but competing gang-scheduled jobs can deadlock if cluster capacity is insufficient. Monitor pending jobs and set appropriate `minAvailable`/`minMember` values.
-- **Helm upgrade ordering.** Kueue's mutating webhook intercepts all Job and Deployment mutations. If Kueue's pod is down during a deploy, other chart upgrades can fail. GCO mitigates this by installing Kueue last and retrying with stale webhook cleanup.
+- **Gang scheduling deadlocks.**
+  Both Volcano and YuniKorn support gang scheduling, but competing gang-scheduled jobs can deadlock if cluster capacity is insufficient.
+  Monitor pending jobs and set appropriate `minAvailable`/`minMember` values.
+- **Helm upgrade ordering.**
+  Kueue's mutating webhook intercepts all Job and Deployment mutations.
+  If Kueue's pod is down during a deploy, other chart upgrades can fail.
+  GCO mitigates this by installing Kueue last and retrying with stale webhook cleanup.

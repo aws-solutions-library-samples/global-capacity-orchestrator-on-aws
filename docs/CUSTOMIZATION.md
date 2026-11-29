@@ -145,7 +145,9 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
 
 ## Deployment Regions
 
-GCO deploys multiple stacks to configurable AWS Regions. Every configured Region must expose CloudFormation in the installed AWS SDK, and all Regions in one deployment must belong to the same AWS partition. There is no project-specific Region allowlist or count limit.
+GCO deploys multiple stacks to configurable AWS Regions.
+Every configured Region must expose CloudFormation in the installed AWS SDK, and all Regions in one deployment must belong to the same AWS partition.
+There is no project-specific Region allowlist or count limit.
 
 ### Understanding Stack Regions
 
@@ -230,7 +232,10 @@ Edit `cdk.json` to customize where each stack type deploys:
 
 ### Scaling to zero workload Regions
 
-`regional` may be an empty list. That is a **control-plane-only** topology: `gco stacks deploy-all` stands up (or leaves standing) only the global, API Gateway, and monitoring stacks, and every per-Region surface degrades cleanly — the API Gateway's aggregator answers with empty results, the backend-TLS manager keeps the private root CA but issues no leaf certificates, ECR replication has no destinations, Global Accelerator has a listener with no endpoint groups, and the monitoring dashboard replaces its per-Region sections with a note. Use it to park a deployment without paying for clusters, to hold the shared state (DynamoDB tables, the model and cluster-shared buckets, the image registry) while every workload Region is rebuilt, or as the intermediate state `gco upgrade` passes through (see [UPGRADING.md](UPGRADING.md)).
+`regional` may be an empty list.
+That is a **control-plane-only** topology: `gco stacks deploy-all` stands up (or leaves standing) only the global, API Gateway, and monitoring stacks, and every per-Region surface degrades cleanly —
+the API Gateway's aggregator answers with empty results, the backend-TLS manager keeps the private root CA but issues no leaf certificates, ECR replication has no destinations, Global Accelerator has a listener with no endpoint groups, and the monitoring dashboard replaces its per-Region sections with a note.
+Use it to park a deployment without paying for clusters, to hold the shared state (DynamoDB tables, the model and cluster-shared buckets, the image registry) while every workload Region is rebuilt, or as the intermediate state `gco upgrade` passes through (see [UPGRADING.md](UPGRADING.md)).
 
 ```bash
 gco stacks destroy-all --keep-control-plane -y   # detach monitoring, destroy the regional API bridges and regional stacks
@@ -241,9 +246,13 @@ gco stacks regions add us-east-1 -y              # scale back up
 gco stacks deploy-all -y                         # recreates gco-us-east-1 and its regional API bridge
 ```
 
-Destroy before you edit the configuration: a base regional stack that is no longer in `cdk.json` is also no longer in the CDK app, so `gco stacks destroy gco-<region>` cannot find it (only orphaned regional API bridges are deleted directly). `destroy-all --keep-control-plane` handles the order for you — it first updates the monitoring stack in place so it stops referencing the regional stacks (`--context gco:control-plane-only=true`, the run-scoped equivalent of an empty list), then tears down the workload tier and leaves `<project>-global`, `<project>-api-gateway` and `<project>-monitoring` standing, skipping the sweeps that only make sense for a full teardown (backup-vault purge, traffic-dial parameter purge, bastion IAM retirement).
+Destroy before you edit the configuration: a base regional stack that is no longer in `cdk.json` is also no longer in the CDK app, so `gco stacks destroy gco-<region>` cannot find it (only orphaned regional API bridges are deleted directly).
+`destroy-all --keep-control-plane` handles the order for you — it first updates the monitoring stack in place so it stops referencing the regional stacks (`--context gco:control-plane-only=true`, the run-scoped equivalent of an empty list),
+then tears down the workload tier and leaves `<project>-global`, `<project>-api-gateway` and `<project>-monitoring` standing, skipping the sweeps that only make sense for a full teardown (backup-vault purge, traffic-dial parameter purge, bastion IAM retirement).
 
-Two things do not survive a scale-to-zero: the data inside the destroyed regional stacks (EFS and FSx file systems, Valkey and Aurora instances, in-cluster volumes, the regional-shared bucket unless its removal policy is `retain`) and the "first workload Region" default that Region-scoped commands infer from `cdk.json` — `gco stacks access` refuses to guess and says so, while `gco cluster …`, `gco storage sync regional-shared …` and similar commands fall back to the configured default Region (`--region` / `GCO_DEFAULT_REGION`), where nothing is deployed. Back up regional data to the cluster-shared bucket first (`gco storage sync cluster-shared ./data --direction upload`); the control-plane stacks and everything in them are untouched.
+Two things do not survive a scale-to-zero: the data inside the destroyed regional stacks (EFS and FSx file systems, Valkey and Aurora instances, in-cluster volumes, the regional-shared bucket unless its removal policy is `retain`) and the "first workload Region" default that Region-scoped commands infer from `cdk.json` —
+`gco stacks access` refuses to guess and says so, while `gco cluster …`, `gco storage sync regional-shared …` and similar commands fall back to the configured default Region (`--region` / `GCO_DEFAULT_REGION`), where nothing is deployed.
+Back up regional data to the cluster-shared bucket first (`gco storage sync cluster-shared ./data --direction upload`); the control-plane stacks and everything in them are untouched.
 
 ### Environment Variables
 
@@ -414,7 +423,10 @@ CDK bootstrap runs automatically during deploy if the new region hasn't been boo
 gco stacks deploy-all -y
 ```
 
-`deploy-all` creates the Region's regional stack and its regional API bridge, and updates the global stack (the Global Accelerator endpoint group), the API Gateway stack and the monitoring stack. Deploying only `gco-<region>` skips the bridge and the monitoring update. Expect 30–45 minutes for the EKS cluster, then 10–30 minutes while its add-ons converge (`gco stacks addons status -r <region>`). Check the new Region's EC2 vCPU quotas for the instance families you plan to run there before you deploy.
+`deploy-all` creates the Region's regional stack and its regional API bridge, and updates the global stack (the Global Accelerator endpoint group), the API Gateway stack and the monitoring stack.
+Deploying only `gco-<region>` skips the bridge and the monitoring update.
+Expect 30–45 minutes for the EKS cluster, then 10–30 minutes while its add-ons converge (`gco stacks addons status -r <region>`).
+Check the new Region's EC2 vCPU quotas for the instance families you plan to run there before you deploy.
 
 If you prefer to bootstrap manually first:
 
@@ -434,7 +446,8 @@ aws globalaccelerator list-endpoint-groups \
     --output text)
 ```
 
-In every other partition, no accelerator resources or outputs are created. Verify the new `<project>-regional-api-<region>` stack and its `RegionalApiEndpoint` output instead; that IAM-authenticated bridge is the supported workload ingress.
+In every other partition, no accelerator resources or outputs are created.
+Verify the new `<project>-regional-api-<region>` stack and its `RegionalApiEndpoint` output instead; that IAM-authenticated bridge is the supported workload ingress.
 
 `gco capacity traffic-dial show` also lists every Region's endpoint group with its endpoint health, so a healthy new Region shows `1/1 healthy`.
 
@@ -446,16 +459,21 @@ An inference endpoint keeps the Region list it was deployed with, so the new Reg
 gco inference add-region my-llm ap-southeast-1
 ```
 
-Endpoints you deploy from now on without `-r` target every deployed Region, the new one included. See [Adding or Removing a Region on an Endpoint](INFERENCE.md#adding-or-removing-a-region-on-an-endpoint).
+Endpoints you deploy from now on without `-r` target every deployed Region, the new one included.
+See [Adding or Removing a Region on an Endpoint](INFERENCE.md#adding-or-removing-a-region-on-an-endpoint).
 
 ## Removing a Region
 
-A workload Region cannot yet be retired on its own while the others keep running. The monitoring stack and the Region's API bridge import values that the regional stack exports, so CloudFormation refuses to delete `<project>-<region>` while they still reference it, and once the Region leaves `cdk.json` the stack is no longer part of the CDK app, where `gco stacks destroy` cannot reach it. Inference endpoints add a second constraint: an endpoint keeps every Region it ran in as cleanup history, and deleting it waits until each of those Regions confirms its resources are gone, so an endpoint that ran in a Region that no longer exists can never finish deleting.
+A workload Region cannot yet be retired on its own while the others keep running.
+The monitoring stack and the Region's API bridge import values that the regional stack exports, so CloudFormation refuses to delete `<project>-<region>` while they still reference it, and once the Region leaves `cdk.json` the stack is no longer part of the CDK app, where `gco stacks destroy` cannot reach it.
+Inference endpoints add a second constraint: an endpoint keeps every Region it ran in as cleanup history, and deleting it waits until each of those Regions confirms its resources are gone, so an endpoint that ran in a Region that no longer exists can never finish deleting.
 
 Retire a Region through the [scale-to-zero](#scaling-to-zero-workload-regions) teardown, which rebuilds the Regions you keep:
 
 1. Delete every inference endpoint that has run in the Region you are retiring, and wait until `gco inference list` no longer shows it.
-2. Back up the data that lives in the regional stacks (EFS and FSx file systems, Valkey, Aurora, the regional-shared buckets), as described in [Scaling to zero workload Regions](#scaling-to-zero-workload-regions). The teardown removes it in every Region, not only the retired one. The retired Region's [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md) survives the teardown, so copy out what you need from it and delete its stack before the Region leaves `cdk.json`: `gco stacks destroy <project>-<region>-persistent -y`.
+2. Back up the data that lives in the regional stacks (EFS and FSx file systems, Valkey, Aurora, the regional-shared buckets), as described in [Scaling to zero workload Regions](#scaling-to-zero-workload-regions).
+   The teardown removes it in every Region, not only the retired one.
+   The retired Region's [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md) survives the teardown, so copy out what you need from it and delete its stack before the Region leaves `cdk.json`: `gco stacks destroy <project>-<region>-persistent -y`.
 3. Tear down the workload tier, remove the Region, and rebuild the rest:
 
 ```bash
@@ -864,8 +882,10 @@ spec:
 
 ### Fractional / Shared GPUs
 
-GCO runs on [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html), which ships the NVIDIA driver **and** device plugin built into the node (the plugin is not visible as a DaemonSet). GPU sharing via the device plugin's time-slicing ConfigMap is therefore not available: there is no cluster-managed device plugin to configure, and installing the community plugin alongside the built-in one does not work (it cannot initialize NVML on Auto Mode nodes and crash-loops).
-For workloads that don't need a full dedicated GPU, use the fractional-GPU instance sizes already present in the default `gpu-x86-pool` (`g6f` / `gr6f` expose a slice of an L4 as a whole `nvidia.com/gpu` unit), or right-size onto the smallest suitable family (e.g. `g4dn.xlarge`). Constrain placement with `eks.amazonaws.com/instance-family` node selectors as shown above.
+GCO runs on [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html), which ships the NVIDIA driver **and** device plugin built into the node (the plugin is not visible as a DaemonSet).
+GPU sharing via the device plugin's time-slicing ConfigMap is therefore not available: there is no cluster-managed device plugin to configure, and installing the community plugin alongside the built-in one does not work (it cannot initialize NVML on Auto Mode nodes and crash-loops).
+For workloads that don't need a full dedicated GPU, use the fractional-GPU instance sizes already present in the default `gpu-x86-pool` (`g6f` / `gr6f` expose a slice of an L4 as a whole `nvidia.com/gpu` unit), or right-size onto the smallest suitable family (e.g. `g4dn.xlarge`).
+Constrain placement with `eks.amazonaws.com/instance-family` node selectors as shown above.
 
 ### Keep GPU Nodes Between Short Jobs
 
@@ -986,18 +1006,24 @@ unspecified default. The legacy `health_check_grace_period` and
 Global Accelerator endpoint groups have no such settings (the keys were never
 consumed). Remove them from existing configs.
 
-The `/api/v1/health` endpoint returns 200 when the cluster is within resource thresholds and 503 when overloaded. This enables intelligent routing — GA automatically routes traffic away from overloaded regions.
+The `/api/v1/health` endpoint returns 200 when the cluster is within resource thresholds and 503 when overloaded.
+This enables intelligent routing — GA automatically routes traffic away from overloaded regions.
 
-The health check path must be listed in `UNAUTHENTICATED_PATHS` in `gco/unauthenticated_paths.py` (which the auth middleware in `gco/services/auth_middleware.py` applies) so Global Accelerator can probe it without a per-request HMAC envelope. Every other path answers the probe with an authentication error, which would mark every Region unhealthy, so the synth rejects it. A CI test (`tests/test_health_check_coverage.py`) also checks the ALB target-group paths.
+The health check path must be listed in `UNAUTHENTICATED_PATHS` in `gco/unauthenticated_paths.py` (which the auth middleware in `gco/services/auth_middleware.py` applies) so Global Accelerator can probe it without a per-request HMAC envelope.
+Every other path answers the probe with an authentication error, which would mark every Region unhealthy, so the synth rejects it.
+A CI test (`tests/test_health_check_coverage.py`) also checks the ALB target-group paths.
 
 #### Client Affinity
 
 Global Accelerator listeners support two client-affinity modes, controlled by the `client_affinity` knob under `global_accelerator` in `cdk.json`:
 
 - `NONE` (default): GA may route each new connection to any healthy endpoint. This maximizes even load distribution across regions and is the right choice for stateless request/response traffic.
-- `SOURCE_IP`: GA pins connections from the same source IP to the same endpoint group for as long as it stays healthy. Use this when a workload keeps per-client state on a single region (for example, sticky sessions). Note that affinity is broken when an endpoint becomes unhealthy or the endpoint set changes.
+- `SOURCE_IP`: GA pins connections from the same source IP to the same endpoint group for as long as it stays healthy.
+  Use this when a workload keeps per-client state on a single region (for example, sticky sessions).
+  Note that affinity is broken when an endpoint becomes unhealthy or the endpoint set changes.
 
-The value is validated at synth time — anything other than `NONE` or `SOURCE_IP` raises a `ConfigValidationError`. See the [AWS Global Accelerator client affinity docs](https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html#about-listeners-client-affinity) for details.
+The value is validated at synth time — anything other than `NONE` or `SOURCE_IP` raises a `ConfigValidationError`.
+See the [AWS Global Accelerator client affinity docs](https://docs.aws.amazon.com/global-accelerator/latest/dg/about-listeners.html#about-listeners-client-affinity) for details.
 
 #### Traffic Dial Controller
 
@@ -1050,7 +1076,8 @@ cannot silently pin a region's dial in the account's next deployment.
 
 #### Inference Health Watchdog
 
-The inference monitor tracks how long each endpoint has zero ready replicas. Inference traffic uses the shared Gateway API route but terminates at the dedicated authenticated inference-proxy service, so an individual model does not own an ALB target group and the watchdog never changes shared ALB rules.
+The inference monitor tracks how long each endpoint has zero ready replicas.
+Inference traffic uses the shared Gateway API route but terminates at the dedicated authenticated inference-proxy service, so an individual model does not own an ALB target group and the watchdog never changes shared ALB rules.
 
 Configure in `cdk.json`:
 
@@ -1066,7 +1093,10 @@ Configure in `cdk.json`:
 | `reconcile_interval` | `15` | Seconds between reconciliation cycles |
 | `unhealthy_threshold_seconds` | `300` | Seconds at zero ready replicas before the monitor emits an explicit degraded-state warning |
 
-Before the threshold, the monitor records the start of the outage. After the threshold, it logs that the authenticated inference proxy will return 503 until the model recovers. When a replica becomes ready, the timer is cleared. Reconciliation never creates endpoint-specific public routes.
+Before the threshold, the monitor records the start of the outage.
+After the threshold, it logs that the authenticated inference proxy will return 503 until the model recovers.
+When a replica becomes ready, the timer is cleared.
+Reconciliation never creates endpoint-specific public routes.
 
 #### Inference Proxy Autoscaling
 
@@ -1100,9 +1130,12 @@ PodDisruptionBudget (always `maxUnavailable: 1`), or stream-drain settings.
 
 #### ALB Architecture
 
-GCO uses one internal application ALB per region, created by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources. The shared `HTTPRoute` sends health and control-plane traffic to their platform services and `/inference/*` to the dedicated inference proxy. The proxy authenticates and validates an inference route before streaming from the selected endpoint's ClusterIP Service, so endpoint Deployments and Services do not create public or endpoint-specific routes.
+GCO uses one internal application ALB per region, created by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources.
+The shared `HTTPRoute` sends health and control-plane traffic to their platform services and `/inference/*` to the dedicated inference proxy.
+The proxy authenticates and validates an inference route before streaming from the selected endpoint's ClusterIP Service, so endpoint Deployments and Services do not create public or endpoint-specific routes.
 
-The GA registration Lambda resolves the ALB from the Gateway status address (with an exact `gco.aws/gateway` + cluster ownership-tag fallback) and verifies its type (`application`) and scheme (`internal`) before publishing its hostname and registering it. It also removes stale Global Accelerator endpoint attachments so only the current verified platform ALB remains registered.
+The GA registration Lambda resolves the ALB from the Gateway status address (with an exact `gco.aws/gateway` + cluster ownership-tag fallback) and verifies its type (`application`) and scheme (`internal`) before publishing its hostname and registering it.
+It also removes stale Global Accelerator endpoint attachments so only the current verified platform ALB remains registered.
 
 ### Manifest Processor
 
@@ -1194,18 +1227,26 @@ manifests (`30-`, `32-`, `34-`) and there is no HPA for them by design.
 
 ## Security Policy Configuration
 
-The shared `job_validation_policy` section in `cdk.json` includes a `manifest_security_policy` object, an `allowed_namespaces` list, and an `allowed_kinds` list that control which Kubernetes manifest patterns are accepted or rejected. The stock namespace allowlist is only `gco-jobs`, matching the deployed namespace-scoped write Role; adding another namespace also requires an intentionally scoped Role/RoleBinding there.
+The shared `job_validation_policy` section in `cdk.json` includes a `manifest_security_policy` object, an `allowed_namespaces` list, and an `allowed_kinds` list that control which Kubernetes manifest patterns are accepted or rejected.
+The stock namespace allowlist is only `gco-jobs`, matching the deployed namespace-scoped write Role; adding another namespace also requires an intentionally scoped Role/RoleBinding there.
 
 This policy is enforced on **both** submission paths:
 
 - the REST manifest processor (`POST /api/v1/manifests`)
 - the SQS queue processor (`gco jobs submit-sqs`)
 
-CDK wires the same configuration values into both services at deploy time, and both run the same admission code (`admit_manifest` in [`gco/job_admission.py`](../gco/job_admission.py)), so a single policy change applies uniformly and a manifest gets the same verdict and the same message on either path. An attacker holding `sqs:SendMessage` on the job queue cannot use the SQS path to bypass the checks enforced by the REST path.
+CDK wires the same configuration values into both services at deploy time, and both run the same admission code (`admit_manifest` in [`gco/job_admission.py`](../gco/job_admission.py)), so a single policy change applies uniformly and a manifest gets the same verdict and the same message on either path.
+An attacker holding `sqs:SendMessage` on the job queue cannot use the SQS path to bypass the checks enforced by the REST path.
 
-> **To read what a region actually enforces, don't read this file — ask the cluster.** `gco jobs policy --region <region>` (or `GET /api/v1/policy`) returns the deployed policy, plus the per-container ceilings (the namespace `LimitRange` for CPU and memory, the GPU cap admission policy for GPUs) and the namespace `ResourceQuota` that form the second and third admission layers. `cdk.json` is the *input* to a deploy: it drifts the moment a stack is deployed from a different checkout, and CDK adds the project's own ECR registries to `trusted_registries` at synth time, so the effective allowlist is always larger than what you see here. See [Reading the deployed validation policy](API.md#reading-the-deployed-validation-policy).
+> **To read what a region actually enforces, don't read this file — ask the cluster.**
+> `gco jobs policy --region <region>` (or `GET /api/v1/policy`) returns the deployed policy, plus the per-container ceilings (the namespace `LimitRange` for CPU and memory, the GPU cap admission policy for GPUs) and the namespace `ResourceQuota` that form the second and third admission layers.
+> `cdk.json` is the *input* to a deploy: it drifts the moment a stack is deployed from a different checkout, and CDK adds the project's own ECR registries to `trusted_registries` at synth time, so the effective allowlist is always larger than what you see here.
+> See [Reading the deployed validation policy](API.md#reading-the-deployed-validation-policy).
 
-Policy values in `cdk.json` must be literal JSON booleans (`true` or `false`). Nulls, strings, numbers, unknown policy fields, and malformed `require_accelerator_toleration` values are rejected before synthesis rather than being converted by truthiness. At runtime, the generated `BLOCK_*`, `REQUIRE_ACCELERATOR_TOLERATION`, and `VALIDATION_ENABLED` variables accept explicit `true`/`false`, `1`/`0`, `yes`/`no`, or `on`/`off` spellings (case-insensitive); unset or blank variables retain their documented defaults. Any other non-empty value, including a typo or unresolved placeholder, fails service startup instead of disabling a control.
+Policy values in `cdk.json` must be literal JSON booleans (`true` or `false`).
+Nulls, strings, numbers, unknown policy fields, and malformed `require_accelerator_toleration` values are rejected before synthesis rather than being converted by truthiness.
+At runtime, the generated `BLOCK_*`, `REQUIRE_ACCELERATOR_TOLERATION`, and `VALIDATION_ENABLED` variables accept explicit `true`/`false`, `1`/`0`, `yes`/`no`, or `on`/`off` spellings (case-insensitive); unset or blank variables retain their documented defaults.
+Any other non-empty value, including a typo or unresolved placeholder, fails service startup instead of disabling a control.
 
 ### Security Policy Toggles
 
@@ -1281,7 +1322,8 @@ The `allowed_kinds` list controls which Kubernetes resource kinds can be submitt
 }
 ```
 
-The default list covers the most common workload and service types, plus the Kubeflow Trainer v2 `TrainJob` (pinned to `trainer.kubeflow.org/v1alpha1`; requires the `kubeflow_trainer` Helm chart, enabled by default). Modify it to match your needs.
+The default list covers the most common workload and service types, plus the Kubeflow Trainer v2 `TrainJob` (pinned to `trainer.kubeflow.org/v1alpha1`; requires the `kubeflow_trainer` Helm chart, enabled by default).
+Modify it to match your needs.
 
 **Example: Restrict to only Jobs**
 
@@ -1312,7 +1354,8 @@ create is refused with 403.
 
 After changing any security policy or allowed_kinds settings, redeploy the regional stack:
 
-> **Note:** These settings apply to the **manifest processor** and **queue processor** validation layers. They do not affect containers or resources created outside the job submission APIs (e.g., by platform operators via kubectl directly or by Helm charts).
+> **Note:** These settings apply to the **manifest processor** and **queue processor** validation layers.
+> They do not affect containers or resources created outside the job submission APIs (e.g., by platform operators via kubectl directly or by Helm charts).
 
 ```bash
 gco stacks deploy gco-us-east-1 -y
@@ -1337,7 +1380,10 @@ post-helm-name.yaml     # Post-Helm pass (applied after Helm installs CRDs)
 - `50-59` — GPU observability and node health (DCGM exporter, the SageMaker HyperPod health-monitoring agent). No manifest installs an NVIDIA device plugin: EKS Auto Mode nodes ship one
 - `post-helm-*` — Resources requiring Helm CRDs (Gateway API entrypoint, [KEDA](https://keda.sh/) ScaledJob, etc.)
 
-**Optional features:** Files with unresolved uppercase `{{PLACEHOLDER}}` feature gates are skipped. For shipped optional features, the applier also prunes an exact, audited list of resources previously owned by that feature. It does not use broad label deletion, so unrelated resources are left untouched. When adding a new optional platform feature, add its exact owned-resource inventory to the applier so disable-time convergence is explicit.
+**Optional features:** Files with unresolved uppercase `{{PLACEHOLDER}}` feature gates are skipped.
+For shipped optional features, the applier also prunes an exact, audited list of resources previously owned by that feature.
+It does not use broad label deletion, so unrelated resources are left untouched.
+When adding a new optional platform feature, add its exact owned-resource inventory to the applier so disable-time convergence is explicit.
 
 See `lambda/kubectl-applier-simple/manifests/README.md` for the full file listing.
 
@@ -1475,7 +1521,9 @@ self.vpc.add_interface_endpoint("EcrEndpoint", service=ec2.InterfaceVpcEndpointA
 
 ### Modify Security Groups
 
-The platform ALB and its security group are created by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources; there is no `alb_security_group` CDK construct to edit in the regional stack. Keep the platform Gateway internal (`LoadBalancerConfiguration.spec.scheme: internal`) and make network changes through the Gateway API configuration in `post-helm-gateway.yaml`, VPC routing, and Kubernetes NetworkPolicies. After any change, verify that Global Accelerator health checks can still reach `/api/v1/health` and that direct unsigned backend requests remain rejected.
+The platform ALB and its security group are created by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources; there is no `alb_security_group` CDK construct to edit in the regional stack.
+Keep the platform Gateway internal (`LoadBalancerConfiguration.spec.scheme: internal`) and make network changes through the Gateway API configuration in `post-helm-gateway.yaml`, VPC routing, and Kubernetes NetworkPolicies.
+After any change, verify that Global Accelerator health checks can still reach `/api/v1/health` and that direct unsigned backend requests remain rejected.
 
 ## Adjusting Resource Limits
 
@@ -1564,7 +1612,9 @@ boto3.client("cloudwatch").put_metric_data(
 
 ## Helm Chart Configuration
 
-GCO installs add-ons in dependency order through the Helm installer. KEDA is a mandatory platform component because it backs the built-in SQS consumer and external-metrics path. The remaining scheduler and device-plugin charts are controlled under `helm`; in-cluster observability is controlled separately by `cluster_observability.enabled`.
+GCO installs add-ons in dependency order through the Helm installer.
+KEDA is a mandatory platform component because it backs the built-in SQS consumer and external-metrics path.
+The remaining scheduler and device-plugin charts are controlled under `helm`; in-cluster observability is controlled separately by `cluster_observability.enabled`.
 
 ```json
 {
@@ -1607,17 +1657,23 @@ GCO installs add-ons in dependency order through the Helm installer. KEDA is a m
 | [Crossplane](https://docs.crossplane.io/) + Crossview | Disabled | Crossplane v2 and its dashboard under one toggle; composite resources compose tenant workloads in the tenant namespaces only — see [Crossplane](CROSSPLANE.md) |
 | [Kueue](https://kueue.sigs.k8s.io/) | Enabled | Job queueing with quotas and fair sharing; installed last |
 
-Disabling `helm.kubeflow_trainer` uninstalls the trainer on the next deploy, prunes the shipped `torch-distributed` runtime, and makes `TrainJob` submissions fail with an actionable enable-the-addon message (the kind stays in the [allowed-kinds policy](#allowed-resource-kinds); the addon gate is what rejects it). Disabling `cluster_observability.mlflow` removes the tracking server and trust-manager, deletes the run-metadata volume, and prunes the HTTPS front door and the `gco-jobs/gco-internal-ca` CA bundle; artifacts in S3 survive.
+Disabling `helm.kubeflow_trainer` uninstalls the trainer on the next deploy, prunes the shipped `torch-distributed` runtime, and makes `TrainJob` submissions fail with an actionable enable-the-addon message (the kind stays in the [allowed-kinds policy](#allowed-resource-kinds); the addon gate is what rejects it).
+Disabling `cluster_observability.mlflow` removes the tracking server and trust-manager, deletes the run-metadata volume, and prunes the HTTPS front door and the `gco-jobs/gco-internal-ca` CA bundle; artifacts in S3 survive.
 
 Disable optional charts you do not use to reduce system-node overhead and deployment time. KEDA cannot be disabled without replacing platform features that depend on it.
 
 > **⚠️ Helm charts install asynchronously — give them time to finish.**
 >
-> Chart installation is **deliberately decoupled from the CloudFormation deploy**. When `gco stacks deploy-all` reports the regional stack as `CREATE_COMPLETE`, that means the install has been *kicked off* — not that every chart is ready. The charts are then installed one at a time by a Step Functions state machine in the background, and full convergence can take **10–30+ minutes** depending on how many charts are enabled and how fast their images pull (some third-party images come from `docker.io` and can be slow, e.g. Volcano).
+> Chart installation is **deliberately decoupled from the CloudFormation deploy**.
+> When `gco stacks deploy-all` reports the regional stack as `CREATE_COMPLETE`, that means the install has been *kicked off* — not that every chart is ready.
+> The charts are then installed one at a time by a Step Functions state machine in the background, and full convergence can take **10–30+ minutes** depending on how many charts are enabled and how fast their images pull (some third-party images come from `docker.io` and can be slow, e.g. Volcano).
 >
-> After post-Helm apply, exhaustive manifest validation is read-only and retries snapshots on a bounded 1/2/3-minute backoff schedule through roughly 21 minutes. This gives cold cert-manager Secret issuance, EKS Auto Mode node provisioning, PDBs, and EndpointSlices time to converge without replaying any Kubernetes mutations. Persistent readiness, schema, or access failures still fail the exact background execution with object-level evidence.
+> After post-Helm apply, exhaustive manifest validation is read-only and retries snapshots on a bounded 1/2/3-minute backoff schedule through roughly 21 minutes.
+> This gives cold cert-manager Secret issuance, EKS Auto Mode node provisioning, PDBs, and EndpointSlices time to converge without replaying any Kubernetes mutations.
+> Persistent readiness, schema, or access failures still fail the exact background execution with object-level evidence.
 >
-> This is intentional: a slow or failing chart must **never** roll back and destroy the freshly-created EKS cluster. Each chart installs independently — one slow or broken chart does not block the rest.
+> This is intentional: a slow or failing chart must **never** roll back and destroy the freshly-created EKS cluster.
+> Each chart installs independently — one slow or broken chart does not block the rest.
 >
 > Monitor convergence and inspect per-chart results at any time:
 >
@@ -1723,7 +1779,8 @@ GCO installs the AWS Load Balancer Controller with Gateway API support and inten
 
 #### Platform ALB health check
 
-The ALB probes `/healthz` over HTTPS on every target of the health-monitor, manifest-processor and inference-proxy target groups. The probe's timing comes from the `gateway_health_check` block in `cdk.json`:
+The ALB probes `/healthz` over HTTPS on every target of the health-monitor, manifest-processor and inference-proxy target groups.
+The probe's timing comes from the `gateway_health_check` block in `cdk.json`:
 
 ```json
 "gateway_health_check": {
@@ -1741,15 +1798,21 @@ The ALB probes `/healthz` over HTTPS on every target of the health-monitor, mani
 | `healthy_threshold` | `2` | 2-10 | Consecutive passing probes that mark a target healthy |
 | `unhealthy_threshold` | `2` | 2-10 | Consecutive failing probes that mark a target unhealthy |
 
-The ranges are the ones Elastic Load Balancing accepts for an Application Load Balancer target group ([Health checks for Application Load Balancer target groups](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html)); a value outside them, a non-integer, or an unknown key fails `cdk synth`. Every key is optional and an omitted one keeps its default. The regional stack renders the values into the default `TargetGroupConfiguration` of `post-helm-gateway.yaml`; redeploy the regional stacks to apply a change.
+The ranges are the ones Elastic Load Balancing accepts for an Application Load Balancer target group ([Health checks for Application Load Balancer target groups](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html)); a value outside them, a non-integer, or an unknown key fails `cdk synth`.
+Every key is optional and an omitted one keeps its default.
+The regional stack renders the values into the default `TargetGroupConfiguration` of `post-helm-gateway.yaml`; redeploy the regional stacks to apply a change.
 
 #### Rollouts wait for healthy targets
 
-The `gco-system` namespace carries the label `elbv2.k8s.aws/pod-readiness-gate-inject: enabled`, so the AWS Load Balancer Controller adds a [pod readiness gate](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/deploy/pod_readiness_gate/) to every health-monitor, manifest-processor and inference-proxy pod. A new pod becomes Ready only once the ALB reports its target healthy, and the three Deployments roll with `maxUnavailable: 0`, so an old pod keeps serving until its successor can take traffic. Each pod of a rollout waits about `interval_seconds` × `healthy_threshold` (30 seconds with the defaults above) longer than it would without the gate.
+The `gco-system` namespace carries the label `elbv2.k8s.aws/pod-readiness-gate-inject: enabled`, so the AWS Load Balancer Controller adds a [pod readiness gate](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/deploy/pod_readiness_gate/) to every health-monitor, manifest-processor and inference-proxy pod.
+A new pod becomes Ready only once the ALB reports its target healthy, and the three Deployments roll with `maxUnavailable: 0`, so an old pod keeps serving until its successor can take traffic.
+Each pod of a rollout waits about `interval_seconds` × `healthy_threshold` (30 seconds with the defaults above) longer than it would without the gate.
 
 The controller's settings in `lambda/helm-installer/charts.yaml` support this: `keepTLSSecret: true` keeps the controller's webhook certificate across chart upgrades, `targetgroupbindingMaxExponentialBackoffDelay: 60s` retries a failed target registration at least once a minute, and the pod webhook's `failurePolicy: Ignore` lets pods start without the gate while the controller is unavailable.
 
-`gateway_health_check` replaces the `alb_config` block of earlier releases. `alb_config` was required and validated, but nothing read it, and its 30-second interval was never what ran. A `cdk.json` that still has `alb_config` synthesizes with a deprecation warning and its values have no effect; delete the block and set `gateway_health_check` if you want a different probe.
+`gateway_health_check` replaces the `alb_config` block of earlier releases.
+`alb_config` was required and validated, but nothing read it, and its 30-second interval was never what ran.
+A `cdk.json` that still has `alb_config` synthesizes with a deprecation warning and its values have no effect; delete the block and set `gateway_health_check` if you want a different probe.
 
 #### Additional Gateways
 
@@ -1946,16 +2009,20 @@ without the context returns to the `cdk.json` values.
 
 ## Run-scoped Enablement Overrides
 
-Every optional add-on ships **disabled** in `cdk.json` because each one bills continuously once provisioned — FSx for Lustre has a 1.2 TiB provisioned floor, Aurora Serverless v2 keeps a writer and a reader, and Valkey Serverless charges for storage and ECPUs. Turning one on is therefore a deliberate, cost-bearing decision, and the committed defaults stay off so cloning this repository and deploying never surprises you with a bill.
+Every optional add-on ships **disabled** in `cdk.json` because each one bills continuously once provisioned — FSx for Lustre has a 1.2 TiB provisioned floor, Aurora Serverless v2 keeps a writer and a reader, and Valkey Serverless charges for storage and ECPUs.
+Turning one on is therefore a deliberate, cost-bearing decision, and the committed defaults stay off so cloning this repository and deploying never surprises you with a bill.
 
-Sometimes you want a feature on for **one run** without changing that shipped posture: trying a scheduler before committing to a config change, validating an example that needs optional infrastructure, or recording a demo of the full topology. `--enable` does exactly that. It threads the request through CDK context instead of rewriting `cdk.json`, so the file stays clean (which also keeps clean-worktree preflights in the validation harnesses intact).
+Sometimes you want a feature on for **one run** without changing that shipped posture: trying a scheduler before committing to a config change, validating an example that needs optional infrastructure, or recording a demo of the full topology.
+`--enable` does exactly that.
+It threads the request through CDK context instead of rewriting `cdk.json`, so the file stays clean (which also keeps clean-worktree preflights in the validation harnesses intact).
 
 ```bash
 # One run with every optional feature on; cdk.json is not modified.
 gco stacks deploy-all -y --enable fsx_lustre,valkey,aurora_pgvector,vector_store,slurm,yunikorn,pcs,hyperpod
 ```
 
-Names are validated before any AWS call, so a typo fails immediately rather than deploying without the feature you asked for. Repeated and comma-joined forms are equivalent (`--enable valkey --enable slurm` = `--enable valkey,slurm`).
+Names are validated before any AWS call, so a typo fails immediately rather than deploying without the feature you asked for.
+Repeated and comma-joined forms are equivalent (`--enable valkey --enable slurm` = `--enable valkey,slurm`).
 
 | Category | Valid names | CDK context key |
 |----------|-------------|-----------------|
@@ -1965,19 +2032,29 @@ Names are validated before any AWS call, so a typo fails immediately rather than
 Two properties matter:
 
 - **Overrides only enable.** A feature you deliberately turned off in `cdk.json` stays off unless you name it explicitly. There is no `--disable`.
-- **Every name applies per region.** The override is applied after the per-region merge, so `--enable fsx_lustre` provisions one filesystem in each configured region, not one in total. Size the cost accordingly.
+- **Every name applies per region.**
+  The override is applied after the per-region merge, so `--enable fsx_lustre` provisions one filesystem in each configured region, not one in total.
+  Size the cost accordingly.
 
-> **The next plain deploy removes what you forced on.** This is the one sharp edge. `--enable` is scoped to the invocation that carries it, so a later `gco stacks deploy` or `deploy-all` *without* the same names synthesizes a template that no longer declares those resources, and CloudFormation deletes them as a routine stack update. FSx filesystems and the Aurora cluster (`RemovalPolicy.DESTROY`, `deletion_protection: false` by default) go with it, along with their data. If you want a feature to survive arbitrary future deploys, set its `enabled` flag in `cdk.json` instead of using `--enable`.
+> **The next plain deploy removes what you forced on.**
+> This is the one sharp edge.
+> `--enable` is scoped to the invocation that carries it, so a later `gco stacks deploy` or `deploy-all` *without* the same names synthesizes a template that no longer declares those resources, and CloudFormation deletes them as a routine stack update.
+> FSx filesystems and the Aurora cluster (`RemovalPolicy.DESTROY`, `deletion_protection: false` by default) go with it, along with their data.
+> If you want a feature to survive arbitrary future deploys, set its `enabled` flag in `cdk.json` instead of using `--enable`.
 
-Teardown does **not** need the flag for correctness: `cdk destroy` issues a CloudFormation `DeleteStack`, which removes whatever the deployed template contains, and none of these names gates a whole stack. Passing it anyway keeps `destroy` evaluating the same app as the `deploy` that created the resources, which is why the demo recorders do:
+Teardown does **not** need the flag for correctness: `cdk destroy` issues a CloudFormation `DeleteStack`, which removes whatever the deployed template contains, and none of these names gates a whole stack.
+Passing it anyway keeps `destroy` evaluating the same app as the `deploy` that created the resources, which is why the demo recorders do:
 
 ```bash
 gco stacks destroy-all -y --enable fsx_lustre,valkey,aurora_pgvector,vector_store,slurm,yunikorn
 ```
 
-`--enable` is most meaningful on the `-all` commands. On a single-stack `gco stacks deploy`, the context reaches only that stack, and none of the feature names is confined to one stack — `vector_store` creates its table in the global stack while regional stacks grant access to it, and `fsx_lustre`, `valkey`, and `aurora_pgvector` add dashboard widgets to the monitoring stack. A single-stack override therefore synthesizes and deploys a half-wired topology without complaining.
+`--enable` is most meaningful on the `-all` commands.
+On a single-stack `gco stacks deploy`, the context reaches only that stack, and none of the feature names is confined to one stack — `vector_store` creates its table in the global stack while regional stacks grant access to it, and `fsx_lustre`, `valkey`, and `aurora_pgvector` add dashboard widgets to the monitoring stack.
+A single-stack override therefore synthesizes and deploys a half-wired topology without complaining.
 
-To make a feature permanent instead, set its `enabled` flag in `cdk.json` and redeploy, as described in the per-feature sections below. The demo recorders drive the same mechanism from a single `GCO_DEMO_ENABLE` variable — see [demo/README.md](../demo/README.md).
+To make a feature permanent instead, set its `enabled` flag in `cdk.json` and redeploy, as described in the per-feature sections below.
+The demo recorders drive the same mechanism from a single `GCO_DEMO_ENABLE` variable — see [demo/README.md](../demo/README.md).
 
 ### Run-scoped block overrides
 
@@ -2165,7 +2242,8 @@ See `examples/fsx-lustre-job.yaml` for a complete example.
 
 ## Configure Valkey Cache
 
-GCO can deploy an ElastiCache Serverless Valkey cache in each regional stack for low-latency key-value storage. Use cases include prompt caching for inference, session state, feature stores, and shared state across pods.
+GCO can deploy an ElastiCache Serverless Valkey cache in each regional stack for low-latency key-value storage.
+Use cases include prompt caching for inference, session state, feature stores, and shared state across pods.
 
 The cache runs Valkey 9, the major version `VALKEY_MAJOR_ENGINE_VERSION` in `gco/stacks/constants.py` pins; ElastiCache Serverless applies minor and patch releases itself.
 
@@ -2237,7 +2315,9 @@ env:
       key: port
 ```
 
-The same manifest works in any region — the ConfigMap resolves to the local Valkey endpoint automatically. The ConfigMap lives in `gco-jobs` only because that namespace's in-VPC egress rule (`allow-vpc-egress`) is the one path to the cache: `gco-system` and `gco-inference` pods can reach DNS, HTTPS and the Pod Identity Agent and nothing else (see [Network Security](ARCHITECTURE.md#network-security)). To use Valkey from `gco-inference`, add a NetworkPolicy that admits egress to the cache's port and create your own ConfigMap there.
+The same manifest works in any region — the ConfigMap resolves to the local Valkey endpoint automatically.
+The ConfigMap lives in `gco-jobs` only because that namespace's in-VPC egress rule (`allow-vpc-egress`) is the one path to the cache: `gco-system` and `gco-inference` pods can reach DNS, HTTPS and the Pod Identity Agent and nothing else (see [Network Security](ARCHITECTURE.md#network-security)).
+To use Valkey from `gco-inference`, add a NetworkPolicy that admits egress to the cache's port and create your own ConfigMap there.
 
 For use outside the cluster (scripts, Lambda functions), the endpoint is also stored in SSM at `/{project}/valkey-endpoint-{region}`.
 
@@ -2245,9 +2325,12 @@ See `examples/valkey-cache-job.yaml` for a complete working example.
 
 ## Configure Aurora pgvector
 
-GCO can deploy an Aurora Serverless v2 PostgreSQL cluster with the [pgvector](https://github.com/pgvector/pgvector) extension in each regional stack for vector similarity search. Use cases include RAG (retrieval-augmented generation), semantic search, embedding storage, and similarity queries for AI/ML workloads.
+GCO can deploy an Aurora Serverless v2 PostgreSQL cluster with the [pgvector](https://github.com/pgvector/pgvector) extension in each regional stack for vector similarity search.
+Use cases include RAG (retrieval-augmented generation), semantic search, embedding storage, and similarity queries for AI/ML workloads.
 
-Aurora Serverless v2 supports scaling to 0 ACU — the cluster automatically pauses after a period of inactivity and resumes in ~15 seconds on the first connection. You pay only for storage while paused. This is ideal for dev/test environments and workloads that can tolerate a brief cold start.
+Aurora Serverless v2 supports scaling to 0 ACU — the cluster automatically pauses after a period of inactivity and resumes in ~15 seconds on the first connection.
+You pay only for storage while paused.
+This is ideal for dev/test environments and workloads that can tolerate a brief cold start.
 
 Enable via CLI:
 
@@ -2305,7 +2388,8 @@ gco stacks deploy gco-us-east-1 -y
 
 ### Using Aurora pgvector in Jobs
 
-When Aurora pgvector is enabled, GCO creates a `gco-aurora-pgvector` ConfigMap in `gco-jobs` with the endpoint, port, secret ARN, and database name (only there, for the same reason as `gco-valkey`: `gco-jobs` is the one namespace whose egress reaches in-VPC endpoints). Reference it in your pod spec:
+When Aurora pgvector is enabled, GCO creates a `gco-aurora-pgvector` ConfigMap in `gco-jobs` with the endpoint, port, secret ARN, and database name (only there, for the same reason as `gco-valkey`: `gco-jobs` is the one namespace whose egress reaches in-VPC endpoints).
+Reference it in your pod spec:
 
 ```yaml
 env:
@@ -2331,9 +2415,13 @@ env:
       key: database
 ```
 
-Credentials are stored in AWS [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html). Pods retrieve them using the ServiceAccountRole's [IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) permissions — no static credentials needed. The same manifest works in any region because the ConfigMap resolves to the local Aurora endpoint automatically.
+Credentials are stored in AWS [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html).
+Pods retrieve them using the ServiceAccountRole's [IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) permissions — no static credentials needed.
+The same manifest works in any region because the ConfigMap resolves to the local Aurora endpoint automatically.
 
-The cluster includes both a writer and a reader instance for high availability. The reader auto-scales with the writer. Use the `reader_endpoint` for read-heavy workloads (similarity searches, embedding lookups) and the `endpoint` for writes (inserts, DDL).
+The cluster includes both a writer and a reader instance for high availability.
+The reader auto-scales with the writer.
+Use the `reader_endpoint` for read-heavy workloads (similarity searches, embedding lookups) and the `endpoint` for writes (inserts, DDL).
 
 For use outside the cluster (scripts, Lambda functions), the endpoint is also stored in SSM at `/{project}/aurora-pgvector-endpoint-{region}`.
 
@@ -2341,7 +2429,8 @@ See `examples/aurora-pgvector-job.yaml` for a complete working example that crea
 
 ## Configure AWS PCS
 
-[AWS Parallel Computing Service](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) is a second Slurm backend next to the in-cluster Slinky cluster: the same `/api/v1/slurm/*` routes, `gco slurm` commands and `slurm_*` MCP tools address it with `backend=pcs`, and both backends may be on in one Region. The `pcs` block (with per-Region `pcs_regions` overlays, like `fsx_lustre_regions`) is validated at synth by `gco/pcs_config.py`; every key is documented in [PCS.md](PCS.md#configuration-reference).
+[AWS Parallel Computing Service](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) is a second Slurm backend next to the in-cluster Slinky cluster: the same `/api/v1/slurm/*` routes, `gco slurm` commands and `slurm_*` MCP tools address it with `backend=pcs`, and both backends may be on in one Region.
+The `pcs` block (with per-Region `pcs_regions` overlays, like `fsx_lustre_regions`) is validated at synth by `gco/pcs_config.py`; every key is documented in [PCS.md](PCS.md#configuration-reference).
 
 ```json
 {
@@ -2365,11 +2454,15 @@ See `examples/aurora-pgvector-job.yaml` for a complete working example that crea
 }
 ```
 
-`gco stacks pcs enable|disable` edit the block (globally or as a `pcs_regions` overlay), `gco stacks pcs status` shows what is configured and deployed, and `gco stacks pcs preflight` checks the account before a deploy (`gco stacks deploy` runs it too). `mode: existing` with `cluster_id` points the API at a cluster you already run instead. The managed cluster mounts the regional EFS at `/home` and FSx for Lustre at `/scratch` where the Region has it, and `metrics.enabled` scrapes its Slurm metrics into the in-cluster Prometheus next to Slinky's.
+`gco stacks pcs enable|disable` edit the block (globally or as a `pcs_regions` overlay), `gco stacks pcs status` shows what is configured and deployed, and `gco stacks pcs preflight` checks the account before a deploy (`gco stacks deploy` runs it too).
+`mode: existing` with `cluster_id` points the API at a cluster you already run instead.
+The managed cluster mounts the regional EFS at `/home` and FSx for Lustre at `/scratch` where the Region has it, and `metrics.enabled` scrapes its Slurm metrics into the in-cluster Prometheus next to Slinky's.
 
 ## Configure SageMaker HyperPod
 
-[Amazon SageMaker HyperPod](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod.html) adds resilient GPU capacity to a regional cluster: the regional stack creates an EKS-orchestrated HyperPod cluster whose instance groups join the regional EKS cluster as nodes, with HyperPod's health monitoring and automatic node replacement behind them. Work reaches the nodes through the `gco-hyperpod` Kueue queue or `gco inference deploy --capacity-type hyperpod`. See [HYPERPOD.md](HYPERPOD.md) for the full reference.
+[Amazon SageMaker HyperPod](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod.html) adds resilient GPU capacity to a regional cluster: the regional stack creates an EKS-orchestrated HyperPod cluster whose instance groups join the regional EKS cluster as nodes, with HyperPod's health monitoring and automatic node replacement behind them.
+Work reaches the nodes through the `gco-hyperpod` Kueue queue or `gco inference deploy --capacity-type hyperpod`.
+See [HYPERPOD.md](HYPERPOD.md) for the full reference.
 
 ```json
 {
@@ -2385,7 +2478,8 @@ See `examples/aurora-pgvector-job.yaml` for a complete working example that crea
 }
 ```
 
-`gco stacks hyperpod enable|disable` edit the block (globally or as a `hyperpod_regions` overlay), `gco stacks hyperpod status` shows what is configured and deployed, and `gco stacks hyperpod preflight` checks the account before a deploy (`gco stacks deploy` runs it too; `--skip-hyperpod-preflight` bypasses it). `gco capacity find-training-plans` searches the SageMaker Training Plans an instance group can launch into (`instance_groups[].training_plan_arn`).
+`gco stacks hyperpod enable|disable` edit the block (globally or as a `hyperpod_regions` overlay), `gco stacks hyperpod status` shows what is configured and deployed, and `gco stacks hyperpod preflight` checks the account before a deploy (`gco stacks deploy` runs it too; `--skip-hyperpod-preflight` bypasses it).
+`gco capacity find-training-plans` searches the SageMaker Training Plans an instance group can launch into (`instance_groups[].training_plan_arn`).
 
 ## Configure the Analytics Environment
 
@@ -2599,7 +2693,8 @@ deleting and recreating the index. The embedding model is
 
 ## Infrastructure Version Constants
 
-All pinned infrastructure versions — EKS add-on versions, Lambda runtime, Aurora PostgreSQL engine version, ElastiCache Valkey major engine version — are centralised in `gco/stacks/constants.py`. This is the single source of truth for version-pinned components.
+All pinned infrastructure versions — EKS add-on versions, Lambda runtime, Aurora PostgreSQL engine version, ElastiCache Valkey major engine version — are centralised in `gco/stacks/constants.py`.
+This is the single source of truth for version-pinned components.
 
 When updating a version:
 
@@ -2652,7 +2747,10 @@ default because:
 > ceiling surfaces as an explicit truncation error rather than a confusing
 > JSON-parse failure.
 >
-> These Bedrock features are advisory and degrade gracefully. When no model is reachable (no credentials, model not enabled, or access denied) the Mission engine falls back to its deterministic templates and the capacity advisor surfaces a clear error. Core orchestration never depends on Bedrock. The one exception is the Anthropic FTU form: because it is a permanent account-setup gap rather than a transient fault, it is reported as an error instead of being absorbed by a fallback.
+> These Bedrock features are advisory and degrade gracefully.
+> When no model is reachable (no credentials, model not enabled, or access denied) the Mission engine falls back to its deterministic templates and the capacity advisor surfaces a clear error.
+> Core orchestration never depends on Bedrock.
+> The one exception is the Anthropic FTU form: because it is a permanent account-setup gap rather than a transient fault, it is reported as an error instead of being absorbed by a fallback.
 
 ### Accepting the Anthropic first-time-use form
 
@@ -2722,7 +2820,8 @@ supported.
 
 ### Choosing a different model
 
-You may need a specific model for **regulatory, data-residency, model-governance, or cost** reasons — for example an approved-model allowlist, a mandated Region, or a required provider. You can override the default without changing code, at three levels (highest precedence first):
+You may need a specific model for **regulatory, data-residency, model-governance, or cost** reasons — for example an approved-model allowlist, a mandated Region, or a required provider.
+You can override the default without changing code, at three levels (highest precedence first):
 
 **1. Per command (CLI / MCP)**
 
@@ -2817,7 +2916,8 @@ profiles. A per-call or environment override, or a default in neither dialect
 `thinking.type: "enabled"` form), keeps that caller's normal inference controls
 and receives no reasoning fields.
 
-Resolution order (Mission sampling): `--bedrock-model-id` flag → `GCO_MISSION_BEDROCK_MODEL_ID` → `cdk.json` `context.bedrock.mission_default_model_id`. Resolution order (capacity advisor): `--model` flag / MCP `model=` → `cdk.json` `context.bedrock.capacity_advisor_default_model_id`.
+Resolution order (Mission sampling): `--bedrock-model-id` flag → `GCO_MISSION_BEDROCK_MODEL_ID` → `cdk.json` `context.bedrock.mission_default_model_id`.
+Resolution order (capacity advisor): `--model` flag / MCP `model=` → `cdk.json` `context.bedrock.capacity_advisor_default_model_id`.
 
 Resolution order (Claude Code Autopilot): `--model` / `-m` →
 `GCO_AUTOPILOT_MODEL` → `context.bedrock.claude_code_default_model_id`.
@@ -2834,14 +2934,18 @@ newer than OpenCode's catalog still launches. See
 
 ### What to check when choosing a model
 
-- **Access** — the model (or its cross-Region inference profile) must be enabled in your account and reachable from the configured Region. Third-party models may require AWS Marketplace subscription permissions and, for Anthropic, the [FTU form](#accepting-the-anthropic-first-time-use-form). See the AWS guide on [model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
-- **Reasoning dialect** — GCO translates `context.bedrock.generation_reasoning.effort` for Claude adaptive-thinking models and Nova 2 profiles. Another family still works; it simply receives no reasoning fields, so set an effort the model actually supports or accept its default.
+- **Access** — the model (or its cross-Region inference profile) must be enabled in your account and reachable from the configured Region.
+  Third-party models may require AWS Marketplace subscription permissions and, for Anthropic, the [FTU form](#accepting-the-anthropic-first-time-use-form).
+  See the AWS guide on [model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
+- **Reasoning dialect** — GCO translates `context.bedrock.generation_reasoning.effort` for Claude adaptive-thinking models and Nova 2 profiles.
+  Another family still works; it simply receives no reasoning fields, so set an effort the model actually supports or accept its default.
 - **Inference profile vs base id** — GCO pins a system-defined **global
   inference profile** id (`global.`) for maximum throughput. Global profiles
   may route worldwide; use a geography-scoped profile (`us.`, `eu.`, `jp.`,
   etc.) where a residency boundary is required. Prefer a profile id over a
   bare model id where one exists.
-- **Converse API support** — GCO calls the Bedrock **Converse** API, so the model must support it (the defaults and every entry in the curated set in `scripts/capture_scaffold_fixtures.py` do). Some lines reject individual sampling controls — OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 refuse `temperature` — and the shared request builder in `gco/bedrock.py` drops those fields for the verified lines so Mission and the capacity advisor keep working with them.
+- **Converse API support** — GCO calls the Bedrock **Converse** API, so the model must support it (the defaults and every entry in the curated set in `scripts/capture_scaffold_fixtures.py` do).
+  Some lines reject individual sampling controls — OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 refuse `temperature` — and the shared request builder in `gco/bedrock.py` drops those fields for the verified lines so Mission and the capacity advisor keep working with them.
 
 ### Staying current
 
@@ -2855,7 +2959,8 @@ OIDC role; see [CI documentation](../.github/CI.md#dependency-scan-script) and
 
 ## CDK-nag Compliance
 
-GCO runs five [cdk-nag](https://github.com/cdklabs/cdk-nag) v3 rule packs through CDK's policy-validation framework. These are automated infrastructure checks, not certifications; passing them does not by itself establish regulatory compliance.
+GCO runs five [cdk-nag](https://github.com/cdklabs/cdk-nag) v3 rule packs through CDK's policy-validation framework.
+These are automated infrastructure checks, not certifications; passing them does not by itself establish regulatory compliance.
 
 ### Enabled Frameworks
 
@@ -2871,9 +2976,12 @@ The following rule packs are returned by `nag_validation_plugins()` in `gco/stac
 
 ### Customizing Suppressions
 
-Finding acknowledgments are centralized in `gco/stacks/nag_suppressions.py`. The removed cdk-nag v2 `NagSuppressions` and `NagPackSuppression` APIs are not available. GCO uses `acknowledge_nag_findings()`, which records cdk-nag v3 acknowledgment metadata on the narrowest relevant construct.
+Finding acknowledgments are centralized in `gco/stacks/nag_suppressions.py`.
+The removed cdk-nag v2 `NagSuppressions` and `NagPackSuppression` APIs are not available.
+GCO uses `acknowledge_nag_findings()`, which records cdk-nag v3 acknowledgment metadata on the narrowest relevant construct.
 
-Each acknowledgment must include a rule ID and a specific justification. Array-style findings such as `AwsSolutions-IAM5[Resource::*]` also require every exact finding detail in `appliesTo`; cdk-nag v3 does not apply regex or bare-ID fallback matching to those details.
+Each acknowledgment must include a rule ID and a specific justification.
+Array-style findings such as `AwsSolutions-IAM5[Resource::*]` also require every exact finding detail in `appliesTo`; cdk-nag v3 does not apply regex or bare-ID fallback matching to those details.
 
 ### Adding New Suppressions
 
@@ -2901,7 +3009,8 @@ Scope acknowledgments to the resource or role whenever possible. An acknowledgme
 
 ### Disabling Compliance Checks
 
-Disabling rule packs weakens the policy-validation gate and is not recommended. If a deployment intentionally excludes one, edit the list returned by `nag_validation_plugins()` rather than using the removed `cdk.Aspects` registration pattern:
+Disabling rule packs weakens the policy-validation gate and is not recommended.
+If a deployment intentionally excludes one, edit the list returned by `nag_validation_plugins()` rather than using the removed `cdk.Aspects` registration pattern:
 
 ```python
 def nag_validation_plugins(scope, *, verbose=True):
@@ -3067,7 +3176,9 @@ gco stacks deploy-all -y
 
 ## EFA (Elastic Fabric Adapter) Configuration
 
-EFA enables high-performance inter-node communication for distributed training and high-performance LLM inference. GCO installs the EFA device plugin by default, and creates an EFA-optimized nodepool for instances like `p4d.24xlarge`, `p5.48xlarge`, and `p6` (B200/B300). On EKS Auto Mode the GPU AMI already ships the EFA and NVIDIA kernel drivers, so no separate networking operator is required.
+EFA enables high-performance inter-node communication for distributed training and high-performance LLM inference.
+GCO installs the EFA device plugin by default, and creates an EFA-optimized nodepool for instances like `p4d.24xlarge`, `p5.48xlarge`, and `p6` (B200/B300).
+On EKS Auto Mode the GPU AMI already ships the EFA and NVIDIA kernel drivers, so no separate networking operator is required.
 
 ### Disable EFA
 
@@ -3185,11 +3296,17 @@ See `examples/efa-distributed-training.yaml` for a complete example.
 
 ### NIXL Support
 
-With EFA enabled, GCO supports NVIDIA Inference Xfer Library (NIXL) for high-performance LLM inference. NIXL enables high-throughput, low-latency KV-cache transfer between nodes. It integrates with vLLM, [SGLang](https://docs.sglang.ai/), and NVIDIA Dynamo. Requires EFA installer v1.47.0+ which is included in EKS-optimized AMIs — EKS Auto Mode automatically uses these AMIs, so no manual AMI configuration is needed.
+With EFA enabled, GCO supports NVIDIA Inference Xfer Library (NIXL) for high-performance LLM inference.
+NIXL enables high-throughput, low-latency KV-cache transfer between nodes.
+It integrates with vLLM, [SGLang](https://docs.sglang.ai/), and NVIDIA Dynamo.
+Requires EFA installer v1.47.0+ which is included in EKS-optimized AMIs — EKS Auto Mode automatically uses these AMIs, so no manual AMI configuration is needed.
 
 ## AWS Trainium and Inferentia Configuration
 
-GCO includes built-in support for AWS Trainium and [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) accelerators. These are purpose-built ML chips designed by AWS that use the Neuron SDK instead of CUDA. GCO installs the Neuron device plugin by default and creates a dedicated Neuron nodepool for trn1, trn1n, trn2, and inf2 instances. (Trainium3/Trn3 currently ships only as Trn3 UltraServers — reserved via EC2 Capacity Blocks rather than provisioned as standalone Karpenter nodes — so it is not part of this NodePool.)
+GCO includes built-in support for AWS Trainium and [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) accelerators.
+These are purpose-built ML chips designed by AWS that use the Neuron SDK instead of CUDA.
+GCO installs the Neuron device plugin by default and creates a dedicated Neuron nodepool for trn1, trn1n, trn2, and inf2 instances.
+(Trainium3/Trn3 currently ships only as Trn3 UltraServers — reserved via EC2 Capacity Blocks rather than provisioned as standalone Karpenter nodes — so it is not part of this NodePool.)
 
 ### How It Works
 
@@ -3438,11 +3555,13 @@ the proxy Lambdas' connections to them.
 
 ## Queue Processor (SQS Consumer)
 
-GCO ships with a built-in queue processor that automatically consumes manifests submitted via `gco jobs submit-sqs`. It uses a KEDA ScaledJob that scales consumer pods based on SQS queue depth — zero pods when the queue is empty, up to `max_concurrent_jobs` when messages are waiting.
+GCO ships with a built-in queue processor that automatically consumes manifests submitted via `gco jobs submit-sqs`.
+It uses a KEDA ScaledJob that scales consumer pods based on SQS queue depth — zero pods when the queue is empty, up to `max_concurrent_jobs` when messages are waiting.
 
 ### Configuration
 
-Queue-processor-specific settings live in `cdk.json` under `queue_processor`. Validation policy (namespace allowlist, resource caps, image registry allowlist, security toggles) lives under `job_validation_policy` because the REST manifest processor reads the same values — see [Security Policy Configuration](#security-policy-configuration) for that section.
+Queue-processor-specific settings live in `cdk.json` under `queue_processor`.
+Validation policy (namespace allowlist, resource caps, image registry allowlist, security toggles) lives under `job_validation_policy` because the REST manifest processor reads the same values — see [Security Policy Configuration](#security-policy-configuration) for that section.
 
 ```json
 "queue_processor": {
@@ -3543,9 +3662,14 @@ If you want to implement your own SQS consumer (e.g., with custom validation log
 }
 ```
 
-Then redeploy. The post-Helm applier treats the absent queue-processor image gate as a disabled feature and deletes the exact managed `gco-system/sqs-queue-processor` ScaledJob if it exists; unrelated ScaledJobs are untouched.
+Then redeploy.
+The post-Helm applier treats the absent queue-processor image gate as a disabled feature and deletes the exact managed `gco-system/sqs-queue-processor` ScaledJob if it exists; unrelated ScaledJobs are untouched.
 
-The shipped `examples/keda-scaled-job.yaml` is a safe **non-consuming scaling demonstration**, not a custom consumer implementation. It uses an explicit disposable-queue placeholder, has no AWS credentials, and never receives or deletes messages. Do not point it at the GCO `JobQueueUrl`. For a real custom consumer, implement validation and processing first, and acknowledge a message only after processing succeeds. The KEDA operator will also need metric-read permission for the custom queue.
+The shipped `examples/keda-scaled-job.yaml` is a safe **non-consuming scaling demonstration**, not a custom consumer implementation.
+It uses an explicit disposable-queue placeholder, has no AWS credentials, and never receives or deletes messages.
+Do not point it at the GCO `JobQueueUrl`.
+For a real custom consumer, implement validation and processing first, and acknowledge a message only after processing succeeds.
+The KEDA operator will also need metric-read permission for the custom queue.
 
 ### How It Works
 
@@ -3558,7 +3682,9 @@ The shipped `examples/keda-scaled-job.yaml` is a safe **non-consuming scaling de
 
 ### Security Parity with the REST Path
 
-The queue processor runs the REST manifest processor's admission code, `admit_manifest` in [`gco/job_admission.py`](../gco/job_admission.py): the same checks, in the same order, refusing with the same messages. Both paths read the same `job_validation_policy` section in `cdk.json`, so a single toggle flip (for example setting `block_run_as_root: true`) applies to both submission paths at the next deploy. The one setting only the REST service reads is `manifest_processor.validation_enabled`: the queue processor always validates.
+The queue processor runs the REST manifest processor's admission code, `admit_manifest` in [`gco/job_admission.py`](../gco/job_admission.py): the same checks, in the same order, refusing with the same messages.
+Both paths read the same `job_validation_policy` section in `cdk.json`, so a single toggle flip (for example setting `block_run_as_root: true`) applies to both submission paths at the next deploy.
+The one setting only the REST service reads is `manifest_processor.validation_enabled`: the queue processor always validates.
 
 The checks enforced on both paths are:
 
@@ -3622,7 +3748,9 @@ A single `g5.xlarge` (1x A10G GPU) costs ~$1.00/hour on-demand. Stopping an endp
 
 ### Sample Monthly Costs
 
-These estimates cover compute costs only. Add ~$250-300/month per region for fixed infrastructure (EKS cluster fee, NAT Gateways, ALB, Global Accelerator). Storage and data transfer costs are additional.
+These estimates cover compute costs only.
+Add ~$250-300/month per region for fixed infrastructure (EKS cluster fee, NAT Gateways, ALB, Global Accelerator).
+Storage and data transfer costs are additional.
 
 | Deployment | Config | Compute Cost | Total (with infra) |
 |-----------|--------|-------------|-------------------|

@@ -1,6 +1,7 @@
 # Client Examples for the GCO API Gateway
 
-These examples call GCO through an IAM-authenticated [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) endpoint. They target the global API by default and use the AWS Signature Version 4 ([SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)) credential chain; no backend signing key is exposed to clients.
+These examples call GCO through an IAM-authenticated [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) endpoint.
+They target the global API by default and use the AWS Signature Version 4 ([SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)) credential chain; no backend signing key is exposed to clients.
 
 ## Table of Contents
 
@@ -188,7 +189,8 @@ Use the `/api/v1/jobs` routes for Job-specific status, logs, events, pods, metri
 
 - **403 Missing Authentication Token**: the request is unsigned, the stage/path is wrong, or the method is not deployed. Use the full output URL, including `/prod`.
 - **403 Invalid signature**: sign for service `execute-api` in the endpoint's region, preserve the request path/query exactly, include the session token for temporary credentials, and verify the system clock.
-- **403 Not authorized**: verify `execute-api:Invoke`, the active account, and the API resource ARN. The deployment resource policy rejects principals from other accounts even if they otherwise have an allow policy.
+- **403 Not authorized**: verify `execute-api:Invoke`, the active account, and the API resource ARN.
+  The deployment resource policy rejects principals from other accounts even if they otherwise have an allow policy.
 
 Useful checks:
 

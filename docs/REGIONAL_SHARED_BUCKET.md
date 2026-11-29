@@ -27,7 +27,8 @@ bucket, and the `Regional_Shared_KMS_Key` that encrypts it are all owned by
 the region's own `GCORegionalStack`; no other stack creates, destroys, or
 mutates them.
 
-Bucket name: CloudFormation-generated (`gco-<region>-regionalsharedbucket<hash>-<suffix>`). S3 bucket names are a global namespace and a deleted name is not reliably reusable — a fixed name would also make the `retain` removal policy below collide with the next deployment — so the name is never reconstructed; resolve it from the SSM parameters or ConfigMap below ([ADR-0005](adr/0005-cloudformation-generated-s3-bucket-names.md)).
+Bucket name: CloudFormation-generated (`gco-<region>-regionalsharedbucket<hash>-<suffix>`).
+S3 bucket names are a global namespace and a deleted name is not reliably reusable — a fixed name would also make the `retain` removal policy below collide with the next deployment — so the name is never reconstructed; resolve it from the SSM parameters or ConfigMap below ([ADR-0005](adr/0005-cloudformation-generated-s3-bucket-names.md)).
 
 Every regional cluster automatically:
 

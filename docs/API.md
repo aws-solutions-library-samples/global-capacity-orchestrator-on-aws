@@ -471,7 +471,10 @@ Available when `cost_monitoring.enabled` is on (the default). Each region's mani
 
 ### Slurm (Per Region)
 
-Available when `helm.slurm.enabled` (the [Slinky](SLURM_OPERATOR.md) cluster) or `pcs.enabled` ([AWS PCS](PCS.md)) is on. Each region's manifest API proxies these to the backend's slurmrestd with a credential it holds; callers never hold a Slurm credential. Every route but `/backends` takes `?backend=slinky|pcs`, optional with one backend on and required (`400`) with both. Disabled regions answer `404` with the enablement remedy.
+Available when `helm.slurm.enabled` (the [Slinky](SLURM_OPERATOR.md) cluster) or `pcs.enabled` ([AWS PCS](PCS.md)) is on.
+Each region's manifest API proxies these to the backend's slurmrestd with a credential it holds; callers never hold a Slurm credential.
+Every route but `/backends` takes `?backend=slinky|pcs`, optional with one backend on and required (`400`) with both.
+Disabled regions answer `404` with the enablement remedy.
 
 | Method | Endpoint | Description | CLI Command |
 |--------|----------|-------------|-------------|
@@ -1409,7 +1412,11 @@ gco jobs bulk-delete --all-regions --status failed --older-than-days 30 --execut
 POST /api/v1/jobs/{namespace}/{name}/retry
 ```
 
-Retry a failed job by creating a new job from its spec. The new Job is named `<name>-retry-<UTC timestamp>`, with the original name shortened as needed to stay within Kubernetes' 63-character limit for Job names. It copies the original's spec, labels and annotations and adds `gco.io/retry-of` and `gco.io/original-job`. It leaves out the `suspend` flag, the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the selector and `controller-uid`/`job-name` labels Kubernetes generated for the original Job (a Job with `manualSelector: true` keeps its own selector and labels). It goes through the same manifest validation as a submission.
+Retry a failed job by creating a new job from its spec.
+The new Job is named `<name>-retry-<UTC timestamp>`, with the original name shortened as needed to stay within Kubernetes' 63-character limit for Job names.
+It copies the original's spec, labels and annotations and adds `gco.io/retry-of` and `gco.io/original-job`.
+It leaves out the `suspend` flag, the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the selector and `controller-uid`/`job-name` labels Kubernetes generated for the original Job (a Job with `manualSelector: true` keeps its own selector and labels).
+It goes through the same manifest validation as a submission.
 
 **CLI:**
 
@@ -1495,7 +1502,10 @@ gco queue submit job.yaml -r us-east-1 --max-spot-price 0.50 --spot-instance-typ
 }
 ```
 
-`max_spot_price` (USD/hour) and `spot_instance_type` are optional and must be provided together. When set, the target region's queue worker holds the job in `queued` until the instance type's lowest current spot price across the region's Availability Zones drops to or below the cap; the job record then carries `spot_gate_checked_at` / `spot_gate_observed_price` so `GET /api/v1/queue/jobs/{job_id}` shows why a gated job is waiting. Gated jobs wait indefinitely (cancel with `DELETE /api/v1/queue/jobs/{job_id}`) and never block other queued work. See [COST_MONITORING.md](COST_MONITORING.md#spot-price-aware-scheduling).
+`max_spot_price` (USD/hour) and `spot_instance_type` are optional and must be provided together.
+When set, the target region's queue worker holds the job in `queued` until the instance type's lowest current spot price across the region's Availability Zones drops to or below the cap; the job record then carries `spot_gate_checked_at` / `spot_gate_observed_price` so `GET /api/v1/queue/jobs/{job_id}` shows why a gated job is waiting.
+Gated jobs wait indefinitely (cancel with `DELETE /api/v1/queue/jobs/{job_id}`) and never block other queued work.
+See [COST_MONITORING.md](COST_MONITORING.md#spot-price-aware-scheduling).
 
 **Response:**
 
@@ -1702,7 +1712,9 @@ gco queue stats
 
 ## Cost Reporting
 
-Region-scoped cost reporting backed by [OpenCost](https://opencost.io/) and the central cost report bucket. Each region's manifest API answers for its own cluster, so pin the request to a region (`gco costs report ... --region REGION` uses the regional API bridge) or accept the nearest healthy region through the global API — the response names the region that answered. Cross-region aggregation lives in [Athena](https://docs.aws.amazon.com/athena/latest/ug/what-is.html) via `gco costs k8s`; see [COST_MONITORING.md](COST_MONITORING.md).
+Region-scoped cost reporting backed by [OpenCost](https://opencost.io/) and the central cost report bucket.
+Each region's manifest API answers for its own cluster, so pin the request to a region (`gco costs report ... --region REGION` uses the regional API bridge) or accept the nearest healthy region through the global API — the response names the region that answered.
+Cross-region aggregation lives in [Athena](https://docs.aws.amazon.com/athena/latest/ug/what-is.html) via `gco costs k8s`; see [COST_MONITORING.md](COST_MONITORING.md).
 
 ### Cost Monitoring Status
 
@@ -1780,7 +1792,8 @@ gco costs report list -r us-east-1 --limit 50
 POST /api/v1/cost/reports
 ```
 
-Generate one allocation report for the trailing window now. Ad-hoc reports land under the `adhoc/` prefix — deliberately outside the scheduled `reports/` prefix Athena aggregates, so an overlapping window can never double-count.
+Generate one allocation report for the trailing window now.
+Ad-hoc reports land under the `adhoc/` prefix — deliberately outside the scheduled `reports/` prefix Athena aggregates, so an overlapping window can never double-count.
 
 **CLI:**
 
@@ -1814,13 +1827,19 @@ gco costs report generate -r us-east-1 --window-hours 48
 }
 ```
 
-With `"include_rows": true` the response also carries the normalized per-namespace allocation rows. Errors map cleanly: `503` when OpenCost is unreachable (or cost monitoring is disabled in this region), `502` when the S3 write fails, `422` for an invalid window.
+With `"include_rows": true` the response also carries the normalized per-namespace allocation rows.
+Errors map cleanly: `503` when OpenCost is unreachable (or cost monitoring is disabled in this region), `502` when the S3 write fails, `422` for an invalid window.
 
 ---
 
 ## Slurm
 
-Region-scoped access to a region's Slurm cluster(s): the [Slinky](https://slinky.schedmd.com/) cluster deployed on the EKS cluster when `helm.slurm.enabled` is on ([SLURM_OPERATOR.md](SLURM_OPERATOR.md)), the [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) cluster GCO manages or connects to when `pcs.enabled` is on ([PCS.md](PCS.md)), or both. Each region's manifest API proxies these routes to the backend's slurmrestd with a credential it holds and callers never see: for Slinky, a JWT the slurm-operator mints into a Kubernetes Secret and rotates (`post-helm-slurm-api-access.yaml`), sent as Slurm's own user; for PCS, a short-lived JWT the API mints from the cluster's signing key in Secrets Manager for the fixed `pcs.identity` (PCS does not impersonate users). The submitting caller's identity is stamped into every job's `comment` as `gco:<caller>` so accounting can attribute it: the API Gateway proxies forward the SigV4 principal's ARN (`requestContext.identity.userArn`) as `x-gco-caller`, a header callers cannot set themselves (the proxy's allowlist drops it), and `gco-api` is recorded when no principal is known. Pin requests to a region (`-r REGION` on the CLI); a region deployed without Slurm answers every route with `404` and the enablement remedy, an unreachable slurmrestd or a missing credential with `503`. Cluster design, partitions, autoscaling and the interactive `gco slurm shell` are covered in [SLURM_OPERATOR.md](SLURM_OPERATOR.md) and [PCS.md](PCS.md).
+Region-scoped access to a region's Slurm cluster(s): the [Slinky](https://slinky.schedmd.com/) cluster deployed on the EKS cluster when `helm.slurm.enabled` is on ([SLURM_OPERATOR.md](SLURM_OPERATOR.md)), the [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) cluster GCO manages or connects to when `pcs.enabled` is on ([PCS.md](PCS.md)), or both.
+Each region's manifest API proxies these routes to the backend's slurmrestd with a credential it holds and callers never see: for Slinky, a JWT the slurm-operator mints into a Kubernetes Secret and rotates (`post-helm-slurm-api-access.yaml`), sent as Slurm's own user;
+for PCS, a short-lived JWT the API mints from the cluster's signing key in Secrets Manager for the fixed `pcs.identity` (PCS does not impersonate users).
+The submitting caller's identity is stamped into every job's `comment` as `gco:<caller>` so accounting can attribute it: the API Gateway proxies forward the SigV4 principal's ARN (`requestContext.identity.userArn`) as `x-gco-caller`, a header callers cannot set themselves (the proxy's allowlist drops it), and `gco-api` is recorded when no principal is known.
+Pin requests to a region (`-r REGION` on the CLI); a region deployed without Slurm answers every route with `404` and the enablement remedy, an unreachable slurmrestd or a missing credential with `503`.
+Cluster design, partitions, autoscaling and the interactive `gco slurm shell` are covered in [SLURM_OPERATOR.md](SLURM_OPERATOR.md) and [PCS.md](PCS.md).
 
 ### Slurm Backends
 
@@ -1875,7 +1894,10 @@ gco slurm backends -r us-east-1
 }
 ```
 
-Answers `200` with an empty `backends` list when no Slurm backend is deployed in the region, so a client can tell "Slurm is off here" from "the API is down" without parsing a `404`. `default` names the one backend when exactly one is enabled (then every other route may leave `backend` out) and `selection_required` is `true` when both are, in which case every other route without `?backend=` answers `400`; an unknown value answers `400` too, and a backend that is not enabled in the region `404` with the remedy. Each entry's facts are best-effort: a backend whose discovery fails still appears, with the failure in `error` instead of its facts, so one broken backend never hides the other. Responses from the other routes carry `"backend": "<name>"` next to `timestamp` so a caller can see which cluster answered.
+Answers `200` with an empty `backends` list when no Slurm backend is deployed in the region, so a client can tell "Slurm is off here" from "the API is down" without parsing a `404`.
+`default` names the one backend when exactly one is enabled (then every other route may leave `backend` out) and `selection_required` is `true` when both are, in which case every other route without `?backend=` answers `400`; an unknown value answers `400` too, and a backend that is not enabled in the region `404` with the remedy.
+Each entry's facts are best-effort: a backend whose discovery fails still appears, with the failure in `error` instead of its facts, so one broken backend never hides the other.
+Responses from the other routes carry `"backend": "<name>"` next to `timestamp` so a caller can see which cluster answered.
 
 ### Slurm Status
 
@@ -1908,7 +1930,9 @@ gco slurm status -r us-east-1
 }
 ```
 
-`GET /api/v1/slurm/partitions` and `GET /api/v1/slurm/nodes` return the same partition and node summaries on their own (`nodes` accepts `?partition=NAME`). A GPU partition with `total_nodes: 0` is normal when it autoscales from zero: the first pending job makes KEDA scale the NodeSet up. A worker whose pod was scaled away keeps its record in slurmctld as `DOWN+DRAIN` with the operator's reason until the next scale-up re-registers it; such nodes carry `"scaled_in": true`, are counted separately in `status`, and are not a fault (the `SlurmNodesDown` alert ignores them).
+`GET /api/v1/slurm/partitions` and `GET /api/v1/slurm/nodes` return the same partition and node summaries on their own (`nodes` accepts `?partition=NAME`).
+A GPU partition with `total_nodes: 0` is normal when it autoscales from zero: the first pending job makes KEDA scale the NodeSet up.
+A worker whose pod was scaled away keeps its record in slurmctld as `DOWN+DRAIN` with the operator's reason until the next scale-up re-registers it; such nodes carry `"scaled_in": true`, are counted separately in `status`, and are not a fault (the `SlurmNodesDown` alert ignores them).
 
 ### Submit a Batch Job
 
@@ -1916,7 +1940,8 @@ gco slurm status -r us-east-1
 POST /api/v1/slurm/jobs
 ```
 
-The `sbatch` equivalent. The script must start with an interpreter line and stay under 64 KiB; anything larger belongs in a container image or on the shared filesystem (`/home` is the cluster's EFS claim, `/scratch` the FSx for Lustre claim when enabled).
+The `sbatch` equivalent.
+The script must start with an interpreter line and stay under 64 KiB; anything larger belongs in a container image or on the shared filesystem (`/home` is the cluster's EFS claim, `/scratch` the FSx for Lustre claim when enabled).
 
 **CLI:**
 
@@ -1944,7 +1969,8 @@ gco slurm submit train.sbatch -r us-east-1 --partition gpu --nodes 2 --gpus-per-
 }
 ```
 
-Only `script` is required; `name` defaults to `gco-job`, `nodes`/`tasks`/`cpus_per_task` to 1, `working_directory` to `/tmp`. `time_limit` takes Slurm's forms (`90`, `HH:MM:SS`, `D-HH:MM:SS`, `UNLIMITED`), `gpus_per_node` becomes `--gpus-per-node` (`gres/gpu:N`), `exclusive` requests whole nodes.
+Only `script` is required; `name` defaults to `gco-job`, `nodes`/`tasks`/`cpus_per_task` to 1, `working_directory` to `/tmp`.
+`time_limit` takes Slurm's forms (`90`, `HH:MM:SS`, `D-HH:MM:SS`, `UNLIMITED`), `gpus_per_node` becomes `--gpus-per-node` (`gres/gpu:N`), `exclusive` requests whole nodes.
 
 **Response (201):**
 
@@ -1970,7 +1996,10 @@ GET /api/v1/slurm/jobs/{job_id}
 DELETE /api/v1/slurm/jobs/{job_id}?signal=SIGTERM
 ```
 
-The queue is slurmctld's live view: pending and running jobs plus jobs finished within `MinJobAge` (anything older is in [accounting](#accounting-history)). Each job summary carries `job_id`, `name`, `user`, `account`, `partition`, `state` (a list, as Slurm reports flags such as `["PENDING", "COMPLETING"]`), `state_reason`, `nodes`, `node_count`, `cpus`, `tres_requested`/`tres_allocated`, epoch `submit_time`/`start_time`/`end_time`, `time_limit_minutes`, `exit_code`, `comment`, `working_directory`, `standard_output` and `standard_error`. `GET /api/v1/slurm/jobs/{job_id}` returns one job under `job` with `source: slurmctld`; once slurmctld has forgotten a finished job (`MinJobAge`, ten minutes) the same summary comes from the accounting record with `source: slurmdbd` and the expanded output paths, so `gco slurm job` and `gco slurm output` keep working for finished jobs; `404` only when neither daemon knows the id. `DELETE` cancels (`scancel`), optionally with a named signal, and answers `{"job_id": 42, "cancelled": true}`.
+The queue is slurmctld's live view: pending and running jobs plus jobs finished within `MinJobAge` (anything older is in [accounting](#accounting-history)).
+Each job summary carries `job_id`, `name`, `user`, `account`, `partition`, `state` (a list, as Slurm reports flags such as `["PENDING", "COMPLETING"]`), `state_reason`, `nodes`, `node_count`, `cpus`, `tres_requested`/`tres_allocated`, epoch `submit_time`/`start_time`/`end_time`, `time_limit_minutes`, `exit_code`, `comment`, `working_directory`, `standard_output` and `standard_error`.
+`GET /api/v1/slurm/jobs/{job_id}` returns one job under `job` with `source: slurmctld`; once slurmctld has forgotten a finished job (`MinJobAge`, ten minutes) the same summary comes from the accounting record with `source: slurmdbd` and the expanded output paths, so `gco slurm job` and `gco slurm output` keep working for finished jobs; `404` only when neither daemon knows the id.
+`DELETE` cancels (`scancel`), optionally with a named signal, and answers `{"job_id": 42, "cancelled": true}`.
 
 **CLI:**
 
@@ -1986,7 +2015,10 @@ gco slurm cancel 42 -r us-east-1
 GET /api/v1/slurm/accounting/jobs?start=2026-10-01T00:00:00&end=now&user=slurm&partition=gpu&state=COMPLETED,FAILED&job_name=train&limit=200
 ```
 
-The `sacct` equivalent, answered by slurmdbd (enabled by default with `helm.slurm.accounting`). Every filter is optional; `start`/`end` take Slurm's time forms. Each row carries `job_id`, `name`, `user`, `account`, `partition`, `cluster`, `state`, `state_reason`, `nodes`, epoch `submit_time`/`start_time`/`end_time`, `elapsed_seconds`, `time_limit_minutes`, `exit_code`, `tres_allocated` and the `comment` the submit stamped (`gco:<caller> ...`). With accounting disabled slurmrestd's "unable to contact slurmdbd" surfaces as `502`.
+The `sacct` equivalent, answered by slurmdbd (enabled by default with `helm.slurm.accounting`).
+Every filter is optional; `start`/`end` take Slurm's time forms.
+Each row carries `job_id`, `name`, `user`, `account`, `partition`, `cluster`, `state`, `state_reason`, `nodes`, epoch `submit_time`/`start_time`/`end_time`, `elapsed_seconds`, `time_limit_minutes`, `exit_code`, `tres_allocated` and the `comment` the submit stamped (`gco:<caller> ...`).
+With accounting disabled slurmrestd's "unable to contact slurmdbd" surfaces as `502`.
 
 **CLI:**
 

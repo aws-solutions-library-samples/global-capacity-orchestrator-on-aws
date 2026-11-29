@@ -1,6 +1,7 @@
 # KubeRay Integration
 
-GCO includes the [KubeRay Operator](https://ray-project.github.io/kuberay/) for running [Ray](https://www.ray.io/) distributed computing workloads on Kubernetes. [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html) is enabled by default.
+GCO includes the [KubeRay Operator](https://ray-project.github.io/kuberay/) for running [Ray](https://www.ray.io/) distributed computing workloads on Kubernetes.
+[KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html) is enabled by default.
 
 ## Table of Contents
 
@@ -17,7 +18,8 @@ GCO includes the [KubeRay Operator](https://ray-project.github.io/kuberay/) for 
 
 ## Overview
 
-Ray is a framework for distributed computing that handles training, hyperparameter tuning, reinforcement learning, and model serving. KubeRay manages Ray clusters as Kubernetes custom resources, handling scaling, fault tolerance, and lifecycle management.
+Ray is a framework for distributed computing that handles training, hyperparameter tuning, reinforcement learning, and model serving.
+KubeRay manages Ray clusters as Kubernetes custom resources, handling scaling, fault tolerance, and lifecycle management.
 
 **When to use KubeRay:**
 
@@ -146,11 +148,14 @@ spec:
 
 Note: `ttlSecondsAfterFinished` applies to both success and failure. If you need more time to debug failed jobs, increase this value or set `shutdownAfterJobFinishes: false` and clean up manually.
 
-The operator follows a RayJob through the head pod's dashboard API (port 8265) from its own namespace. `gco-jobs` default-denies ingress from other namespaces, so the shipped `allow-kuberay-operator-to-ray-head` NetworkPolicy admits exactly the operator's namespace on that port; a RayJob in another namespace you create needs the same rule (see [Network Security](ARCHITECTURE.md#network-security)).
+The operator follows a RayJob through the head pod's dashboard API (port 8265) from its own namespace.
+`gco-jobs` default-denies ingress from other namespaces, so the shipped `allow-kuberay-operator-to-ray-head` NetworkPolicy admits exactly the operator's namespace on that port; a RayJob in another namespace you create needs the same rule (see [Network Security](ARCHITECTURE.md#network-security)).
 
 ### RayService
 
-A long-running serving deployment with automatic scaling and zero-downtime upgrades. Run it in `gco-jobs` like the other Ray resources: `gco-inference` limits every pod's egress to DNS, HTTPS and the node's Pod Identity Agent, so Ray workers there can't reach their head. A RayService isn't a GCO inference endpoint either: `gco inference` doesn't manage it and the authenticated `/inference/` route doesn't reach it.
+A long-running serving deployment with automatic scaling and zero-downtime upgrades.
+Run it in `gco-jobs` like the other Ray resources: `gco-inference` limits every pod's egress to DNS, HTTPS and the node's Pod Identity Agent, so Ray workers there can't reach their head.
+A RayService isn't a GCO inference endpoint either: `gco inference` doesn't manage it and the authenticated `/inference/` route doesn't reach it.
 
 ```yaml
 apiVersion: ray.io/v1
@@ -250,7 +255,8 @@ KubeRay supports Ray's built-in autoscaler. Workers scale up when tasks are queu
 
 The Ray dashboard (`dashboard-host: '0.0.0.0'`) listens on all interfaces and has no built-in authentication. It provides full cluster access including job submission and code execution.
 
-**Do not expose the dashboard via a Service or Ingress without authentication.** Use `kubectl port-forward` for local access, or place an OAuth proxy / Istio auth policy in front of it for shared access.
+**Do not expose the dashboard via a Service or Ingress without authentication.**
+Use `kubectl port-forward` for local access, or place an OAuth proxy / Istio auth policy in front of it for shared access.
 
 To disable the dashboard entirely:
 
@@ -261,7 +267,8 @@ rayStartParams:
 
 ### Namespace Restrictions
 
-The KubeRay operator watches all namespaces by default. To restrict which namespaces can create Ray clusters, use Kubernetes RBAC to limit who can create `RayCluster`, `RayJob`, and `RayService` resources:
+The KubeRay operator watches all namespaces by default.
+To restrict which namespaces can create Ray clusters, use Kubernetes RBAC to limit who can create `RayCluster`, `RayJob`, and `RayService` resources:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -287,17 +294,21 @@ securityContext:
     drop: ["ALL"]
 ```
 
-GCO's `gco-jobs` network policies allow every pod in the namespace to reach every other pod on any port and protocol (`allow-same-namespace` in `lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`), so Ray's dynamically allocated worker and object-manager ports need no per-cluster rule and renaming the cluster needs no policy change. Ingress from other namespaces stays denied by default; egress is DNS, HTTPS, the node's EKS Pod Identity Agent, and the in-VPC ranges from `vpc_endpoint_cidrs`. See [Network Security](ARCHITECTURE.md#network-security).
+GCO's `gco-jobs` network policies allow every pod in the namespace to reach every other pod on any port and protocol (`allow-same-namespace` in `lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`), so Ray's dynamically allocated worker and object-manager ports need no per-cluster rule and renaming the cluster needs no policy change.
+Ingress from other namespaces stays denied by default; egress is DNS, HTTPS, the node's EKS Pod Identity Agent, and the in-VPC ranges from `vpc_endpoint_cidrs`.
+See [Network Security](ARCHITECTURE.md#network-security).
 
 ## Customization
 
-Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default. Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
+Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default.
+Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
 
 ```json
 { "context": { "helm": { "kuberay": { "enabled": false } } } }
 ```
 
-Chart values such as `watchNamespace` live under `kuberay-operator` in `charts.yaml`. The chart takes a list of namespaces: leave it empty to watch every namespace, or set `watchNamespace: ["gco-jobs"]` to restrict the operator to the jobs namespace.
+Chart values such as `watchNamespace` live under `kuberay-operator` in `charts.yaml`.
+The chart takes a list of namespaces: leave it empty to watch every namespace, or set `watchNamespace: ["gco-jobs"]` to restrict the operator to the jobs namespace.
 
 ## Cleanup
 

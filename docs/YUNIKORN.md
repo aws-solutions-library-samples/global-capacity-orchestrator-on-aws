@@ -20,7 +20,9 @@ GCO includes [Apache YuniKorn](https://yunikorn.apache.org/) as a scheduler for 
 
 ## Overview
 
-YuniKorn runs as a secondary scheduler alongside the default kube-scheduler. Pods must explicitly set `schedulerName: yunikorn` to be scheduled by YuniKorn — there is no auto-injection. This means YuniKorn coexists cleanly with [Volcano](https://volcano.sh/), [Kueue](https://kueue.sigs.k8s.io/), and the default scheduler without interfering with system pods or other schedulers.
+YuniKorn runs as a secondary scheduler alongside the default kube-scheduler.
+Pods must explicitly set `schedulerName: yunikorn` to be scheduled by YuniKorn — there is no auto-injection.
+This means YuniKorn coexists cleanly with [Volcano](https://volcano.sh/), [Kueue](https://kueue.sigs.k8s.io/), and the default scheduler without interfering with system pods or other schedulers.
 
 **When to use YuniKorn:**
 
@@ -102,7 +104,9 @@ kubectl port-forward svc/yunikorn-service -n yunikorn 9889:9889
 
 Open <http://localhost:9889> to view queues, applications, and nodes.
 
-**Warning:** The Web UI shows queue configurations, application details, node allocations, and resource usage. Do not expose it via a Service or Ingress without authentication. Use `kubectl port-forward` for local access, or place an OAuth proxy in front of it for shared access.
+**Warning:** The Web UI shows queue configurations, application details, node allocations, and resource usage.
+Do not expose it via a Service or Ingress without authentication.
+Use `kubectl port-forward` for local access, or place an OAuth proxy in front of it for shared access.
 
 ## Queue Configuration
 
@@ -110,7 +114,10 @@ The default queue configuration is set in `lambda/helm-installer/charts.yaml` un
 
 ### Resource Units
 
-YuniKorn uses `vcore` for CPU resources in queue configuration. 1 vcore = 1 Kubernetes CPU core. This is a convention inherited from YARN. In pod specs, you still use the standard Kubernetes `cpu` field.
+YuniKorn uses `vcore` for CPU resources in queue configuration.
+1 vcore = 1 Kubernetes CPU core.
+This is a convention inherited from YARN.
+In pod specs, you still use the standard Kubernetes `cpu` field.
 
 | Queue Config | Kubernetes Equivalent |
 |-------------|----------------------|
@@ -251,7 +258,8 @@ metadata:
     yunikorn.apache.org/schedulingPolicyParameters: "placeholderTimeoutInSeconds=300"
 ```
 
-**Placeholder timeout:** When `placeholderTimeoutInSeconds` expires (300s = 5 minutes), YuniKorn releases the placeholder pods and the application moves to a failed state. The job does not automatically retry — you need to resubmit it or use a Kubernetes Job with `backoffLimit`.
+**Placeholder timeout:** When `placeholderTimeoutInSeconds` expires (300s = 5 minutes), YuniKorn releases the placeholder pods and the application moves to a failed state.
+The job does not automatically retry — you need to resubmit it or use a Kubernetes Job with `backoffLimit`.
 
 **Deadlock warning:** If two gang-scheduled jobs each need 4 GPUs but only 6 are available, neither can start. Mitigations:
 
@@ -323,15 +331,21 @@ curl http://localhost:9889/ws/v1/apps
 
 ## Coexistence with Other Schedulers
 
-When enabled, YuniKorn runs alongside Volcano, Kueue, [KEDA](https://keda.sh/) and (if enabled) Slurm. [Scheduler Coexistence](SCHEDULERS.md#scheduler-coexistence) is the one page that covers how every tool interacts and how to partition GPU quotas across them; the YuniKorn-specific points:
+When enabled, YuniKorn runs alongside Volcano, Kueue, [KEDA](https://keda.sh/) and (if enabled) Slurm.
+[Scheduler Coexistence](SCHEDULERS.md#scheduler-coexistence) is the one page that covers how every tool interacts and how to partition GPU quotas across them; the YuniKorn-specific points:
 
-- **YuniKorn** schedules pods that explicitly set `schedulerName: yunikorn`. It manages its own queue hierarchy and resource accounting. The admission controller is disabled, so no auto-injection occurs.
+- **YuniKorn** schedules pods that explicitly set `schedulerName: yunikorn`.
+  It manages its own queue hierarchy and resource accounting.
+  The admission controller is disabled, so no auto-injection occurs.
 - **Volcano** schedules pods that have `schedulerName: volcano`. Volcano jobs are not affected by YuniKorn.
-- **Kueue** is an admission controller, not a scheduler. It suspends/unsuspends Jobs based on quota. Once a Job is unsuspended, the pod goes to whichever scheduler is configured (`yunikorn`, `volcano`, or `default-scheduler`).
+- **Kueue** is an admission controller, not a scheduler.
+  It suspends/unsuspends Jobs based on quota.
+  Once a Job is unsuspended, the pod goes to whichever scheduler is configured (`yunikorn`, `volcano`, or `default-scheduler`).
 - **Slurm** runs its own scheduling inside slurmd pods. Slurm jobs don't interact with YuniKorn.
 - **KEDA** creates Jobs based on external events. Those Jobs use the default scheduler unless explicitly configured otherwise.
 
-**How it works without the admission controller:** pods without an explicit `schedulerName` use the default kube-scheduler; only pods that set `schedulerName: yunikorn` are handled by YuniKorn. The full routing table is in [How Pod Routing Works](SCHEDULERS.md#how-pod-routing-works).
+**How it works without the admission controller:** pods without an explicit `schedulerName` use the default kube-scheduler; only pods that set `schedulerName: yunikorn` are handled by YuniKorn.
+The full routing table is in [How Pod Routing Works](SCHEDULERS.md#how-pod-routing-works).
 
 **GPU quota coordination:** YuniKorn queue limits and Kueue ClusterQueue quotas are independent; see [GPU Quota Coordination](SCHEDULERS.md#gpu-quota-coordination) for how to partition physical GPUs across them.
 
@@ -397,7 +411,8 @@ YuniKorn components communicate within the `yunikorn` namespace. The scheduler n
 
 ## Customization
 
-Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default. Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
+Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default.
+Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
 
 ```json
 { "context": { "helm": { "yunikorn": { "enabled": true } } } }

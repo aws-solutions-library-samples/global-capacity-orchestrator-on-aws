@@ -18,7 +18,8 @@ Deploy and manage multi-region GPU inference endpoints with Global Capacity Orch
 
 ## Overview
 
-GCO's inference serving extends the platform beyond batch GPU jobs to support long-running inference endpoints. You define an endpoint once, and GCO deploys it across your target regions with automatic reconciliation, model weight syncing, and [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) routing.
+GCO's inference serving extends the platform beyond batch GPU jobs to support long-running inference endpoints.
+You define an endpoint once, and GCO deploys it across your target regions with automatic reconciliation, model weight syncing, and [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) routing.
 
 Key capabilities:
 
@@ -251,7 +252,9 @@ regional reconciliation.
 
 ### Inference-Optimized nodepool
 
-Inference workloads use a [Karpenter](https://karpenter.sh/) nodepool with `WhenEmpty` consolidation policy. Unlike batch job nodepools that aggressively consolidate underutilized nodes, inference nodes are only removed when completely empty. This prevents disruption to long-running serving pods.
+Inference workloads use a [Karpenter](https://karpenter.sh/) nodepool with `WhenEmpty` consolidation policy.
+Unlike batch job nodepools that aggressively consolidate underutilized nodes, inference nodes are only removed when completely empty.
+This prevents disruption to long-running serving pods.
 
 ## Model Weight Management
 
@@ -306,7 +309,10 @@ When you deploy an endpoint with `--model-source`, the inference_monitor adds an
 2. Uses `aws s3 sync` to copy the weights from S3 to `/models/<endpoint name>` on the inference namespace's EFS volume (the `efs-claim` PVC in `gco-inference`)
 3. Shares that volume with the inference container, mounted at `/models`, so `-e MODEL=/models/<endpoint name>` (or the server's own model flag) points at the weights
 
-This happens automatically in every target region, so model weights are always local to the cluster. The init container runs as `gco-service-account`, whose role reads the model bucket and the two shared buckets ([Cluster Shared Bucket](CLUSTER_SHARED_BUCKET.md), [Regional Shared Bucket](REGIONAL_SHARED_BUCKET.md)) and no other bucket, so upload weights with `gco models upload` rather than pointing `--model-source` at a bucket of your own (or grant that role read access to it). The inference volume is separate from the `gco-shared-storage` volume that jobs mount in `gco-jobs` (each PVC gets its own EFS access point), so weights a job writes there aren't visible to an endpoint. `--model-path` mounts the same `/models` volume without syncing anything.
+This happens automatically in every target region, so model weights are always local to the cluster.
+The init container runs as `gco-service-account`, whose role reads the model bucket and the two shared buckets ([Cluster Shared Bucket](CLUSTER_SHARED_BUCKET.md), [Regional Shared Bucket](REGIONAL_SHARED_BUCKET.md)) and no other bucket, so upload weights with `gco models upload` rather than pointing `--model-source` at a bucket of your own (or grant that role read access to it).
+The inference volume is separate from the `gco-shared-storage` volume that jobs mount in `gco-jobs` (each PVC gets its own EFS access point), so weights a job writes there aren't visible to an endpoint.
+`--model-path` mounts the same `/models` volume without syncing anything.
 
 ## Deploying Inference Endpoints
 
@@ -652,7 +658,8 @@ gco inference invoke triton-models --path /v2/models/<model>/infer \
 
 ## Disaggregated Inference (Mooncake)
 
-GCO supports Mooncake disaggregated serving, which splits inference into separate prefill and decode roles. This architecture enables independent scaling of compute-bound prefill and memory-bound decode workloads — prefill nodes can saturate GPU compute filling the KV cache while decode nodes stream tokens at lower utilization.
+GCO supports Mooncake disaggregated serving, which splits inference into separate prefill and decode roles.
+This architecture enables independent scaling of compute-bound prefill and memory-bound decode workloads — prefill nodes can saturate GPU compute filling the KV cache while decode nodes stream tokens at lower utilization.
 
 ### Deploy a Disaggregated Endpoint
 
@@ -668,9 +675,11 @@ gco inference deploy my-llm \
 When `--mooncake-mode disaggregated` is set:
 
 - The inference monitor creates separate Deployments for each role (`{name}-prefill` and `{name}-decode`), fronted by a `{name}-proxy` Deployment and Service
-- A shared Mooncake transfer engine enables zero-copy KV cache transfer between roles. The default `rdma` intent is rendered to vLLM's EFA-specific point-to-point connector protocol and schedules the role pods on [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html); `--mooncake-protocol tcp` selects the non-EFA fallback
+- A shared Mooncake transfer engine enables zero-copy KV cache transfer between roles.
+  The default `rdma` intent is rendered to vLLM's EFA-specific point-to-point connector protocol and schedules the role pods on [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html); `--mooncake-protocol tcp` selects the non-EFA fallback
 - `--mooncake-device-name` optionally binds Mooncake to a specific provider-visible interface; omission leaves device selection to Mooncake/libfabric auto-detection
-- The `--image` flag is optional; when omitted, the upstream `vllm/vllm-openai` image (which bundles the Mooncake transfer engine) is used by default. The PD proxy defaults to that same image — override it with `--mooncake-proxy-image`
+- The `--image` flag is optional; when omitted, the upstream `vllm/vllm-openai` image (which bundles the Mooncake transfer engine) is used by default.
+  The PD proxy defaults to that same image — override it with `--mooncake-proxy-image`
 - `--prefill-replicas` and `--decode-replicas` set the initial replica count for each role (both default to 1)
 - The shared authenticated `/inference/{name}/...` route forwards allowlisted
   serving requests to the proxy's ClusterIP Service. No endpoint-specific
@@ -709,7 +718,8 @@ assuming a host interface name.
 
 #### Proxy admin key
 
-The PD proxy guards a privileged admin path with an `ADMIN_API_KEY`. By default you don't manage it: each region's monitor auto-provisions a `{name}-admin` Kubernetes Secret with a generated key and wires it into the proxy by reference (the key never appears in the endpoint spec, a CLI argument, or logs).
+The PD proxy guards a privileged admin path with an `ADMIN_API_KEY`.
+By default you don't manage it: each region's monitor auto-provisions a `{name}-admin` Kubernetes Secret with a generated key and wires it into the proxy by reference (the key never appears in the endpoint spec, a CLI argument, or logs).
 
 To bring your own key instead, create the Secret up front and name it with `--mooncake-admin-key-secret`:
 
@@ -722,7 +732,10 @@ gco inference deploy my-llm --mooncake-mode disaggregated \
   --mooncake-admin-key-secret my-llm-admin
 ```
 
-A Secret named with `--mooncake-admin-key-secret` must already exist and carry a non-empty `ADMIN_API_KEY`, or the deployment is rejected (so a typo fails fast). A key is generated for you only when you name no Secret. Auto-managed Secrets carry the endpoint's immutable lifecycle provenance; an existing conventional `{name}-admin` Secret without matching provenance is treated as an ownership collision and blocks both proxy creation and terminal cleanup rather than being adopted or deleted. Any explicitly user-named external Secret survives endpoint deletion.
+A Secret named with `--mooncake-admin-key-secret` must already exist and carry a non-empty `ADMIN_API_KEY`, or the deployment is rejected (so a typo fails fast).
+A key is generated for you only when you name no Secret.
+Auto-managed Secrets carry the endpoint's immutable lifecycle provenance; an existing conventional `{name}-admin` Secret without matching provenance is treated as an ownership collision and blocks both proxy creation and terminal cleanup rather than being adopted or deleted.
+Any explicitly user-named external Secret survives endpoint deletion.
 
 ### Per-Role Autoscaling
 
@@ -743,7 +756,8 @@ The `--mooncake-autoscale` format is `ROLE:MIN:MAX[:METRIC:TARGET...]`:
 - `MIN:MAX` — replica bounds for that role
 - `METRIC:TARGET` pairs (optional, repeatable) — scaling signals (`cpu`, `memory`, `gpu`, `gpu_memory`)
 
-Each role gets its own KEDA ScaledObject (for GPU metrics) or HPA (for CPU/memory only), targeting just that role's Deployment. Role ownership uses the same read-confirmed handoff barrier as classic endpoints: recreate, CPU↔KEDA handoff, disabled or removed autoscaling, stop, and start all remove obsolete native/KEDA owners before a Deployment is created or a static replica count is applied.
+Each role gets its own KEDA ScaledObject (for GPU metrics) or HPA (for CPU/memory only), targeting just that role's Deployment.
+Role ownership uses the same read-confirmed handoff barrier as classic endpoints: recreate, CPU↔KEDA handoff, disabled or removed autoscaling, stop, and start all remove obsolete native/KEDA owners before a Deployment is created or a static replica count is applied.
 
 ### Resize Topology
 
@@ -761,7 +775,8 @@ gco inference set-topology my-llm --prefill 3 --decode 6
 | `store` | Shared per-region KV-cache store: a single `mooncake-master` per region (built-in HTTP metadata server, no etcd) backing hash-based prefix caching |
 | `both` | Disaggregated prefill/decode roles plus the shared store (KV is transferred between roles *and* cached for reuse) |
 
-The `store` and `both` modes enable the shared KV-cache store automatically — there is no separate flag to turn it on. See [Shared KV-Cache Store](#shared-kv-cache-store) for how it is wired and extended with a cold tier.
+The `store` and `both` modes enable the shared KV-cache store automatically — there is no separate flag to turn it on.
+See [Shared KV-Cache Store](#shared-kv-cache-store) for how it is wired and extended with a cold tier.
 
 ### Architecture
 
@@ -790,7 +805,10 @@ API Gateway (AWS TLS + SigV4) → streaming HMAC proxy → Global Accelerator (T
 
 ### Shared KV-Cache Store
 
-The `store` and `both` modes add a shared Mooncake KV-cache store. The monitor maintains exactly one `mooncake-master` StatefulSet **per region** (not per endpoint), running the master daemon with its built-in HTTP metadata server — RPC on port 50051 and the metadata endpoint on port 8080. There is no etcd dependency. Every vLLM pod in the region reaches this one master, so cached KV blocks are shared across instances through hash-based prefix caching.
+The `store` and `both` modes add a shared Mooncake KV-cache store.
+The monitor maintains exactly one `mooncake-master` StatefulSet **per region** (not per endpoint), running the master daemon with its built-in HTTP metadata server — RPC on port 50051 and the metadata endpoint on port 8080.
+There is no etcd dependency.
+Every vLLM pod in the region reaches this one master, so cached KV blocks are shared across instances through hash-based prefix caching.
 
 The store is enabled automatically for `store` and `both` modes. To extend it with an asynchronous, per-region S3 cold tier, add `--mooncake-cold-tier` at deploy time, or update a running endpoint:
 
@@ -802,38 +820,50 @@ gco inference configure-store my-llm --cold-tier
 gco inference configure-store my-llm --offload cpu --local-buffer-size 2147483648
 ```
 
-`configure-store` merges onto the endpoint's existing store settings and re-triggers reconciliation, so changing one field leaves the others intact. Because the Mooncake connectors read `mooncake.json` once at start-up, the monitor stamps a digest of the rendered file on each role pod template and rolls the role pods whenever it changes; a `configure-store` call therefore costs one rolling restart per region.
+`configure-store` merges onto the endpoint's existing store settings and re-triggers reconciliation, so changing one field leaves the others intact.
+Because the Mooncake connectors read `mooncake.json` once at start-up, the monitor stamps a digest of the rendered file on each role pod template and rolls the role pods whenever it changes; a `configure-store` call therefore costs one rolling restart per region.
 
 ### Populating the KV Cache (Cold Tier)
 
-The cold tier auto-targets the always-on general-purpose regional bucket (resolved from `/<project>/regional-shared-bucket/name`; the name itself is CloudFormation-generated) and reads/writes under the `mooncake-kv/<endpoint>/` key prefix. You can pre-warm it — upload KV blocks or reusable prompt data your workloads will hit — with a single command:
+The cold tier auto-targets the always-on general-purpose regional bucket (resolved from `/<project>/regional-shared-bucket/name`; the name itself is CloudFormation-generated) and reads/writes under the `mooncake-kv/<endpoint>/` key prefix.
+You can pre-warm it — upload KV blocks or reusable prompt data your workloads will hit — with a single command:
 
 ```bash
 # Upload a local file or directory into an endpoint's KV-cache cold tier
 gco inference populate-kv my-llm ./kv-warm-set/ --region us-east-1
 ```
 
-This writes the objects to exactly the prefix the endpoint's pods read from, so a `store`/`both` endpoint deployed with the cold tier enabled warm-starts its prefix cache from them. The endpoint must have the cold tier enabled (`--mooncake-cold-tier` at deploy, or `configure-store --cold-tier`) for its pods to consume the data. AI agents can do the same through the audited `populate_kv_cache` MCP tool, which registers only when the server runs with `GCO_ENABLE_MODEL_UPLOAD=true` and uploads only sources beneath `GCO_STORAGE_LOCAL_ROOT` (see [Feature Flags](../gco_mcp/README.md#feature-flags)).
+This writes the objects to exactly the prefix the endpoint's pods read from, so a `store`/`both` endpoint deployed with the cold tier enabled warm-starts its prefix cache from them.
+The endpoint must have the cold tier enabled (`--mooncake-cold-tier` at deploy, or `configure-store --cold-tier`) for its pods to consume the data.
+AI agents can do the same through the audited `populate_kv_cache` MCP tool, which registers only when the server runs with `GCO_ENABLE_MODEL_UPLOAD=true` and uploads only sources beneath `GCO_STORAGE_LOCAL_ROOT` (see [Feature Flags](../gco_mcp/README.md#feature-flags)).
 
-The cold tier is per-region: run `populate-kv` once for each region you want warmed (it resolves and writes to that region's own bucket). Writes never cross a region boundary, and cold-tier reads/writes are asynchronous — they never sit on the RDMA hot path.
+The cold tier is per-region: run `populate-kv` once for each region you want warmed (it resolves and writes to that region's own bucket).
+Writes never cross a region boundary, and cold-tier reads/writes are asynchronous — they never sit on the RDMA hot path.
 
 ### How Workloads Access the KV Cache
 
 Each role pod (prefill, decode, or the single store instance) reaches the KV cache without any application changes — the monitor wires it up declaratively:
 
-- The monitor renders a per-endpoint `mooncake.json` into a ConfigMap and mounts it at `/etc/mooncake/mooncake.json`, pointing the connector at it through the `MOONCAKE_CONFIG_PATH` environment variable. That file carries the metadata-server address, the transport (`rdma`/`tcp`) and device, and — when the store is enabled — the `mooncake-master` address plus (when the cold tier is on) the cold-tier S3 URI.
+- The monitor renders a per-endpoint `mooncake.json` into a ConfigMap and mounts it at `/etc/mooncake/mooncake.json`, pointing the connector at it through the `MOONCAKE_CONFIG_PATH` environment variable.
+  That file carries the metadata-server address, the transport (`rdma`/`tcp`) and device, and — when the store is enabled — the `mooncake-master` address plus (when the cold tier is on) the cold-tier S3 URI.
 - vLLM is launched with a `--kv-transfer-config` selecting the right connector for the role: `MooncakeConnector` for `disaggregated` (RDMA transfer of freshly computed KV from prefill to decode), `MooncakeStoreConnector` for `store` (read/write of the shared, hash-keyed prefix cache), and a `MultiConnector` chaining both for `both`.
-- Prefill and decode share freshly computed KV directly over RDMA/RoCE on the EFA fabric (intra-region only). The shared store additionally lets any instance reuse a previously cached prefix, and the optional cold tier extends that cache to S3 for warm starts.
+- Prefill and decode share freshly computed KV directly over RDMA/RoCE on the EFA fabric (intra-region only).
+  The shared store additionally lets any instance reuse a previously cached prefix, and the optional cold tier extends that cache to S3 for warm starts.
 - The PD proxy does not consult the store itself: it sends every request to a prefill pod first and then streams the answer from a decode pod, and the connectors on those pods reuse whatever KV the store already holds.
 
-No client-side wiring is needed to read the cache — workloads simply serve from the role pods, which the connectors back automatically. Clients invoke the endpoint exactly as any other GCO endpoint (see [Invoking Endpoints](#invoking-endpoints)): requests reach the nearest region through Global Accelerator and are routed to the PD proxy at `/inference/{name}/v1/...`.
+No client-side wiring is needed to read the cache — workloads simply serve from the role pods, which the connectors back automatically.
+Clients invoke the endpoint exactly as any other GCO endpoint (see [Invoking Endpoints](#invoking-endpoints)): requests reach the nearest region through Global Accelerator and are routed to the PD proxy at `/inference/{name}/v1/...`.
 
 ### GPU Placement for EFA Role Pods
 
 The default RDMA intent is translated to vLLM's explicit EFA point-to-point
-protocol. Those role pods require EFA-enabled GPU nodes, and not every EFA-capable instance is a good fit for serving. When the transfer protocol is `rdma` (the default), the monitor pins each role pod to a dedicated EFA nodepool, `mooncake-efa-pool` (`46-nodepool-mooncake-efa.yaml`), by adding both an `efa=true` and a `mooncake-efa=true` node selector plus the EFA toleration and a `vpc.amazonaws.com/efa` device request.
+protocol.
+Those role pods require EFA-enabled GPU nodes, and not every EFA-capable instance is a good fit for serving.
+When the transfer protocol is `rdma` (the default), the monitor pins each role pod to a dedicated EFA nodepool, `mooncake-efa-pool` (`46-nodepool-mooncake-efa.yaml`), by adding both an `efa=true` and a `mooncake-efa=true` node selector plus the EFA toleration and a `vpc.amazonaws.com/efa` device request.
 
-That pool is curated to instance families with at least 80GB of GPU memory and FP8-capable Hopper/Blackwell GPUs — `p5`/`p5e`/`p5en` (H100/H200) and `p6-b200`/`p6-b300`/`p6e-gb200` (B200/B300/GB200). It deliberately excludes `p4d` (8× A100 40GB, Ampere): a model plus its KV cache that fits comfortably on an 80GB+ GPU can run out of memory on a 40GB A100, and FP8 KV-cache and quantized configurations do not run on Ampere at all. The shared training EFA pool (`43-nodepool-efa.yaml`) keeps `p4d` for distributed training, where 40GB A100s are a legitimate, cheaper option; the `mooncake-efa=true` label is unique to the inference pool, so serving pods never land on `p4d`.
+That pool is curated to instance families with at least 80GB of GPU memory and FP8-capable Hopper/Blackwell GPUs — `p5`/`p5e`/`p5en` (H100/H200) and `p6-b200`/`p6-b300`/`p6e-gb200` (B200/B300/GB200).
+It deliberately excludes `p4d` (8× A100 40GB, Ampere): a model plus its KV cache that fits comfortably on an 80GB+ GPU can run out of memory on a 40GB A100, and FP8 KV-cache and quantized configurations do not run on Ampere at all.
+The shared training EFA pool (`43-nodepool-efa.yaml`) keeps `p4d` for distributed training, where 40GB A100s are a legitimate, cheaper option; the `mooncake-efa=true` label is unique to the inference pool, so serving pods never land on `p4d`.
 
 ## Managing Endpoints
 
@@ -857,11 +887,14 @@ gco inference list -r us-east-1
 gco inference scale my-llm --replicas 4
 ```
 
-`gco inference scale` rejects an autoscaled endpoint instead of reporting a successful no-op. HPA or KEDA owns `Deployment.spec.replicas`; change its min/max bounds through endpoint configuration, or disable autoscaling and wait for the monitor to remove every old HPA/ScaledObject before using static scale.
+`gco inference scale` rejects an autoscaled endpoint instead of reporting a successful no-op.
+HPA or KEDA owns `Deployment.spec.replicas`; change its min/max bounds through endpoint configuration, or disable autoscaling and wait for the monitor to remove every old HPA/ScaledObject before using static scale.
 
 ### Autoscaling (HPA)
 
-Inference endpoints support automatic scaling based on resource utilization. When autoscaling is enabled, the inference_monitor creates a Kubernetes Horizontal Pod Autoscaler (HPA) alongside the Deployment. GPU-based scaling is handled through KEDA instead (see below), since GPU utilization is not a native HPA resource metric.
+Inference endpoints support automatic scaling based on resource utilization.
+When autoscaling is enabled, the inference_monitor creates a Kubernetes Horizontal Pod Autoscaler (HPA) alongside the Deployment.
+GPU-based scaling is handled through KEDA instead (see below), since GPU utilization is not a native HPA resource metric.
 
 ```bash
 # Deploy with autoscaling enabled
@@ -888,11 +921,21 @@ gco inference deploy my-llm \
 | `gpu` | GPU utilization percentage | `gpu:60` (scale at 60% GPU) | KEDA + CloudWatch |
 | `gpu_memory` | GPU memory utilization percentage | `gpu_memory:80` | KEDA + CloudWatch |
 
-The `--autoscale-metric` flag is repeatable — you can combine multiple metrics. The format is `type:target`, where `type` is `cpu`, `memory`, `gpu` or `gpu_memory` and `target` is the utilization percentage threshold as a whole number (`cpu:70`, not `cpu:70%`). If no target is specified, it defaults to 70%.
+The `--autoscale-metric` flag is repeatable — you can combine multiple metrics.
+The format is `type:target`, where `type` is `cpu`, `memory`, `gpu` or `gpu_memory` and `target` is the utilization percentage threshold as a whole number (`cpu:70`, not `cpu:70%`).
+If no target is specified, it defaults to 70%.
 
-The HPA respects `--min-replicas` (default: 1) and `--max-replicas` (default: 10) bounds. They bound autoscaling only, so `gco inference deploy` refuses them without an `--autoscale-metric`; use `--replicas` for a fixed replica count. The `--replicas` flag sets the initial replica count before the HPA takes over. On every path—existing or recreated Deployment, CPU↔KEDA handoff, disable, stop, and start—the monitor removes and read-confirms obsolete owners before applying the next owner or a static count. Autoscaled readiness is truthful against the minimum serving floor while status reports the live HPA-owned desired count; during disable handoff it continues reporting that observed target until static ownership actually takes control.
+The HPA respects `--min-replicas` (default: 1) and `--max-replicas` (default: 10) bounds.
+They bound autoscaling only, so `gco inference deploy` refuses them without an `--autoscale-metric`; use `--replicas` for a fixed replica count.
+The `--replicas` flag sets the initial replica count before the HPA takes over.
+On every path—existing or recreated Deployment, CPU↔KEDA handoff, disable, stop, and start—the monitor removes and read-confirms obsolete owners before applying the next owner or a static count.
+Autoscaled readiness is truthful against the minimum serving floor while status reports the live HPA-owned desired count; during disable handoff it continues reporting that observed target until static ownership actually takes control.
 
-**GPU autoscaling.** GPU utilization cannot be read by a native HPA (Kubernetes Resource metrics are limited to CPU and memory). When any `--autoscale-metric gpu:...` (or `gpu_memory:...`) is requested, the endpoint is materialized as a KEDA `ScaledObject` with an `aws-cloudwatch` trigger that reads the `ContainerInsights` per-pod GPU metric (`pod_gpu_utilization` / `pod_gpu_memory_utilization`) for the Deployment. CPU/memory targets supplied alongside a GPU metric ride on the same `ScaledObject` as native KEDA triggers. KEDA is a mandatory cluster component, and the KEDA operator's IAM role is granted read-only CloudWatch access (`GetMetricData`, `GetMetricStatistics`, `ListMetrics`) for this purpose.
+**GPU autoscaling.**
+GPU utilization cannot be read by a native HPA (Kubernetes Resource metrics are limited to CPU and memory).
+When any `--autoscale-metric gpu:...` (or `gpu_memory:...`) is requested, the endpoint is materialized as a KEDA `ScaledObject` with an `aws-cloudwatch` trigger that reads the `ContainerInsights` per-pod GPU metric (`pod_gpu_utilization` / `pod_gpu_memory_utilization`) for the Deployment.
+CPU/memory targets supplied alongside a GPU metric ride on the same `ScaledObject` as native KEDA triggers.
+KEDA is a mandatory cluster component, and the KEDA operator's IAM role is granted read-only CloudWatch access (`GetMetricData`, `GetMetricStatistics`, `ListMetrics`) for this purpose.
 
 ### Update Image (Rolling Update)
 
@@ -911,7 +954,10 @@ gco inference stop my-llm -y
 gco inference start my-llm
 ```
 
-Spec changes made while an endpoint is stopped (`update-image`, `set-topology`, `configure-store`, `canary`, `promote`, `rollback`) are stored without starting it; `start` then brings it up on the changed spec. Starting a stopped endpoint preserves its lifecycle identity. Deletion is terminal for that lifecycle: wait for the record to be purged, then deploy the same name again to create a fresh lifecycle. A deleted record cannot be restarted in place.
+Spec changes made while an endpoint is stopped (`update-image`, `set-topology`, `configure-store`, `canary`, `promote`, `rollback`) are stored without starting it; `start` then brings it up on the changed spec.
+Starting a stopped endpoint preserves its lifecycle identity.
+Deletion is terminal for that lifecycle: wait for the record to be purged, then deploy the same name again to create a fresh lifecycle.
+A deleted record cannot be restarted in place.
 
 ### Add or Remove a Region
 
@@ -932,13 +978,21 @@ See [Adding or Removing a Region on an Endpoint](#adding-or-removing-a-region-on
 gco inference delete my-llm -y
 ```
 
-The first delete request creates an immutable deletion generation and snapshots the endpoint lifecycle's append-only historical cleanup-region set; repeated requests are idempotent for that generation. Adding or removing a Region also rotates that Region's membership generation, so a terminal acknowledgement from an earlier remove→re-add cycle can never suppress current cleanup. Every authoritative region writes fresh generation-scoped `deleting` and then `deleted` acknowledgements only after two complete absence observations. Terminal proof includes Deployments, ReplicaSets, Pods, Services, Endpoints, EndpointSlices, native and `keda-hpa-*` HPAs, KEDA ScaledObjects, ConfigMaps, the lifecycle-owned generated Secret, and the `inference-<name>` and `inference-<name>-proxy` Ingresses that releases up to v4.1.0 created for an endpoint (no release created a per-endpoint HTTPRoute). DynamoDB purge requires the full current-generation quorum and is conditioned on lifecycle, generation, and the verified snapshot, so late writers cannot recreate a purged record.
+The first delete request creates an immutable deletion generation and snapshots the endpoint lifecycle's append-only historical cleanup-region set; repeated requests are idempotent for that generation.
+Adding or removing a Region also rotates that Region's membership generation, so a terminal acknowledgement from an earlier remove→re-add cycle can never suppress current cleanup.
+Every authoritative region writes fresh generation-scoped `deleting` and then `deleted` acknowledgements only after two complete absence observations.
+Terminal proof includes Deployments, ReplicaSets, Pods, Services, Endpoints, EndpointSlices, native and `keda-hpa-*` HPAs, KEDA ScaledObjects, ConfigMaps, the lifecycle-owned generated Secret, and the `inference-<name>` and `inference-<name>-proxy` Ingresses that releases up to v4.1.0 created for an endpoint (no release created a per-endpoint HTTPRoute).
+DynamoDB purge requires the full current-generation quorum and is conditioned on lifecycle, generation, and the verified snapshot, so late writers cannot recreate a purged record.
 
-If deletion remains in `deleting`, do not remove the DynamoDB record or retry with a new endpoint of the same name. Inspect the named endpoint resources plus ReplicaSets, Pods, Endpoints, and EndpointSlices in `gco-inference`; a retained child or Kubernetes finalizer intentionally blocks purge. Remove a finalizer only after verifying the object's owner references and endpoint lifecycle, then let the monitor obtain two fresh absent observations. A conventional `{name}-admin` Secret with missing or mismatched lifecycle provenance is an ownership collision: repair its provenance only from authoritative records or rename/preserve it as an external Secret; never force-delete it by name alone.
+If deletion remains in `deleting`, do not remove the DynamoDB record or retry with a new endpoint of the same name.
+Inspect the named endpoint resources plus ReplicaSets, Pods, Endpoints, and EndpointSlices in `gco-inference`; a retained child or Kubernetes finalizer intentionally blocks purge.
+Remove a finalizer only after verifying the object's owner references and endpoint lifecycle, then let the monitor obtain two fresh absent observations.
+A conventional `{name}-admin` Secret with missing or mismatched lifecycle provenance is an ownership collision: repair its provenance only from authoritative records or rename/preserve it as an external Secret; never force-delete it by name alone.
 
 ### Canary Deployments (A/B Testing)
 
-Canary deployments let you test a new model version with a percentage of traffic before fully rolling it out. The primary deployment continues serving most traffic while the canary receives a configurable slice.
+Canary deployments let you test a new model version with a percentage of traffic before fully rolling it out.
+The primary deployment continues serving most traffic while the canary receives a configurable slice.
 
 ```bash
 # Start a canary: 10% traffic to the candidate image; 90% stays on the current primary
@@ -985,10 +1039,13 @@ gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 --capacity
 
 `--capacity-type` is a hard pin: the inference monitor turns `spot` / `on-demand` into a `karpenter.sh/capacity-type` node selector on the endpoint's Deployment, and `hyperpod` into a `gco.aws/capacity-provider=hyperpod` selector plus the toleration for the taint every [SageMaker HyperPod](HYPERPOD.md) node carries; the pods schedule only on nodes of that type.
 
-- **Unset (the default):** no selector is added. The GPU NodePools allow both capacity types, so when Karpenter launches a node for the pod it tries Spot first and falls back to On-Demand (the [NodePool capacity type ordering](https://karpenter.sh/docs/concepts/nodepools/)). That ordering only applies to new nodes: a pod can land on any existing node with room, whatever its capacity type, and because the GPU pools consolidate `WhenEmpty`, a pod that landed on On-Demand is not moved to Spot later.
+- **Unset (the default):** no selector is added.
+  The GPU NodePools allow both capacity types, so when Karpenter launches a node for the pod it tries Spot first and falls back to On-Demand (the [NodePool capacity type ordering](https://karpenter.sh/docs/concepts/nodepools/)).
+  That ordering only applies to new nodes: a pod can land on any existing node with room, whatever its capacity type, and because the GPU pools consolidate `WhenEmpty`, a pod that landed on On-Demand is not moved to Spot later.
 - **`spot`:** Spot only, no fallback. Pods stay Pending while Spot is unavailable.
 - **`on-demand`:** On-Demand only. Recommended for production and for single-replica endpoints, which cannot tolerate a Spot interruption.
-- **`hyperpod`:** the Region's SageMaker HyperPod instance groups only (`cdk.json` `hyperpod`), with HyperPod's health monitoring and node recovery behind the endpoint. Pods stay Pending until a HyperPod node has room; the default GPU node selector is dropped because HyperPod nodes carry none of the EKS GPU labels.
+- **`hyperpod`:** the Region's SageMaker HyperPod instance groups only (`cdk.json` `hyperpod`), with HyperPod's health monitoring and node recovery behind the endpoint.
+  Pods stay Pending until a HyperPod node has room; the default GPU node selector is dropped because HyperPod nodes carry none of the EKS GPU labels.
 
 When to pin to spot:
 
@@ -1003,7 +1060,8 @@ When to pin to on-demand:
 
 ### Deploy on AWS Trainium or Inferentia
 
-Use `--accelerator neuron` to deploy inference on AWS [Trainium](https://aws.amazon.com/ai/machine-learning/trainium/) or [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) instances instead of NVIDIA GPUs. This uses `aws.amazon.com/neuron` resources and schedules on the Neuron nodepool.
+Use `--accelerator neuron` to deploy inference on AWS [Trainium](https://aws.amazon.com/ai/machine-learning/trainium/) or [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) instances instead of NVIDIA GPUs.
+This uses `aws.amazon.com/neuron` resources and schedules on the Neuron nodepool.
 
 ```bash
 # Deploy on Trainium or Inferentia
@@ -1142,7 +1200,9 @@ Enable in `cdk.json`:
 }
 ```
 
-The endpoint is discoverable via SSM parameter `/{project}/valkey-endpoint-{region}`, and jobs in `gco-jobs` read it from the `gco-valkey` ConfigMap. Model pods in `gco-inference` cannot reach the cache (their egress is DNS, HTTPS and the Pod Identity Agent), so the cache sits with the client or a job in front of the endpoint, as in the RAG flow below. See [Customization Guide](CUSTOMIZATION.md#configure-valkey-cache) for full configuration options and `examples/valkey-cache-job.yaml` for a working example.
+The endpoint is discoverable via SSM parameter `/{project}/valkey-endpoint-{region}`, and jobs in `gco-jobs` read it from the `gco-valkey` ConfigMap.
+Model pods in `gco-inference` cannot reach the cache (their egress is DNS, HTTPS and the Pod Identity Agent), so the cache sits with the client or a job in front of the endpoint, as in the RAG flow below.
+See [Customization Guide](CUSTOMIZATION.md#configure-valkey-cache) for full configuration options and `examples/valkey-cache-job.yaml` for a working example.
 
 ## RAG Patterns
 
@@ -1213,7 +1273,10 @@ See `examples/valkey-cache-job.yaml` for a working Valkey caching example.
 
 ## Multi-Region Deployment
 
-By default, `gco inference deploy` targets all deployed Regions. This keeps endpoint availability consistent everywhere. In the commercial `aws` partition, Global Accelerator can route a global request to any healthy registered Region, so a Region where the endpoint is absent returns 404. In other partitions, callers choose an IAM-authenticated regional API directly and must choose a Region where the endpoint is deployed.
+By default, `gco inference deploy` targets all deployed Regions.
+This keeps endpoint availability consistent everywhere.
+In the commercial `aws` partition, Global Accelerator can route a global request to any healthy registered Region, so a Region where the endpoint is absent returns 404.
+In other partitions, callers choose an IAM-authenticated regional API directly and must choose a Region where the endpoint is deployed.
 
 ```bash
 # Deploy to all Regions (recommended — ensures consistent availability)
@@ -1226,11 +1289,15 @@ gco inference deploy my-llm \
   -r us-east-1 -r eu-west-1
 ```
 
-> **Routing caveat:** In `aws`, Global Accelerator may route users to a Region where a subset deployment does not exist; the CLI warns about this. Outside `aws`, callers must select a deployed regional endpoint. For production inference, deploy to every configured Region or ensure clients use only Regions where the endpoint exists.
+> **Routing caveat:** In `aws`, Global Accelerator may route users to a Region where a subset deployment does not exist; the CLI warns about this.
+> Outside `aws`, callers must select a deployed regional endpoint.
+> For production inference, deploy to every configured Region or ensure clients use only Regions where the endpoint exists.
 
 ### Adding or Removing a Region on an Endpoint
 
-An endpoint keeps the Region list it was deployed with. `gco inference deploy` without `-r` targets the Regions deployed at that moment, so a Region you add to the deployment later ([Adding Regions](CUSTOMIZATION.md#adding-regions)) does not run the endpoints you already have. Add the Region to an endpoint, or take one away, without redeploying it:
+An endpoint keeps the Region list it was deployed with.
+`gco inference deploy` without `-r` targets the Regions deployed at that moment, so a Region you add to the deployment later ([Adding Regions](CUSTOMIZATION.md#adding-regions)) does not run the endpoints you already have.
+Add the Region to an endpoint, or take one away, without redeploying it:
 
 ```bash
 gco inference add-region my-llm us-west-2        # the us-west-2 monitor creates the endpoint from its stored spec
@@ -1238,9 +1305,13 @@ gco inference status my-llm                      # one row per Region once us-we
 gco inference remove-region my-llm us-west-2 -y  # the us-west-2 monitor deletes it there; other Regions keep serving
 ```
 
-`add-region` requires a deployed GCO regional stack in the Region. Both commands warn when the endpoint still leaves out a deployed Region, for the routing reason above. `remove-region` refuses to remove an endpoint's last Region; use `stop` or `delete` for that. `remove-region` keeps the Region in the endpoint's cleanup history: deleting an endpoint waits until every Region it ever ran in confirms its resources are gone, so delete the endpoints that ran in a Region before you retire that Region ([Removing a Region](CUSTOMIZATION.md#removing-a-region)).
+`add-region` requires a deployed GCO regional stack in the Region.
+Both commands warn when the endpoint still leaves out a deployed Region, for the routing reason above.
+`remove-region` refuses to remove an endpoint's last Region; use `stop` or `delete` for that.
+`remove-region` keeps the Region in the endpoint's cleanup history: deleting an endpoint waits until every Region it ever ran in confirms its resources are gone, so delete the endpoints that ran in a Region before you retire that Region ([Removing a Region](CUSTOMIZATION.md#removing-a-region)).
 
-For an ECR image, `deploy` records an in-Region replica URI for each Region it deploys to. `add-region` does not record one, so the added Region pulls the image URI the endpoint was deployed with, from the Region that URI names.
+For an ECR image, `deploy` records an in-Region replica URI for each Region it deploys to.
+`add-region` does not record one, so the added Region pulls the image URI the endpoint was deployed with, from the Region that URI names.
 
 ### Authenticated Global Routing
 
@@ -1323,9 +1394,18 @@ kubectl logs -n gco-inference deployment/my-llm -c endpoint-tls-proxy
 | `stopped` | Scaled to zero, configuration preserved |
 | `deleted` | Marked for deletion, inference_monitor cleaning up resources |
 
-The endpoint-wide state is a summary: `deploying` lasts until every target region reports `running`, and every spec change on a live endpoint through `update-image`, `set-topology`, `configure-store`, `canary`, `promote` or `rollback` re-enters it until the monitor has observed all regions running again (`scale` changes only the replica count and leaves the state alone; a stopped endpoint stays stopped). During a rolling update a region keeps serving from pods of the previous template and stays `running`, with `rollout_complete: false` in its status until pods of the current template meet the readiness floor (the configured replicas, or the autoscaling minimum) in every Deployment: a classic endpoint's, or each Mooncake role's and the PD proxy's; the endpoint leaves `deploying` only once no region reports that flag. A canary counts only pods of its current template, so traffic is sampled onto a new canary image only once that image is Ready. Classic and Mooncake (disaggregated/store) endpoints promote the same way. Readiness for traffic is decided per region: the inference proxy forwards requests in a region as soon as that region's own status is `running`, even while the endpoint-wide state is still `deploying`, and answers `HTTP 503: Inference endpoint is not ready in this region` while the local region is `creating`/`updating` or the endpoint is `stopped`/`deleted`.
+The endpoint-wide state is a summary: `deploying` lasts until every target region reports `running`, and every spec change on a live endpoint through `update-image`, `set-topology`, `configure-store`,
+`canary`, `promote` or `rollback` re-enters it until the monitor has observed all regions running again (`scale` changes only the replica count and leaves the state alone; a stopped endpoint stays stopped).
+During a rolling update a region keeps serving from pods of the previous template and stays `running`, with `rollout_complete: false` in its status until pods of the current template meet the readiness floor (the configured replicas, or the autoscaling minimum) in every Deployment:
+a classic endpoint's, or each Mooncake role's and the PD proxy's; the endpoint leaves `deploying` only once no region reports that flag.
+A canary counts only pods of its current template, so traffic is sampled onto a new canary image only once that image is Ready.
+Classic and Mooncake (disaggregated/store) endpoints promote the same way.
+Readiness for traffic is decided per region: the inference proxy forwards requests in a region as soon as that region's own status is `running`, even while the endpoint-wide state is still `deploying`, and answers `HTTP 503: Inference endpoint is not ready in this region` while the local region is `creating`/`updating` or the endpoint is `stopped`/`deleted`.
 
-`gco -o json inference status <name>` exposes the per-region detail the table hides. Mooncake endpoints add a `roles` map (prefill/decode ready and desired counts); split endpoints (`disaggregated`, `both`) also add a `proxy` entry with the same counts for the prefill-decode proxy, and report `running` only once the proxy has its configured replicas Ready, because requests reach the roles only through it. When the store is enabled, a `store` sub-status carries the master's readiness and address. When the cold tier is requested, `store.cold_tier` reports whether it is active (`enabled`, `s3_uri`); `enabled: false` with an `error` means the region's bucket could not be resolved and the hot-path store is serving without its S3 tier.
+`gco -o json inference status <name>` exposes the per-region detail the table hides.
+Mooncake endpoints add a `roles` map (prefill/decode ready and desired counts); split endpoints (`disaggregated`, `both`) also add a `proxy` entry with the same counts for the prefill-decode proxy, and report `running` only once the proxy has its configured replicas Ready, because requests reach the roles only through it.
+When the store is enabled, a `store` sub-status carries the master's readiness and address.
+When the cold tier is requested, `store.cold_tier` reports whether it is active (`enabled`, `s3_uri`); `enabled: false` with an `error` means the region's bucket could not be resolved and the hot-path store is serving without its S3 tier.
 
 ## Example Workflows
 
