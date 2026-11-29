@@ -134,6 +134,8 @@ _FEATURES: tuple[_Feature, ...] = (
             _REPO_ROOT / "gco" / "services" / "mooncake_pd_proxy.py",
             _REPO_ROOT / "gco" / "services" / "inference_store.py",
             _REPO_ROOT / "gco" / "stacks" / "regional_stack.py",
+            # The parts GCORegionalStack is built from.
+            _REPO_ROOT / "gco" / "stacks" / "regional",
             _REPO_ROOT / "gco_mcp" / "tools" / "inference.py",
             _REPO_ROOT / "gco_mcp" / "tools" / "storage.py",
             _TESTS_DIR,

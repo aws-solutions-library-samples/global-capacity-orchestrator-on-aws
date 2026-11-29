@@ -28,6 +28,9 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STACKS_DIR = REPO_ROOT / "gco" / "stacks"
 STACK_SOURCES = sorted(STACKS_DIR.glob("*.py"))
+#: The modules GCORegionalStack is built from besides regional_stack.py; the
+#: checks below read them as part of that stack.
+REGIONAL_STACK_PARTS = sorted((STACKS_DIR / "regional").glob("*.py"))
 
 #: Every SSM identity contract a bucket owner must publish (prefix helper name,
 #: owning stack module). The three suffixes are the shared shape every consumer
@@ -38,6 +41,15 @@ PUBLISHED_IDENTITIES = {
     "cost_report_ssm_parameter_prefix": "monitoring_stack.py",
 }
 IDENTITY_SUFFIXES = ("/name", "/arn", "/region")
+
+
+def _stack_files(source: Path) -> list[Path]:
+    """``source``, and for ``regional_stack.py`` the parts in ``gco/stacks/regional/``."""
+    return [source, *REGIONAL_STACK_PARTS] if source.name == "regional_stack.py" else [source]
+
+
+def _label(path: Path) -> str:
+    return path.relative_to(STACKS_DIR).as_posix()
 
 
 def _bucket_constructor_calls(tree: ast.AST) -> list[ast.Call]:
@@ -55,10 +67,12 @@ def _bucket_constructor_calls(tree: ast.AST) -> list[ast.Call]:
 
 @pytest.mark.parametrize("source", STACK_SOURCES, ids=lambda path: path.name)
 def test_no_stack_pins_a_bucket_name(source: Path) -> None:
-    tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
     offenders = [
-        f"{source.name}:{call.lineno}"
-        for call in _bucket_constructor_calls(tree)
+        f"{_label(path)}:{call.lineno}"
+        for path in _stack_files(source)
+        for call in _bucket_constructor_calls(
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        )
         for keyword in call.keywords
         if keyword.arg in {"bucket_name", "bucketName"}
     ]
@@ -71,8 +85,9 @@ def test_no_stack_pins_a_bucket_name(source: Path) -> None:
 def test_bucket_constructions_exist_to_be_governed() -> None:
     """Guard the guard: the walk above must actually see the project's buckets."""
     total = sum(
-        len(_bucket_constructor_calls(ast.parse(source.read_text(encoding="utf-8"))))
+        len(_bucket_constructor_calls(ast.parse(path.read_text(encoding="utf-8"))))
         for source in STACK_SOURCES
+        for path in _stack_files(source)
     )
     assert total >= 10, f"expected at least the ten known bucket constructions, saw {total}"
 
@@ -85,11 +100,11 @@ def test_no_stack_reconstructs_a_bucket_name(source: Path) -> None:
     ``{project_name}-cost-reports-{account}-{region}``; catching the
     ``-{...account}-{...region}`` tail keeps any revival out of the stacks.
     """
-    text = source.read_text(encoding="utf-8")
     pattern = re.compile(r"-\{[^}]*account\}-\{[^}]*region\}", re.IGNORECASE)
     hits = [
-        f"{source.name}:{index}"
-        for index, line in enumerate(text.splitlines(), start=1)
+        f"{_label(path)}:{index}"
+        for path in _stack_files(source)
+        for index, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
         if pattern.search(line) and "s3:::" not in line and "parameter" not in line
     ]
     assert hits == [], f"bucket-name reconstruction pattern found: {hits}"
@@ -110,7 +125,7 @@ def test_each_bucket_owner_publishes_the_full_identity(helper: str, owner: str) 
     import gco.stacks.constants as constants
 
     assert callable(getattr(constants, helper))
-    text = (STACKS_DIR / owner).read_text(encoding="utf-8")
+    text = "\n".join(path.read_text(encoding="utf-8") for path in _stack_files(STACKS_DIR / owner))
     assert helper in text, f"{owner} does not use {helper}"
     # Each parameter name is an f-string ending in the literal suffix, e.g.
     # ``parameter_name=f"{cost_report_prefix}/name"``.

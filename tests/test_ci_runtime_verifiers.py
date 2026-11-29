@@ -211,7 +211,7 @@ def _deployed_python_handlers() -> set[tuple[str, str, str]]:
     document generator also reads).
     """
     deployed: set[tuple[str, str, str]] = set()
-    for path in sorted((ROOT / "gco" / "stacks").glob("*.py")):
+    for path in sorted((ROOT / "gco" / "stacks").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         module_strings = {
             node.targets[0].id: node.value.value

@@ -544,15 +544,25 @@ def test_cdk_stages_owner_only_copies_under_umask_077_and_reuses_them(tmp_path: 
 # ---------------------------------------------------------------------------
 
 
+def _stack_modules() -> list[tuple[str, Path]]:
+    """Every module under ``gco/stacks`` (the regional stack's parts included),
+    with its path relative to that directory."""
+    stacks_dir = REPO_ROOT / "gco" / "stacks"
+    return [
+        (module.relative_to(stacks_dir).as_posix(), module)
+        for module in sorted(stacks_dir.rglob("*.py"))
+    ]
+
+
 def _calls(name: str) -> list[tuple[str, ast.Call]]:
     """Every call to ``name`` (a bare or attribute call) in ``gco/stacks``."""
     calls: list[tuple[str, ast.Call]] = []
-    for module in sorted((REPO_ROOT / "gco" / "stacks").glob("*.py")):
+    for relative, module in _stack_modules():
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call):
                 called = getattr(node.func, "attr", getattr(node.func, "id", ""))
                 if called == name:
-                    calls.append((module.name, node))
+                    calls.append((relative, node))
     return calls
 
 
@@ -901,8 +911,8 @@ def test_every_asset_directory_is_covered_by_the_preflight_or_the_cli_build() ->
     common excludes.
     """
     directories: set[str] = set()
-    for module in sorted((REPO_ROOT / "gco" / "stacks").glob("*.py")):
-        if module.name == "lambda_assets.py":
+    for relative, module in _stack_modules():
+        if relative == "lambda_assets.py":
             continue  # lambda_source_code's own from_asset; its callers are counted below
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
@@ -919,7 +929,7 @@ def test_every_asset_directory_is_covered_by_the_preflight_or_the_cli_build() ->
             if name in {"from_asset", "lambda_source_code"} and node.args:
                 candidates.append(node.args[0])
             for value in candidates:
-                assert isinstance(value, ast.Constant), f"{module.name}: dynamic asset path"
+                assert isinstance(value, ast.Constant), f"{relative}: dynamic asset path"
                 directories.add(str(value.value))
 
     assert "." in directories
