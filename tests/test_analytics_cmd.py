@@ -125,7 +125,7 @@ class TestToggles:
         from cli.main import cli
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(cli, ["analytics", "enable", "-y"])
 
         assert result.exit_code == 0, result.output
@@ -152,7 +152,7 @@ class TestToggles:
         )
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(cli, ["analytics", "disable", "-y"])
 
         assert result.exit_code == 0, result.output
@@ -178,7 +178,7 @@ class TestToggles:
         )
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(cli, ["analytics", "status"])
 
         assert result.exit_code == 0, result.output
@@ -189,7 +189,7 @@ class TestToggles:
         from cli.main import cli
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(cli, ["analytics", "enable", "--hyperpod", "-y"])
 
         assert result.exit_code == 0, result.output
@@ -202,7 +202,7 @@ class TestToggles:
         from cli.main import cli
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(cli, ["analytics", "enable", "--canvas", "-y"])
 
         assert result.exit_code == 0, result.output
@@ -217,7 +217,7 @@ class TestToggles:
         from cli.main import cli
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(
                 cli,
                 ["analytics", "enable", "--hyperpod", "--canvas", "-y"],
@@ -248,7 +248,7 @@ class TestToggles:
         )
 
         runner = CliRunner()
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_cdk_json):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_cdk_json):
             result = runner.invoke(cli, ["analytics", "disable", "-y"])
 
         assert result.exit_code == 0, result.output
@@ -1076,7 +1076,7 @@ def test_toggle_round_trip_property(enabled: bool, hyperpod_enabled: bool) -> No
         cdk_path = Path(tmpdir) / "cdk.json"
         cdk_path.write_text(json.dumps({"context": {}}))
 
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             if enabled and hyperpod_enabled:
                 invocation = ["analytics", "enable", "--hyperpod", "-y"]
             elif enabled and not hyperpod_enabled:
@@ -1135,7 +1135,7 @@ def test_enable_then_synth_emits_sagemaker_emr_cognito(tmp_path, monkeypatch, va
     )
 
     runner = CliRunner()
-    with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+    with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
         result = runner.invoke(cli, ["analytics", "enable", "-y"])
     assert result.exit_code == 0, result.output
 

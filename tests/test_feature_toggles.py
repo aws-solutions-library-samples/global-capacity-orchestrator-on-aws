@@ -34,7 +34,7 @@ class TestGenericFeatureConfig:
                 json.dumps({"context": {"my_feature": {"enabled": True, "size": 10}}})
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = _get_feature_config("my_feature", {"enabled": False, "size": 5})
                 assert result["enabled"] is True
                 assert result["size"] == 10
@@ -46,7 +46,7 @@ class TestGenericFeatureConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = _get_feature_config("my_feature", {"enabled": False, "size": 5})
                 assert result["enabled"] is False
                 assert result["size"] == 5
@@ -55,7 +55,7 @@ class TestGenericFeatureConfig:
         from cli.stacks import _get_feature_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             _get_feature_config("my_feature", {"enabled": False})
@@ -76,7 +76,7 @@ class TestGenericFeatureConfig:
                 )
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = _get_feature_config(
                     "my_feature", {"enabled": False, "size": 5}, "us-west-2"
                 )
@@ -93,7 +93,7 @@ class TestGenericFeatureConfig:
                 json.dumps({"context": {"my_feature": {"enabled": True, "size": 10}}})
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = _get_feature_config(
                     "my_feature", {"enabled": False, "size": 5}, "us-west-2"
                 )
@@ -108,7 +108,7 @@ class TestGenericFeatureConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {"my_feature": {"enabled": False}}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 _update_feature_config(
                     "my_feature", {"enabled": True, "size": 10}, {"enabled": False}
                 )
@@ -124,7 +124,7 @@ class TestGenericFeatureConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 _update_feature_config(
                     "my_feature", {"enabled": True}, {"enabled": False, "size": 5}
                 )
@@ -136,7 +136,7 @@ class TestGenericFeatureConfig:
         from cli.stacks import _update_feature_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             _update_feature_config("my_feature", {"enabled": True}, {"enabled": False})
@@ -172,7 +172,7 @@ class TestGenericFeatureConfig:
             json.dumps({"context": {"_comment_valkey": comment, "valkey": {"enabled": False}}}),
             encoding="utf-8",
         )
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             _update_feature_config("valkey", {"enabled": True}, {"enabled": False})
 
         raw = cdk_path.read_bytes()
@@ -192,7 +192,7 @@ class TestGenericFeatureConfig:
         link = tmp_path / "checkout" / "cdk.json"
         link.parent.mkdir()
         link.symlink_to(real)
-        with patch("cli.stacks._find_cdk_json", return_value=link):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=link):
             _update_feature_config("valkey", {"enabled": True}, {"enabled": False})
 
         assert link.is_symlink()
@@ -209,7 +209,7 @@ class TestGenericFeatureConfig:
                 {"context": {"my_feature": {"enabled": True, "stale": 1, "old": 2, "kept": 3}}}
             )
         )
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             _update_feature_config(
                 "my_feature",
                 {"enabled": True, "stale": None, "kept": 4},
@@ -236,7 +236,7 @@ class TestGenericFeatureConfig:
                 }
             )
         )
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             _update_feature_config(
                 "my_feature", {"enabled": True}, {"enabled": False}, "us-west-2", remove=["path"]
             )
@@ -254,7 +254,7 @@ class TestGenericFeatureConfig:
                 json.dumps({"context": {"my_feature": {"enabled": True, "size": 10}}})
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 _update_feature_config(
                     "my_feature", {"enabled": True, "optional": None}, {"enabled": False}
                 )
@@ -286,7 +286,7 @@ class TestValkeyConfig:
                 )
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_valkey_config()
                 assert result["enabled"] is True
                 assert result["max_data_storage_gb"] == 10
@@ -299,7 +299,7 @@ class TestValkeyConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_valkey_config()
                 assert result["enabled"] is False
                 assert result["max_data_storage_gb"] == 5
@@ -310,7 +310,7 @@ class TestValkeyConfig:
         from cli.stacks import get_valkey_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             get_valkey_config()
@@ -322,7 +322,7 @@ class TestValkeyConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {"valkey": {"enabled": False}}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_valkey_config(
                     {"enabled": True, "max_data_storage_gb": 10, "max_ecpu_per_second": 8000}
                 )
@@ -339,7 +339,7 @@ class TestValkeyConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {"valkey": {"enabled": True}}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_valkey_config({"enabled": False})
 
             result = json.loads(cdk_path.read_text())
@@ -352,7 +352,7 @@ class TestValkeyConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_valkey_config({"enabled": True})
 
             result = json.loads(cdk_path.read_text())
@@ -363,7 +363,7 @@ class TestValkeyConfig:
         from cli.stacks import update_valkey_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             update_valkey_config({"enabled": True})
@@ -392,7 +392,7 @@ class TestAuroraConfig:
                 )
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_aurora_config()
                 assert result["enabled"] is True
                 assert result["min_acu"] == 2
@@ -406,7 +406,7 @@ class TestAuroraConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_aurora_config()
                 assert result["enabled"] is False
                 assert result["min_acu"] == 0
@@ -418,7 +418,7 @@ class TestAuroraConfig:
         from cli.stacks import get_aurora_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             get_aurora_config()
@@ -430,7 +430,7 @@ class TestAuroraConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {"aurora_pgvector": {"enabled": False}}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_aurora_config(
                     {
                         "enabled": True,
@@ -455,7 +455,7 @@ class TestAuroraConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {"aurora_pgvector": {"enabled": True}}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_aurora_config({"enabled": False})
 
             result = json.loads(cdk_path.read_text())
@@ -468,7 +468,7 @@ class TestAuroraConfig:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_aurora_config({"enabled": True})
 
             result = json.loads(cdk_path.read_text())
@@ -479,7 +479,7 @@ class TestAuroraConfig:
         from cli.stacks import update_aurora_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             update_aurora_config({"enabled": True})
@@ -499,7 +499,7 @@ class TestFsxRefactored:
                 )
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_fsx_config()
                 assert result["enabled"] is True
                 assert result["storage_capacity_gib"] == 2400
@@ -511,7 +511,7 @@ class TestFsxRefactored:
             cdk_path = Path(tmpdir) / "cdk.json"
             cdk_path.write_text(json.dumps({"context": {"fsx_lustre": {"enabled": False}}}))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True, "storage_capacity_gib": 2400})
 
             result = json.loads(cdk_path.read_text())
@@ -534,7 +534,7 @@ class TestFsxRefactored:
                 )
             )
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_fsx_config("us-west-2")
                 assert result["storage_capacity_gib"] == 4800
                 assert result["is_region_specific"] is True

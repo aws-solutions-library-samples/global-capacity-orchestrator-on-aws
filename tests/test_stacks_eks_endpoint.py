@@ -70,7 +70,7 @@ class TestValidCidr:
 class TestEndpointSet:
     def _invoke(self, args: list[str], tmp_path: Any, context: dict[str, Any] | None = None):
         path = _cdk_json(tmp_path, context)
-        with patch("cli.stacks._find_cdk_json", return_value=path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=path):
             result = CliRunner().invoke(cli, ["stacks", "eks", "endpoint", "set", *args])
         return result, path
 
@@ -128,7 +128,7 @@ class TestEndpointSet:
 
     def test_confirmation_prompt_aborts_without_writing(self, tmp_path: Any) -> None:
         path = _cdk_json(tmp_path)
-        with patch("cli.stacks._find_cdk_json", return_value=path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=path):
             result = CliRunner().invoke(
                 cli,
                 ["stacks", "eks", "endpoint", "set", "PRIVATE"],
@@ -138,7 +138,7 @@ class TestEndpointSet:
         assert _written_context(path)["eks_cluster"] == {"endpoint_access": "PRIVATE"}
 
     def test_missing_cdk_json_is_a_clean_error(self, tmp_path: Any) -> None:
-        with patch("cli.stacks._find_cdk_json", return_value=None):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None):
             result = CliRunner().invoke(cli, ["stacks", "eks", "endpoint", "set", "PRIVATE", "-y"])
         assert result.exit_code == 1
         assert "cdk.json not found" in result.output
@@ -244,7 +244,7 @@ class TestEksClusterConfigHelpers:
         from cli.stacks import get_eks_cluster_config
 
         path = _cdk_json(tmp_path, {"eks_cluster": {"endpoint_access": "PUBLIC_AND_PRIVATE"}})
-        with patch("cli.stacks._find_cdk_json", return_value=path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=path):
             config = get_eks_cluster_config()
         assert config["endpoint_access"] == "PUBLIC_AND_PRIVATE"
         assert config["public_access_cidrs"] == []
@@ -262,7 +262,7 @@ class TestEksClusterConfigHelpers:
                 }
             },
         )
-        with patch("cli.stacks._find_cdk_json", return_value=path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=path):
             update_eks_cluster_config({"endpoint_access": "PUBLIC_AND_PRIVATE"})
         written = _written_context(path)["eks_cluster"]
         assert written["endpoint_access"] == "PUBLIC_AND_PRIVATE"

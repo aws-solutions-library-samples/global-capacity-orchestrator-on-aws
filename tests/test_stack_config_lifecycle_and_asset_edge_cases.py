@@ -1585,7 +1585,7 @@ def test_config_process_lock_wraps_posix_open_failure(tmp_path: Path) -> None:
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks.os, "open", side_effect=OSError("denied")),
+        patch.object(stacks.cdk_json.os, "open", side_effect=OSError("denied")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
     ):
@@ -2680,9 +2680,9 @@ def test_windows_config_lock_wraps_acquisition_failure(tmp_path: Path) -> None:
 
     handle = MagicMock()
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.cdk_json.os, "name", "nt"),
         patch.object(Path, "open", return_value=handle),
-        patch.object(stacks, "_acquire_file_lock", side_effect=OSError("busy")),
+        patch.object(stacks.cdk_json, "_acquire_file_lock", side_effect=OSError("busy")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
     ):
@@ -4622,10 +4622,10 @@ def test_windows_config_lock_releases_successful_lock(tmp_path: Path) -> None:
 
     handle = MagicMock()
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.cdk_json.os, "name", "nt"),
         patch.object(Path, "open", return_value=handle),
-        patch.object(stacks, "_acquire_file_lock") as acquire,
-        patch.object(stacks, "_release_file_lock") as release,
+        patch.object(stacks.cdk_json, "_acquire_file_lock") as acquire,
+        patch.object(stacks.cdk_json, "_release_file_lock") as release,
         stacks._config_process_lock(tmp_path),
     ):
         acquire.assert_called_once_with(
@@ -5422,7 +5422,7 @@ def test_feature_config_updates_global_and_regional_values_atomically(
 
     path = tmp_path / "cdk.json"
     path.write_text("{}", encoding="utf-8")
-    with patch.object(stacks, "_find_cdk_json", return_value=path):
+    with patch.object(stacks.feature_toggles, "_find_cdk_json", return_value=path):
         stacks._update_feature_config(
             "feature",
             {"enabled": False, "size": None, "mode": "fast"},
@@ -5449,13 +5449,15 @@ def test_feature_config_updates_global_and_regional_values_atomically(
 def test_observability_config_helpers_delegate_to_shared_feature_engine() -> None:
     import cli.stacks as stacks
 
-    with patch.object(stacks, "_get_feature_config", return_value={"enabled": True}) as get:
+    with patch.object(
+        stacks.feature_toggles, "_get_feature_config", return_value={"enabled": True}
+    ) as get:
         assert stacks.get_cluster_observability_config() == {"enabled": True}
     get.assert_called_once_with(
         "cluster_observability",
         stacks._CLUSTER_OBSERVABILITY_DEFAULTS,
     )
-    with patch.object(stacks, "_update_feature_config") as update:
+    with patch.object(stacks.feature_toggles, "_update_feature_config") as update:
         stacks.update_cluster_observability_config({"enabled": False})
     update.assert_called_once_with(
         "cluster_observability",
@@ -5591,9 +5593,9 @@ def test_posix_config_lock_closes_descriptor_after_acquisition_error(
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks.os, "open", return_value=31),
-        patch.object(stacks.os, "close") as close,
-        patch.object(stacks, "_acquire_posix_flock", side_effect=OSError("busy")),
+        patch.object(stacks.cdk_json.os, "open", return_value=31),
+        patch.object(stacks.cdk_json.os, "close") as close,
+        patch.object(stacks.cdk_json, "_acquire_posix_flock", side_effect=OSError("busy")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
     ):
@@ -6424,7 +6426,7 @@ def test_windows_config_lock_wraps_sidecar_open_failure(tmp_path: Path) -> None:
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.cdk_json.os, "name", "nt"),
         patch.object(Path, "open", side_effect=OSError("read only")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
@@ -6878,7 +6880,7 @@ def test_feature_config_updates_existing_global_and_regional_blocks(
         ),
         encoding="utf-8",
     )
-    with patch.object(stacks, "_find_cdk_json", return_value=path):
+    with patch.object(stacks.feature_toggles, "_find_cdk_json", return_value=path):
         stacks._update_feature_config(
             "feature",
             {"enabled": True, "mode": "existing"},

@@ -545,7 +545,7 @@ class TestUpdateFsxConfigEdgeCases:
             cdk_config = {}  # No context section
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True})
 
             with open(cdk_path, encoding="utf-8") as f:
@@ -569,7 +569,7 @@ class TestUpdateFsxConfigEdgeCases:
             }
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True, "storage_capacity_gib": 2400})
 
             with open(cdk_path, encoding="utf-8") as f:
@@ -595,7 +595,7 @@ class TestUpdateFsxConfigEdgeCases:
             }
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"storage_capacity_gib": None, "enabled": False})
 
             with open(cdk_path, encoding="utf-8") as f:

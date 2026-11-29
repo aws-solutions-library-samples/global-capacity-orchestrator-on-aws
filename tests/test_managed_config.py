@@ -442,7 +442,7 @@ class TestEngineWriteMechanics:
             keys.append(lock_key)
             yield
 
-        monkeypatch.setattr(stacks, "_config_process_lock", record)
+        monkeypatch.setattr(stacks.cdk_json, "_config_process_lock", record)
         with stacks._config_mutation_lock(link):
             pass
         with stacks._config_mutation_lock(real):
@@ -639,9 +639,9 @@ class TestEngineWriteMechanics:
             events.append(("release", str(lock_file.name), True))
 
         with (
-            patch.object(stacks.os, "name", "nt"),
-            patch.object(stacks, "_acquire_file_lock", side_effect=acquire),
-            patch.object(stacks, "_release_file_lock", side_effect=release),
+            patch.object(stacks.cdk_json.os, "name", "nt"),
+            patch.object(stacks.cdk_json, "_acquire_file_lock", side_effect=acquire),
+            patch.object(stacks.cdk_json, "_release_file_lock", side_effect=release),
             stacks._config_mutation_lock(cdk_json),
             stacks._config_mutation_lock(cdk_json),
         ):
@@ -674,8 +674,8 @@ class TestEngineWriteMechanics:
             successful_acquisitions.append(str(lock_file.name))
 
         with (
-            patch.object(stacks.os, "name", "nt"),
-            patch.object(stacks, "_acquire_file_lock", side_effect=fail_acquisition),
+            patch.object(stacks.cdk_json.os, "name", "nt"),
+            patch.object(stacks.cdk_json, "_acquire_file_lock", side_effect=fail_acquisition),
             pytest.raises(stacks.ConfigMutationLockError, match="configuration lock contention"),
             stacks._config_mutation_lock(cdk_json),
         ):
@@ -685,9 +685,9 @@ class TestEngineWriteMechanics:
         assert failed_handles[0].closed
 
         with (
-            patch.object(stacks.os, "name", "nt"),
-            patch.object(stacks, "_acquire_file_lock", side_effect=acquire),
-            patch.object(stacks, "_release_file_lock"),
+            patch.object(stacks.cdk_json.os, "name", "nt"),
+            patch.object(stacks.cdk_json, "_acquire_file_lock", side_effect=acquire),
+            patch.object(stacks.cdk_json, "_release_file_lock"),
             stacks._config_mutation_lock(cdk_json),
         ):
             pass
@@ -717,7 +717,7 @@ class TestEngineWriteMechanics:
             return loaded
 
         monkeypatch.setattr(managed_config, "_load_document", paused_load)
-        monkeypatch.setattr(stacks, "_find_cdk_json", lambda: cdk_json)
+        monkeypatch.setattr(stacks.feature_toggles, "_find_cdk_json", lambda: cdk_json)
 
         def managed_writer() -> None:
             try:

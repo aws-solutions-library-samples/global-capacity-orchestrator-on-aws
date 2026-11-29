@@ -139,6 +139,8 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `file_locks.py` | Interprocess file locks (`flock` on POSIX, `msvcrt` on Windows) with an announced, bounded wait |
 | `assets.py` | The generated Lambda assets: their build manifest and digests, published file modes, per-asset locks and atomic publication; the checkout readability preflight |
 | `asset_builds.py` | Building each generated Lambda asset (pip, a Docker context, `npm ci`) and syncing the shared Lambda sources; `prepare_cdk_assets` and `cdk_asset_consumer` |
+| `cdk_json.py` | The cdk.json transaction lock, `serialize_cdk_json` and atomic writes |
+| `feature_toggles.py` | `get_*_config` and `update_*_config` for the cdk.json feature blocks (FSx, PCS, HyperPod, EKS endpoint, Valkey, Aurora, analytics, cluster observability) |
 
 ## Installation
 

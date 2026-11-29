@@ -17,8 +17,8 @@ every mutation flows through one engine that guarantees:
 - **Idempotency**: re-adding a present value or removing an absent one is a
   reported no-op — no bytes are written, no timestamps churn.
 - **Atomicity**: writes go through the same tmp-file + ``os.replace`` dance
-  as the feature toggles in ``cli/stacks.py``, preserving the file mode, so a
-  crash can never leave a torn file.
+  as the feature toggles in ``cli/stacks/feature_toggles.py``, preserving the
+  file mode, so a crash can never leave a torn file.
 - **Auditability**: every mutation attempt logs a structured line on the
   ``gco.cli.managed_config`` logger; MCP exposure adds ``@audit_logged`` on
   top of that.

@@ -48,17 +48,16 @@ import site
 import stat
 import subprocess
 import time
-import uuid
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from threading import Event, Lock, RLock, Thread, current_thread, local, main_thread
+from threading import Event, Lock, Thread, current_thread, main_thread
 from types import FrameType
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import ClientError
 
@@ -129,6 +128,36 @@ from .base import (
     _StackOperationSafetyKwargs,
     logger,
 )
+from .cdk_json import (
+    _CONFIG_LOCK_FILENAME,
+    ConfigMutationLockError,
+    _atomic_write_bytes,
+    _config_mutation_lock,
+    _config_process_lock,
+    _find_cdk_json,
+    serialize_cdk_json,
+)
+from .feature_toggles import (
+    _CLUSTER_OBSERVABILITY_DEFAULTS,
+    _get_feature_config,
+    _update_feature_config,
+    get_analytics_config,
+    get_aurora_config,
+    get_cluster_observability_config,
+    get_eks_cluster_config,
+    get_fsx_config,
+    get_hyperpod_config,
+    get_pcs_config,
+    get_valkey_config,
+    update_analytics_config,
+    update_aurora_config,
+    update_cluster_observability_config,
+    update_eks_cluster_config,
+    update_fsx_config,
+    update_hyperpod_config,
+    update_pcs_config,
+    update_valkey_config,
+)
 from .file_locks import (
     _ASSET_LOCK_TIMEOUT_SECONDS_DEFAULT,
     _FILE_LOCK_RETRY_SECONDS,
@@ -158,16 +187,6 @@ from .file_locks import (
 if TYPE_CHECKING:
     from ..config import GCOConfig
 
-
-# Every writer that replaces cdk.json must participate in the same transaction
-# lock. The process-local RLock handles threads and nested feature updates; the
-# advisory process lock uses a stable directory descriptor on POSIX and a
-# persistent sidecar file on Windows, so it survives ``os.replace`` of the
-# configuration inode.
-_CONFIG_LOCK_FILENAME = ".gco-config.lock"
-_CONFIG_THREAD_LOCKS: dict[Path, Any] = {}
-_CONFIG_THREAD_LOCKS_GUARD = Lock()
-_CONFIG_LOCK_STATE = local()
 
 # Python packages ``app.py`` imports at CDK synth time. They ship in the
 # optional ``[cdk]`` extra (see pyproject.toml), NOT the base install, so a
@@ -225,137 +244,6 @@ _BACKUP_JOB_UNFINISHED_STATES = ("CREATED", "PENDING", "RUNNING")
 _STRICT_CHANGE_SET_INSPECTION_ATTEMPTS = 16
 _STRICT_CHANGE_SET_INSPECTION_RETRY_SECONDS = 2.0
 _LIVE_VALIDATION_PROVIDER_LOG_CONTEXT = "gco_live_validation_retain_provider_log_groups"
-
-
-def _atomic_write_bytes(target: Path, content: bytes, *, mode: int | None = None) -> None:
-    """Atomically restore exact bytes without exposing a partial configuration.
-
-    A symlinked ``target`` is resolved first, so the temporary file is created
-    next to the real file and replaces it. Replacing the link itself would turn
-    it into a regular file and leave the file it points at unchanged.
-    """
-    target = target.resolve()
-    temporary = target.with_name(f".{target.name}.tmp-{uuid.uuid4().hex}")
-    try:
-        temporary.write_bytes(content)
-        if mode is not None:
-            os.chmod(temporary, mode)
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def serialize_cdk_json(document: Mapping[str, Any]) -> bytes:
-    """Return the exact bytes the CLI stores for a cdk.json document.
-
-    Two-space indentation in insertion order keeps the ``_comment_*`` keys
-    and their placement; ``ensure_ascii=False`` keeps non-ASCII text, such as
-    the comments' em dashes and arrows, as UTF-8 rather than ``\\uXXXX``
-    escapes; the file ends with one newline. The feature toggles in this
-    module and the managed-configuration engine in ``cli/managed_config.py``
-    both write through it, so an edit changes only the keys it touches. Other
-    code that rewrites cdk.json imports it as
-    ``from cli.stacks import serialize_cdk_json``.
-    """
-    return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
-
-class ConfigMutationLockError(RuntimeError):
-    """The shared cdk.json transaction lock could not be acquired."""
-
-
-@contextmanager
-def _config_process_lock(lock_key: Path) -> Iterator[None]:
-    """Hold the platform-native process lock for one config directory."""
-    if os.name == "nt":
-        # Windows cannot open a directory for ``msvcrt.locking``. A persistent
-        # sidecar in that directory gives every CLI/MCP process the same stable
-        # inode even while cdk.json itself is atomically replaced.
-        lock_path = lock_key / _CONFIG_LOCK_FILENAME
-        lock_file: BinaryIO | None = None
-        try:
-            lock_file = lock_path.open("a+b")
-            _acquire_file_lock(lock_file, exclusive=True, purpose="configuration")
-        except OSError as exc:
-            if lock_file is not None:
-                lock_file.close()
-            raise ConfigMutationLockError(
-                f"could not lock configuration directory {lock_key}: {exc}"
-            ) from exc
-
-        try:
-            yield
-        finally:
-            assert lock_file is not None
-            try:
-                _release_file_lock(lock_file)
-            finally:
-                lock_file.close()
-        return
-
-    # Keep the POSIX directory lock: unlike a lock on cdk.json, the descriptor
-    # continues to identify the same object when an atomic writer replaces the
-    # configuration file.
-    import fcntl
-
-    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
-    flags |= getattr(os, "O_DIRECTORY", 0)
-    lock_fd: int | None = None
-    try:
-        lock_fd = os.open(lock_key, flags)
-        _acquire_posix_flock(
-            lock_fd,
-            lock_name=str(lock_key),
-            exclusive=True,
-            purpose="configuration",
-        )
-    except OSError as exc:
-        if lock_fd is not None:
-            os.close(lock_fd)
-        raise ConfigMutationLockError(
-            f"could not lock configuration directory {lock_key}: {exc}"
-        ) from exc
-
-    try:
-        yield
-    finally:
-        assert lock_fd is not None
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        finally:
-            os.close(lock_fd)
-
-
-@contextmanager
-def _config_mutation_lock(path: Path) -> Iterator[None]:
-    """Serialize a complete read/modify/replace transaction for ``path``.
-
-    POSIX locks the stable directory descriptor; Windows locks a persistent
-    sidecar in that directory. The directory is the real file's, with symlinks
-    resolved, so a writer that reaches cdk.json through a link and one that
-    names its target take the same lock. A thread-local held-set makes this
-    context reentrant, which is required by analytics teardown: it holds the
-    transaction across its temporary mutation and nested feature-toggle writes.
-    """
-    lock_key = path.resolve().parent
-    with _CONFIG_THREAD_LOCKS_GUARD:
-        thread_lock = _CONFIG_THREAD_LOCKS.setdefault(lock_key, RLock())
-
-    with thread_lock:
-        held_directories = getattr(_CONFIG_LOCK_STATE, "held_directories", None)
-        if held_directories is None:
-            held_directories = set()
-            _CONFIG_LOCK_STATE.held_directories = held_directories
-        if lock_key in held_directories:
-            yield
-            return
-
-        with _config_process_lock(lock_key):
-            held_directories.add(lock_key)
-            try:
-                yield
-            finally:
-                held_directories.discard(lock_key)
 
 
 @lru_cache(maxsize=1)
@@ -6612,351 +6500,6 @@ def get_stack_destroy_order(
     if keep_control_plane:
         return [*bridges, *regional]
     return [*monitoring, *bridges, *regional, *pre_regional]
-
-
-# =============================================================================
-# Feature toggle helpers
-# =============================================================================
-
-# The block ``gco stacks fsx enable`` creates when cdk.json has none. The
-# default SCRATCH_2 type takes no per-unit storage throughput, so none is
-# written; PERSISTENT types get theirs from the command (see
-# gco/fsx_lustre_config.py).
-_FSX_DEFAULTS: dict[str, Any] = {
-    "enabled": False,
-    "storage_capacity_gib": 1200,
-    "deployment_type": "SCRATCH_2",
-    "data_compression_type": "LZ4",
-    "import_path": None,
-    "export_path": None,
-    "auto_import_policy": "NEW_CHANGED_DELETED",
-}
-
-
-def _find_cdk_json() -> Path | None:
-    """Find cdk.json in current or parent directories."""
-    current = Path.cwd()
-    for parent in [current, *current.parents]:
-        cdk_path = parent / "cdk.json"
-        if cdk_path.exists():
-            return cdk_path
-    return None
-
-
-def get_fsx_config(region: str | None = None) -> dict[str, Any]:
-    """Get current FSx for Lustre configuration from cdk.json.
-
-    Args:
-        region: Optional region to get config for. If provided, checks for
-                region-specific overrides first.
-
-    Returns:
-        FSx configuration dictionary
-    """
-    return _get_feature_config("fsx_lustre", _FSX_DEFAULTS, region)
-
-
-def update_fsx_config(
-    settings: dict[str, Any], region: str | None = None, *, remove: Iterable[str] = ()
-) -> None:
-    """Update FSx for Lustre configuration in cdk.json.
-
-    Args:
-        settings: FSx settings to update
-        region: Optional region for region-specific config. If None, updates global config.
-        remove: Keys to delete from the block written (see :func:`_update_feature_config`).
-    """
-    _update_feature_config("fsx_lustre", settings, _FSX_DEFAULTS, region, remove=remove)
-
-
-_PCS_DEFAULTS: dict[str, Any] = {
-    "enabled": False,
-    "mode": "managed",
-    "cluster_id": None,
-    "endpoint_cidr": None,
-}
-
-
-def get_pcs_config(region: str | None = None) -> dict[str, Any]:
-    """Get the raw AWS PCS block from cdk.json (``pcs`` with the region's ``pcs_regions`` overlay).
-
-    The top-level keys only, as written; ``gco stacks pcs status`` and the
-    preflight validate the whole block through :mod:`gco.pcs_config`.
-    """
-    return _get_feature_config("pcs", _PCS_DEFAULTS, region)
-
-
-def update_pcs_config(settings: dict[str, Any], region: str | None = None) -> None:
-    """Update the AWS PCS block in cdk.json (global, or the region's overlay)."""
-    _update_feature_config("pcs", settings, _PCS_DEFAULTS, region)
-
-
-_HYPERPOD_DEFAULTS: dict[str, Any] = {
-    "enabled": False,
-    "cluster_name": None,
-    "availability_zone": None,
-}
-
-
-def get_hyperpod_config(region: str | None = None) -> dict[str, Any]:
-    """Get the raw SageMaker HyperPod block from cdk.json (``hyperpod`` with the region's overlay).
-
-    The top-level keys only, as written; ``gco stacks hyperpod status`` and
-    the preflight validate the whole block through :mod:`gco.hyperpod_config`.
-    """
-    return _get_feature_config("hyperpod", _HYPERPOD_DEFAULTS, region)
-
-
-def update_hyperpod_config(settings: dict[str, Any], region: str | None = None) -> None:
-    """Update the SageMaker HyperPod block in cdk.json (global, or the region's overlay)."""
-    _update_feature_config("hyperpod", settings, _HYPERPOD_DEFAULTS, region)
-
-
-# =============================================================================
-# EKS cluster access configuration (endpoint mode + CIDR allowlist)
-# =============================================================================
-
-_EKS_CLUSTER_DEFAULTS: dict[str, Any] = {
-    "endpoint_access": "PRIVATE",
-    "public_access_cidrs": [],
-    "developer_access": [],
-}
-
-
-def get_eks_cluster_config() -> dict[str, Any]:
-    """Get the current eks_cluster configuration from cdk.json.
-
-    Synth-time only: the values are read by ``gco/stacks/regional_stack.py``
-    at the next deploy. There is no per-region override — the block applies
-    to every regional cluster.
-    """
-    return _get_feature_config("eks_cluster", _EKS_CLUSTER_DEFAULTS, None)
-
-
-def update_eks_cluster_config(settings: dict[str, Any]) -> None:
-    """Update the eks_cluster configuration in cdk.json (config only)."""
-    _update_feature_config("eks_cluster", settings, _EKS_CLUSTER_DEFAULTS, None)
-
-
-# =============================================================================
-# Generic feature toggle helpers (used by FSx, Valkey, Aurora, and future features)
-# =============================================================================
-
-
-def _get_feature_config(
-    feature_key: str,
-    default_config: dict[str, Any],
-    region: str | None = None,
-) -> dict[str, Any]:
-    """Get configuration for a toggleable feature from cdk.json.
-
-    Args:
-        feature_key: The cdk.json context key (e.g. "valkey", "aurora_pgvector").
-        default_config: Default configuration values when the key is missing.
-        region: Optional region for region-specific overrides.
-
-    Returns:
-        Merged configuration dictionary.
-    """
-    cdk_json_path = _find_cdk_json()
-    if not cdk_json_path:
-        raise RuntimeError("cdk.json not found")
-
-    import json
-
-    with open(cdk_json_path, encoding="utf-8") as f:
-        cdk_config = json.load(f)
-
-    global_config = cdk_config.get("context", {}).get(feature_key, default_config)
-
-    if region:
-        region_key = f"{feature_key}_regions"
-        region_overrides = cdk_config.get("context", {}).get(region_key, {})
-        if region in region_overrides:
-            merged = {**global_config, **region_overrides[region]}
-            merged["region"] = region
-            merged["is_region_specific"] = True
-            return merged
-
-    result = {**default_config, **global_config}
-    result["is_region_specific"] = False
-    return result
-
-
-def _update_feature_config(
-    feature_key: str,
-    settings: dict[str, Any],
-    default_config: dict[str, Any],
-    region: str | None = None,
-    *,
-    remove: Iterable[str] = (),
-) -> None:
-    """Update configuration for a toggleable feature in cdk.json.
-
-    A ``None`` in ``settings`` leaves that key as it is (``enabled`` excepted,
-    which is always written); a key in ``remove`` is deleted from the block
-    written, unless ``settings`` gives it a value. Deleting a key from a
-    region's overlay makes the region inherit the global block's value.
-
-    Args:
-        feature_key: The cdk.json context key (e.g. "valkey", "aurora_pgvector").
-        settings: Settings to update.
-        default_config: Default configuration values when the key is missing.
-        region: Optional region for region-specific config.
-        remove: Keys to delete: settings a command leaves unset, so a value
-            written earlier does not linger, and deprecated keys.
-    """
-    cdk_json_path = _find_cdk_json()
-    if not cdk_json_path:
-        raise RuntimeError("cdk.json not found")
-
-    import json
-
-    with _config_mutation_lock(cdk_json_path):
-        with open(cdk_json_path, encoding="utf-8") as f:
-            cdk_config = json.load(f)
-
-        context = cdk_config.setdefault("context", {})
-        if region:
-            block = context.setdefault(f"{feature_key}_regions", {}).setdefault(region, {})
-        else:
-            block = context.setdefault(feature_key, {**default_config})
-        for key, value in settings.items():
-            if value is not None or key == "enabled":
-                block[key] = value
-        for key in remove:
-            if settings.get(key) is None:
-                block.pop(key, None)
-
-        _atomic_write_bytes(
-            cdk_json_path,
-            serialize_cdk_json(cdk_config),
-            mode=stat.S_IMODE(cdk_json_path.stat().st_mode),
-        )
-
-
-# =============================================================================
-# Valkey configuration
-# =============================================================================
-
-_VALKEY_DEFAULTS: dict[str, Any] = {
-    "enabled": False,
-    "max_data_storage_gb": 5,
-    "max_ecpu_per_second": 5000,
-    "snapshot_retention_limit": 1,
-}
-
-
-def get_valkey_config(region: str | None = None) -> dict[str, Any]:
-    """Get current Valkey Serverless configuration from cdk.json."""
-    return _get_feature_config("valkey", _VALKEY_DEFAULTS, region)
-
-
-def update_valkey_config(settings: dict[str, Any], region: str | None = None) -> None:
-    """Update Valkey Serverless configuration in cdk.json."""
-    _update_feature_config("valkey", settings, _VALKEY_DEFAULTS, region)
-
-
-# =============================================================================
-# Aurora pgvector configuration
-# =============================================================================
-
-_AURORA_DEFAULTS: dict[str, Any] = {
-    "enabled": False,
-    "min_acu": 0,
-    "max_acu": 16,
-    "backup_retention_days": 7,
-    "deletion_protection": False,
-}
-
-
-def get_aurora_config(region: str | None = None) -> dict[str, Any]:
-    """Get current Aurora pgvector configuration from cdk.json."""
-    return _get_feature_config("aurora_pgvector", _AURORA_DEFAULTS, region)
-
-
-def update_aurora_config(settings: dict[str, Any], region: str | None = None) -> None:
-    """Update Aurora pgvector configuration in cdk.json."""
-    _update_feature_config("aurora_pgvector", settings, _AURORA_DEFAULTS, region)
-
-
-# =============================================================================
-# Analytics environment configuration
-# =============================================================================
-
-_ANALYTICS_DEFAULTS: dict[str, Any] = {
-    "enabled": False,
-    "hyperpod": {"enabled": False},
-    "canvas": {"enabled": False},
-    "cognito": {"domain_prefix": None, "removal_policy": "destroy"},
-    "efs": {"removal_policy": "destroy"},
-}
-
-
-def get_analytics_config() -> dict[str, Any]:
-    """Get the analytics environment configuration from cdk.json.
-
-    The analytics stack is single-region by construction (lives in the
-    api-gateway region), so this helper does not accept a region argument.
-    Returned dict is the defaults merged with any operator overrides from
-    the ``context.analytics_environment`` block.
-    """
-    return _get_feature_config("analytics_environment", _ANALYTICS_DEFAULTS)
-
-
-def update_analytics_config(settings: dict[str, Any]) -> None:
-    """Update the analytics environment configuration in cdk.json.
-
-    Mirrors ``update_valkey_config`` / ``update_aurora_config``. Nested
-    keys under ``analytics_environment`` (``hyperpod``, ``canvas``,
-    ``cognito``, ``efs``) are merged one level deep rather
-    than replaced wholesale — ``enable --hyperpod`` must not clobber
-    ``cognito.removal_policy``.
-    """
-    _update_feature_config("analytics_environment", settings, _ANALYTICS_DEFAULTS)
-
-
-# =============================================================================
-# Cluster observability configuration
-# =============================================================================
-
-# Mirrors the on-by-default cdk.json cluster_observability block. Unlike the
-# other feature toggles this one defaults to enabled=True: a stock deploy
-# installs kube-prometheus-stack on every regional cluster and operators opt
-# out. The CDK side reads/validates the same block via
-# ConfigLoader.get_cluster_observability_config.
-_CLUSTER_OBSERVABILITY_DEFAULTS: dict[str, Any] = {
-    "enabled": True,
-    "grafana": {
-        "persistence_size": "10Gi",
-        "admin_user": "admin",
-        "admin_password_rotation_schedule": "0 4 1 * *",  # nosec B105  # cron schedule, not a password
-    },
-    "prometheus": {"persistence_size": "50Gi", "retention": "15d"},
-    "alertmanager": {"enabled": True, "persistence_size": "5Gi"},
-}
-
-
-def get_cluster_observability_config() -> dict[str, Any]:
-    """Get the cluster observability configuration from cdk.json.
-
-    Observability is per-region (installed on every regional cluster) but the
-    toggle itself is global, so this takes no region argument. Returns the
-    defaults merged with any operator overrides from the
-    ``context.cluster_observability`` block.
-    """
-    return _get_feature_config("cluster_observability", _CLUSTER_OBSERVABILITY_DEFAULTS)
-
-
-def update_cluster_observability_config(settings: dict[str, Any]) -> None:
-    """Update the cluster observability toggle in cdk.json.
-
-    ``gco monitoring enable`` / ``disable`` pass ``{"enabled": True/False}``;
-    the grafana/prometheus/alertmanager sub-blocks are left untouched so an
-    operator's sizing/retention/rotation overrides survive a disable/enable
-    cycle.
-    """
-    _update_feature_config("cluster_observability", settings, _CLUSTER_OBSERVABILITY_DEFAULTS)
 
 
 #: Every name the package re-exports: its public API, and the private helpers

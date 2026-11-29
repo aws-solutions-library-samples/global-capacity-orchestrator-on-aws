@@ -890,7 +890,7 @@ class TestFsxConfig:
             }
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_fsx_config()
                 assert result["enabled"] is True
                 assert result["storage_capacity_gib"] == 2400
@@ -904,7 +904,7 @@ class TestFsxConfig:
             cdk_config = {"context": {}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_fsx_config()
                 assert result["enabled"] is False
                 assert result["storage_capacity_gib"] == 1200
@@ -914,7 +914,7 @@ class TestFsxConfig:
         from cli.stacks import get_fsx_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             get_fsx_config()
@@ -928,7 +928,7 @@ class TestFsxConfig:
             cdk_config = {"context": {"fsx_lustre": {"enabled": False}}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True, "storage_capacity_gib": 2400})
 
             # Verify the file was updated
@@ -946,7 +946,7 @@ class TestFsxConfig:
             cdk_config = {"context": {"fsx_lustre": {"enabled": True}}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": False})
 
             with open(cdk_path, encoding="utf-8") as f:
@@ -962,7 +962,7 @@ class TestFsxConfig:
             cdk_config = {"context": {}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True})
 
             with open(cdk_path, encoding="utf-8") as f:
@@ -975,7 +975,7 @@ class TestFsxConfig:
         from cli.stacks import update_fsx_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             update_fsx_config({"enabled": True})
@@ -996,7 +996,7 @@ class TestFsxConfig:
             }
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 # Global config
                 global_config = get_fsx_config()
                 assert global_config["enabled"] is False
@@ -1022,7 +1022,7 @@ class TestFsxConfig:
             cdk_config = {"context": {"fsx_lustre": {"enabled": False}}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 # Enable for specific region
                 update_fsx_config({"enabled": True, "storage_capacity_gib": 2400}, "us-east-1")
 
