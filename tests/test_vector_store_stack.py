@@ -401,7 +401,7 @@ def _synth_regional(config):
 
     app = cdk.App()
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(GCORegionalStack, "_create_helm_installer_lambda", _mock_helm_installer),
     ):
         mock_image = MagicMock()

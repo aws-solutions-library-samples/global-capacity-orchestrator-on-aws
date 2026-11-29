@@ -348,7 +348,7 @@ class _PersistentOnConfigLoader(MockConfigLoader):
 def _regional_stack_with_the_bucket() -> tuple[GCORegionalStack, dict[str, Any]]:
     app = cdk.App()
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",

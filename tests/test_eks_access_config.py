@@ -66,7 +66,7 @@ def _synth_stack(eks_cluster: dict[str, Any] | None = None) -> GCORegionalStack:
 
     with (
         patch.object(MockConfigLoader, "get_eks_cluster_config", lambda self: dict(merged)),
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",

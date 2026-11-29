@@ -752,7 +752,7 @@ class TestRegionalStackSynthesis:
 
         # Mock DockerImageAsset and _create_helm_installer_lambda to avoid Docker dependency
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -802,7 +802,7 @@ class TestRegionalStackSynthesis:
         assert config.get_cluster_config("us-east-1").kubernetes_version == expected_version
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -844,7 +844,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -934,7 +934,7 @@ class TestRegionalStackSynthesis:
         app = cdk.App()
         config = MockConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -987,7 +987,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1040,7 +1040,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1098,7 +1098,7 @@ class TestRegionalStackSynthesis:
         config = ConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1166,7 +1166,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1250,7 +1250,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1282,7 +1282,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1320,7 +1320,7 @@ class TestRegionalStackSynthesis:
         app = cdk.App()
         config = MockConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1385,7 +1385,7 @@ class TestRegionalStackSynthesis:
         app = cdk.App()
         config = MockConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1488,7 +1488,7 @@ class TestRegionalStackSynthesis:
         app = cdk.App()
         config = MockConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1613,7 +1613,7 @@ class TestRegionalStackSynthesis:
         config = ConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1705,7 +1705,7 @@ class TestRegionalStackSynthesis:
         app = cdk.App(context=context)
         config = ConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1772,7 +1772,7 @@ class TestRegionalStackSynthesis:
         config = ConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1854,7 +1854,7 @@ class TestRegionalStackSynthesis:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1892,7 +1892,7 @@ class TestRegionalStackWithFsx:
         config = MockConfigLoader(app, fsx_enabled=True)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1924,7 +1924,7 @@ class TestRegionalStackWithFsx:
         config = MockConfigLoader(app, fsx_enabled=False)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -1997,7 +1997,7 @@ class TestAwsCustomResourceSharedRole:
         config = MockConfigLoader(app, fsx_enabled=fsx_enabled)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2276,7 +2276,7 @@ class TestServiceAccountRoleSecretSuppression:
         config = MockConfigLoader(app, fsx_enabled=fsx_enabled)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2346,7 +2346,7 @@ class TestRegionalStackGetters:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2379,7 +2379,7 @@ class TestRegionalStackGetters:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2438,7 +2438,7 @@ class TestRegionalStackFsxConfigurations:
         config = PersistentFsxConfig(app, fsx_enabled=True)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2490,7 +2490,7 @@ class TestRegionalStackFsxConfigurations:
         config = S3ImportFsxConfig(app, fsx_enabled=True)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2534,7 +2534,7 @@ class TestRegionalStackFsxConfigurations:
         config = S3ExportFsxConfig(app, fsx_enabled=True)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2579,7 +2579,7 @@ class TestRegionalStackFsxConfigurations:
         config = Persistent2FsxConfig(app, fsx_enabled=True)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -2634,7 +2634,7 @@ class TestRegionalStackFsxConfigurations:
         config = Persistent2DefaultThroughputConfig(app, fsx_enabled=True)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3021,7 +3021,7 @@ class TestValkeyCache:
 
         app = cdk.App()
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3141,7 +3141,7 @@ class TestAuroraPgvector:
         config = AuroraConfig(app, aurora_on=aurora_enabled)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3351,7 +3351,7 @@ class TestClusterSharedBucketRegionalIntegration:
         config = MockConfigLoader(app)
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3651,7 +3651,7 @@ class TestRegionalStackVolcanoImageMirror:
 
         config = MockConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3774,7 +3774,7 @@ class TestRegionalStackEksControlPlaneAzExclusion:
             }
         )
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3845,7 +3845,7 @@ class TestRegionalStackEksControlPlaneAzExclusion:
             }
         )
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 rs.GCORegionalStack,
                 "_create_helm_installer_lambda",
@@ -3894,7 +3894,7 @@ class TestAddonTolerationShapes:
         app = cdk.App()
         config = MockConfigLoader(app)
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",

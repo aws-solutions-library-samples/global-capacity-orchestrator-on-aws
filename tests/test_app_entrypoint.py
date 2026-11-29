@@ -130,7 +130,7 @@ def _run_main(
         raise AssertionError(f"synthesis must not construct an AWS client: {args} {kwargs}")
 
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(GCORegionalStack, "_resolve_unsupported_az_names", return_value=[]),
         patch("boto3.client", _no_aws),
     ):

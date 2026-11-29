@@ -133,7 +133,7 @@ def _synth(
     app = cdk.App(context={**_AZ_CONTEXT, **(context or {})})
     config = _HyperpodConfig(app, hyperpod=hyperpod)
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
@@ -204,7 +204,7 @@ class TestHyperpodOff:
         config = MockConfigLoader(app)
         assert not hasattr(config, "get_hyperpod_config")
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 rs.GCORegionalStack,
                 "_create_helm_installer_lambda",

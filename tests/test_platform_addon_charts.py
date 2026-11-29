@@ -445,7 +445,7 @@ def _synth(helm: dict[str, Any] | None) -> tuple[RS, dict[str, Any]]:
         patch.object(
             MockConfigLoader, "get_argocd_config", lambda self: copy.deepcopy(argocd), create=True
         ),
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(RS, "_create_helm_installer_lambda", _SynthFixtures._mock_helm_installer),
     ):
         mock_image = MagicMock()

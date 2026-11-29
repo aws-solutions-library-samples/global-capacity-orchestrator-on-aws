@@ -273,7 +273,9 @@ class TestShippedRepository:
 
     def test_every_discovered_service_is_built_by_the_regional_stack(self) -> None:
         """A stage with no asset is dead weight; an asset with no stage fails synth."""
-        source = (REPO_ROOT / "gco" / "stacks" / "regional_stack.py").read_text(encoding="utf-8")
+        source = (REPO_ROOT / "gco" / "stacks" / "regional" / "images.py").read_text(
+            encoding="utf-8"
+        )
         built = set(re.findall(r'_service_image_asset\(\s*"\w+",\s*"([a-z0-9-]+)"', source))
         assert built == set(discover_services())
 
@@ -281,7 +283,7 @@ class TestShippedRepository:
     def test_each_service_asset_builds_its_own_stage_with_its_build_arg(self, service: str) -> None:
         from gco.stacks import regional_stack
 
-        with patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as image_asset:
+        with patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as image_asset:
             asset = regional_stack.GCORegionalStack._service_image_asset(
                 object(),  # type: ignore[arg-type]  # the stand-in asset needs no real scope
                 "ServiceImage",
@@ -300,7 +302,7 @@ class TestShippedRepository:
         from gco.stacks import regional_stack
 
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as image_asset,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as image_asset,
             pytest.raises(ValueError, match=r"has no service stage 'no-such-service'"),
         ):
             regional_stack.GCORegionalStack._service_image_asset(

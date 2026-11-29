@@ -105,7 +105,7 @@ def _synth(
     app = cdk.App(context=context or {})
     config = _PcsConfig(app, pcs=pcs, slurm=slurm, fsx_enabled=fsx_enabled)
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",

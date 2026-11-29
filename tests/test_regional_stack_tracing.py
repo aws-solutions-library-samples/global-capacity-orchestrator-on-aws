@@ -198,7 +198,7 @@ def _synth(config_factory, *, context: dict[str, Any] | None = None, name: str):
     app = cdk.App(context=context or {})
     config = config_factory(app)
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",

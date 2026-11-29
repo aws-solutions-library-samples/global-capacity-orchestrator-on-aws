@@ -198,7 +198,7 @@ def _synthesize(
     )
 
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as docker_asset,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as docker_asset,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",

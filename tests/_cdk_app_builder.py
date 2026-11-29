@@ -75,7 +75,7 @@ def offline_image_assets() -> Iterator[MagicMock]:
     image is staged from ``lambda/helm-installer-build`` without Docker, so it is
     left real.
     """
-    with patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as image_asset:
+    with patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as image_asset:
         image_asset.return_value.image_uri = STAND_IN_IMAGE_URI
         yield image_asset
 

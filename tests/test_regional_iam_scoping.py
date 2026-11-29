@@ -304,7 +304,7 @@ def test_partitions_without_global_accelerator_grant_no_ga_action():
 
     app = cdk.App()
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",
