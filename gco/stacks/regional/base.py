@@ -150,6 +150,10 @@ class RegionalStackBase(Stack):
         # eks_addons.py
         def _create_fsx_csi_driver_addon(self, file_system: fsx.CfnFileSystem) -> None: ...
 
+        # helm_values.py
+        def _helm_chart_value_overrides_json(self) -> str: ...
+        def _get_enabled_helm_charts(self) -> list[str]: ...
+
     @staticmethod
     def _create_irsa_role(
         scope: RegionalStackBase,

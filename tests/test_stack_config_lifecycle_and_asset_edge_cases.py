@@ -1894,6 +1894,7 @@ def test_mcp_addons_status_without_selector_uses_default_cli_behavior() -> None:
 
 def test_regional_stack_pure_validation_guards() -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import helm_installer
 
     with pytest.raises(ValueError, match="must be true or false"):
         regional._explicit_context_bool(object(), key="flag")
@@ -1901,17 +1902,17 @@ def test_regional_stack_pure_validation_guards() -> None:
         regional._validated_resource_quota({"max_cpu": "-1"})
 
     with (
-        patch.object(regional.yaml, "safe_load", return_value=[]),
+        patch.object(helm_installer.yaml, "safe_load", return_value=[]),
         pytest.raises(RuntimeError, match="must be an object"),
     ):
         regional._load_helm_chart_order()
     with (
-        patch.object(regional.yaml, "safe_load", return_value={"charts": {}}),
+        patch.object(helm_installer.yaml, "safe_load", return_value={"charts": {}}),
         pytest.raises(RuntimeError, match="non-empty charts object"),
     ):
         regional._load_helm_chart_order()
     with (
-        patch.object(regional.yaml, "safe_load", return_value={"charts": {"": {}}}),
+        patch.object(helm_installer.yaml, "safe_load", return_value={"charts": {"": {}}}),
         pytest.raises(RuntimeError, match="invalid chart name"),
     ):
         regional._load_helm_chart_order()
@@ -6133,11 +6134,11 @@ def test_regional_stack_vector_store_disabled_skips_manifest_replacements() -> N
 
 
 def test_regional_stack_single_lbc_chart_skips_non_lbc_chain() -> None:
-    from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import helm_installer
     from tests import test_regional_stack_feature_gap_coverage as helper
 
     with patch.object(
-        regional,
+        helm_installer,
         "_load_helm_chart_order",
         return_value=["aws-load-balancer-controller"],
     ):

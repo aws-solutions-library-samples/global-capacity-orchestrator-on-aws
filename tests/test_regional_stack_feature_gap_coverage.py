@@ -31,6 +31,7 @@ from gco.stacks.aws_load_balancer_controller_policy import (
     aws_load_balancer_controller_policy_document,
 )
 from gco.stacks.constants import VALKEY_MAJOR_ENGINE_VERSION
+from gco.stacks.regional import helm_installer
 from tests._cfn_json import decode_cfn_json
 from tests._lambda_imports import load_lambda_module
 from tests.test_regional_stack import MockConfigLoader
@@ -348,7 +349,7 @@ def test_chart_order_loader_preserves_safety_order_and_fails_closed():
         rs._load_helm_chart_order()
 
     with (
-        patch.object(rs.yaml, "safe_load", return_value={"charts": ["not-a-mapping"]}),
+        patch.object(helm_installer.yaml, "safe_load", return_value={"charts": ["not-a-mapping"]}),
         pytest.raises(RuntimeError, match="non-empty charts object"),
     ):
         rs._load_helm_chart_order()
