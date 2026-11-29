@@ -1598,7 +1598,7 @@ def test_known_cloudformation_regions_delegates() -> None:
     stacks._known_cloudformation_regions.cache_clear()
     try:
         with patch.object(
-            stacks, "known_cloudformation_regions", return_value=frozenset({"test-1"})
+            stacks.regions, "known_cloudformation_regions", return_value=frozenset({"test-1"})
         ) as known:
             assert stacks._known_cloudformation_regions() == frozenset({"test-1"})
         known.assert_called_once_with()
@@ -3994,7 +3994,7 @@ def test_regional_api_region_validation_and_authoritative_config(
 
     stacks._known_cloudformation_regions.cache_clear()
     with patch.object(
-        stacks,
+        stacks.regions,
         "_known_cloudformation_regions",
         return_value=frozenset({"us-east-1", "us-west-2"}),
     ):
@@ -4039,7 +4039,7 @@ def test_regional_api_region_validation_and_authoritative_config(
             }
         }
         (tmp_path / "cdk.json").write_text(json.dumps(valid), encoding="utf-8")
-        with patch.object(stacks, "validated_deployment_partition", return_value="aws"):
+        with patch.object(stacks.regions, "validated_deployment_partition", return_value="aws"):
             assert stack_manager._configured_regional_api_regions() == (
                 frozenset({"us-east-1"}),
                 "aws",
@@ -4055,7 +4055,7 @@ def test_orphan_regional_api_requires_absence_and_matching_partition(
     stack_manager._configured_regional_api_regions = MagicMock(
         return_value=(frozenset({"us-east-1"}), "aws")
     )
-    with patch.object(stacks, "validated_deployment_partition", return_value="aws"):
+    with patch.object(stacks.regions, "validated_deployment_partition", return_value="aws"):
         assert (
             stack_manager._get_orphan_regional_api_region("gco-regional-api-us-west-2")
             == "us-west-2"
@@ -4069,7 +4069,7 @@ def test_orphan_regional_api_requires_absence_and_matching_partition(
         frozenset({"us-east-1"}),
         "aws",
     )
-    with patch.object(stacks, "validated_deployment_partition", return_value="aws-us-gov"):
+    with patch.object(stacks.regions, "validated_deployment_partition", return_value="aws-us-gov"):
         assert stack_manager._get_orphan_regional_api_region("gco-regional-api-us-west-2") is None
 
 
@@ -4746,7 +4746,7 @@ def test_regional_api_validation_fails_closed_on_metadata_errors(
     import cli.stacks as stacks
 
     with patch.object(
-        stacks,
+        stacks.regions,
         "_known_cloudformation_regions",
         side_effect=RuntimeError("metadata unavailable"),
     ):
@@ -4757,7 +4757,7 @@ def test_regional_api_validation_fails_closed_on_metadata_errors(
         return_value=(frozenset({"us-east-1"}), "aws")
     )
     with patch.object(
-        stacks,
+        stacks.regions,
         "validated_deployment_partition",
         side_effect=ValueError("unknown region"),
     ):

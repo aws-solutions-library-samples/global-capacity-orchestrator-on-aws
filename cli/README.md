@@ -143,6 +143,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `feature_toggles.py` | `get_*_config` and `update_*_config` for the cdk.json feature blocks (FSx, PCS, HyperPod, EKS endpoint, Valkey, Aurora, analytics, cluster observability) |
 | `ordering.py` | Stack classification by name, `get_stack_deployment_order`, `get_stack_destroy_order` and the destroy phases |
 | `addons.py` | Add-on status records read from SSM (`read_addon_status`) |
+| `regions.py` | The Region each stack is deployed to and destroyed in; orphaned regional API bridges |
 
 ## Installation
 

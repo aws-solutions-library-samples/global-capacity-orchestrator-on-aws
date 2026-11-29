@@ -994,7 +994,7 @@ class TestGetDeployRegion:
         mgr = self._make_manager()
         mgr.project_root = tmp_path
         with patch(
-            "cli.stacks._known_cloudformation_regions",
+            "cli.stacks.regions._known_cloudformation_regions",
             return_value=frozenset({"us-east-1", "us-east-2", "us-west-2"}),
         ):
             assert mgr._get_deploy_region("gco-regional-api-us-west-2") is None
@@ -1009,7 +1009,7 @@ class TestGetDeployRegion:
         mgr = self._make_manager()
         mgr.config.project_name = "foo"
         with patch(
-            "cli.stacks._known_cloudformation_regions",
+            "cli.stacks.regions._known_cloudformation_regions",
             return_value=frozenset({"us-east-1", "us-west-2"}),
         ):
             assert mgr._get_deploy_region("foo-regional-api-bar") is None
@@ -1164,7 +1164,7 @@ class TestDestroyTimeoutAndReconciliation:
                 return_value={"regional": ["us-east-1"]},
             ),
             patch(
-                "cli.stacks._known_cloudformation_regions",
+                "cli.stacks.regions._known_cloudformation_regions",
                 return_value=frozenset({"us-east-1", "us-west-2"}),
             ),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1230,7 +1230,7 @@ class TestDestroyTimeoutAndReconciliation:
                 return_value={"regional": [configured_region]},
             ),
             patch(
-                "cli.stacks._known_cloudformation_regions",
+                "cli.stacks.regions._known_cloudformation_regions",
                 return_value=frozenset(
                     {
                         "us-east-1",
@@ -1270,7 +1270,7 @@ class TestDestroyTimeoutAndReconciliation:
                 return_value={"regional": ["cn-north-1"]},
             ),
             patch(
-                "cli.stacks._known_cloudformation_regions",
+                "cli.stacks.regions._known_cloudformation_regions",
                 return_value=frozenset({"us-east-1", "us-west-2", "cn-north-1"}),
             ),
             patch(
@@ -1304,7 +1304,7 @@ class TestDestroyTimeoutAndReconciliation:
                 return_value={"regional": ["us-east-1"]},
             ),
             patch(
-                "cli.stacks._known_cloudformation_regions",
+                "cli.stacks.regions._known_cloudformation_regions",
                 return_value=frozenset({"us-east-1", "us-west-2"}),
             ),
             patch.object(
@@ -1384,7 +1384,7 @@ class TestDestroyTimeoutAndReconciliation:
         config = MagicMock(project_name="acme", api_gateway_region="us-east-1")
         manager = StackManager(config, project_root=tmp_path)
         with patch(
-            "cli.stacks._known_cloudformation_regions",
+            "cli.stacks.regions._known_cloudformation_regions",
             return_value=frozenset({"us-east-1", "us-west-2"}),
         ):
             assert manager._get_orphan_regional_api_region("acme-regional-api-us-west-2") is None
@@ -1397,7 +1397,7 @@ class TestDestroyTimeoutAndReconciliation:
         config = MagicMock(project_name="acme", api_gateway_region="us-east-1")
         manager = StackManager(config, project_root=tmp_path)
         with patch(
-            "cli.stacks._known_cloudformation_regions",
+            "cli.stacks.regions._known_cloudformation_regions",
             return_value=frozenset({"us-west-2"}),
         ):
             assert manager._get_orphan_regional_api_region("acme-regional-api-us-west-2") is None
@@ -1411,7 +1411,7 @@ class TestDestroyTimeoutAndReconciliation:
         manager = StackManager(config, project_root=tmp_path)
         with (
             patch(
-                "cli.stacks._known_cloudformation_regions",
+                "cli.stacks.regions._known_cloudformation_regions",
                 return_value=frozenset({"us-west-2"}),
             ),
             patch("pathlib.Path.read_text", side_effect=OSError("denied")),
