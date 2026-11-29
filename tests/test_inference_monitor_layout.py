@@ -109,6 +109,8 @@ def test_every_exported_name_resolves() -> None:
 
 def test_every_module_logs_through_the_entry_modules_logger() -> None:
     for path in _monitor_files():
+        # The names come from the repository's own gco/services/ listing.
+        # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
         module = importlib.import_module(f"gco.services.{path.stem}")
         if path.stem not in ("inference_monitor", "inference_monitor_base"):
             assert "getLogger(" not in path.read_text(encoding="utf-8"), path.name
