@@ -1007,6 +1007,15 @@ process.
     edit to that policy in the same PR.
 - Keep it up-to-date with code changes
 
+Write prose one sentence per line.
+A diff and a review comment then point at the sentence that changed, not at a whole rewrapped paragraph.
+markdownlint's `MD013` rule (configured in [`.github/config/.markdownlint-cli2.yaml`](.github/config/.markdownlint-cli2.yaml), run by `npm run lint:markdown`) caps a line at 400 characters, about 60 words, which fits nearly every sentence.
+Break a sentence that runs longer after a clause: a semicolon, a colon, a dash or a comma.
+Never break inside an inline code span or a link, indent a list item's continuation lines to the item's text, and start every line of a blockquote with `>`.
+Tables, code blocks and headings are exempt, because they cannot be split without changing what they render.
+Paragraphs already wrapped at a fixed width can stay as they are.
+Text a generator writes, between a pair of BEGIN and END marker comments or in a file whose header says it is generated, is changed in the generator's source and then regenerated.
+
 ## Code Review Guidelines
 
 ### For Authors
