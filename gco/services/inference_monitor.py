@@ -68,6 +68,16 @@ from gco.models.inference_models import (
     INSTANCE_TYPE_NODE_LABEL,
     SGLANG_UNSUPPORTED_GPU_NAMES,
 )
+from gco.services.inference_monitor_base import (
+    _LEADER_EPOCH_ANNOTATION,
+    _LIFECYCLE_ANNOTATION,
+    _REGION_GENERATION_ANNOTATION,
+    ForeignEndpointResourceError,
+    InferenceMonitorBase,
+    ReconcileAuthority,
+    ReconcileFencedError,
+    ResourceCleanupResult,
+)
 from gco.services.inference_store import InferenceEndpointStore, endpoint_object_names
 from gco.services.k8s_client import BoundedApiClient, k8s_api_timeout_from_env
 from gco.services.leader_lease import LEASE_REQUEST_TIMEOUT, LeaseObserver
@@ -79,6 +89,91 @@ from gco.services.structured_logging import configure_structured_logging
 #     (PNG: ``diagrams/code_diagrams/gco/services/inference_monitor.InferenceMonitor__reconcile_endpoint_authorized.png``)
 # After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
+
+# The names tests and the CI workflows import from this module, the service's
+# entry point. The ones the ``inference_monitor_*`` modules define are imported
+# above so they stay importable from here.
+__all__ = [
+    "ADMIN_API_KEY_SECRET_DATA_KEY",
+    "AWS_CLI_IMAGE",
+    "EFA_NODE_SELECTOR_KEY",
+    "EFA_NODE_SELECTOR_VALUE",
+    "EFA_RESOURCE_NAME",
+    "ENDPOINT_NAME_LABEL",
+    "ENDPOINT_TLS_MOUNT_DIR",
+    "ENDPOINT_TLS_PORT",
+    "ENDPOINT_TLS_PORT_NAME",
+    "ENDPOINT_TLS_PROXY_CONFIG_MOUNT_DIR",
+    "ENDPOINT_TLS_PROXY_CONTAINER",
+    "ENDPOINT_TLS_PROXY_DIGEST_ANNOTATION",
+    "ENDPOINT_TLS_PROXY_IMAGE",
+    "ENDPOINT_TLS_PROXY_IMAGE_ENV",
+    "ENDPOINT_TLS_PROXY_SCRIPT_FILENAME",
+    "ENDPOINT_TLS_PROXY_SCRIPT_PATH",
+    "ENDPOINT_TLS_PROXY_SCRIPT_VOLUME",
+    "ENDPOINT_TLS_SECRET",
+    "ENDPOINT_TLS_VOLUME",
+    "INFERENCE_POD_SELECTOR",
+    "INTERNAL_CA_KEY",
+    "INTERNAL_CA_VOLUME",
+    "LEADER_LEASE_NAME",
+    "LEASE_DURATION_INTERVALS",
+    "MAX_BOOTSTRAP_PORT",
+    "MIN_BOOTSTRAP_PORT",
+    "MODEL_POD_TERMINATION_GRACE_SECONDS",
+    "MOONCAKE_BOOTSTRAP_BASE_PORT",
+    "MOONCAKE_CONFIG_DIGEST_ANNOTATION",
+    "MOONCAKE_EFA_NODE_SELECTOR_KEY",
+    "MOONCAKE_EFA_NODE_SELECTOR_VALUE",
+    "MOONCAKE_MASTER_READY_TIMEOUT_SECONDS",
+    "MOONCAKE_MASTER_SERVICE",
+    "NETWORK_POLICY_INFERENCE_INTERNAL",
+    "NETWORK_POLICY_POD_TO_MASTER",
+    "NETWORK_POLICY_POD_TO_METADATA",
+    "NETWORK_POLICY_RDMA_BOOTSTRAP",
+    "PASS_STALL_INTERVALS",
+    "PD_PROXY_ADMIN_API_KEY_ENV",
+    "PD_PROXY_CA_FILE",
+    "PD_PROXY_PORT",
+    "PD_PROXY_ROLE_LABEL",
+    "PD_PROXY_SCRIPT_FILENAME",
+    "PD_PROXY_SCRIPT_PATH",
+    "SKIP_CONTAINERS_ANNOTATION",
+    "VLLM_MOONCAKE_BOOTSTRAP_PORT_ENV",
+    "_LEADER_EPOCH_ANNOTATION",
+    "_LIFECYCLE_ANNOTATION",
+    "_REGION_GENERATION_ANNOTATION",
+    "AdminApiKeySecretError",
+    "EndpointTLSProxy",
+    "ForeignEndpointResourceError",
+    "InferenceMonitor",
+    "MasterReadinessGate",
+    "NetworkPolicyApplyError",
+    "ReconcileAuthority",
+    "ReconcileFencedError",
+    "RegionServicesResolution",
+    "RegionalScopeResolution",
+    "ResourceCleanupResult",
+    "RoleStatusReport",
+    "_inference_service_selector",
+    "_legacy_ingress_names",
+    "_merge_skip_containers",
+    "_model_server_port",
+    "_pd_proxy_health_probe",
+    "_regional_shared_ssm_parameter_prefix",
+    "_released_tls_proxy_digests",
+    "_resolved_mooncake_transfer",
+    "_service_publishes_only_tls",
+    "_vllm_args_name_model",
+    "apply_efa_scheduling",
+    "bootstrap_port_for_worker",
+    "build_endpoint_tls_proxy",
+    "build_kv_transfer_config",
+    "create_inference_monitor_from_env",
+    "main",
+    "mooncake_config_digest",
+    "render_mooncake_config",
+]
 
 
 logging.basicConfig(
@@ -543,10 +638,6 @@ class RegionStatusConditions(TypedDict, total=False):
     expected_deletion_generation: str
 
 
-_LIFECYCLE_ANNOTATION = "gco.io/lifecycle-id"
-_REGION_GENERATION_ANNOTATION = "gco.io/region-generation"
-_LEADER_EPOCH_ANNOTATION = "gco.io/leader-epoch"
-
 # Reconcile intervals a leader pass may go without finishing an endpoint before
 # the monitor stops renewing its Lease (150 s at the default 15 s interval).
 # Every Kubernetes call is bounded by K8S_API_TIMEOUT (30 s; urllib3 retries a
@@ -587,21 +678,6 @@ def _legacy_ingress_names(endpoint_name: str) -> tuple[str, str]:
     return f"inference-{endpoint_name}", f"inference-{endpoint_name}-proxy"
 
 
-class ReconcileFencedError(RuntimeError):
-    """The caller no longer owns the endpoint or leader epoch it read."""
-
-
-class ForeignEndpointResourceError(RuntimeError):
-    """An object at one of this endpoint's names belongs to another endpoint.
-
-    Raised for an object labelled for a different endpoint, and for an
-    unlabelled one (created before the label existed) of another lifecycle
-    whose name another endpoint also derives. Such an object is never patched,
-    claimed or deleted: cleanup treats it as absent, and creating this
-    endpoint's own object under the name fails with this error.
-    """
-
-
 class RoleStatusReport(NamedTuple):
     """The region status :meth:`InferenceMonitor._report_role_status` wrote.
 
@@ -615,27 +691,6 @@ class RoleStatusReport(NamedTuple):
 
 
 @dataclass(frozen=True)
-class ReconcileAuthority:
-    """Immutable authority carried by one endpoint reconciliation pass."""
-
-    endpoint_name: str
-    lifecycle_id: str
-    region_generation: str
-    leader_epoch: str
-    deletion_generation: str | None = None
-    deleting: bool = False
-    region_removed: bool = False
-
-    @property
-    def annotations(self) -> dict[str, str]:
-        return {
-            _LIFECYCLE_ANNOTATION: self.lifecycle_id,
-            _REGION_GENERATION_ANNOTATION: self.region_generation,
-            _LEADER_EPOCH_ANNOTATION: self.leader_epoch,
-        }
-
-
-@dataclass(frozen=True)
 class EndpointResourceInventory:
     """Deterministic names of every top-level Kubernetes object owned by an endpoint."""
 
@@ -646,32 +701,6 @@ class EndpointResourceInventory:
     config_maps: tuple[str, ...]
     legacy_ingresses: tuple[str, ...]
     generated_admin_secret: str
-
-
-@dataclass(frozen=True)
-class ResourceCleanupResult:
-    """Observed result of one idempotent endpoint cleanup pass.
-
-    A successful Kubernetes delete only starts asynchronous deletion. ``pending``
-    therefore contains objects still returned by a read-after-delete, while
-    ``errors`` contains sanitized request failures. Cleanup is complete only
-    when every owned object is independently observed absent and no request
-    failed during the pass.
-    """
-
-    pending: tuple[str, ...] = ()
-    errors: tuple[str, ...] = ()
-    resources_found: bool = False
-
-    @property
-    def complete(self) -> bool:
-        return not self.pending and not self.errors
-
-    @property
-    def error_message(self) -> str | None:
-        if not self.errors:
-            return None
-        return "Endpoint cleanup could not be completed: " + "; ".join(self.errors)
 
 
 def _resolved_mooncake_transfer(mooncake: dict[str, Any]) -> tuple[str, str]:
@@ -1518,7 +1547,7 @@ def _pd_proxy_health_probe(*, liveness: bool) -> client.V1Probe:
     )
 
 
-class InferenceMonitor:
+class InferenceMonitor(InferenceMonitorBase):
     """
     Reconciliation controller for inference endpoints.
 
