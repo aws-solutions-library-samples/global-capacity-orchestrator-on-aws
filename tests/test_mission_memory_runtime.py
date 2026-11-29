@@ -55,7 +55,6 @@ from gco_mcp.mission.memory import (
     MissionMemoryStore,
     MissionMemoryUnavailableError,
 )
-
 from tests._aws import client_error
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent

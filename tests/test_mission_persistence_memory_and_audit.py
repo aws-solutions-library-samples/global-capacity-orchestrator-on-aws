@@ -11,9 +11,8 @@ from typing import Any
 import pytest
 from botocore.exceptions import EndpointConnectionError
 
-from tests._aws import client_error
-
 from gco_mcp.mission import SCHEMA_VERSION, audit, embeddings, final_report, memory, state
+from tests._aws import client_error
 
 
 def _session(**overrides: Any) -> dict[str, Any]:
