@@ -371,6 +371,7 @@ modules = [
     "test_pip_audit_ignore_validator.py",
     "test_pr_type_labels.py",
     "test_preload_kind_images.py",
+    "test_print_then_exit_ratchet.py",
     "test_render_coverage_badges.py",
     "test_service_images.py",
     "test_shared_fakes.py",

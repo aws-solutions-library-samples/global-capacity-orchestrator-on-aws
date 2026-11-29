@@ -12,6 +12,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
   - [Dependency Management](#dependency-management)
   - [Type Checking](#type-checking)
   - [Complexity Limit](#complexity-limit)
+  - [CLI Errors](#cli-errors)
   - [Authentication](#authentication)
   - [Tenet-Driven Decisions](#tenet-driven-decisions)
 - [Code Organization](#code-organization)
@@ -343,6 +344,49 @@ over the limit fails it, even in an exempted file or behind a fresh noqa, and a
 grandfathered function that drops under the limit fails it until you remove
 the function from the test's `GRANDFATHERED` set. The limit can come down; the
 test refuses a value above 25.
+
+### CLI Errors
+
+A command that cannot do what it was asked, for a reason the user can act on,
+raises `GCOError` from `cli/errors.py` with the message for the user:
+
+```python
+from ..errors import GCOError
+
+if not endpoint:
+    raise GCOError(f"Endpoint '{endpoint_name}' not found")
+```
+
+Click catches it at the top of the call stack, prints `✗ <message>` to stderr
+(the line `OutputFormatter.print_error` prints) and exits with status 1, in
+table, JSON and YAML output alike. Raise it from the command or from any
+helper the command calls, and inside an `except` block chain it with
+`raise GCOError(...) from exc`. A failure that needs another exit status is a
+subclass that sets its own `exit_code`. Keep `GCOError` for expected
+failures: an unexpected exception should still end in a traceback.
+
+A `GCOError` is an `Exception`, so an `except Exception` between the `raise`
+and Click catches it and prints its own message instead. Let it through
+first:
+
+```python
+try:
+    ...
+except GCOError:
+    raise
+except Exception as exc:
+    raise GCOError(f"Failed to list endpoints: {exc}") from exc
+```
+
+Do not print the error and call `sys.exit()` yourself.
+`tests/test_print_then_exit_ratchet.py` counts the blocks in `cli/` that print
+an error line (`print_error`, `print_warning`, `click.echo(..., err=True)` or
+`print(..., file=sys.stderr)`) and exit with a failing status on the next
+line, and fails when a module has more than the test records. The ones left
+print more than the error, exit with another status, or are not `✗` lines;
+when you rewrite one, lower its module's count. A test that mocks the
+command's `OutputFormatter` reads the errors with
+`tests._cli_results.error_messages`, which also returns a raised `GCOError`.
 
 ### Authentication
 
