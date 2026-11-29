@@ -229,6 +229,57 @@ pip install -r requirements-lock.txt
 pip install -e . --no-deps
 ```
 
+#### Shared Lambda Sources
+
+Each Lambda is packaged from its own directory, so a module that several
+Lambdas import is checked in once for each of them. One file is canonical,
+and the others are byte-identical copies with the same name.
+`LAMBDA_SHARED_SOURCE_TARGETS` in
+[`gco/lambda_shared_sources.py`](gco/lambda_shared_sources.py) maps each
+canonical file to its copies:
+
+| Canonical file | Copied into |
+|----------------|-------------|
+| `gco/eks_bearer_token.py` | `lambda/ga-registration/`, `lambda/helm-installer/`, `lambda/kubectl-applier-simple/` |
+| `lambda/proxy-shared/proxy_utils.py` | `lambda/api-gateway-proxy/`, `lambda/regional-api-proxy/` |
+| `lambda/tls-shared/backend_tls.py` | `lambda/proxy-shared/`, `lambda/api-gateway-proxy/`, `lambda/regional-api-proxy/` |
+
+Edit only the canonical file. Then refresh the copies and commit them with it:
+
+```bash
+python -m gco.lambda_shared_sources --write   # copy each canonical file over its copies
+python -m gco.lambda_shared_sources --check   # list copies out of step; exit 1 if any
+```
+
+`tests/test_lambda_shared_sources.py` fails while any copy differs from its
+canonical file. `gco stacks deploy` also copies every canonical file over its
+copies before it packages the Lambdas (`StackManager._sync_lambda_sources` in
+`cli/stacks.py`), so a deploy always ships the canonical code.
+
+To share a new module:
+
+1. Put the canonical file in `gco/` if code outside `lambda/` imports it too,
+   and otherwise in a `lambda/*-shared/` directory. It can import only what
+   every Lambda that carries a copy can import (see
+   [lambda/README.md](lambda/README.md#build)).
+2. Add it and its copies to `LAMBDA_SHARED_SOURCE_TARGETS`, then run
+   `python -m gco.lambda_shared_sources --write` to create the copies.
+3. List each copy in `[tool.coverage.run] omit` in `pyproject.toml`, so
+   coverage measures only the canonical file
+   (`tests/test_coverage_omit_policy.py` requires this).
+4. Ship the copy in each Lambda's package:
+   - A directory zipped by `lambda_source_code` carries it as it is.
+   - An image Lambda needs the file in its Docker build context and a `COPY`
+     line in its Dockerfile, like the one for `eks_bearer_token.py` in
+     `lambda/helm-installer/Dockerfile`.
+   - For `kubectl-applier-simple`, add the file name to
+     `_KUBECTL_PACKAGE_COPIES` in `cli/stacks.py`
+     (`_CdkAssetSpec.copied_files`). Do not add it to
+     `_KUBECTL_PACKAGE_INPUTS`; the `kubectl-applier-simple` item in
+     [lambda/README.md](lambda/README.md#build) says why. Add it to the
+     manual build commands in `lambda/README.md` and `docs/CUSTOMIZATION.md`
+     too.
+
 ### Type Checking
 
 mypy runs with the strict options in `pyproject.toml`, over every authored

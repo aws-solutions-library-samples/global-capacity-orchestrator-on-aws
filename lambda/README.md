@@ -62,6 +62,19 @@ invocation in AWS; the image Lambdas' `integration:docker:*` jobs import their
 handlers inside the built images. To run it locally you need Docker or Finch:
 `CDK_DOCKER=finch python3 .github/scripts/verify_lambda_imports.py`.
 
+A handler cannot import code from another Lambda's directory, so a module
+that several handlers import is checked in next to each of them. Each copy is
+byte-identical to its canonical file (`lambda/proxy-shared/proxy_utils.py`,
+`lambda/tls-shared/backend_tls.py` or `gco/eks_bearer_token.py`), and
+`LAMBDA_SHARED_SOURCE_TARGETS` in `gco/lambda_shared_sources.py` lists the
+copies of each. Edit the canonical file, then run
+`python -m gco.lambda_shared_sources --write`.
+`tests/test_lambda_shared_sources.py` fails while a copy differs, and
+`gco stacks deploy` refreshes the copies before it packages the Lambdas. To
+share a new module, follow
+[Shared Lambda Sources](../CONTRIBUTING.md#shared-lambda-sources) in
+CONTRIBUTING.md.
+
 The three builds that install dependencies, `kubectl-applier-simple` and the two
 container images, install their `requirements.txt` with the repository's
 `requirements-lock.txt` as a constraints file, as the service images do:
