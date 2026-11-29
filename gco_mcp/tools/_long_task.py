@@ -42,8 +42,8 @@ _CDK_STACK_DONE_RE = re.compile(r"[✅✨]\s+(gco-[a-z0-9-]+)\b")
 #: Seconds a cancelled ``gco`` gets between SIGTERM and SIGKILL. CDK runs in its
 #: own session, so killing ``gco`` first orphans it; on SIGTERM ``gco`` gives
 #: every CDK process group ``CDK_TERMINATE_GRACE_SECONDS`` (30, in
-#: ``cli/stacks.py``) to exit and then exits with status 143. This window covers
-#: that plus 15 seconds for ``gco`` to unwind (tests pin the relation).
+#: ``cli/stacks/cdk_cli.py``) to exit and then exits with status 143. This window
+#: covers that plus 15 seconds for ``gco`` to unwind (tests pin the relation).
 _CANCEL_GRACE_SECONDS = 45
 _HEARTBEAT_INTERVAL_SECONDS = 30
 _STDERR_TAIL_LINES = 80

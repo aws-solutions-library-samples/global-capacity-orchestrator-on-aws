@@ -464,7 +464,7 @@ class TestRunCdkMethod:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             result = manager._run_cdk(
                 ["list"],
@@ -497,7 +497,7 @@ class TestRunCdkMethod:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             result = manager._run_cdk(["deploy"], capture_output=False)
 
@@ -1981,7 +1981,7 @@ class TestRunCdkTimeout:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True)
 
@@ -2000,7 +2000,7 @@ class TestRunCdkTimeout:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True, timeout=42.0)
 
@@ -2028,9 +2028,9 @@ class TestRunCdkTimeout:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
-            patch("cli.stacks.os.name", "posix"),
-            patch("cli.stacks.os.killpg") as mock_killpg,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.os.name", "posix"),
+            patch("cli.stacks.cdk_cli.os.killpg") as mock_killpg,
             pytest.raises(subprocess.TimeoutExpired) as exc_info,
         ):
             manager._run_cdk(["destroy"], timeout=10.0)

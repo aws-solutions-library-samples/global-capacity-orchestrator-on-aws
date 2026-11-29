@@ -1141,7 +1141,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             result = manager._run_cdk(["list"], capture_output=True)
 
@@ -1168,7 +1168,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True)
 
@@ -1196,7 +1196,7 @@ class TestStackManagerOperations:
             with (
                 patch.object(manager, "_ensure_cdk_toolchain"),
                 patch.object(manager, "_ensure_lambda_build"),
-                patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+                patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
             ):
                 manager._run_cdk(subcommand, capture_output=True)
             argv = mock_popen.call_args.args[0]
@@ -1216,7 +1216,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True, env={"CDK_DEBUG": "0"})
         child_env = mock_popen.call_args.kwargs["env"]
@@ -1229,7 +1229,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True)
         assert mock_popen.call_args.kwargs["env"]["TMPDIR"] == "/tmp/process"
@@ -1248,7 +1248,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["bootstrap"], capture_output=True)
         assert "--context" not in mock_popen.call_args.args[0]
@@ -1277,7 +1277,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(command, capture_output=True)
 
@@ -1301,7 +1301,7 @@ class TestStackManagerOperations:
             patch.object(manager, "_get_stack_status", return_value="UPDATE_COMPLETE"),
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             assert manager.deploy("gco-global", require_approval=False) is True
 
@@ -1319,7 +1319,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             assert getattr(manager, method)("gco-global") == "out"
 
@@ -1553,7 +1553,7 @@ class TestCdkCliMismatchHint:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process),
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         ):
             result = manager._run_cdk(command, capture_output=capture_output)
         return manager, result
@@ -1562,7 +1562,7 @@ class TestCdkCliMismatchHint:
         process = _FakePopenProcess(returncode=1, stdout="", stderr=self._MISMATCH)
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value="2.1130.0") as version,
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value="2.1147.0"),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value="2.1147.0"),
         ):
             _manager, result = self._run(["list"], process=process)
 
@@ -1586,7 +1586,7 @@ class TestCdkCliMismatchHint:
         process = _FakePopenProcess(returncode=1, stdout=self._MISMATCH, stderr="")
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value=None),
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value=None),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value=None),
         ):
             _manager, result = self._run(["synth"], process=process)
 
@@ -1607,7 +1607,7 @@ class TestCdkCliMismatchHint:
         local_cli = str(StackManager(MagicMock()).project_root / "node_modules" / ".bin" / "cdk")
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value="2.1130.0"),
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value="2.1147.0"),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value="2.1147.0"),
         ):
             _manager, result = self._run(
                 ["deploy", "gco-us-east-1"],
@@ -1636,7 +1636,7 @@ class TestCdkCliMismatchHint:
     ):
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value=cli_version),
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value=minimum),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value=minimum),
         ):
             self._run(
                 ["destroy", "gco-us-east-1"],
@@ -1649,7 +1649,7 @@ class TestCdkCliMismatchHint:
     def test_a_streamed_failure_whose_cli_version_is_unknown_skips_the_library(self, capsys):
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value=None),
-            patch("cli.stacks._cdk_library_minimum_cli_version") as minimum,
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version") as minimum,
         ):
             self._run(
                 ["deploy", "gco-us-east-1"],
@@ -1677,7 +1677,7 @@ class TestCdkCliMismatchHint:
         from cli.stacks import StackManager
 
         completed = subprocess.CompletedProcess([], 0, stdout="2.1130.0 (build a7a40e0)\n")
-        with patch("cli.stacks.subprocess.run", return_value=completed) as run:
+        with patch("cli.stacks.cdk_cli.subprocess.run", return_value=completed) as run:
             assert StackManager._cdk_cli_version("/bin/cdk", {"PATH": "/bin"}) == "2.1130.0"
 
         assert run.call_args.args[0] == ["/bin/cdk", "--version"]
@@ -1703,7 +1703,7 @@ class TestCdkCliMismatchHint:
         from cli.stacks import StackManager
 
         kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {}
-        with patch("cli.stacks.subprocess.run", return_value=outcome, **kwargs):
+        with patch("cli.stacks.cdk_cli.subprocess.run", return_value=outcome, **kwargs):
             assert StackManager._cdk_cli_version("/bin/cdk", {}) is None
 
     def test_reads_the_minimum_cli_version_from_the_library(self):
@@ -2656,7 +2656,7 @@ class TestStackManagerContainerRuntimeExtended:
 
         with (
             patch("cli.stacks.os.environ.get", return_value=None),
-            patch("cli.stacks.shutil.which", return_value="/usr/bin/docker"),
+            patch("cli._container_runtime.shutil.which", return_value="/usr/bin/docker"),
             patch("cli.stacks.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -2676,7 +2676,7 @@ class TestStackManagerContainerRuntimeExtended:
 
         with (
             patch("cli.stacks.os.environ.get", return_value=None),
-            patch("cli.stacks.shutil.which", side_effect=which_side_effect),
+            patch("cli._container_runtime.shutil.which", side_effect=which_side_effect),
             patch("cli.stacks.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -2704,7 +2704,7 @@ class TestStackManagerDeploymentExtended:
 
         with (
             patch("cli.stacks._detect_container_runtime", return_value=None),
-            patch("cli.stacks.subprocess.run") as mock_run,
+            patch("cli.stacks.cdk_cli.subprocess.run") as mock_run,
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),

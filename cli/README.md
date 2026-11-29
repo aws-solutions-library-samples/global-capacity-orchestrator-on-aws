@@ -144,6 +144,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `ordering.py` | Stack classification by name, `get_stack_deployment_order`, `get_stack_destroy_order` and the destroy phases |
 | `addons.py` | Add-on status records read from SSM (`read_addon_status`) |
 | `regions.py` | The Region each stack is deployed to and destroyed in; orphaned regional API bridges |
+| `cdk_cli.py` | Finding, running and stopping the CDK CLI; `list_stacks`, `synth` and `diff`; the CDK version-mismatch hint |
 
 ## Installation
 

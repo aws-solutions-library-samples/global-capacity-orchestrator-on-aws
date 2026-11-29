@@ -2664,9 +2664,11 @@ class TestCdkWorkerCancellation:
         taskkill_result = MagicMock(returncode=0)
 
         with (
-            patch("cli.stacks.os.name", "nt"),
-            patch("cli.stacks.shutil.which", return_value="C:/Windows/System32/taskkill.exe"),
-            patch("cli.stacks.subprocess.run", return_value=taskkill_result) as run,
+            patch("cli.stacks.cdk_cli.os.name", "nt"),
+            patch(
+                "cli.stacks.cdk_cli.shutil.which", return_value="C:/Windows/System32/taskkill.exe"
+            ),
+            patch("cli.stacks.cdk_cli.subprocess.run", return_value=taskkill_result) as run,
         ):
             manager._terminate_cdk_process(process)
 
@@ -2693,10 +2695,10 @@ class TestCdkWorkerCancellation:
             0,
         ]
         with (
-            patch("cli.stacks.os.name", "nt"),
-            patch("cli.stacks.shutil.which", return_value="taskkill.exe"),
+            patch("cli.stacks.cdk_cli.os.name", "nt"),
+            patch("cli.stacks.cdk_cli.shutil.which", return_value="taskkill.exe"),
             patch(
-                "cli.stacks.subprocess.run",
+                "cli.stacks.cdk_cli.subprocess.run",
                 return_value=MagicMock(returncode=0),
             ) as run,
         ):
@@ -2726,13 +2728,13 @@ class TestCdkWorkerCancellation:
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
             patch.object(manager, "_get_python_path", return_value="test-pythonpath"),
-            patch("cli.stacks.os.name", "nt"),
+            patch("cli.stacks.cdk_cli.os.name", "nt"),
             patch(
-                "cli.stacks.subprocess.CREATE_NEW_PROCESS_GROUP",
+                "cli.stacks.cdk_cli.subprocess.CREATE_NEW_PROCESS_GROUP",
                 512,
                 create=True,
             ),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as popen,
         ):
             manager._run_cdk(["list"])
 

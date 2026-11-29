@@ -1698,7 +1698,7 @@ def test_python_path_includes_only_existing_optional_paths(stack_manager: Any) -
         patch("site.getsitepackages", return_value=["/site"]),
         patch("site.getusersitepackages", return_value="/missing-user-site"),
         patch("os.path.isdir", return_value=False),
-        patch("cli.stacks.Path.exists", return_value=False),
+        patch("cli.stacks.cdk_cli.Path.exists", return_value=False),
         patch.dict(os.environ, {"PYTHONPATH": "/existing"}, clear=False),
     ):
         assert stack_manager._get_python_path().split(os.pathsep) == ["/site", "/existing"]
@@ -1715,8 +1715,8 @@ def test_terminate_cdk_process_handles_already_exited_and_posix_failure(
     process = MagicMock(pid=123)
     process.poll.side_effect = [None, None]
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=[OSError("term"), None]) as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=[OSError("term"), None]) as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     assert killpg.call_args_list[0] == call(123, __import__("signal").SIGTERM)
@@ -1738,8 +1738,8 @@ def test_terminate_cdk_process_treats_a_group_with_nothing_to_signal_as_gone(
     process = MagicMock(pid=321)
     process.poll.return_value = None
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=gone()) as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=gone()) as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     assert killpg.call_args_list == [call(321, __import__("signal").SIGTERM)]
@@ -1758,8 +1758,8 @@ def test_terminate_cdk_process_tolerates_the_group_exiting_before_sigkill(
         0,
     ]
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=[None, gone()]) as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=[None, gone()]) as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     assert killpg.call_args_list == [
@@ -1783,7 +1783,7 @@ def test_run_cdk_cancellation_and_timeout_preserve_output(stack_manager: Any) ->
         "cdk", 1, output="stdout", stderr="stderr"
     )
     with (
-        patch("cli.stacks.subprocess.Popen", return_value=process),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
         pytest.raises(subprocess.TimeoutExpired) as raised,
     ):
@@ -3137,7 +3137,7 @@ def test_python_path_includes_existing_user_and_repository_paths(
         patch("site.getsitepackages", return_value=["/site"]),
         patch("site.getusersitepackages", return_value="/user-site"),
         patch("os.path.isdir", return_value=True),
-        patch("cli.stacks.Path.exists", return_value=True),
+        patch("cli.stacks.cdk_cli.Path.exists", return_value=True),
         patch.dict(os.environ, {}, clear=True),
     ):
         paths = stack_manager._get_python_path().split(os.pathsep)
@@ -3152,8 +3152,8 @@ def test_terminate_cdk_process_windows_fallback_kills_process(
     process.poll.side_effect = [None, None]
     process.wait.side_effect = [subprocess.TimeoutExpired("wait", 30), None]
     with (
-        patch("cli.stacks.os.name", "nt"),
-        patch("cli.stacks.shutil.which", return_value=None),
+        patch("cli.stacks.cdk_cli.os.name", "nt"),
+        patch("cli.stacks.cdk_cli.shutil.which", return_value=None),
     ):
         stack_manager._terminate_cdk_process(process)
     process.kill.assert_called_once_with()
@@ -3166,10 +3166,10 @@ def test_terminate_cdk_process_windows_ignores_taskkill_failure(
     process.poll.return_value = None
     process.wait.return_value = None
     with (
-        patch("cli.stacks.os.name", "nt"),
-        patch("cli.stacks.shutil.which", return_value="taskkill.exe"),
+        patch("cli.stacks.cdk_cli.os.name", "nt"),
+        patch("cli.stacks.cdk_cli.shutil.which", return_value="taskkill.exe"),
         patch(
-            "cli.stacks.subprocess.run",
+            "cli.stacks.cdk_cli.subprocess.run",
             side_effect=OSError("taskkill unavailable"),
         ),
     ):
@@ -3189,7 +3189,7 @@ def test_run_cdk_cancels_process_started_during_race(stack_manager: Any) -> None
         return process
 
     with (
-        patch("cli.stacks.subprocess.Popen", side_effect=start),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", side_effect=start),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
         pytest.raises(RuntimeError, match="cancelled during process start"),
     ):
@@ -3230,7 +3230,7 @@ def test_sigterm_while_cdk_runs_terminates_its_process_group(stack_manager: Any)
 
     with (
         _sigterm_must_not_reach_previous_handler() as previous,
-        patch("cli.stacks.subprocess.Popen", return_value=process),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
     ):
         with pytest.raises(StackOperationTerminated) as raised:
@@ -3325,7 +3325,10 @@ def test_sigterm_handler_installed_outside_python_restores_the_default() -> None
 
     original = signal.getsignal(signal.SIGTERM)
     try:
-        with patch("cli.stacks.signal.getsignal", return_value=None), _sigterm_raises_terminated():
+        with (
+            patch("cli.stacks.cdk_cli.signal.getsignal", return_value=None),
+            _sigterm_raises_terminated(),
+        ):
             pass
         assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
     finally:
@@ -3339,7 +3342,7 @@ def test_run_cdk_terminates_process_on_caller_exception(stack_manager: Any) -> N
     stack_manager._ensure_cdk_toolchain = MagicMock()
     stack_manager._get_python_path = MagicMock(return_value="pythonpath")
     with (
-        patch("cli.stacks.subprocess.Popen", return_value=process),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
         pytest.raises(KeyboardInterrupt),
     ):
@@ -4720,7 +4723,7 @@ def test_run_cdk_resolves_executable_lazily(stack_manager: Any) -> None:
     stack_manager._ensure_cdk_toolchain = MagicMock()
     stack_manager._get_python_path = MagicMock(return_value="pythonpath")
     stack_manager._find_cdk = MagicMock(return_value="/local/cdk")
-    with patch("cli.stacks.subprocess.Popen", return_value=process) as popen:
+    with patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as popen:
         result = stack_manager._run_cdk(["bootstrap"], capture_output=True)
     assert result.stdout == "output"
     assert stack_manager._cdk_path == "/local/cdk"
@@ -6469,8 +6472,8 @@ def test_terminate_cdk_process_posix_graceful_exit(stack_manager: Any) -> None:
     process = MagicMock(pid=123)
     process.poll.return_value = None
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg") as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg") as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     killpg.assert_called_once()
@@ -6618,8 +6621,8 @@ def test_terminate_cdk_process_posix_error_after_process_already_exits(
     process = MagicMock(pid=123)
     process.poll.side_effect = [None, 0]
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=OSError("already gone")),
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=OSError("already gone")),
     ):
         stack_manager._terminate_cdk_process(process)
     process.wait.assert_not_called()
