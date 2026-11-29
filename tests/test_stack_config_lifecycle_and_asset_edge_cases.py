@@ -2697,7 +2697,7 @@ def test_cdk_asset_consumer_is_nested_and_cleans_thread_state(tmp_path: Path) ->
 
     root_key = os.path.normcase(os.path.abspath(tmp_path))
     with (
-        patch.object(stacks.asset_builds, "_CDK_ASSET_SPECS", ()),
+        patch.object(stacks.asset_builds, "CDK_ASSET_SPECS", ()),
         stacks.cdk_asset_consumer(tmp_path),
     ):
         assert stacks._thread_asset_consumers()[root_key] == 1
@@ -2726,7 +2726,7 @@ def test_cdk_asset_consumer_fails_after_repeated_source_churn(tmp_path: Path) ->
         yield
 
     with (
-        patch.object(stacks.asset_builds, "_CDK_ASSET_SPECS", (spec,)),
+        patch.object(stacks.asset_builds, "CDK_ASSET_SPECS", (spec,)),
         patch.object(stacks.asset_builds, "_lambda_asset_lock", side_effect=shared_lock),
         patch.object(stacks.asset_builds, "_asset_build_is_fresh_unlocked", return_value=False),
         patch.object(stacks.asset_builds, "prepare_cdk_assets") as prepare,

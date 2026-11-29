@@ -27,11 +27,11 @@ from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS
 from gco.stacks.constants import LAMBDA_SOURCE_ASSET_EXCLUDE
 
 from .assets import (
-    _CDK_ASSET_SPECS,
     _HELM_CDK_ASSET,
     _INFERENCE_STREAMING_CDK_ASSET,
     _KUBECTL_CDK_ASSET,
     _REQUIREMENTS_LOCK,
+    CDK_ASSET_SPECS,
     _asset_build_is_fresh,
     _asset_build_is_fresh_unlocked,
     _asset_thread_state,
@@ -259,7 +259,7 @@ def cdk_asset_consumer(project_root: str | Path) -> Iterator[None]:
         if attempt:
             prepare_cdk_assets(root)
         resolved_assets = []
-        for spec in _CDK_ASSET_SPECS:
+        for spec in CDK_ASSET_SPECS:
             source_dir, build_dir = spec.paths(root)
             # Include a source-backed path even during the publisher's
             # final-to-backup rename gap, when the canonical build is absent.

@@ -591,7 +591,7 @@ def test_source_directories_are_zipped_without_local_caches() -> None:
         if module != "lambda_assets.py"
     ]
     assert len(sources) >= 10
-    built = {f"lambda/{spec.build_directory}" for spec in stacks._CDK_ASSET_SPECS}
+    built = {f"lambda/{spec.build_directory}" for spec in stacks.CDK_ASSET_SPECS}
     assert [(module, path) for module, path in sources if path in built] == []
     assert all(path.startswith("lambda/") for _module, path in sources), sources
     assert [(module, path) for module, path in direct if path not in built] == []
@@ -934,7 +934,7 @@ def test_every_asset_directory_is_covered_by_the_preflight_or_the_cli_build() ->
 
     assert "." in directories
     assert "lambda/helm-installer" in directories  # a CLI-built source can be an asset too
-    built = {spec.build_directory: spec.source_directory for spec in stacks._CDK_ASSET_SPECS}
+    built = {spec.build_directory: spec.source_directory for spec in stacks.CDK_ASSET_SPECS}
     for directory in sorted(directories - {"."}):
         parent, _, name = directory.partition("/")
         assert parent == "lambda", directory

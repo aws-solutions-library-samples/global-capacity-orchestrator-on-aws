@@ -2,7 +2,7 @@
 
 The CDK app packages three directories the CLI builds under ``lambda/``:
 ``kubectl-applier-simple-build``, ``helm-installer-build`` and
-``inference-streaming-proxy-build`` (:data:`_CDK_ASSET_SPECS`). A build is
+``inference-streaming-proxy-build`` (:data:`CDK_ASSET_SPECS`). A build is
 current while its completion manifest (``.gco-build-manifest.json``) matches
 the digest of its sources and of the finished tree. A build is staged beside
 its final directory, given modes every user can read, and published with an
@@ -110,7 +110,7 @@ _INFERENCE_STREAMING_CDK_ASSET = _CdkAssetSpec(
     build_directory="inference-streaming-proxy-build",
     source_inputs=_INFERENCE_STREAMING_PACKAGE_FILES,
 )
-_CDK_ASSET_SPECS = (
+CDK_ASSET_SPECS = (
     _KUBECTL_CDK_ASSET,
     _HELM_CDK_ASSET,
     _INFERENCE_STREAMING_CDK_ASSET,
