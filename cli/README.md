@@ -134,7 +134,8 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 
 | File | Description |
 |------|-------------|
-| `__init__.py` | `StackManager` and everything it uses |
+| `__init__.py` | `StackManager` (with the methods not yet in a mixin module below), the code not yet moved, and the re-exports |
+| `base.py` | `StackManagerBase`: the manager's configuration, project root and run-scoped CDK settings; the strict-mode callback types; the package logger |
 
 ## Installation
 

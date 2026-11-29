@@ -40,7 +40,6 @@ import errno
 import hashlib
 import importlib.util
 import json
-import logging
 import math
 import os
 import re
@@ -53,7 +52,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
@@ -62,10 +61,11 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Event, Lock, RLock, Thread, current_thread, local, main_thread
 from types import FrameType
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NamedTuple
 
 from botocore.exceptions import ClientError
 
+from cli._container_runtime import _detect_container_runtime_uncached
 from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS
 from gco.stacks.constants import (
     CONTROL_PLANE_ONLY_CONTEXT_KEY,
@@ -73,6 +73,17 @@ from gco.stacks.constants import (
     known_cloudformation_regions,
     validated_deployment_partition,
     validated_regional_deployment_regions,
+)
+
+from .base import (
+    ChangeSetPreparedCallback,
+    CleanupOutcomeCallback,
+    EcrRepositoryCreatedCallback,
+    PreparedChangeSetAuthority,
+    StackAuthorizationCallback,
+    StackManagerBase,
+    _StackOperationSafetyKwargs,
+    logger,
 )
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
@@ -92,7 +103,6 @@ from gco.stacks.constants import (
 if TYPE_CHECKING:
     from ..config import GCOConfig
 
-logger = logging.getLogger(__name__)
 
 # Every writer that replaces cdk.json must participate in the same transaction
 # lock. The process-local RLock handles threads and nested feature updates; the
@@ -204,27 +214,6 @@ _BACKUP_JOB_UNFINISHED_STATES = ("CREATED", "PENDING", "RUNNING")
 _STRICT_CHANGE_SET_INSPECTION_ATTEMPTS = 16
 _STRICT_CHANGE_SET_INSPECTION_RETRY_SECONDS = 2.0
 _LIVE_VALIDATION_PROVIDER_LOG_CONTEXT = "gco_live_validation_retain_provider_log_groups"
-
-# LAMBDA_SHARED_SOURCE_TARGETS is imported from the dependency-light inventory
-# shared by deploy packaging, diagram reconciliation, and commit-time guards.
-StackAuthorizationCallback = Callable[[str, str, str], None]
-CleanupOutcomeCallback = Callable[[str, dict[str, Any]], None]
-ChangeSetPreparedCallback = Callable[[str, str, str, str, str], None]
-PreparedChangeSetAuthority = Mapping[str, Mapping[str, Mapping[str, str]]]
-EcrRepositoryCreatedCallback = Callable[[str, Mapping[str, Any]], None]
-
-
-class _StackOperationSafetyKwargs(TypedDict):
-    """Type-preserving keyword bundle shared by strict deploy and destroy calls."""
-
-    allow_bootstrap: bool
-    bootstrap_stacks: Mapping[str, Mapping[str, str]] | None
-    expected_stack_ids: Mapping[str, str | None] | None
-    prepared_change_sets: PreparedChangeSetAuthority | None
-    authorize_stack: StackAuthorizationCallback | None
-    strict_deployment_token: str | None
-    on_change_set_prepared: ChangeSetPreparedCallback | None
-    on_ecr_repository_created: EcrRepositoryCreatedCallback | None
 
 
 @dataclass(frozen=True)
@@ -1731,9 +1720,6 @@ def _safe_rmtree(path: Path) -> None:
 # this module keeps its own small cache so existing tests that reset
 # ``cli.stacks._container_runtime_cache`` continue to work without
 # touching the new module's cache.
-from cli._container_runtime import (  # noqa: E402
-    _detect_container_runtime_uncached,
-)
 
 # Cached result for container runtime detection (None = not yet checked)
 _container_runtime_cache: str | None = None
@@ -1933,79 +1919,8 @@ def _sigterm_raises_terminated() -> Iterator[None]:
         )
 
 
-class StackManager:
+class StackManager(StackManagerBase):
     """Manages CDK stack operations."""
-
-    def __init__(self, config: GCOConfig, project_root: Path | None = None):
-        self.config = config
-        self.project_root = project_root or self._find_project_root()
-        # Resolve CDK only when a CDK-backed operation runs. CloudFormation-only
-        # status/output commands must not require a local Node/CDK installation.
-        self._cdk_path: str | None = None
-        self._active_cdk_processes: dict[int, Any] = {}
-        self._active_cdk_lock = Lock()
-        self._cdk_cancel_event = Event()
-        # Extra `--context key=value` pairs appended to every app-evaluating
-        # CDK invocation (deploy/destroy/diff/list/synth). Set once via
-        # set_extra_cdk_context; used by the live release validation harness
-        # to force-enable optional Helm charts (helm_enabled_overrides) for a
-        # run without mutating the checked-out cdk.json.
-        self._extra_cdk_context: dict[str, str] = {}
-        # Extra environment for every CDK child process (set_cdk_environment);
-        # the live release validation harness points the CDK CLI's temporary
-        # cloud assemblies (TMPDIR) at a run-scoped directory it removes.
-        self._cdk_environment: dict[str, str] = {}
-        # The stacks list_stacks answers instead of `cdk list` (set_stack_list);
-        # the upgrade validation harness lists the stacks gco upgrade deploys.
-        self._stack_list: list[str] | None = None
-
-    def set_cdk_environment(self, environment: Mapping[str, str]) -> None:
-        """Register environment variables for every subsequent CDK child process.
-
-        They apply to the CDK CLI and what it spawns (the app synth, image
-        builds), never to this process or to other children such as the
-        Session Manager plugin, whose Unix socket path must stay short.
-        """
-        validated: dict[str, str] = {}
-        for key, value in environment.items():
-            if not key or "=" in key or "\0" in key or "\0" in str(value):
-                raise ValueError(f"Invalid CDK environment variable: {key!r}")
-            validated[str(key)] = str(value)
-        self._cdk_environment = validated
-
-    def set_stack_list(self, stacks: Sequence[str] | None) -> None:
-        """Make :meth:`list_stacks` answer ``stacks`` instead of running ``cdk list``.
-
-        For the upgrade validation harness. ``gco upgrade`` deploys this
-        checkout's app under the base release's cdk.json, so the stacks the
-        harness owns, and that a strict teardown must find in its target
-        map, are that app's, not what ``cdk list`` synthesizes with this
-        checkout's own cdk.json. ``None`` goes back to ``cdk list``.
-        """
-        self._stack_list = None if stacks is None else [str(stack) for stack in stacks]
-
-    def set_extra_cdk_context(self, context: Mapping[str, str]) -> None:
-        """Register `--context` pairs for every subsequent CDK invocation.
-
-        Keys and values must be plain strings without shell metacharacters'
-        risk (argv is passed as a list, never a shell string); a key that is
-        empty or contains ``=`` is refused because it could not round-trip
-        through the CDK CLI's ``key=value`` form unambiguously.
-        """
-        validated: dict[str, str] = {}
-        for key, value in context.items():
-            if not key or "=" in key:
-                raise ValueError(f"Invalid CDK context key: {key!r}")
-            validated[str(key)] = str(value)
-        self._extra_cdk_context = validated
-
-    def _find_project_root(self) -> Path:
-        """Find the project root by looking for cdk.json."""
-        current = Path.cwd()
-        for parent in [current, *current.parents]:
-            if (parent / "cdk.json").exists():
-                return parent
-        return current
 
     def _find_cdk(self) -> str:
         """Find the dependency-locked CDK executable when available."""
@@ -8664,3 +8579,116 @@ def update_cluster_observability_config(settings: dict[str, Any]) -> None:
     cycle.
     """
     _update_feature_config("cluster_observability", settings, _CLUSTER_OBSERVABILITY_DEFAULTS)
+
+
+#: Every name the package re-exports: its public API, and the private helpers
+#: other modules and the tests import from it. Patch a name in the module
+#: that looks it up, not here.
+__all__ = [
+    "ADDON_FAILED_STATUS",
+    "ADDON_HEALTHY_STATUSES",
+    "ADDON_TEARDOWN_STATUS",
+    "CDK_TERMINATE_GRACE_SECONDS",
+    "DEV_CONTAINER_ENV_VAR",
+    "DEV_CONTAINER_NPM_PREFIX",
+    "_ASSET_LOCK_TIMEOUT_SECONDS_DEFAULT",
+    "_ASSET_SOURCE_EXCLUDED",
+    "_ASSET_SOURCE_REPORT_LIMIT",
+    "_ASSET_SOURCE_ROOTS",
+    "_CDK_ASSET_CONSUMER_MAX_ATTEMPTS",
+    "_CDK_ASSET_SPECS",
+    "_CLI_BUILT_LAMBDA_SOURCES",
+    "_CLUSTER_OBSERVABILITY_DEFAULTS",
+    "_CONFIG_LOCK_FILENAME",
+    "_FILE_LOCK_RETRY_SECONDS",
+    "_HELM_CDK_ASSET",
+    "_INFERENCE_STREAMING_CDK_ASSET",
+    "_KUBECTL_CDK_ASSET",
+    "_LAMBDA_BUILD_MANIFEST",
+    "_LAMBDA_SOURCE_COPY_IGNORE_PATTERNS",
+    "_LAMBDA_SOURCE_IGNORED_DIRECTORIES",
+    "_LAMBDA_SOURCE_IGNORED_FILES",
+    "_LAMBDA_ZIP_UNZIPPED_LIMIT_BYTES",
+    "AddonRecord",
+    "AssetPermissionError",
+    "CdkToolchainError",
+    "ChangeSetPreparedCallback",
+    "CleanupOutcomeCallback",
+    "ConfigMutationLockError",
+    "EcrRepositoryCreatedCallback",
+    "PreparedChangeSetAuthority",
+    "StackAuthorizationCallback",
+    "StackInfo",
+    "StackManager",
+    "StackOperationTerminated",
+    "_acquire_file_lock",
+    "_acquire_posix_flock",
+    "_asset_build_is_fresh_unlocked",
+    "_asset_build_timeout_seconds",
+    "_asset_input_digests",
+    "_asset_tree_digest",
+    "_asset_tree_is_world_readable",
+    "_asset_tree_paths",
+    "_atomic_write_bytes",
+    "_cdk_library_minimum_cli_version",
+    "_cdk_version_key",
+    "_config_mutation_lock",
+    "_config_process_lock",
+    "_describe_volume_record",
+    "_detect_container_runtime",
+    "_ensure_windows_lock_byte",
+    "_file_lock_timeout_seconds",
+    "_find_cdk_json",
+    "_get_feature_config",
+    "_hidden_from_other_users",
+    "_is_pre_regional_stack",
+    "_known_cloudformation_regions",
+    "_lambda_asset_lock",
+    "_lambda_zip_unzipped_size",
+    "_modes_gate_reads",
+    "_normalize_asset_modes",
+    "_persistent_stack_region",
+    "_prepare_lambda_asset",
+    "_publish_staged_asset",
+    "_published_while_waiting",
+    "_read_build_manifest",
+    "_recover_interrupted_asset_publish",
+    "_release_file_lock",
+    "_running_in_dev_container",
+    "_safe_rmtree",
+    "_sigterm_raises_terminated",
+    "_skip_asset_source_directory",
+    "_skip_asset_source_file",
+    "_thread_asset_consumers",
+    "_thread_asset_locks",
+    "_try_shared_file_lock",
+    "_update_feature_config",
+    "_volume_pvc_name",
+    "_write_build_manifest",
+    "cdk_asset_consumer",
+    "check_asset_sources_readable",
+    "get_analytics_config",
+    "get_aurora_config",
+    "get_cluster_observability_config",
+    "get_eks_cluster_config",
+    "get_fsx_config",
+    "get_hyperpod_config",
+    "get_pcs_config",
+    "get_stack_deployment_order",
+    "get_stack_destroy_order",
+    "get_stack_manager",
+    "get_valkey_config",
+    "normalize_staged_asset_modes",
+    "prepare_cdk_assets",
+    "read_addon_status",
+    "serialize_cdk_json",
+    "unreadable_asset_sources",
+    "update_analytics_config",
+    "update_aurora_config",
+    "update_cluster_observability_config",
+    "update_eks_cluster_config",
+    "update_fsx_config",
+    "update_hyperpod_config",
+    "update_pcs_config",
+    "update_valkey_config",
+]
