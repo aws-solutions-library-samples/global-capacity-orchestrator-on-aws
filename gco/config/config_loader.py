@@ -33,10 +33,9 @@ import logging
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import boto3
-from aws_cdk import App
 
 from gco.argocd_config import ArgoCdConfigError, validate_argocd_config
 from gco.config_blocks import deep_merge
@@ -109,6 +108,11 @@ from gco.stacks.constants import (
     validated_request_body_limit,
 )
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS
+
+if TYPE_CHECKING:
+    # Only for the annotation. The CLI imports this module (read_block_flag), and
+    # it may be installed without the AWS CDK (the cdk extra).
+    from aws_cdk import App
 
 logger = logging.getLogger(__name__)
 

@@ -273,8 +273,8 @@ def _mirror_enabled(block: object) -> bool:
     That is :func:`gco.config.config_loader.read_block_flag`: a JSON boolean,
     or the string ``"true"``; any other value is a ``ConfigValidationError``
     (a string such as ``"false"`` is not read by truthiness). An absent key and
-    a JSON boolean need no parsing, so the loader, which imports aws_cdk (the
-    ``cdk`` extra), is imported only for the other values.
+    a JSON boolean need no parsing, so the loader module, a heavy import, is
+    imported only for the other values.
     """
     if block is None:
         return False

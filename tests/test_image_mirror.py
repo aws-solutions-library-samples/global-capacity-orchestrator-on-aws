@@ -654,6 +654,46 @@ class TestConfigurationInputs:
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.strip() == "ok"
 
+    def test_a_string_flag_is_read_on_an_install_without_aws_cdk(self, tmp_path: Path):
+        """Regression: a flag that needs parsing imports the config loader, which
+        imported aws_cdk at module level, so an install without the ``cdk`` extra
+        (the ``images_mirror_plan`` MCP tool's) failed with ModuleNotFoundError
+        instead of reading ``"true"`` or rejecting ``"false"``."""
+        (tmp_path / "true").mkdir()
+        (tmp_path / "false").mkdir()
+        true_path = self._cdk_json(tmp_path / "true", {"enabled": "true"})
+        false_path = self._cdk_json(tmp_path / "false", {"enabled": "false"})
+        snippet = (
+            "import importlib.abc, sys\n"
+            "from pathlib import Path\n"
+            "class NoCdk(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, name, path, target=None):\n"
+            "        if name.split('.')[0] in ('aws_cdk', 'jsii'):\n"
+            "            raise ModuleNotFoundError(f'No module named {name!r}')\n"
+            "sys.meta_path.insert(0, NoCdk())\n"
+            "from cli import _image_mirror\n"
+            "from gco.config.config_loader import ConfigValidationError\n"
+            f"config = _image_mirror.read_mirror_config(Path({str(true_path)!r}))\n"
+            "assert config['enabled'] is True, config\n"
+            "try:\n"
+            f"    _image_mirror.read_mirror_config(Path({str(false_path)!r}))\n"
+            "except ConfigValidationError as exc:\n"
+            "    assert 'must be true or false' in str(exc), exc\n"
+            "else:\n"
+            "    raise AssertionError('the string false was not rejected')\n"
+            "print('ok')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", snippet],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == "ok"
+
 
 class TestRuntimeCapabilities:
     @pytest.mark.parametrize(

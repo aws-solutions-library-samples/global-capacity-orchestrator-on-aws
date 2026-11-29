@@ -12,9 +12,8 @@ This module owns the block's shape so the config loader, the regional stack,
 the CLI and the live-validation harness all agree on names and defaults. Like
 ``gco.enablement_overrides`` and ``gco.inference_proxy_config`` it lives at
 the package top level and imports nothing from ``aws_cdk``: the ``gco`` CLI
-runs without the CDK toolchain installed, so it must be able to read the
-block without pulling ``gco.config`` (whose package import loads the CDK
-app). It deliberately raises :class:`EksCapabilitiesConfigError` (a
+runs without the CDK toolchain installed, and it reads the block without
+importing ``gco.config``, a much heavier import. It deliberately raises :class:`EksCapabilitiesConfigError` (a
 ``ValueError``) rather than the loader's ``ConfigValidationError``; the
 loader re-raises with its own exception type.
 """
