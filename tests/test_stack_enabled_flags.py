@@ -252,7 +252,7 @@ class TestStackSites:
         with pytest.raises(ConfigValidationError, match=r"^drift_detection\.enabled must"):
             create(_stub_stack({"drift_detection": {"enabled": "false"}}))
         with (
-            patch("gco.stacks.regional_stack.kms.Key", side_effect=_Stop) as key,
+            patch("gco.stacks.regional.monitoring.kms.Key", side_effect=_Stop) as key,
             pytest.raises(_Stop),
         ):
             create(_stub_stack({"drift_detection": {"enabled": "true"}}))
