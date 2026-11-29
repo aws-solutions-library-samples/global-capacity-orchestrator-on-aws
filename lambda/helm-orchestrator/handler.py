@@ -207,7 +207,7 @@ def _delete_replay_input_parts(ssm_client: Any, names: list[str]) -> None:
 
     A part left behind is never read, and teardown removes it with the rest of
     the add-on bookkeeping: ``gco stacks destroy-all``
-    (``StackManager._cleanup_addon_parameters`` in cli/stacks.py, called by
+    (``StackManager._cleanup_addon_parameters`` in cli/stacks/cleanup_parameters.py, called by
     ``destroy_orchestrated``) and the live-validation teardown
     (``_post_absence_sweeps`` in scripts/live_release_validation/actions/
     destroy.py) delete every parameter under ``/<project>/addons/<region>``

@@ -171,7 +171,7 @@ class HelmInstallerMixin(RegionalStackBase):
 
         # Build Docker image for Helm installer Lambda
         # Points at helm-installer-build/ which is rebuilt fresh every deploy
-        # by _build_helm_installer_lambda() in cli/stacks.py
+        # by _build_helm_installer_lambda() in cli/stacks/asset_builds.py
         ecr_assets.DockerImageAsset(
             self,
             "HelmInstallerImage",

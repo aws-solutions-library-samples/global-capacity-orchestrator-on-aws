@@ -61,7 +61,7 @@ RUN curl --fail --show-error --location --retry 3 \
 # requirements-lock.txt constrains the complete transitive graph, as it does
 # for the service images. The lock is not in this directory: the deployed
 # image builds from lambda/helm-installer-build, the copy
-# StackManager._build_helm_installer_lambda (cli/stacks.py) makes of this
+# StackManager._build_helm_installer_lambda (cli/stacks/asset_builds.py) makes of this
 # directory with the repository's lock added.
 #
 # pip flags + bash retry loop guard against transient PyPI/CDN drops

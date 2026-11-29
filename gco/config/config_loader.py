@@ -482,7 +482,7 @@ _VPC_ENDPOINTS_DEFAULTS: dict[str, list[str]] = {
 
 #: CDK context key that force-enables optional infrastructure features for one
 #: deploy without touching cdk.json — the infrastructure sibling of the
-#: ``helm_enabled_overrides`` context handled in ``gco/stacks/regional_stack.py``.
+#: ``helm_enabled_overrides`` context handled in ``gco/stacks/regional/helm_values.py``.
 #: Used by validation harnesses (``gco examples validate``) whose preflight
 #: requires a clean worktree.
 FEATURE_OVERRIDE_CONTEXT_KEY = "feature_enabled_overrides"
@@ -867,7 +867,7 @@ def _require_choice(path: str, value: object, choices: Iterable[str]) -> str:
 
 #: ``helm`` charts whose ``enabled`` toggle the regional stack ignores: the
 #: mandatory platform components, which always install. Lockstep with
-#: ``gco.stacks.regional_stack._MANDATORY_CHART_KEYS``.
+#: ``gco.stacks.regional.helm_values._MANDATORY_CHART_KEYS``.
 _MANDATORY_HELM_CHARTS = frozenset({"aws_load_balancer_controller", "keda"})
 
 #: What switching a ``helm`` chart off deletes besides its Helm release, for

@@ -117,7 +117,7 @@ _EKS_CLUSTER_DEFAULTS: dict[str, Any] = {
 def get_eks_cluster_config() -> dict[str, Any]:
     """Get the current eks_cluster configuration from cdk.json.
 
-    Synth-time only: the values are read by ``gco/stacks/regional_stack.py``
+    Synth-time only: the values are read by ``gco/stacks/regional/eks.py``
     at the next deploy. There is no per-region override — the block applies
     to every regional cluster.
     """

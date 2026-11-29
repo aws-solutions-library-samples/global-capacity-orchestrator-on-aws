@@ -2,10 +2,9 @@
 
 ``working_directory_cdk_json`` (an explicit path, else the working
 directory's ``cdk.json``) and ``nearest_cdk_json`` (the working directory or
-the nearest parent holding one) replaced copies in the CLI and the MCP server.
-The walk still has two copies in ``cli/stacks.py`` (``_find_cdk_json`` and
-``StackManager._find_project_root``), which are checked against the helper
-here until they call it. The last tests pin which lookup each command family
+the nearest parent holding one) replaced copies in the CLI, the stack manager
+(``cli.stacks._find_cdk_json`` and ``StackManager._find_project_root``) and
+the MCP server. The last tests pin which lookup each command family
 uses, because they differ: the status commands, preflights and offline policy
 check read only the working directory, while the config edits walk up.
 """
@@ -92,10 +91,10 @@ def _enter(layout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.parametrize("layout", _LAYOUTS)
-def test_the_walks_left_in_cli_stacks_find_the_same_file(
+def test_the_stack_manager_finds_the_nearest_cdk_json(
     layout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``cli/stacks.py`` keeps two copies of the walk; they must agree with the helper."""
+    """The stack manager deploys the cdk.json the shared walk finds."""
     _enter(layout, tmp_path, monkeypatch)
     nearest = nearest_cdk_json()
     assert stacks._find_cdk_json() == nearest
