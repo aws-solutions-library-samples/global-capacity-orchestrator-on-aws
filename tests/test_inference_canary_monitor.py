@@ -1,6 +1,6 @@
 """
 Tests for canary deployment reconciliation in
-gco/services/inference_monitor.py. Canary deployment reconciliation — image
+gco/services/inference_monitor_canary.py. Canary deployment reconciliation — image
 change detection, replica scaling, readiness status used by authenticated proxy
 weighting, canary cleanup, plus the capacity-type node-selector matrix (spot /
 on-demand / unspecified) on `_create_deployment`.
