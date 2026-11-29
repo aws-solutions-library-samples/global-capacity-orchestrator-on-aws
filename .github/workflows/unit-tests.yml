@@ -21,6 +21,7 @@
 #   - unit:cli:autopilot            — three-engine plans, configs, imports, and pinned CLIs
 #   - unit:cli:smoke                — gco --help and all subcommand help pages
 #   - unit:cli:smoke:windows        — native Windows cli.stacks/app import + file-lock smoke
+#   - unit:cli:upgrade-compat       — the newest release's gco upgrade can load this commit
 #   - unit:fresh-install            — pip install from scratch, verify imports
 #   - unit:lockfile:freshness       — requirements-lock.txt matches pyproject.toml
 #   - unit:mcp:install              — uv-installs gco-mcp from source, then launches the server
@@ -74,9 +75,10 @@ jobs:
   #          only pyproject.toml, requirements-lock.txt and this file. The
   #          fresh install deliberately disables the pip cache, so running it
   #          on every pull request was the most expensive no-op here.
-  #   code — the CDK synth, config-matrix, project-name and cdk-nag jobs and
-  #          the Windows and autopilot CLI smokes, which no documentation can
-  #          affect; they skip only when every changed path is Markdown
+  #   code — the CDK synth, config-matrix, project-name and cdk-nag jobs,
+  #          the Windows and autopilot CLI smokes, and the upgrade
+  #          compatibility check, which no documentation can affect; they
+  #          skip only when every changed path is Markdown
   #          outside lambda/ or a picture under images/. pytest, BATS (which
   #          runs docs/RUNBOOKS.md) and everything else reading docs run on
   #          every pull request.
@@ -704,6 +706,66 @@ jobs:
         run: >-
           python -m pytest --noconftest -q
           tests/test_managed_config.py::TestEngineWriteMechanics::test_process_update_waits_for_shared_lock
+
+  # --------------------------------------------------------------------------
+  # unit:cli:upgrade-compat — the newest release's `gco upgrade` can load this
+  # commit's modules. During the upgrade that release's process keeps its own
+  # modules in memory and reads each module it imports later from the new
+  # checkout, so a module of this commit that imports a name the release's
+  # in-memory modules lack fails the upgrade in its stack cycle.
+  # scripts/upgrade_validation/compat.py starts the release's CLI the way
+  # `gco upgrade --yes` starts it and checks the imports and calls that cross
+  # (CONTRIBUTING.md, "Code the Previous Release Loads During an Upgrade").
+  #
+  # The checkout is shallow and carries no tags, so the job asks the remote
+  # for its newest vMAJOR.MINOR.PATCH tag and fetches only that commit, into
+  # a worktree. Both sides run under this job's interpreter with this
+  # commit's locked dependencies: the probe only has to import the release's
+  # CLI, which does not need that release's own pins, so a second
+  # environment from its lock would cost a resolver run on every pull request
+  # for nothing. A release that stopped importing under this commit's lock
+  # would fail this job with the import error (exit status 2) instead of
+  # passing it. The upgrade validation harness runs the same check with the
+  # release's own venv before it deploys anything. See .github/CI.md
+  # ("Upgrade compatibility").
+  # --------------------------------------------------------------------------
+  unit-cli-upgrade-compat:
+    name: "unit:cli:upgrade-compat"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: "requirements-lock.txt"
+      - name: Install CLI
+        run: pip install -c requirements-lock.txt -e .
+      - name: Check out the newest release in a worktree
+        run: |
+          set -euo pipefail
+          tag="$(git ls-remote --tags --refs origin 'refs/tags/v*' | cut -f2 \
+            | sed -n 's#^refs/tags/\(v[0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)$#\1#p' \
+            | sort -V | tail -n 1)"
+          if [ -z "${tag}" ]; then
+            echo "::error::origin has no vMAJOR.MINOR.PATCH tag to check the upgrade from" >&2
+            exit 1
+          fi
+          git fetch --quiet --no-tags --depth 1 origin tag "${tag}"
+          git worktree add --quiet --detach "${RUNNER_TEMP}/previous-release" "${tag}"
+          echo "Checking the upgrade from ${tag}"
+      - name: The newest release's gco upgrade can load this commit
+        run: >-
+          python -m scripts.upgrade_validation.compat
+          --old-tree "${RUNNER_TEMP}/previous-release" --new-tree .
 
   # End-to-end smoke for all three `gco autopilot` engines: each launch plan
   # resolves without its agent CLI present, every generated config format is
@@ -1468,6 +1530,7 @@ jobs:
       - unit-cli-autopilot
       - unit-cli-smoke
       - unit-cli-smoke-windows
+      - unit-cli-upgrade-compat
       - unit-fresh-install
       - unit-lockfile-freshness
       - unit-mcp-install
@@ -1498,5 +1561,6 @@ jobs:
             --allow-skipped unit-cdk-synth=changes.code=false \
             --allow-skipped unit-cli-autopilot=changes.code=false \
             --allow-skipped unit-cli-smoke-windows=changes.code=false \
+            --allow-skipped unit-cli-upgrade-compat=changes.code=false \
             --allow-skipped unit-fresh-install=changes.deps=false \
             --allow-skipped unit-lockfile-freshness=changes.deps=false

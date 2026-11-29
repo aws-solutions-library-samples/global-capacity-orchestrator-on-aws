@@ -440,7 +440,7 @@ In practice:
 - When such a module calls a function the previous release keeps in memory, pass only arguments that release's signature accepts.
 
 `python -m scripts.upgrade_validation.compat` enforces the rule.
-The upgrade validation harness runs it before it deploys anything.
+The `unit:cli:upgrade-compat` job runs it against the newest release tag on every push and every pull request that changes code, and the upgrade validation harness runs it before it deploys anything.
 To run it locally:
 
 ```bash
@@ -786,7 +786,7 @@ See [Path filters](.github/CI.md#path-filters) for the categories and how to fil
 
 | Workflow file | README row | Purpose |
 |---------------|------------|---------|
-| `.github/workflows/unit-tests.yml` | Unit Tests | Dynamically balanced pytest shards with combined coverage, accelerator policy, BATS, CLI/autopilot smoke, CDK synth/config/nag, lockfile freshness, and workload imports |
+| `.github/workflows/unit-tests.yml` | Unit Tests | Dynamically balanced pytest shards with combined coverage, accelerator policy, BATS, CLI/autopilot smoke, the upgrade compatibility check, CDK synth/config/nag, lockfile freshness, and workload imports |
 | `.github/workflows/floci-tests.yml` | Floci Tests | Credential-free wire-level and live-validation harness contracts against the pinned Floci emulator |
 | `.github/workflows/integration-tests.yml` | Integration Tests | Container, dev-image, kind, manifest, Lambda, and MCP integration contracts |
 | `.github/workflows/security.yml` | Security | Python/npm/container/IaC/secret scans and Python+JavaScript CodeQL |

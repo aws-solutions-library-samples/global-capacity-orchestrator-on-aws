@@ -36,7 +36,7 @@ run model (identity gates, checkpoints, ownership, reporting).
 | `actions.py` | `preflight`, `prepare`, `deploy`, `sentinels`, `upgrade`, `topology`, and `verify-upgrade`, and the phase bookkeeping `deploy` and `upgrade` share. |
 | `workspace.py` | Everything local: the private git mirror and clone, the run-scoped cdk.json, the cloud-assembly reader, the environment the base `gco` runs in, and `run_logged`, which runs a command in its own session with its output logged and mirrored to the console. |
 | `sentinel.py` | The job template written through the API before the upgrade and required unchanged after it. |
-| `compat.py` | The upgrade compatibility check: whether the base release's `gco upgrade`, with its own modules still in memory, can load this checkout's modules. Offline and AWS-free; `prepare` runs it (`python -m scripts.upgrade_validation.compat`). See [The upgrade compatibility check](#the-upgrade-compatibility-check). |
+| `compat.py` | The upgrade compatibility check: whether the base release's `gco upgrade`, with its own modules still in memory, can load this checkout's modules. Offline and AWS-free; `prepare` runs it, and so does CI on every push and every pull request that changes code (`python -m scripts.upgrade_validation.compat`). See [The upgrade compatibility check](#the-upgrade-compatibility-check). |
 
 ## How a run executes
 

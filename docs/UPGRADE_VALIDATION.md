@@ -15,6 +15,8 @@ There is no GitHub Actions workflow for the live run; CI runs the offline tests
 of the harness. This document is the operator runbook. The developer guide is
 [`scripts/upgrade_validation/README.md`](../scripts/upgrade_validation/README.md).
 
+One part of the validation runs offline as well, on every push and every pull request that changes code: the [upgrade compatibility check](#upgrade-compatibility-check), which finds a module of this commit that the previous release's `gco upgrade` could not load.
+
 ## Table of Contents
 
 - [When to Run It](#when-to-run-it)
@@ -168,7 +170,10 @@ cli/_image_mirror.py:259: imports 'project_cdk_json' from cli.config, which the 
 
 A line marked `(previous release)` is in the base release's code: what it imports or calls there is what this commit has to keep.
 
-`prepare` runs it with the base clone and its venv, so a problem stops the run before the base deploy.
+It runs in two places:
+
+- `prepare` runs it with the base clone and its venv, so a problem stops the run before the base deploy;
+- the `unit:cli:upgrade-compat` CI job runs it against the newest release tag on every push and every pull request that changes code, with the candidate's interpreter on both sides (see [.github/CI.md](../.github/CI.md#upgrade-compatibility)).
 
 It cannot see behavior changes, reads of a module's attributes without a call, the arguments of method calls on objects, imports made with `importlib`, or third-party packages, which the base release keeps in memory at the versions it imported.
 A clean check is therefore not a substitute for this run; the developer guide's [section on the check](../scripts/upgrade_validation/README.md#the-upgrade-compatibility-check) has the details, and [CONTRIBUTING.md](../CONTRIBUTING.md#code-the-previous-release-loads-during-an-upgrade) the rule for contributors.
