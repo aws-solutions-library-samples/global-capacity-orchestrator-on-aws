@@ -27,6 +27,8 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from gco.config_blocks import deep_merge
+
 #: cdk.json context key.
 EKS_CAPABILITIES_CONTEXT_KEY = "eks_capabilities"
 
@@ -84,16 +86,6 @@ class EksCapabilitiesConfigError(ValueError):
     """Raised when the ``eks_capabilities`` block is malformed."""
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-
-
 def parse_eks_capabilities_overrides(raw: object) -> dict[str, Any]:
     """Parse the ``eks_capabilities_overrides`` context value into a mapping.
 
@@ -141,7 +133,7 @@ def merge_eks_capabilities_overrides(raw: object, overrides: Mapping[str, Any]) 
         return copy.deepcopy(dict(overrides))
     if not isinstance(raw, Mapping):
         return raw
-    return _deep_merge(raw, overrides)
+    return deep_merge(raw, overrides, none_keeps_mapping=False)
 
 
 def normalize_eks_capabilities_config(raw: object) -> dict[str, Any]:
@@ -156,7 +148,7 @@ def normalize_eks_capabilities_config(raw: object) -> dict[str, Any]:
         raise EksCapabilitiesConfigError(
             f"{EKS_CAPABILITIES_CONTEXT_KEY} must be an object, got {type(raw).__name__}"
         )
-    return _deep_merge(EKS_CAPABILITIES_DEFAULTS, raw)
+    return deep_merge(EKS_CAPABILITIES_DEFAULTS, raw, none_keeps_mapping=False)
 
 
 def _require_bool(value: object, path: str) -> None:
@@ -230,7 +222,7 @@ def validate_eks_capabilities_config(
                 EKS_CAPABILITIES_DEFAULTS[type_name].keys(),
                 f"{EKS_CAPABILITIES_CONTEXT_KEY}.{type_name}",
             )
-    config = _deep_merge(EKS_CAPABILITIES_DEFAULTS, raw)
+    config = deep_merge(EKS_CAPABILITIES_DEFAULTS, raw, none_keeps_mapping=False)
     regions_list = list(deployment_regions) if deployment_regions is not None else None
 
     for type_name in EKS_CAPABILITY_TYPES:

@@ -105,6 +105,7 @@ modules = [
 title = "Model Tests"
 modules = [
     "test_cdk_json_compatibility.py",
+    "test_config_blocks.py",
     "test_config_loader.py",
     "test_config_loader_properties.py",
     "test_config_loader_validation.py",

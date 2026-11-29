@@ -1229,7 +1229,15 @@ def _cfn_chart_overrides(props: dict[str, Any]) -> dict[str, Any]:
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Deep merge two dictionaries."""
+    """Deep merge two dictionaries.
+
+    The rest of GCO merges cdk.json blocks with ``gco.config_blocks.deep_merge``.
+    This image carries no ``gco`` package, so the installer keeps its own, which
+    differs on purpose: it copies only the top level, so a nested value it does
+    not merge stays shared with ``base`` or ``override`` (code that changes a
+    merged result works on a copy), and ``None`` in ``override`` replaces like
+    any other value (``none_keeps_mapping=False`` there).
+    """
     result = base.copy()
     for key, value in override.items():
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):

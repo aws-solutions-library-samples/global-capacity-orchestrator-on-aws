@@ -27,6 +27,8 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from gco.config_blocks import deep_merge
+
 #: ``cdk.json`` ``helm`` block key (and ``helm_enabled_overrides`` name).
 ARGOCD_HELM_KEY = "argocd"
 
@@ -131,19 +133,6 @@ ARGOCD_DEFAULTS: dict[str, Any] = {
 
 class ArgoCdConfigError(ValueError):
     """Raised when the ``helm.argocd`` block is malformed."""
-
-
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if value is None and isinstance(merged.get(key), Mapping):
-            # JSON null for a nested block reads as "absent": keep its defaults.
-            continue
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
 
 
 def _reject_unknown_keys(block: Mapping[str, Any], allowed: Any, path: str) -> None:
@@ -258,7 +247,7 @@ def validate_argocd_config(raw: object) -> dict[str, Any]:
                 ARGOCD_DEFAULTS["repo_server"]["autoscaling"].keys(),
                 "helm.argocd.repo_server.autoscaling",
             )
-    config = _deep_merge(ARGOCD_DEFAULTS, raw)
+    config = deep_merge(ARGOCD_DEFAULTS, raw, none_keeps_mapping=True)
 
     if type(config["enabled"]) is not bool:
         raise ArgoCdConfigError(f"helm.argocd.enabled must be a boolean, got {config['enabled']!r}")

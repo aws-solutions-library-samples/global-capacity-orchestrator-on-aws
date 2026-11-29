@@ -51,6 +51,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
+from gco.config_blocks import deep_merge
 from gco.hyperpod_config import (
     HEALTH_MONITORING_AGENT_ACCOUNTS,
     HYPERPOD_FEATURE_KEY,
@@ -72,7 +73,6 @@ from .pcs_preflight import (
     PcsPreflightError,
     _cdk_context,
     _Checker,
-    _deep_merge,
     _error_text,
     project_name,
 )
@@ -162,7 +162,9 @@ def raw_hyperpod_config(context: Mapping[str, Any], region: str) -> object:
     overrides = context.get(HYPERPOD_OVERRIDES_CONTEXT_KEY)
     if isinstance(overlays, Mapping) and isinstance(overlays.get(region), Mapping):
         base: Mapping[str, Any] = global_raw if isinstance(global_raw, Mapping) else {}
-        return apply_hyperpod_overrides(_deep_merge(base, overlays[region]), overrides)
+        return apply_hyperpod_overrides(
+            deep_merge(base, overlays[region], none_keeps_mapping=False), overrides
+        )
     return apply_hyperpod_overrides(global_raw, overrides)
 
 

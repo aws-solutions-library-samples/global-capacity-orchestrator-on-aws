@@ -46,6 +46,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
+from gco.config_blocks import deep_merge
 from gco.pcs_config import (
     CAPACITY_RESERVATION_TYPES,
     PCS_FEATURE_KEY,
@@ -125,16 +126,6 @@ class PreflightReport:
 # ---------------------------------------------------------------------------
 
 
-def _deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in overlay.items():
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
 def _cdk_context(cdk_json_path: Path | None) -> dict[str, Any]:
     path = cdk_json_path or Path.cwd() / "cdk.json"
     try:
@@ -163,7 +154,7 @@ def raw_pcs_config(context: Mapping[str, Any], region: str) -> dict[str, Any]:
     raw: dict[str, Any] = dict(block) if isinstance(block, Mapping) else {}
     overlays = context.get(PCS_REGIONS_KEY)
     if isinstance(overlays, Mapping) and isinstance(overlays.get(region), Mapping):
-        raw = _deep_merge(raw, overlays[region])
+        raw = deep_merge(raw, overlays[region], none_keeps_mapping=False)
     return raw
 
 

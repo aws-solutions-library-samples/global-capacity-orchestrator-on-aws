@@ -46,6 +46,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from gco.config_blocks import deep_merge
 from gco.k8s_quantity import parse_quantity
 from gco.resource_governance import kueue_efa_quota
 
@@ -180,19 +181,6 @@ class HyperpodConfigError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    """Deep-merge mappings; lists and scalars replace. ``None`` over a mapping keeps it."""
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if value is None and isinstance(merged.get(key), Mapping):
-            continue
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-
-
 def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
     allowed_set = set(allowed)
     unknown = sorted(str(key) for key in block if key not in allowed_set)
@@ -263,7 +251,7 @@ def _require_quantity(value: object, path: str) -> str:
 def _validate_instance_group(raw: object, path: str) -> dict[str, Any]:
     block = _require_object(raw, path)
     _reject_unknown_keys(block, _INSTANCE_GROUP_KEYS, path)
-    group = _deep_merge(INSTANCE_GROUP_DEFAULTS, block)
+    group = deep_merge(INSTANCE_GROUP_DEFAULTS, block, none_keeps_mapping=True)
     group["name"] = _require_name(group["name"], f"{path}.name")
     instance_type = group["instance_type"]
     if not isinstance(instance_type, str) or not INSTANCE_TYPE_PATTERN.fullmatch(instance_type):
@@ -308,7 +296,7 @@ def _validate_instance_group(raw: object, path: str) -> dict[str, Any]:
 def _validate_queue(raw: object, path: str) -> dict[str, str]:
     block = _require_object(raw, path)
     _reject_unknown_keys(block, _QUEUE_KEYS, path)
-    merged = _deep_merge(HYPERPOD_DEFAULTS["queue"], block)
+    merged = deep_merge(HYPERPOD_DEFAULTS["queue"], block, none_keeps_mapping=True)
     return {key: _require_quantity(merged[key], f"{path}.{key}") for key in _QUEUE_KEYS}
 
 
@@ -328,7 +316,7 @@ def validate_hyperpod_config(raw: object) -> dict[str, Any]:
         return copy.deepcopy(HYPERPOD_DEFAULTS)
     block = _require_object(raw, HYPERPOD_FEATURE_KEY)
     _reject_unknown_keys(block, _HYPERPOD_KEYS, HYPERPOD_FEATURE_KEY)
-    config = _deep_merge(HYPERPOD_DEFAULTS, block)
+    config = deep_merge(HYPERPOD_DEFAULTS, block, none_keeps_mapping=True)
     config["enabled"] = _require_bool(config["enabled"], "hyperpod.enabled")
     if config["cluster_name"] is not None:
         config["cluster_name"] = _require_name(config["cluster_name"], "hyperpod.cluster_name")
@@ -411,7 +399,7 @@ def apply_hyperpod_overrides(raw: object, overrides: object) -> object:
     parsed = parse_hyperpod_overrides(overrides)
     if not parsed or (raw is not None and not isinstance(raw, dict)):
         return raw
-    return _deep_merge(raw or {}, parsed)
+    return deep_merge(raw or {}, parsed, none_keeps_mapping=True)
 
 
 # ---------------------------------------------------------------------------

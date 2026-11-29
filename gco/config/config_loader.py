@@ -39,6 +39,7 @@ import boto3
 from aws_cdk import App
 
 from gco.argocd_config import ArgoCdConfigError, validate_argocd_config
+from gco.config_blocks import deep_merge
 from gco.eks_capabilities_config import (
     EKS_CAPABILITIES_CONTEXT_KEY,
     EKS_CAPABILITIES_OVERRIDES_CONTEXT_KEY,
@@ -540,17 +541,6 @@ TRACING_DEFAULTS: dict[str, Any] = {
 }
 
 
-def _deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
-    """Return ``overlay`` recursively merged over a copy of ``base``."""
-    merged: dict[str, Any] = copy.deepcopy(dict(base))
-    for key, value in overlay.items():
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-
-
 def _parse_json_object_context(key: str, raw: object) -> dict[str, Any]:
     """Parse a run-scoped context value that carries a JSON object.
 
@@ -616,7 +606,7 @@ def apply_analytics_environment_overrides(raw: object, overrides: object) -> obj
     parsed = parse_analytics_environment_overrides(overrides)
     if not parsed or (raw is not None and not isinstance(raw, dict)):
         return raw
-    return _deep_merge(raw or {}, parsed)
+    return deep_merge(raw or {}, parsed, none_keeps_mapping=False)
 
 
 def resolve_tracing_config(raw: object, overrides: object = None) -> dict[str, Any]:
@@ -642,7 +632,11 @@ def resolve_tracing_config(raw: object, overrides: object = None) -> dict[str, A
             f"{TRACING_CONTEXT_KEY} must be an object, got {type(raw).__name__}"
         )
     parsed_overrides = parse_tracing_overrides(overrides)
-    merged = _deep_merge(_deep_merge(TRACING_DEFAULTS, block), parsed_overrides)
+    merged = deep_merge(
+        deep_merge(TRACING_DEFAULTS, block, none_keeps_mapping=False),
+        parsed_overrides,
+        none_keeps_mapping=False,
+    )
 
     unknown = sorted(
         str(key) for key in merged if key not in TRACING_DEFAULTS and not is_comment_key(key)
@@ -1974,7 +1968,9 @@ class ConfigLoader:
             base: dict[str, Any] = global_raw if isinstance(global_raw, dict) else {}
             # The run-scoped overrides win over the region's overlay, as the
             # tracing and EKS-capabilities overrides win over their blocks.
-            return apply_pcs_overrides(_deep_merge(base, overlay), overrides)
+            return apply_pcs_overrides(
+                deep_merge(base, overlay, none_keeps_mapping=False), overrides
+            )
         except PcsConfigError as exc:
             raise ConfigValidationError(str(exc)) from exc
 
@@ -2066,7 +2062,9 @@ class ConfigLoader:
                     f"{HYPERPOD_REGIONS_KEY}.{region} must be an object, got {overlay!r}"
                 )
             base: dict[str, Any] = global_raw if isinstance(global_raw, dict) else {}
-            return apply_hyperpod_overrides(_deep_merge(base, overlay), overrides)
+            return apply_hyperpod_overrides(
+                deep_merge(base, overlay, none_keeps_mapping=False), overrides
+            )
         except HyperpodConfigError as exc:
             raise ConfigValidationError(str(exc)) from exc
 

@@ -38,6 +38,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from gco.config_blocks import deep_merge
 from gco.resource_governance import parse_k8s_quantity
 
 # ---------------------------------------------------------------------------
@@ -394,19 +395,6 @@ class SlurmConfigError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if value is None and isinstance(merged.get(key), Mapping):
-            # JSON null for a nested block reads as "absent": keep its defaults.
-            continue
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-
-
 def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
     allowed_set = set(allowed)
     unknown = sorted(str(key) for key in block if key not in allowed_set)
@@ -502,7 +490,7 @@ def _validate_partition(name: str, raw: object) -> dict[str, Any]:
         )
     block = _require_object(raw, path)
     _reject_unknown_keys(block, PARTITION_DEFAULTS.keys(), path)
-    partition = _deep_merge(PARTITION_DEFAULTS, block)
+    partition = deep_merge(PARTITION_DEFAULTS, block, none_keeps_mapping=True)
 
     _require_bool(partition["enabled"], f"{path}.enabled")
     _require_bool(partition["default"], f"{path}.default")
@@ -737,7 +725,7 @@ def validate_slurm_config(
     # definitions are always present, an entry of the same name deep-merges
     # over the shipped one (``gpu: {max_nodes: 8}`` keeps the GPU pool), a new
     # name starts from PARTITION_DEFAULTS, and ``enabled: false`` removes one.
-    config = _deep_merge(SLURM_DEFAULTS, block)
+    config = deep_merge(SLURM_DEFAULTS, block, none_keeps_mapping=True)
 
     _require_bool(config["enabled"], "helm.slurm.enabled")
     cluster_name = _require_nonempty_string(config["cluster_name"], "helm.slurm.cluster_name")

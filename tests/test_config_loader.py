@@ -2990,15 +2990,6 @@ class TestTracingConfig:
         assert TRACING_DEFAULTS["enabled"] is True
         assert resolve_tracing_config(None) == TRACING_DEFAULTS
 
-    def test_deep_merge_recurses_into_nested_mappings(self):
-        from gco.config.config_loader import _deep_merge
-
-        base = {"outer": {"kept": 1, "replaced": 2}, "flat": 1}
-        merged = _deep_merge(base, {"outer": {"replaced": 3}, "flat": {"now": "a map"}})
-
-        assert merged == {"outer": {"kept": 1, "replaced": 3}, "flat": {"now": "a map"}}
-        assert base == {"outer": {"kept": 1, "replaced": 2}, "flat": 1}
-
     def test_parse_overrides_copies_mapping_input(self):
         from gco.config.config_loader import parse_tracing_overrides
 
