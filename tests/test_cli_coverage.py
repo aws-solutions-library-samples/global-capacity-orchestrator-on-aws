@@ -302,7 +302,9 @@ class TestFsxEnableCommand:
                 ["fsx", "enable", "-y", "--storage-capacity", "500"],
             )
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called_with("Storage capacity must be at least 1200 GiB")
+            assert (
+                error_messages(result, mock_fmt)[-1] == "Storage capacity must be at least 1200 GiB"
+            )
 
     def test_fsx_enable_with_import_path(self, runner):
         """Test FSx enable command with import path."""

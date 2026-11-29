@@ -1,7 +1,6 @@
 """Commands for discovering and syncing GCO S3 buckets."""
 
 import signal
-import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,6 +10,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -78,8 +78,7 @@ def storage_list(config: Any, region: str | None) -> None:
             columns=["alias", "scope", "region", "bucket", "purpose", "s3_uri"],
         )
     except Exception as exc:
-        formatter.print_error(f"Failed to discover GCO S3 buckets: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to discover GCO S3 buckets: {exc}") from exc
 
 
 @storage.command("s3-inventory")
@@ -147,8 +146,7 @@ def storage_s3_inventory(config: Any, region: str | None) -> None:
         print()
 
     except Exception as exc:
-        formatter.print_error(f"Failed to build the GCO S3 inventory: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to build the GCO S3 inventory: {exc}") from exc
 
 
 @storage.command("sync")
@@ -279,5 +277,4 @@ def storage_sync(
         if result["files_skipped"]:
             formatter.print_info(f"Skipped {result['files_skipped']} current file(s)")
     except Exception as exc:
-        formatter.print_error(f"Failed to sync GCO S3 bucket: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to sync GCO S3 bucket: {exc}") from exc

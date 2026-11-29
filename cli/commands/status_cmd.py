@@ -9,6 +9,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter
 from ..status import (
     COST_REFRESH_INTERVAL_SECONDS,
@@ -412,16 +413,14 @@ def status(
 
     if watch is not None:
         if config.output_format != "table":
-            formatter.print_error(
+            raise GCOError(
                 "--watch requires table output; a repeating stream of documents "
                 "is not consumable as JSON or YAML"
             )
-            sys.exit(1)
         if watch < WATCH_INTERVAL_FLOOR_SECONDS:
-            formatter.print_error(
+            raise GCOError(
                 f"--watch interval must be at least {WATCH_INTERVAL_FLOOR_SECONDS} seconds"
             )
-            sys.exit(1)
         try:
             _watch_loop(
                 config,

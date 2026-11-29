@@ -17,6 +17,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter, interactive_echo, prompt
 from ..upgrade import (
     DEFAULT_DEV_IMAGE,
@@ -239,11 +240,9 @@ def upgrade(  # noqa: C901 - predates the complexity limit
             skip_fetch=skip_checkout,
         )
     except UpgradeError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
-        formatter.print_error(f"Could not prepare the upgrade: {e}")
-        sys.exit(1)
+        raise GCOError(f"Could not prepare the upgrade: {e}") from e
 
     if check:
         if machine:
@@ -294,10 +293,7 @@ def upgrade(  # noqa: C901 - predates the complexity limit
             show_default=False,
         )
         if str(answer).strip() != config.project_name:
-            formatter.print_error(
-                "Confirmation did not match the project name; nothing was changed."
-            )
-            sys.exit(1)
+            raise GCOError("Confirmation did not match the project name; nothing was changed.")
 
     result: dict[str, Any] = {"status": "ok", "plan": plan.to_dict(), "steps": {}}
     steps = result["steps"]
@@ -381,8 +377,7 @@ def upgrade(  # noqa: C901 - predates the complexity limit
         )
         sys.exit(1)
     except UpgradeError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
         if cycle_started:
             reason = str(e).rstrip(".")
@@ -397,13 +392,12 @@ def upgrade(  # noqa: C901 - predates the complexity limit
         sys.exit(1)
 
     if not cycle.ok:
-        formatter.print_error(
+        raise GCOError(
             f"Upgrade stopped during the {cycle.phase_failed} phase; failed stacks: "
             f"{', '.join(cycle.failed) or 'none reported'}. The checkout and local install are "
             f"already on {plan.target.name}; fix the cause and rerun 'gco upgrade --skip-checkout' "
             "to finish the stack cycle."
         )
-        sys.exit(1)
 
     if machine:
         formatter.print(result)

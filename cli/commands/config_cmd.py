@@ -1,11 +1,11 @@
 """Configuration commands."""
 
-import sys
 from typing import Any
 
 import click
 
 from ..config import MACHINE_CONFIG_KEYS, GCOConfig, environment_settings
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -46,8 +46,7 @@ def get_config(config: Any, key: Any) -> None:
         if isinstance(node, dict) and part in node:
             node = node[part]
         else:
-            formatter.print_error(f"Config key not found: {key}")
-            sys.exit(1)
+            raise GCOError(f"Config key not found: {key}")
     formatter.print({key: node})
 
 

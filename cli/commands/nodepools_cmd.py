@@ -9,6 +9,7 @@ import click
 
 from ..config import GCOConfig
 from ..ephemeral_bastion import DEFAULT_TTL_MINUTES
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -128,8 +129,7 @@ def create_odcr_nodepool(
         _write_or_print_manifest(config, formatter, manifest, output_file)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create ODCR NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create ODCR NodePool: {e}") from e
 
 
 @nodepools.command("create-capacity-block")
@@ -216,8 +216,7 @@ def create_capacity_block_nodepool(
         _write_or_print_manifest(config, formatter, manifest, output_file)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create Capacity Block NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create Capacity Block NodePool: {e}") from e
 
 
 def _api_server_options(func: Any) -> Any:
@@ -315,8 +314,7 @@ def delete_nodepool(
         if deleted.get("nodeclass"):
             formatter.print_info(f"Deleted NodeClass {deleted['nodeclass']}")
     except Exception as e:
-        formatter.print_error(f"Failed to delete NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete NodePool: {e}") from e
 
 
 @nodepools.command("list")
@@ -363,8 +361,7 @@ def list_nodepools(
         formatter.print(nodepools_list)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list NodePools: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list NodePools: {e}") from e
 
 
 @nodepools.command("describe")
@@ -411,5 +408,4 @@ def describe_nodepool(
         formatter.print(nodepool)
 
     except Exception as e:
-        formatter.print_error(f"Failed to describe NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to describe NodePool: {e}") from e
