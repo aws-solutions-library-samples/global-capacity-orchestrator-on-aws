@@ -19,9 +19,9 @@ from ..constants import (
     _CENTRAL_ORIGINAL_NAME_ANNOTATION,
     _CENTRAL_QUEUE_ID_ANNOTATION,
     _CENTRAL_QUEUE_KEY_LABEL,
-    _MANIFEST_DIR,
     _PATH_JOB_LABEL,
     _RUN_JOB_LABEL,
+    MANIFEST_DIR,
 )
 from ..context import (
     _job_transport_region,
@@ -54,10 +54,10 @@ def _replace_token(value: Any, token: str, extra: Mapping[str, str] | None = Non
 def _load_manifest(
     ctx: RunContext, filename: str, tokens: Mapping[str, str] | None = None
 ) -> tuple[list[dict[str, Any]], str, str]:
-    # _MANIFEST_DIR is anchored at the package root by constants.py; never
+    # MANIFEST_DIR is anchored at the package root by constants.py; never
     # resolve manifests relative to this module's __file__ (that is exactly
     # what failed in run retry1-8002d6c80f62 when this helper moved here).
-    path = _MANIFEST_DIR / filename
+    path = MANIFEST_DIR / filename
     manifests = ctx.job_manager.load_manifests(str(path))
     manifests = _replace_token(manifests, _run_token(ctx.settings.run_id), tokens)
     job = next(item for item in manifests if item.get("kind") == "Job")

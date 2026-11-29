@@ -5914,8 +5914,8 @@ class TestManifestPathResolution:
     def test_manifest_dir_is_the_package_root_manifests_directory(self) -> None:
         root = Path(__file__).resolve().parents[1]
         expected = root / "scripts/live_release_validation/manifests"
-        assert expected == constants._MANIFEST_DIR
-        assert constants._MANIFEST_DIR.is_dir()
+        assert expected == constants.MANIFEST_DIR
+        assert constants.MANIFEST_DIR.is_dir()
 
     def test_every_manifest_referenced_by_the_package_exists(self) -> None:
         root = Path(__file__).resolve().parents[1]
