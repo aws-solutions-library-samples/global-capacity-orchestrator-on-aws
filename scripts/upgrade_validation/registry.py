@@ -45,7 +45,8 @@ def build_action_registry() -> dict[str, ActionDefinition]:
         ),
         ActionDefinition(
             "prepare",
-            "Clone the base release privately, install its gco, and synthesize its app",
+            "Clone the base release privately, install its gco, synthesize its app, and check "
+            "that its upgrade can load this checkout",
             ("preflight",),
             action_prepare,
         ),

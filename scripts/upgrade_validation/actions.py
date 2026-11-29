@@ -1,7 +1,8 @@
 """The upgrade-validation actions.
 
 Six are new: ``preflight`` (the release preflight plus the base release),
-``prepare`` (the private workspace), ``deploy`` (the base release, deployed by
+``prepare`` (the private workspace, and whether the base release's upgrade can
+load this commit's modules), ``deploy`` (the base release, deployed by
 its own ``gco``), ``sentinels`` and ``upgrade`` (the base release's ``gco
 upgrade`` to this commit), and ``verify-upgrade``. ``topology`` runs the
 release harness's check against the cdk.json the upgraded deployment was
@@ -49,6 +50,7 @@ from scripts.live_release_validation.ownership.stacks import (
     reconcile_stack_ownership,
 )
 
+from .compat import CompatCheckError, check_upgrade_compatibility
 from .models import UpgradeRunSettings
 from .sentinel import create_sentinel, delete_sentinel, verify_sentinel
 from .workspace import (
@@ -607,8 +609,41 @@ def _prepare_commands(workspace: Workspace) -> tuple[tuple[str, list[str], Path]
     )
 
 
+def _check_upgrade_compatibility(
+    ctx: RunContext, workspace: Workspace, steps: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The base release's ``gco upgrade`` must be able to load this checkout's modules.
+
+    It keeps its own modules in memory while it runs this checkout's, so a
+    module it loads from here that imports a name its memory lacks stops the
+    upgrade in the middle of the stack cycle, after the regional stacks are
+    destroyed (:mod:`scripts.upgrade_validation.compat`). The base checkout
+    and its venv are the previous release's tree and interpreter.
+    """
+    settings = _settings(ctx)
+    try:
+        report = check_upgrade_compatibility(
+            old_tree=workspace.clone, new_tree=settings.repo_root, old_python=workspace.python
+        )
+    except CompatCheckError as exc:
+        raise ActionFailure(
+            f"The upgrade compatibility check could not run: {exc}", {"steps": steps}
+        ) from exc
+    details = report.to_dict()
+    if not report.ok:
+        raise ActionFailure(
+            f"{settings.base_ref}'s gco upgrade cannot load this checkout: "
+            + "; ".join(details["problems"]),
+            {"steps": steps, "upgrade_compatibility": details},
+        )
+    return details
+
+
 def action_prepare(ctx: RunContext) -> dict[str, Any]:
-    """Clone the base release privately, install its gco, and synthesize its app."""
+    """Clone the base release privately, install its gco, and synthesize its app.
+
+    Then check that its ``gco upgrade`` can load this checkout's modules.
+    """
     settings = _settings(ctx)
     state = _state(ctx)
     if isinstance(state.get("workspace"), dict) and state["workspace"].get("prepared_at"):
@@ -640,9 +675,14 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
                 f"(exit {result.exit_code}); see {result.log_path}",
                 {"steps": steps},
             )
+    compatibility = _check_upgrade_compatibility(ctx, workspace, steps)
 
     assembly = read_cloud_assembly(workspace.clone)
-    evidence: dict[str, Any] = {"steps": steps, "assembly": assembly}
+    evidence: dict[str, Any] = {
+        "steps": steps,
+        "upgrade_compatibility": compatibility,
+        "assembly": assembly,
+    }
     targets = sorted(_target_regions(ctx))
     if sorted(assembly) != targets:
         raise ActionFailure(
@@ -678,6 +718,7 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
         "synthetic_tag": synthetic_release_tag(settings.base_ref),
         "stacks": targets,
         "steps": steps,
+        "upgrade_compatibility": compatibility,
         "prepared_at": utc_now(),
     }
     with ctx.state_lock:

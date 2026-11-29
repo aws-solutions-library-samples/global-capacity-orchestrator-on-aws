@@ -16,7 +16,9 @@ environment, the `gco -o json` result document (after streamed output,
 unwrapped from the plain-text envelope), the sentinel template's retries,
 conflict read-back, drift, creation-time and deletion rules, every action
 against fakes (the preflight's base pinning and interrupted-phase recovery,
-`prepare`'s assembly and tag checks, `deploy`'s refusal to let either release's
+`prepare`'s upgrade compatibility check of the base clone and its venv against
+the checkout, which stops it on a problem or when it cannot run, and its
+assembly and tag checks, `deploy`'s refusal to let either release's
 image mirror create a repository the baseline lacks, the phase bookkeeping that
 adopts whatever a failed or crashed command left and never reruns a resumed
 one, the `upgrade --check` plan validation, and each promise `verify-upgrade`
@@ -66,6 +68,7 @@ from scripts.live_release_validation.models import ActionFailure, RunSettings
 from scripts.upgrade_validation import actions
 from scripts.upgrade_validation import sentinel as sentinel_module
 from scripts.upgrade_validation import workspace as workspace_module
+from scripts.upgrade_validation.compat import CompatCheckError, CompatReport, Problem
 from scripts.upgrade_validation.models import PROVIDER_LOG_CONTEXT, UpgradeRunSettings
 from scripts.upgrade_validation.registry import build_action_registry
 from scripts.upgrade_validation.workspace import CommandResult, Workspace
@@ -1662,6 +1665,16 @@ class TestPreflightChecks:
 # ─── prepare ─────────────────────────────────────────────────────────
 
 
+def _compatibility(problems: tuple[Problem, ...] = ()) -> CompatReport:
+    return CompatReport(
+        previous_release_modules=100,
+        functions_followed=300,
+        loaded_modules=("cli._image_mirror",),
+        calls_checked=15,
+        problems=problems,
+    )
+
+
 def _assembly(tag: str = _RUN_ID, names: Any = None) -> dict[str, dict[str, Any]]:
     return {
         name: {"environment": "", "tags": {"GcoLiveValidationRun": tag}}
@@ -1715,7 +1728,13 @@ class TestPrepare:
             steps.append(label)
             return _result()
 
+        def check(**trees: Any) -> CompatReport:
+            steps.append("compatibility")
+            ctx.compatibility_check = trees
+            return _compatibility()
+
         monkeypatch.setattr(actions, "_run_step", run_step)
+        monkeypatch.setattr(actions, "check_upgrade_compatibility", check)
         monkeypatch.setattr(actions, "read_cloud_assembly", lambda clone: _assembly())
         monkeypatch.setattr(
             actions, "expected_ecr_image_targets", lambda ctx, names, root: [{"root": str(root)}]
@@ -1728,7 +1747,20 @@ class TestPrepare:
         ctx, steps = preparing
         details = actions.action_prepare(ctx)
         workspace = Workspace(ctx.settings.workspace_dir)
-        assert steps == ["prepare venv", "prepare pip", "prepare npm", "prepare synth"]
+        assert steps == [
+            "prepare venv",
+            "prepare pip",
+            "prepare npm",
+            "prepare synth",
+            "compatibility",
+        ]
+        # The base release's tree and venv against this checkout, before any deploy.
+        assert ctx.compatibility_check == {
+            "old_tree": workspace.clone,
+            "new_tree": ctx.settings.repo_root,
+            "old_python": workspace.python,
+        }
+        assert details["upgrade_compatibility"] == _compatibility().to_dict()
         assert details["clone"] == {"path": str(workspace.clone), "head": repo.base}
         assert details["synthetic_tag"] == "v1.0.1"
         assert details["stacks"] == sorted(_TARGETS)
@@ -1737,6 +1769,7 @@ class TestPrepare:
         assert state["prior_release_ecr_images"] == [{"root": str(workspace.clone)}]
         record = state[actions.STATE_KEY]["workspace"]
         assert record["prepared_at"] and record["cdk_json"]["sha256"]
+        assert record["upgrade_compatibility"]["ok"] is True
         context = json.loads((workspace.clone / "cdk.json").read_text(encoding="utf-8"))["context"]
         assert context["tags"]["GcoLiveValidationRun"] == _RUN_ID
         assert context[PROVIDER_LOG_CONTEXT] == "true"
@@ -1780,6 +1813,44 @@ class TestPrepare:
         with pytest.raises(ActionFailure, match=match):
             actions.action_prepare(ctx)
         assert "workspace" not in ctx.checkpoint.state.get(actions.STATE_KEY, {})
+
+    def test_a_module_the_base_release_cannot_load_stops_prepare(
+        self, preparing: tuple[Any, list[str]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx, steps = preparing
+        problem = Problem(
+            "cli/_image_mirror.py",
+            259,
+            "imports 'project_cdk_json' from cli.config, which the previous release's "
+            "cli.config does not have",
+        )
+        report = _compatibility(problems=(problem,))
+        monkeypatch.setattr(actions, "check_upgrade_compatibility", lambda **_trees: report)
+
+        with pytest.raises(ActionFailure) as raised:
+            actions.action_prepare(ctx)
+
+        assert str(raised.value) == (
+            "v1.0.0's gco upgrade cannot load this checkout: cli/_image_mirror.py:259: imports "
+            "'project_cdk_json' from cli.config, which the previous release's cli.config does "
+            "not have"
+        )
+        assert raised.value.details["upgrade_compatibility"] == report.to_dict()
+        assert [step["step"] for step in raised.value.details["steps"]] == steps
+        assert "workspace" not in ctx.checkpoint.state.get(actions.STATE_KEY, {})
+
+    def test_a_compatibility_check_that_cannot_run_stops_prepare(
+        self, preparing: tuple[Any, list[str]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx, _steps = preparing
+
+        def check(**_trees: Any) -> CompatReport:
+            raise CompatCheckError("Starting the previous release's CLI failed")
+
+        monkeypatch.setattr(actions, "check_upgrade_compatibility", check)
+
+        with pytest.raises(ActionFailure, match="check could not run: Starting the previous"):
+            actions.action_prepare(ctx)
 
     def test_preparing_must_leave_only_cdk_json_changed(
         self, preparing: tuple[Any, list[str]], monkeypatch: pytest.MonkeyPatch

@@ -440,6 +440,7 @@ In practice:
 - When such a module calls a function the previous release keeps in memory, pass only arguments that release's signature accepts.
 
 `python -m scripts.upgrade_validation.compat` enforces the rule.
+The upgrade validation harness runs it before it deploys anything.
 To run it locally:
 
 ```bash

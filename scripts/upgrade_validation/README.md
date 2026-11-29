@@ -36,7 +36,7 @@ run model (identity gates, checkpoints, ownership, reporting).
 | `actions.py` | `preflight`, `prepare`, `deploy`, `sentinels`, `upgrade`, `topology`, and `verify-upgrade`, and the phase bookkeeping `deploy` and `upgrade` share. |
 | `workspace.py` | Everything local: the private git mirror and clone, the run-scoped cdk.json, the cloud-assembly reader, the environment the base `gco` runs in, and `run_logged`, which runs a command in its own session with its output logged and mirrored to the console. |
 | `sentinel.py` | The job template written through the API before the upgrade and required unchanged after it. |
-| `compat.py` | The upgrade compatibility check: whether the base release's `gco upgrade`, with its own modules still in memory, can load this checkout's modules. Offline and AWS-free (`python -m scripts.upgrade_validation.compat`). See [The upgrade compatibility check](#the-upgrade-compatibility-check). |
+| `compat.py` | The upgrade compatibility check: whether the base release's `gco upgrade`, with its own modules still in memory, can load this checkout's modules. Offline and AWS-free; `prepare` runs it (`python -m scripts.upgrade_validation.compat`). See [The upgrade compatibility check](#the-upgrade-compatibility-check). |
 
 ## How a run executes
 
@@ -44,7 +44,7 @@ run model (identity gates, checkpoints, ownership, reporting).
 |---|---|---|
 | `preflight` | — | The release preflight, then the base release: its tag still names the pinned commit, the checkout descends from it, and its cdk.json deploys the same project and Regions. |
 | `baseline` | `preflight` | Reused. |
-| `prepare` | `preflight` | Builds the workspace, installs the base `gco`, and synthesizes the base app; its stacks must be this checkout's targets and must all carry the run tag. |
+| `prepare` | `preflight` | Builds the workspace, installs the base `gco`, and synthesizes the base app; its stacks must be this checkout's targets and must all carry the run tag. Then runs [the upgrade compatibility check](#the-upgrade-compatibility-check) with the base clone and its venv: a problem fails the action before anything is deployed, and the result is recorded in its details. |
 | `deploy` | `baseline`, `prepare` | Requires the image mirror's repositories in the baseline, runs the base `gco stacks deploy-all`, then adopts what it created by run tag. |
 | `sentinels` | `deploy` | Writes the sentinel through the base release's API. |
 | `upgrade` | `sentinels` | Tags the candidate in the mirror, checks the plan with `gco upgrade --check`, then runs the base `gco upgrade` and adopts the recreated stacks. |
