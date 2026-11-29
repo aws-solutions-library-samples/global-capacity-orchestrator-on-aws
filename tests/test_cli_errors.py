@@ -6,15 +6,24 @@ them and `click.echo` would not); a command that raises it and one that prints
 and exits produce the same stdout, stderr, interleaved output and exit status
 through `CliRunner` in table, JSON and YAML mode, including the stdout a JSON
 run replays on failure; the exit status is 1 and a subclass can set another.
-Unexpected exceptions are left alone: they reach `CliRunner` as the exception,
-with nothing printed for them.
+A real `gco` command that raises it (`gco queue submit` refusing a spot price
+cap without an instance type) shows it the same way under `CliRunner`, run as
+the console script and as `python -m cli.main`. Unexpected exceptions are left
+alone: they reach `CliRunner` as the exception, with nothing printed for them.
+Also pins `tests/_cli_results.error_messages`, which tests that mock the
+formatter use to read both kinds of error.
 """
 
 from __future__ import annotations
 
 import io
+import os
+import subprocess
 import sys
+import tomllib
+from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import click
 import pytest
@@ -23,6 +32,9 @@ from click.testing import CliRunner
 from cli.config import GCOConfig
 from cli.errors import GCOError
 from cli.output import OutputFormatter, StructuredOutputGroup, print_error_line
+from tests._cli_results import error_messages
+
+ROOT = Path(__file__).resolve().parent.parent
 
 #: Messages a command builds: plain, non-ASCII, and carrying an ANSI escape
 #: (which ``click.echo`` strips off a non-terminal and ``print`` does not).
@@ -166,3 +178,107 @@ def test_outside_standalone_mode_the_error_reaches_the_caller() -> None:
     """``standalone_mode=False`` hands the exception to whoever embeds the CLI."""
     with pytest.raises(GCOError, match=r"^not shown$"):
         _root("not shown").main(["raised"], standalone_mode=False)
+
+
+#: What ``gco queue submit`` says when ``--max-spot-price`` comes without
+#: ``--spot-instance-type``: a GCOError raised before any AWS call.
+GATE_MESSAGE = "max_spot_price and spot_instance_type must be provided together"
+
+#: The code the ``gco`` console script runs (pip writes ``sys.exit(main())``
+#: for ``gco = "cli.main:main"``), and ``python -m cli.main``.
+ENTRY_POINTS = {
+    "console-script": [
+        sys.executable,
+        "-c",
+        "import sys; from cli.main import main; sys.exit(main())",
+    ],
+    "python-m": [sys.executable, "-m", "cli.main"],
+}
+
+
+def _gate_argv(manifest: Path) -> list[str]:
+    return ["queue", "submit", str(manifest), "-r", "us-east-1", "--max-spot-price", "0.5"]
+
+
+@pytest.fixture
+def manifest(tmp_path: Path) -> Path:
+    path = tmp_path / "job.yaml"
+    path.write_text("apiVersion: batch/v1\nkind: Job\n", encoding="utf-8")
+    return path
+
+
+def test_the_console_script_is_cli_main_main() -> None:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["scripts"]["gco"] == "cli.main:main"
+
+
+@pytest.mark.parametrize("mode", OUTPUT_MODES, ids=["table", "json", "yaml"])
+def test_a_real_command_raises_it_under_cli_runner(manifest: Path, mode: list[str]) -> None:
+    from cli.main import cli
+
+    result = CliRunner().invoke(cli, [*mode, *_gate_argv(manifest)])
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", f"✗ {GATE_MESSAGE}\n")
+    assert isinstance(result.exception, SystemExit)
+    assert isinstance(result.exception.__context__, GCOError)
+
+
+@pytest.mark.parametrize("mode", OUTPUT_MODES[:2], ids=["table", "json"])
+@pytest.mark.parametrize("entry_point", sorted(ENTRY_POINTS))
+def test_the_entry_points_show_it_and_exit_1(
+    manifest: Path, tmp_path: Path, entry_point: str, mode: list[str]
+) -> None:
+    completed = subprocess.run(
+        [*ENTRY_POINTS[entry_point], *mode, *_gate_argv(manifest)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env={**os.environ, "HOME": str(tmp_path)},
+        timeout=120,
+        check=False,
+    )
+    assert (completed.returncode, completed.stdout, completed.stderr) == (
+        1,
+        "",
+        f"✗ {GATE_MESSAGE}\n",
+    )
+
+
+class TestErrorMessages:
+    """``error_messages`` reads the mock's errors first, then a raised one."""
+
+    @staticmethod
+    def _run(raise_after: bool) -> tuple[Any, MagicMock]:
+        formatter = MagicMock()
+
+        @click.command()
+        def command() -> None:
+            formatter.print_error("printed first")
+            if raise_after:
+                raise GCOError("raised last")
+            sys.exit(1)
+
+        return CliRunner().invoke(command, []), formatter
+
+    def test_printed_then_raised(self) -> None:
+        result, formatter = self._run(raise_after=True)
+        assert error_messages(result, formatter) == ["printed first", "raised last"]
+        assert error_messages(result) == ["raised last"]
+
+    def test_printed_only(self) -> None:
+        result, formatter = self._run(raise_after=False)
+        assert error_messages(result, formatter) == ["printed first"]
+        assert error_messages(result) == []
+
+    def test_a_raised_error_a_handler_swallowed_fails_the_check(self) -> None:
+        """A GCOError that an ``except Exception`` caught and replaced was never shown."""
+
+        @click.command()
+        def command() -> None:
+            try:
+                raise GCOError("never shown")
+            except Exception:
+                sys.exit(1)
+
+        result = CliRunner().invoke(command, [])
+        with pytest.raises(AssertionError):
+            error_messages(result)

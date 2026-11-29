@@ -1,6 +1,5 @@
 """Global job queue commands."""
 
-import sys
 from typing import Any
 
 import click
@@ -8,6 +7,7 @@ import click
 from gco.job_admission import SANDBOX_MODES, apply_keep_warm, apply_sandbox
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -181,8 +181,7 @@ def queue_submit(
 
     gate_error = validate_spot_gate_fields(max_spot_price, spot_instance_type)
     if gate_error:
-        formatter.print_error(gate_error)
-        sys.exit(1)
+        raise GCOError(gate_error)
 
     # Parse labels before opening the manifest or constructing an AWS client.
     labels = _parse_labels(tuple(label))
@@ -235,8 +234,7 @@ def queue_submit(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to queue job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to queue job: {e}") from e
 
 
 def _next_page_command(
@@ -368,8 +366,7 @@ def queue_list(
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list queued jobs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list queued jobs: {e}") from e
 
 
 @queue.command("get")
@@ -438,8 +435,7 @@ def queue_get(config: Any, job_id: Any, region: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job: {e}") from e
 
 
 @queue.command("cancel")
@@ -485,8 +481,7 @@ def queue_cancel(config: Any, job_id: Any, reason: Any, region: Any, yes: Any) -
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to cancel job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to cancel job: {e}") from e
 
 
 @queue.command("stats")
@@ -536,5 +531,4 @@ def queue_stats(config: Any, region: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get queue stats: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get queue stats: {e}") from e

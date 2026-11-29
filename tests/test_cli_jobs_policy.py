@@ -45,6 +45,7 @@ from cli.job_policy import (
     RegionPolicy,
     RegionVerdict,
 )
+from tests._cli_results import error_messages
 
 
 @pytest.fixture
@@ -157,7 +158,7 @@ class TestSubmitWaitExitStatus:
         )
 
         assert result.exit_code == 1, result.output
-        assert formatter.print_error.call_args.args[0] == (
+        assert error_messages(result, formatter)[-1] == (
             "Job trainer was submitted, but waiting for it failed: "
             "Job trainer not found in namespace gco-jobs"
         )
@@ -610,10 +611,7 @@ class TestSubmissionContracts:
 
         assert result.exit_code == 1
         manager.submit_job_sqs.assert_not_called()
-        assert (
-            "No deployed Region runs SageMaker HyperPod"
-            in (formatter.print_error.call_args.args[0])
-        )
+        assert "No deployed Region runs SageMaker HyperPod" in error_messages(result, formatter)[-1]
 
     def test_submit_sqs_explicit_region_skips_auto_selection(self, manifest_path: str) -> None:
         manager = MagicMock()
@@ -962,14 +960,14 @@ class TestDeployedPolicyCommand:
         result, _, formatter = _invoke(["jobs", "policy", "--region", "us-east-1"], manager)
 
         assert result.exit_code == 1
-        assert "bridge denied" in formatter.print_error.call_args.args[0]
+        assert "bridge denied" in error_messages(result, formatter)[-1]
 
 
 class TestOfflinePolicyCommand:
     def test_offline_requires_a_manifest(self) -> None:
         result, manager, formatter = _invoke(["jobs", "check-policy", "--offline"])
         assert result.exit_code == 1
-        formatter.print_error.assert_called_once_with("--offline needs a MANIFEST_PATH to check")
+        assert error_messages(result, formatter) == ["--offline needs a MANIFEST_PATH to check"]
         manager.load_manifests.assert_not_called()
 
     @pytest.mark.parametrize("fail_on_reject", [False, True])
@@ -1055,7 +1053,7 @@ class TestOfflinePolicyCommand:
             )
 
         assert result.exit_code == 1
-        assert "invalid cdk.json" in formatter.print_error.call_args.args[0]
+        assert "invalid cdk.json" in error_messages(result, formatter)[-1]
         manager.load_manifests.assert_not_called()
 
 
@@ -1253,7 +1251,7 @@ class TestOnlinePolicyCommand:
             )
 
         assert result.exit_code == 1
-        assert "policy service unavailable" in formatter.print_error.call_args.args[0]
+        assert "policy service unavailable" in error_messages(result, formatter)[-1]
 
 
 class TestRenderingAndConfirmations:
@@ -1364,10 +1362,10 @@ class TestRenderingAndConfirmations:
 
         # The operator reads the aggregator's own reason, not a bare status line.
         assert result.exit_code == 1
-        formatter.print_error.assert_called_once_with(
+        assert error_messages(result, formatter) == [
             "Failed to list jobs: API request failed: "
             "Regional aggregation is temporarily unavailable"
-        )
+        ]
 
     @pytest.mark.parametrize(
         ("subcommand", "manager_method", "payload", "message"),
@@ -1670,7 +1668,7 @@ class TestRemainingJobsStateMatrix:
         with patch("cli.aws_client.get_aws_client", return_value=aws):
             result, _, formatter = _invoke(["jobs", "queue-status", "--all-regions"])
         assert result.exit_code == 1
-        assert "discovery denied" in formatter.print_error.call_args.args[0]
+        assert "discovery denied" in error_messages(result, formatter)[-1]
 
     def test_queue_status_all_failed_names_each_region_and_fails(self) -> None:
         manager = MagicMock()
@@ -1704,7 +1702,7 @@ class TestRemainingJobsStateMatrix:
         manager.list_jobs.side_effect = RuntimeError("regional API failed")
         result, _, formatter = _invoke(["jobs", "list", "--region", "us-east-1"], manager)
         assert result.exit_code == 1
-        assert "regional API failed" in formatter.print_error.call_args.args[0]
+        assert "regional API failed" in error_messages(result, formatter)[-1]
 
     def test_get_job_success_not_found_and_error(self) -> None:
         manager = MagicMock()
@@ -1716,12 +1714,12 @@ class TestRemainingJobsStateMatrix:
         manager.get_job.return_value = None
         result, _, formatter = _invoke(["jobs", "get", "missing", "--region", "us-east-1"], manager)
         assert result.exit_code == 1
-        formatter.print_error.assert_called_once_with("Job missing not found")
+        assert error_messages(result, formatter) == ["Job missing not found"]
 
         manager.get_job.side_effect = RuntimeError("read denied")
         result, _, formatter = _invoke(["jobs", "get", "trainer", "--region", "us-east-1"], manager)
         assert result.exit_code == 1
-        assert "read denied" in formatter.print_error.call_args.args[0]
+        assert "read denied" in error_messages(result, formatter)[-1]
 
     def test_delete_confirmed_success_and_failure(self) -> None:
         backend_result = {"status": "deleted", "message": "Job deleted successfully"}
@@ -1761,7 +1759,7 @@ class TestRemainingJobsStateMatrix:
             manager,
         )
         assert result.exit_code == 1
-        assert "delete denied" in formatter.print_error.call_args.args[0]
+        assert "delete denied" in error_messages(result, formatter)[-1]
 
     def test_events_table_defaults_and_failure(self) -> None:
         manager = MagicMock()
@@ -1790,7 +1788,7 @@ class TestRemainingJobsStateMatrix:
             ["jobs", "events", "trainer", "--region", "us-east-1"], manager
         )
         assert result.exit_code == 1
-        assert "events denied" in formatter.print_error.call_args.args[0]
+        assert "events denied" in error_messages(result, formatter)[-1]
 
     def test_events_table_names_node_events_and_explains_scope(self) -> None:
         """Node and NodeClaim events render with their kind; the scope notes follow.
@@ -1913,7 +1911,7 @@ class TestRemainingJobsStateMatrix:
             manager,
         )
         assert result.exit_code == 1
-        assert "pod gone" in formatter.print_error.call_args.args[0]
+        assert "pod gone" in error_messages(result, formatter)[-1]
 
     def test_metrics_table_empty_rich_and_error(self) -> None:
         manager = MagicMock()
@@ -1949,7 +1947,7 @@ class TestRemainingJobsStateMatrix:
             ["jobs", "metrics", "trainer", "--region", "us-east-1"], manager
         )
         assert result.exit_code == 1
-        assert "metrics unavailable" in formatter.print_error.call_args.args[0]
+        assert "metrics unavailable" in error_messages(result, formatter)[-1]
 
     def test_retry_success_refusal_and_exception(self) -> None:
         manager = MagicMock()
@@ -1973,10 +1971,10 @@ class TestRemainingJobsStateMatrix:
             manager,
         )
         assert result.exit_code == 1
-        formatter.print_error.assert_called_once_with(
+        assert error_messages(result, formatter) == [
             "Failed to retry job: API request failed: Failed to create retry job: "
             "image not from a trusted registry"
-        )
+        ]
         formatter.print_success.assert_not_called()
 
         manager.retry_job.side_effect = RuntimeError("source missing")
@@ -1985,7 +1983,7 @@ class TestRemainingJobsStateMatrix:
             manager,
         )
         assert result.exit_code == 1
-        assert "source missing" in formatter.print_error.call_args.args[0]
+        assert "source missing" in error_messages(result, formatter)[-1]
 
     def test_bulk_delete_single_global_dry_run_success_and_error(self) -> None:
         manager = MagicMock()
@@ -2038,7 +2036,7 @@ class TestRemainingJobsStateMatrix:
             manager,
         )
         assert result.exit_code == 1
-        assert "bulk denied" in formatter.print_error.call_args.args[0]
+        assert "bulk denied" in error_messages(result, formatter)[-1]
 
     def test_health_table_empty_mixed_single_region_and_error(self) -> None:
         manager = MagicMock()
@@ -2075,7 +2073,7 @@ class TestRemainingJobsStateMatrix:
         manager.get_global_health.side_effect = RuntimeError("health denied")
         result, _, formatter = _invoke(["jobs", "health", "--all-regions"], manager)
         assert result.exit_code == 1
-        assert "health denied" in formatter.print_error.call_args.args[0]
+        assert "health denied" in error_messages(result, formatter)[-1]
 
     def test_submit_direct_wait_failure_and_submit_queue_yaml_failure(
         self, manifest_path: str, tmp_path: Any

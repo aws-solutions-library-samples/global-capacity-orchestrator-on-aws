@@ -15,6 +15,8 @@ Click wiring is also exercised.
 
 from unittest.mock import MagicMock, patch
 
+from tests._cli_results import error_messages
+
 # =============================================================================
 # Pod Logs Command Tests
 # =============================================================================
@@ -87,7 +89,7 @@ class TestPodLogsCommand:
                 ["pod-logs", "my-job", "my-job-abc123", "-r", "us-east-1"],
             )
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called()
+            assert error_messages(result, mock_fmt)
 
     def test_pod_logs_with_container(self, runner):
         """Test pod-logs command with container option."""
@@ -398,7 +400,7 @@ class TestJobsCommandsEdgeCases:
 
             result = runner.invoke(jobs, ["metrics", "my-job", "-r", "us-east-1"])
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called()
+            assert error_messages(result, mock_fmt)
 
     def test_jobs_bulk_delete_success(self, runner):
         """Test jobs bulk-delete command success."""
@@ -437,4 +439,4 @@ class TestJobsCommandsEdgeCases:
 
             result = runner.invoke(jobs, ["bulk-delete", "-r", "us-east-1", "-y"])
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called()
+            assert error_messages(result, mock_fmt)

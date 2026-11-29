@@ -402,6 +402,7 @@ modules = [
     "_cdk_logical_ids.py",
     "_cel.py",
     "_cfn_json.py",
+    "_cli_results.py",
     "_config_fakes.py",
     "_descriptor_stubs.py",
     "_ec2_instance_types.py",

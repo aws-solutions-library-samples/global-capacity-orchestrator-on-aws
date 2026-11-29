@@ -11,6 +11,7 @@ from gco.job_admission import apply_keep_warm, apply_sandbox
 
 from ..cluster_tunnel import unreachable_endpoint_hint, via_ssm_options, via_ssm_route
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..jobs import (
     JOBS_PAGE_MAX,
     JobInfo,
@@ -117,8 +118,7 @@ def _wait_for_submitted_job(
         formatter.print_error(f"Job {job_name} was submitted but is not finished: {e}")
         sys.exit(EXIT_WAIT_TIMEOUT)
     except Exception as e:
-        formatter.print_error(f"Job {job_name} was submitted, but waiting for it failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Job {job_name} was submitted, but waiting for it failed: {e}") from e
 
     if str(final_job.status).lower() == "failed":
         formatter.print_error(f"Job {job_name} finished with status: {final_job.status}")
@@ -256,8 +256,7 @@ def submit_job(
                 formatter.print_warning(_NOTHING_TO_WAIT_FOR)
 
     except Exception as e:
-        formatter.print_error(f"Failed to submit job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to submit job: {e}") from e
 
     if wait_target is not None:
         _wait_for_submitted_job(
@@ -547,8 +546,7 @@ def submit_job_sqs(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to submit job to SQS: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to submit job to SQS: {e}") from e
 
 
 @jobs.command("queue-status")
@@ -616,8 +614,7 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
             formatter.print(status)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get queue status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get queue status: {e}") from e
 
     if unread:
         sys.exit(1)
@@ -743,8 +740,7 @@ def list_jobs(
                 formatter.print(jobs_list)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list jobs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list jobs: {e}") from e
 
     if unread_regions:
         sys.exit(1)
@@ -859,8 +855,7 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
             formatter.print_error(f"Job {job_name} not found")
             sys.exit(1)
     except Exception as e:
-        formatter.print_error(f"Failed to get job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job: {e}") from e
 
 
 @jobs.command("logs")
@@ -911,7 +906,6 @@ def get_logs(
         gco jobs logs multi-container-job -r us-east-1 --container sidecar
         gco jobs logs my-trainjob -r us-east-1 --node 1
     """
-    formatter = get_output_formatter(config)
     job_manager = get_job_manager(config)
 
     try:
@@ -926,8 +920,7 @@ def get_logs(
         )
         print(logs)
     except Exception as e:
-        formatter.print_error(f"Failed to get logs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get logs: {e}") from e
 
 
 @jobs.command("delete")
@@ -968,8 +961,7 @@ def delete_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any
                 }
             )
     except Exception as e:
-        formatter.print_error(f"Failed to delete job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete job: {e}") from e
 
 
 @jobs.command("events")
@@ -1026,8 +1018,7 @@ def get_job_events(config: Any, job_name: Any, namespace: Any, region: Any) -> N
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job events: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job events: {e}") from e
 
 
 def _print_job_event_scope_notes(formatter: Any, scope: dict[str, Any]) -> None:
@@ -1112,8 +1103,7 @@ def get_job_pods(config: Any, job_name: Any, namespace: Any, region: Any) -> Non
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job pods: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job pods: {e}") from e
 
 
 @jobs.command("pod-logs")
@@ -1164,8 +1154,7 @@ def get_pod_logs_cmd(
             formatter.print_info("No logs available")
 
     except Exception as e:
-        formatter.print_error(f"Failed to get pod logs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get pod logs: {e}") from e
 
 
 @jobs.command("metrics")
@@ -1211,8 +1200,7 @@ def get_job_metrics(config: Any, job_name: Any, namespace: Any, region: Any) -> 
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job metrics: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job metrics: {e}") from e
 
 
 @jobs.command("retry")
@@ -1245,8 +1233,7 @@ def retry_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any)
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to retry job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to retry job: {e}") from e
 
 
 @jobs.command("bulk-delete")
@@ -1339,8 +1326,7 @@ def bulk_delete_jobs(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to bulk delete jobs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to bulk delete jobs: {e}") from e
 
 
 @jobs.command("health")
@@ -1397,8 +1383,7 @@ def job_health(config: Any, region: Any, all_regions: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get health status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get health status: {e}") from e
 
 
 @jobs.command("policy")
@@ -1487,8 +1472,7 @@ def job_policy(config: Any, region: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job validation policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job validation policy: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -1654,8 +1638,7 @@ def _check_policy_offline(
     from ..job_policy import evaluate_manifests
 
     if not manifest_path:
-        formatter.print_error("--offline needs a MANIFEST_PATH to check")
-        sys.exit(1)
+        raise GCOError("--offline needs a MANIFEST_PATH to check")
 
     try:
         configured, source = _cdk_job_validation_policy()
@@ -1667,8 +1650,7 @@ def _check_policy_offline(
                 manifest.setdefault("metadata", {}).setdefault("namespace", effective_namespace)
         issues = evaluate_manifests(manifests, policy)
     except Exception as e:
-        formatter.print_error(f"Offline policy check failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Offline policy check failed: {e}") from e
 
     caveat = (
         "checked the CONFIGURED policy from cdk.json, not what any region has "
@@ -1818,8 +1800,7 @@ def check_policy(
             drift = [*drift, registries]
         augmentation = ecr_augmentation(policies)
     except Exception as e:
-        formatter.print_error(f"Failed to check policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to check policy: {e}") from e
 
     if config.output_format != "table":
         formatter.print(
