@@ -6,6 +6,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig, _load_cdk_json
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -118,8 +119,7 @@ def costs_summary(config: Any, days: Any, show_all: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to get cost summary: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get cost summary: {e}") from e
 
 
 @costs.command("regions")
@@ -165,8 +165,7 @@ def costs_regions(config: Any, days: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to get regional costs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get regional costs: {e}") from e
 
 
 @costs.command("trend")
@@ -214,8 +213,7 @@ def costs_trend(config: Any, days: Any, show_all: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to get cost trend: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get cost trend: {e}") from e
 
 
 @costs.command("workloads")
@@ -256,8 +254,7 @@ def costs_workloads(config: Any, region: Any) -> None:
 
         _report_workloads(config, formatter, all_workloads, regions, unread)
     except Exception as e:
-        formatter.print_error(f"Failed to estimate workload costs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to estimate workload costs: {e}") from e
 
     if unread:
         # The estimate above leaves these regions out.
@@ -350,8 +347,7 @@ def costs_forecast(config: Any, days: Any) -> None:
         formatter.print_info("Cost Explorer needs 14+ days of data to generate forecasts")
         sys.exit(1)
     except Exception as e:
-        formatter.print_error(f"Failed to get forecast: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get forecast: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -456,8 +452,7 @@ def costs_allocation_status(config: Any, extra_tags: Any) -> None:
         formatter.print_info(_SPLIT_COST_GUIDANCE)
         print()
     except Exception as e:
-        formatter.print_error(f"Failed to get cost allocation tag status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get cost allocation tag status: {e}") from e
 
 
 @costs_allocation.command("activate")
@@ -544,8 +539,7 @@ def costs_allocation_activate(
         if result["errors"]:
             sys.exit(1)
     except Exception as e:
-        formatter.print_error(f"Failed to activate cost allocation tags: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to activate cost allocation tags: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -578,15 +572,13 @@ def costs_k8s_namespaces(config: Any, days: Any, region: Any) -> None:
     """
     from ..cost_analytics import get_cost_analytics
 
-    formatter = get_output_formatter(config)
     try:
         analytics = get_cost_analytics(config)
         result = analytics.cost_by_namespace(days=days, region=region)
         scope = f"region {region}" if region else "all regions"
         _print_query_result(config, result, f"Kubernetes cost by namespace — {scope}, last {days}d")
     except Exception as e:
-        formatter.print_error(f"Failed to query namespace costs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to query namespace costs: {e}") from e
 
 
 @costs_k8s.command("regions")
@@ -601,14 +593,12 @@ def costs_k8s_regions(config: Any, days: Any) -> None:
     """
     from ..cost_analytics import get_cost_analytics
 
-    formatter = get_output_formatter(config)
     try:
         analytics = get_cost_analytics(config)
         result = analytics.cost_by_region(days=days)
         _print_query_result(config, result, f"Kubernetes cost by region — last {days}d")
     except Exception as e:
-        formatter.print_error(f"Failed to query regional costs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to query regional costs: {e}") from e
 
 
 @costs_k8s.command("trend")
@@ -632,15 +622,13 @@ def costs_k8s_trend(config: Any, days: Any, granularity: Any, namespace: Any) ->
     """
     from ..cost_analytics import get_cost_analytics
 
-    formatter = get_output_formatter(config)
     try:
         analytics = get_cost_analytics(config)
         result = analytics.cost_over_time(days=days, granularity=granularity, namespace=namespace)
         scope = f"namespace {namespace}" if namespace else "all namespaces"
         _print_query_result(config, result, f"Kubernetes cost trend — {scope}, last {days}d")
     except Exception as e:
-        formatter.print_error(f"Failed to query cost trend: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to query cost trend: {e}") from e
 
 
 @costs_k8s.command("top")
@@ -666,14 +654,12 @@ def costs_k8s_top(config: Any, top_n: Any, by: Any, days: Any) -> None:
     """
     from ..cost_analytics import get_cost_analytics
 
-    formatter = get_output_formatter(config)
     try:
         analytics = get_cost_analytics(config)
         result = analytics.top_spenders(n=top_n, by=by, days=days)
         _print_query_result(config, result, f"Top {top_n} spenders by {by} — last {days}d")
     except Exception as e:
-        formatter.print_error(f"Failed to query top spenders: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to query top spenders: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -736,8 +722,7 @@ def costs_report_generate(config: Any, region: Any, window_hours: Any, show_rows
         )
         formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to generate cost report: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to generate cost report: {e}") from e
 
 
 @costs_report.command("list")
@@ -782,8 +767,7 @@ def costs_report_list(config: Any, region: Any, adhoc: Any, limit: Any) -> None:
             print(f"  {key:<75} {size:>9} {modified:<20}")
         print()
     except Exception as e:
-        formatter.print_error(f"Failed to list cost reports: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list cost reports: {e}") from e
 
 
 @costs_report.command("status")
@@ -823,8 +807,7 @@ def costs_report_status(config: Any, region: Any) -> None:
             print(f"  Last error:              {result.get('last_error')}")
         print()
     except Exception as e:
-        formatter.print_error(f"Failed to get cost monitoring status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get cost monitoring status: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -910,8 +893,7 @@ def costs_dashboard(
     try:
         context = update_kubeconfig(cluster, target_region)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
     try:
         with open_api_server_tunnel(
@@ -952,5 +934,4 @@ def costs_dashboard(
             except KeyboardInterrupt:  # pragma: no cover - interactive Ctrl-C
                 return
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc

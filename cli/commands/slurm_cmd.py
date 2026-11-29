@@ -37,6 +37,7 @@ from gco.pcs_config import PCS_BACKEND, SLINKY_BACKEND, SLURM_BACKENDS
 
 from .. import cluster_ui
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -101,8 +102,7 @@ def _job_path(job_id: int) -> str:
 
 
 def _fail(formatter: Any, verb: str, exc: Exception) -> None:
-    formatter.print_error(f"Failed to {verb}: {exc}")
-    sys.exit(1)
+    raise GCOError(f"Failed to {verb}: {exc}")
 
 
 def _resolve_backend(
@@ -127,22 +127,20 @@ def _resolve_backend(
         if len(entries) == 1:
             backend = next(iter(entries))
         elif not entries:
-            formatter.print_error(
+            raise GCOError(
                 f"No Slurm backend is enabled in {region}: turn on helm.slurm (Slinky) or pcs "
                 "(AWS PCS) in cdk.json and deploy"
             )
-            sys.exit(1)
         else:
             raise click.UsageError(
                 f"{region} runs both Slurm backends ({', '.join(sorted(entries))}); "
                 "pass --backend slinky or --backend pcs"
             )
     if backend not in entries:
-        formatter.print_error(
+        raise GCOError(
             f"The {backend} Slurm backend is not enabled in {region} "
             f"(enabled: {', '.join(sorted(entries)) or 'none'})"
         )
-        sys.exit(1)
     return backend, entries[backend]
 
 
@@ -703,8 +701,7 @@ def slurm_shell(
 
     formatter = get_output_formatter(config)
     if config.output_format != "table":
-        formatter.print_error("gco slurm shell is interactive; run it without --output json/yaml")
-        sys.exit(1)
+        raise GCOError("gco slurm shell is interactive; run it without --output json/yaml")
     target_region = resolve_region(config, region)
     backend, entry = _resolve_backend(config, formatter, target_region, backend)
     if backend == PCS_BACKEND:
@@ -722,8 +719,7 @@ def slurm_shell(
             )
             code = run_foreground(cmd)
         except (RuntimeError, ValueError) as exc:
-            formatter.print_error(str(exc))
-            sys.exit(1)
+            raise GCOError(str(exc)) from exc
         if code != 0:
             sys.exit(code)
         return
@@ -751,8 +747,7 @@ def slurm_shell(
             )
             code = run_foreground(cmd)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if code != 0:
         sys.exit(code)
 
@@ -802,8 +797,7 @@ def slurm_output(
 
     formatter = get_output_formatter(config)
     if follow and config.output_format != "table":
-        formatter.print_error("--follow streams a terminal; run it without --output json/yaml")
-        sys.exit(1)
+        raise GCOError("--follow streams a terminal; run it without --output json/yaml")
     target_region = resolve_region(config, region)
     backend, _entry = _resolve_backend(config, formatter, target_region, backend)
     try:
@@ -876,8 +870,7 @@ def slurm_output(
                 return
             text = run_capture(cmd)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if config.output_format != "table":
         formatter.print({**document, "content": text})
         return

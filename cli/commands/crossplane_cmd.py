@@ -16,7 +16,6 @@ endpoint — there is no public dashboard ingress.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +23,7 @@ import click
 
 from .. import cluster_ui
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -53,8 +53,7 @@ def crossplane_status(config: Any) -> None:
     try:
         status = _crossplane_status()
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to read helm.crossplane from cdk.json: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read helm.crossplane from cdk.json: {exc}") from exc
     formatter.print(status)
     if not status["enabled"]:
         formatter.print_info(
@@ -131,8 +130,7 @@ def crossplane_open(
             except KeyboardInterrupt:  # pragma: no cover - interactive Ctrl-C
                 return
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
 
 @crossplane.command("screenshot")
@@ -212,7 +210,6 @@ def crossplane_screenshot(
                     f"http://127.0.0.1:{bind_port}", output, headless=not headed
                 )
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     formatter.print_success(f"Saved the Crossview dashboard to {written}")
     formatter.print({"region": target_region, "output": str(written)})
