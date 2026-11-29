@@ -47,9 +47,17 @@ def _project_dir() -> Path:
     return _project_root if _project_root is not None else Path.cwd()
 
 
+def project_cdk_json() -> Path:
+    """The cdk.json this module reads: the project directory's (see :func:`set_project_root`).
+
+    The path need not exist; a CLI run outside a checkout has none.
+    """
+    return _project_dir() / "cdk.json"
+
+
 def _load_cdk_json() -> dict[str, Any]:
     """Load deployment_regions from cdk.json if present."""
-    cdk_json_path = _project_dir() / "cdk.json"
+    cdk_json_path = project_cdk_json()
     if cdk_json_path.exists():
         try:
             with open(cdk_json_path, encoding="utf-8") as f:
@@ -71,7 +79,7 @@ def _load_cdk_project_name() -> str | None:
     resources — otherwise a non-``gco`` deployment's stacks, EKS clusters, and
     DynamoDB tables are unreachable from the CLI.
     """
-    cdk_json_path = _project_dir() / "cdk.json"
+    cdk_json_path = project_cdk_json()
     if cdk_json_path.exists():
         try:
             with open(cdk_json_path, encoding="utf-8") as f:
@@ -90,7 +98,7 @@ def _load_cdk_tags() -> dict[str, Any]:
     app.py applies these tags to every stack, so they are what billing data
     carries (the ``Project`` tag the ``gco costs`` queries filter on).
     """
-    cdk_json_path = _project_dir() / "cdk.json"
+    cdk_json_path = project_cdk_json()
     if cdk_json_path.exists():
         try:
             with open(cdk_json_path, encoding="utf-8") as f:

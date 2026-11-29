@@ -654,6 +654,50 @@ class TestConfigurationInputs:
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.strip() == "ok"
 
+    def test_the_project_directorys_cdk_json_is_read_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Regression: the default was the cdk.json next to ``cli/``. An installed
+        CLI has none there, so it mirrored into gco/dockerhub whatever the
+        project's name, and the MCP server, whose in-process tools read the
+        GCO_PROJECT_ROOT checkout, reported the toggle of a different file."""
+        from cli import config as cli_config
+
+        project = tmp_path / "project"
+        project.mkdir()
+        self._cdk_json(project, {"enabled": False})
+        # What the MCP server's set_project_root(PROJECT_ROOT) does.
+        monkeypatch.setattr(cli_config, "_project_root", project)
+        assert mirror.read_mirror_config() == {
+            "enabled": False,
+            "ecr_namespace": "research/dockerhub",
+        }
+        assert mirror.cdk_default_namespace() == "research/dockerhub"
+
+    def test_the_working_directorys_cdk_json_is_read_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        from cli import config as cli_config
+
+        self._cdk_json(tmp_path, {"enabled": False, "ecr_namespace": "research/mirror"})
+        monkeypatch.setattr(cli_config, "_project_root", None)
+        monkeypatch.chdir(tmp_path)
+        assert mirror.read_mirror_config() == {
+            "enabled": False,
+            "ecr_namespace": "research/mirror",
+        }
+
+    def test_without_a_project_cdk_json_the_one_next_to_the_code_is_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A subdirectory of a checkout has no cdk.json; the checkout's still applies."""
+        from cli import config as cli_config
+
+        monkeypatch.setattr(cli_config, "_project_root", None)
+        monkeypatch.chdir(tmp_path)
+        assert mirror.read_mirror_config() == mirror.read_mirror_config(mirror._CDK_JSON)
+        assert mirror.cdk_default_namespace() == mirror.cdk_default_namespace(mirror._CDK_JSON)
+
     def test_a_string_flag_is_read_on_an_install_without_aws_cdk(self, tmp_path: Path):
         """Regression: a flag that needs parsing imports the config loader, which
         imported aws_cdk at module level, so an install without the ``cdk`` extra

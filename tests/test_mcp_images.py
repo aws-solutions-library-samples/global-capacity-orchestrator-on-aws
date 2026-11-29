@@ -309,6 +309,29 @@ class TestImageMirrorReadOnlyTools:
         mock_plan.assert_called_once_with("us-east-1", None)
 
     @pytest.mark.asyncio
+    async def test_images_mirror_plan_reports_the_project_roots_toggle(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Regression: the toggle came from the cdk.json next to ``cli/``, not the
+        GCO_PROJECT_ROOT checkout the server's in-process tools read."""
+        from fastmcp import Client
+
+        from cli import config as cli_config
+
+        (tmp_path / "cdk.json").write_text(
+            json.dumps(
+                {"context": {"project_name": "research", "volcano_image_mirror": {"enabled": False}}}
+            ),
+            encoding="utf-8",
+        )
+        # What the server's start-up set_project_root(PROJECT_ROOT) does.
+        monkeypatch.setattr(cli_config, "_project_root", tmp_path)
+        with patch("cli._image_mirror.plan_mirror", return_value={"images": []}):
+            async with Client(run_mcp.mcp) as client:
+                result = await client.call_tool("images_mirror_plan", {"region": "us-east-1"})
+        assert json.loads(result.content[0].text)["enabled"] is False
+
+    @pytest.mark.asyncio
     async def test_images_mirror_plan_forwards_namespace(self):
         from fastmcp import Client
 

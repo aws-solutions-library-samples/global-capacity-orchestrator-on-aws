@@ -247,13 +247,29 @@ def plan_from_sources(
     return items
 
 
-def _mirror_settings(cdk_json_path: Path) -> tuple[object, str]:
+def _project_cdk_json() -> Path:
+    """The cdk.json the mirror reads when its caller names none.
+
+    The one the CLI's configuration reads (:func:`cli.config.project_cdk_json`:
+    the directory the MCP server runs its ``gco`` children from, else the
+    working directory), so the toggle and the namespace come from the same
+    file as the project name and the Regions. When that directory has none,
+    as a subdirectory of a checkout does, the cdk.json next to this code.
+    """
+    from .config import project_cdk_json
+
+    candidate = project_cdk_json()
+    return candidate if candidate.is_file() else _CDK_JSON
+
+
+def _mirror_settings(cdk_json_path: Path | None) -> tuple[object, str]:
     """Return cdk.json's raw ``volcano_image_mirror`` block and its ECR namespace.
 
-    The block is ``None`` when it, or a readable cdk.json, is absent.
+    ``None`` reads :func:`_project_cdk_json`. The block is ``None`` when it, or
+    a readable cdk.json, is absent.
     """
     try:
-        with open(cdk_json_path, encoding="utf-8") as f:
+        with open(cdk_json_path or _project_cdk_json(), encoding="utf-8") as f:
             ctx = json.load(f).get("context", {}) or {}
     except OSError, json.JSONDecodeError:
         return None, _DEFAULT_NAMESPACE
@@ -285,7 +301,7 @@ def _mirror_enabled(block: object) -> bool:
     return read_block_flag(block, "volcano_image_mirror.enabled", default=False)
 
 
-def read_mirror_config(cdk_json_path: Path = _CDK_JSON) -> dict[str, Any]:
+def read_mirror_config(cdk_json_path: Path | None = None) -> dict[str, Any]:
     """Return ``{enabled, ecr_namespace}`` from cdk.json ``volcano_image_mirror``.
 
     Defaults to disabled / ``<project_name>/dockerhub`` (``gco/dockerhub`` for
@@ -301,7 +317,7 @@ def read_mirror_config(cdk_json_path: Path = _CDK_JSON) -> dict[str, Any]:
     return {"enabled": _mirror_enabled(block), "ecr_namespace": namespace}
 
 
-def cdk_default_namespace(cdk_json_path: Path = _CDK_JSON) -> str:
+def cdk_default_namespace(cdk_json_path: Path | None = None) -> str:
     """Return ``volcano_image_mirror.ecr_namespace`` from cdk.json (default gco/dockerhub)."""
     return _mirror_settings(cdk_json_path)[1]
 

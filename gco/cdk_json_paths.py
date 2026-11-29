@@ -14,8 +14,9 @@ Other lookups differ on purpose and stay with their callers:
 ``cli/config.py`` reads the directory the MCP server names (else the working
 directory), ``cli/upgrade.py`` wants the git checkout (``cdk.json`` next to
 ``.git``), ``gco/bedrock.py`` reads the canonical file of the checkout or the
-installed package, and ``cli/_image_mirror.py`` reads the cdk.json next to its
-own code. This module imports only the standard library.
+installed package, and ``cli/_image_mirror.py`` reads ``cli/config.py``'s file,
+falling back to the one next to its own code. This module imports only the
+standard library.
 """
 
 from __future__ import annotations
