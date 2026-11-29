@@ -13,6 +13,7 @@ These checks keep that layout sound:
   load a second copy of it);
 * no two classes in ``InferenceMonitor``'s MRO define the same attribute, so
   the order of the mixins never decides which method runs;
+* the entry module's docstring maps every module;
 * every name in the entry module's ``__all__`` resolves;
 * every module logs through the entry module's logger, whose name is
   ``__main__`` while the service runs as a module, so a log line names the
@@ -87,6 +88,16 @@ def test_no_two_classes_of_the_monitor_define_the_same_attribute() -> None:
                 continue
             assert name not in owners, f"{name} is defined by {owners[name]} and {cls.__name__}"
             owners[name] = cls.__name__
+
+
+def test_the_entry_modules_docstring_maps_every_module() -> None:
+    docstring = inference_monitor.__doc__ or ""
+    unlisted = [
+        path.stem
+        for path in _monitor_files()
+        if path.stem != "inference_monitor" and f"\n    {path.stem} " not in docstring
+    ]
+    assert unlisted == []
 
 
 def test_every_exported_name_resolves() -> None:

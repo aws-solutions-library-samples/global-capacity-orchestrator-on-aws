@@ -21,6 +21,28 @@ The monitor:
 - Tears down resources when endpoints are deleted
 - Reports per-region status back to DynamoDB
 
+The monitor is this module and the ``inference_monitor_*`` modules beside it.
+This module is the service's entry point (``python -m
+gco.services.inference_monitor``): ``InferenceMonitor`` here holds the
+constructor, the leader-elected reconcile loop and the dispatch on each
+endpoint's desired state, and the rest of its methods come from one mixin per
+module:
+
+    inference_monitor_base             the monitor's state, logger and shared types
+    inference_monitor_leadership       the leader Lease
+    inference_monitor_authority        ownership checks, authorized creates, fenced deletes
+    inference_monitor_status           Region status in DynamoDB, the health watchdog
+    inference_monitor_tls              the endpoint TLS sidecar
+    inference_monitor_deployments      the model Deployment
+    inference_monitor_services         the ClusterIP Services
+    inference_monitor_canary           canaries
+    inference_monitor_autoscaling      HPAs and KEDA ScaledObjects
+    inference_monitor_mooncake_config  Mooncake role configuration (pure functions)
+    inference_monitor_mooncake_master  the shared Mooncake master and its network rules
+    inference_monitor_pd_proxy         the PD proxy and its admin API key Secret
+    inference_monitor_mooncake         Mooncake topology reconciliation
+    inference_monitor_cleanup          endpoint cleanup
+
 Environment Variables:
     CLUSTER_NAME: Name of the EKS cluster
     REGION: AWS region this monitor runs in
@@ -259,6 +281,10 @@ class InferenceMonitor(CleanupMixin, CanaryMixin, MooncakeMixin):
 
     Polls DynamoDB for desired endpoint state and reconciles with
     the actual Kubernetes resources in the local cluster.
+
+    This class adds the constructor, the reconcile loop and the dispatch on an
+    endpoint's desired state to the mixins it is composed of (see the module
+    docstring); every mixin builds on the ones whose methods it calls.
 
     ``lease_clock`` is the monotonic clock that times leader Lease holds.
     """
