@@ -3129,11 +3129,14 @@ def test_pre_commit_comments_name_real_ci_jobs() -> None:
     assert mentioned <= names, sorted(mentioned - names)
 
 
+_LOCK_PIN_LINE = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)")
+
+
 def _lock_pins() -> dict[str, str]:
     """``requirements-lock.txt`` as {canonical name: version}."""
     pins: dict[str, str] = {}
     for line in _read("requirements-lock.txt").splitlines():
-        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)", line)
+        match = _LOCK_PIN_LINE.match(line)
         if match:
             pins[re.sub(r"[-_.]+", "-", match.group(1)).lower()] = match.group(2)
     return pins
