@@ -638,10 +638,8 @@ def test_enable_flag_set_matches_the_mcp_servers_own_registry() -> None:
 
     The CLI carries its own copy of the flag registry — it must not import
     the MCP package at runtime (installs don't guarantee ``gco_mcp`` on the
-    CLI's import path, and mypy maps the PEP 420 namespace file under two
-    module names when both trees are checked together). This guard is what
-    keeps the copies in lockstep: changing a flag in
-    ``gco_mcp/feature_flags.py`` without mirroring it in
+    CLI's import path). This guard is what keeps the copies in lockstep:
+    changing a flag in ``gco_mcp/feature_flags.py`` without mirroring it in
     ``cli/autopilot.py`` fails here.
     """
     from cli.autopilot import known_gco_mcp_flags, resolve_mcp_flags
@@ -708,11 +706,10 @@ def test_cli_never_requires_the_mcp_package_at_runtime(tmp_path: Path) -> None:
 
     ``cli/`` and ``gco_mcp/`` are separate top-level trees: installs do not
     guarantee the MCP package is on the CLI's import path (the CI smoke run
-    proved it), and importing it from ``cli/`` also makes mypy map the
-    PEP 420 namespace file under two module names. This guard runs the
-    autopilot surfaces in a subprocess with ``gco_mcp`` imports blocked by
-    a meta-path hook, so any future runtime dependency fails the unit
-    shards immediately instead of only the CLI smoke job.
+    proved it). This guard runs the autopilot surfaces in a subprocess with
+    ``gco_mcp`` imports blocked by a meta-path hook, so any future runtime
+    dependency fails the unit shards immediately instead of only the CLI
+    smoke job.
     """
     script = textwrap.dedent(
         """

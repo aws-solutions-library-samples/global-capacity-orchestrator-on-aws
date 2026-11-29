@@ -1358,6 +1358,7 @@ The MCP server is organized as a modular package under `gco_mcp/`:
 
 ```text
 gco_mcp/
+├── __init__.py            — Package marker; the modules import each other relatively
 ├── run_mcp.py             — Thin entrypoint (python gco_mcp/run_mcp.py)
 ├── server.py              — FastMCP instance, transforms, middleware, tasks extension
 ├── completions.py         — argument completion for registry-backed resource templates

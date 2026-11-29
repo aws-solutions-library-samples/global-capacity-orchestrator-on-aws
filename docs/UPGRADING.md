@@ -1742,6 +1742,26 @@ has the details.
   to stderr, or appends them to the file `GCO_MCP_AUDIT_LOG` names;
   `GCO_MCP_AUDIT_LOG_LEVEL` filters them. Earlier releases wrote none.
 
+For code that imports the server's modules instead of running `gco-mcp`:
+
+- **BREAKING: import them as `gco_mcp.<module>`.** `gco_mcp` is now a regular
+  package whose modules import each other relatively, so
+  `import gco_mcp.run_mcp` and `from gco_mcp.mission import state` need
+  nothing added to `sys.path`. Remove any `sys.path` entry for `gco_mcp/`
+  itself: with it, a bare `import server` (or `audit`, `cli_runner`) fails
+  with `ImportError: attempted relative import with no known parent package`,
+  and the modules that still import by a bare name (`run_mcp`, `tools`,
+  `feature_flags`, `mission.*`) load as second copies, with their own state,
+  next to the `gco_mcp.*` modules the server uses. `run_mcp` no longer
+  defines `PROJECT_ROOT` and `MCP_DIR`, the two directories it used to add.
+  `python gco_mcp/run_mcp.py` from a checkout works as before.
+- **The Mission modules log as `gco_mcp.mission.*`** (for example
+  `gco_mcp.mission.state`) instead of `mission.*`. Update logging
+  configuration that names them.
+- **`cli.commands.mission_cmd.ensure_mcp_package_importable` is gone.** The
+  `gco mission` and `gco swarm` commands import `gco_mcp.mission` and leave
+  `sys.path` alone.
+
 ### Pre-commit hook for contributors
 
 - **The linter hook's id is `ruff-check`.** `.pre-commit-config.yaml` uses

@@ -346,10 +346,9 @@ def _source_checkout_root(candidate: Path | None = None) -> Path | None:
 #: Every feature flag the GCO MCP server understands: the umbrella flag
 #: first (a perfectly reasonable thing to pass to ``--enable``), then the
 #: per-tool flags. This mirrors ``gco_mcp/feature_flags.py`` rather than
-#: importing it — the CLI must not depend on the MCP package at runtime
-#: (mypy also maps the PEP 420 namespace file under two module names when
-#: both trees are checked together). ``tests/test_cli_autopilot.py`` holds
-#: the two registries in lockstep, so drift fails the PR that introduces it.
+#: importing it — the CLI must not depend on the MCP package at runtime.
+#: ``tests/test_cli_autopilot.py`` holds the two registries in lockstep, so
+#: drift fails the PR that introduces it.
 _KNOWN_GCO_MCP_FLAGS: tuple[str, ...] = (
     "GCO_ENABLE_ALL_TOOLS",
     "GCO_ENABLE_CAPACITY_PURCHASE",

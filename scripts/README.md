@@ -200,4 +200,4 @@ Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, s
 /tmp/gco/bin/python scripts/mcp_install_smoke.py
 ```
 
-It asserts the package imports from site-packages, the PyPI `mcp` SDK is not shadowed by the in-tree `gco_mcp` package, `gco_mcp.run_mcp.main` is callable, and the server resolves its own bundled, version-matched `gco` CLI. It exits non-zero with the failing checks listed if any invariant breaks.
+It asserts the package imports from site-packages as a regular package (with an `__init__.py`, not a namespace package), and that importing it neither puts `gco_mcp/` on `sys.path` nor loads any of its modules under a bare name such as `server`. It also asserts the PyPI `mcp` SDK is not shadowed by the in-tree `gco_mcp` package, `gco_mcp.run_mcp.main` is callable, and the server resolves its own bundled, version-matched `gco` CLI. It exits non-zero with the failing checks listed if any invariant breaks.
