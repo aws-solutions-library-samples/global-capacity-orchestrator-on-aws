@@ -35,6 +35,7 @@ def _make_monitor(region: str = "us-west-2"):
         patch("gco.services.inference_monitor.client.AppsV1Api") as mock_apps,
         patch("gco.services.inference_monitor.client.CoreV1Api") as mock_core,
         patch("gco.services.inference_monitor.client.NetworkingV1Api") as mock_net,
+        patch("gco.services.inference_monitor.client.DiscoveryV1Api") as mock_discovery,
         patch("gco.services.inference_monitor.client.AutoscalingV2Api"),
     ):
         from gco.services.inference_monitor import InferenceMonitor
@@ -49,6 +50,7 @@ def _make_monitor(region: str = "us-west-2"):
         monitor.apps_v1 = mock_apps.return_value
         monitor.core_v1 = mock_core.return_value
         monitor.networking_v1 = mock_net.return_value
+        monitor.discovery_v1 = mock_discovery.return_value
         return monitor
 
 
