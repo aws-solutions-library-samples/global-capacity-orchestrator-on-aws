@@ -29,6 +29,7 @@ Utility scripts for development, testing, and operations.
 | `capture_scaffold_fixtures.py` | Captures model output for the Mission scaffolder fixture-replay corpus. |
 | `dump_nag_findings.py` | Runs the cdk-nag harness and prints findings grouped by rule and resource path. |
 | `generate_api_gateway_openapi.py` | Synthesizes the global and regional API Gateway stacks in-process and writes or checks their OpenAPI documents (`docs/openapi/api-gateway-*.json`), including each route's authorization, integration, Lambda backend and hop chain. |
+| `generate_cli_reference.py` | Writes or checks the generated parts of `docs/CLI.md`: each command's usage line and options table, and each group's command list, from the `gco` Click tree. |
 | `generate_cluster_gateway_openapi.py` | Composes the in-cluster Gateway's OpenAPI document (`docs/openapi/cluster-gateway.json`) from the HTTPRoute manifest and the service documents: the operations the internal ALB actually delivers, tagged with their backend Service. |
 | `generate_openapi.py` | Writes or checks the committed OpenAPI documents for all four GCO HTTP services. |
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |

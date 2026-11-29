@@ -463,6 +463,34 @@ scripts/             # Utility scripts
 3. Update documentation
 4. Verify Global Accelerator integration
 
+#### New CLI Command or Option
+
+The usage lines, options tables and command lists in [docs/CLI.md](docs/CLI.md)
+are generated from the Click definitions in `cli/`, so `gco ... --help` and the
+reference say the same thing.
+
+1. Give every option a `help=` text and every command a docstring whose first
+   sentence says what it does. `tests/test_generate_cli_reference.py` fails
+   when a visible option has no help text, or when help text that states a
+   default disagrees with the option's real default.
+2. For a new command, add a heading where it belongs in `docs/CLI.md`, a
+   hand-written description, and an empty pair of markers under it:
+
+   ```markdown
+   <!-- BEGIN CLI REFERENCE: gco group new-command -->
+   <!-- END CLI REFERENCE: gco group new-command -->
+   ```
+
+   A new top-level group also needs its own `### ... Commands` section and a
+   table-of-contents entry (see
+   [cli/commands/README.md](cli/commands/README.md#adding-a-new-command)).
+3. Run `python scripts/generate_cli_reference.py --write` to fill the blocks.
+   Keep notes and examples outside the markers; the next run overwrites
+   anything inside them.
+4. `python scripts/generate_cli_reference.py --check` exits 1 with a short
+   diff while `docs/CLI.md` is stale. The test suite runs it, so a changed
+   option fails CI until the reference is regenerated.
+
 ## Testing
 
 ### Running Tests Locally
