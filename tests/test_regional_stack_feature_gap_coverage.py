@@ -27,6 +27,9 @@ from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_lambda as lambda_
 
 from gco.stacks import regional_stack as rs
+from gco.stacks.aws_load_balancer_controller_policy import (
+    aws_load_balancer_controller_policy_document,
+)
 from gco.stacks.constants import VALKEY_MAJOR_ENGINE_VERSION
 from tests._cfn_json import decode_cfn_json
 from tests._lambda_imports import load_lambda_module
@@ -381,7 +384,7 @@ def test_lbc_is_mandatory_and_uses_dedicated_oidc_only_irsa(feature_stack):
     )
     assert controller_policy["Properties"]["Roles"] == [{"Ref": role_id}]
     actual_statements = controller_policy["Properties"]["PolicyDocument"]["Statement"]
-    expected_statements = rs.aws_load_balancer_controller_policy_document("aws")["Statement"]
+    expected_statements = aws_load_balancer_controller_policy_document("aws")["Statement"]
     assert len(actual_statements) == len(expected_statements)
     assert {action for statement in actual_statements for action in _actions(statement)} == {
         action for statement in expected_statements for action in _actions(statement)

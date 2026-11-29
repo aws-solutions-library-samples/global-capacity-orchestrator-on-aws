@@ -944,7 +944,7 @@ class TestDedicatedServiceAccounts:
 
 
 # SAs that the CDK stack declares as trusted for each IRSA role. Keep in
-# sync with gco/stacks/regional_stack.py::_create_service_account_role.
+# sync with gco/stacks/regional/service_roles.py::_create_service_account_role.
 CDK_TRUSTED_SAS_BY_ANNOTATION = {
     SHARED_ROLE_ANNOTATION_VALUE: frozenset({"gco-service-account"}),
     INFERENCE_MONITOR_ROLE_ANNOTATION_VALUE: frozenset({"gco-inference-monitor-sa"}),
@@ -999,22 +999,22 @@ class TestIRSATrustPolicyCoverage:
         missing = sorted(CDK_TRUSTED_SAS - declared)
         assert not missing, (
             "CDK trusts these SAs but no kubectl-applier manifest defines them: "
-            f"{missing}. Either remove them from regional_stack.py or add the "
+            f"{missing}. Either remove them from gco/stacks/regional/service_roles.py or add the "
             "ServiceAccount manifest."
         )
 
 
 class TestCdkStackTrustPolicyContract:
-    """Load regional_stack.py source and verify the list of trusted SAs
+    """Load the service-role source and verify the list of trusted SAs
     matches the constant above. This catches any drift introduced by
     editing one side without the other."""
 
     def test_cdk_source_lists_all_trusted_sas(self):
-        source = Path("gco/stacks/regional_stack.py").read_text()
+        source = Path("gco/stacks/regional/service_roles.py").read_text()
         for sa in CDK_TRUSTED_SAS:
             assert f'"{sa}"' in source, (
                 f"Expected {sa!r} to appear as a trusted SA string literal in "
-                "regional_stack.py. If you renamed or removed it, update "
+                "gco/stacks/regional/service_roles.py. If you renamed or removed it, update "
                 "CDK_TRUSTED_SAS in this test file as well."
             )
 
