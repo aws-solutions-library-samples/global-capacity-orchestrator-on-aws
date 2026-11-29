@@ -333,9 +333,8 @@ arrived are grandfathered, and the list only shrinks:
 - Most carry `# noqa: C901 - predates the complexity limit` on their `def`
   line. When a refactor brings one under the limit, ruff's RUF100 reports the
   comment as unused; delete it.
-- The ones in a deployed artifact (the two Lambda handlers and
-  `gco/services/inference_monitor.py`, where a comment would change the shipped
-  bundle or image) are exempted per file in
+- The ones in a deployed artifact (the two Lambda handlers, where a comment
+  would change the shipped bundle or image) are exempted per file in
   `[tool.ruff.lint.per-file-ignores]`.
 
 `tests/test_complexity_ratchet.py` runs ruff with every suppression disabled

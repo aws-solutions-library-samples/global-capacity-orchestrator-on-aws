@@ -491,10 +491,8 @@ max-complexity = 25
 # listed here, so the exemption covers no new function.
 #   kubectl-applier-simple: plan_manifests, apply_manifests, _resource_readiness_failure
 #   helm-installer: _validate_resource_readiness, lambda_handler
-#   inference_monitor: InferenceMonitor._build_inference_deployment_object
 "lambda/kubectl-applier-simple/handler.py" = ["C901"]
 "lambda/helm-installer/handler.py" = ["C901"]
-"gco/services/inference_monitor.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.14"

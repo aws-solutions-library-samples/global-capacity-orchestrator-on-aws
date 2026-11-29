@@ -680,6 +680,225 @@ def _vllm_args_name_model(args: list[str]) -> bool:
     )
 
 
+def _model_server_command(
+    spec: dict[str, Any],
+    image: str,
+    env_vars: dict[str, Any],
+    port: Any,
+    serving_prefix: str,
+    extra_args: list[str] | None,
+) -> tuple[str | None, Any, Any]:
+    """Return the serving runtime and the model container's command and arguments.
+
+    The runtime is the spec's ``framework``; for an endpoint without one it is
+    detected from the image name. vLLM is given ``--model`` and
+    ``--root-path``, SGLang its launcher, host, port and model path, each only
+    where the spec's own arguments do not set it, and ``extra_args`` come
+    last. Otherwise ``command`` and ``args`` are the spec's own values.
+    """
+    command = spec.get("command")
+    args = spec.get("args")
+
+    # Runtime behavior is persisted explicitly by callers that need a
+    # strict adapter. Legacy endpoints without the field retain image
+    # detection. Only vLLM is given --root-path: the authenticated platform
+    # proxy strips /inference/{name} before forwarding /health, /generate
+    # or /server_info to the model Service, so SGLang serves its documented
+    # unprefixed paths.
+    runtime_framework = spec.get("framework")
+    if runtime_framework not in ("vllm", "sglang"):
+        image_lower = image.lower()
+        if "vllm" in image_lower:
+            runtime_framework = "vllm"
+        elif "sglang" in image_lower:
+            runtime_framework = "sglang"
+        else:
+            runtime_framework = None
+    if not command and runtime_framework == "vllm":
+        # vLLM never reads MODEL itself, so without this a deploy with
+        # -e MODEL=... served vLLM's built-in default model while
+        # ``gco inference invoke`` asked for MODEL by name. The model goes
+        # on argv as ``--model $(MODEL)`` (the kubelet expands it at
+        # container start); ``--model`` rather than the positional tag
+        # works for both the ``vllm serve`` and the older api_server
+        # entrypoints. Operator arguments that already name a model win.
+        args = list(args) if args else []
+        if "MODEL" in env_vars and not _vllm_args_name_model(args):
+            args = ["--model", "$(MODEL)", *args]
+        if "--root-path" not in args:
+            args = [*args, "--root-path", serving_prefix]
+    if not command and runtime_framework == "sglang":
+        # The lmsysorg/sglang image has no entrypoint (its CMD is a shell),
+        # so the renderer supplies the official launcher. The launcher
+        # binds 127.0.0.1:30000 by default, which the pod's Service could
+        # never reach, so the host and the spec's port are pinned unless
+        # the operator passed them explicitly. The model comes from
+        # ``--model-path`` in the args when given; otherwise from the
+        # ``MODEL`` environment convention every GCO renderer shares,
+        # expanded by the kubelet at container start.
+        command = ["python3", "-m", "sglang.launch_server"]
+        args = list(args) if args else []
+        if "--host" not in args:
+            args.extend(["--host", "0.0.0.0"])  # container listener
+        if "--port" not in args:
+            args.extend(["--port", str(port)])
+        if "--model-path" not in args and "--model" not in args and "MODEL" in env_vars:
+            args.extend(["--model-path", "$(MODEL)"])
+
+    # Append caller-supplied arguments (for example the rendered
+    # --kv-transfer-config) after any root-path injection so they survive
+    # alongside user --extra-args.
+    if extra_args:
+        args = (list(args) if args else []) + list(extra_args)
+    return runtime_framework, command, args
+
+
+def _model_container_resources(
+    resources: dict[str, Any], accelerator: object, gpu_count: int
+) -> client.V1ResourceRequirements:
+    """Return the model container's requests and limits, accelerator devices included.
+
+    ``resources`` is the spec's ``resources`` block. The GPU or Neuron devices
+    are added to its ``requests`` and ``limits`` dicts when it sets them, and
+    to the defaults otherwise.
+    """
+    resource_reqs = client.V1ResourceRequirements(
+        requests=resources.get("requests", {"cpu": "1", "memory": "4Gi"}),
+        limits=resources.get("limits", {"cpu": "4", "memory": "16Gi"}),
+    )
+    # Add accelerator resources (GPU or Neuron)
+    if gpu_count > 0:
+        if accelerator == "neuron":
+            # AWS Trainium/Inferentia — request Neuron devices
+            if resource_reqs.limits is None:
+                resource_reqs.limits = {}
+            resource_reqs.limits["aws.amazon.com/neuron"] = str(gpu_count)
+            if resource_reqs.requests is None:
+                resource_reqs.requests = {}
+            resource_reqs.requests["aws.amazon.com/neuron"] = str(gpu_count)
+        else:
+            # NVIDIA GPU (default)
+            if resource_reqs.limits is None:
+                resource_reqs.limits = {}
+            resource_reqs.limits["nvidia.com/gpu"] = str(gpu_count)
+            if resource_reqs.requests is None:
+                resource_reqs.requests = {}
+            resource_reqs.requests["nvidia.com/gpu"] = str(gpu_count)
+    return resource_reqs
+
+
+def _model_pod_scheduling(
+    spec: dict[str, Any], accelerator: object, gpu_count: int, runtime_framework: str | None
+) -> tuple[list[client.V1Toleration], Any, client.V1Affinity | None]:
+    """Return the model pod's tolerations, node selector and node affinity.
+
+    The accelerator sets the toleration and the default node selector, the
+    spec's ``capacity_type`` pins spot, on-demand or HyperPod capacity, SGLang
+    pods stay off GPUs its kernels do not support, and ``gpu_type`` becomes a
+    preferred instance type. The node selector is the spec's own
+    ``node_selector`` dict when it sets one.
+    """
+    # Build tolerations based on accelerator type
+    if accelerator == "neuron":
+        tolerations = [
+            client.V1Toleration(
+                key="aws.amazon.com/neuron",
+                operator="Equal",
+                value="true",
+                effect="NoSchedule",
+            )
+        ]
+    else:
+        tolerations = [
+            client.V1Toleration(
+                key="nvidia.com/gpu",
+                operator="Equal",
+                value="true",
+                effect="NoSchedule",
+            )
+        ]
+
+    # Node selector based on accelerator type. A HyperPod node carries
+    # none of the EKS-managed GPU labels, so the default accelerator
+    # selector would keep the pods off the very nodes they asked for.
+    capacity_type = spec.get("capacity_type")
+    node_selector = spec.get("node_selector", {})
+    if gpu_count > 0 and not node_selector and capacity_type != CAPACITY_PROVIDER_HYPERPOD:
+        if accelerator == "neuron":
+            node_selector = {"accelerator": "neuron"}
+        else:
+            node_selector = {"eks.amazonaws.com/instance-gpu-manufacturer": "nvidia"}
+
+    # Apply capacity type preference: spot / on-demand pin Karpenter's
+    # label; hyperpod pins GCO's provider label and tolerates the taint
+    # every HyperPod node carries (see gco/hyperpod_config.py).
+    if capacity_type in ("spot", "on-demand"):
+        node_selector["karpenter.sh/capacity-type"] = capacity_type
+    elif capacity_type == CAPACITY_PROVIDER_HYPERPOD:
+        node_selector[CAPACITY_PROVIDER_LABEL] = CAPACITY_PROVIDER_HYPERPOD
+        hyperpod = hyperpod_toleration()
+        tolerations.append(
+            client.V1Toleration(
+                key=hyperpod["key"],
+                operator=hyperpod["operator"],
+                value=hyperpod["value"],
+                effect=hyperpod["effect"],
+            )
+        )
+
+    # SGLang's prebuilt kernels need compute capability >= 8.0; the
+    # shipped inference NodePool's cheapest fit is a T4 (g4dn), where the
+    # server crash-loops with "no kernel image is available for execution
+    # on the device". A required NotIn affinity keeps SGLang pods off
+    # pre-Ampere GPUs while composing with any operator node selector
+    # (a plain map cannot express "anything but"). Nodes without the
+    # label are unaffected, so self-managed node groups keep working.
+    affinity = None
+    if runtime_framework == "sglang" and accelerator != "neuron" and gpu_count > 0:
+        affinity = client.V1Affinity(
+            node_affinity=client.V1NodeAffinity(
+                required_during_scheduling_ignored_during_execution=client.V1NodeSelector(
+                    node_selector_terms=[
+                        client.V1NodeSelectorTerm(
+                            match_expressions=[
+                                client.V1NodeSelectorRequirement(
+                                    key=GPU_NAME_NODE_LABEL,
+                                    operator="NotIn",
+                                    values=list(SGLANG_UNSUPPORTED_GPU_NAMES),
+                                )
+                            ]
+                        )
+                    ]
+                )
+            )
+        )
+
+    # ``--gpu-type`` is a hint, so it is a preferred node affinity rather
+    # than a selector: Karpenter first tries to launch exactly this
+    # instance type and relaxes the preference when it can't, so a type
+    # that is out of capacity, or excluded by a selector or the SGLang
+    # affinity above, never leaves the pod unschedulable.
+    preferred_type = spec.get("gpu_type")
+    if isinstance(preferred_type, str) and preferred_type.strip():
+        preference = client.V1PreferredSchedulingTerm(
+            weight=100,
+            preference=client.V1NodeSelectorTerm(
+                match_expressions=[
+                    client.V1NodeSelectorRequirement(
+                        key=INSTANCE_TYPE_NODE_LABEL,
+                        operator="In",
+                        values=[preferred_type.strip()],
+                    )
+                ]
+            ),
+        )
+        if affinity is None:
+            affinity = client.V1Affinity(node_affinity=client.V1NodeAffinity())
+        node_affinity = present(affinity.node_affinity, "affinity.node_affinity")
+        node_affinity.preferred_during_scheduling_ignored_during_execution = [preference]
+    return tolerations, node_selector, affinity
+
+
 def _rolled_out_ready_replicas(deployment: Any) -> int:
     """Ready replicas known to run ``deployment``'s current pod template.
 
@@ -3053,88 +3272,17 @@ class InferenceMonitor(EndpointTLSMixin, RegionStatusMixin):
         env_vars = {"PYTHONHASHSEED": "0", **env_vars}
         resources = spec.get("resources", {})
         model_path = spec.get("model_path")
-        command = spec.get("command")
-        args = spec.get("args")
 
         # Build container
         container_env = [client.V1EnvVar(name=k, value=str(v)) for k, v in env_vars.items()]
 
-        # Runtime behavior is persisted explicitly by callers that need a
-        # strict adapter. Legacy endpoints without the field retain image
-        # detection. Only vLLM is given --root-path: the authenticated platform
-        # proxy strips /inference/{name} before forwarding /health, /generate
-        # or /server_info to the model Service, so SGLang serves its documented
-        # unprefixed paths.
         serving_prefix = f"/inference/{name}"
-        runtime_framework = spec.get("framework")
-        if runtime_framework not in ("vllm", "sglang"):
-            image_lower = image.lower()
-            if "vllm" in image_lower:
-                runtime_framework = "vllm"
-            elif "sglang" in image_lower:
-                runtime_framework = "sglang"
-            else:
-                runtime_framework = None
-        if not command and runtime_framework == "vllm":
-            # vLLM never reads MODEL itself, so without this a deploy with
-            # -e MODEL=... served vLLM's built-in default model while
-            # ``gco inference invoke`` asked for MODEL by name. The model goes
-            # on argv as ``--model $(MODEL)`` (the kubelet expands it at
-            # container start); ``--model`` rather than the positional tag
-            # works for both the ``vllm serve`` and the older api_server
-            # entrypoints. Operator arguments that already name a model win.
-            args = list(args) if args else []
-            if "MODEL" in env_vars and not _vllm_args_name_model(args):
-                args = ["--model", "$(MODEL)", *args]
-            if "--root-path" not in args:
-                args = [*args, "--root-path", serving_prefix]
-        if not command and runtime_framework == "sglang":
-            # The lmsysorg/sglang image has no entrypoint (its CMD is a shell),
-            # so the renderer supplies the official launcher. The launcher
-            # binds 127.0.0.1:30000 by default, which the pod's Service could
-            # never reach, so the host and the spec's port are pinned unless
-            # the operator passed them explicitly. The model comes from
-            # ``--model-path`` in the args when given; otherwise from the
-            # ``MODEL`` environment convention every GCO renderer shares,
-            # expanded by the kubelet at container start.
-            command = ["python3", "-m", "sglang.launch_server"]
-            args = list(args) if args else []
-            if "--host" not in args:
-                args.extend(["--host", "0.0.0.0"])  # container listener
-            if "--port" not in args:
-                args.extend(["--port", str(port)])
-            if "--model-path" not in args and "--model" not in args and "MODEL" in env_vars:
-                args.extend(["--model-path", "$(MODEL)"])
-
-        # Append caller-supplied arguments (for example the rendered
-        # --kv-transfer-config) after any root-path injection so they survive
-        # alongside user --extra-args.
-        if extra_args:
-            args = (list(args) if args else []) + list(extra_args)
-
-        resource_reqs = client.V1ResourceRequirements(
-            requests=resources.get("requests", {"cpu": "1", "memory": "4Gi"}),
-            limits=resources.get("limits", {"cpu": "4", "memory": "16Gi"}),
+        runtime_framework, command, args = _model_server_command(
+            spec, image, env_vars, port, serving_prefix, extra_args
         )
-        # Add accelerator resources (GPU or Neuron)
+
         accelerator = spec.get("accelerator", "nvidia")
-        if gpu_count > 0:
-            if accelerator == "neuron":
-                # AWS Trainium/Inferentia — request Neuron devices
-                if resource_reqs.limits is None:
-                    resource_reqs.limits = {}
-                resource_reqs.limits["aws.amazon.com/neuron"] = str(gpu_count)
-                if resource_reqs.requests is None:
-                    resource_reqs.requests = {}
-                resource_reqs.requests["aws.amazon.com/neuron"] = str(gpu_count)
-            else:
-                # NVIDIA GPU (default)
-                if resource_reqs.limits is None:
-                    resource_reqs.limits = {}
-                resource_reqs.limits["nvidia.com/gpu"] = str(gpu_count)
-                if resource_reqs.requests is None:
-                    resource_reqs.requests = {}
-                resource_reqs.requests["nvidia.com/gpu"] = str(gpu_count)
+        resource_reqs = _model_container_resources(resources, accelerator, gpu_count)
 
         volume_mounts = []
         volumes = []
@@ -3263,104 +3411,9 @@ class InferenceMonitor(EndpointTLSMixin, RegionStatusMixin):
             ),
         )
 
-        # Build tolerations based on accelerator type
-        if accelerator == "neuron":
-            tolerations = [
-                client.V1Toleration(
-                    key="aws.amazon.com/neuron",
-                    operator="Equal",
-                    value="true",
-                    effect="NoSchedule",
-                )
-            ]
-        else:
-            tolerations = [
-                client.V1Toleration(
-                    key="nvidia.com/gpu",
-                    operator="Equal",
-                    value="true",
-                    effect="NoSchedule",
-                )
-            ]
-
-        # Node selector based on accelerator type. A HyperPod node carries
-        # none of the EKS-managed GPU labels, so the default accelerator
-        # selector would keep the pods off the very nodes they asked for.
-        capacity_type = spec.get("capacity_type")
-        node_selector = spec.get("node_selector", {})
-        if gpu_count > 0 and not node_selector and capacity_type != CAPACITY_PROVIDER_HYPERPOD:
-            if accelerator == "neuron":
-                node_selector = {"accelerator": "neuron"}
-            else:
-                node_selector = {"eks.amazonaws.com/instance-gpu-manufacturer": "nvidia"}
-
-        # Apply capacity type preference: spot / on-demand pin Karpenter's
-        # label; hyperpod pins GCO's provider label and tolerates the taint
-        # every HyperPod node carries (see gco/hyperpod_config.py).
-        if capacity_type in ("spot", "on-demand"):
-            node_selector["karpenter.sh/capacity-type"] = capacity_type
-        elif capacity_type == CAPACITY_PROVIDER_HYPERPOD:
-            node_selector[CAPACITY_PROVIDER_LABEL] = CAPACITY_PROVIDER_HYPERPOD
-            hyperpod = hyperpod_toleration()
-            tolerations.append(
-                client.V1Toleration(
-                    key=hyperpod["key"],
-                    operator=hyperpod["operator"],
-                    value=hyperpod["value"],
-                    effect=hyperpod["effect"],
-                )
-            )
-
-        # SGLang's prebuilt kernels need compute capability >= 8.0; the
-        # shipped inference NodePool's cheapest fit is a T4 (g4dn), where the
-        # server crash-loops with "no kernel image is available for execution
-        # on the device". A required NotIn affinity keeps SGLang pods off
-        # pre-Ampere GPUs while composing with any operator node selector
-        # (a plain map cannot express "anything but"). Nodes without the
-        # label are unaffected, so self-managed node groups keep working.
-        affinity = None
-        if runtime_framework == "sglang" and accelerator != "neuron" and gpu_count > 0:
-            affinity = client.V1Affinity(
-                node_affinity=client.V1NodeAffinity(
-                    required_during_scheduling_ignored_during_execution=client.V1NodeSelector(
-                        node_selector_terms=[
-                            client.V1NodeSelectorTerm(
-                                match_expressions=[
-                                    client.V1NodeSelectorRequirement(
-                                        key=GPU_NAME_NODE_LABEL,
-                                        operator="NotIn",
-                                        values=list(SGLANG_UNSUPPORTED_GPU_NAMES),
-                                    )
-                                ]
-                            )
-                        ]
-                    )
-                )
-            )
-
-        # ``--gpu-type`` is a hint, so it is a preferred node affinity rather
-        # than a selector: Karpenter first tries to launch exactly this
-        # instance type and relaxes the preference when it can't, so a type
-        # that is out of capacity, or excluded by a selector or the SGLang
-        # affinity above, never leaves the pod unschedulable.
-        preferred_type = spec.get("gpu_type")
-        if isinstance(preferred_type, str) and preferred_type.strip():
-            preference = client.V1PreferredSchedulingTerm(
-                weight=100,
-                preference=client.V1NodeSelectorTerm(
-                    match_expressions=[
-                        client.V1NodeSelectorRequirement(
-                            key=INSTANCE_TYPE_NODE_LABEL,
-                            operator="In",
-                            values=[preferred_type.strip()],
-                        )
-                    ]
-                ),
-            )
-            if affinity is None:
-                affinity = client.V1Affinity(node_affinity=client.V1NodeAffinity())
-            node_affinity = present(affinity.node_affinity, "affinity.node_affinity")
-            node_affinity.preferred_during_scheduling_ignored_during_execution = [preference]
+        tolerations, node_selector, affinity = _model_pod_scheduling(
+            spec, accelerator, gpu_count, runtime_framework
+        )
 
         labels = {
             "app": app_label,

@@ -49,7 +49,6 @@ GRANDFATHERED: frozenset[tuple[str, str]] = frozenset(
         ("cli/stacks.py", "deploy_orchestrated"),
         ("cli/stacks.py", "destroy_orchestrated"),
         ("diagrams/api_specs/generate.py", "topology_model"),
-        ("gco/services/inference_monitor.py", "_build_inference_deployment_object"),
         ("gco_mcp/resources/ci.py", "ci_index"),
         ("gco_mcp/tools/_long_task.py", "_run_long_task"),
         ("lambda/helm-installer/handler.py", "_validate_resource_readiness"),
@@ -66,7 +65,6 @@ GRANDFATHERED: frozenset[tuple[str, str]] = frozenset(
 PER_FILE_EXEMPTIONS: dict[str, str] = {
     "lambda/kubectl-applier-simple/handler.py": "ships in the Lambda bundle",
     "lambda/helm-installer/handler.py": "ships in the Lambda image",
-    "gco/services/inference_monitor.py": "ships in every service image",
 }
 
 INLINE_NOQA = "# noqa: C901 - predates the complexity limit"
