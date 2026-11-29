@@ -91,7 +91,7 @@ The handler's `_SUPPORTED_MANIFEST_KINDS` is the authoritative list:
 
 Requires a build step to package dependencies into `kubectl-applier-simple-build/`.
 `gco stacks deploy` runs it automatically (`StackManager._build_kubectl_lambda`
-in `cli/stacks.py`). By hand, install from the pinned `requirements.txt` for the
+in `cli/stacks/asset_builds.py`). By hand, install from the pinned `requirements.txt` for the
 Lambda platform rather than your laptop's:
 
 ```bash

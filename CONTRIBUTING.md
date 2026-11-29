@@ -266,7 +266,7 @@ python -m gco.lambda_shared_sources --check   # list copies out of step; exit 1 
 `tests/test_lambda_shared_sources.py` fails while any copy differs from its
 canonical file. `gco stacks deploy` also copies every canonical file over its
 copies before it packages the Lambdas (`StackManager._sync_lambda_sources` in
-`cli/stacks.py`), so a deploy always ships the canonical code.
+`cli/stacks/asset_builds.py`), so a deploy always ships the canonical code.
 
 To share a new module:
 

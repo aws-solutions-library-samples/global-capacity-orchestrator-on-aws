@@ -69,7 +69,7 @@ a working checkout would publish different code than a clean clone of the
 same commit. CDK matches a pattern without a slash against every name below
 the asset directory. ``gco.stacks.lambda_assets.lambda_source_code`` applies
 them to the zipped source directories, and the CLI leaves the same caches out
-of its own Lambda builds (``cli/stacks.py``).
+of its own Lambda builds (``cli/stacks/asset_builds.py``).
 """
 
 

@@ -60,7 +60,7 @@ def test_the_global_stack_destroy_runs_whatever_the_images_block_says(
     with (
         patch.object(manager, "_run_cdk", return_value=MagicMock(returncode=0)) as run_cdk,
         patch.object(manager, "_stack_exists_in_cloudformation", return_value=False),
-        patch("cli.stacks.sys.stdin") as stdin,
+        patch("sys.stdin") as stdin,
     ):
         stdin.isatty.return_value = True
         assert manager.destroy(stack_name="gco-global", force=False) is True

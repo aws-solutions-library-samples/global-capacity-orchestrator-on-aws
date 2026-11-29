@@ -2320,8 +2320,8 @@ class TestInferenceStreamingProxyBuild:
         )
 
         with (
-            patch("cli.stacks.shutil.which", return_value="/test/npm"),
-            patch("cli.stacks.subprocess.run", side_effect=[version, install]) as run,
+            patch("cli.stacks.asset_builds.shutil.which", return_value="/test/npm"),
+            patch("cli.stacks.asset_builds.subprocess.run", side_effect=[version, install]) as run,
         ):
             manager._build_inference_streaming_proxy_lambda()
 
@@ -2354,8 +2354,8 @@ class TestInferenceStreamingProxyBuild:
         )
 
         with (
-            patch("cli.stacks.shutil.which", return_value="/test/npm"),
-            patch("cli.stacks.subprocess.run", side_effect=[version, install]),
+            patch("cli.stacks.asset_builds.shutil.which", return_value="/test/npm"),
+            patch("cli.stacks.asset_builds.subprocess.run", side_effect=[version, install]),
             patch.object(manager, "_run_cdk", return_value=cdk_result) as run_cdk,
         ):
             assert manager.synth("gco-api-gateway") == "synthesized"
@@ -2384,8 +2384,8 @@ class TestInferenceStreamingProxyBuild:
         )
 
         with (
-            patch("cli.stacks.shutil.which", return_value="/test/npm"),
-            patch("cli.stacks.subprocess.run", side_effect=[version, installed]),
+            patch("cli.stacks.asset_builds.shutil.which", return_value="/test/npm"),
+            patch("cli.stacks.asset_builds.subprocess.run", side_effect=[version, installed]),
         ):
             manager._build_inference_streaming_proxy_lambda()
         old_handler = (build / "index.mjs").read_bytes()
@@ -2393,8 +2393,8 @@ class TestInferenceStreamingProxyBuild:
 
         (source / "index.mjs").write_text("export const handler = 'new';\n", encoding="utf-8")
         with (
-            patch("cli.stacks.shutil.which", return_value="/test/npm"),
-            patch("cli.stacks.subprocess.run", side_effect=[version, failed]),
+            patch("cli.stacks.asset_builds.shutil.which", return_value="/test/npm"),
+            patch("cli.stacks.asset_builds.subprocess.run", side_effect=[version, failed]),
             pytest.raises(RuntimeError, match="Failed to install pinned"),
         ):
             manager._build_inference_streaming_proxy_lambda()
@@ -2411,8 +2411,8 @@ class TestInferenceStreamingProxyBuild:
         )
 
         with (
-            patch("cli.stacks.shutil.which", return_value="/test/npm"),
-            patch("cli.stacks.subprocess.run", return_value=version),
+            patch("cli.stacks.asset_builds.shutil.which", return_value="/test/npm"),
+            patch("cli.stacks.asset_builds.subprocess.run", return_value=version),
             pytest.raises(RuntimeError, match=r"npm 11\.18\.0.*found 10\.9\.4"),
         ):
             manager._build_inference_streaming_proxy_lambda()
@@ -2433,8 +2433,8 @@ class TestInferenceStreamingProxyBuild:
             args=["/test/npm", "--version"], returncode=0, stdout="10.9.4\n", stderr=""
         )
         with (
-            patch("cli.stacks.shutil.which", return_value="/test/npm"),
-            patch("cli.stacks.subprocess.run", return_value=version),
+            patch("cli.stacks.asset_builds.shutil.which", return_value="/test/npm"),
+            patch("cli.stacks.asset_builds.subprocess.run", return_value=version),
             pytest.raises(RuntimeError) as excinfo,
         ):
             manager._build_inference_streaming_proxy_lambda()

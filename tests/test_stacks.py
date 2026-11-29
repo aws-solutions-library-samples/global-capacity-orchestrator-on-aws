@@ -613,7 +613,7 @@ class TestAssetLockSharedFirst:
         )
         with (
             patch.object(
-                stacks_module,
+                stacks_module.asset_builds,
                 "prepare_cdk_assets",
                 side_effect=AssertionError("must not prepare"),
             ),

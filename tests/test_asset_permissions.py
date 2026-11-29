@@ -1034,7 +1034,7 @@ def test_deploy_orchestrated_refuses_before_the_stack_listing(tmp_path: Path) ->
 
 def test_the_checkout_is_walked_once_per_manager(tmp_path: Path) -> None:
     manager = _manager(_checkout(tmp_path))
-    with patch.object(stacks, "check_asset_sources_readable") as check:
+    with patch.object(stacks.asset_builds, "check_asset_sources_readable") as check:
         manager.ensure_asset_sources_readable()
         manager.ensure_asset_sources_readable()
     check.assert_called_once_with(tmp_path)
@@ -1061,7 +1061,7 @@ def test_destroy_never_checks_the_checkout(tmp_path: Path) -> None:
     with (
         patch.object(manager, "_run_cdk", return_value=MagicMock(returncode=0)),
         patch.object(manager, "_stack_exists_in_cloudformation", return_value=False),
-        patch.object(stacks, "check_asset_sources_readable") as check,
+        patch.object(stacks.asset_builds, "check_asset_sources_readable") as check,
     ):
         assert manager.destroy("gco-us-east-1", force=True) is True
     check.assert_not_called()

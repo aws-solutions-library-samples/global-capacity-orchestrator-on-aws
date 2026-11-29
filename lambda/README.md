@@ -106,7 +106,7 @@ three builds, and a change to it rebuilds them:
 
 The `kubectl-applier-simple` Lambda requires a build step to package dependencies.
 `gco stacks deploy` runs it automatically (`StackManager._build_kubectl_lambda`
-in `cli/stacks.py`); this is the equivalent by hand, pinned by the package's
+in `cli/stacks/asset_builds.py`); this is the equivalent by hand, pinned by the package's
 `requirements.txt` and the lock, and built for the Lambda platform rather than
 your laptop's:
 

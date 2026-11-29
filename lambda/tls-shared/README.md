@@ -70,7 +70,7 @@ This bounded stale window maintains availability during short SSM disruptions wi
 
 ## Consumers and Packaging
 
-`cli/stacks.py::_sync_lambda_sources` copies this canonical module into:
+`cli/stacks/asset_builds.py::_sync_lambda_sources` copies this canonical module into:
 
 - `lambda/proxy-shared/backend_tls.py`
 - `lambda/api-gateway-proxy/backend_tls.py`

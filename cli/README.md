@@ -138,6 +138,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `base.py` | `StackManagerBase`: the manager's configuration, project root and run-scoped CDK settings; the strict-mode callback types; the package logger |
 | `file_locks.py` | Interprocess file locks (`flock` on POSIX, `msvcrt` on Windows) with an announced, bounded wait |
 | `assets.py` | The generated Lambda assets: their build manifest and digests, published file modes, per-asset locks and atomic publication; the checkout readability preflight |
+| `asset_builds.py` | Building each generated Lambda asset (pip, a Docker context, `npm ci`) and syncing the shared Lambda sources; `prepare_cdk_assets` and `cdk_asset_consumer` |
 
 ## Installation
 

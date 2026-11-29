@@ -1656,7 +1656,7 @@ def test_sync_and_rebuild_lambda_packages_are_idempotent(
     source.write_text("value = 1\n", encoding="utf-8")
     target.parent.mkdir()
     mapping = {str(source.relative_to(tmp_path)): (str(target.relative_to(tmp_path)),)}
-    with patch.object(stacks, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
+    with patch.object(stacks.asset_builds, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
         stack_manager._sync_lambda_sources()
         stack_manager._sync_lambda_sources()
     assert target.read_text(encoding="utf-8") == "value = 1\n"
@@ -1668,7 +1668,7 @@ def test_sync_and_rebuild_lambda_packages_are_idempotent(
 
 
 def test_build_kubectl_lambda_skips_incomplete_source(stack_manager: Any) -> None:
-    with patch("cli.stacks._prepare_lambda_asset") as prepare:
+    with patch("cli.stacks.asset_builds._prepare_lambda_asset") as prepare:
         stack_manager._build_kubectl_lambda()
     prepare.assert_not_called()
 
@@ -2695,7 +2695,7 @@ def test_cdk_asset_consumer_is_nested_and_cleans_thread_state(tmp_path: Path) ->
 
     root_key = os.path.normcase(os.path.abspath(tmp_path))
     with (
-        patch.object(stacks, "_CDK_ASSET_SPECS", ()),
+        patch.object(stacks.asset_builds, "_CDK_ASSET_SPECS", ()),
         stacks.cdk_asset_consumer(tmp_path),
     ):
         assert stacks._thread_asset_consumers()[root_key] == 1
@@ -2724,10 +2724,10 @@ def test_cdk_asset_consumer_fails_after_repeated_source_churn(tmp_path: Path) ->
         yield
 
     with (
-        patch.object(stacks, "_CDK_ASSET_SPECS", (spec,)),
-        patch.object(stacks, "_lambda_asset_lock", side_effect=shared_lock),
-        patch.object(stacks, "_asset_build_is_fresh_unlocked", return_value=False),
-        patch.object(stacks, "prepare_cdk_assets") as prepare,
+        patch.object(stacks.asset_builds, "_CDK_ASSET_SPECS", (spec,)),
+        patch.object(stacks.asset_builds, "_lambda_asset_lock", side_effect=shared_lock),
+        patch.object(stacks.asset_builds, "_asset_build_is_fresh_unlocked", return_value=False),
+        patch.object(stacks.asset_builds, "prepare_cdk_assets") as prepare,
         pytest.raises(RuntimeError, match="changed repeatedly"),
         stacks.cdk_asset_consumer(tmp_path),
     ):
@@ -2794,9 +2794,9 @@ def test_build_kubectl_lambda_packages_complete_source(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=0, stderr=""),
         ) as run,
@@ -2845,8 +2845,8 @@ def _build_kubectl_lambda_with_installed_tree(
         return SimpleNamespace(returncode=0, stderr="")
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.subprocess, "run", side_effect=pip_install),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.subprocess, "run", side_effect=pip_install),
     ):
         stack_manager._build_kubectl_lambda()
     return staging
@@ -2938,8 +2938,8 @@ def _run_kubectl_builder(stack_manager: Any, tmp_path: Path, run: Any) -> MagicM
 
     mock_run = MagicMock(side_effect=run)
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.subprocess, "run", mock_run),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.subprocess, "run", mock_run),
     ):
         stack_manager._build_kubectl_lambda()
     return mock_run
@@ -3046,16 +3046,16 @@ def test_inference_builder_bounds_npm_ci_and_reports_its_last_output(
     error = "npm error code E404\nnpm error 404 Not Found - GET https://registry/x"
     failed = SimpleNamespace(returncode=1, stdout="", stderr="npm warn old\n" * 300 + error)
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=run_builder),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=run_builder),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
     ):
         with (
-            patch.object(stacks.subprocess, "run", side_effect=npm([version, hung])),
+            patch.object(stacks.asset_builds.subprocess, "run", side_effect=npm([version, hung])),
             pytest.raises(RuntimeError) as timed_out,
         ):
             stack_manager._build_inference_streaming_proxy_lambda()
         with (
-            patch.object(stacks.subprocess, "run", side_effect=npm([version, failed])),
+            patch.object(stacks.asset_builds.subprocess, "run", side_effect=npm([version, failed])),
             pytest.raises(RuntimeError) as install_failed,
         ):
             stack_manager._build_inference_streaming_proxy_lambda()
@@ -3108,17 +3108,17 @@ def test_inference_streaming_builder_handles_pin_read_and_npm_failures(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=run_builder),
-        patch.object(stacks.shutil, "which", return_value=None),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=run_builder),
+        patch.object(stacks.asset_builds.shutil, "which", return_value=None),
         pytest.raises(RuntimeError, match=re.escape("npm 10.9.2 is required")),
     ):
         stack_manager._build_inference_streaming_proxy_lambda()
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=run_builder),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=run_builder),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             side_effect=[
                 SimpleNamespace(returncode=0, stdout="10.9.2\n", stderr=""),
@@ -4669,9 +4669,9 @@ def test_kubectl_builder_surfaces_dependency_install_failure(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=1, stderr="resolver failed"),
         ),
@@ -4701,10 +4701,10 @@ def test_inference_builder_rejects_wrong_installed_npm_version(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=0, stdout="9.9.9\n", stderr=""),
         ),
@@ -5628,9 +5628,9 @@ def test_inference_builder_wraps_npm_version_probe_error(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
-        patch.object(stacks.subprocess, "run", side_effect=OSError("cannot execute")),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds.subprocess, "run", side_effect=OSError("cannot execute")),
         pytest.raises(RuntimeError, match="Unable to verify"),
     ):
         stack_manager._build_inference_streaming_proxy_lambda()
@@ -6455,7 +6455,7 @@ def test_sync_lambda_sources_walks_multiple_targets(
     for target in targets:
         target.parent.mkdir()
     mapping = {"shared.py": tuple(str(target.relative_to(tmp_path)) for target in targets)}
-    with patch.object(stacks, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
+    with patch.object(stacks.asset_builds, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
         stack_manager._sync_lambda_sources()
     assert [target.read_text(encoding="utf-8") for target in targets] == [
         "shared",
@@ -6605,7 +6605,7 @@ def test_sync_lambda_sources_skips_missing_target_parent_then_continues(
             str(existing.relative_to(tmp_path)),
         )
     }
-    with patch.object(stacks, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
+    with patch.object(stacks.asset_builds, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
         stack_manager._sync_lambda_sources()
     assert existing.read_text(encoding="utf-8") == "shared"
 
