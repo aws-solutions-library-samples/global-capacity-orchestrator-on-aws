@@ -26,9 +26,9 @@ from pathlib import Path
 
 from cli.images import _DISAGGREGATED_DEFAULT_IMAGE
 from gco.stacks.constants import MOONCAKE_MASTER_DEFAULT_IMAGE
+from tests._regional_stack_sources import regional_stack_source
 
 MONITOR_MANIFEST_PATH = Path("lambda/kubectl-applier-simple/manifests/32-inference-monitor.yaml")
-REGIONAL_STACK_PATH = Path("gco/stacks/regional_stack.py")
 MASTER_IMAGE_PLACEHOLDER = "{{MOONCAKE_MASTER_IMAGE}}"
 
 
@@ -69,10 +69,10 @@ def test_monitor_manifest_sets_master_image_env() -> None:
 def test_regional_stack_populates_master_image_placeholder() -> None:
     """The regional stack maps the placeholder to the master default constant,
     so the deployed monitor receives a concrete image."""
-    source = REGIONAL_STACK_PATH.read_text()
+    source = regional_stack_source()
     assert MASTER_IMAGE_PLACEHOLDER in source, (
-        "regional_stack.py must populate the {{MOONCAKE_MASTER_IMAGE}} replacement"
+        "the regional stack must populate the {{MOONCAKE_MASTER_IMAGE}} replacement"
     )
     assert "MOONCAKE_MASTER_DEFAULT_IMAGE" in source, (
-        "regional_stack.py must source the master image from the shared constant"
+        "the regional stack must source the master image from the shared constant"
     )

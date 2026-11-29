@@ -53,11 +53,13 @@ import pytest
 import yaml
 from kubernetes import client
 
+from tests._regional_stack_sources import regional_stack_source
+
 MANIFESTS_DIR = Path("lambda/kubectl-applier-simple/manifests")
 NETPOL_MANIFEST_PATH = MANIFESTS_DIR / "03-network-policies.yaml"
 CONTROLLER_MANIFEST_PATH = MANIFESTS_DIR / "06-network-policy-controller.yaml"
 
-# Placeholder as used by kubectl-applier Lambda substitution (see regional_stack.py).
+# Placeholder as used by kubectl-applier Lambda substitution (see gco/stacks/regional/manifests.py).
 CIDR_PLACEHOLDER = "{{VPC_ENDPOINT_CIDR_BLOCKS}}"
 
 #: gco-system Deployments and the ports the kubelet probes / other pods call.
@@ -72,7 +74,7 @@ PLATFORM_INGRESS_PORTS = {
 
 def _render_cidr_block_substitution(cidrs: list[str]) -> str:
     """
-    Replicates the substitution logic from gco/stacks/regional_stack.py so the
+    Replicates the substitution logic from gco/stacks/regional/manifests.py so the
     test exercises the same string transformation performed at deploy time.
 
     The placeholder sits at 8-space indentation in the manifest, so the first
@@ -1098,12 +1100,11 @@ class TestEnforcementSwitch:
         }
 
     def test_regional_stack_renders_the_switch_from_config(self):
-        source = (Path("gco/stacks/regional_stack.py")).read_text(encoding="utf-8")
+        source = regional_stack_source()
         assert '"{{NETWORK_POLICY_ENFORCEMENT}}"' in source
         # Read like every other eks_cluster key: with the loader's default, so a
         # partial block (test fakes, hand-written context) still renders "true".
-        reader = Path("gco/stacks/regional/base.py").read_text(encoding="utf-8")
-        assert 'get_eks_cluster_config().get("network_policy_enforcement", True)' in reader
+        assert 'get_eks_cluster_config().get("network_policy_enforcement", True)' in source
 
     def test_kind_ci_applies_the_switch_and_the_policies(self):
         workflow = Path(".github/workflows/integration-tests.yml").read_text(encoding="utf-8")
@@ -1118,7 +1119,7 @@ class TestEnforcementSwitch:
 class TestCdkSubstitutionLogic:
     """
     Verify the `{{VPC_ENDPOINT_CIDR_BLOCKS}}` substitution logic from
-    regional_stack.py produces valid YAML when applied to the placeholder.
+    gco/stacks/regional/manifests.py produces valid YAML when applied to the placeholder.
     """
 
     def test_raw_manifest_contains_placeholder(self, raw_manifest):
@@ -1187,7 +1188,7 @@ class TestCdkSubstitutionLogic:
 
     def test_substitution_single_cidr_matches_default(self, raw_manifest):
         """
-        The default fallback in regional_stack.py is ["10.0.0.0/16"]. Verify
+        The default fallback in gco/stacks/regional/manifests.py is ["10.0.0.0/16"]. Verify
         that specific substitution renders exactly one ipBlock.
         """
         docs = _substitute_and_load(raw_manifest, ["10.0.0.0/16"])

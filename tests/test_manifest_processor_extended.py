@@ -2166,11 +2166,10 @@ class TestAllowedKindsLockstep:
     def _regional_stack_fallback_kinds() -> list[str]:
         """AST-extract the inline fallback list passed to job_policy.get()."""
         import ast
-        from pathlib import Path
 
-        root = Path(__file__).resolve().parent.parent
-        source = (root / "gco" / "stacks" / "regional_stack.py").read_text(encoding="utf-8")
-        for node in ast.walk(ast.parse(source)):
+        from tests._regional_stack_sources import regional_stack_source
+
+        for node in ast.walk(ast.parse(regional_stack_source())):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
@@ -2185,7 +2184,7 @@ class TestAllowedKindsLockstep:
                     for element in node.args[1].elts
                     if isinstance(element, ast.Constant)
                 ]
-        raise AssertionError("allowed_kinds fallback list not found in regional_stack.py")
+        raise AssertionError("allowed_kinds fallback list not found in the regional stack")
 
     def test_default_allowed_kinds_match_cdk_policy(self) -> None:
         from gco.services.manifest_processor import DEFAULT_ALLOWED_KINDS

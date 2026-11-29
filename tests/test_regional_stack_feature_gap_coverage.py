@@ -31,7 +31,7 @@ from gco.stacks.aws_load_balancer_controller_policy import (
     aws_load_balancer_controller_policy_document,
 )
 from gco.stacks.constants import VALKEY_MAJOR_ENGINE_VERSION
-from gco.stacks.regional import helm_installer
+from gco.stacks.regional import helm_installer, manifests
 from tests._cfn_json import decode_cfn_json
 from tests._lambda_imports import load_lambda_module
 from tests.test_regional_stack import MockConfigLoader
@@ -209,7 +209,7 @@ def _synthesize(
             _create_real_helm_resources_without_docker,
         ),
         patch.object(rs.GCORegionalStack, "_resolve_unsupported_az_names", return_value=[]),
-        patch.object(rs, "_deployment_timestamp", return_value="2026-01-02T03:04:05Z"),
+        patch.object(manifests, "_deployment_timestamp", return_value="2026-01-02T03:04:05Z"),
         patch("boto3.client", side_effect=AssertionError("synthesis must not call AWS")),
     ):
         docker_asset.return_value.image_uri = _IMAGE_URI

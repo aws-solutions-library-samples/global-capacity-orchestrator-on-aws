@@ -22,7 +22,7 @@ placeholders with the default values from cdk.json, then asserts the
 resulting YAML holds the ResourceQuota, the LimitRange and the
 per-container GPU cap (a ValidatingAdmissionPolicy and its binding) with
 the expected limits and scoping. Also cross-checks that the default values
-encoded in regional_stack.py and cdk.json can't silently drift — if either
+encoded in the regional stack and cdk.json can't silently drift — if either
 side changes, the mirror test fails.
 
 The LimitRange must name no GPU. Any ``nvidia.com/gpu`` entry there, even
@@ -50,10 +50,10 @@ from gco.resource_governance import (
     GOVERNED_NAMESPACE,
 )
 from tests._cel import CelError, Variables, check, evaluate, evaluate_bool
+from tests._regional_stack_sources import regional_stack_source
 
 MANIFEST_PATH = Path("lambda/kubectl-applier-simple/manifests/04-resource-quotas.yaml")
 CDK_JSON_PATH = Path("cdk.json")
-REGIONAL_STACK_PATH = Path("gco/stacks/regional_stack.py")
 EXAMPLES_DIR = Path("examples")
 HARNESS_MANIFESTS_DIR = Path("scripts/live_release_validation/manifests")
 
@@ -620,7 +620,7 @@ class TestDefaultsMatchCdkJson:
     def test_stack_reads_defaults_from_constants(self):
         # The stack must consume the shared defaults (via the validated
         # helper), not carry its own inline copies.
-        source = REGIONAL_STACK_PATH.read_text()
+        source = regional_stack_source()
         assert "_validated_resource_quota(" in source
         assert 'resource_quota.get("max_cpu"' not in source
 
@@ -801,7 +801,7 @@ class TestManifestCapsMatchCdkJson:
         assert documented == dict(DEFAULT_MANIFEST_RESOURCE_CAPS)
 
     def test_stack_reads_caps_from_constants(self):
-        source = REGIONAL_STACK_PATH.read_text()
+        source = regional_stack_source()
         assert "_validated_manifest_caps(" in source
         # The old inline fallback copies are exactly what let the defaults
         # drift apart; the stack must not carry its own values.
