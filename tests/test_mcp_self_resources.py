@@ -17,16 +17,10 @@ from __future__ import annotations
 
 import json
 import re
-import sys
-from pathlib import Path
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring every other test module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # noqa: I001 — sys.path tweak above must run first
-
+import gco_mcp.run_mcp as run_mcp
 
 # ---------------------------------------------------------------------------
 # Helpers

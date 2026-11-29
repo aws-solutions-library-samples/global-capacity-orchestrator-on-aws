@@ -14,9 +14,8 @@ def register_all_resources() -> None:
     # handlers. The static manifest paths in ``k8s.py`` are decorated at
     # import time; ``k8s.register()`` only wires the live ``gco://k8s/...``
     # template.
-    from server import mcp as _mcp
-
-    from resources import (  # noqa: F401
+    from ..server import mcp as _mcp
+    from . import (  # noqa: F401
         ci,
         clients,
         config,
@@ -30,25 +29,25 @@ def register_all_resources() -> None:
         source,
         tests,
     )
-    from resources import (
+    from . import (
         cluster as _cluster,
     )
-    from resources import (
+    from . import (
         costs as _costs,
     )
-    from resources import (
+    from . import (
         inference as _inference,
     )
-    from resources import (
+    from . import (
         jobs as _jobs,
     )
-    from resources import (
+    from . import (
         mission as _mission,
     )
-    from resources import (
+    from . import (
         self as _self_introspection,
     )
-    from resources import (
+    from . import (
         tasks as _tasks,
     )
 

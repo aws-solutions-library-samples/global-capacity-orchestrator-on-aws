@@ -22,16 +22,11 @@ import importlib
 import json
 import logging
 import os
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring the other test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 
 def _list_tool_names() -> set[str]:

@@ -47,7 +47,7 @@ _DOC_FILES = (
 )
 
 _COUNT_SNIPPET = (
-    'import asyncio, sys; sys.path.insert(0, "gco_mcp"); import run_mcp; '
+    "import asyncio; import gco_mcp.run_mcp as run_mcp; "
     "print(len(asyncio.run(run_mcp.mcp._list_tools())))"
 )
 

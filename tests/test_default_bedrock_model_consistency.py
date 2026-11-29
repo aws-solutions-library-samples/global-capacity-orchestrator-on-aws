@@ -14,25 +14,16 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-# Mirror the path-injection pattern used across the Mission tests so
-# ``mission.*`` resolves regardless of how pytest is invoked.
-sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-
-import mission.sampling as mission_sampling  # noqa: E402
-from mission.sampling import BedrockSamplingBackend  # noqa: E402
-
-import gco.bedrock as bedrock_config  # noqa: E402
-from cli.capacity.advisor import BedrockCapacityAdvisor  # noqa: E402
-from gco.bedrock import (  # noqa: E402
+import gco.bedrock as bedrock_config
+import gco_mcp.mission.sampling as mission_sampling
+from cli.capacity.advisor import BedrockCapacityAdvisor
+from gco.bedrock import (
     build_bedrock_converse_options,
     get_default_bedrock_configuration,
     get_default_bedrock_thinking_effort,
@@ -44,7 +35,8 @@ from gco.bedrock import (  # noqa: E402
     get_default_mission_model_id,
     get_default_opencode_model_id,
 )
-from tests._scaffold_replay import (  # noqa: E402
+from gco_mcp.mission.sampling import BedrockSamplingBackend
+from tests._scaffold_replay import (
     CANONICAL_CAPTURE_SLUGS,
     DEFAULT_FIXTURE,
     DEFAULT_FIXTURE_PATH,
@@ -52,6 +44,8 @@ from tests._scaffold_replay import (  # noqa: E402
     FIXTURES_BY_MODEL,
     model_fixture_slug,
 )
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Pin the intended defaults independently from the loader so accidental model
 # or reasoning changes are visible in review and CI. Every consumer moves its

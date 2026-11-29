@@ -1,7 +1,7 @@
 """IAM policy resources (iam:// scheme) for the GCO MCP server."""
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 IAM_POLICIES_DIR = PROJECT_ROOT / "docs" / "iam-policies"
 

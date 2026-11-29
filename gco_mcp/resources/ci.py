@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 GITHUB_DIR = PROJECT_ROOT / ".github"
 GITHUB_WORKFLOWS_DIR = GITHUB_DIR / "workflows"

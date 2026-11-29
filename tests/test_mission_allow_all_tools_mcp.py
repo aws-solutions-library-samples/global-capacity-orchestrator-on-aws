@@ -25,18 +25,14 @@ import importlib
 import json
 import os
 import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring every other test module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import mission.state as mission_state
-import run_mcp
-from mission.state import FilesystemBackend
+import gco_mcp.mission.state as mission_state
+import gco_mcp.run_mcp as run_mcp
+from gco_mcp.mission.state import FilesystemBackend
 
 # Every tool the GCO_ENABLE_MISSION gate registers. Used only to strip the
 # singleton registry back to its default shape, so it has to be complete:
@@ -88,7 +84,7 @@ def _force_unregister_mission_tools() -> None:
 
 def _drop_mission_module_caches() -> None:
     """Drop ``tools.mission`` / ``resources.mission`` from every import cache."""
-    for parent_name, child in (("tools", "mission"), ("resources", "mission")):
+    for parent_name, child in (("gco_mcp.tools", "mission"), ("gco_mcp.resources", "mission")):
         sys.modules.pop(f"{parent_name}.{child}", None)
         parent = sys.modules.get(parent_name)
         if parent is not None and hasattr(parent, child):
@@ -110,11 +106,13 @@ def _restore_mission_modules_unregistered() -> None:
     }
     _drop_mission_module_caches()
     with patch.dict(os.environ, flag_env, clear=True):
-        import resources  # noqa: F401
-        import tools  # noqa: F401
+        from gco_mcp import (
+            resources,  # noqa: F401
+            tools,  # noqa: F401
+        )
 
-        importlib.import_module("tools.mission")
-        importlib.import_module("resources.mission")
+        importlib.import_module("gco_mcp.tools.mission")
+        importlib.import_module("gco_mcp.resources.mission")
     _force_unregister_mission_tools()
 
 
@@ -159,7 +157,7 @@ def _patched_registry(tools_by_tag: dict[str, set[str]]):
     derives them. Both async helpers are replaced for the duration of the
     block so the resolver sees only this registry.
     """
-    mission_mod = importlib.import_module("tools.mission")
+    mission_mod = importlib.import_module("gco_mcp.tools.mission")
     tools_dict = {name: _FakeTool(name, tags) for name, tags in tools_by_tag.items()}
     tags_dict = {name: set(tags) for name, tags in tools_by_tag.items()}
     with (

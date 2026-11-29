@@ -19,20 +19,17 @@ Children_Observation metrics.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission._engine_factory import EngineDependencies
-from mission.state import FilesystemBackend
-from mission.swarm import validate_swarm_config
-from mission.swarm_runner import SwarmRunner
-from mission.swarm_scaffold import validate_plan
-from mission.types import SCHEMA_VERSION
+from gco_mcp.mission._engine_factory import EngineDependencies
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.swarm import validate_swarm_config
+from gco_mcp.mission.swarm_runner import SwarmRunner
+from gco_mcp.mission.swarm_scaffold import validate_plan
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 _DIRECTIVE = "Search the documentation and example catalogs and surface at least one hit from each."
 

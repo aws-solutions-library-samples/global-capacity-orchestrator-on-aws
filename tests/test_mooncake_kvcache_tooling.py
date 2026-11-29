@@ -34,14 +34,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import gco_mcp.run_mcp as run_mcp  # import for path/registration side effects
 from cli.inference import InferenceManager
 from cli.main import cli
 from cli.models import RegionalBucketManager
-
-# Ensure gco_mcp/ is importable, then load the server so every tool is registered.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # import for path/registration side effects
 
 assert run_mcp is not None  # keep the registration import from being pruned
 
@@ -411,20 +407,40 @@ def _load_inference_tools(*, model_upload: bool) -> tuple[ModuleType, _Recording
     the audit record, the subprocess argv and the staging are the production
     ones; only the FastMCP singleton and the flag lookup are replaced.
     """
-    import feature_flags as real_flags
+    import gco_mcp.feature_flags as real_flags
 
     flags = ModuleType("feature_flags")
     flags.FLAG_DESTRUCTIVE_OPERATIONS = real_flags.FLAG_DESTRUCTIVE_OPERATIONS  # type: ignore[attr-defined]
     flags.FLAG_MODEL_UPLOAD = real_flags.FLAG_MODEL_UPLOAD  # type: ignore[attr-defined]
     flags.is_enabled = lambda flag: model_upload and flag == real_flags.FLAG_MODEL_UPLOAD  # type: ignore[attr-defined]
+    from gco_mcp import audit, cli_runner, local_data
+
     recorder = _RecordingMCP()
     server = ModuleType("server")
     server.mcp = recorder  # type: ignore[attr-defined]
-    name = f"_gco_mcp_inference_test_{id(recorder)}"
+    # A stand-in for the ``gco_mcp`` package: inference.py's relative imports
+    # resolve inside it, to the real runner, audit and local_data modules and
+    # to the replacement flags and server.
+    package = f"_gco_mcp_inference_test_{id(recorder)}"
+    root = ModuleType(package)
+    root.__path__ = []  # type: ignore[attr-defined]
+    tools = ModuleType(f"{package}.tools")
+    tools.__path__ = []  # type: ignore[attr-defined]
+    name = f"{package}.tools.inference"
     spec = importlib.util.spec_from_file_location(name, MCP_ROOT / "tools" / "inference.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules, {"feature_flags": flags, "server": server, name: module}):
+    modules = {
+        package: root,
+        f"{package}.tools": tools,
+        f"{package}.audit": audit,
+        f"{package}.cli_runner": cli_runner,
+        f"{package}.feature_flags": flags,
+        f"{package}.local_data": local_data,
+        f"{package}.server": server,
+        name: module,
+    }
+    with patch.dict(sys.modules, modules):
         spec.loader.exec_module(module)
     return module, recorder
 
@@ -437,7 +453,7 @@ class TestPopulateKvCacheTool:
         assert "populate_kv_cache" not in recorder.tags
 
     def test_tool_is_gated_and_tagged_like_the_other_upload_tools(self):
-        from resources.self import _TOOL_GATING_TABLE
+        from gco_mcp.resources.self import _TOOL_GATING_TABLE
 
         module, recorder = _load_inference_tools(model_upload=True)
 
@@ -473,7 +489,7 @@ class TestPopulateKvCacheTool:
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
             patch.dict(os.environ, {"GCO_STORAGE_LOCAL_ROOT": str(root)}),
-            patch("cli_runner.subprocess.run", side_effect=fake_run),
+            patch("gco_mcp.cli_runner.subprocess.run", side_effect=fake_run),
         ):
             result = asyncio.run(module.populate_kv_cache("llama", "kv-warm-set", "us-east-1"))
 
@@ -502,7 +518,7 @@ class TestPopulateKvCacheTool:
         """Platform-independent check of the staged argv (macOS lacks /dev/fd dirs)."""
         import contextlib
 
-        from local_data import StagedUpload
+        from gco_mcp.local_data import StagedUpload
 
         module, _ = _load_inference_tools(model_upload=True)
         root = tmp_path / "root"
@@ -544,7 +560,7 @@ class TestPopulateKvCacheTool:
 
         with (
             patch.dict(os.environ, {"GCO_STORAGE_LOCAL_ROOT": str(root)}),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             absolute = asyncio.run(module.populate_kv_cache("llama", str(outside), "us-east-1"))
             relative = asyncio.run(module.populate_kv_cache("llama", "../secrets", "us-east-1"))
@@ -560,7 +576,7 @@ class TestPopulateKvCacheTool:
 
         with (
             patch.dict(os.environ, {"GCO_STORAGE_LOCAL_ROOT": ""}),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             result = asyncio.run(module.populate_kv_cache("llama", "./data", "us-east-1"))
 
@@ -578,7 +594,7 @@ class TestPopulateKvCacheTool:
 
         with (
             patch.dict(os.environ, {"GCO_STORAGE_LOCAL_ROOT": str(root)}),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             result = asyncio.run(module.populate_kv_cache("llama", "kv-warm-set", "us-east-1"))
 
@@ -597,7 +613,7 @@ class TestPopulateKvCacheTool:
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
             patch.dict(os.environ, {"GCO_STORAGE_LOCAL_ROOT": str(root)}),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(
                 returncode=1, stdout="", stderr="Regional bucket not found"

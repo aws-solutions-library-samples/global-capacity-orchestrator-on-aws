@@ -32,19 +32,12 @@ Five cases:
 from __future__ import annotations
 
 import json
-import sys
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import pytest
 from click.testing import CliRunner
-
-# The Mission package lives under ``gco_mcp/mission`` and is imported as
-# ``mission.*``. Mirror the path-injection pattern used throughout the
-# rest of the ``test_mission_*`` files so the imports below resolve
-# regardless of how pytest is invoked.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
 
 from cli.main import cli
 from tests._scaffold_replay import (
@@ -67,8 +60,8 @@ def isolated_backend(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     share state. Without overriding the cache every CLI test would
     write to ``~/.gco/missions/`` on the developer's machine.
     """
-    from mission import state as mission_state
-    from mission.state import FilesystemBackend
+    from gco_mcp.mission import state as mission_state
+    from gco_mcp.mission.state import FilesystemBackend
 
     backend = FilesystemBackend(root=tmp_path)
     monkeypatch.setattr(mission_state, "_BACKEND_INSTANCE", backend)
@@ -133,7 +126,7 @@ def _install_default_sampling(
     capture_slug: str = "event_goal_reached",
 ) -> tuple[ScaffoldReplayCapture, list[tuple[str | None, Any, str]]]:
     """Resolve sampling to a replay backend and record model overrides."""
-    from mission import sampling as mission_sampling
+    from gco_mcp.mission import sampling as mission_sampling
 
     capture = DEFAULT_FIXTURE.capture(capture_slug)
     selections: list[tuple[str | None, Any, str]] = []
@@ -155,8 +148,8 @@ def _install_default_sampling(
 
 def _install_terminal_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep run/iterate offline while exercising the real backend selector."""
-    from mission import _engine_factory
-    from mission.engine import MissionEngine
+    from gco_mcp.mission import _engine_factory
+    from gco_mcp.mission.engine import MissionEngine
 
     mission_command = import_module("cli.commands.mission_cmd")
 
@@ -1118,8 +1111,7 @@ class TestMissionScaffoldCriteriaCli:
         assert isinstance(loaded, list)
 
         # Validator runs without raising.
-        sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-        from mission import validation
+        from gco_mcp.mission import validation
 
         validation.validate_criteria(loaded)
 
@@ -1187,8 +1179,7 @@ class TestMissionScaffoldCriteriaCli:
         to stderr and falls back to the keyword-template generator.
         """
         _enable_flag(monkeypatch)
-        sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import sampling as mission_sampling
 
         class _BrokenBackend:
             backend_name = "bedrock"
@@ -1448,7 +1439,7 @@ class TestScriptedStrategiesWiring:
         _enable_flag(monkeypatch)
         import importlib
 
-        engine_factory = importlib.import_module("mission._engine_factory")
+        engine_factory = importlib.import_module("gco_mcp.mission._engine_factory")
         session = {
             "allow_scripted_strategies": False,
             "tool_allowlist": ["any_tool"],
@@ -1464,7 +1455,7 @@ class TestScriptedStrategiesWiring:
         _enable_flag(monkeypatch)
         import importlib
 
-        engine_factory = importlib.import_module("mission._engine_factory")
+        engine_factory = importlib.import_module("gco_mcp.mission._engine_factory")
         session = {
             "allow_scripted_strategies": True,
             "tool_allowlist": ["any_tool"],
@@ -1540,7 +1531,7 @@ class TestScriptedStrategiesWiring:
         # pin the wiring without booting the sandbox runtime.
         import importlib
 
-        engine_factory = importlib.import_module("mission._engine_factory")
+        engine_factory = importlib.import_module("gco_mcp.mission._engine_factory")
 
         captured: list[Any] = []
 
@@ -1829,7 +1820,7 @@ class TestMissionRunCli:
         result = CliRunner().invoke(cli, self._run_args(*options))
 
         assert result.exit_code == 0, result.stderr
-        from mission import state as mission_state
+        from gco_mcp.mission import state as mission_state
 
         (session_id,) = driven
         session = mission_state.get_backend().load_session(session_id)
@@ -1858,7 +1849,7 @@ class TestMissionRunCli:
         """A bad flag used to be rejected only after the scaffold step had run
         (Bedrock tokens spent, --save-criteria written); it now costs nothing."""
         _enable_flag(monkeypatch)
-        import mission.criteria_scaffold as criteria_scaffold
+        import gco_mcp.mission.criteria_scaffold as criteria_scaffold
 
         def _must_not_scaffold(*_args: Any, **_kwargs: Any) -> Any:
             raise AssertionError("scaffolded criteria for a run that cannot start")
@@ -1883,8 +1874,8 @@ class TestMissionRunCli:
         isolated_backend: Path,
     ) -> None:
         _enable_flag(monkeypatch)
-        import mission.criteria_scaffold as criteria_scaffold
-        from mission import state as mission_state
+        import gco_mcp.mission.criteria_scaffold as criteria_scaffold
+        from gco_mcp.mission import state as mission_state
 
         monkeypatch.setattr(
             criteria_scaffold,
@@ -1905,7 +1896,7 @@ class TestMissionRunCli:
         isolated_backend: Path,
     ) -> None:
         _enable_flag(monkeypatch)
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import sampling as mission_sampling
 
         def _must_not_sample(**_kwargs: Any) -> Any:
             raise AssertionError("selected a sampling backend for a run that cannot start")

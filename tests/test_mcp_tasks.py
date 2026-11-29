@@ -28,17 +28,12 @@ import os
 import signal
 import sys
 import time
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring tests/test_mcp_audit.py and
-# tests/test_mcp_feature_flags.py.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import cli_runner
-from tools._long_task import _run_long_task
+from gco_mcp import cli_runner
+from gco_mcp.tools._long_task import _run_long_task
 
 
 class _FakeProgress(dict):
@@ -281,7 +276,7 @@ async def test_run_long_task_emits_heartbeat_when_subprocess_quiet(monkeypatch) 
     """When the subprocess goes silent past the heartbeat interval, the
     runner emits a 'still running' progress message and ctx.info so the
     MCP client doesn't render a stalled state."""
-    import tools._long_task as long_task_mod
+    import gco_mcp.tools._long_task as long_task_mod
 
     # Compress the heartbeat interval so the test stays fast (default is
     # 30 s; a 0.2 s interval still exercises the same code path).
@@ -316,7 +311,7 @@ async def test_run_long_task_heartbeat_does_not_double_count_progress(monkeypatc
     ``progress.increment()``. Increment is reserved for AWS-side
     milestones (CDK per-stack done markers), so heartbeat ticks during a
     quiet phase don't pollute the completion counter."""
-    import tools._long_task as long_task_mod
+    import gco_mcp.tools._long_task as long_task_mod
 
     monkeypatch.setattr(long_task_mod, "_HEARTBEAT_INTERVAL_SECONDS", 0.2)
 
@@ -342,8 +337,9 @@ async def test_run_long_task_heartbeat_does_not_double_count_progress(monkeypatc
 async def test_run_long_task_failure_payload_caps_stderr_tail() -> None:
     """The structured failure payload caps stderr at the configured tail
     length so a runaway error log doesn't blow up the ToolError message."""
-    import tools._long_task as long_task_mod
     from fastmcp.exceptions import ToolError
+
+    import gco_mcp.tools._long_task as long_task_mod
 
     progress = _FakeProgress()
     ctx = _FakeCtx()
@@ -495,7 +491,7 @@ async def test_run_long_task_tool_name_derived_from_gco_argv(tmp_path, monkeypat
         # Run a benign quick command instead of the real GCO operation.
         return await real_spawn(*child_argv, **kwargs)
 
-    with patch("tools._long_task.asyncio.create_subprocess_exec", side_effect=fake_spawn):
+    with patch("gco_mcp.tools._long_task.asyncio.create_subprocess_exec", side_effect=fake_spawn):
         result = await _run_long_task(
             logical_argv,
             ctx=ctx,
@@ -592,9 +588,8 @@ def test_cancel_grace_outlasts_the_cli_cdk_termination_window() -> None:
     The runner's window must therefore exceed the CLI's, with time left for
     gco to unwind.
     """
-    from tools import _long_task
-
     from cli.stacks import CDK_TERMINATE_GRACE_SECONDS
+    from gco_mcp.tools import _long_task
 
     assert _long_task._CANCEL_GRACE_SECONDS - CDK_TERMINATE_GRACE_SECONDS >= 10, (
         f"MCP cancel grace {_long_task._CANCEL_GRACE_SECONDS}s must exceed the CLI's "
@@ -665,7 +660,7 @@ async def test_cancelled_stack_task_lets_gco_stop_cdk_and_records_exit_143(
     the task record says ``cancelled`` with gco's own exit code 143, not a
     SIGKILL (-9).
     """
-    from tools import _long_task
+    from gco_mcp.tools import _long_task
 
     monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path / "tasks"))
     monkeypatch.delenv("GCO_DISABLE_TASK_STATUS", raising=False)
@@ -717,7 +712,7 @@ async def test_cancelled_stack_task_lets_gco_stop_cdk_and_records_exit_143(
 import importlib  # noqa: E402
 import logging  # noqa: E402
 
-import run_mcp  # noqa: E402
+import gco_mcp.run_mcp as run_mcp  # noqa: E402
 
 
 def _list_tool_names() -> set[str]:
@@ -813,7 +808,7 @@ class TestInfrastructureDeployTools:
         # ``Error: No such option: --require-approval`` and an exit_code=2
         # ToolError on every deploy_stack call.
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.deploy_stack(
@@ -832,7 +827,7 @@ class TestInfrastructureDeployTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"})
     def test_deploy_stack_argv_includes_outputs_file_and_tags(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.deploy_stack(
@@ -857,7 +852,7 @@ class TestInfrastructureDeployTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"})
     def test_deploy_stack_argv_forwards_the_preflight_skips(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.deploy_stack(
@@ -882,7 +877,7 @@ class TestInfrastructureDeployTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"})
     def test_deploy_all_argv_forwards_the_preflight_skips(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.deploy_all(
@@ -900,7 +895,7 @@ class TestInfrastructureDeployTools:
         # Same Click-flag mismatch as deploy_stack: ``gco stacks deploy-all``
         # doesn't accept ``--require-approval``.
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.deploy_all(
@@ -922,7 +917,7 @@ class TestInfrastructureDeployTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"})
     def test_bootstrap_cdk_argv_includes_region_and_account(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.bootstrap_cdk(
@@ -944,7 +939,7 @@ class TestInfrastructureDeployTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"})
     def test_bootstrap_cdk_omits_account_when_not_provided(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.bootstrap_cdk(
@@ -963,7 +958,7 @@ class TestInfrastructureDestroyTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DESTROY": "true"})
     def test_destroy_stack_argv_includes_yes(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.destroy_stack(
@@ -980,7 +975,7 @@ class TestInfrastructureDestroyTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DESTROY": "true"})
     def test_destroy_stack_forwards_retain_volumes(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.destroy_stack(
@@ -995,7 +990,7 @@ class TestInfrastructureDestroyTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DESTROY": "true"})
     def test_destroy_stack_deletes_volumes_by_default(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.destroy_stack(
@@ -1009,7 +1004,7 @@ class TestInfrastructureDestroyTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DESTROY": "true"})
     def test_destroy_stack_omits_yes_when_disabled(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.destroy_stack(
@@ -1025,7 +1020,7 @@ class TestInfrastructureDestroyTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DESTROY": "true"})
     def test_destroy_all_argv_includes_yes_and_parallel(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.destroy_all(
@@ -1047,7 +1042,7 @@ class TestInfrastructureDestroyTools:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DESTROY": "true"})
     def test_destroy_all_argv_passes_keep_control_plane(self):
         importlib.reload(run_mcp)
-        with patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
+        with patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task:
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
                 run_mcp.destroy_all(
@@ -1097,7 +1092,7 @@ class TestDeployStackCancellation:
                 )
 
             with patch(
-                "tools._long_task.asyncio.create_subprocess_exec",
+                "gco_mcp.tools._long_task.asyncio.create_subprocess_exec",
                 side_effect=_fake_create,
             ):
                 coro = asyncio.create_task(
@@ -1137,7 +1132,7 @@ class TestDeployStackAuditTaskId:
         # Patch the audit decorator's context lookup so the entry sees a
         # synthetic FastMCP context with a known task_id. ``audit`` is
         # imported lazily here so the reload above wins.
-        import audit  # noqa: F401  - imported for monkeypatch target
+        from gco_mcp import audit  # noqa: F401  - imported for monkeypatch target
 
         meta = MagicMock(spec=["task_id"])
         meta.task_id = "deploy-task-xyz"
@@ -1148,13 +1143,13 @@ class TestDeployStackAuditTaskId:
         fake_ctx.request_id = "req-deploy-001"
         fake_ctx.client_id = "kiro"
 
-        monkeypatch.setattr("audit._try_get_fastmcp_context", lambda: fake_ctx)
+        monkeypatch.setattr("gco_mcp.audit._try_get_fastmcp_context", lambda: fake_ctx)
 
         # Stub the long-task helper so the call resolves without a real
         # subprocess. We're auditing the entry shape, not the spawn.
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task,
+            patch("gco_mcp.tools.stacks._run_long_task", new_callable=AsyncMock) as mock_task,
         ):
             mock_task.return_value = '{"status": "ok", "completes": 0}'
             asyncio.run(
@@ -1256,7 +1251,7 @@ class TestFormatDuration:
     """
 
     def test_seconds_only(self) -> None:
-        from tools._long_task import _format_duration
+        from gco_mcp.tools._long_task import _format_duration
 
         assert _format_duration(0) == "0s"
         assert _format_duration(1) == "1s"
@@ -1264,7 +1259,7 @@ class TestFormatDuration:
         assert _format_duration(59) == "59s"
 
     def test_minutes_and_seconds(self) -> None:
-        from tools._long_task import _format_duration
+        from gco_mcp.tools._long_task import _format_duration
 
         # Exactly one minute zero-pads the seconds.
         assert _format_duration(60) == "1m00s"
@@ -1274,7 +1269,7 @@ class TestFormatDuration:
         assert _format_duration(3599) == "59m59s"
 
     def test_hours_minutes_seconds(self) -> None:
-        from tools._long_task import _format_duration
+        from gco_mcp.tools._long_task import _format_duration
 
         assert _format_duration(3600) == "1h00m00s"
         assert _format_duration(3661) == "1h01m01s"
@@ -1285,7 +1280,7 @@ class TestFormatDuration:
 
 async def test_bounded_stream_reader_truncates_oversized_line(monkeypatch) -> None:
     """A no-newline stream is chunked and explicitly truncated below its limit."""
-    import tools._long_task as long_task_mod
+    import gco_mcp.tools._long_task as long_task_mod
 
     monkeypatch.setattr(long_task_mod, "_STREAM_READ_BYTES", 7)
     monkeypatch.setattr(long_task_mod, "_STREAM_LINE_MAX_BYTES", 64)
@@ -1302,8 +1297,9 @@ async def test_bounded_stream_reader_truncates_oversized_line(monkeypatch) -> No
 
 async def test_long_task_bounds_failed_events_and_diagnostic_lines() -> None:
     """Failure payloads retain only a bounded tail of bounded event lines."""
-    import tools._long_task as long_task_mod
     from fastmcp.exceptions import ToolError
+
+    import gco_mcp.tools._long_task as long_task_mod
 
     progress = _FakeProgress()
     ctx = _FakeCtx()
@@ -1364,7 +1360,7 @@ async def test_spawn_failure_leaves_terminal_pre_spawn_status(tmp_path, monkeypa
 
     with (
         patch(
-            "tools._long_task.asyncio.create_subprocess_exec",
+            "gco_mcp.tools._long_task.asyncio.create_subprocess_exec",
             new_callable=AsyncMock,
             side_effect=FileNotFoundError("missing executable"),
         ),

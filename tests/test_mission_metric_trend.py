@@ -18,17 +18,11 @@ Pure unit tests: no live MCP server, no AWS, no LLM.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
-# Match the import pattern used by every other Mission test module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import validation
-from mission.engine import MissionEngine
-from mission.validation import MissionValidationError
+from gco_mcp.mission import validation
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.validation import MissionValidationError
 
 
 def _session_with_metric_iterations(values: list[float | str], key: str = "loss") -> dict:

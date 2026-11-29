@@ -19,19 +19,12 @@ to equal a provenance field name and must still stay inside ``metrics``.
 from __future__ import annotations
 
 import math
-import sys
-from pathlib import Path
 
 import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``mission_judge`` package imports the same way it does in
-# production, matching the convention used by the sibling Mission tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission_judge.shape import (
+from gco_mcp.mission_judge.shape import (
     ErrorCode,
     JudgeError,
     error_envelope,

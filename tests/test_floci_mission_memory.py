@@ -30,24 +30,19 @@ sibling store tests in ``test_floci_dynamodb_stores.py``.
 
 from __future__ import annotations
 
-import sys
 import time
-from pathlib import Path
 from typing import Any
 
 import boto3
 import pytest
 
-from tests._floci import floci_test_markers, unique_name
-
-# Mirror the import pattern used by the other ``test_mission_*`` modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-from mission import memory as memory_module
-from mission.memory import (
+from gco_mcp.mission import memory as memory_module
+from gco_mcp.mission.memory import (
     MEMORY_SCHEMA_VERSION,
     MissionMemoryError,
     MissionMemoryStore,
 )
+from tests._floci import floci_test_markers, unique_name
 
 pytestmark = floci_test_markers()
 

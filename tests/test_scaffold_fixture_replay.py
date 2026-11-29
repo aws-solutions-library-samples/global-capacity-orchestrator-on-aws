@@ -9,18 +9,10 @@ same parse, normalization, autofix, and validation pipeline used live.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
-# Mirror the path-injection pattern used throughout the Mission tests so
-# ``mission.*`` resolves regardless of how pytest is invoked.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import criteria_scaffold
-from mission.validation import validate_criteria
-
+from gco_mcp.mission import criteria_scaffold
+from gco_mcp.mission.validation import validate_criteria
 from tests._scaffold_replay import (
     CANONICAL_CAPTURE_SLUGS,
     FIXTURES,

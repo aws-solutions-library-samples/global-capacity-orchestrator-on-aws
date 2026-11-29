@@ -33,8 +33,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-import feature_flags
-from version import get_project_version
+from . import feature_flags
+from .version import get_project_version
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Generated at (UTC): 2026-11-19T00:26:15Z

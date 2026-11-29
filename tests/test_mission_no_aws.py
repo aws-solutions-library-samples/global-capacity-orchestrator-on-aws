@@ -44,21 +44,15 @@ short explanation:
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime; pytest has
-# to mirror that before any ``mission.*`` import resolves. Same idiom
-# used by every other ``test_mission_*`` module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.engine import MissionEngine
-from mission.predicate import parse_predicate
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.predicate import parse_predicate
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Test parameters

@@ -24,22 +24,16 @@ the single-iteration driver are all shared module-level helpers.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
-# Mirror the import pattern every other Mission test uses: ``gco_mcp/run_mcp.py``
-# adds ``gco_mcp/`` to ``sys.path`` at runtime, but pytest has to do it itself
-# before the imports below resolve.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import (
+from gco_mcp.mission import (
     SCHEMA_VERSION,
     validation,
 )
-from mission.engine import MissionEngine
-from mission.sampling import SamplingUsed, _render_tool_allowlist
-from mission.state import FilesystemBackend
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.sampling import SamplingUsed, _render_tool_allowlist
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Shared fixtures, helpers, and constants

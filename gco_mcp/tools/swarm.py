@@ -20,19 +20,13 @@ from __future__ import annotations
 
 import json
 import secrets
-import sys
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, cast
 
-from audit import audit_logged
-from feature_flags import FLAG_SWARM, is_enabled
-from server import mcp
-
-# Mission package lives under ``gco_mcp/mission/``; the path-injection
-# pattern matches the rest of the MCP module surface.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ..audit import audit_logged
+from ..feature_flags import FLAG_SWARM, is_enabled
+from ..server import mcp
 
 
 def _try_get_context() -> Any | None:
@@ -49,15 +43,15 @@ def _try_get_context() -> Any | None:
 # unset, none of the tool decorators below fire and FastMCP never sees
 # the registrations.
 if is_enabled(FLAG_SWARM):
-    from mission import sampling as mission_sampling
-    from mission import state as mission_state
-    from mission import swarm as swarm_rules
-    from mission import swarm_scaffold
-    from mission._engine_factory import (
+    from ..mission import sampling as mission_sampling
+    from ..mission import state as mission_state
+    from ..mission import swarm as swarm_rules
+    from ..mission import swarm_scaffold
+    from ..mission._engine_factory import (
         EngineDependencies,
         build_engine_dependencies,
     )
-    from mission.swarm_runner import (
+    from ..mission.swarm_runner import (
         SwarmRunner,
         SwarmRunnerBusyError,
         abort_swarm,
@@ -65,8 +59,8 @@ if is_enabled(FLAG_SWARM):
         build_fleet_rollup,
         list_swarms,
     )
-    from mission.types import TERMINAL_STATES, SessionState
-    from mission.validation import (
+    from ..mission.types import TERMINAL_STATES, SessionState
+    from ..mission.validation import (
         MissionValidationError,
         resolve_effective_allowlist,
         validate_budget,

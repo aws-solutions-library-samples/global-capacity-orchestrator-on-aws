@@ -7,7 +7,6 @@ including mock Kubernetes clients, sample manifests, and configuration objects.
 
 import os
 import shutil
-import sys
 import tempfile
 import threading
 from datetime import UTC, datetime
@@ -303,15 +302,10 @@ def _no_leaked_mock_boto3_default_session():
 # themselves, which nests over this one and wins).
 
 
-_GCO_MCP_PATH = str(PROJECT_ROOT / "gco_mcp")
-
-
 @pytest.fixture(autouse=True)
 def _no_real_mission_memory():
-    if _GCO_MCP_PATH not in sys.path:
-        sys.path.insert(0, _GCO_MCP_PATH)
-    from mission import _engine_factory as _factory
-    from mission import deployment as _deployment
+    from gco_mcp.mission import _engine_factory as _factory
+    from gco_mcp.mission import deployment as _deployment
 
     # ``gco mission`` / ``gco swarm`` store the CLI's project and global
     # Region process-wide (mission.deployment.configure); a CLI test must

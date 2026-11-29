@@ -10,15 +10,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
-from tools import _long_task as long_task
+from gco_mcp.tools import _long_task as long_task
 
 
 class _ChunkStream:

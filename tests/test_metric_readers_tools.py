@@ -32,20 +32,13 @@ import os
 import sys
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that here
-# so the pure ``metric_readers`` package — and the ``tools.metrics`` wrappers
-# that sit beside it — import the same way they do in production, matching the
-# convention used by the sibling metric-reader tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.shape import is_numeric_value
+from gco_mcp.metric_readers.shape import is_numeric_value
 
 # Every Aggregation_Mode a History_Bearing_Reader must honour.
 _MODES = ("last", "first", "min", "max", "mean")
@@ -71,7 +64,7 @@ def _import_metrics_tool_module():
     ``tests/test_metric_readers_files.py``.
     """
     try:
-        import tools.metrics as metrics_module
+        import gco_mcp.tools.metrics as metrics_module
     except Exception as exc:  # any import-surface failure -> skip
         pytest.skip(f"tools.metrics not importable in this environment: {exc}")
     return metrics_module
@@ -511,7 +504,7 @@ def _registered_tools() -> dict:
     ``register_all_tools()`` (which imports ``tools.metrics``) at import time,
     so the default-on readers are registered as a side effect of importing it.
     """
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     tools = asyncio.run(run_mcp.mcp._list_tools())
     return {t.name: t for t in tools}
@@ -553,14 +546,14 @@ def _local_metrics_flag(env: dict[str, str | None]) -> Iterator[dict]:
     # the ``_clean_gated_tools`` precedent in that file: strip gated names
     # *before* a default-env assertion, not only after.
     with contextlib.suppress(Exception):
-        import server
+        from gco_mcp import server
 
         server.mcp.local_provider.remove_tool(_LOCAL_FILE_TOOL)
 
     # Re-import under the env so the gated decorator re-evaluates its flag.
-    if "tools.metrics" in sys.modules:
-        del sys.modules["tools.metrics"]
-    importlib.import_module("tools.metrics")
+    if "gco_mcp.tools.metrics" in sys.modules:
+        del sys.modules["gco_mcp.tools.metrics"]
+    importlib.import_module("gco_mcp.tools.metrics")
 
     try:
         yield _registered_tools()
@@ -568,7 +561,7 @@ def _local_metrics_flag(env: dict[str, str | None]) -> Iterator[dict]:
         # Drop the gated registration off the shared singleton so the canonical
         # tool-name / tool-count snapshots in sibling tests stay clean.
         with contextlib.suppress(Exception):
-            import server
+            from gco_mcp import server
 
             server.mcp.local_provider.remove_tool(_LOCAL_FILE_TOOL)
         # Restore the environment we mutated.

@@ -60,7 +60,7 @@ def test_every_cli_command_is_documented() -> None:
     )
 
 
-_MCP_ENUM = 'import asyncio, json, sys; sys.path.insert(0, "gco_mcp"); import run_mcp; print(json.dumps(sorted(t.name for t in asyncio.run(run_mcp.mcp._list_tools()))))'
+_MCP_ENUM = "import asyncio, json; import gco_mcp.run_mcp as run_mcp; print(json.dumps(sorted(t.name for t in asyncio.run(run_mcp.mcp._list_tools()))))"
 
 
 def _all_mcp_tool_names() -> list[str]:

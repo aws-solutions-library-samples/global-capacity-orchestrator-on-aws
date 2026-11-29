@@ -10,18 +10,13 @@ in sibling test classes.
 """
 
 import os
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import feature_flags
+from gco_mcp import feature_flags
 
 
 class TestFeatureFlags:

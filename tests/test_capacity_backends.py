@@ -1452,15 +1452,15 @@ class TestSlurmSubmitAutoRegion:
 
 
 def test_mcp_recommend_region_passes_the_backend() -> None:
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
-    with patch("cli_runner.subprocess.run") as run:
+    with patch("gco_mcp.cli_runner.subprocess.run") as run:
         run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
         run_mcp.recommend_region(backend="hyperpod", gpu_count=8)
         cmd = run.call_args[0][0]
     assert cmd[cmd.index("--backend") : cmd.index("--backend") + 2] == ["--backend", "hyperpod"]
     assert cmd[cmd.index("--gpu-count") : cmd.index("--gpu-count") + 2] == ["--gpu-count", "8"]
-    with patch("cli_runner.subprocess.run") as run:
+    with patch("gco_mcp.cli_runner.subprocess.run") as run:
         run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
         run_mcp.recommend_region()
         assert "--backend" not in run.call_args[0][0]

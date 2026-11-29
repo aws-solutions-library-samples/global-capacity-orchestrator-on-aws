@@ -17,35 +17,27 @@ via the existing sampling seam, which is why the tool is default-off.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
-from audit import audit_logged
-from feature_flags import FLAG_SEMANTIC_PROGRESS, is_enabled
-from server import mcp
-
-# The pure judge package and the sampling seam live under ``gco_mcp/``; the
-# path-injection pattern matches the rest of the MCP module surface so
-# ``import mission_judge.*`` and ``import mission.*`` resolve without making
-# the ``mcp`` directory a package.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ..audit import audit_logged
+from ..feature_flags import FLAG_SEMANTIC_PROGRESS, is_enabled
 
 # The sampling seam — reused, not reconstructed.
-from mission.sampling import (
+from ..mission.sampling import (
     SamplingTransportError,
     select_sampling_backend,
 )
-from mission_judge import prompt as judge_prompt
-from mission_judge import rubric as judge_rubric
-from mission_judge import score as judge_score
-from mission_judge.shape import (
+from ..mission_judge import prompt as judge_prompt
+from ..mission_judge import rubric as judge_rubric
+from ..mission_judge import score as judge_score
+from ..mission_judge.shape import (
     ErrorCode,
     JudgeError,
     error_envelope,
     metrics_result,
     validate_output_name,
 )
+from ..server import mcp
 
 # Registration is entirely gated by the feature flag. When the flag is unset,
 # the decorator below never fires and FastMCP never sees the tool, so it does

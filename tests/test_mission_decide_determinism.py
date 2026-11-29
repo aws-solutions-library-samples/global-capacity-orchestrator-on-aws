@@ -32,22 +32,14 @@ reuse them.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# Mirror the import pattern used by every other Mission test:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, but
-# pytest has to do it itself before the import below resolves.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-from mission.decide import decide_verdict
-
+from gco_mcp.mission.decide import decide_verdict
 from tests.strategies.mission import (
     decide_verdict_inputs,
     iteration_records,

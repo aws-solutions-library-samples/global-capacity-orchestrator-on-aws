@@ -19,16 +19,13 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
-from mission import sandbox as sandbox_module
+from gco_mcp.mission import sandbox as sandbox_module
 
 
 def _session(iterations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -270,10 +267,10 @@ class TestEngineReportsTheRealReason:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A plain KeyError used to end the session as ``max_wall_clock``."""
-        from mission import SCHEMA_VERSION
-        from mission.engine import MissionEngine
-        from mission.sandbox import make_default_sandbox_runner
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission.engine import MissionEngine
+        from gco_mcp.mission.sandbox import make_default_sandbox_runner
+        from gco_mcp.mission.state import FilesystemBackend
 
         monkeypatch.setattr(sandbox_module, "_DURATION_LIMIT_SECS", 30.0)
         backend = FilesystemBackend(root=tmp_path)
@@ -334,7 +331,7 @@ class TestEngineReportsTheRealReason:
 
 
 def test_final_report_followups_name_the_script_limit_that_fired() -> None:
-    from mission import final_report
+    from gco_mcp.mission import final_report
 
     session: Any = {}
     time_limit = final_report._build_followups_template(session, "terminate", "script_time_limit")
@@ -353,7 +350,7 @@ class TestScriptCallAuditRowsCarryTheRunningIteration:
     async def test_the_default_runner_stamps_each_run_with_its_iteration(
         self, audit_rows: list[dict[str, Any]]
     ) -> None:
-        from mission.sandbox import make_default_sandbox_runner
+        from gco_mcp.mission.sandbox import make_default_sandbox_runner
 
         async def dispatcher(name: str, args: dict[str, Any], ctx: Any) -> dict[str, Any]:
             return {"ok": True}
@@ -371,10 +368,10 @@ class TestScriptCallAuditRowsCarryTheRunningIteration:
     ) -> None:
         """Through the production runner wiring, three iterations of one engine
         used to emit every script-call row with iteration_index 0."""
-        from mission import SCHEMA_VERSION
-        from mission._engine_factory import _build_sandbox_runner
-        from mission.engine import MissionEngine
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission._engine_factory import _build_sandbox_runner
+        from gco_mcp.mission.engine import MissionEngine
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         session: dict[str, Any] = {

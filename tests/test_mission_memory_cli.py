@@ -19,7 +19,6 @@ immediately (nothing later can succeed either).
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -27,14 +26,11 @@ from unittest.mock import patch
 import pytest
 from click.testing import CliRunner
 
-# Mirror the path-injection pattern used by the other test_mission_* files.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-from mission.memory import (
+from cli.main import cli
+from gco_mcp.mission.memory import (
     MissionMemoryError,
     MissionMemoryUnavailableError,
 )
-
-from cli.main import cli
 
 # ---------------------------------------------------------------------------
 # Harness
@@ -109,7 +105,7 @@ def _stub_store(monkeypatch: pytest.MonkeyPatch):
     """Enable the feature flag and patch the store class for every test."""
     monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
     _StubStore.reset()
-    with patch("mission.memory.MissionMemoryStore", _StubStore):
+    with patch("gco_mcp.mission.memory.MissionMemoryStore", _StubStore):
         yield
 
 

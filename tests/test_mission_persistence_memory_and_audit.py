@@ -13,12 +13,7 @@ from botocore.exceptions import EndpointConnectionError
 
 from tests._aws import client_error
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-GCO_MCP_ROOT = str(PROJECT_ROOT / "gco_mcp")
-if GCO_MCP_ROOT not in sys.path:
-    sys.path.insert(0, GCO_MCP_ROOT)
-
-from mission import SCHEMA_VERSION, audit, embeddings, final_report, memory, state  # noqa: E402
+from gco_mcp.mission import SCHEMA_VERSION, audit, embeddings, final_report, memory, state
 
 
 def _session(**overrides: Any) -> dict[str, Any]:

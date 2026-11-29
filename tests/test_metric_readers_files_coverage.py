@@ -7,9 +7,7 @@ helper, the value-describer, the per-format malformed / missing / non-numeric
 paths, the columnar (Parquet) read, and the TensorBoard (``tfevents``) read
 path reached through an injected fake parser.
 
-They *add to* — never replace — the sibling round-trip suite, and follow the
-same import convention: ``gco_mcp/`` is placed on ``sys.path`` so the pure
-``metric_readers`` package imports exactly as it does in production.
+They *add to* — never replace — the sibling round-trip suite.
 """
 
 from __future__ import annotations
@@ -18,17 +16,11 @@ import io
 import json
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``metric_readers`` package imports the same way it does in
-# production, matching the convention used by the sibling metric-reader tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers import files
-from metric_readers.shape import ErrorCode, MetricReaderError
+from gco_mcp.metric_readers import files
+from gco_mcp.metric_readers.shape import ErrorCode, MetricReaderError
 
 # ---------------------------------------------------------------------------
 # _maybe_number — best-effort cell coercion

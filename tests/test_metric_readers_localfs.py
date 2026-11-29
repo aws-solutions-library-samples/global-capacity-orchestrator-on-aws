@@ -30,13 +30,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``metric_readers`` package imports the same way it does
-# in production, matching the convention used by the sibling tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.localfs import resolve_within_root
-from metric_readers.shape import ErrorCode, MetricReaderError
+from gco_mcp.metric_readers.localfs import resolve_within_root
+from gco_mcp.metric_readers.shape import ErrorCode, MetricReaderError
 
 # The stable codes that signal a path was refused for containment reasons.
 # Any one of them is an acceptable, safe outcome; a returned out-of-root path
@@ -196,9 +191,6 @@ def _local_file_tool(local_root: str | None) -> Iterator:
     mirroring the cleanup the destructive-gating tests use — so this gated
     registration never leaks into a sibling test's tool-registry snapshot.
     """
-    # ``tools.metrics`` injects ``gco_mcp/`` onto sys.path at import time, but the
-    # property tests above already put it there; importing run-time deps below
-    # resolves against that same entry.
     import os
 
     prev_flag = os.environ.get("GCO_ENABLE_LOCAL_METRICS")
@@ -210,9 +202,9 @@ def _local_file_tool(local_root: str | None) -> Iterator:
         os.environ["GCO_METRICS_LOCAL_ROOT"] = local_root
 
     # Re-import under the flag so the gated decorator runs and binds the tool.
-    if "tools.metrics" in sys.modules:
-        del sys.modules["tools.metrics"]
-    metrics_module = importlib.import_module("tools.metrics")
+    if "gco_mcp.tools.metrics" in sys.modules:
+        del sys.modules["gco_mcp.tools.metrics"]
+    metrics_module = importlib.import_module("gco_mcp.tools.metrics")
 
     try:
         yield metrics_module
@@ -220,7 +212,7 @@ def _local_file_tool(local_root: str | None) -> Iterator:
         # Drop the gated registration off the shared FastMCP singleton so the
         # canonical tool-name/tool-count snapshots in sibling tests stay clean.
         with contextlib.suppress(Exception):
-            import server
+            from gco_mcp import server
 
             server.mcp.local_provider.remove_tool("metrics_from_local_file")
         # Restore the environment we mutated.

@@ -53,13 +53,7 @@ from typing import Any
 
 import pytest
 
-# The Mission package lives under ``gco_mcp/mission`` and is imported as
-# ``mission.*``. Mirror the path-injection pattern used throughout the
-# rest of the ``test_mission_*`` files so the imports below resolve
-# regardless of how pytest is invoked.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -115,14 +109,14 @@ def _reload_with_mission_flag(flag_value: bool) -> None:
     The reliable pattern (the same one ``test_mission_mcp_tools.py``
     uses) is:
 
-    1. Strip ``tools.mission`` from ``sys.modules``.
-    2. Strip the ``mission`` attribute from the ``tools`` package
-       (because ``register_all_tools`` does ``from tools import
+    1. Strip ``gco_mcp.tools.mission`` from ``sys.modules``.
+    2. Strip the ``mission`` attribute from the ``gco_mcp.tools`` package
+       (because ``register_all_tools`` does ``from . import
        (... mission ...)`` and a cached attribute on the package
        short-circuits the re-import).
     3. Force-unregister any leaked ``mission_*`` decorators off the
        FastMCP singleton.
-    4. Reload ``run_mcp`` — which re-imports ``tools.mission``,
+    4. Reload ``run_mcp`` — which re-imports ``gco_mcp.tools.mission``,
        which re-evaluates the gate against the current env.
     """
     if flag_value:
@@ -134,8 +128,8 @@ def _reload_with_mission_flag(flag_value: bool) -> None:
         del os.environ["GCO_ENABLE_ALL_TOOLS"]
 
     # Drop the cached tools.mission so the gate re-runs.
-    sys.modules.pop("tools.mission", None)
-    import tools as _tools_pkg
+    sys.modules.pop("gco_mcp.tools.mission", None)
+    import gco_mcp.tools as _tools_pkg
 
     if hasattr(_tools_pkg, "mission"):
         delattr(_tools_pkg, "mission")
@@ -149,8 +143,8 @@ def _isolate_mission_backend(
     tmp_path: Path,
 ) -> None:
     """Point the Mission state backend at a per-test ``tmp_path``."""
-    from mission import state as mission_state
-    from mission.state import FilesystemBackend
+    from gco_mcp.mission import state as mission_state
+    from gco_mcp.mission.state import FilesystemBackend
 
     backend = FilesystemBackend(root=tmp_path)
     monkeypatch.setattr(mission_state, "_BACKEND_INSTANCE", backend)
@@ -234,7 +228,7 @@ class TestMissionMcpFullLifecycle:
         # at a Handler instance that's no longer attached to the
         # logger. Force a clean install: drop the cached singleton,
         # remove every leftover handler instance, then re-install.
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         mission_audit._COLLECTOR = None
         for handler in list(mission_audit.audit_logger.handlers):

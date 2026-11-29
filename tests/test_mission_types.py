@@ -17,19 +17,12 @@ is exercised separately by the validation tests.
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 from typing import get_args
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Mirror the import pattern used by every other test module that touches
-# the MCP package: gco_mcp/run_mcp.py adds gco_mcp/ to sys.path at runtime, but
-# tests have to do it themselves before the import.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import types
+from gco_mcp.mission import types
 
 # ---------------------------------------------------------------------------
 # Leaf strategies — JSON-stable scalars and recursive "any" values

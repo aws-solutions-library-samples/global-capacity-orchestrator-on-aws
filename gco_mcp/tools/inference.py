@@ -5,11 +5,11 @@ import contextlib
 import json
 from typing import Any, Literal
 
-import cli_runner
-from audit import audit_logged
-from feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, FLAG_MODEL_UPLOAD, is_enabled
-from local_data import resolve_local_path, stage_upload_path
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, FLAG_MODEL_UPLOAD, is_enabled
+from ..local_data import resolve_local_path, stage_upload_path
+from ..server import mcp
 
 
 async def _ctx_warning(message: str) -> None:

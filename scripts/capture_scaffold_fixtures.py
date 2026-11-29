@@ -68,25 +68,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-# Mirror the path-injection pattern used throughout the Mission tree
-# so ``mission.*`` resolves regardless of how the script is launched.
+# ``python scripts/capture_scaffold_fixtures.py`` puts scripts/ first on
+# sys.path, not the repository root, so add the root once: ``gco`` and
+# ``gco_mcp`` then import from this checkout even without an install.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-for _path in (str(_REPO_ROOT), str(_REPO_ROOT / "gco_mcp")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
-import mission.criteria_scaffold as criteria_scaffold  # noqa: E402
-from mission.sampling import (  # noqa: E402
-    BedrockSamplingBackend,
-    SamplingPrompt,
-    SamplingTransportError,
-)
-from mission.validation import MissionValidationError, validate_criteria  # noqa: E402
-
+import gco_mcp.mission.criteria_scaffold as criteria_scaffold  # noqa: E402
 from gco.bedrock import (  # noqa: E402
     BedrockFTUFormNotAcceptedError,
     get_default_mission_model_id,
 )
+from gco_mcp.mission.sampling import (  # noqa: E402
+    BedrockSamplingBackend,
+    SamplingPrompt,
+    SamplingTransportError,
+)
+from gco_mcp.mission.validation import MissionValidationError, validate_criteria  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Defaults

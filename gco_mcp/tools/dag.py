@@ -9,9 +9,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-import cli_runner
 import yaml
-from audit import audit_logged
 
 # FastMCP's Progress / Context dependencies inject real instances per
 # call inside an MCP request; unit tests supply caller-provided fakes.
@@ -21,9 +19,11 @@ from fastmcp.server.dependencies import CurrentContext, Progress
 # gco_mcp/server.py) run dag_run as a background task; others run it inline
 # with streamed progress.
 from fastmcp.utilities.tasks import TaskConfig
-from server import mcp
 
-from tools._long_task import _run_long_task
+from .. import cli_runner
+from ..audit import audit_logged
+from ..server import mcp
+from ._long_task import _run_long_task
 
 _TASK_CONFIG_OPTIONAL = TaskConfig(mode="optional")
 

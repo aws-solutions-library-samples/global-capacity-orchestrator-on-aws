@@ -14,11 +14,12 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["cli", "cli.*", "gco", "gco.*", "gco_mcp", "gco_mcp.*"]
-# gco_mcp ships as a PEP 420 namespace package (no root __init__.py) so its
-# modules import each other bare (e.g. `from server import mcp`) off sys.path,
-# exactly as they did under the old mcp/ name; namespaces=true lets find()
-# still discover and package it.
-namespaces = true
+# Every shipped package is a regular package with an __init__.py, gco_mcp
+# included, so namespace discovery stays off: a directory that loses its
+# __init__.py drops out of the wheel instead of shipping as a namespace
+# package. Data-only directories (cli/dashboard/assets/) ride in
+# package-data below.
+namespaces = false
 
 [tool.setuptools.data-files]
 "share/gco" = ["cdk.json"]
@@ -480,18 +481,6 @@ strict_equality = true
 extra_checks = true
 warn_redundant_casts = true
 warn_unused_ignores = true
-# gco_mcp ships as a PEP 420 namespace package whose modules import each other
-# bare off sys.path (`from server import mcp`, `from mission.state import ...`),
-# so `mission`, `server`, and `cli_runner` are top-level modules that only
-# resolve when gco_mcp/ is on the search path. Without this, the result of a
-# mypy run depends on which paths you pass it: CI's
-# `mypy gco/ cli/ gco_mcp/ scripts/` resolves them to real types and is clean,
-# while a narrower `mypy cli/` leaves them Any and reports four *spurious*
-# unused-ignore/no-any-return errors in cli/commands/swarm_cmd.py — whose
-# `type: ignore[arg-type]` comments are in fact required. Pinning the path here
-# makes every invocation agree with CI, so nobody "fixes" a real suppression
-# and breaks the build.
-mypy_path = "gco_mcp"
 # Ignore missing imports from untyped third-party libraries (boto3, aws_cdk,
 # etc. don't ship type stubs we can rely on). This is NOT a license to skip
 # annotating our own code — it only suppresses errors from imports.
@@ -523,17 +512,6 @@ exclude = [
     "lambda/kubectl-applier-simple-build",
     "lambda/helm-installer-build",
 ]
-
-# gco_mcp is checked under its bare on-disk module names (see mypy_path above).
-# scripts/mcp_install_smoke.py deliberately imports the *installed* package by
-# its dotted name (`import gco_mcp.cli_runner`) — that is the whole point of
-# the smoke test. Following that spelling would load the same files a second
-# time under a second name and abort with "Source file found twice under
-# different module names", so the dotted spelling is treated as opaque here;
-# the modules themselves are still fully checked via their bare names.
-[[tool.mypy.overrides]]
-module = "gco_mcp.*"
-follow_imports = "skip"
 
 
 # gco/stacks/ is type-checked separately by lint:mypy:stacks (with CDK

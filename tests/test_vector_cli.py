@@ -759,10 +759,8 @@ class TestTitanContractAcrossImplementations:
         assert json.loads(cli_body) == json.loads(lambda_body)
 
     def test_mission_memory_embedder_sends_the_same_v2_body(self, monkeypatch):
-        import sys
 
-        sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-        from mission import embeddings as embeddings_module
+        from gco_mcp.mission import embeddings as embeddings_module
 
         captured = {}
 

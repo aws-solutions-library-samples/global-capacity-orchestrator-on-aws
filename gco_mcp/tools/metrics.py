@@ -35,25 +35,16 @@ import asyncio
 import json
 import os
 import re
-import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import cli_runner
-from audit import audit_logged
-from feature_flags import FLAG_LOCAL_METRICS, is_enabled
-from server import mcp
-
-# The pure ``metric_readers`` package lives under ``gco_mcp/`` alongside this
-# ``tools`` package. ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at
-# runtime; mirror the mission.py path-injection convention so ``import
-# metric_readers`` resolves the same way regardless of entrypoint.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from metric_readers import aggregate, cloudwatch, files, localfs, logs
-from metric_readers.shape import (
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import FLAG_LOCAL_METRICS, is_enabled
+from ..metric_readers import aggregate, cloudwatch, files, localfs, logs
+from ..metric_readers.shape import (
     ErrorCode,
     MetricReaderError,
     default_metric_key,
@@ -61,6 +52,7 @@ from metric_readers.shape import (
     metrics_result,
     validate_metric_name,
 )
+from ..server import mcp
 
 # Job-log tail bounds: a caller-supplied or default tail size is clamped
 # into this inclusive range before any log volume is retrieved.

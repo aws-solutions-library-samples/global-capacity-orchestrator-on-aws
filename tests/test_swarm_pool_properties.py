@@ -16,16 +16,12 @@ after every single step:
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.swarm import (
+from gco_mcp.mission.swarm import (
     compute_pool_balance,
     respawn_entry,
     settle_entry,

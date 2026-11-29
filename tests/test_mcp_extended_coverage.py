@@ -32,17 +32,12 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-# Ensure ``gco_mcp/`` is on the path so internal modules import without
-# the ``mcp.`` prefix that fastmcp's PyPI namespace would shadow.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # side-effect registers tools/resources
+import gco_mcp.run_mcp as run_mcp  # side-effect registers tools/resources
 
 mcp = run_mcp.mcp
 _EKS_CONTEXT = "arn:aws:eks:us-east-1:123456789012:cluster/gco-us-east-1"
@@ -52,11 +47,11 @@ _EKS_CONTEXT = "arn:aws:eks:us-east-1:123456789012:cluster/gco-us-east-1"
 def _pin_live_eks_context(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep live-resource branch tests offline while asserting explicit context use."""
     monkeypatch.setattr(
-        "resources.cluster.eks_context_for_region",
+        "gco_mcp.resources.cluster.eks_context_for_region",
         lambda _region: _EKS_CONTEXT,
     )
     monkeypatch.setattr(
-        "resources.k8s.eks_context_for_region",
+        "gco_mcp.resources.k8s.eks_context_for_region",
         lambda _region: _EKS_CONTEXT,
     )
 
@@ -81,7 +76,7 @@ class TestIam:
     def test_no_op_when_env_unset(self, monkeypatch: Any) -> None:
         """Without ``GCO_MCP_ROLE_ARN`` the function is a no-op."""
         monkeypatch.delenv("GCO_MCP_ROLE_ARN", raising=False)
-        from iam import assume_mcp_role
+        from gco_mcp.iam import assume_mcp_role
 
         # Must return None and must not import boto3 here — we don't
         # patch boto3 because we never expect the helper to reach it.
@@ -99,7 +94,7 @@ class TestIam:
             import boto3  # noqa: F401
 
             with patch("boto3.Session", return_value=ambient_session):
-                from iam import assume_mcp_role
+                from gco_mcp.iam import assume_mcp_role
 
                 with pytest.raises(RuntimeError, match="denied"):
                     assume_mcp_role()
@@ -188,11 +183,11 @@ class TestClusterTopology:
 
         with (
             patch(
-                "resources.cluster.cli_runner._run_cli",
+                "gco_mcp.resources.cluster.cli_runner._run_cli",
                 return_value='{"items":[{"name":"np-a"}]}',
             ),
             patch(
-                "resources.cluster.cli_runner.subprocess.run",
+                "gco_mcp.resources.cluster.cli_runner.subprocess.run",
                 return_value=kubectl_result,
             ),
         ):
@@ -206,11 +201,11 @@ class TestClusterTopology:
     def test_kubectl_missing_returns_error(self) -> None:
         with (
             patch(
-                "resources.cluster.cli_runner._run_cli",
+                "gco_mcp.resources.cluster.cli_runner._run_cli",
                 return_value="not json",
             ),
             patch(
-                "resources.cluster.cli_runner.subprocess.run",
+                "gco_mcp.resources.cluster.cli_runner.subprocess.run",
                 side_effect=FileNotFoundError,
             ),
         ):
@@ -225,11 +220,11 @@ class TestClusterTopology:
 
         with (
             patch(
-                "resources.cluster.cli_runner._run_cli",
+                "gco_mcp.resources.cluster.cli_runner._run_cli",
                 return_value="[]",  # JSON-array is fine — exercises the list branch
             ),
             patch(
-                "resources.cluster.cli_runner.subprocess.run",
+                "gco_mcp.resources.cluster.cli_runner.subprocess.run",
                 side_effect=_subprocess.TimeoutExpired("kubectl", 30),
             ),
         ):
@@ -243,9 +238,9 @@ class TestClusterTopology:
         kubectl_result.stdout = ""
         kubectl_result.stderr = "denied"
         with (
-            patch("resources.cluster.cli_runner._run_cli", return_value="{}"),
+            patch("gco_mcp.resources.cluster.cli_runner._run_cli", return_value="{}"),
             patch(
-                "resources.cluster.cli_runner.subprocess.run",
+                "gco_mcp.resources.cluster.cli_runner.subprocess.run",
                 return_value=kubectl_result,
             ),
         ):
@@ -259,9 +254,9 @@ class TestClusterTopology:
         kubectl_result.stdout = "not json"
         kubectl_result.stderr = ""
         with (
-            patch("resources.cluster.cli_runner._run_cli", return_value="{}"),
+            patch("gco_mcp.resources.cluster.cli_runner._run_cli", return_value="{}"),
             patch(
-                "resources.cluster.cli_runner.subprocess.run",
+                "gco_mcp.resources.cluster.cli_runner.subprocess.run",
                 return_value=kubectl_result,
             ),
         ):
@@ -279,9 +274,9 @@ class TestClusterTopology:
         kubectl_result.stdout = "[1, 2, 3]"  # valid JSON, not a dict
         kubectl_result.stderr = ""
         with (
-            patch("resources.cluster.cli_runner._run_cli", return_value="{}"),
+            patch("gco_mcp.resources.cluster.cli_runner._run_cli", return_value="{}"),
             patch(
-                "resources.cluster.cli_runner.subprocess.run",
+                "gco_mcp.resources.cluster.cli_runner.subprocess.run",
                 return_value=kubectl_result,
             ),
         ):
@@ -316,13 +311,15 @@ class TestK8sLiveResource:
         result.returncode = 0
         result.stdout = "apiVersion: v1\nkind: Pod\n"
         result.stderr = ""
-        with patch("resources.k8s.cli_runner.subprocess.run", return_value=result) as run:
+        with patch("gco_mcp.resources.k8s.cli_runner.subprocess.run", return_value=result) as run:
             body = _read_resource("gco://k8s/us-east-1/default/pod/my-pod")
         assert "apiVersion: v1" in body
         assert run.call_args[0][0][-2:] == ["--context", _EKS_CONTEXT]
 
     def test_kubectl_missing(self) -> None:
-        with patch("resources.k8s.cli_runner.subprocess.run", side_effect=FileNotFoundError):
+        with patch(
+            "gco_mcp.resources.k8s.cli_runner.subprocess.run", side_effect=FileNotFoundError
+        ):
             body = _read_resource("gco://k8s/us-east-1/default/pod/my-pod")
         payload = json.loads(body)
         assert payload["error"] == "kubectl not found"
@@ -331,7 +328,7 @@ class TestK8sLiveResource:
         import subprocess as _subprocess
 
         with patch(
-            "resources.k8s.cli_runner.subprocess.run",
+            "gco_mcp.resources.k8s.cli_runner.subprocess.run",
             side_effect=_subprocess.TimeoutExpired("kubectl", 30),
         ):
             body = _read_resource("gco://k8s/us-east-1/default/pod/my-pod")
@@ -343,7 +340,7 @@ class TestK8sLiveResource:
         result.returncode = 1
         result.stdout = ""
         result.stderr = "not found"
-        with patch("resources.k8s.cli_runner.subprocess.run", return_value=result):
+        with patch("gco_mcp.resources.k8s.cli_runner.subprocess.run", return_value=result):
             body = _read_resource("gco://k8s/us-east-1/default/pod/missing")
         payload = json.loads(body)
         assert payload["error"] == "not found"
@@ -354,7 +351,7 @@ class TestK8sManifestStaticResource:
 
     def test_manifest_resource_returns_file_text(self) -> None:
         """A real manifest filename returns the file's text contents."""
-        from resources.k8s import MANIFESTS_DIR, k8s_manifest_resource
+        from gco_mcp.resources.k8s import MANIFESTS_DIR, k8s_manifest_resource
 
         # Pick any real manifest file shipped under
         # ``lambda/kubectl-applier-simple/manifests`` so the test
@@ -370,7 +367,7 @@ class TestK8sManifestStaticResource:
 
     def test_manifest_resource_missing_file_returns_available_list(self) -> None:
         """Unknown filename returns ``Manifest 'X' not found.`` plus an available list."""
-        from resources.k8s import k8s_manifest_resource
+        from gco_mcp.resources.k8s import k8s_manifest_resource
 
         body = k8s_manifest_resource("nonexistent-manifest-zzz.yaml")
         assert "not found" in body
@@ -378,7 +375,7 @@ class TestK8sManifestStaticResource:
 
     def test_manifests_index_lists_known_manifests(self) -> None:
         """``k8s_manifests_index`` lists every yaml under ``MANIFESTS_DIR``."""
-        from resources.k8s import MANIFESTS_DIR, k8s_manifests_index
+        from gco_mcp.resources.k8s import MANIFESTS_DIR, k8s_manifests_index
 
         body = k8s_manifests_index()
         assert "Kubernetes Cluster Manifests" in body
@@ -476,13 +473,13 @@ class TestCiIndex:
 
 class TestFindDocsBranches:
     def test_query_only_no_topic_filter(self) -> None:
-        from tools.docs import find_docs
+        from gco_mcp.tools.docs import find_docs
 
         results = asyncio.run(find_docs(query="architecture"))
         assert isinstance(results, list)
 
     def test_topic_only_filter_drops_non_matches(self) -> None:
-        from tools.docs import find_docs
+        from gco_mcp.tools.docs import find_docs
 
         results = asyncio.run(find_docs(topic="capacity"))
         # Every returned doc must have at least one matching topic.
@@ -491,13 +488,13 @@ class TestFindDocsBranches:
             assert any("capacity" in str(t).lower() for t in topics or [])
 
     def test_query_topic_no_match_returns_empty(self) -> None:
-        from tools.docs import find_docs
+        from gco_mcp.tools.docs import find_docs
 
         results = asyncio.run(find_docs(query="zzznomatchhh"))
         assert results == []
 
     def test_negative_limit_returns_empty(self) -> None:
-        from tools.docs import find_docs
+        from gco_mcp.tools.docs import find_docs
 
         results = asyncio.run(find_docs(limit=0))
         assert results == []
@@ -510,10 +507,10 @@ class TestFindDocsBranches:
 
 class TestImagesTools:
     def _patch_manager(self, mgr: Any) -> Any:
-        return patch("tools.images._get_manager", return_value=mgr)
+        return patch("gco_mcp.tools.images._get_manager", return_value=mgr)
 
     def test_images_list(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.list_repos.return_value = [{"name": "gco/svc"}]
@@ -522,7 +519,7 @@ class TestImagesTools:
         assert json.loads(body) == [{"name": "gco/svc"}]
 
     def test_images_tags(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.list_tags.return_value = [{"tag": "v1"}]
@@ -531,7 +528,7 @@ class TestImagesTools:
         assert json.loads(body) == [{"tag": "v1"}]
 
     def test_images_describe(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.describe.return_value = {"tag": "v1"}
@@ -540,7 +537,7 @@ class TestImagesTools:
         assert json.loads(body) == {"tag": "v1"}
 
     def test_images_uri(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.get_uri.return_value = "registry/gco/svc:latest"
@@ -549,7 +546,7 @@ class TestImagesTools:
         assert json.loads(body) == {"uri": "registry/gco/svc:latest"}
 
     def test_images_replication_get(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.replication_get.return_value = {}
@@ -558,7 +555,7 @@ class TestImagesTools:
         assert json.loads(body) == {}
 
     def test_images_replication_status(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.replication_status.return_value = []
@@ -567,7 +564,7 @@ class TestImagesTools:
         assert json.loads(body) == []
 
     def test_images_orphans_passes_threshold(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.orphans.return_value = []
@@ -576,7 +573,7 @@ class TestImagesTools:
         mgr.orphans.assert_called_once_with(threshold_days=7)
 
     def test_images_init_passes_retain(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.init.return_value = {"name": "gco/svc", "created": True, "retain": True}
@@ -585,7 +582,7 @@ class TestImagesTools:
         mgr.init.assert_called_once_with("svc", retain=True)
 
     def test_images_lifecycle_get_set(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.lifecycle_get.return_value = {}
@@ -596,7 +593,7 @@ class TestImagesTools:
         mgr.lifecycle_set.assert_called_once_with("svc", {"rules": []})
 
     def test_images_replication_sync(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         mgr = MagicMock()
         mgr.replication_sync.return_value = {"destinations": []}
@@ -605,7 +602,7 @@ class TestImagesTools:
         assert json.loads(body) == {"destinations": []}
 
     def test_get_manager_lazy_imports_factory(self) -> None:
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         with patch("cli.images.get_image_manager", return_value="MGR") as mock_factory:
             assert images_mod._get_manager() == "MGR"
@@ -619,8 +616,8 @@ class TestImagesTools:
 
 class TestAuditCaptureMiddleware:
     def test_buffers_reset_on_normal_exit(self) -> None:
-        from audit import audit_elicitations_var, audit_messages_var
-        from audit_middleware import AuditCaptureMiddleware
+        from gco_mcp.audit import audit_elicitations_var, audit_messages_var
+        from gco_mcp.audit_middleware import AuditCaptureMiddleware
 
         mw = AuditCaptureMiddleware()
         ctx = MagicMock()
@@ -642,8 +639,8 @@ class TestAuditCaptureMiddleware:
         assert audit_elicitations_var.get() is None
 
     def test_buffers_reset_on_exception(self) -> None:
-        from audit import audit_elicitations_var, audit_messages_var
-        from audit_middleware import AuditCaptureMiddleware
+        from gco_mcp.audit import audit_elicitations_var, audit_messages_var
+        from gco_mcp.audit_middleware import AuditCaptureMiddleware
 
         mw = AuditCaptureMiddleware()
         ctx = MagicMock()
@@ -666,7 +663,7 @@ class TestAuditCaptureMiddleware:
 
 class TestCliRunner:
     def test_run_cli_returns_error_json_on_non_zero(self) -> None:
-        import cli_runner
+        from gco_mcp import cli_runner
 
         result = MagicMock()
         result.returncode = 1
@@ -679,7 +676,7 @@ class TestCliRunner:
         assert payload["exit_code"] == 1
 
     def test_run_cli_rejects_empty_success_stdout(self) -> None:
-        import cli_runner
+        from gco_mcp import cli_runner
 
         result = MagicMock()
         result.returncode = 0
@@ -694,7 +691,7 @@ class TestCliRunner:
     def test_run_cli_passes_dot_segments_through(self) -> None:
         # Tools check their own path arguments; the runner no longer refuses
         # free text such as a prompt that mentions ``src/../lib``.
-        import cli_runner
+        from gco_mcp import cli_runner
 
         result = MagicMock()
         result.returncode = 0
@@ -708,7 +705,7 @@ class TestCliRunner:
     def test_run_cli_handles_timeout(self) -> None:
         import subprocess as _subprocess
 
-        import cli_runner
+        from gco_mcp import cli_runner
 
         with patch.object(
             cli_runner.subprocess,
@@ -720,7 +717,7 @@ class TestCliRunner:
         assert "timed out" in payload["error"]
 
     def test_run_cli_handles_cli_missing(self) -> None:
-        import cli_runner
+        from gco_mcp import cli_runner
 
         with patch.object(cli_runner.subprocess, "run", side_effect=FileNotFoundError):
             output = cli_runner._run_cli("status")
@@ -741,7 +738,7 @@ class TestImagesCtxWarning:
         """Outside an MCP tool call, ``get_context()`` raises. The
         helper should suppress the failure and return without trying
         to dispatch a warning anywhere."""
-        from tools.images import _ctx_warning
+        from gco_mcp.tools.images import _ctx_warning
 
         # No Context active — call should complete cleanly.
         asyncio.run(_ctx_warning("dropping tag v1 from gco/svc"))
@@ -750,7 +747,7 @@ class TestImagesCtxWarning:
         """When a Context is active, the helper must forward the
         message via ``ctx.warning``. We patch ``get_context`` to
         return a stub whose ``warning`` records the dispatch."""
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         captured: list[str] = []
 
@@ -768,7 +765,7 @@ class TestImagesCtxWarning:
         the transport is mid-shutdown), the helper must not propagate.
         Otherwise a transient failure during cleanup could mask the
         actual ECR operation result."""
-        from tools import images as images_mod
+        from gco_mcp.tools import images as images_mod
 
         class _AngryCtx:
             async def warning(self, message: str) -> None:
@@ -793,9 +790,9 @@ class TestImagesCtxWarning:
 class TestTasksResourceFallbacks:
     def test_server_import_failure_returns_protocol_unavailable_stub(self) -> None:
         """An unimportable ``server`` module degrades to the graceful stub."""
-        from resources import tasks as tasks_mod
+        from gco_mcp.resources import tasks as tasks_mod
 
-        with patch.dict(sys.modules, {"server": None}):
+        with patch.dict(sys.modules, {"gco_mcp.server": None}):
             body = asyncio.run(tasks_mod._task_resource("task-123"))
         payload = json.loads(body)
         assert payload["error"] == "task protocol not available"
@@ -803,8 +800,8 @@ class TestTasksResourceFallbacks:
 
     def test_lookup_delegates_to_tasks_get_with_server_singleton(self) -> None:
         """The direct-call path hands the shared server and id to ``tasks_get``."""
-        from resources import tasks as tasks_mod
-        from server import mcp as real_mcp
+        from gco_mcp.resources import tasks as tasks_mod
+        from gco_mcp.server import mcp as real_mcp
 
         record = MagicMock()
         record.model_dump.return_value = {"status": "working"}
@@ -816,7 +813,7 @@ class TestTasksResourceFallbacks:
         assert payload["state"]["status"] == "working"
 
     def test_coerce_to_dict_uses_model_dump(self) -> None:
-        from resources.tasks import _coerce_to_dict
+        from gco_mcp.resources.tasks import _coerce_to_dict
 
         class Pydantic:
             def model_dump(self) -> dict[str, str]:
@@ -825,7 +822,7 @@ class TestTasksResourceFallbacks:
         assert _coerce_to_dict(Pydantic()) == {"a": "b"}
 
     def test_coerce_to_dict_skips_methods_that_raise(self) -> None:
-        from resources.tasks import _coerce_to_dict
+        from gco_mcp.resources.tasks import _coerce_to_dict
 
         class Bad:
             def model_dump(self) -> dict[str, str]:
@@ -837,7 +834,7 @@ class TestTasksResourceFallbacks:
         assert _coerce_to_dict(Bad()) == {"x": "y"}
 
     def test_coerce_to_dict_skips_methods_returning_non_dict(self) -> None:
-        from resources.tasks import _coerce_to_dict
+        from gco_mcp.resources.tasks import _coerce_to_dict
 
         class WeirdDump:
             def model_dump(self) -> str:  # type: ignore[override]
@@ -849,7 +846,7 @@ class TestTasksResourceFallbacks:
         assert _coerce_to_dict(WeirdDump()) == {"ok": "yes"}
 
     def test_coerce_to_dict_falls_through_to_vars(self) -> None:
-        from resources.tasks import _coerce_to_dict
+        from gco_mcp.resources.tasks import _coerce_to_dict
 
         class Plain:
             def __init__(self) -> None:
@@ -862,7 +859,7 @@ class TestTasksResourceFallbacks:
     def test_coerce_to_dict_str_fallback_for_unconvertible(self) -> None:
         """Slotted objects without ``__dict__`` and no model methods land
         on ``str(record)``."""
-        from resources.tasks import _coerce_to_dict
+        from gco_mcp.resources.tasks import _coerce_to_dict
 
         class Slotted:
             __slots__ = ()

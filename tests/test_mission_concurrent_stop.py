@@ -12,17 +12,14 @@ Real engine, FilesystemBackend in a temp directory, no AWS.
 from __future__ import annotations
 
 import asyncio
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.engine import MissionEngine, MissionEngineError
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine, MissionEngineError
+from gco_mcp.mission.state import FilesystemBackend
 
 SESSION_ID = "mission-concurrent-stop"
 

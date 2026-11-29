@@ -19,19 +19,12 @@ cases that matter most: a provenance field colliding with the canonical
 from __future__ import annotations
 
 import math
-import sys
-from pathlib import Path
 from typing import Any
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``metric_readers`` package imports the same way it does
-# in production, matching the convention used by the sibling Mission tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.shape import (
+from gco_mcp.metric_readers.shape import (
     is_numeric_value,
     metrics_result,
     validate_metric_name,
@@ -273,7 +266,8 @@ def test_numeric_guard_accepts_representative_numerics() -> None:
 # ---------------------------------------------------------------------------
 
 import pytest  # noqa: E402
-from metric_readers.shape import (  # noqa: E402
+
+from gco_mcp.metric_readers.shape import (  # noqa: E402
     ErrorCode,
     MetricReaderError,
 )
@@ -420,7 +414,7 @@ def test_name_with_whitespace_is_rejected() -> None:
 # Property: error envelopes never carry top-level ``metrics``
 # ---------------------------------------------------------------------------
 
-from metric_readers.shape import error_envelope  # noqa: E402
+from gco_mcp.metric_readers.shape import error_envelope  # noqa: E402
 
 # An error code: either one of the frozen stable codes a reader actually
 # surfaces, or an arbitrary string. Mixing the two ensures the builder is

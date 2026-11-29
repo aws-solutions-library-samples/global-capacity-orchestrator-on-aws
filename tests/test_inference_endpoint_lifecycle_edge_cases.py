@@ -1320,18 +1320,29 @@ def _stub_module(name: str, **attrs: Any) -> types.ModuleType:
 
 @contextmanager
 def _isolated_inference_tool() -> Iterator[tuple[types.ModuleType, Mock, Mock]]:
+    from gco_mcp import local_data
+
     run_cli = Mock(return_value='{"ok":true}')
     get_context = Mock(side_effect=LookupError("no context"))
+    # Stands in for ``gco_mcp``: inference.py's relative imports resolve
+    # inside it, to the stubs below and the real local_data.
+    package = "_coverage_100_isolated_inference_tool"
+    root = _stub_module(package, __path__=[])
     modules = {
-        "cli_runner": _stub_module("cli_runner", _run_cli=run_cli),
-        "audit": _stub_module("audit", audit_logged=lambda function: function),
-        "server": _stub_module("server", mcp=_McpStub()),
-        "feature_flags": _stub_module(
-            "feature_flags",
+        package: root,
+        f"{package}.tools": _stub_module(f"{package}.tools", __path__=[]),
+        f"{package}.cli_runner": _stub_module(f"{package}.cli_runner", _run_cli=run_cli),
+        f"{package}.audit": _stub_module(
+            f"{package}.audit", audit_logged=lambda function: function
+        ),
+        f"{package}.server": _stub_module(f"{package}.server", mcp=_McpStub()),
+        f"{package}.feature_flags": _stub_module(
+            f"{package}.feature_flags",
             FLAG_DESTRUCTIVE_OPERATIONS="destructive",
             FLAG_MODEL_UPLOAD="model-upload",
             is_enabled=lambda _flag: False,
         ),
+        f"{package}.local_data": local_data,
         "fastmcp": _stub_module("fastmcp"),
         "fastmcp.server": _stub_module("fastmcp.server"),
         "fastmcp.server.dependencies": _stub_module(
@@ -1339,7 +1350,7 @@ def _isolated_inference_tool() -> Iterator[tuple[types.ModuleType, Mock, Mock]]:
         ),
     }
     source = Path(__file__).resolve().parents[1] / "gco_mcp" / "tools" / "inference.py"
-    module_name = "_coverage_100_isolated_inference_tool"
+    module_name = f"{package}.tools.inference"
     spec = importlib.util.spec_from_file_location(module_name, source)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

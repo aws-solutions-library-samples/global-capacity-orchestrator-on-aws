@@ -6,10 +6,9 @@ import json
 import re
 from typing import Any
 
-import cli_runner
-from iam import child_environment
-
-from resources._eks import eks_context_for_region, is_valid_region
+from .. import cli_runner
+from ..iam import child_environment
+from ._eks import eks_context_for_region, is_valid_region
 
 # RFC 1123 label format. Job names live in the same namespace as pod
 # names, so the same rule applies. Bounded length stops accidental

@@ -19,7 +19,6 @@ resulting round trip on the wire, including the GSI-backed status listing.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import boto3
@@ -29,14 +28,10 @@ from tests._floci import floci_test_markers, unique_name
 
 pytestmark = floci_test_markers()
 
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime; the
-# mission tests import ``mission.*`` the same way.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
 
 def _session(session_id: str, *, status: str = "running", created_at: str) -> dict:
     """A session the way ``mission_start`` would persist it: floats included."""
-    from mission import SCHEMA_VERSION
+    from gco_mcp.mission import SCHEMA_VERSION
 
     return {
         "version": SCHEMA_VERSION,
@@ -119,7 +114,7 @@ def missions_table(verified_floci_endpoint):
 
 @pytest.fixture
 def backend(missions_table):
-    from mission.state import DynamoDBBackend
+    from gco_mcp.mission.state import DynamoDBBackend
 
     return DynamoDBBackend(table_name=missions_table["table_name"])
 
@@ -154,7 +149,7 @@ class TestSessionRoundTrip:
         assert backend.load_session(unique_name("never-saved")) is None
 
     def test_an_unsupported_schema_version_is_refused(self, backend, missions_table, caplog):
-        from mission import SCHEMA_VERSION
+        from gco_mcp.mission import SCHEMA_VERSION
 
         session_id = unique_name("sess-old")
         boto3.resource("dynamodb").Table(missions_table["table_name"]).put_item(
@@ -208,7 +203,7 @@ class TestStatusListing:
 
 class TestLazyTableResolution:
     def test_the_table_name_comes_from_the_published_parameter(self, missions_table, monkeypatch):
-        from mission.state import DynamoDBBackend
+        from gco_mcp.mission.state import DynamoDBBackend
 
         monkeypatch.setenv("GCO_PROJECT_NAME", missions_table["project"])
         backend = DynamoDBBackend()

@@ -18,18 +18,13 @@ import json
 import os
 import re
 import stat
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from tests._descriptor_stubs import fstat_altering, fstat_answering
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
-from tools import _task_status as task_status_module
-from tools._task_status import (  # sys.path insert above
+from gco_mcp.tools import _task_status as task_status_module
+from gco_mcp.tools._task_status import (
     TaskStatusWriter,
     _is_pid_alive,
     _prune_old_tasks,
@@ -39,6 +34,7 @@ from tools._task_status import (  # sys.path insert above
     tail_log,
     task_ids_for,
 )
+from tests._descriptor_stubs import fstat_altering, fstat_answering
 
 
 def _moved_inode(metadata: os.stat_result) -> SimpleNamespace:
@@ -155,7 +151,7 @@ class TestWriterLogFallback:
     def test_write_status_swallows_oserror(
         self, status_root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import tools._task_status as ts
+        import gco_mcp.tools._task_status as ts
 
         monkeypatch.setattr(ts, "_atomic_write_json", _raiser(OSError))
         writer = ts.TaskStatusWriter(task_id="werr", tool="t", argv=[], pid=os.getpid())

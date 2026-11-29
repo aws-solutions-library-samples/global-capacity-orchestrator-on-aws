@@ -13,19 +13,15 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import boto3
 import pytest
 from moto import mock_aws
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.state import (
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.state import (
     DYNAMODB_SESSION_BUDGET_BYTES,
     DynamoDBBackend,
     SessionTooLargeError,

@@ -502,12 +502,15 @@ class _LoadedMcpStacks:
 @contextmanager
 def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
     enabled = frozenset(enabled_flags)
+    # Stands in for ``gco_mcp``: stacks.py's ``from .. import cli_runner`` and
+    # ``from ._long_task import ...`` resolve inside it, to the stubs below.
+    package = f"_coverage_100_mcp_stacks_{next(_MCP_IDS)}"
     run_cli = Mock(return_value='{"cli":"ok"}')
     long_task = AsyncMock(return_value=_MCP_LONG_RESULT)
     load_cdk_json = Mock(return_value={"regional": ["us-east-1", "us-west-2"]})
 
     feature_flags = _stub_module(
-        "feature_flags",
+        f"{package}.feature_flags",
         FLAG_CAPACITY_PURCHASE="purchase",
         FLAG_CONFIG_MANAGEMENT="config",
         FLAG_DESTRUCTIVE_OPERATIONS="destructive",
@@ -517,7 +520,9 @@ def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
         FLAG_MODEL_UPLOAD="models",
         is_enabled=lambda flag: flag in enabled,
     )
-    tools_package = _stub_module("tools")
+    root_package = _stub_module(package)
+    root_package.__path__ = []  # type: ignore[attr-defined]
+    tools_package = _stub_module(f"{package}.tools")
     tools_package.__path__ = []  # type: ignore[attr-defined]
     fastmcp_package = _stub_module("fastmcp")
     fastmcp_package.__path__ = []  # type: ignore[attr-defined]
@@ -529,14 +534,8 @@ def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
     cli_package.__path__ = []  # type: ignore[attr-defined]
 
     stubs = {
-        "audit": _stub_module("audit", audit_logged=lambda function: function),
         "cli": cli_package,
         "cli.config": _stub_module("cli.config", _load_cdk_json=load_cdk_json),
-        "cli_runner": _stub_module(
-            "cli_runner",
-            _run_cli=run_cli,
-            reject_paths_outside_project_root=Mock(return_value=None),
-        ),
         "fastmcp": fastmcp_package,
         "fastmcp.server": fastmcp_server,
         "fastmcp.server.dependencies": _stub_module(
@@ -547,19 +546,33 @@ def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
         ),
         "fastmcp.utilities": fastmcp_utilities,
         "fastmcp.utilities.tasks": _stub_module("fastmcp.utilities.tasks", TaskConfig=_TaskConfig),
-        "feature_flags": feature_flags,
-        "local_data": _stub_module(
-            "local_data", resolve_local_path=Mock(), stage_upload_path=Mock()
+        package: root_package,
+        f"{package}.audit": _stub_module(
+            f"{package}.audit", audit_logged=lambda function: function
         ),
-        "server": _stub_module("server", mcp=_McpStub()),
-        "tools": tools_package,
-        "tools._long_task": _stub_module("tools._long_task", _run_long_task=long_task),
-        "tools._task_status": _stub_module(
-            "tools._task_status", get_task=Mock(), list_tasks=Mock(return_value=[]), tail_log=Mock()
+        f"{package}.cli_runner": _stub_module(
+            f"{package}.cli_runner",
+            _run_cli=run_cli,
+            reject_paths_outside_project_root=Mock(return_value=None),
+        ),
+        f"{package}.feature_flags": feature_flags,
+        f"{package}.local_data": _stub_module(
+            f"{package}.local_data", resolve_local_path=Mock(), stage_upload_path=Mock()
+        ),
+        f"{package}.server": _stub_module(f"{package}.server", mcp=_McpStub()),
+        f"{package}.tools": tools_package,
+        f"{package}.tools._long_task": _stub_module(
+            f"{package}.tools._long_task", _run_long_task=long_task
+        ),
+        f"{package}.tools._task_status": _stub_module(
+            f"{package}.tools._task_status",
+            get_task=Mock(),
+            list_tasks=Mock(return_value=[]),
+            tail_log=Mock(),
         ),
     }
     source = PROJECT_ROOT / "gco_mcp" / "tools" / "stacks.py"
-    name = f"_coverage_100_mcp_stacks_{next(_MCP_IDS)}"
+    name = f"{package}.tools.stacks"
     spec = importlib.util.spec_from_file_location(name, source)
     assert spec is not None and spec.loader is not None
     with patch.dict(sys.modules, stubs, clear=False):

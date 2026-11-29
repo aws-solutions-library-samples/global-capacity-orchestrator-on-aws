@@ -9,25 +9,21 @@ the disk heartbeat channel redirected via ``GCO_TASK_STATUS_DIR``.
 
 from __future__ import annotations
 
+import importlib
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 from click.testing import CliRunner
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import importlib
-
 # ``from cli.commands import swarm_cmd`` would resolve to the Click Group
 # re-exported by the package __init__, not the module — import the module
 # explicitly (mission CLI test precedent).
 swarm_cmd_mod = importlib.import_module("cli.commands.swarm_cmd")
 
-from mission import state as mission_state  # noqa: E402
-from mission.state import FilesystemBackend  # noqa: E402
+from gco_mcp.mission import state as mission_state  # noqa: E402
+from gco_mcp.mission.state import FilesystemBackend  # noqa: E402
 
 REGISTERED: dict[str, Any] = {"find_docs": object(), "find_examples": object()}
 TAGS: dict[str, set[str]] = {"find_docs": {"safe"}, "find_examples": {"safe"}}

@@ -25,30 +25,27 @@ Three surfaces, all hermetic (no AWS, no Bedrock):
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# Mirror the import pattern used by every other ``test_mission_*`` module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-from mission import SCHEMA_VERSION
-from mission import _engine_factory as engine_factory
-from mission.embeddings import EmbeddingError
-from mission.engine import MissionEngine
-from mission.memory import (
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission import _engine_factory as engine_factory
+from gco_mcp.mission.embeddings import EmbeddingError
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.memory import (
     MissionMemoryError,
     MissionMemoryUnavailableError,
 )
-from mission.sampling import (
+from gco_mcp.mission.sampling import (
     PRIOR_MISSIONS_BYTE_CAP,
     PROMPT_BYTE_BUDGET,
     TRUNCATION_MARKER,
     SamplingPrompt,
     _summarise_prior_missions,
 )
-from mission.state import FilesystemBackend
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Harness
@@ -430,7 +427,9 @@ def factory_recorder(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         return "recorded"
 
     monkeypatch.setattr(engine_factory.mission_sampling, "maybe_sample_strategy_revision", _record)
-    monkeypatch.setattr("mission._environment.gather_session_environment", lambda session: None)
+    monkeypatch.setattr(
+        "gco_mcp.mission._environment.gather_session_environment", lambda session: None
+    )
     return recorded
 
 

@@ -5,21 +5,16 @@ client (``completion/complete`` requests against the live registry) and
 the matching/dispatch helpers directly.
 """
 
-import sys
-from pathlib import Path
-
 import pytest
 from mcp_types import CompletionArgument, PromptReference, ResourceTemplateReference
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # side-effect registers tools/resources/completions
-from completions import (
+import gco_mcp.run_mcp as run_mcp  # side-effect registers tools/resources/completions
+from gco_mcp.completions import (
     _MAX_COMPLETIONS,
     _complete_argument,
     _match,
 )
-from resources.docs import DOC_METADATA, EXAMPLE_METADATA
+from gco_mcp.resources.docs import DOC_METADATA, EXAMPLE_METADATA
 
 
 def _template_ref(uri: str) -> ResourceTemplateReference:
@@ -92,7 +87,7 @@ class TestHandlerDispatch:
         assert all(stem[:4].isdigit() for stem in out)
 
     async def test_config_filename_completion_uses_allowlist(self) -> None:
-        from resources.source import _CONFIG_FILES
+        from gco_mcp.resources.source import _CONFIG_FILES
 
         out = await _complete_argument(
             _template_ref("source://gco/config/{filename}"), _argument("filename", ""), None
@@ -122,7 +117,7 @@ class TestHandlerDispatch:
         assert out is None
 
     async def test_provider_exception_degrades_to_none(self, monkeypatch) -> None:
-        import completions as completions_mod
+        import gco_mcp.completions as completions_mod
 
         def _boom() -> list[str]:
             raise RuntimeError("registry unavailable")

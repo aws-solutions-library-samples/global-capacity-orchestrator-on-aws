@@ -34,25 +34,18 @@ confirmed to consume them with no modification.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; pytest mirrors
-# that before any ``mission.*`` / ``mission_judge.*`` import resolves. Same
-# idiom used by every other ``test_mission_*`` and ``test_semantic_progress_*``
-# module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
-from mission.types import ToolCallRecord
-from mission_judge.rubric import RUBRIC_VERSION
-from mission_judge.shape import error_envelope, metrics_result
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import ToolCallRecord
+from gco_mcp.mission_judge.rubric import RUBRIC_VERSION
+from gco_mcp.mission_judge.shape import error_envelope, metrics_result
 
 # The metric key the judge emits and the criterion reads back by dot-path.
 _METRIC_KEY = "progress_score"

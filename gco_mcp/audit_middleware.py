@@ -27,15 +27,16 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from audit import (
+from fastmcp.server.context import Context
+from fastmcp.server.middleware import Middleware
+
+from .audit import (
     _sanitize_value,
     _truncate_string,
     audit_elicitations_var,
     audit_messages_var,
     audit_resource_read,
 )
-from fastmcp.server.context import Context
-from fastmcp.server.middleware import Middleware
 
 # Attribute we tag each spy function with so ``_install_context_patches``
 # can detect that the wrappers are already in place. Reading an

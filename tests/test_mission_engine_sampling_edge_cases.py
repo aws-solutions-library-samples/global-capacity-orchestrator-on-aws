@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import builtins
 import json
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,27 +11,21 @@ from typing import Any
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-GCO_MCP_ROOT = str(PROJECT_ROOT / "gco_mcp")
-if GCO_MCP_ROOT not in sys.path:
-    sys.path.insert(0, GCO_MCP_ROOT)
-
-from mission import SCHEMA_VERSION, _environment, sampling  # noqa: E402
-from mission import _engine_factory as engine_factory  # noqa: E402
-from mission.decide import (  # noqa: E402
+from gco import bedrock as bedrock_module
+from gco_mcp.mission import SCHEMA_VERSION, _environment, sampling
+from gco_mcp.mission import _engine_factory as engine_factory
+from gco_mcp.mission.decide import (
     _strategy_unproductive,
     _wall_clock_exceeded,
     decide_verdict,
 )
-from mission.engine import MissionEngine, MissionEngineError  # noqa: E402
-from mission.sampling import (  # noqa: E402
+from gco_mcp.mission.engine import MissionEngine, MissionEngineError
+from gco_mcp.mission.sampling import (
     SamplingFallback,
     SamplingPrompt,
     SamplingTransportError,
     SamplingUsed,
 )
-
-from gco import bedrock as bedrock_module  # noqa: E402
 
 _ORIGINAL_BUILD_MEMORY_STORE = engine_factory._build_memory_store
 
@@ -255,7 +248,7 @@ async def test_engine_preserves_runner_error_when_sandbox_import_fails(
         fromlist: Any = (),
         level: int = 0,
     ) -> Any:
-        if name in {"sandbox", "mission.sandbox"} or name.endswith(".sandbox"):
+        if name in {"sandbox", "gco_mcp.mission.sandbox"} or name.endswith(".sandbox"):
             raise ImportError("sandbox unavailable")
         return real_import(name, globals_, locals_, fromlist, level)
 
@@ -510,7 +503,8 @@ async def test_factory_time_import_error_and_result_error_shapes(
 @pytest.mark.asyncio
 async def test_live_dispatch_uses_active_context(monkeypatch: pytest.MonkeyPatch) -> None:
     import fastmcp.server.dependencies as dependencies
-    import server as server_module
+
+    import gco_mcp.server as server_module
 
     context_calls: list[str] = []
     monkeypatch.setattr(
@@ -555,7 +549,7 @@ async def test_factory_sandbox_import_fallback_and_runner_closure(
         fromlist: Any = (),
         level: int = 0,
     ) -> Any:
-        if name == "mission.sandbox":
+        if level == 1 and name == "sandbox":  # ``from .sandbox import ...``
             raise ImportError("sandbox unavailable")
         return real_import(name, globals_, locals_, fromlist, level)
 
@@ -563,7 +557,7 @@ async def test_factory_sandbox_import_fallback_and_runner_closure(
     assert engine_factory._build_sandbox_runner(scripted_session) is None
     monkeypatch.setattr(builtins, "__import__", real_import)
 
-    import mission.sandbox as sandbox_module
+    import gco_mcp.mission.sandbox as sandbox_module
 
     class FakeSandbox:
         def __init__(self, allowlist: list[str], session: dict[str, Any]) -> None:
@@ -586,7 +580,7 @@ async def test_factory_sandbox_import_fallback_and_runner_closure(
 def test_factory_memory_store_original_success_and_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import mission.memory as memory_module
+    import gco_mcp.mission.memory as memory_module
 
     sentinel = object()
     monkeypatch.setattr(memory_module, "MissionMemoryStore", lambda: sentinel)
@@ -1068,7 +1062,8 @@ async def test_remaining_sampling_bedrock_budget_and_context_boundaries(
     assert _wall_clock_exceeded(_session(started_at=None), now) is False
 
     import fastmcp.server.dependencies as dependencies
-    import server as server_module
+
+    import gco_mcp.server as server_module
 
     class Tool:
         async def run(self, _args: dict[str, Any]) -> Any:

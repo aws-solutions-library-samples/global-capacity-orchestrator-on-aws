@@ -30,10 +30,6 @@ from typing import Any
 
 import pytest
 
-# Match the import pattern used by every other Mission test module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-
 # ---------------------------------------------------------------------------
 # Predicate validator — extra rejection cases
 # ---------------------------------------------------------------------------
@@ -44,7 +40,7 @@ class TestPredicateValidator:
 
     def test_dunder_name_in_comprehension_target_rejected(self) -> None:
         """A comprehension target named ``__builtins__`` is rejected as a dunder."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         # The validator inspects target names through the same dunder
         # filter as bare-name lookups; a comprehension target binding
@@ -54,7 +50,7 @@ class TestPredicateValidator:
 
     def test_invalid_comprehension_target_subscript_rejected(self) -> None:
         """A comprehension that targets a subscript shape is rejected."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         # ``[x for d['k'] in pairs]`` is syntactically rejected by Python's
         # parser, but the AST validator's defensive ``invalid_comprehension_target``
@@ -66,23 +62,23 @@ class TestPredicateValidator:
 
     def test_starred_target_unpacks(self) -> None:
         """Starred comprehension targets unpack into Name nodes and evaluate."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         parsed = P("[(a, b) for *a, b in [[1, 2, 3]]]")
         assert E(parsed, {}) == [([1, 2], 3)]
 
     def test_dict_double_star_unpacking_rejected(self) -> None:
         """Dict ``**other`` unpacking is rejected — operator-supplied dicts only."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("{**other: 1}")
 
     def test_slice_with_step_accepted(self) -> None:
         """A slice with lower / upper / step is accepted and slices the observation."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         # Slices land on the Subscript path; step / lower / upper all walk
         # through the validator. ``obs`` is the only allowed data name, and
@@ -92,7 +88,7 @@ class TestPredicateValidator:
 
     def test_predicate_not_a_string_rejected(self) -> None:
         """Non-string source raises ``not_a_string``."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected) as exc_info:
             parse_predicate(b"True")  # type: ignore[arg-type]
@@ -100,7 +96,7 @@ class TestPredicateValidator:
 
     def test_syntax_error_surfaces_as_rejected(self) -> None:
         """A genuine SyntaxError from ``ast.parse`` becomes ``syntax_error``."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected) as exc_info:
             parse_predicate("def foo():\n    pass")
@@ -117,7 +113,7 @@ class TestSandboxScriptValidator:
 
     def test_validate_rewrite_helpers_round_trip(self) -> None:
         """``_rewrite_mission_helpers`` rewrites observe / event into bare names."""
-        from mission.sandbox import _rewrite_mission_helpers, validate_script_ast
+        from gco_mcp.mission.sandbox import _rewrite_mission_helpers, validate_script_ast
 
         src = (
             "x = 1\n"
@@ -136,28 +132,28 @@ class TestSandboxScriptValidator:
 
     def test_validate_script_rejects_forbidden_call_target(self) -> None:
         """``__import__('os')`` is rejected by the call-target filter."""
-        from mission.sandbox import ScriptRejected, validate_script_ast
+        from gco_mcp.mission.sandbox import ScriptRejected, validate_script_ast
 
         with pytest.raises(ScriptRejected):
             validate_script_ast("x = __import__('os')\n", ["submit_job_sqs"])
 
     def test_validate_script_rejects_attribute_chain_outside_mission(self) -> None:
         """Reading attributes off an arbitrary object is rejected."""
-        from mission.sandbox import ScriptRejected, validate_script_ast
+        from gco_mcp.mission.sandbox import ScriptRejected, validate_script_ast
 
         with pytest.raises(ScriptRejected):
             validate_script_ast("y = some_object.attribute\n", ["submit_job_sqs"])
 
     def test_validate_script_rejects_unknown_bare_name(self) -> None:
         """A bare-name lookup outside the safe-builtin / allowlist set is rejected."""
-        from mission.sandbox import ScriptRejected, validate_script_ast
+        from gco_mcp.mission.sandbox import ScriptRejected, validate_script_ast
 
         with pytest.raises(ScriptRejected):
             validate_script_ast("z = unknown_name\n", ["submit_job_sqs"])
 
     def test_validate_script_accepts_safe_construct(self) -> None:
         """A simple await loop over allowlist tools is accepted."""
-        from mission.sandbox import validate_script_ast
+        from gco_mcp.mission.sandbox import validate_script_ast
 
         src = (
             "for i in range(3):\n"
@@ -179,14 +175,14 @@ class TestMissionResourceHelpers:
         """Unknown session id returns a JSON error envelope, not an exception."""
         import json as _json
 
-        from mission.state import FilesystemBackend
-        from resources import mission as mission_resource_module
+        from gco_mcp.mission.state import FilesystemBackend
+        from gco_mcp.resources import mission as mission_resource_module
 
         backend = FilesystemBackend(root=tmp_path)
 
         # Patch ``mission.state.get_backend`` (the lazy-imported callable
         # the resource handler uses) to return our temp backend.
-        import mission.state as state_module
+        import gco_mcp.mission.state as state_module
 
         original_instance = state_module._BACKEND_INSTANCE
         state_module._BACKEND_INSTANCE = backend
@@ -200,7 +196,7 @@ class TestMissionResourceHelpers:
 
     def test_make_not_found_returns_exception(self) -> None:
         """``_make_not_found`` produces a callable exception type."""
-        from resources.mission import _make_not_found
+        from gco_mcp.resources.mission import _make_not_found
 
         exc = _make_not_found("test message")
         assert isinstance(exc, Exception)
@@ -262,14 +258,14 @@ class TestMissionEngineError:
     """Cover the ``MissionEngineError`` constructor branches."""
 
     def test_message_falls_back_to_code(self) -> None:
-        from mission.engine import MissionEngineError
+        from gco_mcp.mission.engine import MissionEngineError
 
         err = MissionEngineError("session_not_found")
         assert err.code == "session_not_found"
         assert str(err) == "session_not_found"
 
     def test_explicit_message(self) -> None:
-        from mission.engine import MissionEngineError
+        from gco_mcp.mission.engine import MissionEngineError
 
         err = MissionEngineError("session_failed", message="custom message")
         assert err.code == "session_failed"
@@ -290,8 +286,8 @@ class TestMissionResourceAuditReplay:
         """No collector installed → empty iterations list, not 404."""
         import json as _json
 
-        from mission import audit as audit_module
-        from resources.mission import _session_audit_replay_resource
+        from gco_mcp.mission import audit as audit_module
+        from gco_mcp.resources.mission import _session_audit_replay_resource
 
         monkeypatch.setattr(audit_module, "_COLLECTOR", None)
         body = _session_audit_replay_resource("sess-abc")
@@ -303,8 +299,8 @@ class TestMissionResourceAuditReplay:
         """Installed collector with phase entries reconstructs iterations."""
         import json as _json
 
-        from mission import audit as audit_module
-        from resources.mission import _session_audit_replay_resource
+        from gco_mcp.mission import audit as audit_module
+        from gco_mcp.resources.mission import _session_audit_replay_resource
 
         # Build a fresh collector with a single iteration's worth of entries.
         collector = audit_module.MissionAuditCollectorHandler(capacity=128)
@@ -347,11 +343,11 @@ class TestMissionResourceReport:
 
     def test_report_unknown_session_raises_not_found(self, tmp_path: Path) -> None:
         """An unknown session id raises a not-found error."""
-        from mission.state import FilesystemBackend
-        from resources.mission import _session_report_resource
+        from gco_mcp.mission.state import FilesystemBackend
+        from gco_mcp.resources.mission import _session_report_resource
 
         backend = FilesystemBackend(root=tmp_path)
-        import mission.state as state_module
+        import gco_mcp.mission.state as state_module
 
         original = state_module._BACKEND_INSTANCE
         state_module._BACKEND_INSTANCE = backend
@@ -366,9 +362,9 @@ class TestMissionResourceReport:
 
     def test_report_non_terminal_session_raises(self, tmp_path: Path) -> None:
         """A pending session's report URI raises not-found."""
-        from mission import SCHEMA_VERSION
-        from mission.state import FilesystemBackend
-        from resources.mission import _session_report_resource
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission.state import FilesystemBackend
+        from gco_mcp.resources.mission import _session_report_resource
 
         backend = FilesystemBackend(root=tmp_path)
         backend.save_session(
@@ -390,7 +386,7 @@ class TestMissionResourceReport:
             }
         )
 
-        import mission.state as state_module
+        import gco_mcp.mission.state as state_module
 
         original = state_module._BACKEND_INSTANCE
         state_module._BACKEND_INSTANCE = backend
@@ -414,8 +410,8 @@ class TestFilesystemBackend:
 
     def test_list_sessions_with_status_filter(self, tmp_path: Path) -> None:
         """``list_sessions(filter={"status": ...})`` filters the result set."""
-        from mission import SCHEMA_VERSION
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         for i, status in enumerate(["pending", "running", "completed"]):
@@ -447,7 +443,7 @@ class TestFilesystemBackend:
 
     def test_delete_session_returns_false_for_missing(self, tmp_path: Path) -> None:
         """Deleting a non-existent session returns False (idempotent)."""
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         # Backend root doesn't exist yet — early return path.
@@ -455,8 +451,8 @@ class TestFilesystemBackend:
 
     def test_delete_session_removes_session_and_report(self, tmp_path: Path) -> None:
         """Delete removes both the session JSON and the sibling report file."""
-        from mission import SCHEMA_VERSION
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         backend.save_session(
@@ -496,22 +492,22 @@ class TestPredicateExtraRejects:
 
     def test_predicate_rejects_attribute_outside_obs(self) -> None:
         """Attribute access on anything other than ``obs`` is rejected."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("foo.bar > 0")
 
     def test_predicate_rejects_dunder_attribute(self) -> None:
         """Dunder attribute names on ``obs`` are rejected."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("obs.__dict__")
 
     def test_predicate_accepts_basic_membership(self) -> None:
         """Membership expressions exercise the In / NotIn branches and evaluate."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("'a' in obs"), {"a": 1}) is True
         assert E(P("'a' in obs"), {"b": 1}) is False
@@ -519,16 +515,16 @@ class TestPredicateExtraRejects:
 
     def test_predicate_accepts_unary_not(self) -> None:
         """Unary not exercises the UnaryOp branch and inverts truthiness."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("not obs"), {}) is True
         assert E(P("not obs"), {"a": 1}) is False
 
     def test_predicate_accepts_chained_compare(self) -> None:
         """Chained comparisons evaluate as a conjunction, not left-to-right booleans."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         parsed = P("0 < obs['x'] < 10")
         assert E(parsed, {"x": 5}) is True
@@ -537,7 +533,7 @@ class TestPredicateExtraRejects:
 
     def test_predicate_rejects_lambda(self) -> None:
         """Lambdas are rejected up front — predicates are pure expressions."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("(lambda x: x > 0)(obs)")
@@ -553,7 +549,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_metric_threshold_inconclusive_when_path_missing(self) -> None:
         """A metric path that doesn't resolve in the Observation is inconclusive."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_metric_threshold(
             {"metric": "metrics.missing", "op": "<", "target": 1.0},  # type: ignore[arg-type]
@@ -563,7 +559,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_metric_threshold_inconclusive_when_value_not_numeric(self) -> None:
         """A non-numeric metric value is inconclusive."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_metric_threshold(
             {"metric": "metrics.label", "op": "<", "target": 1.0},  # type: ignore[arg-type]
@@ -573,7 +569,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_metric_threshold_met(self) -> None:
         """A satisfied threshold evaluates met."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_metric_threshold(
             {"metric": "metrics.loss", "op": "<", "target": 1.0},  # type: ignore[arg-type]
@@ -584,7 +580,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_event_evaluator_inconclusive_when_missing_field(self) -> None:
         """No ``events`` key on the Observation is inconclusive."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_event(
             {"event_name": "started"},  # type: ignore[arg-type]
@@ -594,7 +590,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_event_evaluator_inconclusive_when_events_not_list(self) -> None:
         """``events`` not a list is inconclusive."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_event(
             {"event_name": "started"},  # type: ignore[arg-type]
@@ -604,7 +600,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_event_evaluator_unmet_when_no_match(self) -> None:
         """Nothing in events matches the target → unmet."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_event(
             {"event_name": "started"},  # type: ignore[arg-type]
@@ -614,7 +610,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_event_evaluator_met_when_match(self) -> None:
         """A matching event returns met with the matching dict."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_event(
             {"event_name": "started"},  # type: ignore[arg-type]
@@ -631,7 +627,7 @@ class TestEvaluatePhaseHelpers:
         correctly. The evaluator re-parses ``expression`` on demand
         and runs against the observation as if the cache were warm.
         """
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_predicate(
             {"expression": "True"},  # type: ignore[arg-type]
@@ -647,7 +643,7 @@ class TestEvaluatePhaseHelpers:
         validator never accepted). The evaluator surfaces the rejection
         rather than crashing.
         """
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_predicate(
             {"expression": ""},  # type: ignore[arg-type]
@@ -665,7 +661,7 @@ class TestEvaluatePhaseHelpers:
         into a stable ``inconclusive`` evidence string rather than
         propagating the exception to the iteration record.
         """
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_predicate(
             # Cached AST stripped (post-load shape) and expression
@@ -679,8 +675,8 @@ class TestEvaluatePhaseHelpers:
 
     def test_predicate_evaluator_handles_runtime_error(self) -> None:
         """A predicate AST that raises at evaluation time → inconclusive."""
-        from mission.engine import MissionEngine
-        from mission.predicate import parse_predicate
+        from gco_mcp.mission.engine import MissionEngine
+        from gco_mcp.mission.predicate import parse_predicate
 
         # ``obs`` is the only allowed name; reading a missing key raises.
         ast_node = parse_predicate("obs['missing']")
@@ -692,14 +688,14 @@ class TestEvaluatePhaseHelpers:
 
     def test_compare_numbers_unknown_op_raises(self) -> None:
         """``_compare_numbers`` with an unknown operator raises ValueError."""
-        from mission.engine import _compare_numbers
+        from gco_mcp.mission.engine import _compare_numbers
 
         with pytest.raises(ValueError, match=re.escape("unknown comparison operator: '??'")):
             _compare_numbers(1.0, "??", 1.0)
 
     def test_compare_numbers_all_ops(self) -> None:
         """Sweep every supported op so each branch is exercised."""
-        from mission.engine import _compare_numbers
+        from gco_mcp.mission.engine import _compare_numbers
 
         assert _compare_numbers(1.0, "<", 2.0) is True
         assert _compare_numbers(2.0, "<=", 2.0) is True
@@ -710,7 +706,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_missing_field_inconclusive(self) -> None:
         """No ``tool_results`` key in the Observation → inconclusive."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs"},  # type: ignore[arg-type]
@@ -721,7 +717,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_field_not_a_list_inconclusive(self) -> None:
         """``tool_results`` of the wrong shape → inconclusive."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs"},  # type: ignore[arg-type]
@@ -731,7 +727,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_no_match_unmet(self) -> None:
         """Non-matching entries → unmet, evidence reports the count."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs"},  # type: ignore[arg-type]
@@ -742,7 +738,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_status_not_ok_unmet(self) -> None:
         """A matching tool_name but non-ok _status does not count."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs"},  # type: ignore[arg-type]
@@ -753,7 +749,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_one_match_default_min_count_met(self) -> None:
         """A single matching entry meets the default ``min_count`` of 1."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs"},  # type: ignore[arg-type]
@@ -770,7 +766,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_min_count_not_met(self) -> None:
         """``min_count=3`` with one match → unmet."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs", "min_count": 3},  # type: ignore[arg-type]
@@ -784,7 +780,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_min_count_met(self) -> None:
         """Exactly ``min_count`` matches → met."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs", "min_count": 2},  # type: ignore[arg-type]
@@ -801,7 +797,7 @@ class TestEvaluatePhaseHelpers:
 
     def test_tool_call_succeeded_skips_non_dict_entries(self) -> None:
         """Defensive: non-dict entries in tool_results are ignored, not crashed on."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         result = MissionEngine._evaluate_tool_call_succeeded(
             {"tool_name": "find_docs"},  # type: ignore[arg-type]
@@ -821,7 +817,7 @@ class TestEngineCoerceStrategy:
     """Cover the strategy-coercion guard in MissionEngine."""
 
     def _make_engine(self):
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         async def _stub_dispatcher(_n: str, _a: dict, _c) -> dict:
             return {}
@@ -869,13 +865,13 @@ class TestSandboxRejections:
     """Exhaust the rejection branches in validate_script_ast."""
 
     def _reject(self, src: str, allowlist: list[str] | None = None) -> None:
-        from mission.sandbox import ScriptRejected, validate_script_ast
+        from gco_mcp.mission.sandbox import ScriptRejected, validate_script_ast
 
         with pytest.raises(ScriptRejected):
             validate_script_ast(src, allowlist or ["submit_job_sqs"])
 
     def _accept(self, src: str, allowlist: list[str] | None = None) -> None:
-        from mission.sandbox import validate_script_ast
+        from gco_mcp.mission.sandbox import validate_script_ast
 
         validate_script_ast(src, allowlist or ["submit_job_sqs"])
 
@@ -911,7 +907,7 @@ class TestSandboxRejections:
         the accept side means a future decision to reject lambdas has to
         update this test deliberately rather than slip through.
         """
-        from mission.sandbox import validate_script_ast
+        from gco_mcp.mission.sandbox import validate_script_ast
 
         assert validate_script_ast("f = lambda x: x + 1\n", ["submit_job_sqs"]) is None
         # Either acceptance or rejection is documented behaviour.
@@ -952,8 +948,8 @@ class TestPredicateOperators:
 
     def test_predicate_accepts_tuple_set_dict_literals(self) -> None:
         """Tuple, set and dict displays are accepted and build the literal values."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("(1, 2, 3)"), {}) == (1, 2, 3)
         assert E(P("{1, 2, 3}"), {}) == {1, 2, 3}
@@ -961,109 +957,109 @@ class TestPredicateOperators:
 
     def test_predicate_accepts_starred_unpacking_in_list(self) -> None:
         """Starred elements inside a list display splice their iterable."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("[*[1, 2], 3]"), {}) == [1, 2, 3]
 
     def test_predicate_accepts_arithmetic(self) -> None:
         """Arithmetic operators are accepted with normal precedence."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("(1 + 2) * 3 - 4 / 5"), {}) == 8.2
 
     def test_predicate_accepts_unary_minus(self) -> None:
         """Unary minus negates the subscripted observation value."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("-obs['x']"), {"x": 5}) == -5
 
     def test_predicate_accepts_bool_ops(self) -> None:
         """and / or chains short-circuit with Python semantics."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("True and False or True"), {}) is True
         assert E(P("True and False"), {}) is False
 
     def test_predicate_accepts_compare_chain(self) -> None:
         """Mixed < and <= chains evaluate as one conjunction."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("1 < 2 <= 3"), {}) is True
         assert E(P("1 < 2 <= 1"), {}) is False
 
     def test_predicate_accepts_ternary_if_expr(self) -> None:
         """Conditional expressions pick the branch by the test's truthiness."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("1 if True else 2"), {}) == 1
         assert E(P("1 if obs['flag'] else 2"), {"flag": False}) == 2
 
     def test_predicate_accepts_fstring(self) -> None:
         """f-strings are accepted and interpolate the observation."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("f'value is {obs}'"), {"a": 1}) == "value is {'a': 1}"
 
     def test_predicate_accepts_listcomp(self) -> None:
         """List comprehensions iterate the observation's keys."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("[x for x in obs]"), {"a": 1, "b": 2}) == ["a", "b"]
 
     def test_predicate_accepts_setcomp(self) -> None:
         """Set comprehensions iterate the observation's keys."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("{x for x in obs}"), {"a": 1, "b": 2}) == {"a", "b"}
 
     def test_predicate_accepts_genexpr(self) -> None:
         """Generator expressions are accepted and yield lazily."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         result = E(P("(x for x in obs)"), {"a": 1, "b": 2})
         assert list(result) == ["a", "b"]
 
     def test_predicate_accepts_dictcomp(self) -> None:
         """Dict comprehensions are accepted and build the mapping."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("{x: x for x in obs}"), {"a": 1}) == {"a": "a"}
 
     def test_predicate_rejects_async_comprehension(self) -> None:
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("[x async for x in obs]")
 
     def test_predicate_rejects_comprehension_target_shadowing_allowlist(self) -> None:
         """A comprehension target named ``obs`` shadows the data name → rejected."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("[obs for obs in [1, 2]]")
 
     def test_predicate_rejects_call_target_not_name(self) -> None:
         """Method calls outside the read-only allowlist are rejected."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("obs.something()")
 
     def test_predicate_accepts_dict_get_method(self) -> None:
         """The relaxed validator accepts ``.get(key, default)`` on any value, and it works."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         # Direct on obs.
         assert E(P("obs.get('errors', [])"), {}) == []
@@ -1077,8 +1073,8 @@ class TestPredicateOperators:
 
     def test_predicate_accepts_dict_keys_values_items(self) -> None:
         """The relaxed validator accepts ``.keys()`` / ``.values()`` / ``.items()`` and they iterate."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         obs = {"metrics": {"val_loss": 0.5}}
         assert E(P("any(k == 'val_loss' for k in obs['metrics'].keys())"), obs) is True
@@ -1088,7 +1084,7 @@ class TestPredicateOperators:
 
     def test_predicate_rejects_mutating_method(self) -> None:
         """Mutating dict / list methods are NOT in the read-only allowlist."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         for src in (
             "obs['xs'].append(1)",
@@ -1102,8 +1098,8 @@ class TestPredicateOperators:
 
     def test_predicate_accepts_startswith_method(self) -> None:
         """The read-only string prefix test is part of the method allowlist and evaluates."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         parsed = P("any(k.startswith('val_') for k in obs['metrics'].keys())")
         assert E(parsed, {"metrics": {"val_loss": 1}}) is True
@@ -1111,21 +1107,21 @@ class TestPredicateOperators:
 
     def test_predicate_rejects_read_only_method_outside_allowlist(self) -> None:
         """Read-only methods outside the explicit allowlist still reject."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("obs['xs'].count(0) > 0")
 
     def test_predicate_rejects_dunder_method(self) -> None:
         """Dunder method calls reject even though the receiver is allowed."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("obs.__class__()")
 
     def test_predicate_evaluates_dict_get_against_observation(self) -> None:
         """The new method-call shape evaluates correctly at runtime."""
-        from mission.predicate import evaluate_predicate, parse_predicate
+        from gco_mcp.mission.predicate import evaluate_predicate, parse_predicate
 
         ast_node = parse_predicate("any(r.get('_status') == 'ok' for r in obs['tool_results'])")
         assert (
@@ -1155,7 +1151,7 @@ class TestPredicateOperators:
         ``NameError: name 'str' is not defined`` at evaluation time
         because ``str`` lived only in the locals dict.
         """
-        from mission.predicate import evaluate_predicate, parse_predicate
+        from gco_mcp.mission.predicate import evaluate_predicate, parse_predicate
 
         ast_node = parse_predicate("any('gpu' in str(r).lower() for r in obs['tool_results'])")
         assert (
@@ -1175,7 +1171,7 @@ class TestPredicateOperators:
 
     def test_predicate_evaluates_int_float_bool_inside_genexpr(self) -> None:
         """Each type-coercion safe callable resolves from inside a comprehension."""
-        from mission.predicate import evaluate_predicate, parse_predicate
+        from gco_mcp.mission.predicate import evaluate_predicate, parse_predicate
 
         # int() inside a list comprehension
         ast_int = parse_predicate("sum(int(x) for x in obs['xs']) > 0")
@@ -1200,7 +1196,7 @@ class TestPredicateOperators:
         """
         import ast as _ast
 
-        from mission.predicate import evaluate_predicate
+        from gco_mcp.mission.predicate import evaluate_predicate
 
         # Hand-build the AST to bypass parse_predicate (which would
         # reject ``open`` at parse time). The point is to prove the
@@ -1211,22 +1207,22 @@ class TestPredicateOperators:
 
     def test_predicate_rejects_disallowed_callable(self) -> None:
         """Calling a name that isn't in the allowlist is rejected."""
-        from mission.predicate import PredicateRejected, parse_predicate
+        from gco_mcp.mission.predicate import PredicateRejected, parse_predicate
 
         with pytest.raises(PredicateRejected):
             parse_predicate("eval('1')")
 
     def test_predicate_accepts_call_with_kwargs(self) -> None:
         """``len`` is in the allowed callables and returns the observation size."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("len(obs)"), {"a": 1, "b": 2}) == 2
 
     def test_predicate_accepts_subscript_on_obs(self) -> None:
         """Nested subscripts on obs resolve through the observation."""
-        from mission.predicate import evaluate_predicate as E
-        from mission.predicate import parse_predicate as P
+        from gco_mcp.mission.predicate import evaluate_predicate as E
+        from gco_mcp.mission.predicate import parse_predicate as P
 
         assert E(P("obs['key']['nested']"), {"key": {"nested": "v"}}) == "v"
 
@@ -1240,7 +1236,7 @@ class TestFilesystemBackendLoadSession:
     """Cover the various ``load_session`` rejection paths."""
 
     def test_load_returns_none_for_unparseable_json(self, tmp_path: Path) -> None:
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         # Create a file that fails json.loads.
@@ -1249,7 +1245,7 @@ class TestFilesystemBackendLoadSession:
         assert backend.load_session("bad") is None
 
     def test_load_returns_none_for_non_dict_payload(self, tmp_path: Path) -> None:
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         bad = tmp_path / "list.json"
@@ -1259,7 +1255,7 @@ class TestFilesystemBackendLoadSession:
     def test_load_returns_none_for_unsupported_schema(self, tmp_path: Path) -> None:
         import json as _json
 
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         bad = tmp_path / "old.json"
@@ -1268,7 +1264,7 @@ class TestFilesystemBackendLoadSession:
 
     def test_list_sessions_skips_unreadable_files(self, tmp_path: Path) -> None:
         """A non-JSON file in the root directory is silently skipped."""
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         # Backend root must exist for list_sessions to scan.
@@ -1291,7 +1287,7 @@ class TestGetBackendResolution:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Unknown ``GCO_MISSION_STATE_BACKEND`` value falls back to filesystem."""
-        import mission.state as state_module
+        import gco_mcp.mission.state as state_module
 
         monkeypatch.setenv("GCO_MISSION_STATE_BACKEND", "redis")
         monkeypatch.setattr(state_module, "_BACKEND_INSTANCE", None)
@@ -1301,7 +1297,7 @@ class TestGetBackendResolution:
         monkeypatch.setattr(state_module, "_BACKEND_INSTANCE", None)
 
     def test_filesystem_env_resolves(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import mission.state as state_module
+        import gco_mcp.mission.state as state_module
 
         monkeypatch.setenv("GCO_MISSION_STATE_BACKEND", "filesystem")
         monkeypatch.setattr(state_module, "_BACKEND_INSTANCE", None)
@@ -1327,7 +1323,7 @@ class TestToolsMissionHelpers:
         # Re-import to pick up the gated body.
         import importlib
 
-        import tools.mission as tm
+        import gco_mcp.tools.mission as tm
 
         # When the module imports under the flag set, the helper is
         # bound at module level inside the ``if is_enabled`` block.
@@ -1354,7 +1350,7 @@ class TestToolsMissionHelpers:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
-        from mission._engine_factory import remaining_wall_clock_seconds
+        from gco_mcp.mission._engine_factory import remaining_wall_clock_seconds
 
         assert remaining_wall_clock_seconds({"budget": {}}) is None
 
@@ -1362,7 +1358,7 @@ class TestToolsMissionHelpers:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
-        from mission._engine_factory import remaining_wall_clock_seconds
+        from gco_mcp.mission._engine_factory import remaining_wall_clock_seconds
 
         assert remaining_wall_clock_seconds({"budget": {"max_wall_clock_seconds": 600}}) == 600.0
 
@@ -1371,7 +1367,7 @@ class TestToolsMissionHelpers:
     ) -> None:
         """A malformed ``started_at`` falls back to the full cap."""
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
-        from mission._engine_factory import remaining_wall_clock_seconds
+        from gco_mcp.mission._engine_factory import remaining_wall_clock_seconds
 
         # ``started_at`` is not ISO-formatted, so fromisoformat raises
         # and the helper returns the full cap.
@@ -1390,12 +1386,12 @@ class TestSandboxValidatorExtraBranches:
     """Hit the visitor branches that the existing suite does not exercise."""
 
     def _accept(self, src: str, allowlist: list[str] | None = None) -> None:
-        from mission.sandbox import validate_script_ast
+        from gco_mcp.mission.sandbox import validate_script_ast
 
         validate_script_ast(src, allowlist or ["submit_job_sqs"])
 
     def _reject(self, src: str, allowlist: list[str] | None = None) -> None:
-        from mission.sandbox import ScriptRejected, validate_script_ast
+        from gco_mcp.mission.sandbox import ScriptRejected, validate_script_ast
 
         with pytest.raises(ScriptRejected):
             validate_script_ast(src, allowlist or ["submit_job_sqs"])
@@ -1562,43 +1558,43 @@ class TestSandboxEnvHelpers:
     """Cover the env-parser helpers in sandbox.py."""
 
     def test_int_env_default_when_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _int_env
+        from gco_mcp.mission.sandbox import _int_env
 
         monkeypatch.delenv("GCO_TEST_INT_NAME", raising=False)
         assert _int_env("GCO_TEST_INT_NAME", 42) == 42
 
     def test_int_env_empty_falls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _int_env
+        from gco_mcp.mission.sandbox import _int_env
 
         monkeypatch.setenv("GCO_TEST_INT_NAME", "  ")
         assert _int_env("GCO_TEST_INT_NAME", 42) == 42
 
     def test_int_env_invalid_falls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _int_env
+        from gco_mcp.mission.sandbox import _int_env
 
         monkeypatch.setenv("GCO_TEST_INT_NAME", "not-a-number")
         assert _int_env("GCO_TEST_INT_NAME", 42) == 42
 
     def test_int_env_parses_valid(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _int_env
+        from gco_mcp.mission.sandbox import _int_env
 
         monkeypatch.setenv("GCO_TEST_INT_NAME", "13")
         assert _int_env("GCO_TEST_INT_NAME", 42) == 13
 
     def test_float_env_default_when_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _float_env
+        from gco_mcp.mission.sandbox import _float_env
 
         monkeypatch.delenv("GCO_TEST_FLOAT_NAME", raising=False)
         assert _float_env("GCO_TEST_FLOAT_NAME", 1.5) == 1.5
 
     def test_float_env_invalid_falls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _float_env
+        from gco_mcp.mission.sandbox import _float_env
 
         monkeypatch.setenv("GCO_TEST_FLOAT_NAME", "x")
         assert _float_env("GCO_TEST_FLOAT_NAME", 1.5) == 1.5
 
     def test_float_env_parses_valid(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from mission.sandbox import _float_env
+        from gco_mcp.mission.sandbox import _float_env
 
         monkeypatch.setenv("GCO_TEST_FLOAT_NAME", "0.25")
         assert _float_env("GCO_TEST_FLOAT_NAME", 1.5) == 0.25
@@ -1614,7 +1610,7 @@ class TestAuditReplayShapes:
 
     def test_replay_handles_orphan_phase_entries(self) -> None:
         """Phase entries with no closing verdict are flushed at end-of-stream."""
-        from mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
 
         entries = [
             {
@@ -1634,7 +1630,7 @@ class TestAuditReplayShapes:
 
     def test_replay_skips_entries_for_other_session(self) -> None:
         """Entries for a different session are filtered out."""
-        from mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
 
         entries = [
             {
@@ -1652,7 +1648,7 @@ class TestAuditReplayShapes:
 
     def test_replay_handles_iteration_jump_without_verdict(self) -> None:
         """A new iteration arriving before the prior closes flushes the prior."""
-        from mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
 
         entries = [
             {
@@ -1680,7 +1676,7 @@ class TestAuditReplayShapes:
 
     def test_replay_handles_verdict_only_synthetic_iteration(self) -> None:
         """A verdict event with no phase events reads its iteration index from itself."""
-        from mission.audit import EVENT_TYPE_VERDICT, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_VERDICT, replay_audit_entries
 
         entries = [
             {
@@ -1698,7 +1694,7 @@ class TestAuditReplayShapes:
 
     def test_replay_collector_clear(self) -> None:
         """``MissionAuditCollectorHandler.clear`` empties the buffer."""
-        from mission.audit import MissionAuditCollectorHandler
+        from gco_mcp.mission.audit import MissionAuditCollectorHandler
 
         handler = MissionAuditCollectorHandler(capacity=10)
         handler._buffer.append({"x": 1})
@@ -1710,7 +1706,7 @@ class TestAuditReplayShapes:
         """Audit entries from non-Mission emitters are dropped on emit."""
         import logging
 
-        from mission.audit import MissionAuditCollectorHandler
+        from gco_mcp.mission.audit import MissionAuditCollectorHandler
 
         handler = MissionAuditCollectorHandler(capacity=10)
         # Build a LogRecord whose message is non-Mission JSON.
@@ -1730,7 +1726,7 @@ class TestAuditReplayShapes:
         """Non-JSON audit messages are silently dropped."""
         import logging
 
-        from mission.audit import MissionAuditCollectorHandler
+        from gco_mcp.mission.audit import MissionAuditCollectorHandler
 
         handler = MissionAuditCollectorHandler(capacity=10)
         record = logging.LogRecord(
@@ -1749,7 +1745,7 @@ class TestAuditReplayShapes:
         """JSON-array audit messages are dropped."""
         import logging
 
-        from mission.audit import MissionAuditCollectorHandler
+        from gco_mcp.mission.audit import MissionAuditCollectorHandler
 
         handler = MissionAuditCollectorHandler(capacity=10)
         record = logging.LogRecord(
@@ -1781,14 +1777,14 @@ class TestCLITableOutput:
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
         monkeypatch.setenv("HOME", str(tmp_path))
         # Reset the module-level backend cache so the env honors HOME.
-        import mission.state as state_module
+        import gco_mcp.mission.state as state_module
 
         monkeypatch.setattr(state_module, "_BACKEND_INSTANCE", None)
 
     def _seed_session(self, tmp_path: Path, status: str = "running") -> str:
         """Seed a session via the FilesystemBackend at ``tmp_path``."""
-        from mission import SCHEMA_VERSION
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path / ".gco" / "missions")
         session_id = "mission-test-cli-cov"
@@ -1968,7 +1964,7 @@ class TestAuditEmitters:
 
     def _capture(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         """Swap the audit logger's emitter for a list-collecting handler."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured: list[str] = []
 
@@ -1986,7 +1982,7 @@ class TestAuditEmitters:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """A successful phase event does not carry an error_message."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_phase_event(
@@ -2010,7 +2006,7 @@ class TestAuditEmitters:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """error_message is capped at 200 characters."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         long_err = "x" * 500
@@ -2035,7 +2031,7 @@ class TestAuditEmitters:
         """revision_rationale lands on the entry only when truthy."""
         import json as _json
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_verdict_event(
@@ -2065,7 +2061,7 @@ class TestAuditEmitters:
         """An integer second arg routes to iteration_index."""
         import json as _json
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_sampling_event(
@@ -2090,7 +2086,7 @@ class TestAuditEmitters:
         """A non-empty str second arg routes to sampling_context."""
         import json as _json
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_sampling_event(
@@ -2111,7 +2107,7 @@ class TestAuditEmitters:
         """``None`` second arg omits both routing fields."""
         import json as _json
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_sampling_event(
@@ -2132,7 +2128,7 @@ class TestAuditEmitters:
         """validation_error is capped at 200 chars."""
         import json as _json
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_sampling_event(
@@ -2153,7 +2149,7 @@ class TestAuditEmitters:
         """error_message present only when supplied."""
         import json as _json
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         captured = self._capture(monkeypatch)
         mission_audit.emit_script_call_event(
@@ -2193,7 +2189,7 @@ class TestAuditCollector:
 
     def test_install_collector_idempotent(self) -> None:
         """install_collector returns the same handler on repeat calls."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         first = mission_audit.install_collector()
         second = mission_audit.install_collector()
@@ -2221,7 +2217,7 @@ class TestAuditCollector:
         """
         import logging
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         # Reset the module-level collector cache and the logger level
         # before each scenario; otherwise the first call's side
@@ -2257,7 +2253,7 @@ class TestAuditCollector:
         """Non-Mission audit JSON does not land in the buffer."""
         import logging as _logging
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         handler = mission_audit.MissionAuditCollectorHandler(capacity=100)
         rec = _logging.LogRecord(
@@ -2276,7 +2272,7 @@ class TestAuditCollector:
         """A non-dict JSON payload (e.g. a list) is silently dropped."""
         import logging as _logging
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         handler = mission_audit.MissionAuditCollectorHandler(capacity=100)
         rec = _logging.LogRecord(
@@ -2295,7 +2291,7 @@ class TestAuditCollector:
         """A non-JSON log message does not raise."""
         import logging as _logging
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         handler = mission_audit.MissionAuditCollectorHandler(capacity=100)
         rec = _logging.LogRecord(
@@ -2314,7 +2310,7 @@ class TestAuditCollector:
         """clear() empties the ring buffer."""
         import logging as _logging
 
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         handler = mission_audit.MissionAuditCollectorHandler(capacity=100)
         rec = _logging.LogRecord(
@@ -2338,7 +2334,7 @@ class TestAuditCollector:
 
     def test_replay_handles_orphan_phase_when_iteration_advances(self) -> None:
         """A phase from iter N+1 arriving before iter N's verdict flushes iter N."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         entries = [
             {
@@ -2369,7 +2365,7 @@ class TestAuditCollector:
 
     def test_replay_filters_other_session_ids(self) -> None:
         """Entries with a different session_id are excluded from the result."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         entries = [
             {
@@ -2386,7 +2382,7 @@ class TestAuditCollector:
 
     def test_replay_handles_ill_formed_entry_objects(self) -> None:
         """Non-dict entries are silently filtered out."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         # A mix of dicts and non-dicts; only the matching dict survives.
         entries: list[Any] = [
@@ -2414,7 +2410,7 @@ class TestFinalReportTemplates:
     """Exercise the deterministic ``lessons`` / ``recommended_followups`` paths."""
 
     def _base_session(self) -> dict[str, Any]:
-        from mission.types import SCHEMA_VERSION
+        from gco_mcp.mission.types import SCHEMA_VERSION
 
         return {
             "version": SCHEMA_VERSION,
@@ -2435,7 +2431,7 @@ class TestFinalReportTemplates:
 
     def test_lessons_truncates_long_directive(self) -> None:
         """Directives over 240 chars are truncated in the templated lessons."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         session["directive_text"] = "x" * 500
@@ -2447,7 +2443,7 @@ class TestFinalReportTemplates:
 
     def test_followups_for_max_iterations(self) -> None:
         """Verdict reason ``max_iterations`` produces tailored followups."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         report = build_deterministic_report(session, "terminate", "max_iterations")
@@ -2456,7 +2452,7 @@ class TestFinalReportTemplates:
 
     def test_followups_for_max_wall_clock(self) -> None:
         """Verdict reason ``max_wall_clock`` produces tailored followups."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         report = build_deterministic_report(session, "terminate", "max_wall_clock")
@@ -2465,7 +2461,7 @@ class TestFinalReportTemplates:
 
     def test_followups_for_no_progress(self) -> None:
         """Verdict reason ``no_progress`` produces tailored followups."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         report = build_deterministic_report(session, "terminate", "no_progress")
@@ -2474,7 +2470,7 @@ class TestFinalReportTemplates:
 
     def test_followups_for_user_abort(self) -> None:
         """Verdict reason ``user_abort`` mentions mission_resume."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         report = build_deterministic_report(session, "terminate", "user_abort")
@@ -2483,7 +2479,7 @@ class TestFinalReportTemplates:
 
     def test_followups_for_unknown_reason_falls_back(self) -> None:
         """An unrecognised reason produces the generic suggestion."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         # An unknown reason flows through the else branch.
@@ -2493,7 +2489,7 @@ class TestFinalReportTemplates:
 
     def test_followups_for_completion_carries_completion_path(self) -> None:
         """Verdict ``complete`` produces success-flavour followups."""
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         report = build_deterministic_report(session, "complete", "criteria_met")
@@ -2502,7 +2498,7 @@ class TestFinalReportTemplates:
 
     def test_safe_invoke_sampler_swallows_exception(self) -> None:
         """A sampler that raises returns None; deterministic templates persist."""
-        from mission.final_report import _safely_invoke_sampler
+        from gco_mcp.mission.final_report import _safely_invoke_sampler
 
         def _bad_sampler(_session: Any, _v: Any, _r: Any) -> dict[str, Any] | None:
             raise RuntimeError("boom")
@@ -2512,7 +2508,7 @@ class TestFinalReportTemplates:
 
     def test_safe_invoke_sampler_rejects_non_dict(self) -> None:
         """A sampler returning a non-dict is treated as failure."""
-        from mission.final_report import _safely_invoke_sampler
+        from gco_mcp.mission.final_report import _safely_invoke_sampler
 
         def _list_sampler(_s: Any, _v: Any, _r: Any) -> Any:
             return ["lessons-list", "as-list-instead-of-dict"]
@@ -2524,7 +2520,7 @@ class TestFinalReportTemplates:
 
     def test_apply_overlay_drops_malformed_followups(self) -> None:
         """A malformed ``recommended_followups`` value is silently dropped."""
-        from mission.final_report import _apply_sampler_overlay
+        from gco_mcp.mission.final_report import _apply_sampler_overlay
 
         report: dict[str, Any] = {"lessons": "L", "recommended_followups": ["a"]}
         # followups must be a list of strings — non-list overlays don't replace.
@@ -2556,9 +2552,9 @@ class TestToolsMissionHelpersExtended:
         import importlib
         import sys as _sys
 
-        if "tools.mission" in _sys.modules:
-            del _sys.modules["tools.mission"]
-        tools_mission = importlib.import_module("tools.mission")
+        if "gco_mcp.tools.mission" in _sys.modules:
+            del _sys.modules["gco_mcp.tools.mission"]
+        tools_mission = importlib.import_module("gco_mcp.tools.mission")
         session = {
             "session_id": "s",
             "criteria": [
@@ -2576,9 +2572,9 @@ class TestToolsMissionHelpersExtended:
         import importlib
         import sys as _sys
 
-        if "tools.mission" in _sys.modules:
-            del _sys.modules["tools.mission"]
-        tools_mission = importlib.import_module("tools.mission")
+        if "gco_mcp.tools.mission" in _sys.modules:
+            del _sys.modules["gco_mcp.tools.mission"]
+        tools_mission = importlib.import_module("gco_mcp.tools.mission")
         iterations = [
             {
                 "iteration_index": 0,
@@ -2595,7 +2591,7 @@ class TestToolsMissionHelpersExtended:
     ) -> None:
         """A pending session reports the full cap as remaining."""
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
-        from mission._engine_factory import remaining_wall_clock_seconds
+        from gco_mcp.mission._engine_factory import remaining_wall_clock_seconds
 
         session = {"budget": {"max_wall_clock_seconds": 100}}
         assert remaining_wall_clock_seconds(session) == 100.0
@@ -2605,7 +2601,7 @@ class TestToolsMissionHelpersExtended:
     ) -> None:
         """A session with no wall-clock cap returns ``None``."""
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
-        from mission._engine_factory import remaining_wall_clock_seconds
+        from gco_mcp.mission._engine_factory import remaining_wall_clock_seconds
 
         session = {"budget": {}}
         assert remaining_wall_clock_seconds(session) is None
@@ -2615,7 +2611,7 @@ class TestToolsMissionHelpersExtended:
     ) -> None:
         """A malformed started_at string falls back to the full cap."""
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
-        from mission._engine_factory import remaining_wall_clock_seconds
+        from gco_mcp.mission._engine_factory import remaining_wall_clock_seconds
 
         session = {
             "budget": {"max_wall_clock_seconds": 100},
@@ -2635,7 +2631,7 @@ class TestResourcesSelfHelpers:
 
     def test_make_not_found_returns_exception_subclass(self) -> None:
         """``_make_not_found`` always returns something raisable."""
-        from resources.self import _make_not_found
+        from gco_mcp.resources.self import _make_not_found
 
         exc = _make_not_found("missing-thing")
         assert isinstance(exc, Exception)
@@ -2643,7 +2639,7 @@ class TestResourcesSelfHelpers:
 
     def test_source_info_for_unknown_callable(self) -> None:
         """Built-in callables return (None, None) without raising."""
-        from resources.self import _source_info_for_fn
+        from gco_mcp.resources.self import _source_info_for_fn
 
         # Built-ins have no source file → both halves are None.
         path, line = _source_info_for_fn(len)
@@ -2652,7 +2648,7 @@ class TestResourcesSelfHelpers:
 
     def test_source_info_for_function_returns_path_and_line(self) -> None:
         """A defined Python function resolves to (path, line) tuple."""
-        from resources.self import _source_info_for_fn
+        from gco_mcp.resources.self import _source_info_for_fn
 
         def _local() -> None:  # pragma: no cover - body intentionally not run
             pass
@@ -2665,7 +2661,7 @@ class TestResourcesSelfHelpers:
 
     def test_tool_to_dict_handles_tool_without_tags(self) -> None:
         """A tool object with no ``tags`` attribute produces an empty list."""
-        from resources.self import _tool_to_dict
+        from gco_mcp.resources.self import _tool_to_dict
 
         class _FakeTool:
             name = "fake_tool"
@@ -2678,7 +2674,7 @@ class TestResourcesSelfHelpers:
 
     def test_resource_to_dict_handles_missing_attrs(self) -> None:
         """A resource object missing every optional attr still maps cleanly."""
-        from resources.self import _resource_to_dict
+        from gco_mcp.resources.self import _resource_to_dict
 
         class _FakeResource:
             uri = "fake://r/1"
@@ -2692,7 +2688,7 @@ class TestResourcesSelfHelpers:
 
     def test_template_to_dict_handles_missing_attrs(self) -> None:
         """A template object missing every optional attr still maps cleanly."""
-        from resources.self import _template_to_dict
+        from gco_mcp.resources.self import _template_to_dict
 
         class _FakeTpl:
             uri_template = "fake://t/{id}"
@@ -2709,14 +2705,14 @@ class TestResourcesSelfHelpers:
         import asyncio
         from unittest.mock import patch
 
-        from resources import self as self_mod
+        from gco_mcp.resources import self as self_mod
 
         async def _broken(*_args: Any, **_kwargs: Any) -> Any:
             raise RuntimeError("registry down")
 
         # The function imports server.mcp lazily; patch on the resolved
         # module attribute.
-        with patch("server.mcp._list_tools", side_effect=_broken):
+        with patch("gco_mcp.server.mcp._list_tools", side_effect=_broken):
             result = asyncio.run(self_mod._list_tools_async())
         assert result == []
 
@@ -2725,15 +2721,15 @@ class TestResourcesSelfHelpers:
         import asyncio
         from unittest.mock import patch
 
-        from resources import self as self_mod
+        from gco_mcp.resources import self as self_mod
 
         async def _broken(*_args: Any, **_kwargs: Any) -> Any:
             raise RuntimeError("registry down")
 
         with (
-            patch("server.mcp._list_resources", side_effect=_broken),
+            patch("gco_mcp.server.mcp._list_resources", side_effect=_broken),
             patch(
-                "server.mcp._list_resource_templates",
+                "gco_mcp.server.mcp._list_resource_templates",
                 side_effect=_broken,
             ),
         ):
@@ -2756,7 +2752,7 @@ class TestResourcesMissionAuditReplay:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """When the collector has phase + verdict events, the replay returns iterations."""
-        from mission import audit as mission_audit
+        from gco_mcp.mission import audit as mission_audit
 
         # Install a fresh collector and seed it with one well-formed iteration's worth.
         handler = mission_audit.MissionAuditCollectorHandler(capacity=100)
@@ -2783,7 +2779,7 @@ class TestResourcesMissionAuditReplay:
 
         monkeypatch.setattr(mission_audit, "_COLLECTOR", handler)
 
-        from resources.mission import _session_audit_replay_resource
+        from gco_mcp.resources.mission import _session_audit_replay_resource
 
         body = _session_audit_replay_resource("session-replay")
         import json as _json
@@ -2803,7 +2799,7 @@ class TestDecideEdges:
     """Cover the rare branches in ``decide.py``."""
 
     def _make_session(self, **overrides: Any) -> dict[str, Any]:
-        from mission.types import SCHEMA_VERSION
+        from gco_mcp.mission.types import SCHEMA_VERSION
 
         base = {
             "version": SCHEMA_VERSION,
@@ -2850,7 +2846,7 @@ class TestDecideEdges:
         from datetime import UTC as _UTC
         from datetime import datetime as _dt
 
-        from mission.decide import decide_verdict
+        from gco_mcp.mission.decide import decide_verdict
 
         session = self._make_session()
         iteration = self._make_iteration()
@@ -2865,7 +2861,7 @@ class TestDecideEdges:
 
     def test_revision_rationale_uses_request_token_for_non_heuristic(self) -> None:
         """When the heuristic is not firing, the template uses the strategy_review fallback."""
-        from mission.decide import build_revision_rationale_template
+        from gco_mcp.mission.decide import build_revision_rationale_template
 
         session = self._make_session()
         iteration = self._make_iteration()
@@ -2876,7 +2872,7 @@ class TestDecideEdges:
 
     def test_revision_rationale_handles_scripted_strategy(self) -> None:
         """The strategy-summary line names the script when no tool_calls are present."""
-        from mission.decide import build_revision_rationale_template
+        from gco_mcp.mission.decide import build_revision_rationale_template
 
         session = self._make_session()
         iteration = self._make_iteration()
@@ -2914,7 +2910,7 @@ class TestCadenceResolver:
     def test_every_iteration_always_true(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("every_iteration")
         for idx in (0, 1, 2, 3):
@@ -2923,7 +2919,7 @@ class TestCadenceResolver:
     def test_every_n_iterations_third_iteration_fires(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("every_n_iterations", n=3)
         # 0-indexed: 0, 1, 2 — fires on 2.
@@ -2934,7 +2930,7 @@ class TestCadenceResolver:
     def test_every_t_seconds_no_prior_checkpoint(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("every_t_seconds", t=60)
         assert should_evaluate_now(session, 0, datetime(2025, 1, 1, tzinfo=UTC)) is True
@@ -2942,7 +2938,7 @@ class TestCadenceResolver:
     def test_every_t_seconds_with_prior_within_window(self) -> None:
         from datetime import UTC, datetime, timedelta
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("every_t_seconds", t=60)
         now = datetime(2025, 1, 1, 0, 0, 0, tzinfo=UTC)
@@ -2953,7 +2949,7 @@ class TestCadenceResolver:
     def test_every_t_seconds_with_prior_beyond_window(self) -> None:
         from datetime import UTC, datetime, timedelta
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("every_t_seconds", t=60)
         now = datetime(2025, 1, 1, 0, 0, 0, tzinfo=UTC)
@@ -2965,7 +2961,7 @@ class TestCadenceResolver:
         """A naive ``last_checkpoint_at`` is treated as UTC."""
         from datetime import UTC, datetime, timedelta
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("every_t_seconds", t=60)
         now = datetime(2025, 1, 1, 0, 0, 0, tzinfo=UTC)
@@ -2978,7 +2974,7 @@ class TestCadenceResolver:
     def test_on_event_no_iterations(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("on_event", event_name="trigger")
         assert should_evaluate_now(session, 0, datetime(2025, 1, 1, tzinfo=UTC)) is False
@@ -2986,7 +2982,7 @@ class TestCadenceResolver:
     def test_on_event_no_observation(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("on_event", event_name="trigger")
         session["iterations"] = [{"iteration_index": 0}]
@@ -2995,7 +2991,7 @@ class TestCadenceResolver:
     def test_on_event_match(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("on_event", event_name="trigger")
         session["iterations"] = [
@@ -3009,7 +3005,7 @@ class TestCadenceResolver:
     def test_on_event_no_match(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("on_event", event_name="trigger")
         session["iterations"] = [
@@ -3023,7 +3019,7 @@ class TestCadenceResolver:
     def test_unknown_kind_raises(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import should_evaluate_now
+        from gco_mcp.mission.checkpoints import should_evaluate_now
 
         session = self._make_session("invalid_kind")
         with pytest.raises(
@@ -3034,7 +3030,7 @@ class TestCadenceResolver:
     def test_mark_checkpoint(self) -> None:
         from datetime import UTC, datetime
 
-        from mission.checkpoints import mark_checkpoint
+        from gco_mcp.mission.checkpoints import mark_checkpoint
 
         session: dict[str, Any] = self._make_session("every_iteration")
         now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -3051,7 +3047,7 @@ class TestSelfResourcesHelpers:
     """Cover helper branches in resources/self.py."""
 
     def test_make_not_found_returns_exception(self) -> None:
-        from resources.self import _make_not_found
+        from gco_mcp.resources.self import _make_not_found
 
         exc = _make_not_found("oops")
         assert isinstance(exc, Exception)
@@ -3059,7 +3055,7 @@ class TestSelfResourcesHelpers:
 
     def test_source_info_for_lambda(self) -> None:
         """A lambda has source info — the helper returns sensible values."""
-        from resources.self import _source_info_for_fn
+        from gco_mcp.resources.self import _source_info_for_fn
 
         my_fn = lambda: 1  # noqa: E731 - intentional test fixture
         rel_path, line = _source_info_for_fn(my_fn)
@@ -3068,7 +3064,7 @@ class TestSelfResourcesHelpers:
 
     def test_source_info_for_builtin_returns_none(self) -> None:
         """Built-ins have no source location."""
-        from resources.self import _source_info_for_fn
+        from gco_mcp.resources.self import _source_info_for_fn
 
         rel_path, line = _source_info_for_fn(len)
         assert rel_path is None
@@ -3146,7 +3142,7 @@ class TestFinalReportBranches:
         }
 
     def test_build_deterministic_report_complete(self) -> None:
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         report = build_deterministic_report(session, "complete", "criteria_met")
@@ -3155,7 +3151,7 @@ class TestFinalReportBranches:
         assert report["final_verdict_reason"] == "criteria_met"
 
     def test_build_deterministic_report_terminate(self) -> None:
-        from mission.final_report import build_deterministic_report
+        from gco_mcp.mission.final_report import build_deterministic_report
 
         session = self._base_session()
         session["status"] = "terminated"
@@ -3167,8 +3163,8 @@ class TestFinalReportBranches:
         assert report["final_verdict_reason"] == "no_progress"
 
     def test_write_final_report_writes_to_filesystem(self, tmp_path: Path) -> None:
-        from mission.final_report import write_final_report
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.final_report import write_final_report
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         session = self._base_session()
@@ -3205,9 +3201,9 @@ class TestToolDispatcherUnwrap:
         monkeypatch.setenv("GCO_ENABLE_MISSION", "true")
         import importlib
 
-        if "tools.mission" in sys.modules:
-            del sys.modules["tools.mission"]
-        return importlib.import_module("tools.mission")
+        if "gco_mcp.tools.mission" in sys.modules:
+            del sys.modules["gco_mcp.tools.mission"]
+        return importlib.import_module("gco_mcp.tools.mission")
 
     def test_structured_content_dict_returned_verbatim(
         self, monkeypatch: pytest.MonkeyPatch
@@ -3293,8 +3289,8 @@ class TestFilesystemBackendListEdgeCases:
 
     def test_list_sessions_skips_report_files(self, tmp_path: Path) -> None:
         """``.report.json`` siblings are filtered out — they aren't sessions."""
-        from mission import SCHEMA_VERSION
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import SCHEMA_VERSION
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         session = {
@@ -3324,7 +3320,7 @@ class TestFilesystemBackendListEdgeCases:
 
     def test_list_sessions_skips_corrupt_files(self, tmp_path: Path) -> None:
         """A non-JSON .json file under root is skipped, not raised."""
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         # Drop a malformed file.
@@ -3338,7 +3334,7 @@ class TestFilesystemBackendListEdgeCases:
         """Files with unsupported schema versions are skipped."""
         import json as _json
 
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         # Write a structurally-valid file with an unknown version.
@@ -3359,7 +3355,7 @@ class TestFilesystemBackendListEdgeCases:
 
     def test_list_sessions_skips_non_object_payloads(self, tmp_path: Path) -> None:
         """A JSON file whose root is a list/string/etc. is skipped."""
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         # Drop a list-rooted JSON file.
@@ -3370,7 +3366,7 @@ class TestFilesystemBackendListEdgeCases:
 
     def test_delete_session_returns_false_when_root_missing(self, tmp_path: Path) -> None:
         """Deleting from a never-initialised backend returns False."""
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission.state import FilesystemBackend
 
         # Point at a directory that doesn't exist yet.
         backend = FilesystemBackend(root=tmp_path / "nonexistent_root")
@@ -3396,7 +3392,7 @@ class TestEngineFactory:
         """The stub dispatcher echoes the call args under a canned ok envelope."""
         import asyncio
 
-        from mission._engine_factory import make_stub_dispatcher
+        from gco_mcp.mission._engine_factory import make_stub_dispatcher
 
         dispatcher = make_stub_dispatcher()
         result = asyncio.run(dispatcher("find_examples", {"query": "gpu"}, None))
@@ -3409,7 +3405,7 @@ class TestEngineFactory:
 
     def test_build_sampling_callable_returns_none_when_sampling_off(self) -> None:
         """A session with ``use_sampling=False`` skips the sampler wiring."""
-        from mission._engine_factory import _build_sampling_callable
+        from gco_mcp.mission._engine_factory import _build_sampling_callable
 
         result = _build_sampling_callable(
             {"use_sampling": False},
@@ -3421,7 +3417,7 @@ class TestEngineFactory:
 
     def test_build_sampling_callable_returns_none_when_backend_resolved_none(self) -> None:
         """``sampling_backend_resolved="none"`` short-circuits to no sampler."""
-        from mission._engine_factory import _build_sampling_callable
+        from gco_mcp.mission._engine_factory import _build_sampling_callable
 
         result = _build_sampling_callable(
             {"use_sampling": True, "sampling_backend_resolved": "none"},
@@ -3433,7 +3429,7 @@ class TestEngineFactory:
 
     def test_build_sandbox_runner_returns_none_when_flag_off(self) -> None:
         """Sandbox runner stays ``None`` when ``allow_scripted_strategies`` is off."""
-        from mission._engine_factory import _build_sandbox_runner
+        from gco_mcp.mission._engine_factory import _build_sandbox_runner
 
         result = _build_sandbox_runner(
             {"allow_scripted_strategies": False, "tool_allowlist": ["t"]}
@@ -3446,7 +3442,7 @@ class TestEngineFactory:
         """``fetch_registered_tool_metadata`` tolerates an empty registry."""
         import asyncio
 
-        from mission import _engine_factory
+        from gco_mcp.mission import _engine_factory
 
         # Patch in a fake mcp object whose _list_tools returns []
         class _Fake:
@@ -3458,7 +3454,7 @@ class TestEngineFactory:
         import sys as _sys
 
         # Stash and replace ``server.mcp`` for the call.
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original_mcp = server_module.mcp
         server_module.mcp = _Fake()  # type: ignore[assignment]
@@ -3476,13 +3472,13 @@ class TestEngineFactory:
         """A ``_list_tools`` that raises is swallowed into ``({}, {})``."""
         import asyncio
 
-        from mission import _engine_factory
+        from gco_mcp.mission import _engine_factory
 
         class _Boom:
             async def _list_tools(self) -> list[Any]:
                 raise RuntimeError("registry unavailable")
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original_mcp = server_module.mcp
         server_module.mcp = _Boom()  # type: ignore[assignment]
@@ -3497,7 +3493,7 @@ class TestEngineFactory:
         """``use_stub_dispatcher=True`` returns the stub + no sampler."""
         import asyncio
 
-        from mission._engine_factory import build_engine_dependencies
+        from gco_mcp.mission._engine_factory import build_engine_dependencies
 
         deps = asyncio.run(
             build_engine_dependencies(
@@ -3519,10 +3515,10 @@ class TestEngineFactory:
         """``build_mission_engine`` returns a usable MissionEngine in dry-run mode."""
         import asyncio
 
-        from mission import state as mission_state
-        from mission._engine_factory import build_mission_engine
-        from mission.engine import MissionEngine
-        from mission.state import FilesystemBackend
+        from gco_mcp.mission import state as mission_state
+        from gco_mcp.mission._engine_factory import build_mission_engine
+        from gco_mcp.mission.engine import MissionEngine
+        from gco_mcp.mission.state import FilesystemBackend
 
         backend = FilesystemBackend(root=tmp_path)
         original = mission_state._BACKEND_INSTANCE
@@ -3554,13 +3550,13 @@ class TestEngineFactoryLiveDispatcher:
         """An unknown tool name raises ``RuntimeError``."""
         import asyncio
 
-        from mission._engine_factory import _live_dispatch_tool
+        from gco_mcp.mission._engine_factory import _live_dispatch_tool
 
         class _FakeMCP:
             async def get_tool(self, name: str) -> Any:
                 return None
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original = server_module.mcp
         server_module.mcp = _FakeMCP()  # type: ignore[assignment]
@@ -3574,7 +3570,7 @@ class TestEngineFactoryLiveDispatcher:
         """FastMCP ``is_error`` results must become failed engine calls."""
         import asyncio
 
-        from mission._engine_factory import MissionToolResultError, _live_dispatch_tool
+        from gco_mcp.mission._engine_factory import MissionToolResultError, _live_dispatch_tool
 
         class _Block:
             text = '{"code": "access_denied", "message": "not authorized"}'
@@ -3592,7 +3588,7 @@ class TestEngineFactoryLiveDispatcher:
             async def get_tool(self, name: str) -> Any:
                 return _FakeTool()
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original = server_module.mcp
         server_module.mcp = _FakeMCP()  # type: ignore[assignment]
@@ -3614,7 +3610,7 @@ class TestEngineFactoryLiveDispatcher:
         """A ToolResult with structured_content returns it verbatim."""
         import asyncio
 
-        from mission._engine_factory import _live_dispatch_tool
+        from gco_mcp.mission._engine_factory import _live_dispatch_tool
 
         class _Result:
             structured_content = {"hits": ["a", "b"]}
@@ -3628,7 +3624,7 @@ class TestEngineFactoryLiveDispatcher:
             async def get_tool(self, name: str) -> Any:
                 return _FakeTool()
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original = server_module.mcp
         server_module.mcp = _FakeMCP()  # type: ignore[assignment]
@@ -3642,7 +3638,7 @@ class TestEngineFactoryLiveDispatcher:
         """Falls back to JSON-parsing the first content block's text."""
         import asyncio
 
-        from mission._engine_factory import _live_dispatch_tool
+        from gco_mcp.mission._engine_factory import _live_dispatch_tool
 
         class _Block:
             text = '{"region": "us-east-1"}'
@@ -3659,7 +3655,7 @@ class TestEngineFactoryLiveDispatcher:
             async def get_tool(self, name: str) -> Any:
                 return _FakeTool()
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original = server_module.mcp
         server_module.mcp = _FakeMCP()  # type: ignore[assignment]
@@ -3675,7 +3671,7 @@ class TestEngineFactoryLiveDispatcher:
         """Non-JSON text payload comes back verbatim as a string."""
         import asyncio
 
-        from mission._engine_factory import _live_dispatch_tool
+        from gco_mcp.mission._engine_factory import _live_dispatch_tool
 
         class _Block:
             text = "not json at all"
@@ -3692,7 +3688,7 @@ class TestEngineFactoryLiveDispatcher:
             async def get_tool(self, name: str) -> Any:
                 return _FakeTool()
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original = server_module.mcp
         server_module.mcp = _FakeMCP()  # type: ignore[assignment]
@@ -3706,7 +3702,7 @@ class TestEngineFactoryLiveDispatcher:
         """Empty content + no structured payload yields None."""
         import asyncio
 
-        from mission._engine_factory import _live_dispatch_tool
+        from gco_mcp.mission._engine_factory import _live_dispatch_tool
 
         class _Result:
             structured_content = None
@@ -3720,7 +3716,7 @@ class TestEngineFactoryLiveDispatcher:
             async def get_tool(self, name: str) -> Any:
                 return _FakeTool()
 
-        import server as server_module
+        import gco_mcp.server as server_module
 
         original = server_module.mcp
         server_module.mcp = _FakeMCP()  # type: ignore[assignment]
@@ -3748,8 +3744,8 @@ class TestEngineFactorySamplerClosure:
         """On the first iteration there is no ``latest`` to revise from."""
         import asyncio
 
-        from mission import _engine_factory
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import _engine_factory
+        from gco_mcp.mission import sampling as mission_sampling
 
         # Backend selector returns a sentinel; the sampler closure
         # should still see ``latest=None`` and return None without
@@ -3787,8 +3783,8 @@ class TestEngineFactorySamplerClosure:
         """With a recorded iteration the closure forwards a populated kwargs dict."""
         import asyncio
 
-        from mission import _engine_factory
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import _engine_factory
+        from gco_mcp.mission import sampling as mission_sampling
 
         monkeypatch.setattr(
             mission_sampling,
@@ -3798,7 +3794,7 @@ class TestEngineFactorySamplerClosure:
 
         # Patch the env-block gatherer to a known value so we can
         # assert it was forwarded.
-        from mission import _environment as env_module
+        from gco_mcp.mission import _environment as env_module
 
         monkeypatch.setattr(
             env_module, "gather_session_environment", lambda session: {"region": "us-east-1"}
@@ -3844,8 +3840,8 @@ class TestEngineFactorySamplerClosure:
         """``max_iterations=-1`` reports zero remaining iterations to the prompt."""
         import asyncio
 
-        from mission import _engine_factory
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import _engine_factory
+        from gco_mcp.mission import sampling as mission_sampling
 
         monkeypatch.setattr(
             mission_sampling,
@@ -3853,7 +3849,7 @@ class TestEngineFactorySamplerClosure:
             lambda model_id: "fake",
         )
 
-        from mission import _environment as env_module
+        from gco_mcp.mission import _environment as env_module
 
         monkeypatch.setattr(env_module, "gather_session_environment", lambda session: None)
 
@@ -3890,8 +3886,8 @@ class TestEngineFactorySamplerClosure:
         """The env-block gatherer is called once across multiple sampler runs."""
         import asyncio
 
-        from mission import _engine_factory
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import _engine_factory
+        from gco_mcp.mission import sampling as mission_sampling
 
         monkeypatch.setattr(
             mission_sampling,
@@ -3899,7 +3895,7 @@ class TestEngineFactorySamplerClosure:
             lambda model_id: "fake",
         )
 
-        from mission import _environment as env_module
+        from gco_mcp.mission import _environment as env_module
 
         gather_calls: list[Any] = []
 
@@ -3941,8 +3937,8 @@ class TestEngineFactorySamplerClosure:
         """A raising env-block gatherer caches None and continues."""
         import asyncio
 
-        from mission import _engine_factory
-        from mission import sampling as mission_sampling
+        from gco_mcp.mission import _engine_factory
+        from gco_mcp.mission import sampling as mission_sampling
 
         monkeypatch.setattr(
             mission_sampling,
@@ -3950,7 +3946,7 @@ class TestEngineFactorySamplerClosure:
             lambda model_id: "fake",
         )
 
-        from mission import _environment as env_module
+        from gco_mcp.mission import _environment as env_module
 
         def _boom(session: Any) -> Any:
             raise RuntimeError("env probe blew up")
@@ -3999,7 +3995,7 @@ class TestAnnotateToolResult:
 
     def test_engine_annotate_dict_result_adds_markers(self) -> None:
         """A dict result_summary gets ``_status`` and ``tool_name`` added."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         annotated = MissionEngine._annotate_tool_result(
             {
@@ -4016,7 +4012,7 @@ class TestAnnotateToolResult:
 
     def test_engine_annotate_dict_result_does_not_overwrite_marker(self) -> None:
         """A tool that synthesised its own ``_status`` keeps it."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         annotated = MissionEngine._annotate_tool_result(
             {
@@ -4031,7 +4027,7 @@ class TestAnnotateToolResult:
 
     def test_engine_annotate_non_dict_result_wraps(self) -> None:
         """A primitive return wraps in a marker-bearing dict."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         annotated = MissionEngine._annotate_tool_result(
             {
@@ -4048,7 +4044,7 @@ class TestAnnotateToolResult:
 
     def test_engine_annotate_failed_call(self) -> None:
         """Failed calls carry ``_status="failed"`` so evaluators can filter."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         annotated = MissionEngine._annotate_tool_result(
             {
@@ -4063,7 +4059,7 @@ class TestAnnotateToolResult:
 
     def test_engine_annotate_missing_status_yields_unknown(self) -> None:
         """A call record without a status falls back to ``unknown``."""
-        from mission.engine import MissionEngine
+        from gco_mcp.mission.engine import MissionEngine
 
         annotated = MissionEngine._annotate_tool_result({"tool_name": "x", "result_summary": {}})
         assert annotated["_status"] == "unknown"
@@ -4075,8 +4071,8 @@ class TestAnnotateToolResult:
         sync — ``_evaluate_tool_call_succeeded`` consumes the same
         Observation regardless of which path produced it.
         """
-        from mission.engine import MissionEngine
-        from mission.sandbox import _annotate_call_result
+        from gco_mcp.mission.engine import MissionEngine
+        from gco_mcp.mission.sandbox import _annotate_call_result
 
         call = {
             "tool_name": "find_examples",

@@ -21,16 +21,12 @@ Three groups of tests:
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-from mission import criteria_scaffold
-from mission import validation as mission_validation
+from gco_mcp.mission import criteria_scaffold
+from gco_mcp.mission import validation as mission_validation
 
 # ---------------------------------------------------------------------------
 # Deterministic generator
@@ -851,7 +847,7 @@ class TestDeterministicAllowlistAware:
 
     def test_each_tool_call_succeeded_validates_through_validate_criteria(self) -> None:
         """Output of the new path round-trips through the structural validator."""
-        from mission.validation import validate_criteria
+        from gco_mcp.mission.validation import validate_criteria
 
         result = criteria_scaffold.generate_deterministic_criteria(
             "Find documentation.",

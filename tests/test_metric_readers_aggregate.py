@@ -19,20 +19,13 @@ and ``mean`` range over the surviving numbers alone.
 from __future__ import annotations
 
 import math
-import sys
 from collections.abc import Sequence
-from pathlib import Path
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``metric_readers`` package imports the same way it does
-# in production, matching the convention used by the sibling tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.aggregate import VALID_MODES, reduce_sequence
-from metric_readers.shape import (
+from gco_mcp.metric_readers.aggregate import VALID_MODES, reduce_sequence
+from gco_mcp.metric_readers.shape import (
     ErrorCode,
     MetricReaderError,
     is_numeric_value,

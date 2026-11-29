@@ -22,17 +22,11 @@ Two surfaces under test:
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
-# Ensure gco_mcp/ is importable so ``from mission import _environment`` works
-# without the ``mcp.`` package prefix that fastmcp would shadow.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import _environment
-from mission.sampling import (
+from gco_mcp.mission import _environment
+from gco_mcp.mission.sampling import (
     ENVIRONMENT_CONTEXT_BYTE_CAP,
     PROMPT_BYTE_BUDGET,
     SamplingPrompt,

@@ -1,7 +1,7 @@
 """Utility script resources (scripts:// scheme) for the GCO MCP server."""
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 _SCRIPT_EXTENSIONS = {".py", ".sh"}

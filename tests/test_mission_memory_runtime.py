@@ -19,7 +19,6 @@ in ``tests/test_mission_state.py``.
 from __future__ import annotations
 
 import json
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -33,15 +32,10 @@ from gco.bedrock import (
     BedrockFTUFormNotAcceptedError,
     get_default_embedding_model_id,
 )
-
-# Mirror the import pattern used by every other ``test_mission_*`` module:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, but tests
-# have to do the same before importing ``mission.*``.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-from mission import embeddings as embeddings_module
-from mission import memory as memory_module
-from mission.embeddings import EmbeddingError, embed_text
-from mission.memory import (
+from gco_mcp.mission import embeddings as embeddings_module
+from gco_mcp.mission import memory as memory_module
+from gco_mcp.mission.embeddings import EmbeddingError, embed_text
+from gco_mcp.mission.memory import (
     DEFAULT_DIMENSIONS,
     DEFAULT_RETENTION_DAYS,
     DEFAULT_TOP_K,
@@ -617,7 +611,7 @@ class TestResolution:
         assert store._resolve_index_name() == "explicit-index"
 
     def test_region_resolution_order(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        from mission import deployment
+        from gco_mcp.mission import deployment
 
         for env_var in ("DYNAMODB_REGION", "GLOBAL_REGION", "AWS_REGION", "GCO_GLOBAL_REGION"):
             monkeypatch.delenv(env_var, raising=False)

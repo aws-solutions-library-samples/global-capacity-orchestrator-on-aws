@@ -26,10 +26,8 @@ from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-import cli_runner
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
+from gco_mcp import cli_runner
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,8 +45,7 @@ _QUEUED = b"".join(
 #: then reports the runner's result and how many queued bytes are left.
 _DRIVER = r"""
 import asyncio, json, os, sys
-sys.path.insert(0, os.path.join(os.getcwd(), "gco_mcp"))
-import cli_runner
+from gco_mcp import cli_runner
 mode, fake = sys.argv[1], sys.argv[2]
 cli_runner._gco_executable = lambda: fake
 if mode == "sync":
@@ -56,7 +53,7 @@ if mode == "sync":
 elif mode == "async":
     out = asyncio.run(cli_runner._run_cli_async("probe", timeout_seconds=8))
 else:
-    from tools._long_task import _run_long_task
+    from gco_mcp.tools._long_task import _run_long_task
 
     async def run():
         return await asyncio.wait_for(
@@ -181,10 +178,10 @@ def _kubectl_ok(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
 @pytest.mark.parametrize(
     ("module", "call"),
     [
-        ("resources.jobs", lambda m: m._job_resource_for_region("us-east-1", "train")),
-        ("resources.cluster", lambda m: m._pending_pods("us-east-1")),
+        ("gco_mcp.resources.jobs", lambda m: m._job_resource_for_region("us-east-1", "train")),
+        ("gco_mcp.resources.cluster", lambda m: m._pending_pods("us-east-1")),
         (
-            "resources.k8s",
+            "gco_mcp.resources.k8s",
             lambda m: m._k8s_live_resource_for_region("us-east-1", "gco-jobs", "job", "train"),
         ),
     ],
@@ -242,22 +239,27 @@ def test_login_url_runs_the_cli_with_a_password(
     assert run.call_args.kwargs == {"env": child_env}
 
 
-def test_cli_runner_imports_as_a_package_module_without_the_mcp_search_path(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An installed package imports ``gco_mcp.cli_runner`` before ``run_mcp``.
+def test_cli_runner_imports_first_without_changing_the_search_path() -> None:
+    """An installed package can import ``gco_mcp.cli_runner`` before ``run_mcp``.
 
-    cli_runner imports its siblings bare (``from iam import ...``), which only
-    resolves once gco_mcp/ is on ``sys.path``; the module must add it itself
-    instead of failing with ``No module named 'iam'``.
+    cli_runner imports its siblings relatively (``from .iam import ...``), so a
+    fresh interpreter imports it on its own, leaves ``sys.path`` as it found
+    it, and does not start the server.
     """
-    import importlib
+    probe = (
+        "import json, sys; before = list(sys.path); import gco_mcp.cli_runner as m; "
+        "print(json.dumps([sys.path == before, "
+        "m.child_environment is sys.modules['gco_mcp.iam'].child_environment, "
+        "'gco_mcp.run_mcp' in sys.modules]))"
+    )
+    child = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
 
-    mcp_dir = str(Path(cli_runner.__file__).resolve().parent)
-    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != mcp_dir])
-    monkeypatch.delitem(sys.modules, "gco_mcp.cli_runner", raising=False)
-
-    module = importlib.import_module("gco_mcp.cli_runner")
-
-    assert sys.path[0] == mcp_dir
-    assert module.child_environment is sys.modules["iam"].child_environment
+    assert json.loads(child.stdout.splitlines()[-1]) == [True, True, False]

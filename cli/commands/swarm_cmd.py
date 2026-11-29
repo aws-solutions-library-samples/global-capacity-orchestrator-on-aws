@@ -42,10 +42,8 @@ import click
 
 from gco.bedrock import BedrockFTUFormNotAcceptedError
 
-# The Mission package lives under ``gco_mcp/mission/`` and is imported as
-# ``mission.*``. The functions below call this helper before their lazy
-# imports from gco_mcp, so importing this module leaves sys.path alone.
-from .mission_cmd import ensure_mcp_package_importable
+# The Mission package is ``gco_mcp.mission``. The functions below import it
+# lazily, so the other gco commands never load the MCP server's modules.
 
 _FEATURE_FLAG_HINT = (
     "Swarm tools are gated. Set GCO_ENABLE_SWARM=true (or GCO_ENABLE_ALL_TOOLS=true) to enable."
@@ -112,8 +110,7 @@ def _ensure_tool_registry() -> None:
     dispatcher and the spawn validators look tools up on the shared
     FastMCP instance, which starts empty in a plain CLI process.
     """
-    ensure_mcp_package_importable()
-    from tools import register_all_tools
+    from gco_mcp.tools import register_all_tools
 
     register_all_tools()
 
@@ -121,7 +118,7 @@ def _ensure_tool_registry() -> None:
 def _resolve_registered_tools_for_cli() -> tuple[dict[str, Any], dict[str, set[str]]]:
     """Snapshot the live registry as ``(name -> Tool, name -> tags)``."""
     _ensure_tool_registry()
-    from server import mcp  # lazy
+    from gco_mcp.server import mcp  # lazy
 
     async def _list() -> list[Any]:
         return list(await mcp._list_tools())
@@ -144,9 +141,8 @@ def _deps_builder(*, dry_run: bool) -> Any:
     the catalog); children build plain engines. ``--dry-run`` swaps in
     the canned-stub dispatcher, mirroring ``gco mission run``.
     """
-    ensure_mcp_package_importable()
-    from mission._engine_factory import build_engine_dependencies
-    from mission.swarm import (
+    from gco_mcp.mission._engine_factory import build_engine_dependencies
+    from gco_mcp.mission.swarm import (
         SUPERVISOR_TOOL_DOCSTRINGS,
         SUPERVISOR_TOOL_SCHEMAS,
         SUPERVISOR_TOOLS,
@@ -181,9 +177,8 @@ def _deps_builder(*, dry_run: bool) -> Any:
 
 
 def _make_runner(orchestrator_id: str, *, dry_run: bool) -> Any:
-    ensure_mcp_package_importable()
-    from mission.state import get_backend
-    from mission.swarm_runner import SwarmRunner
+    from gco_mcp.mission.state import get_backend
+    from gco_mcp.mission.swarm_runner import SwarmRunner
 
     registered, tags = _resolve_registered_tools_for_cli()
 
@@ -224,12 +219,11 @@ def _persist_orchestrator(
     Exits 1 with the structured envelope on any validation failure —
     before anything is persisted.
     """
-    ensure_mcp_package_importable()
-    from mission import sampling as mission_sampling
-    from mission import swarm as swarm_rules
-    from mission import validation as mission_validation
-    from mission.state import get_backend
-    from mission.validation import MissionValidationError
+    from gco_mcp.mission import sampling as mission_sampling
+    from gco_mcp.mission import swarm as swarm_rules
+    from gco_mcp.mission import validation as mission_validation
+    from gco_mcp.mission.state import get_backend
+    from gco_mcp.mission.validation import MissionValidationError
 
     try:
         directive_clean = mission_validation.validate_directive(directive)
@@ -285,11 +279,10 @@ def _scaffold_plan(
     except the permanent Anthropic first-time-use gate, which is
     reported as a hard error (Mission precedent).
     """
-    ensure_mcp_package_importable()
-    from mission import sampling as mission_sampling
-    from mission import swarm as swarm_rules
-    from mission import swarm_scaffold
-    from mission.validation import MissionValidationError
+    from gco_mcp.mission import sampling as mission_sampling
+    from gco_mcp.mission import swarm as swarm_rules
+    from gco_mcp.mission import swarm_scaffold
+    from gco_mcp.mission.validation import MissionValidationError
 
     try:
         config = swarm_rules.validate_swarm_config(swarm_config)
@@ -547,9 +540,8 @@ def _drive(
     max_orchestrator_iterations: int | None = None,
 ) -> dict[str, Any]:
     """Build a runner and drive the swarm, mapping runner errors to exits."""
-    ensure_mcp_package_importable()
-    from mission.swarm_runner import SwarmRunnerBusyError
-    from mission.validation import MissionValidationError
+    from gco_mcp.mission.swarm_runner import SwarmRunnerBusyError
+    from gco_mcp.mission.validation import MissionValidationError
 
     runner = _make_runner(orchestrator_id, dry_run=dry_run)
     try:
@@ -690,8 +682,7 @@ def swarm_iterate_cmd(
 
 
 def _load_orchestrator_or_exit(session_id: str) -> tuple[Any, dict[str, Any]]:
-    ensure_mcp_package_importable()
-    from mission.state import get_backend
+    from gco_mcp.mission.state import get_backend
 
     backend = get_backend()
     session = backend.load_session(session_id)
@@ -712,8 +703,7 @@ def _load_orchestrator_or_exit(session_id: str) -> tuple[Any, dict[str, Any]]:
 @click.option("--output", type=click.Choice(["json", "table"]), default="json", show_default=True)
 def swarm_status_cmd(session_id: str, output: str) -> None:
     """One-call fleet rollup: rails, pool, child table, findings."""
-    ensure_mcp_package_importable()
-    from mission.swarm_runner import build_fleet_rollup
+    from gco_mcp.mission.swarm_runner import build_fleet_rollup
 
     backend, session = _load_orchestrator_or_exit(session_id)
     rollup = build_fleet_rollup(backend, session)  # type: ignore[arg-type]
@@ -742,9 +732,8 @@ def swarm_status_cmd(session_id: str, output: str) -> None:
 @click.argument("session_id")
 def swarm_abort_cmd(session_id: str) -> None:
     """Terminate the orchestrator and abort every non-terminal child."""
-    ensure_mcp_package_importable()
-    from mission.swarm_runner import abort_swarm
-    from mission.types import TERMINAL_STATES
+    from gco_mcp.mission.swarm_runner import abort_swarm
+    from gco_mcp.mission.types import TERMINAL_STATES
 
     backend, session = _load_orchestrator_or_exit(session_id)
     if session["status"] in TERMINAL_STATES:
@@ -757,9 +746,8 @@ def swarm_abort_cmd(session_id: str) -> None:
 @click.option("--status", default=None, help="Filter by lifecycle status.")
 def swarm_list_cmd(status: str | None) -> None:
     """List swarm (orchestrator) sessions on the configured backend."""
-    ensure_mcp_package_importable()
-    from mission.state import get_backend
-    from mission.swarm_runner import list_swarms
+    from gco_mcp.mission.state import get_backend
+    from gco_mcp.mission.swarm_runner import list_swarms
 
     _emit_json({"swarms": list_swarms(get_backend(), status=status)})
 

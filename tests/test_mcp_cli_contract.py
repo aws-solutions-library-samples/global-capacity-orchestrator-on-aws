@@ -40,8 +40,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # {tool_name: [{"runner", "argv", "env"} or {"runner": "error"|"none", ...}]}.
 _DUMP_SNIPPET = r"""
 import asyncio, contextlib, inspect, json, os, sys, types, typing
-sys.path.insert(0, "gco_mcp")
-import local_data
+from gco_mcp import local_data
 
 # Upload tools stage a descriptor-backed snapshot; hand the CLI the confined
 # path instead so the parent can check it exists.
@@ -50,7 +49,7 @@ def _staged(contract):
     yield local_data.StagedUpload(argument=str(contract.resolved_path), directory_fd=0)
 
 local_data.stage_upload_path = _staged
-import cli_runner
+from gco_mcp import cli_runner
 
 _captured = []
 
@@ -67,14 +66,14 @@ async def _fake_run_cli_async(*argv, **_options):
 
 cli_runner._run_cli = _fake_run_cli
 cli_runner._run_cli_async = _fake_run_cli_async
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 async def _fake_long_task(argv, **_options):
     _record("long", list(argv)[1:], None)  # drop the logical "gco"
     return "{}"
 
 for _name, _module in list(sys.modules.items()):
-    if _name.startswith("tools") and hasattr(_module, "_run_long_task"):
+    if _name.startswith("gco_mcp.tools") and hasattr(_module, "_run_long_task"):
         _module._run_long_task = _fake_long_task
 
 _ROOT = os.environ["GCO_STORAGE_LOCAL_ROOT"]
@@ -262,8 +261,7 @@ def _argv_built_by(tool: object, *args: object, **kwargs: object) -> list[str]:
     import inspect
     from unittest.mock import patch
 
-    sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-    import cli_runner
+    from gco_mcp import cli_runner
 
     captured: list[list[str]] = []
 
@@ -285,8 +283,7 @@ _EXAMPLE_MANIFEST = str(PROJECT_ROOT / "examples" / "simple-job.yaml")
 def test_templates_create_passes_the_manifest_and_name_where_the_cli_expects_them() -> None:
     """``gco templates create MANIFEST_PATH --name NAME``: the tool used to pass the
     template name as the manifest path, so every call failed."""
-    sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     argv = _argv_built_by(
         run_mcp.templates_create,
@@ -309,8 +306,7 @@ def test_analytics_user_add_passes_the_username_as_an_option(
     """``gco analytics users add --username NAME``: the tool used to pass the
     username positionally, which the command rejects."""
     monkeypatch.delenv("GCO_STUDIO_PASSWORD", raising=False)
-    sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     argv = _argv_built_by(run_mcp.analytics_user_add, "alice", "alice@example.com")
 
@@ -326,8 +322,7 @@ def test_files_access_points_passes_the_file_system_id_and_required_region() -> 
     omit the file system ID and to make the (required) region optional."""
     import inspect
 
-    sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     argv = _argv_built_by(run_mcp.files_access_points, "fs-0123456789abcdef0", "us-east-1")
 

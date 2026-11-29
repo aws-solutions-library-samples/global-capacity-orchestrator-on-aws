@@ -4,8 +4,8 @@ Exposes the test README, test configuration, and individual test files
 so the LLM can understand testing patterns, fixtures, and coverage.
 """
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 TESTS_DIR = PROJECT_ROOT / "tests"
 _TEST_EXTENSIONS = {".py", ".md"}

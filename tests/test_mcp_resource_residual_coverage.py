@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-MCP_ROOT = PROJECT_ROOT / "gco_mcp"
-sys.path.insert(0, str(MCP_ROOT))
-
-import server  # noqa: E402
-from resources import (  # noqa: E402
+from gco_mcp import server
+from gco_mcp.resources import (
     _eks,
     ci,
     clients,
@@ -29,9 +24,9 @@ from resources import (  # noqa: E402
     k8s,
     scripts,
 )
-from resources import self as self_resources  # noqa: E402
-from resources import tasks as task_resources  # noqa: E402
-from resources import tests as test_resources  # noqa: E402
+from gco_mcp.resources import self as self_resources
+from gco_mcp.resources import tasks as task_resources
+from gco_mcp.resources import tests as test_resources
 
 
 def _patch_ci_roots(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:

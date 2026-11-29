@@ -8,9 +8,9 @@ matches; results are sorted by score descending then name ascending so a
 caller iterating with ``limit`` always sees a stable ordering.
 """
 
-from audit import audit_logged
-from resources.docs import EXAMPLE_METADATA
-from server import mcp
+from ..audit import audit_logged
+from ..resources.docs import EXAMPLE_METADATA
+from ..server import mcp
 
 
 def _coerce_bool_flag(value: str | bool | None) -> bool | None:

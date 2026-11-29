@@ -16,21 +16,18 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "gco_mcp"))
-
-from mission._engine_factory import EngineDependencies  # noqa: E402
-from mission.state import FilesystemBackend  # noqa: E402
-from mission.swarm_runner import (  # noqa: E402
+from gco_mcp.mission._engine_factory import EngineDependencies
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.swarm_runner import (
     SwarmRunner,
     build_children_snapshot,
     build_fleet_rollup,
     list_swarms,
 )
-from mission.types import SCHEMA_VERSION  # noqa: E402
-from mission.validation import MissionValidationError  # noqa: E402
+from gco_mcp.mission.types import SCHEMA_VERSION
+from gco_mcp.mission.validation import MissionValidationError
 
-runner_module = sys.modules["mission.swarm_runner"]
+runner_module = sys.modules["gco_mcp.mission.swarm_runner"]
 
 
 @pytest.fixture(autouse=True)
@@ -790,7 +787,7 @@ async def test_cascade_handles_multiple_tasks_and_children(
 
 
 async def test_revised_directive_without_original_is_not_sampled() -> None:
-    scaffold = __import__("mission.swarm_scaffold", fromlist=["sample_revised_directive"])
+    scaffold = __import__("gco_mcp.mission.swarm_scaffold", fromlist=["sample_revised_directive"])
     backend = SimpleNamespace(sample=AsyncMock(side_effect=AssertionError("must not sample")))
     assert await scaffold.sample_revised_directive(backend, {"directive_text": "   "}) is None
     backend.sample.assert_not_awaited()

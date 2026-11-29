@@ -21,20 +21,15 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
-import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from click.testing import CliRunner
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-import cli_runner
-import run_mcp
-
+import gco_mcp.run_mcp as run_mcp
 from cli.main import cli
+from gco_mcp import cli_runner
 
 _ROWS = [{"region": "us-east-1", "name": "kueue", "status": "failed", "message": "boom"}]
 
@@ -63,7 +58,7 @@ def _run_sync(stdout: str, stderr: str = "", code: int = 1) -> dict[str, Any]:
 def _run_async(stdout: str, stderr: str = "", code: int = 1) -> dict[str, Any]:
     async def run() -> str:
         spawn = AsyncMock(return_value=_Process(stdout, stderr, code))
-        with patch("cli_runner.asyncio.create_subprocess_exec", spawn):
+        with patch("gco_mcp.cli_runner.asyncio.create_subprocess_exec", spawn):
             return await cli_runner._run_cli_async("stacks", "addons", "status")
 
     return json.loads(asyncio.run(run()))

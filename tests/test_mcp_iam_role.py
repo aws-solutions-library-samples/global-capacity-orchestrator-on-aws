@@ -589,13 +589,11 @@ class TestInferenceToolsUnderTheRole:
 
         import cli.config
         import gco.services.inference_store as inference_store
+        import gco_mcp.run_mcp as run_mcp
         from cli.aws_client import GCOAWSClient
         from cli.main import cli as gco_cli
-
-        sys.path.insert(0, str(REPO_ROOT / "gco_mcp"))
-        import cli_runner
-        import run_mcp
-        from resources import inference as inference_resource
+        from gco_mcp import cli_runner
+        from gco_mcp.resources import inference as inference_resource
 
         (tmp_path / "cdk.json").write_text(json.dumps(_ACME_CDK), encoding="utf-8")
         monkeypatch.chdir(tmp_path)
@@ -658,10 +656,7 @@ class TestInferenceToolsUnderTheRole:
                 monkeypatch.setattr(inference_store.boto3, "resource", real_resource)
             return calls, exit_codes, output
 
-        try:
-            yield run
-        finally:
-            sys.path.remove(str(REPO_ROOT / "gco_mcp"))
+        return run
 
     def _granted(self, call: tuple[str, str, str]) -> bool:
         operation, region, table = call
@@ -701,7 +696,7 @@ class TestInferenceToolsUnderTheRole:
 
 
 _DEFAULT_TOOLS = (
-    "import asyncio, json, sys; sys.path.insert(0, 'gco_mcp'); import run_mcp; "
+    "import asyncio, json; import gco_mcp.run_mcp as run_mcp; "
     "print(json.dumps(sorted(t.name for t in asyncio.run(run_mcp.mcp._list_tools()))))"
 )
 

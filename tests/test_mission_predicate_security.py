@@ -37,20 +37,13 @@ well under five seconds wall-clock.
 from __future__ import annotations
 
 import ast
-import sys
-from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Mirror the import pattern used by the other Mission tests:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, but pytest
-# has to do it itself before the import resolves.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import predicate as predicate_module
-from mission.predicate import (
+from gco_mcp.mission import predicate as predicate_module
+from gco_mcp.mission.predicate import (
     PredicateRejected,
     evaluate_predicate,
     parse_predicate,

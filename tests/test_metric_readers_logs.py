@@ -19,22 +19,15 @@ These tests pin down three behaviors that matter most:
 from __future__ import annotations
 
 import re
-import sys
-from pathlib import Path
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``metric_readers`` package imports the same way it does
-# in production, matching the convention used by the sibling tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.logs import (
+from gco_mcp.metric_readers.logs import (
     coerce_scalar,
     extract_by_json_key,
     extract_by_regex,
 )
-from metric_readers.shape import ErrorCode, MetricReaderError
+from gco_mcp.metric_readers.shape import ErrorCode, MetricReaderError
 
 # ---------------------------------------------------------------------------
 # JSON-key extraction: non-object lines are skipped, object lines still extract

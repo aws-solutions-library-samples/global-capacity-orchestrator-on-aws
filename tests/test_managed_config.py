@@ -22,7 +22,6 @@ import logging
 import os
 import re
 import stat
-import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -30,6 +29,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+import gco_mcp.run_mcp as run_mcp
 from cli.main import cli
 from cli.managed_config import (
     CAPACITY_ADVISOR_DEFAULT_MODEL,
@@ -54,11 +54,6 @@ from cli.managed_config import (
     set_mission_default_model,
     set_opencode_default_model,
 )
-
-# Ensure gco_mcp/ is importable, mirroring the other MCP test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
 
 REGION_TOOLS = (
     "list_deployment_regions",
@@ -1583,7 +1578,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_list_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_deployment_regions()
             cmd = mock.call_args[0][0]
@@ -1592,7 +1587,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_add_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.add_deployment_region(region="us-west-2")
             cmd = mock.call_args[0][0]
@@ -1601,7 +1596,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_remove_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.remove_deployment_region(region="us-west-2")
             cmd = mock.call_args[0][0]
@@ -1610,7 +1605,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_role_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_deployment_region(role="monitoring", region="us-west-2")
             cmd = mock.call_args[0][0]
@@ -1619,7 +1614,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_eks_endpoint_access_argv_with_cidrs(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_eks_endpoint_access(mode="PUBLIC_AND_PRIVATE", cidrs=["203.0.113.7/32"])
             cmd = mock.call_args[0][0]
@@ -1637,7 +1632,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_eks_endpoint_access_argv_private(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_eks_endpoint_access(mode="PRIVATE")
             cmd = mock.call_args[0][0]
@@ -1646,7 +1641,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_mission_model_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_mission_default_model(model_id="global.anthropic.claude-opus-5")
             cmd = mock.call_args[0][0]
@@ -1661,7 +1656,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_capacity_advisor_model_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_capacity_advisor_default_model(model_id="global.anthropic.claude-opus-5")
             cmd = mock.call_args[0][0]
@@ -1676,7 +1671,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_claude_code_model_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_claude_code_default_model(model_id="global.anthropic.claude-opus-5")
             cmd = mock.call_args[0][0]
@@ -1691,7 +1686,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_codex_model_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_codex_default_model(model_id="global.openai.gpt-5.6-sol")
             cmd = mock.call_args[0][0]
@@ -1706,7 +1701,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_opencode_model_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_opencode_default_model(model_id="global.moonshotai.kimi-k3")
             cmd = mock.call_args[0][0]
@@ -1721,7 +1716,7 @@ class TestMcpRegionToolsArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_CONFIG_MANAGEMENT": "true"})
     def test_set_codex_reasoning_effort_argv(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.set_codex_reasoning_effort(reasoning_effort="xhigh")
             cmd = mock.call_args[0][0]

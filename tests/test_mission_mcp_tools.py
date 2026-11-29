@@ -19,15 +19,15 @@ singleton. To keep tests independent of execution order:
   ``mission_*`` name from the registry via FastMCP's
   ``local_provider.remove_tool`` API — the same hook
   ``test_mcp_destructive_gating.py`` uses for its gated-tool family.
-* Before reloading ``run_mcp``, ``tools.mission`` is popped from
-  ``sys.modules`` AND deleted as an attribute on the ``tools``
+* Before reloading ``run_mcp``, ``gco_mcp.tools.mission`` is popped from
+  ``sys.modules`` AND deleted as an attribute on the ``gco_mcp.tools``
   package. Without that pop, ``register_all_tools()`` resolves the
   cached module reference and the gated ``if is_enabled(...)`` block
   at module top-level never re-evaluates — flipping the env var
   alone would not re-register the tools. Without the ``delattr``,
-  the ``from tools import mission`` statement inside
+  the ``from . import mission`` statement inside
   ``register_all_tools`` rebinds the cached attribute on the
-  ``tools`` package and the module body is never re-executed.
+  package and the module body is never re-executed.
 * After each test, the same cleanup runs so the next test starts on a
   blank slate.
 """
@@ -40,15 +40,11 @@ import importlib
 import os
 import re
 import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring every other test module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 # Canonical roster of the ten tools surfaced by ``gco_mcp/tools/mission.py``.
 # Frozen so accidental in-test mutation is impossible.
@@ -102,11 +98,11 @@ def _force_unregister_mission_tools() -> None:
 
 
 def _reload_run_mcp_fresh() -> None:
-    """Reload ``run_mcp`` after dropping every cache pointing at ``tools.mission``.
+    """Reload ``run_mcp`` after dropping every cache pointing at ``gco_mcp.tools.mission``.
 
-    ``register_all_tools()`` does ``from tools import mission`` — Python
+    ``register_all_tools()`` does ``from . import mission`` — Python
     caches the imported module both in ``sys.modules`` and as an
-    attribute on the ``tools`` package. ``importlib.reload(run_mcp)``
+    attribute on the ``gco_mcp.tools`` package. ``importlib.reload(run_mcp)``
     re-runs ``register_all_tools()`` but the ``from`` statement
     short-circuits when the attribute already exists, so the gated
     ``if is_enabled(FLAG_MISSION):`` block at the top of
@@ -120,16 +116,16 @@ def _reload_run_mcp_fresh() -> None:
 
 
 def _drop_mission_module_caches() -> None:
-    """Drop ``tools.mission`` and ``resources.mission`` from every cache.
+    """Drop ``gco_mcp.tools.mission`` and ``gco_mcp.resources.mission`` from every cache.
 
     Both ``register_all_tools`` and ``register_all_resources`` use
-    ``from <pkg> import mission`` patterns; Python caches the imported
+    ``from . import mission`` patterns; Python caches the imported
     module in ``sys.modules`` *and* sets it as an attribute on the
     parent package. The ``from`` statement is a no-op when the
     attribute already exists, so the gated module bodies never re-run
     after a flag flip unless we explicitly drop both caches.
     """
-    for parent_name, child in (("tools", "mission"), ("resources", "mission")):
+    for parent_name, child in (("gco_mcp.tools", "mission"), ("gco_mcp.resources", "mission")):
         sys.modules.pop(f"{parent_name}.{child}", None)
         parent = sys.modules.get(parent_name)
         if parent is not None and hasattr(parent, child):
@@ -158,11 +154,13 @@ def _restore_mission_modules_unregistered() -> None:
         # Trigger ``from <pkg> import mission`` against the cleaned
         # env so the gated bodies see the flags off and register
         # nothing.
-        import resources  # noqa: F401
-        import tools  # noqa: F401
+        from gco_mcp import (
+            resources,  # noqa: F401
+            tools,  # noqa: F401
+        )
 
-        importlib.import_module("tools.mission")
-        importlib.import_module("resources.mission")
+        importlib.import_module("gco_mcp.tools.mission")
+        importlib.import_module("gco_mcp.resources.mission")
     # Also strip any leaked registrations one more time. ``importing``
     # is idempotent on the registry, but a sibling ``importlib.reload``
     # could have run the bodies once before this restore — better to
@@ -279,8 +277,8 @@ class TestMissionToolGating:
 
 import json  # noqa: E402
 
-import mission.state as mission_state  # noqa: E402
-from mission.state import FilesystemBackend  # noqa: E402
+import gco_mcp.mission.state as mission_state  # noqa: E402
+from gco_mcp.mission.state import FilesystemBackend  # noqa: E402
 
 
 @pytest.fixture
@@ -971,7 +969,7 @@ class TestMissionResourceFallbacks:
         MCP error instead of a typed envelope. Calling the handler
         function directly bypasses the FastMCP transport.
         """
-        from resources.mission import _session_resource
+        from gco_mcp.resources.mission import _session_resource
 
         body = _session_resource("mission-does-not-exist")
         envelope = json.loads(body)
@@ -992,7 +990,7 @@ class TestMissionResourceFallbacks:
         should serialise the embedded payload rather than reading from
         disk.
         """
-        from resources.mission import _session_report_resource
+        from gco_mcp.resources.mission import _session_report_resource
 
         # A minimal non-filesystem backend: returns whatever session
         # we hand it, advertises itself as not-FilesystemBackend.
@@ -1009,7 +1007,7 @@ class TestMissionResourceFallbacks:
                 }
 
         # Patch ``get_backend`` so the handler picks up the stub.
-        from mission import state as mission_state
+        from gco_mcp.mission import state as mission_state
 
         monkeypatch.setattr(mission_state, "_BACKEND_INSTANCE", _StubBackend())
 
@@ -1030,7 +1028,7 @@ class TestMissionResourceFallbacks:
         whose terminal session has no ``final_report`` key. The
         handler raises rather than silently returning an empty body.
         """
-        from resources.mission import _session_report_resource
+        from gco_mcp.resources.mission import _session_report_resource
 
         class _BareTerminalBackend:
             def load_session(self, session_id):
@@ -1040,7 +1038,7 @@ class TestMissionResourceFallbacks:
                     # No `final_report` key.
                 }
 
-        from mission import state as mission_state
+        from gco_mcp.mission import state as mission_state
 
         monkeypatch.setattr(mission_state, "_BACKEND_INSTANCE", _BareTerminalBackend())
 
@@ -1088,7 +1086,7 @@ class TestMissionMemorySearchTool:
                     }
                 ]
 
-        with patch("mission.memory.MissionMemoryStore", _StubStore):
+        with patch("gco_mcp.mission.memory.MissionMemoryStore", _StubStore):
             async with Client(run_mcp.mcp) as client:
                 result = await client.call_tool(
                     "mission_memory_search",
@@ -1106,13 +1104,14 @@ class TestMissionMemorySearchTool:
     async def test_unavailable_infrastructure_returns_envelope(self):
         _reload_run_mcp_fresh()
         from fastmcp import Client
-        from mission.memory import MissionMemoryUnavailableError
+
+        from gco_mcp.mission.memory import MissionMemoryUnavailableError
 
         class _UnavailableStore:
             def search_similar(self, *args, **kwargs):
                 raise MissionMemoryUnavailableError("table not found — not provisioned")
 
-        with patch("mission.memory.MissionMemoryStore", _UnavailableStore):
+        with patch("gco_mcp.mission.memory.MissionMemoryStore", _UnavailableStore):
             async with Client(run_mcp.mcp) as client:
                 result = await client.call_tool("mission_memory_search", {"directive": "anything"})
 
@@ -1130,7 +1129,7 @@ class TestMissionMemorySearchTool:
             def search_similar(self, *args, **kwargs):
                 raise RuntimeError("embedding exploded")
 
-        with patch("mission.memory.MissionMemoryStore", _BrokenStore):
+        with patch("gco_mcp.mission.memory.MissionMemoryStore", _BrokenStore):
             async with Client(run_mcp.mcp) as client:
                 result = await client.call_tool("mission_memory_search", {"directive": "anything"})
 

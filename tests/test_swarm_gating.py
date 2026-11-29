@@ -13,14 +13,10 @@ MCP tools, or the in-process supervisor tools.
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import feature_flags
-from mission.validation import (
+from gco_mcp import feature_flags
+from gco_mcp.mission.validation import (
     SUPERVISOR_TOOLS,
     SWARM_EXCLUDED_TOOLS,
     SWARM_MCP_TOOLS,
@@ -104,7 +100,7 @@ SWARM_TOOLS = (
 def _list_tool_names() -> set[str]:
     import asyncio
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     tools = asyncio.run(run_mcp.mcp._list_tools())
     return {tool.name for tool in tools}
@@ -113,7 +109,7 @@ def _list_tool_names() -> set[str]:
 def _reload_run_mcp() -> None:
     import importlib
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     importlib.reload(run_mcp)
 
@@ -122,7 +118,7 @@ def _strip_swarm_tools() -> None:
     """Remove any swarm registrations left by a prior test's reload."""
     import contextlib
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     for name in SWARM_TOOLS:
         with contextlib.suppress(Exception):
@@ -164,7 +160,7 @@ class TestSwarmToolRegistration:
                 _reload_run_mcp()
                 import asyncio
 
-                import run_mcp
+                import gco_mcp.run_mcp as run_mcp
 
                 tools = asyncio.run(run_mcp.mcp._list_tools())
                 by_name = {tool.name: tool for tool in tools}

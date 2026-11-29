@@ -13,18 +13,11 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-# Mirror tests/test_mcp_audit.py's path-prep pattern: gco_mcp/ is a sibling package
-# whose modules use bare imports (``from server import mcp``). Putting the
-# directory on sys.path makes those imports resolve when this test runs.
-_MCP_DIR = str(PROJECT_ROOT / "gco_mcp")
-if _MCP_DIR not in sys.path:
-    sys.path.insert(0, _MCP_DIR)
-
 
 def test_config_resource_imports_on_supported_python() -> None:
     """The current config resource imports and serves raw CDK configuration."""
     assert sys.version_info >= (3, 14)
-    from resources import config as config_resource
+    from gco_mcp.resources import config as config_resource
 
     result = config_resource.cdk_json_resource()
     assert isinstance(result, str)

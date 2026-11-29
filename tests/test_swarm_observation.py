@@ -11,16 +11,13 @@ byte-identical to the pre-seam engine.
 from __future__ import annotations
 
 import json
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
-from mission.types import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 # ---------------------------------------------------------------------------
 # Harness

@@ -28,9 +28,7 @@ Covers:
   ``reservation_check`` MCP argv translation.
 """
 
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1646,13 +1644,12 @@ class TestFindBlocksCLI:
 # MCP — find_capacity_blocks + reservation_check argv translation
 # =============================================================================
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-import run_mcp  # noqa: E402
+import gco_mcp.run_mcp as run_mcp  # noqa: E402
 
 
 class TestMCPCapacitySweepTools:
     def test_find_capacity_blocks_argv(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.find_capacity_blocks(
                 "p6-b200",
@@ -1673,14 +1670,14 @@ class TestMCPCapacitySweepTools:
             assert "2026-07-01" in cmd
 
     def test_find_capacity_blocks_find_longest(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.find_capacity_blocks("p5.48xlarge", regions=["us-east-1"], find_longest=True)
             cmd = mock.call_args[0][0]
             assert "--find-longest" in cmd
 
     def test_find_capacity_blocks_count_and_hours(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.find_capacity_blocks(
                 "p5.48xlarge",
@@ -1696,7 +1693,7 @@ class TestMCPCapacitySweepTools:
             assert "--max-duration-hours" in cmd
 
     def test_reservation_check_regions_list_and_dates(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.reservation_check(
                 "p5.48xlarge",
@@ -1713,7 +1710,7 @@ class TestMCPCapacitySweepTools:
             assert "--latest-start" in cmd
 
     def test_reservation_check_single_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.reservation_check("p4d.24xlarge", regions=["us-east-1"], block_duration=48)
             cmd = mock.call_args[0][0]

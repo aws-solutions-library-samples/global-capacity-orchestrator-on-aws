@@ -13,20 +13,13 @@ from __future__ import annotations
 import contextlib
 import json
 import secrets
-import sys
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, cast
 
-from audit import audit_logged
-from feature_flags import FLAG_MISSION, is_enabled
-from server import mcp
-
-# Mission package lives under ``gco_mcp/mission/``; the path-injection
-# pattern matches the rest of the MCP module surface so ``import
-# mission.*`` resolves without making the ``mcp`` directory a package.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ..audit import audit_logged
+from ..feature_flags import FLAG_MISSION, is_enabled
+from ..server import mcp
 
 
 def _try_get_context() -> Any | None:
@@ -49,19 +42,19 @@ def _try_get_context() -> Any | None:
 # unset, none of the tool decorators below fire and FastMCP never sees
 # the registrations.
 if is_enabled(FLAG_MISSION):
-    from mission import (
+    from ..mission import (
         sampling as mission_sampling,
     )
-    from mission import (
+    from ..mission import (
         state as mission_state,
     )
-    from mission import (
+    from ..mission import (
         validation as mission_validation,
     )
-    from mission.decide import decide_verdict
-    from mission.engine import MissionEngineError
-    from mission.types import SCHEMA_VERSION, TERMINAL_STATES, SessionState
-    from mission.validation import MissionValidationError
+    from ..mission.decide import decide_verdict
+    from ..mission.engine import MissionEngineError
+    from ..mission.types import SCHEMA_VERSION, TERMINAL_STATES, SessionState
+    from ..mission.validation import MissionValidationError
 
     # ------------------------------------------------------------------ #
     # Registry introspection helpers
@@ -135,7 +128,7 @@ if is_enabled(FLAG_MISSION):
     # ``GCO_ENABLE_MISSION`` gate. We keep a thin alias here so call
     # sites in this module stay readable without having to spell out
     # the long import path.
-    from mission._engine_factory import build_mission_engine as _build_engine
+    from ..mission._engine_factory import build_mission_engine as _build_engine
 
     # ------------------------------------------------------------------ #
     # mission_start
@@ -638,7 +631,7 @@ if is_enabled(FLAG_MISSION):
         when the table/index is absent or still backfilling,
         ``mission_memory_search_failed`` for anything else.
         """
-        from mission.memory import (
+        from ..mission.memory import (
             MissionMemoryStore,
             MissionMemoryUnavailableError,
         )

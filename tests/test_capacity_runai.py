@@ -797,7 +797,7 @@ def test_the_mcp_tool_takes_no_url_or_credential_argument(monkeypatch: pytest.Mo
     import sys
 
     snippet = (
-        "import inspect, json, sys; sys.path.insert(0, 'gco_mcp'); import run_mcp;"
+        "import inspect, json; import gco_mcp.run_mcp as run_mcp;"
         "print(json.dumps(list(inspect.signature(run_mcp.runai_capacity).parameters)))"
     )
     env = {**__import__("os").environ, "GCO_ENABLE_RUNAI_CAPACITY": "true"}

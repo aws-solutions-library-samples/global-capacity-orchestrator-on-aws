@@ -13,10 +13,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import cli_runner
-from iam import child_environment
-
-from resources._eks import eks_context_for_region, is_valid_region
+from .. import cli_runner
+from ..iam import child_environment
+from ._eks import eks_context_for_region, is_valid_region
 
 _KUBECTL_TIMEOUT_SECONDS = 30
 

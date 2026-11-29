@@ -14,13 +14,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "gco_mcp"))
-
-import run_mcp  # noqa: E402
-from mission import state as mission_state  # noqa: E402
-from mission.state import FilesystemBackend  # noqa: E402
-from mission.types import SCHEMA_VERSION  # noqa: E402
+import gco_mcp.run_mcp as run_mcp
+from gco_mcp.mission import state as mission_state
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 MISSION_TOOLS = (
     "mission_start",
@@ -71,10 +68,10 @@ def tool_modules(
     monkeypatch.delenv("GCO_ENABLE_ALL_TOOLS", raising=False)
     monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path / "tasks"))
     _remove_tools()
-    _drop_module("tools.mission")
-    _drop_module("tools.swarm")
-    mission_tools = importlib.import_module("tools.mission")
-    swarm_tools = importlib.import_module("tools.swarm")
+    _drop_module("gco_mcp.tools.mission")
+    _drop_module("gco_mcp.tools.swarm")
+    mission_tools = importlib.import_module("gco_mcp.tools.mission")
+    swarm_tools = importlib.import_module("gco_mcp.tools.swarm")
     registered = SimpleNamespace(name="find_docs", tags={"safe"}, description="Find docs")
     monkeypatch.setattr(mission_tools.mcp, "_list_tools", AsyncMock(return_value=[registered]))
     # Both modules share the singleton, so the second assignment is enough but
@@ -82,12 +79,12 @@ def tool_modules(
     monkeypatch.setattr(swarm_tools.mcp, "_list_tools", AsyncMock(return_value=[registered]))
     yield mission_tools, swarm_tools, backend
     _remove_tools()
-    _drop_module("tools.mission")
-    _drop_module("tools.swarm")
+    _drop_module("gco_mcp.tools.mission")
+    _drop_module("gco_mcp.tools.swarm")
     os.environ["GCO_ENABLE_MISSION"] = "false"
     os.environ["GCO_ENABLE_SWARM"] = "false"
-    importlib.import_module("tools.mission")
-    importlib.import_module("tools.swarm")
+    importlib.import_module("gco_mcp.tools.mission")
+    importlib.import_module("gco_mcp.tools.swarm")
     _remove_tools()
     mission_state._BACKEND_INSTANCE = previous
 

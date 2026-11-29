@@ -20,21 +20,15 @@ import asyncio
 import json
 import os
 import subprocess
-import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-import audit
-import cli_runner
-import run_mcp
-
+import gco_mcp.run_mcp as run_mcp
 from cli.main import cli
+from gco_mcp import audit, cli_runner
 
 # ---------------------------------------------------------------------------
 # cli_runner._run_cli(env=...)

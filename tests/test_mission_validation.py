@@ -25,21 +25,14 @@ file completes well under five seconds wall-clock.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# Mirror the import pattern the other Mission tests use: ``gco_mcp/run_mcp.py``
-# adds ``gco_mcp/`` to ``sys.path`` at runtime, but pytest has to do it itself
-# before the import below resolves.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import validation
-from mission.validation import MissionValidationError
+from gco_mcp.mission import validation
+from gco_mcp.mission.validation import MissionValidationError
 
 # A single shared settings profile keeps every property test bounded.
 _PBT_SETTINGS = settings(
@@ -972,7 +965,7 @@ class TestStripPrivateFields:
 
     def test_strip_returns_shallow_copy_not_mutating_input(self) -> None:
         """The original session and criteria are never mutated."""
-        from mission.validation import strip_private_fields
+        from gco_mcp.mission.validation import strip_private_fields
 
         original = {
             "session_id": "s",
@@ -996,7 +989,7 @@ class TestStripPrivateFields:
         tool-tag set) can ride on the same convention without
         breaking persistence.
         """
-        from mission.validation import strip_private_fields
+        from gco_mcp.mission.validation import strip_private_fields
 
         session = {
             "criteria": [
@@ -1015,7 +1008,7 @@ class TestStripPrivateFields:
 
     def test_strip_handles_empty_criteria_and_iterations(self) -> None:
         """Empty / missing criteria / iterations don't trip the strip."""
-        from mission.validation import strip_private_fields
+        from gco_mcp.mission.validation import strip_private_fields
 
         # Empty list — no crash.
         cleaned = strip_private_fields({"criteria": [], "iterations": []})
@@ -1026,14 +1019,14 @@ class TestStripPrivateFields:
 
     def test_strip_handles_non_dict_criterion_entries(self) -> None:
         """Defensive: corrupt non-dict entries pass through verbatim."""
-        from mission.validation import strip_private_fields
+        from gco_mcp.mission.validation import strip_private_fields
 
         cleaned = strip_private_fields({"criteria": ["not_a_dict", 42, None]})
         assert cleaned["criteria"] == ["not_a_dict", 42, None]
 
     def test_strip_walks_iterations_criteria_evaluation(self) -> None:
         """``iterations[*].criteria_evaluation[*]._parsed_ast`` is dropped."""
-        from mission.validation import strip_private_fields
+        from gco_mcp.mission.validation import strip_private_fields
 
         session = {
             "iterations": [
@@ -1051,7 +1044,7 @@ class TestStripPrivateFields:
 
     def test_strip_iterations_variant_handles_non_dict_entries(self) -> None:
         """The iterations variant tolerates non-dict entries (corruption surfaces)."""
-        from mission.validation import strip_private_fields_iterations
+        from gco_mcp.mission.validation import strip_private_fields_iterations
 
         out = strip_private_fields_iterations(["corrupt-string-entry", {"iteration_index": 0}])
         assert out[0] == "corrupt-string-entry"
@@ -1065,7 +1058,7 @@ class TestStripPrivateFields:
         operation. Pin idempotency so a future change that re-attaches
         a private key on the second pass is caught here.
         """
-        from mission.validation import strip_private_fields
+        from gco_mcp.mission.validation import strip_private_fields
 
         session = {
             "criteria": [
