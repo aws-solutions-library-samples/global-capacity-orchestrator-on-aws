@@ -109,7 +109,7 @@ class DestroyMixin(DeployMixin):
                 )
         return destroyed
 
-    def _destroy(  # noqa: C901 - predates the complexity limit
+    def _destroy(
         self,
         stack_name: str | None = None,
         all_stacks: bool = False,
@@ -139,23 +139,13 @@ class DestroyMixin(DeployMixin):
             force: Skip confirmation prompts
             output_dir: Custom CDK output directory (for parallel deployments)
         """
-        if all_stacks and (expected_stack_id is not None or expected_stack_ids is not None):
-            raise RuntimeError("Identity-fenced teardown cannot use all_stacks=True")
-        if stack_name is None and (expected_stack_id is not None or expected_stack_ids is not None):
-            raise RuntimeError("Identity-fenced teardown requires exactly one named stack")
-
-        strict_identity = expected_stack_id is not None or expected_stack_ids is not None
-        if stack_name is not None and expected_stack_ids is not None:
-            if stack_name not in expected_stack_ids:
-                raise RuntimeError(
-                    f"Strict teardown lacks authoritative target state for {stack_name}"
-                )
-            mapped_stack_id = expected_stack_ids[stack_name]
-            if expected_stack_id is not None and expected_stack_id != mapped_stack_id:
-                raise RuntimeError(f"Conflicting expected stack identities for {stack_name}")
-            expected_stack_id = mapped_stack_id
-        if strict_identity and authorize_stack is None:
-            raise RuntimeError("Identity-fenced teardown requires an exact stack authorizer")
+        strict_identity, expected_stack_id = self._fenced_destroy_identity(
+            stack_name,
+            all_stacks=all_stacks,
+            expected_stack_id=expected_stack_id,
+            expected_stack_ids=expected_stack_ids,
+            authorize_stack=authorize_stack,
+        )
 
         # Strict callers never enter CDK's name-based destroy or toggle-based
         # recovery paths. Analytics may first require one strict prepared
@@ -309,43 +299,101 @@ class DestroyMixin(DeployMixin):
         # reports DELETE_IN_PROGRESS, wait for bounded server-side convergence
         # instead of letting the orchestrator advance into dependent stacks.
         if stack_name and not all_stacks:
-            still_present = self._stack_exists_in_cloudformation(stack_name)
-            if not still_present:
-                if not cdk_succeeded:
-                    print(
-                        f"  cdk reported a non-zero exit but {stack_name} is "
-                        "already deleted in CloudFormation — treating as success."
-                    )
-                return True
-
-            status = self._get_stack_status(stack_name, expected_stack_id)
-            if status == "DELETE_IN_PROGRESS":
-                return self._wait_for_stack_delete_convergence(
-                    stack_name,
-                    initial_status=status,
-                )
-            if status == "DELETE_FAILED":
-                self._print_stack_delete_heartbeat(
-                    stack_name,
-                    status,
-                    expected_stack_id,
-                )
-                print(f"  {stack_name} reached DELETE_FAILED; refusing to continue teardown.")
-                return False
-
-            # A zero CDK exit with a still-present, non-deleting stack is a rare
-            # client-side false success. Start deletion directly and then use
-            # the same bounded convergence loop. A non-zero exit in any other
-            # state means CDK failed before it started a delete operation.
-            if cdk_succeeded:
-                return self._cloudformation_delete_stack(stack_name)
-            print(
-                f"  cdk failed and {stack_name} is still {status or 'in an unknown state'}; "
-                "no active CloudFormation delete operation was confirmed."
+            return self._reconcile_destroy(
+                stack_name,
+                expected_stack_id=expected_stack_id,
+                cdk_succeeded=cdk_succeeded,
             )
-            return False
 
         return cdk_succeeded
+
+    @staticmethod
+    def _fenced_destroy_identity(
+        stack_name: str | None,
+        *,
+        all_stacks: bool,
+        expected_stack_id: str | None,
+        expected_stack_ids: Mapping[str, str | None] | None,
+        authorize_stack: StackAuthorizationCallback | None,
+    ) -> tuple[bool, str | None]:
+        """Check the identity fence of a :meth:`_destroy` call.
+
+        A destroy is identity-fenced (strict) when it is given an expected
+        stack ID or the expected-ID map. It must then name exactly one stack,
+        have an exact stack authorizer, and, with the map, find the stack in it
+        with an ID that agrees with ``expected_stack_id``.
+
+        Returns:
+            Whether the destroy is fenced, and the stack's expected ID.
+        """
+        if all_stacks and (expected_stack_id is not None or expected_stack_ids is not None):
+            raise RuntimeError("Identity-fenced teardown cannot use all_stacks=True")
+        if stack_name is None and (expected_stack_id is not None or expected_stack_ids is not None):
+            raise RuntimeError("Identity-fenced teardown requires exactly one named stack")
+
+        strict_identity = expected_stack_id is not None or expected_stack_ids is not None
+        if stack_name is not None and expected_stack_ids is not None:
+            if stack_name not in expected_stack_ids:
+                raise RuntimeError(
+                    f"Strict teardown lacks authoritative target state for {stack_name}"
+                )
+            mapped_stack_id = expected_stack_ids[stack_name]
+            if expected_stack_id is not None and expected_stack_id != mapped_stack_id:
+                raise RuntimeError(f"Conflicting expected stack identities for {stack_name}")
+            expected_stack_id = mapped_stack_id
+        if strict_identity and authorize_stack is None:
+            raise RuntimeError("Identity-fenced teardown requires an exact stack authorizer")
+        return strict_identity, expected_stack_id
+
+    def _reconcile_destroy(
+        self,
+        stack_name: str,
+        *,
+        expected_stack_id: str | None,
+        cdk_succeeded: bool,
+    ) -> bool:
+        """Decide a one-stack destroy from CloudFormation's state after ``cdk destroy``.
+
+        An absent stack is a success whatever CDK reported; a stack still
+        deleting is waited for; DELETE_FAILED fails. A stack CDK reported
+        destroyed but CloudFormation still has (not deleting) is deleted
+        directly; after a CDK failure it fails the destroy.
+        """
+        still_present = self._stack_exists_in_cloudformation(stack_name)
+        if not still_present:
+            if not cdk_succeeded:
+                print(
+                    f"  cdk reported a non-zero exit but {stack_name} is "
+                    "already deleted in CloudFormation — treating as success."
+                )
+            return True
+
+        status = self._get_stack_status(stack_name, expected_stack_id)
+        if status == "DELETE_IN_PROGRESS":
+            return self._wait_for_stack_delete_convergence(
+                stack_name,
+                initial_status=status,
+            )
+        if status == "DELETE_FAILED":
+            self._print_stack_delete_heartbeat(
+                stack_name,
+                status,
+                expected_stack_id,
+            )
+            print(f"  {stack_name} reached DELETE_FAILED; refusing to continue teardown.")
+            return False
+
+        # A zero CDK exit with a still-present, non-deleting stack is a rare
+        # client-side false success. Start deletion directly and then use
+        # the same bounded convergence loop. A non-zero exit in any other
+        # state means CDK failed before it started a delete operation.
+        if cdk_succeeded:
+            return self._cloudformation_delete_stack(stack_name)
+        print(
+            f"  cdk failed and {stack_name} is still {status or 'in an unknown state'}; "
+            "no active CloudFormation delete operation was confirmed."
+        )
+        return False
 
     def _ensure_analytics_enabled_for_destroy(self) -> bool:
         """Temporarily enable analytics so CDK includes the stack for destroy."""
