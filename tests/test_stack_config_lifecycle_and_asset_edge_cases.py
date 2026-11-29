@@ -1410,7 +1410,7 @@ def test_posix_lock_contention_times_out(monkeypatch: Any) -> None:
     monkeypatch.setenv("GCO_ASSET_LOCK_TIMEOUT_SECONDS", "0.01")
     with (
         patch("fcntl.flock", side_effect=BlockingIOError(errno.EAGAIN, "busy")),
-        patch.object(stacks.time, "monotonic", side_effect=[0.0, 1.0, 1.0]),
+        patch.object(stacks.file_locks.time, "monotonic", side_effect=[0.0, 1.0, 1.0]),
         pytest.raises(TimeoutError, match="Timed out"),
     ):
         stacks._acquire_posix_flock(1, lock_name="lock", exclusive=True, purpose="asset")
@@ -1423,14 +1423,14 @@ def test_release_file_lock_windows_and_posix() -> None:
     handle.fileno.return_value = 7
     msvcrt = SimpleNamespace(LK_UNLCK=9, locking=MagicMock())
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
     ):
         stacks._release_file_lock(handle)
     msvcrt.locking.assert_called_once_with(7, 9, 1)
 
     with (
-        patch.object(stacks.os, "name", "posix"),
+        patch.object(stacks.file_locks.os, "name", "posix"),
         patch("fcntl.flock") as flock,
     ):
         stacks._release_file_lock(handle)
@@ -2376,7 +2376,7 @@ def test_posix_lock_propagates_error_after_initial_contention() -> None:
                 OSError(errno.EBADF, "lock disappeared"),
             ],
         ),
-        patch.object(stacks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
         pytest.raises(OSError, match="lock disappeared"),
     ):
         stacks._acquire_posix_flock(
@@ -2398,10 +2398,10 @@ def test_windows_file_lock_retries_contention_then_acquires() -> None:
         locking=MagicMock(side_effect=[BlockingIOError(errno.EAGAIN, "busy"), None]),
     )
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
-        patch.object(stacks, "_file_lock_timeout_seconds", return_value=2.0),
-        patch.object(stacks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks, "_file_lock_timeout_seconds", return_value=2.0),
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
     ):
         assert stacks._acquire_file_lock(handle, exclusive=False, purpose="asset") is True
 
@@ -2421,11 +2421,11 @@ def test_windows_file_lock_wait_ends_when_stop_waiting_says_so() -> None:
     )
     stop_waiting = MagicMock(side_effect=[False, True])
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
-        patch.object(stacks, "_file_lock_timeout_seconds", return_value=60.0),
-        patch.object(stacks.time, "monotonic", return_value=0.0),
-        patch.object(stacks.time, "sleep") as sleep,
+        patch.object(stacks.file_locks, "_file_lock_timeout_seconds", return_value=60.0),
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks.time, "sleep") as sleep,
     ):
         acquired = stacks._acquire_file_lock(
             handle, exclusive=True, purpose="asset", stop_waiting=stop_waiting
@@ -2443,8 +2443,8 @@ def test_posix_lock_wait_ends_when_stop_waiting_says_so() -> None:
     stop_waiting = MagicMock(side_effect=[False, True])
     with (
         patch("fcntl.flock", side_effect=BlockingIOError(errno.EAGAIN, "busy")) as flock,
-        patch.object(stacks.time, "monotonic", return_value=0.0),
-        patch.object(stacks.time, "sleep") as sleep,
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks.time, "sleep") as sleep,
     ):
         acquired = stacks._acquire_posix_flock(
             1,
@@ -2474,7 +2474,10 @@ def test_try_shared_file_lock_windows_and_posix() -> None:
             side_effect=[None, BlockingIOError(errno.EAGAIN, "busy"), OSError(errno.EBADF, "bad")]
         ),
     )
-    with patch.object(stacks.os, "name", "nt"), patch.dict(sys.modules, {"msvcrt": msvcrt}):
+    with (
+        patch.object(stacks.file_locks.os, "name", "nt"),
+        patch.dict(sys.modules, {"msvcrt": msvcrt}),
+    ):
         assert stacks._try_shared_file_lock(handle) is True
         assert stacks._try_shared_file_lock(handle) is False
         with pytest.raises(OSError, match="bad"):
@@ -2483,7 +2486,7 @@ def test_try_shared_file_lock_windows_and_posix() -> None:
     handle.seek.assert_called_with(0)
 
     with (
-        patch.object(stacks.os, "name", "posix"),
+        patch.object(stacks.file_locks.os, "name", "posix"),
         patch(
             "fcntl.flock",
             side_effect=[None, BlockingIOError(errno.EAGAIN, "busy"), OSError(errno.EBADF, "bad")],
@@ -4597,8 +4600,8 @@ def test_posix_file_lock_dispatches_through_native_flock() -> None:
     handle = MagicMock()
     handle.fileno.return_value = 19
     with (
-        patch.object(stacks.os, "name", "posix"),
-        patch.object(stacks, "_acquire_posix_flock", return_value=True) as acquire,
+        patch.object(stacks.file_locks.os, "name", "posix"),
+        patch.object(stacks.file_locks, "_acquire_posix_flock", return_value=True) as acquire,
     ):
         assert stacks._acquire_file_lock(handle, exclusive=True, purpose="configuration") is True
     acquire.assert_called_once_with(
@@ -5571,7 +5574,7 @@ def test_windows_lock_propagates_non_contention_error() -> None:
         locking=MagicMock(side_effect=OSError(errno.EBADF, "bad handle")),
     )
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
         pytest.raises(OSError, match="bad handle"),
     ):

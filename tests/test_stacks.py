@@ -141,7 +141,7 @@ import cli.stacks  # noqa: F401
 
         with (
             lock_path.open("a+b") as lock_file,
-            patch.object(stacks_module.os, "name", "nt"),
+            patch.object(stacks_module.file_locks.os, "name", "nt"),
             patch.dict(sys.modules, {"msvcrt": fake_msvcrt}),
             caplog.at_level(logging.WARNING, logger="cli.stacks"),
             pytest.raises(TimeoutError, match="GCO_CONFIG_LOCK_TIMEOUT_SECONDS"),
