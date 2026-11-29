@@ -1087,7 +1087,7 @@ def _short_title(hop_id: str) -> str:
     return " ".join(word.capitalize() for word in hop_id.split("-"))
 
 
-def topology_model(
+def topology_model(  # noqa: C901 - predates the complexity limit
     documents: dict[str, dict[str, Any]], *, site_url: str
 ) -> tuple[list[_Node], list[_Edge]]:
     """Nodes and edges of the interaction diagram, derived from the documents."""

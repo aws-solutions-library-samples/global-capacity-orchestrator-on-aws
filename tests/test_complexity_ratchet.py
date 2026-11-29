@@ -1,12 +1,12 @@
 """The C901 complexity ratchet: the set of over-limit functions only shrinks.
 
 ruff's C901 rule fails any function whose McCabe complexity exceeds
-``[tool.ruff.lint.mccabe] max-complexity``. The 27 functions already above the
+``[tool.ruff.lint.mccabe] max-complexity``. The functions already above the
 limit when the rule arrived are grandfathered here, by file and name. Most
 carry ``# noqa: C901 - predates the complexity limit`` on their ``def`` line;
 the ones in a deployed artifact (a Lambda bundle or a service image, where a
-comment would change the shipped bytes) or in the diagram tooling are exempted
-per file in ``[tool.ruff.lint.per-file-ignores]`` instead.
+comment would change the shipped bytes) are exempted per file in
+``[tool.ruff.lint.per-file-ignores]`` instead.
 
 A per-file exemption would also wave through any new function in that file,
 and a fresh ``# noqa: C901`` would wave through any new function anywhere, so
@@ -49,7 +49,6 @@ GRANDFATHERED: frozenset[tuple[str, str]] = frozenset(
         ("cli/stacks.py", "deploy_orchestrated"),
         ("cli/stacks.py", "destroy_orchestrated"),
         ("diagrams/api_specs/generate.py", "topology_model"),
-        ("diagrams/generate.py", "_code_artifact_contract"),
         ("gco/services/inference_monitor.py", "_build_inference_deployment_object"),
         ("gco_mcp/resources/ci.py", "ci_index"),
         ("gco_mcp/tools/_long_task.py", "_run_long_task"),
@@ -68,8 +67,6 @@ PER_FILE_EXEMPTIONS: dict[str, str] = {
     "lambda/kubectl-applier-simple/handler.py": "ships in the Lambda bundle",
     "lambda/helm-installer/handler.py": "ships in the Lambda image",
     "gco/services/inference_monitor.py": "ships in every service image",
-    "diagrams/generate.py": "owned by the diagram tooling",
-    "diagrams/api_specs/generate.py": "owned by the diagram tooling",
 }
 
 INLINE_NOQA = "# noqa: C901 - predates the complexity limit"

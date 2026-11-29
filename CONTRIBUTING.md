@@ -327,7 +327,7 @@ both locally and in `lint:ruff:python`.
 
 When a function you are changing goes over the limit, split it: pull a branch
 or a loop body out into a helper with a name that says what it decides. Do not
-add a `# noqa: C901`. The 27 functions that were over the limit when the rule
+add a `# noqa: C901`. The functions that were over the limit when the rule
 arrived are grandfathered, and the list only shrinks:
 
 - Most carry `# noqa: C901 - predates the complexity limit` on their `def`
@@ -335,7 +335,7 @@ arrived are grandfathered, and the list only shrinks:
   comment as unused; delete it.
 - The ones in a deployed artifact (the two Lambda handlers and
   `gco/services/inference_monitor.py`, where a comment would change the shipped
-  bundle or image) or in the diagram generators are exempted per file in
+  bundle or image) are exempted per file in
   `[tool.ruff.lint.per-file-ignores]`.
 
 `tests/test_complexity_ratchet.py` runs ruff with every suppression disabled

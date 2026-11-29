@@ -486,18 +486,15 @@ max-complexity = 25
 "tests/*" = ["ARG", "RUF012"]
 "lambda/*" = ["ARG"]
 # C901 per file, not per function, where a `# noqa` comment would change a
-# deployed artifact (a Lambda bundle or a service image) or a file the diagram
-# tooling owns. tests/test_complexity_ratchet.py holds each file to exactly the
-# functions listed here, so the exemption covers no new function.
+# deployed artifact (a Lambda bundle or a service image).
+# tests/test_complexity_ratchet.py holds each file to exactly the functions
+# listed here, so the exemption covers no new function.
 #   kubectl-applier-simple: plan_manifests, apply_manifests, _resource_readiness_failure
 #   helm-installer: _validate_resource_readiness, lambda_handler
 #   inference_monitor: InferenceMonitor._build_inference_deployment_object
-#   diagrams: _code_artifact_contract, topology_model
 "lambda/kubectl-applier-simple/handler.py" = ["C901"]
 "lambda/helm-installer/handler.py" = ["C901"]
 "gco/services/inference_monitor.py" = ["C901"]
-"diagrams/generate.py" = ["C901"]
-"diagrams/api_specs/generate.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.14"
