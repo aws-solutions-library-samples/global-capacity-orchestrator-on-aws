@@ -26,7 +26,7 @@ helpers. Putting these helpers under ``gco/services/`` lets the CLI
 (:class:`cli.models.ModelManager`, :mod:`cli.storage`,
 :mod:`cli.vector_store`, and the analytics checks in
 :mod:`cli.analytics_user_mgmt`), the inference monitor's bucket lookup in
-:mod:`gco.services.inference_monitor`, and
+:mod:`gco.services.inference_monitor_mooncake`, and
 :class:`gco_mcp.mission.state.DynamoDBBackend` share one implementation
 without re-introducing the ``gco_mcp -> cli`` import edge.
 
