@@ -8,8 +8,12 @@ through `CliRunner` in table, JSON and YAML mode, including the stdout a JSON
 run replays on failure; the exit status is 1 and a subclass can set another.
 A real `gco` command that raises it (`gco queue submit` refusing a spot price
 cap without an instance type) shows it the same way under `CliRunner`, run as
-the console script and as `python -m cli.main`. Unexpected exceptions are left
-alone: they reach `CliRunner` as the exception, with nothing printed for them.
+the console script and as `python -m cli.main`. A "not found" raised inside a
+`try` that ends in `except Exception` (the inference endpoint commands,
+`stacks status`, `webhooks get`) keeps its own message, as the
+`except GCOError: raise` ahead of that handler lets it through. Unexpected
+exceptions are left alone: they reach `CliRunner` as the exception, with
+nothing printed for them.
 Also pins `tests/_cli_results.error_messages`, which tests that mock the
 formatter use to read both kinds of error.
 """
@@ -23,7 +27,7 @@ import sys
 import tomllib
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import click
 import pytest
@@ -282,3 +286,63 @@ class TestErrorMessages:
         result = CliRunner().invoke(command, [])
         with pytest.raises(AssertionError):
             error_messages(result)
+
+
+class _NothingFound:
+    """A manager that finds nothing: every method returns None."""
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *args, **kwargs: None
+
+
+#: Commands whose "not found" check raises GCOError inside a ``try`` that
+#: ends in ``except Exception``. The ``except GCOError: raise`` ahead of that
+#: handler keeps it from printing the message again under its own prefix.
+_NOT_FOUND = "Endpoint 'ep' not found"
+NOT_FOUND_INSIDE_A_BROAD_TRY = [
+    (["inference", "status", "ep"], _NOT_FOUND),
+    (["inference", "scale", "ep", "--replicas", "2"], _NOT_FOUND),
+    (["inference", "stop", "ep", "-y"], _NOT_FOUND),
+    (["inference", "add-region", "ep", "us-west-2"], _NOT_FOUND),
+    (["inference", "remove-region", "ep", "us-west-2", "-y"], _NOT_FOUND),
+    (["inference", "update-image", "ep", "--image", "img:1"], _NOT_FOUND),
+    (["inference", "invoke", "ep", "--prompt", "hi"], _NOT_FOUND),
+    (["inference", "canary", "ep", "--image", "img:1"], _NOT_FOUND),
+    (["inference", "promote", "ep", "-y"], _NOT_FOUND),
+    (["inference", "rollback", "ep", "-y"], _NOT_FOUND),
+    (["inference", "health", "ep"], _NOT_FOUND),
+    (["inference", "models", "ep"], _NOT_FOUND),
+    (["inference", "set-topology", "ep", "--prefill", "1", "--decode", "1"], _NOT_FOUND),
+    (["inference", "configure-store", "ep", "--cold-tier"], _NOT_FOUND),
+    (
+        ["inference", "start", "ep"],
+        "Endpoint 'ep' is not a stopped endpoint. If it was deleted or purged, "
+        "redeploy it with 'gco inference deploy'.",
+    ),
+    (
+        ["stacks", "status", "gco-us-east-1", "-r", "us-east-1"],
+        "Stack gco-us-east-1 not found in us-east-1",
+    ),
+    (["webhooks", "get", "abc12345"], "Webhook 'abc12345' not found"),
+]
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    NOT_FOUND_INSIDE_A_BROAD_TRY,
+    ids=[" ".join(argv[:2]) for argv, _ in NOT_FOUND_INSIDE_A_BROAD_TRY],
+)
+def test_a_not_found_inside_a_broad_try_keeps_its_own_message(
+    argv: list[str], message: str
+) -> None:
+    from cli.main import cli
+
+    aws = MagicMock()
+    aws.call_api.return_value = {"webhooks": [{"id": "another"}]}
+    with (
+        patch("cli.inference.get_inference_manager", return_value=_NothingFound()),
+        patch("cli.stacks.get_stack_manager", return_value=_NothingFound()),
+        patch("cli.aws_client.get_aws_client", return_value=aws),
+    ):
+        result = CliRunner().invoke(cli, argv)
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", f"✗ {message}\n")

@@ -1,6 +1,5 @@
 """NodePool commands."""
 
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -343,8 +342,7 @@ def list_nodepools(
 
     try:
         if not region and not cluster:
-            formatter.print_error("Either --region or --cluster is required")
-            sys.exit(1)
+            raise GCOError("Either --region or --cluster is required")
 
         cluster_name = cluster or f"{config.project_name}-{region}"
         target_region = region or config.default_region
@@ -360,6 +358,8 @@ def list_nodepools(
 
         formatter.print(nodepools_list)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to list NodePools: {e}") from e
 
@@ -402,10 +402,11 @@ def describe_nodepool(
             nodepool = describe_cluster_nodepool(cluster_name, region, nodepool_name, **route)
 
         if not nodepool:
-            formatter.print_error(f"NodePool {nodepool_name} not found")
-            sys.exit(1)
+            raise GCOError(f"NodePool {nodepool_name} not found")
 
         formatter.print(nodepool)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to describe NodePool: {e}") from e

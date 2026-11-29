@@ -115,11 +115,10 @@ def webhooks_get(config: Any, webhook_id: Any, region: Any) -> None:
             None,
         )
         if match is None:
-            formatter.print_error(f"Webhook '{webhook_id}' not found")
-            sys.exit(1)
+            raise GCOError(f"Webhook '{webhook_id}' not found")
         formatter.print(match)
 
-    except SystemExit:
+    except GCOError:
         raise
     except Exception as e:
         raise GCOError(f"Failed to get webhook: {e}") from e

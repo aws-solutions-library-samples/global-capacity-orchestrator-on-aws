@@ -606,8 +606,7 @@ def inference_status(config: Any, endpoint_name: Any) -> None:
         endpoint = manager.get_endpoint(endpoint_name)
 
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         if config.output_format != "table":
             formatter.print(endpoint)
@@ -647,6 +646,8 @@ def inference_status(config: Any, endpoint_name: Any) -> None:
 
         print()
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to get endpoint status: {e}") from e
 
@@ -673,9 +674,10 @@ def inference_scale(config: Any, endpoint_name: Any, replicas: Any) -> None:
             formatter.print_success(f"Endpoint '{endpoint_name}' scaled to {replicas} replicas")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to scale endpoint: {e}") from e
 
@@ -710,9 +712,10 @@ def inference_stop(config: Any, endpoint_name: Any, yes: Any) -> None:
             formatter.print_success(f"Endpoint '{endpoint_name}' marked for stop")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to stop endpoint: {e}") from e
 
@@ -738,12 +741,13 @@ def inference_start(config: Any, endpoint_name: Any) -> None:
             formatter.print_success(f"Endpoint '{endpoint_name}' marked for start")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(
+            raise GCOError(
                 f"Endpoint '{endpoint_name}' is not a stopped endpoint. If it was deleted "
                 "or purged, redeploy it with 'gco inference deploy'."
             )
-            sys.exit(1)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to start endpoint: {e}") from e
 
@@ -793,8 +797,7 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if endpoint is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         current = list(endpoint.get("target_regions") or [])
         if region in current:
             formatter.print_info(
@@ -803,15 +806,13 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
             return
         deployed = set(get_aws_client(config).discover_regional_stacks())
         if region not in deployed:
-            formatter.print_error(
+            raise GCOError(
                 f"No GCO regional stack is deployed in {region}. Deploy it first with "
                 f"'gco stacks regions add {region} -y' and 'gco stacks deploy-all -y'."
             )
-            sys.exit(1)
         result = manager.add_region(endpoint_name, region)
         if result is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         targets = list(result.get("target_regions") or [])
         formatter.print_success(f"Endpoint '{endpoint_name}' now targets: {', '.join(targets)}")
         formatter.print_info(
@@ -823,6 +824,8 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
             formatter.print(result)
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to add {region} to endpoint '{endpoint_name}': {e}") from e
 
@@ -852,8 +855,7 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if endpoint is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         current = list(endpoint.get("target_regions") or [])
         if region not in current:
             formatter.print_info(
@@ -861,12 +863,11 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
             )
             return
         if current == [region]:
-            formatter.print_error(
+            raise GCOError(
                 f"{region} is the only Region endpoint '{endpoint_name}' runs in. Use "
                 f"'gco inference stop {endpoint_name}' or 'gco inference delete "
                 f"{endpoint_name}' instead."
             )
-            sys.exit(1)
         if not yes:
             confirm(
                 f"Remove {region} from endpoint '{endpoint_name}'? Its resources in "
@@ -875,8 +876,7 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
             )
         result = manager.remove_region(endpoint_name, region)
         if result is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         targets = list(result.get("target_regions") or [])
         formatter.print_success(f"Endpoint '{endpoint_name}' now targets: {', '.join(targets)}")
         formatter.print_info(
@@ -897,6 +897,8 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
         raise
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to remove {region} from endpoint '{endpoint_name}': {e}") from e
 
@@ -1028,9 +1030,10 @@ def inference_update_image(config: Any, endpoint_name: Any, image: Any) -> None:
                 formatter.print_info("Rolling update will be applied by inference_monitor")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to update image: {e}") from e
 
@@ -1237,8 +1240,7 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         endpoint_path = endpoint.get("ingress_path", f"/inference/{endpoint_name}")
         spec = endpoint.get("spec", {})
@@ -1269,8 +1271,7 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
         if resolved_framework == "triton" and (api_path is None or parsed_data is None):
             # Triton has no prompt API: an inference request names a model and
             # carries its input tensors, so neither can be guessed here.
-            formatter.print_error(_TRITON_INVOKE_HINT)
-            sys.exit(1)
+            raise GCOError(_TRITON_INVOKE_HINT)
         if api_path is None:
             # Native SGLang API; streaming is a body flag on the same path.
             api_path = "/generate" if resolved_framework == "sglang" else "/v1/completions"
@@ -1294,8 +1295,7 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
             elif "/v2/" in api_path:
                 # A KServe v2 (Triton) path takes tensors; a prompt can't
                 # become an inference request.
-                formatter.print_error(_TRITON_INVOKE_HINT)
-                sys.exit(1)
+                raise GCOError(_TRITON_INVOKE_HINT)
             else:
                 # OpenAI-compatible (vLLM, etc.)
                 # Determine model name for OpenAI-compatible request
@@ -1433,6 +1433,8 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
         else:
             _report_http_error()
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to invoke endpoint: {e}") from e
 
@@ -1473,8 +1475,7 @@ def inference_canary(
         result = manager.canary_deploy(endpoint_name, image, weight=weight, replicas=replicas)
 
         if not result:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         formatter.print_success(
             f"Canary started: {weight}% traffic → {image} ({replicas} replica(s))"
@@ -1487,6 +1488,8 @@ def inference_canary(
 
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to start canary: {e}") from e
 
@@ -1513,13 +1516,11 @@ def inference_promote(config: Any, endpoint_name: Any, yes: Any) -> None:
         endpoint = manager.get_endpoint(endpoint_name)
 
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         canary = endpoint.get("spec", {}).get("canary")
         if not canary:
-            formatter.print_error(f"Endpoint '{endpoint_name}' has no active canary")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' has no active canary")
 
         if not yes:
             current_image = endpoint.get("spec", {}).get("image", "unknown")
@@ -1535,13 +1536,14 @@ def inference_promote(config: Any, endpoint_name: Any, yes: Any) -> None:
             _note_stopped_endpoint(formatter, endpoint_name, result)
             _print_record(config, formatter, result)
         else:
-            formatter.print_error("Promotion failed")
-            sys.exit(1)
+            raise GCOError("Promotion failed")
 
     except click.Abort:
         raise
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to promote canary: {e}") from e
 
@@ -1567,13 +1569,11 @@ def inference_rollback(config: Any, endpoint_name: Any, yes: Any) -> None:
         endpoint = manager.get_endpoint(endpoint_name)
 
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         canary = endpoint.get("spec", {}).get("canary")
         if not canary:
-            formatter.print_error(f"Endpoint '{endpoint_name}' has no active canary")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' has no active canary")
 
         if not yes:
             interactive_echo(f"  Canary image:  {canary.get('image', 'unknown')}")
@@ -1587,13 +1587,14 @@ def inference_rollback(config: Any, endpoint_name: Any, yes: Any) -> None:
             _note_stopped_endpoint(formatter, endpoint_name, result)
             _print_record(config, formatter, result)
         else:
-            formatter.print_error("Rollback failed")
-            sys.exit(1)
+            raise GCOError("Rollback failed")
 
     except click.Abort:
         raise
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to rollback canary: {e}") from e
 
@@ -1623,8 +1624,7 @@ def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         endpoint_path = endpoint.get("ingress_path", f"/inference/{endpoint_name}")
         spec = endpoint.get("spec", {})
@@ -1664,6 +1664,8 @@ def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
         else:
             formatter.print(result)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Health check failed: {e}") from e
 
@@ -1701,14 +1703,11 @@ def inference_models(
     from ..aws_client import get_aws_client
     from ..inference import get_inference_manager
 
-    formatter = get_output_formatter(config)
-
     try:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         ingress_path = endpoint.get("ingress_path", f"/inference/{endpoint_name}")
         spec = endpoint.get("spec")
@@ -1760,9 +1759,10 @@ def inference_models(
             except _json.JSONDecodeError:
                 print(response.text)
         else:
-            formatter.print_error(f"HTTP {response.status_code}: {response.text[:500]}")
-            sys.exit(1)
+            raise GCOError(f"HTTP {response.status_code}: {response.text[:500]}")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to list models: {e}") from e
 
@@ -1812,11 +1812,12 @@ def inference_set_topology(config: Any, endpoint_name: Any, prefill: Any, decode
             if config.output_format != "table":
                 formatter.print(result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to set topology: {e}") from e
 
@@ -1894,8 +1895,7 @@ def inference_configure_store(
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         # Merge onto the endpoint's current store block so changing one field
         # does not drop the others.
@@ -1929,11 +1929,12 @@ def inference_configure_store(
             if config.output_format != "table":
                 formatter.print(result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
     except ValueError as e:
         raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to configure store: {e}") from e
 

@@ -415,8 +415,7 @@ def capacity_status(config: Any, region: Any, all_regions: Any) -> None:
                 if failures:
                     # Discovery or every region failed: not "no stacks", and
                     # exiting 0 here hid the failure from scripts and the MCP.
-                    formatter.print_error("Could not read capacity status: " + "; ".join(failures))
-                    sys.exit(1)
+                    raise GCOError("Could not read capacity status: " + "; ".join(failures))
                 formatter.print_warning("No GCO stacks found")
                 if config.output_format != "table":
                     formatter.print(capacities)
@@ -447,6 +446,8 @@ def capacity_status(config: Any, region: Any, all_regions: Any) -> None:
             else:
                 formatter.print(capacities)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to get capacity status: {e}") from e
 
@@ -1834,11 +1835,12 @@ def reserve_capacity(config: Any, offering_id: Any, region: Any, dry_run: Any, y
         if not result["success"]:
             # JSON/YAML mode already printed the failure document; the exit
             # status must say it failed there too, not only in table mode.
-            formatter.print_error(
+            raise GCOError(
                 f"Failed: {result.get('error_code', 'Unknown')}: {result.get('error', '')}"
             )
-            sys.exit(1)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to reserve capacity: {e}") from e
 
@@ -2150,11 +2152,12 @@ def create_reservation(
         if not result["success"]:
             # JSON/YAML mode already printed the failure document; the exit
             # status must say it failed there too, not only in table mode.
-            formatter.print_error(
+            raise GCOError(
                 f"Failed: {result.get('error_code', 'Unknown')}: {result.get('error', '')}"
             )
-            sys.exit(1)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to create reservation: {e}") from e
 
@@ -2224,11 +2227,12 @@ def cancel_reservation(
         if not result["success"]:
             # JSON/YAML mode already printed the failure document; the exit
             # status must say it failed there too, not only in table mode.
-            formatter.print_error(
+            raise GCOError(
                 f"Failed: {result.get('error_code', 'Unknown')}: {result.get('error', '')}"
             )
-            sys.exit(1)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to cancel reservation: {e}") from e
 

@@ -68,8 +68,9 @@ def get_file_system(config: Any, region: Any, fs_type: Any) -> None:
         if fs:
             formatter.print(fs)
         else:
-            formatter.print_error(f"No {fs_type.upper()} file system found in {region}")
-            sys.exit(1)
+            raise GCOError(f"No {fs_type.upper()} file system found in {region}")
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to get file system: {e}") from e
 
@@ -180,9 +181,10 @@ def list_storage_contents(
             else:
                 formatter.print_warning("Directory is empty")
         else:
-            formatter.print_error(result["message"])
-            sys.exit(1)
+            raise GCOError(result["message"])
 
+    except GCOError:
+        raise
     except Exception as e:
         formatter.print_error(f"Failed to list storage contents: {e}")
         if not via_ssm and kubectl_could_not_connect(str(e)):

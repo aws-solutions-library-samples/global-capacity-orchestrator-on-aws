@@ -852,8 +852,9 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
                 _print_unscheduled_pods(job)
                 _print_keep_warm_idle(job)
         else:
-            formatter.print_error(f"Job {job_name} not found")
-            sys.exit(1)
+            raise GCOError(f"Job {job_name} not found")
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to get job: {e}") from e
 

@@ -268,9 +268,10 @@ def deploy_stack(
             formatter.print_success("Deployment completed successfully")
             _print_cluster_access_hint(formatter, config, str(stack_name))
         else:
-            formatter.print_error("Deployment failed")
-            sys.exit(1)
+            raise GCOError("Deployment failed")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Deployment failed: {e}") from e
 
@@ -336,8 +337,7 @@ def destroy_stack(
         if success:
             formatter.print_success(f"Stack {stack_name} destroyed successfully")
         else:
-            formatter.print_error("Destroy failed")
-            sys.exit(1)
+            raise GCOError("Destroy failed")
 
         # Unlike destroy-all, this path has no orchestrated cleanup barrier, so
         # the cluster's dynamically provisioned volumes are swept here. Runs only
@@ -345,6 +345,8 @@ def destroy_stack(
         # absent before touching anything (#268).
         manager.cleanup_cluster_volumes(stack_name, retain=retain_volumes)
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Destroy failed: {e}") from e
 
@@ -460,9 +462,10 @@ def deploy_all_orchestrated(
         if success:
             formatter.print_success("All stacks deployed successfully")
         else:
-            formatter.print_error(f"Deployment failed. Failed stacks: {', '.join(failed)}")
-            sys.exit(1)
+            raise GCOError(f"Deployment failed. Failed stacks: {', '.join(failed)}")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Deployment failed: {e}") from e
 
@@ -716,9 +719,10 @@ def bootstrap_cdk(config: Any, account: Any, region: Any) -> None:
         if success:
             formatter.print_success(f"CDK bootstrapped in {region}")
         else:
-            formatter.print_error("Bootstrap failed")
-            sys.exit(1)
+            raise GCOError("Bootstrap failed")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Bootstrap failed: {e}") from e
 
@@ -778,9 +782,10 @@ def stack_status(config: Any, stack_name: Any, region: Any) -> None:
             formatter.print(status.to_dict())
             _print_eks_endpoint_drift(formatter, config, str(stack_name), str(region))
         else:
-            formatter.print_error(f"Stack {stack_name} not found in {region}")
-            sys.exit(1)
+            raise GCOError(f"Stack {stack_name} not found in {region}")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to get stack status: {e}") from e
 
