@@ -250,6 +250,10 @@ def test_retired_reasoning_key_is_absent_from_current_facing_sources() -> None:
     )
     allowed_migration_sources = {
         "gco/bedrock.py",
+        # The guide's "Two keys are retired" note gives the rename, and
+        # tests/test_cdk_json_keys_documented.py requires it to name every key
+        # the loader accepts, the retired ones included.
+        "docs/CUSTOMIZATION.md",
         "tests/README.md",
         "tests/test_default_bedrock_model_consistency.py",
     }
