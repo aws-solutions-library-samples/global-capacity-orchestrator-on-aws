@@ -108,7 +108,8 @@ Each file maps to one row in the README badge table.
 
 ### Satellites
 
-Workflows outside the primary set. Most are schedule- or dispatch-driven; `mooncake-image.yml` and `grafana-dashboards.yml` also run on every push and PR (each carries a required `gate:*` check, see [Required checks](#required-checks)) but are narrow, feature-specific contract tests rather than headline gates.
+Workflows outside the primary set.
+Most are schedule- or dispatch-driven; `mooncake-image.yml` and `grafana-dashboards.yml` also run on every push and PR (each carries a required `gate:*` check, see [Required checks](#required-checks)) but are narrow, feature-specific contract tests rather than headline gates.
 
 | File | Trigger | Purpose |
 |------|---------|---------|
@@ -123,7 +124,8 @@ Workflows outside the primary set. Most are schedule- or dispatch-driven; `moonc
 
 ### Required checks
 
-Branch protection on `main` (the ruleset *main — required CI (no bypass)*, with "require branches to be up to date" on) requires exactly one status check per PR-triggered workflow — its `gate:*` job — rather than every job by name. `pr-type-label.yml` is the one PR workflow without a gate: it is a labeler, not a merge gate, and cannot be one (it skips fork PRs, where a required check would never report, and its result follows the PR body, which `edited` changes without a new commit).
+Branch protection on `main` (the ruleset *main — required CI (no bypass)*, with "require branches to be up to date" on) requires exactly one status check per PR-triggered workflow — its `gate:*` job — rather than every job by name.
+`pr-type-label.yml` is the one PR workflow without a gate: it is a labeler, not a merge gate, and cannot be one (it skips fork PRs, where a required check would never report, and its result follows the PR body, which `edited` changes without a new commit).
 
 | Required check | Workflow | What has to pass |
 |----------------|----------|------------------|
@@ -136,27 +138,45 @@ Branch protection on `main` (the ruleset *main — required CI (no bypass)*, wit
 | `gate:security` | `workflows/security.yml` | every scanner, including each discovered trivy image leg and both CodeQL languages |
 | `gate:unit-tests` | `workflows/unit-tests.yml` | every pytest shard and the combined 100% floor, BATS, CLI smoke, CDK synth, the cdk-nag run over every configuration, and the dependency-path jobs |
 
-Each gate is the last job of its workflow. It `needs` every other job in the file, is scheduled with `if: always() && (draft clause)`, and hands `toJSON(needs)` to `.github/scripts/verify_gate_needs.py`, which prints one row per needed job to the log and the step summary and refuses to pass unless every result is `success`. A matrix job is covered by its one entry in `needs` — `needs.<job>.result` is the aggregate over every leg — so the discovered trivy image matrix, the pytest shards and the dev-container architectures are all gated without being named anywhere outside their workflow.
+Each gate is the last job of its workflow.
+It `needs` every other job in the file, is scheduled with `if: always() && (draft clause)`, and hands `toJSON(needs)` to `.github/scripts/verify_gate_needs.py`, which prints one row per needed job to the log and the step summary and refuses to pass unless every result is `success`.
+A matrix job is covered by its one entry in `needs` — `needs.<job>.result` is the aggregate over every leg — so the discovered trivy image matrix, the pytest shards and the dev-container architectures are all gated without being named anywhere outside their workflow.
 
 What this buys over requiring jobs individually:
 
-- **Job changes never touch the ruleset.** Adding, renaming, re-sharding or matrix-expanding a job is a workflow edit; `tests/test_workflow_gate_contract.py` fails the PR until the gate's `needs` lists the new job, alphabetically.
-- **A ruleset entry cannot rot.** Under per-job required checks, a name that drifted from its job (a renamed matrix leg, a mistyped context) was silently unsatisfiable: the PR sat at *Expected — Waiting for status to be reported* and nothing in the repository could detect it. Eight names derived from eight filenames leave nothing to drift.
-- **Skips no longer pass.** GitHub treats a skipped required check as passing, so a job whose `if:` broke and skipped used to satisfy the ruleset. The gate demands `success` from every unconditional job. Only jobs whose `if:` is conditional beyond the draft clause may skip, and the only conditional shape allowed is a [path filter](#path-filters): the draft clause and `needs.changes.outputs.<category> == 'true'`. Each such job needs the matching allowance in the gate step, `--allow-skipped JOB=changes.<category>=false`, so it may skip only while the filter reported its category `false` — the filter's own verdict, not a broken condition. The contract test requires the allowance set to be exactly the conditional jobs and each allowance to match its job's condition, so a new conditional job has to be given its reason in the same review.
+- **Job changes never touch the ruleset.**
+  Adding, renaming, re-sharding or matrix-expanding a job is a workflow edit; `tests/test_workflow_gate_contract.py` fails the PR until the gate's `needs` lists the new job, alphabetically.
+- **A ruleset entry cannot rot.**
+  Under per-job required checks, a name that drifted from its job (a renamed matrix leg, a mistyped context) was silently unsatisfiable: the PR sat at *Expected — Waiting for status to be reported* and nothing in the repository could detect it.
+  Eight names derived from eight filenames leave nothing to drift.
+- **Skips no longer pass.**
+  GitHub treats a skipped required check as passing, so a job whose `if:` broke and skipped used to satisfy the ruleset.
+  The gate demands `success` from every unconditional job.
+  Only jobs whose `if:` is conditional beyond the draft clause may skip, and the only conditional shape allowed is a [path filter](#path-filters): the draft clause and `needs.changes.outputs.<category> == 'true'`.
+  Each such job needs the matching allowance in the gate step, `--allow-skipped JOB=changes.<category>=false`, so it may skip only while the filter reported its category `false` — the filter's own verdict, not a broken condition.
+  The contract test requires the allowance set to be exactly the conditional jobs and each allowance to match its job's condition, so a new conditional job has to be given its reason in the same review.
 - **Cancellation fails closed.** `always()` runs the gate even when the run was cancelled, and a `cancelled` dependency is a failing gate — never a skipped check standing in for a pass.
 
 Rules the contract test enforces around the gates:
 
-- A gated workflow carries no `paths`/`paths-ignore` filter on `push` or `pull_request`: a filtered workflow does not run at all on a PR outside its paths, so its required gate would never report and the PR would be blocked rather than the job skipped (this is why `grafana-dashboards.yml` runs on every PR). Skipping work by path is done per job instead, through the `changes` job (see [Path filters](#path-filters)): the workflow still runs, and its gate still reports.
+- A gated workflow carries no `paths`/`paths-ignore` filter on `push` or `pull_request`: a filtered workflow does not run at all on a PR outside its paths, so its required gate would never report and the PR would be blocked rather than the job skipped (this is why `grafana-dashboards.yml` runs on every PR).
+  Skipping work by path is done per job instead, through the `changes` job (see [Path filters](#path-filters)): the workflow still runs, and its gate still reports.
 - No job in a gated workflow sets job-level `continue-on-error`, which would report `success` to `needs` after failing.
 - `release.yml` dispatches exactly the gated workflows against the release branch, since a PR opened with `GITHUB_TOKEN` gets its checks only by `workflow_dispatch`.
 - The table above lists exactly the gates, and the draft-gating contract's one exemption is the same file as this one's.
 
-Adding a PR workflow therefore means: a `gate-<file>` job named `gate:<file>` as its last job, needing every other job, with the gate `if:`, checkout with `sparse-checkout: .github/scripts` and the verifier step; the file in `release.yml`'s dispatch list; a row in the table above; the inventory in both `tests/test_workflow_gate_contract.py` and `tests/test_workflow_draft_pr_gating_contract.py`; and the new `gate:<file>` context added to the ruleset. The ruleset edit is the one step outside the repository, and it happens once per workflow rather than once per job.
+Adding a PR workflow therefore means: a `gate-<file>` job named `gate:<file>` as its last job, needing every other job, with the gate `if:`, checkout with `sparse-checkout: .github/scripts` and the verifier step;
+the file in `release.yml`'s dispatch list; a row in the table above; the inventory in both `tests/test_workflow_gate_contract.py` and `tests/test_workflow_draft_pr_gating_contract.py`; and the new `gate:<file>` context added to the ruleset.
+The ruleset edit is the one step outside the repository, and it happens once per workflow rather than once per job.
 
 ### Path filters
 
-A pull request skips the jobs its change cannot affect. GitHub's workflow-level `paths:` filter cannot do that here, because a filtered workflow does not run at all and its required gate never reports. Each gated workflow that skips work instead starts with a `changes` job, which runs [`actions/classify-changes`](actions/README.md#classify-changes) once: on a pull request it diffs the head commit against the base commit (`git diff --no-renames`, so a rename counts as a deletion plus an addition) and [`scripts/classify_changes.py`](scripts/classify_changes.py) sorts the paths into three categories. A filtered job `needs: changes` and runs only while its category is `true`, and the gate excuses its skip only while the category is `false`. Pushes to `main` and dispatched runs (the release PR's checks) get every category `true` without a diff, so every merge still gets a complete run, and so does a pull request whose diff names no path.
+A pull request skips the jobs its change cannot affect.
+GitHub's workflow-level `paths:` filter cannot do that here, because a filtered workflow does not run at all and its required gate never reports.
+Each gated workflow that skips work instead starts with a `changes` job, which runs [`actions/classify-changes`](actions/README.md#classify-changes) once:
+on a pull request it diffs the head commit against the base commit (`git diff --no-renames`, so a rename counts as a deletion plus an addition) and [`scripts/classify_changes.py`](scripts/classify_changes.py) sorts the paths into three categories.
+A filtered job `needs: changes` and runs only while its category is `true`, and the gate excuses its skip only while the category is `false`.
+Pushes to `main` and dispatched runs (the release PR's checks) get every category `true` without a diff, so every merge still gets a complete run, and so does a pull request whose diff names no path.
 
 | Category | `false` when | While `false` |
 |----------|--------------|---------------|
@@ -164,9 +184,15 @@ A pull request skips the jobs its change cannot affect. GitHub's workflow-level 
 | `deps` | none of `pyproject.toml`, `requirements-lock.txt`, `.github/workflows/unit-tests.yml` changed | `unit:lockfile:freshness` and `unit:fresh-install` skip |
 | `images` | no path that goes into an image, and none of the image scans' own configuration, changed | nothing skips; the Trivy scans report findings without failing |
 
-Jobs that read documentation never skip, whatever the category: pytest (READMEs and docs all over the tree), BATS (`test_runbooks.bats` runs the shell in `docs/RUNBOOKS.md`), `integration:helm:charts-valid` (lockstep checks against `docs/API.md` and `docs/DISTRIBUTED_TRAINING.md`), `integration:mcp:server` (the `docs://` resources), `integration:pytest:cross-module` (`README.md`), the linters, the wiki build and every secret scanner. A documentation-only pull request therefore still runs about a hundred runner-minutes of checks; on the v9.4.0 timings it skips about 120 more. When it is unclear whether a path can affect a job, leave the job unfiltered.
+Jobs that read documentation never skip, whatever the category:
+pytest (READMEs and docs all over the tree), BATS (`test_runbooks.bats` runs the shell in `docs/RUNBOOKS.md`), `integration:helm:charts-valid` (lockstep checks against `docs/API.md` and `docs/DISTRIBUTED_TRAINING.md`), `integration:mcp:server` (the `docs://` resources), `integration:pytest:cross-module` (`README.md`), the linters, the wiki build and every secret scanner.
+A documentation-only pull request therefore still runs about a hundred runner-minutes of checks; on the v9.4.0 timings it skips about 120 more.
+When it is unclear whether a path can affect a job, leave the job unfiltered.
 
-Three tests keep this honest. `tests/test_classify_changes.py` covers the classifier and fails if a job filtered on `code` starts running one of the known documentation readers, or if a file an image build copies stops counting as an image input. `tests/test_workflow_gate_contract.py` requires every conditional job to be a path filter on a category the classifier publishes, and its gate allowance to match. `tests/test_workflow_draft_pr_gating_contract.py` still requires the draft clause in every filtered job's `if:`.
+Three tests keep this honest.
+`tests/test_classify_changes.py` covers the classifier and fails if a job filtered on `code` starts running one of the known documentation readers, or if a file an image build copies stops counting as an image input.
+`tests/test_workflow_gate_contract.py` requires every conditional job to be a path filter on a category the classifier publishes, and its gate allowance to match.
+`tests/test_workflow_draft_pr_gating_contract.py` still requires the draft clause in every filtered job's `if:`.
 
 To filter another job, add `needs: changes` (or add `changes` to its `needs` list) and this `if:`:
 
@@ -180,40 +206,75 @@ then pass the category through the workflow's `changes` outputs if it is not the
 
 ### Naming conventions
 
-- **Display names:** colon-delimited `category:tool:test_name`, for example `unit:pytest:core`, `security:trivy:container-scan`, `lint:mypy:stacks`. The aggregators are `gate:<workflow file stem>`, for example `gate:unit-tests`, so the required-check name is derivable from the filename.
+- **Display names:** colon-delimited `category:tool:test_name`, for example `unit:pytest:core`, `security:trivy:container-scan`, `lint:mypy:stacks`.
+  The aggregators are `gate:<workflow file stem>`, for example `gate:unit-tests`, so the required-check name is derivable from the filename.
 - **Job IDs:** hyphen-delimited (GitHub Actions requires `[A-Za-z0-9_-]`), for example `unit-pytest-core`, `security-trivy-container-scan`, `gate-unit-tests`.
-- **Click target for every badge:** the workflow file on the Actions tab, not a per-job deep link. GitHub's per-job URL scheme is inconsistent; the Actions tab surfaces every job of a workflow in one view.
+- **Click target for every badge:** the workflow file on the Actions tab, not a per-job deep link.
+  GitHub's per-job URL scheme is inconsistent; the Actions tab surfaces every job of a workflow in one view.
 
 ### Draft pull requests
 
-Every job in a PR-triggered workflow is gated on `github.event.pull_request.draft == false`, so a draft PR starts nothing. GitHub has no workflow-level `if:`, which is why the clause is repeated per job rather than declared once — and why one ungated job is enough to keep spending runner capacity.
+Every job in a PR-triggered workflow is gated on `github.event.pull_request.draft == false`, so a draft PR starts nothing.
+GitHub has no workflow-level `if:`, which is why the clause is repeated per job rather than declared once — and why one ungated job is enough to keep spending runner capacity.
 
 Two details make that safe rather than lossy:
 
 - `ready_for_review` is in every PR workflow's trigger `types`, so the full suite fires the moment a PR leaves draft. Without it a PR could reach a mergeable state having never run CI.
-- Declaring `types` at all **replaces** the default `[opened, synchronize, reopened]`, so those three are restated explicitly. Dropping `synchronize` would silently stop CI on pushes to an open PR while opened/reopened kept working.
+- Declaring `types` at all **replaces** the default `[opened, synchronize, reopened]`, so those three are restated explicitly.
+  Dropping `synchronize` would silently stop CI on pushes to an open PR while opened/reopened kept working.
 
-`unit:pytest:core` and every `gate:*` job compose the draft clause with their `always()` schedule. That is the only permitted narrowing of a stable required check: a draft PR cannot merge, and marking it ready re-runs the workflow with the clause true, so every mergeable state still yields a real aggregate result instead of a skip standing in for a pass.
+`unit:pytest:core` and every `gate:*` job compose the draft clause with their `always()` schedule.
+That is the only permitted narrowing of a stable required check: a draft PR cannot merge, and marking it ready re-runs the workflow with the clause true, so every mergeable state still yields a real aggregate result instead of a skip standing in for a pass.
 
-`pr-type-label.yml` is the one deliberate exemption — one short job, and the type label drives release-note grouping and review routing, both worth having correct while a PR is still a draft. `tests/test_workflow_draft_pr_gating_contract.py` pins the gate, the trigger types, the concurrency defaults, and that exemption.
+`pr-type-label.yml` is the one deliberate exemption — one short job, and the type label drives release-note grouping and review routing, both worth having correct while a PR is still a draft.
+`tests/test_workflow_draft_pr_gating_contract.py` pins the gate, the trigger types, the concurrency defaults, and that exemption.
 
 ### Cross-cutting defaults
 
 All CI workflows share the same safety defaults:
 
-- `concurrency.group: ${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` so rapid pushes on the same branch supersede in-flight runs. Explicitly **off** for the release pair, each in a repository-wide group of its own with `cancel-in-progress: false` (`release` for `release.yml`, `release-publish` for `release-publish.yml`), so runs of each stage serialize and a half-run release is never cancelled mid-flight. The groups are separate because GitHub keeps at most one pending run per group and a newer queued run cancels it even with `cancel-in-progress: false`: under one shared group, a Release dispatch made while stage 1 was running cancelled the publish queued behind it, and that merged version was never tagged. `pages.yml` is the other exception: it uses a dedicated `concurrency.group: pages` with `cancel-in-progress: false` so a real Pages deployment is never cancelled mid-flight. The scheduled scans (`cve-scan.yml`, `deps-scan.yml`) keep the standard per-ref group but also set `cancel-in-progress: false` — a scan in flight is never worth cancelling, and scoping the group by ref keeps two manual `workflow_dispatch` runs on different branches from serializing behind each other.
-- `timeout-minutes` on every job, sized to the job: 2 min for path-filter and list jobs, 5 for the `gate:*` aggregators, 10 for lint, 15–20 for unit (20 for each `unit:bats:shell` shard, whose heaviest slice is one suite: 11.4 minutes on a push, where it runs plain and then traced under `bashcov`, and about 6.5 on a pull request, which runs it traced only), 20–30 for integration and image builds, 45 for the Floci release-validation e2e and 60 for the Kind examples smoke run. The rule of thumb is about twice a job's current worst case: enough that a slow runner never fails a healthy job, tight enough that a hung one is killed promptly.
-- `permissions:` scoped narrowly. All CI workflows run with `contents: read`. `release.yml` grants `contents: write` (push the release branch), `pull-requests: write` (open the release PR; also requires the repository Actions setting "Allow GitHub Actions to create and approve pull requests"), and `actions: write` (dispatch the PR-gating workflows). `release-publish.yml` grants `contents: write` for the tag push and Release creation. `deps-scan.yml` keeps its two grants in separate jobs: the scan job adds `id-token: write` (the AWS OIDC role), and `deps-scan:drift-issue`, which runs no scan code, holds only `issues: write`. `pages.yml` splits its grant across two jobs: `pages:build` holds `contents: read` + `actions: read` (to pull the coverage artifacts from the triggering runs) and runs the whole build, and `pages:deploy`, which runs nothing but `actions/deploy-pages`, holds `pages: write` + `id-token: write` (to publish to Pages). `cve-scan.yml`'s `report` job holds `issues: write` (the rolling CVE issue), both `pr-type-label.yml` jobs hold `pull-requests: write` (to set labels), and the two CodeQL jobs in `security.yml` hold `security-events: write` (to upload their SARIF) + `actions: read`. `tests/test_supply_chain_integrity.py::test_ci_md_names_every_permission_beyond_contents_read` keeps this list complete.
-- Temporary files on the work disk: the first step of every job that runs on an Ubuntu label is `Keep temporary files on the work disk`, which exports `TMPDIR=$RUNNER_TEMP` through `GITHUB_ENV`. The Ubuntu 26.04 runner image mounts `/tmp` as a tmpfs sized to half the machine's memory with a per-user quota of a few gigabytes ([actions/runner-images#14777](https://github.com/actions/runner-images/issues/14777)); `unit:cdk:config-matrix` and three `unit:pytest:core` shards hit it (`Unknown system error -122`, `EDQUOT`) while the work disk had more than a hundred gigabytes free, and the kind image loader writes whole image archives to `TMPDIR`. The `runner` context is not available to `jobs.<id>.env`, so the export is a step; it is identical everywhere and sits before checkout so nothing can run ahead of it (the one job with a `defaults.run.working-directory`, which checkout creates, points this step at `${{ github.workspace }}`, which exists from the start). `gate:*` jobs are exempt (they are pinned to two steps and write nothing of size); macOS and Windows jobs do not get it. `tests/test_workflow_tmpdir_contract.py` enforces all of this.
+- `concurrency.group: ${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` so rapid pushes on the same branch supersede in-flight runs.
+  Explicitly **off** for the release pair, each in a repository-wide group of its own with `cancel-in-progress: false` (`release` for `release.yml`, `release-publish` for `release-publish.yml`), so runs of each stage serialize and a half-run release is never cancelled mid-flight.
+  The groups are separate because GitHub keeps at most one pending run per group and a newer queued run cancels it even with `cancel-in-progress: false`: under one shared group, a Release dispatch made while stage 1 was running cancelled the publish queued behind it, and that merged version was never tagged.
+  `pages.yml` is the other exception: it uses a dedicated `concurrency.group: pages` with `cancel-in-progress: false` so a real Pages deployment is never cancelled mid-flight.
+  The scheduled scans (`cve-scan.yml`, `deps-scan.yml`) keep the standard per-ref group but also set `cancel-in-progress: false` — a scan in flight is never worth cancelling, and scoping the group by ref keeps two manual `workflow_dispatch` runs on different branches from serializing behind each other.
+- `timeout-minutes` on every job, sized to the job: 2 min for path-filter and list jobs, 5 for the `gate:*` aggregators, 10 for lint,
+  15–20 for unit (20 for each `unit:bats:shell` shard, whose heaviest slice is one suite: 11.4 minutes on a push, where it runs plain and then traced under `bashcov`, and about 6.5 on a pull request, which runs it traced only), 20–30 for integration and image builds, 45 for the Floci release-validation e2e and 60 for the Kind examples smoke run.
+  The rule of thumb is about twice a job's current worst case: enough that a slow runner never fails a healthy job, tight enough that a hung one is killed promptly.
+- `permissions:` scoped narrowly.
+  All CI workflows run with `contents: read`.
+  `release.yml` grants `contents: write` (push the release branch), `pull-requests: write` (open the release PR; also requires the repository Actions setting "Allow GitHub Actions to create and approve pull requests"), and `actions: write` (dispatch the PR-gating workflows).
+  `release-publish.yml` grants `contents: write` for the tag push and Release creation.
+  `deps-scan.yml` keeps its two grants in separate jobs: the scan job adds `id-token: write` (the AWS OIDC role), and `deps-scan:drift-issue`, which runs no scan code, holds only `issues: write`.
+  `pages.yml` splits its grant across two jobs: `pages:build` holds `contents: read` + `actions: read` (to pull the coverage artifacts from the triggering runs) and runs the whole build, and `pages:deploy`, which runs nothing but `actions/deploy-pages`, holds `pages: write` + `id-token: write` (to publish to Pages).
+  `cve-scan.yml`'s `report` job holds `issues: write` (the rolling CVE issue), both `pr-type-label.yml` jobs hold `pull-requests: write` (to set labels), and the two CodeQL jobs in `security.yml` hold `security-events: write` (to upload their SARIF) + `actions: read`.
+  `tests/test_supply_chain_integrity.py::test_ci_md_names_every_permission_beyond_contents_read` keeps this list complete.
+- Temporary files on the work disk: the first step of every job that runs on an Ubuntu label is `Keep temporary files on the work disk`, which exports `TMPDIR=$RUNNER_TEMP` through `GITHUB_ENV`.
+  The Ubuntu 26.04 runner image mounts `/tmp` as a tmpfs sized to half the machine's memory with a per-user quota of a few gigabytes ([actions/runner-images#14777](https://github.com/actions/runner-images/issues/14777));
+  `unit:cdk:config-matrix` and three `unit:pytest:core` shards hit it (`Unknown system error -122`, `EDQUOT`) while the work disk had more than a hundred gigabytes free, and the kind image loader writes whole image archives to `TMPDIR`.
+  The `runner` context is not available to `jobs.<id>.env`, so the export is a step; it is identical everywhere and sits before checkout so nothing can run ahead of it (the one job with a `defaults.run.working-directory`, which checkout creates, points this step at `${{ github.workspace }}`, which exists from the start).
+  `gate:*` jobs are exempt (they are pinned to two steps and write nothing of size); macOS and Windows jobs do not get it.
+  `tests/test_workflow_tmpdir_contract.py` enforces all of this.
 - Caching: see [Caches](#caches) below.
-- AWS-backed dependency discovery uses OIDC via `aws-actions/configure-aws-credentials` — never long-lived access keys. The monthly scan uses the role for EKS, RDS, EMR, Bedrock, EC2 accelerator-catalog and AWS PCS catalog reads (the public `aws-pcs-repo-*` buckets, the `/aws/service/pcs/ami` SSM tree and the sample AMIs); deterministic accelerator policy validation remains offline.
+- AWS-backed dependency discovery uses OIDC via `aws-actions/configure-aws-credentials` — never long-lived access keys.
+  The monthly scan uses the role for EKS, RDS, EMR, Bedrock, EC2 accelerator-catalog and AWS PCS catalog reads (the public `aws-pcs-repo-*` buckets, the `/aws/service/pcs/ami` SSM tree and the sample AMIs); deterministic accelerator policy validation remains offline.
 
 ### Caches
 
-Three kinds of cache restore run in these workflows: `actions/setup-python` with `cache: pip` and `cache-dependency-path: requirements-lock.txt` (~120 MB), `actions/setup-node`'s npm cache (~90 MB, keyed on the root `package-lock.json`), and the explicit `actions/cache` steps in which the mypy jobs keep `.mypy_cache/`. Two rules, both pinned by `tests/test_supply_chain_integrity.py`:
+Three kinds of cache restore run in these workflows: `actions/setup-python` with `cache: pip` and `cache-dependency-path: requirements-lock.txt` (~120 MB), `actions/setup-node`'s npm cache (~90 MB, keyed on the root `package-lock.json`), and the explicit `actions/cache` steps in which the mypy jobs keep `.mypy_cache/`.
+Two rules, both pinned by `tests/test_supply_chain_integrity.py`:
 
-- **Every restore is bounded.** Each workflow that restores any cache sets `SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"` in its workflow-level `env`, which `@actions/cache` (the library inside all three actions) reads as the time a segment download may take before the restore is abandoned and the job falls back to a fresh install. The default is ten minutes, and the library leaves that timer running after a download has already *failed*: the Node process cannot exit while a timer is pending, so a refused restore holds the action for the full ten minutes. That is what happened on 2026-10-30 when GitHub's cache storage answered `Egress is over the account limit` (an Azure Blob Storage throttle on GitHub's side, nothing a repository configures): the `setup-node` step reported the failure within 35 s, then sat idle for nine and a half minutes, and `unit:pytest:core (shard 2/4)` and `unit:cli:autopilot` were cancelled by their own `timeout-minutes` with no test having failed. One minute is far above a healthy restore, which moves ~120 MB in about a second, and far below every job timeout, so the worst case is now a minute of waiting plus a registry install. The workflow-level `env` reaches every action step, so there is one place to keep it per file.
-- **The npm cache is restored only where a job installs from the lockfile.** `setup-node` v7 restores the npm cache by default because `package.json` names npm as the package manager, so a job that never runs `npm ci` or `npm install` still downloaded ~90 MB keyed on the root lockfile before doing anything; it was that implicit restore that stalled the two jobs above. Jobs that install from a lockfile say so with `cache: npm`; every other `setup-node` step sets `package-manager-cache: false`. Their remaining npm work (the pinned global `npm` itself, the agent CLIs the autopilot smoke installs, the inference-streaming Lambda's three packages) fetches faster than the restore it replaces.
+- **Every restore is bounded.**
+  Each workflow that restores any cache sets `SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"` in its workflow-level `env`, which `@actions/cache` (the library inside all three actions) reads as the time a segment download may take before the restore is abandoned and the job falls back to a fresh install.
+  The default is ten minutes, and the library leaves that timer running after a download has already *failed*: the Node process cannot exit while a timer is pending, so a refused restore holds the action for the full ten minutes.
+  That is what happened on 2026-10-30 when GitHub's cache storage answered `Egress is over the account limit` (an Azure Blob Storage throttle on GitHub's side, nothing a repository configures):
+  the `setup-node` step reported the failure within 35 s, then sat idle for nine and a half minutes, and `unit:pytest:core (shard 2/4)` and `unit:cli:autopilot` were cancelled by their own `timeout-minutes` with no test having failed.
+  One minute is far above a healthy restore, which moves ~120 MB in about a second, and far below every job timeout, so the worst case is now a minute of waiting plus a registry install.
+  The workflow-level `env` reaches every action step, so there is one place to keep it per file.
+- **The npm cache is restored only where a job installs from the lockfile.**
+  `setup-node` v7 restores the npm cache by default because `package.json` names npm as the package manager, so a job that never runs `npm ci` or `npm install` still downloaded ~90 MB keyed on the root lockfile before doing anything; it was that implicit restore that stalled the two jobs above.
+  Jobs that install from a lockfile say so with `cache: npm`; every other `setup-node` step sets `package-manager-cache: false`.
+  Their remaining npm work (the pinned global `npm` itself, the agent CLIs the autopilot smoke installs, the inference-streaming Lambda's three packages) fetches faster than the restore it replaces.
 
 ### Gate thresholds
 
@@ -360,13 +421,25 @@ Every version CI installs is declared in exactly one place; jobs read that place
 
 Single-job pins (`KUBECONFORM_*`, `METRICS_SERVER_*`, `ACTIONLINT_*`, `PIP_AUDIT_VERSION`) stay declared in the one job that installs them — there is no second copy to drift, and the declaration-next-to-download shape keeps the checksum-binding tests simple.
 
-Some versions cannot have one source, because each copy is read by a tool that cannot read the others: ruff in `pyproject.toml`, the pre-commit hook and the `astral-sh/ruff-action` steps; the mypy, yamllint and markdownlint-cli2 hooks' `rev:` against the package pin CI installs; the Node.js major and npm (rows above); `Dockerfile.dev`'s kubectl; and boto3 and the other packages pinned centrally and again in a `lambda/*/requirements.txt`. For those, `lint:pins:consistency` runs `.github/scripts/check_version_pins.py` on every pull request and push. It fails when any copies of one pin disagree, and also when a `*_VERSION`/`*_SHA256` env pin is declared twice with two values, when the kind steps or their node image digest disagree, when a `[build-system] requires` entry is not exact, and when one image tag carries two `@sha256:` digests. Each finding names the files and the value each holds; the script's docstring lists every copy it reads. Run it locally with `python3 .github/scripts/check_version_pins.py` (it reads files only and needs PyYAML). The monthly dependency scan reports the same rows under [Version consistency](#what-it-checks).
+Some versions cannot have one source, because each copy is read by a tool that cannot read the others: ruff in `pyproject.toml`, the pre-commit hook and the `astral-sh/ruff-action` steps;
+the mypy, yamllint and markdownlint-cli2 hooks' `rev:` against the package pin CI installs; the Node.js major and npm (rows above); `Dockerfile.dev`'s kubectl; and boto3 and the other packages pinned centrally and again in a `lambda/*/requirements.txt`.
+For those, `lint:pins:consistency` runs `.github/scripts/check_version_pins.py` on every pull request and push.
+It fails when any copies of one pin disagree, and also when a `*_VERSION`/`*_SHA256` env pin is declared twice with two values, when the kind steps or their node image digest disagree, when a `[build-system] requires` entry is not exact, and when one image tag carries two `@sha256:` digests.
+Each finding names the files and the value each holds; the script's docstring lists every copy it reads.
+Run it locally with `python3 .github/scripts/check_version_pins.py` (it reads files only and needs PyYAML).
+The monthly dependency scan reports the same rows under [Version consistency](#what-it-checks).
 
 ## Live release validation stays local
 
-Live release validation is intentionally outside GitHub Actions. No file under `workflows/` may invoke `scripts.live_release_validation`, upload its reports, or upload `checkpoint.json`; the offline guard contracts scan every YAML workflow for those regressions. A developer runs the harness locally only after explicit authorization and posts a sanitized summary comment (run ID, exact SHA, overall status, per-action statuses) on the pull request; the full reports enumerate the validation account's ID, ARNs, and endpoint URLs and stay on the operator's machine. Ordinary CI remains mocked/offline and never receives the checkpoint, which carries resumable destructive authority.
+Live release validation is intentionally outside GitHub Actions.
+No file under `workflows/` may invoke `scripts.live_release_validation`, upload its reports, or upload `checkpoint.json`; the offline guard contracts scan every YAML workflow for those regressions.
+A developer runs the harness locally only after explicit authorization and posts a sanitized summary comment (run ID, exact SHA, overall status, per-action statuses) on the pull request; the full reports enumerate the validation account's ID, ARNs, and endpoint URLs and stay on the operator's machine.
+Ordinary CI remains mocked/offline and never receives the checkpoint, which carries resumable destructive authority.
 
-A full local run is normally required for changes to deployed CDK/CloudFormation lifecycle, deploy/destroy and retained-resource cleanup, IAM/networking/regional routing, EKS/Kubernetes wiring, or deployed service/Lambda integrations that cannot be established offline. It is usually not required for isolated CLI behavior fully covered by fast mocked tests, CI/test-tooling-only changes, dependency bumps with no deployed runtime effect, docs/test-only changes, and behavior-preserving refactors. These are risk-based defaults: a live-resource CLI change or a dependency bump that alters deployed behavior can still require a run. Record the decision in the pull request and follow [`docs/LIVE_RELEASE_VALIDATION.md`](../docs/LIVE_RELEASE_VALIDATION.md) when required.
+A full local run is normally required for changes to deployed CDK/CloudFormation lifecycle, deploy/destroy and retained-resource cleanup, IAM/networking/regional routing, EKS/Kubernetes wiring, or deployed service/Lambda integrations that cannot be established offline.
+It is usually not required for isolated CLI behavior fully covered by fast mocked tests, CI/test-tooling-only changes, dependency bumps with no deployed runtime effect, docs/test-only changes, and behavior-preserving refactors.
+These are risk-based defaults: a live-resource CLI change or a dependency bump that alters deployed behavior can still require a run.
+Record the decision in the pull request and follow [`docs/LIVE_RELEASE_VALIDATION.md`](../docs/LIVE_RELEASE_VALIDATION.md) when required.
 
 ## Composite actions
 
@@ -374,7 +447,9 @@ Shared logic used by multiple jobs. Invoked with `uses: ./.github/actions/<name>
 [`actions/README.md`](actions/README.md) documents all ten (inputs, defaults,
 and which jobs use each); the one with the most moving parts is:
 
-- **`actions/build-lambda-package`** — stages `lambda/kubectl-applier-simple-build/`, `lambda/helm-installer-build/`, and the production-only `lambda/inference-streaming-proxy-build/` graph that CDK synth, pytest, and KICS scans expect. Callers must configure Python 3.14 and Node.js from `.nvmrc`; the action installs and verifies the exact npm version from the Lambda `packageManager` pin before its locked install. Used by `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping`, `unit:pytest:core`, `security:kics:iac`, `floci:integration` and `floci:e2e:release-validate`.
+- **`actions/build-lambda-package`** — stages `lambda/kubectl-applier-simple-build/`, `lambda/helm-installer-build/`, and the production-only `lambda/inference-streaming-proxy-build/` graph that CDK synth, pytest, and KICS scans expect.
+  Callers must configure Python 3.14 and Node.js from `.nvmrc`; the action installs and verifies the exact npm version from the Lambda `packageManager` pin before its locked install.
+  Used by `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping`, `unit:pytest:core`, `security:kics:iac`, `floci:integration` and `floci:e2e:release-validate`.
 
 ## Sharded unit tests
 
@@ -455,13 +530,19 @@ the traced run stops gating every event.
 
 ## CodeQL config
 
-[`codeql/codeql-config.yml`](codeql/codeql-config.yml) is read by the Advanced Setup Python and JavaScript CodeQL jobs in [`workflows/security.yml`](workflows/security.yml), via the `config-file:` input on `github/codeql-action/init`. It does three things:
+[`codeql/codeql-config.yml`](codeql/codeql-config.yml) is read by the Advanced Setup Python and JavaScript CodeQL jobs in [`workflows/security.yml`](workflows/security.yml), via the `config-file:` input on `github/codeql-action/init`.
+It does three things:
 
-- **Scopes the scan** to hand-authored Python and JavaScript runtime code (`gco/`, `cli/`, `gco_mcp/`, `lambda/`, `scripts/`). Generated output (`cdk.out/`, `lambda/*-build/`), virtualenvs, caches, tests, and the demo folder are excluded. The deployable `lambda/inference-streaming-proxy/index.mjs` remains in scope while its tests and staged build copy are excluded.
+- **Scopes the scan** to hand-authored Python and JavaScript runtime code (`gco/`, `cli/`, `gco_mcp/`, `lambda/`, `scripts/`).
+  Generated output (`cdk.out/`, `lambda/*-build/`), virtualenvs, caches, tests, and the demo folder are excluded.
+  The deployable `lambda/inference-streaming-proxy/index.mjs` remains in scope while its tests and staged build copy are excluded.
 - **Pins the query pack** to `security-and-quality` so the additional maintainability queries still surface alongside the default security suite.
-- **Filters two rules** that have been reviewed and classified as false positives against this codebase: `py/clear-text-logging-sensitive-data` (we log operational identifiers like ARNs and registry hostnames, not credential values) and `py/incomplete-url-substring-sanitization` (only ever hit by test-file assertions, not access-control code paths). Each exclusion carries an inline comment in the config naming the exact call sites and the reason — audit them when the codebase shape changes.
+- **Filters two rules** that have been reviewed and classified as false positives against this codebase: `py/clear-text-logging-sensitive-data` (we log operational identifiers like ARNs and registry hostnames, not credential values) and `py/incomplete-url-substring-sanitization` (only ever hit by test-file assertions, not access-control code paths).
+  Each exclusion carries an inline comment in the config naming the exact call sites and the reason — audit them when the codebase shape changes.
 
-The scan runs as an Advanced Setup workflow rather than Default Setup so the filters and paths are pinned in git instead of hidden in repo Settings. To swap back to Default Setup: remove the two `security:codeql:*` jobs from `workflows/security.yml` and re-enable Default Setup in repo Settings → Code security → CodeQL. The config file has no effect under Default Setup.
+The scan runs as an Advanced Setup workflow rather than Default Setup so the filters and paths are pinned in git instead of hidden in repo Settings.
+To swap back to Default Setup: remove the two `security:codeql:*` jobs from `workflows/security.yml` and re-enable Default Setup in repo Settings → Code security → CodeQL.
+The config file has no effect under Default Setup.
 
 ## README badges
 
@@ -473,16 +554,24 @@ status; the fourth carries the license, which is legal metadata rather than a
 place to go next. The five parts, in order:
 
 1. **Four workflow-status badges** (`Unit Tests`, `Integration Tests`, `Security`, `Linting`) from GitHub's native `badge.svg` endpoint.
-2. **Three coverage badges** (Python, Bash, Node.js) rendered by shields.io from the endpoint JSON that `pages.yml` publishes at the Pages site root (`/python-coverage-badge.json`, `/bash-coverage-badge.json`, `/nodejs-coverage-badge.json`), each generated by `scripts/render_coverage_badges.py` from the same run whose HTML report is served at `/python-coverage/`, `/bash-coverage/` or `/nodejs-coverage/` — each badge links to its report. For every stack, badge, report and the exact 100% gate all describe one run: coverage.py's `totals.percent_covered` (statements and branches), the shell checker's statement summary after its lexer corrections, and Node's lcov tracefile (lines and branches). Bright green at exactly 100%, red below it, so the badges add no second threshold.
-3. **A latest-release badge** rendered by shields.io from the GitHub Releases API (`img.shields.io/github/v/release/<owner>/<repo>?sort=semver&display_name=tag`), linking to `/releases/latest`. It shows the newest semver tag automatically, so nothing in the repo needs bumping when a release is published. `scripts/migrate_fork.py` rewrites its owner/repo path for forks (the `shields-release-badge-path` rule); on a fork with no published releases it renders `release: no releases` until the first one exists.
+2. **Three coverage badges** (Python, Bash, Node.js) rendered by shields.io from the endpoint JSON that `pages.yml` publishes at the Pages site root (`/python-coverage-badge.json`, `/bash-coverage-badge.json`, `/nodejs-coverage-badge.json`),
+   each generated by `scripts/render_coverage_badges.py` from the same run whose HTML report is served at `/python-coverage/`, `/bash-coverage/` or `/nodejs-coverage/` — each badge links to its report.
+   For every stack, badge, report and the exact 100% gate all describe one run: coverage.py's `totals.percent_covered` (statements and branches), the shell checker's statement summary after its lexer corrections, and Node's lcov tracefile (lines and branches).
+   Bright green at exactly 100%, red below it, so the badges add no second threshold.
+3. **A latest-release badge** rendered by shields.io from the GitHub Releases API (`img.shields.io/github/v/release/<owner>/<repo>?sort=semver&display_name=tag`), linking to `/releases/latest`.
+   It shows the newest semver tag automatically, so nothing in the repo needs bumping when a release is published.
+   `scripts/migrate_fork.py` rewrites its owner/repo path for forks (the `shields-release-badge-path` rule); on a fork with no published releases it renders `release: no releases` until the first one exists.
 4. **A wiki badge** — a static shields.io badge linking to the Pages site root, where `pages.yml` serves the Zensical-built wiki. It sits last on its row so the dynamic quality signals stay grouped.
-5. **A license badge** — a static shields.io badge (`license: MIT-0`) on its own row, linking to the repository's `LICENSE` file by relative path. It is static rather than the API-backed `img.shields.io/github/license/<owner>/<repo>` form so it carries no owner/repo path for `scripts/migrate_fork.py` to rewrite and does not depend on GitHub's license detection on a fork; it only changes if the license does.
+5. **A license badge** — a static shields.io badge (`license: MIT-0`) on its own row, linking to the repository's `LICENSE` file by relative path.
+   It is static rather than the API-backed `img.shields.io/github/license/<owner>/<repo>` form so it carries no owner/repo path for `scripts/migrate_fork.py` to rewrite and does not depend on GitHub's license detection on a fork; it only changes if the license does.
 
 ### "repo or workflow not found" on fresh or private repositories
 
-The four workflow-status badges at the top of the README come from GitHub's native `badge.svg` endpoint and render a placeholder image when the repo is unreachable. The wiki and license badges (`img.shields.io/badge/...`) are static and always render; the three coverage badges (`img.shields.io/endpoint`) render whatever badge JSON the Pages site last published, so they need one successful `pages.yml` deploy before they show a number.
+The four workflow-status badges at the top of the README come from GitHub's native `badge.svg` endpoint and render a placeholder image when the repo is unreachable.
+The wiki and license badges (`img.shields.io/badge/...`) are static and always render; the three coverage badges (`img.shields.io/endpoint`) render whatever badge JSON the Pages site last published, so they need one successful `pages.yml` deploy before they show a number.
 
-If a stale run ever shows a `img.shields.io/github/actions/workflow/status/...` URL rendering as **"repo or workflow not found"**, the usual cause is the repo being private (shields.io hits the public GitHub REST API and gets a 404). Making the repo public resolves it; there's no code change needed.
+If a stale run ever shows a `img.shields.io/github/actions/workflow/status/...` URL rendering as **"repo or workflow not found"**, the usual cause is the repo being private (shields.io hits the public GitHub REST API and gets a 404).
+Making the repo public resolves it; there's no code change needed.
 
 ## Issue & PR templates
 
@@ -493,22 +582,30 @@ If a stale run ever shows a `img.shields.io/github/actions/workflow/status/...` 
 
 ## CODEOWNERS
 
-[`CODEOWNERS`](CODEOWNERS) lists path-based review owners. Reviews are requested automatically when matched paths change. Make it mandatory by enabling "Require review from Code Owners" in branch protection.
+[`CODEOWNERS`](CODEOWNERS) lists path-based review owners.
+Reviews are requested automatically when matched paths change.
+Make it mandatory by enabling "Require review from Code Owners" in branch protection.
 
 ## Dependabot
 
 [`dependabot.yml`](dependabot.yml) covers **GitHub Actions, Docker, both repository-owned npm graphs, and the CI-only RubyGems graph**, not Python.
 
-Rationale: Python deps are pinned through `requirements-lock.txt` with `pip-compile` and reviewed intentionally; Dependabot would fight that workflow. CVE-driven Python bumps are caught by the weekly `cve-scan` workflow (Trivy) and the monthly `deps-scan` workflow.
+Rationale: Python deps are pinned through `requirements-lock.txt` with `pip-compile` and reviewed intentionally; Dependabot would fight that workflow.
+CVE-driven Python bumps are caught by the weekly `cve-scan` workflow (Trivy) and the monthly `deps-scan` workflow.
 
-**Two batches, split by blast radius.** Every `updates` entry joins one of two [multi-ecosystem groups](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/configuring-multi-ecosystem-updates):
+**Two batches, split by blast radius.**
+Every `updates` entry joins one of two [multi-ecosystem groups](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/configuring-multi-ecosystem-updates):
 
 | Group | Schedule | Ecosystems | Merge rule |
 |---|---|---|---|
 | `ci-tooling` | Mondays 06:00 US Eastern | GitHub Actions, the root npm tooling graph (minus `aws-cdk`), the CI-only RubyGems graph | Merge on green; CI exercises everything in it |
 | `runtime` | The 1st of each month, 06:00 US Eastern (the day `deps-scan` opens its issue) | The inference streaming Lambda's npm graph and every Docker base image | Labeled `live-validation-required`; fold it into the monthly dependency PR and its live release validation run instead of merging on green |
 
-The AWS CDK CLI (`aws-cdk`) is held out of the weekly batch with an `ignore` entry: it synthesizes and deploys every stack, and its pin moves together with `Dockerfile.dev`'s `CDK_VERSION` in the monthly dependency PR. The `runtime` entries also carry the label themselves, because entry labels reach the security updates Dependabot raises outside the schedule. The ruleset on `main` requires a branch to be up to date before it merges, and every PR runs the full check suite, so separate PRs cost one sequential CI run each plus a rebase of every sibling; the batch costs one run. Batching also makes lockstep updates atomic, which is why each ecosystem sits whole inside one group. Two contracts reject a half-applied bump, so these could never pass CI as separate PRs:
+The AWS CDK CLI (`aws-cdk`) is held out of the weekly batch with an `ignore` entry: it synthesizes and deploys every stack, and its pin moves together with `Dockerfile.dev`'s `CDK_VERSION` in the monthly dependency PR.
+The `runtime` entries also carry the label themselves, because entry labels reach the security updates Dependabot raises outside the schedule.
+The ruleset on `main` requires a branch to be up to date before it merges, and every PR runs the full check suite, so separate PRs cost one sequential CI run each plus a rebase of every sibling; the batch costs one run.
+Batching also makes lockstep updates atomic, which is why each ecosystem sits whole inside one group.
+Two contracts reject a half-applied bump, so these could never pass CI as separate PRs:
 
 - every reference to one action repository, which the [Action pinning](#action-pinning) agreement check requires to resolve to one commit (`github/codeql-action/init` and `/analyze` once arrived as #287/#284)
 - the Python base image, which `tests/test_python_base_image_consistency.py` requires to be one tag across the root images (`Dockerfile.dev`, `Dockerfile.dashboard`) and the service Dockerfile (a bump used to arrive as one PR for `/` and another for `/dockerfiles`)
@@ -517,18 +614,30 @@ The `@aws-sdk/*` clients version in lockstep too; as separate PRs each one inval
 
 Each entry keeps a 7-day `cooldown`, so a release is at least a week old before it joins the batch.
 
-Because `main` only merges up-to-date branches, bring the batch current by commenting `@dependabot rebase` rather than clicking **Update branch**: any commit Dependabot did not author stops it from maintaining the PR, and recovering takes `@dependabot recreate`. When one update breaks the batch, either push the fix onto the Dependabot branch (accepting that you now keep the branch current yourself), or hold the update back with an `ignore` entry in `dependabot.yml`; Dependabot re-runs as soon as that file changes on `main`. Prefer the `ignore` entry to the `@dependabot ignore …` comment command: the command closes the PR and stores the rule outside the repository, where reviewers cannot see it.
+Because `main` only merges up-to-date branches, bring the batch current by commenting `@dependabot rebase` rather than clicking **Update branch**: any commit Dependabot did not author stops it from maintaining the PR, and recovering takes `@dependabot recreate`.
+When one update breaks the batch, either push the fix onto the Dependabot branch (accepting that you now keep the branch current yourself), or hold the update back with an `ignore` entry in `dependabot.yml`; Dependabot re-runs as soon as that file changes on `main`.
+Prefer the `ignore` entry to the `@dependabot ignore …` comment command: the command closes the PR and stores the rule outside the repository, where reviewers cannot see it.
 
-Security updates do not wait for the weekly schedule: Dependabot raises them as soon as an alert fires. The repository's **Grouped security updates** setting (**Settings > Advanced Security**, enabled upstream) batches them into one pull request per ecosystem across every directory, instead of one per vulnerable package. It is the only grouping that reaches Python: `dependabot.yml` can group security updates only for the ecosystems it lists, and it lists no pip entry on purpose, so security updates are the only Dependabot pull requests that touch `requirements-lock.txt` and the Lambda `requirements.txt` files. The setting does not live in any file, so a fork has to enable it, along with Dependabot version updates; see [Repository settings that do not live in files](../docs/FORKING.md#repository-settings-that-do-not-live-in-files).
+Security updates do not wait for the weekly schedule: Dependabot raises them as soon as an alert fires.
+The repository's **Grouped security updates** setting (**Settings > Advanced Security**, enabled upstream) batches them into one pull request per ecosystem across every directory, instead of one per vulnerable package.
+It is the only grouping that reaches Python: `dependabot.yml` can group security updates only for the ecosystems it lists, and it lists no pip entry on purpose, so security updates are the only Dependabot pull requests that touch `requirements-lock.txt` and the Lambda `requirements.txt` files.
+The setting does not live in any file, so a fork has to enable it, along with Dependabot version updates; see [Repository settings that do not live in files](../docs/FORKING.md#repository-settings-that-do-not-live-in-files).
 
 Ecosystems tracked:
 
-- GitHub Actions, in one entry with `directories: ["/", "/.github/actions/*"]`. The glob is not redundant — for this ecosystem `/` scans `.github/workflows` and an `action.yml` at the *repository root* only, so without it the third-party refs inside `.github/actions/*/action.yml` would never be bumped. Only the plural `directories` key supports the `*` wildcard. Since every ref is a commit SHA ([Action pinning](#action-pinning)), this is what keeps the pins current rather than frozen; `tests/test_workflow_security_contract.py` fails if a composite action pins something Dependabot cannot see.
+- GitHub Actions, in one entry with `directories: ["/", "/.github/actions/*"]`.
+  The glob is not redundant — for this ecosystem `/` scans `.github/workflows` and an `action.yml` at the *repository root* only, so without it the third-party refs inside `.github/actions/*/action.yml` would never be bumped.
+  Only the plural `directories` key supports the `*` wildcard.
+  Since every ref is a commit SHA ([Action pinning](#action-pinning)), this is what keeps the pins current rather than frozen; `tests/test_workflow_security_contract.py` fails if a composite action pins something Dependabot cannot see.
 - npm root tooling (`/`) and the deployable streaming Lambda (`/lambda/inference-streaming-proxy`), one entry each, because `check_npm_package_management` in `scripts/lib_dependency_scan.sh` matches a singular npm `directory:` entry to every repository-owned `package.json`
-- Docker (`Dockerfile.dev` and `Dockerfile.dashboard` at repo root, `dockerfiles/`, `lambda/helm-installer/`, `lambda/tls-certificate-manager/`). The Python bases take patch releases only: an `ignore` rule holds back minor and major bumps of `python` and `lambda/python`, because a new Python series moves `.python-version`, `requires-python`, `LAMBDA_PYTHON_RUNTIME`, and every image together and is made deliberately from the `deps-scan` report. Without it Dependabot also proposes the next series' betas and release candidates
-- Bundler (`/`) — the CI-only gem graph behind the [shell coverage gate](#shell-coverage-gate): `bashcov` plus `bundler-audit`. Exact pins in `Gemfile`, resolved graph and per-gem checksums in `Gemfile.lock`
+- Docker (`Dockerfile.dev` and `Dockerfile.dashboard` at repo root, `dockerfiles/`, `lambda/helm-installer/`, `lambda/tls-certificate-manager/`).
+  The Python bases take patch releases only: an `ignore` rule holds back minor and major bumps of `python` and `lambda/python`, because a new Python series moves `.python-version`, `requires-python`, `LAMBDA_PYTHON_RUNTIME`, and every image together and is made deliberately from the `deps-scan` report.
+  Without it Dependabot also proposes the next series' betas and release candidates
+- Bundler (`/`) — the CI-only gem graph behind the [shell coverage gate](#shell-coverage-gate): `bashcov` plus `bundler-audit`.
+  Exact pins in `Gemfile`, resolved graph and per-gem checksums in `Gemfile.lock`
 
-Dependabot also supports a `pre-commit` ecosystem, which is deliberately left out: the `ruff`, `mypy`, and `yamllint` hooks in `.pre-commit-config.yaml` stay in lockstep with their pins in `requirements-lock.txt`, which Dependabot does not manage, so bumping a hook alone would split local and CI lint. The monthly `deps-scan` report covers hook drift instead.
+Dependabot also supports a `pre-commit` ecosystem, which is deliberately left out: the `ruff`, `mypy`, and `yamllint` hooks in `.pre-commit-config.yaml` stay in lockstep with their pins in `requirements-lock.txt`, which Dependabot does not manage, so bumping a hook alone would split local and CI lint.
+The monthly `deps-scan` report covers hook drift instead.
 
 ## Helper scripts
 
@@ -536,7 +645,8 @@ Every file under `scripts/` is inventoried in
 [`scripts/README.md`](scripts/README.md) (a test fails when a script is added
 without a row). The ones the workflows lean on most:
 
-- **`scripts/use-pinned-npm.sh`** — installs (when necessary) and verifies the exact npm release declared by a supplied `package.json` `packageManager` field. Every CI path that invokes npm calls this helper first; the Lambda packaging composite also enforces it internally.
+- **`scripts/use-pinned-npm.sh`** — installs (when necessary) and verifies the exact npm release declared by a supplied `package.json` `packageManager` field.
+  Every CI path that invokes npm calls this helper first; the Lambda packaging composite also enforces it internally.
 - **`scripts/dependency-scan.sh`** — backs the `deps-scan` workflow. See [below](#dependency-scan-script) for the full reference.
 - **`scripts/check_pip_audit_ignore.py`** — backs the `security:pip-audit:deps` job. See [below](#pip-audit-ignore-validator) for the full reference.
 - **`scripts/check_bash_coverage.py`** — gates `unit:bats:shell` and renders the published shell coverage report. See [below](#shell-coverage-gate).
@@ -545,7 +655,10 @@ without a row). The ones the workflows lean on most:
 
 ### Dependency-scan script
 
-`scripts/dependency-scan.sh` is the engine behind the monthly `deps-scan` workflow. It detects drift across every dependency surface the project controls and, when run from CI, writes a Markdown report. The workflow opens or refreshes one rolling issue while drift exists, then posts a dated resolution comment and closes that issue only when a later scan reports both no drift and no explicitly skipped checks. The script's `scan_complete` output prevents missing AWS credentials or another recorded skip from being mistaken for a clean result.
+`scripts/dependency-scan.sh` is the engine behind the monthly `deps-scan` workflow.
+It detects drift across every dependency surface the project controls and, when run from CI, writes a Markdown report.
+The workflow opens or refreshes one rolling issue while drift exists, then posts a dated resolution comment and closes that issue only when a later scan reports both no drift and no explicitly skipped checks.
+The script's `scan_complete` output prevents missing AWS credentials or another recorded skip from being mistaken for a clean result.
 
 #### What it checks
 
@@ -580,7 +693,13 @@ without a row). The ones the workflows lean on most:
 | Suppression expiries | `exp:` markers in `.github/config/.trivyignore` and `.pip-audit-ignore` | No network. Surfaces entries expiring within `SUPPRESSION_EXPIRY_WARN_DAYS` (default 30) so they're renewed before the CI validator hard-fails a build on the expiry date |
 | Lockfile freshness | `pyproject.toml` direct deps vs `requirements-lock.txt` | No network. Requires concrete exact direct pins and matches lock records by normalized package name, canonical marker identity, and exact version. Missing or mismatched records are reported as drift; malformed or non-exact inputs make the scan incomplete |
 
-Images matching `gco/*` are skipped (we build those). Tags without a leading numeric version (`latest`, branch names, SHAs) are ignored. Every registry and HTTP lookup retries transient failures first (`skopeo --retry-times 3`, curl `--retry 2 --retry-connrefused` within 30 s, and three attempts for each Helm repository/chart call via `with_retries`), so a single dropped connection no longer makes the whole scan incomplete; `tests/BATS/test_dependency_scan.bats` fails if a new lookup is added without one. Each distinct image is looked up once, whatever its spelling (`python:3.14.9-slim` and `docker.io/library/python:3.14.9-slim` are one row, via `dedupe_image_refs`). A registry that still cannot be reached marks the scan incomplete, and so does a pinned tag the registry no longer lists; a reachable registry with nothing newer in the pin's variant family is simply up to date. The terminal summary ends with an `Incomplete lookups` count so recurring lookup failures are visible at a glance. Acting on a drift report is documented in the [Maintenance guide](../docs/MAINTENANCE.md).
+Images matching `gco/*` are skipped (we build those).
+Tags without a leading numeric version (`latest`, branch names, SHAs) are ignored.
+Every registry and HTTP lookup retries transient failures first (`skopeo --retry-times 3`, curl `--retry 2 --retry-connrefused` within 30 s, and three attempts for each Helm repository/chart call via `with_retries`), so a single dropped connection no longer makes the whole scan incomplete; `tests/BATS/test_dependency_scan.bats` fails if a new lookup is added without one.
+Each distinct image is looked up once, whatever its spelling (`python:3.14.9-slim` and `docker.io/library/python:3.14.9-slim` are one row, via `dedupe_image_refs`).
+A registry that still cannot be reached marks the scan incomplete, and so does a pinned tag the registry no longer lists; a reachable registry with nothing newer in the pin's variant family is simply up to date.
+The terminal summary ends with an `Incomplete lookups` count so recurring lookup failures are visible at a glance.
+Acting on a drift report is documented in the [Maintenance guide](../docs/MAINTENANCE.md).
 
 #### GitHub API lookups
 
@@ -636,9 +755,14 @@ The script writes a Markdown report and a JSON findings document to temp files a
 | `report_path` | Path to the Markdown report (only set when `has_drift=true`) |
 | `findings_path` | Path to the JSON findings document (set on every run) |
 
-The report opens with a summary table (every surface, its status, and an urgency hint) linking to per-surface detail sections; skipped checks collapse into a single `<details>` block. When run in CI the script also mirrors the report — or an "up to date" line — into `$GITHUB_STEP_SUMMARY`, so results show on the workflow run page even when no issue is opened.
+The report opens with a summary table (every surface, its status, and an urgency hint) linking to per-surface detail sections; skipped checks collapse into a single `<details>` block.
+When run in CI the script also mirrors the report — or an "up to date" line — into `$GITHUB_STEP_SUMMARY`, so results show on the workflow run page even when no issue is opened.
 
-The findings document (`schema: gco.dependency-scan.findings/1`) is the same report for machines: one record per summary-table surface, in order, with its urgency, row count, skip reason and the table rows keyed by column (`image|current|latest`, `pin|current|latest|standard_support_ends`, ...); the Python surface from its own JSON, the accelerator surface carrying its two Markdown reports. The scan emits facts only; which findings to act on is the consumer's policy. The workflow uploads the document as the `dependency-scan-findings` artifact (90 days) and the drift report embeds a copy in a collapsed **Machine-readable findings** block between `<!-- gco-deps-findings:begin -->` and `<!-- gco-deps-findings:end -->`, unless it exceeds 40 KB (an issue body is capped at 64 KB), in which case the report points at the artifact. `gco -o json deps scan` returns it under `findings`. The helpers are the "Machine-readable findings" block of `lib_dependency_scan.sh`, covered by `tests/BATS/test_dependency_scan.bats`; the driver suite asserts the document the clean and drift scans produce.
+The findings document (`schema: gco.dependency-scan.findings/1`) is the same report for machines: one record per summary-table surface, in order, with its urgency, row count, skip reason and the table rows keyed by column (`image|current|latest`, `pin|current|latest|standard_support_ends`, ...); the Python surface from its own JSON, the accelerator surface carrying its two Markdown reports.
+The scan emits facts only; which findings to act on is the consumer's policy.
+The workflow uploads the document as the `dependency-scan-findings` artifact (90 days) and the drift report embeds a copy in a collapsed **Machine-readable findings** block between `<!-- gco-deps-findings:begin -->` and `<!-- gco-deps-findings:end -->`, unless it exceeds 40 KB (an issue body is capped at 64 KB), in which case the report points at the artifact.
+`gco -o json deps scan` returns it under `findings`.
+The helpers are the "Machine-readable findings" block of `lib_dependency_scan.sh`, covered by `tests/BATS/test_dependency_scan.bats`; the driver suite asserts the document the clean and drift scans produce.
 
 Exit code is `0` whether the report is current or contains drift — drift is a
 signal, not a scheduled-workflow failure. Deterministic policy findings, live
@@ -668,16 +792,27 @@ The console output shows each surface's drift inline. To trigger the exact workf
 
 - **New Docker image source** — add a `grep … >> "$ALL_IMAGES"` block alongside the existing ones. Anything with a semver tag is picked up automatically.
 - **New Helm chart** — nothing to change; the script walks every entry in `lambda/helm-installer/charts.yaml`.
-- **New EKS add-on** — add the constant in `gco/stacks/constants.py`, reference it in `gco/stacks/regional/eks_addons.py` (or `hyperpod_cluster.py` for the HyperPod-only mixed-compute add-ons), and list it in `extract_eks_addons` (`lib_dependency_scan.sh`), which imports the constants module by name; kube-proxy is pinned per EKS minor (`EKS_ADDON_KUBE_PROXY_BY_MINOR`): the add-on section reports the cdk.json minor's build, the EKS Kubernetes version section every other entry (`extract_kube_proxy_pins`), so a new per-minor add-on would follow the same split.
+- **New EKS add-on** — add the constant in `gco/stacks/constants.py`, reference it in `gco/stacks/regional/eks_addons.py` (or `hyperpod_cluster.py` for the HyperPod-only mixed-compute add-ons), and list it in `extract_eks_addons` (`lib_dependency_scan.sh`), which imports the constants module by name;
+  kube-proxy is pinned per EKS minor (`EKS_ADDON_KUBE_PROXY_BY_MINOR`): the add-on section reports the cdk.json minor's build, the EKS Kubernetes version section every other entry (`extract_kube_proxy_pins`), so a new per-minor add-on would follow the same split.
 - **New Aurora engine version** — update the plain `AURORA_POSTGRES_VERSION` string in `gco/stacks/constants.py`; the stack applies it with `AuroraPostgresEngineVersion.of()`, so no aws-cdk-lib enum needs to exist.
-- **New Valkey major** — raise `VALKEY_MAJOR_ENGINE_VERSION` in `gco/stacks/constants.py` and describe the major's behavior changes in `docs/UPGRADING.md`. CloudFormation upgrades a deployed cache in place, and a cache cannot go back to an older major.
+- **New Valkey major** — raise `VALKEY_MAJOR_ENGINE_VERSION` in `gco/stacks/constants.py` and describe the major's behavior changes in `docs/UPGRADING.md`.
+  CloudFormation upgrades a deployed cache in place, and a cache cannot go back to an older major.
 - **New pre-commit hook** — nothing to change; `extract_precommit_hooks` walks every `repo:` block in `.pre-commit-config.yaml` and the GitHub-tags lookup picks up the hook automatically (as long as the upstream lives on GitHub and tags semver-shaped releases).
-- **New CDK enum constant** — add the constant in `gco/stacks/constants.py`, then add a comparison block in `dependency-scan.sh`'s "Checking CDK enum constants" section that calls a new `get_latest_<name>` helper from `lib_dependency_scan.sh`. Pattern-match the existing `LAMBDA_PYTHON_RUNTIME` block.
-- **New accelerator family or type** — follow the reviewed catalog workflow in [`docs/MAINTENANCE.md`](../docs/MAINTENANCE.md#adding-a-new-instance-type-or-family). Add family policy before `refresh`; synchronize both watch lists and update NodePools only after reviewing architecture, lifecycle, generation, and workload fit. No scanner code change is needed.
-- **New default Bedrock model** — change `cdk.json` `context.bedrock.mission_default_model_id` (Mission sampling), `context.bedrock.capacity_advisor_default_model_id` (the capacity advisor's independent default), and/or the independent Autopilot session defaults `context.bedrock.claude_code_default_model_id` (Claude Code), `context.bedrock.codex_default_model_id` with `context.bedrock.codex.reasoning_effort` (Codex), and `context.bedrock.opencode_default_model_id` (OpenCode), while `tests/test_default_bedrock_model_consistency.py` guards the per-consumer accessors, all pins, and packaged config. The "Checking Bedrock default model" section tracks each key's model family automatically, including `context.bedrock.embedding_model_id` (Mission memory). Embedding drift carries a data caveat: stored vectors are only comparable to vectors from the same model, so re-embed or segregate existing Mission-memory data when adopting a newer embedding model. If a new Mission, Codex, or OpenCode default has no captured scaffold fixture yet, run `python scripts/capture_scaffold_fixtures.py --model <id>`.
+- **New CDK enum constant** — add the constant in `gco/stacks/constants.py`, then add a comparison block in `dependency-scan.sh`'s "Checking CDK enum constants" section that calls a new `get_latest_<name>` helper from `lib_dependency_scan.sh`.
+  Pattern-match the existing `LAMBDA_PYTHON_RUNTIME` block.
+- **New accelerator family or type** — follow the reviewed catalog workflow in [`docs/MAINTENANCE.md`](../docs/MAINTENANCE.md#adding-a-new-instance-type-or-family).
+  Add family policy before `refresh`; synchronize both watch lists and update NodePools only after reviewing architecture, lifecycle, generation, and workload fit.
+  No scanner code change is needed.
+- **New default Bedrock model** — change `cdk.json` `context.bedrock.mission_default_model_id` (Mission sampling), `context.bedrock.capacity_advisor_default_model_id` (the capacity advisor's independent default), and/or the independent Autopilot session defaults `context.bedrock.claude_code_default_model_id` (Claude Code),
+  `context.bedrock.codex_default_model_id` with `context.bedrock.codex.reasoning_effort` (Codex), and `context.bedrock.opencode_default_model_id` (OpenCode), while `tests/test_default_bedrock_model_consistency.py` guards the per-consumer accessors, all pins, and packaged config.
+  The "Checking Bedrock default model" section tracks each key's model family automatically, including `context.bedrock.embedding_model_id` (Mission memory).
+  Embedding drift carries a data caveat: stored vectors are only comparable to vectors from the same model, so re-embed or segregate existing Mission-memory data when adopting a newer embedding model.
+  If a new Mission, Codex, or OpenCode default has no captured scaffold fixture yet, run `python scripts/capture_scaffold_fixtures.py --model <id>`.
 - **New CI tool pin** — add a `check_github_tool <name> <pin> <owner/repo> <url>` call in the "Checking CI tooling pins" section (or a `dl.k8s.io` / registry lookup for non-GitHub tools), reading the current pin via `extract_workflow_env_pin` or `extract_kind_pins` from `lib_dependency_scan.sh`.
-- **New consistency check** — add a `check_*` function to `.github/scripts/check_version_pins.py` that reads the copies and returns `compare(what, copies, missing)`, list it in `CHECKS`, and test it in `tests/test_check_version_pins.py` (a fixture case plus a `test_moving_any_real_copy_is_reported` case for each real copy). `lint:pins:consistency` and the monthly report pick it up with no other change; only a comparison that needs the network or AWS credentials belongs in `dependency-scan.sh`'s section.
-- **New recurring-hygiene check** (suppression file, base-image epoch, lockfile, …) — add a parser to `lib_dependency_scan.sh` and a section that filters by the shared thresholds (`SUPPRESSION_EXPIRY_WARN_DAYS`, `SECURITY_EPOCH_STALE_DAYS`). Remember to wire the new `*_COUNT` into the summary, the all-zero `has_drift` gate, and both `rm -f` cleanup lines.
+- **New consistency check** — add a `check_*` function to `.github/scripts/check_version_pins.py` that reads the copies and returns `compare(what, copies, missing)`, list it in `CHECKS`, and test it in `tests/test_check_version_pins.py` (a fixture case plus a `test_moving_any_real_copy_is_reported` case for each real copy).
+  `lint:pins:consistency` and the monthly report pick it up with no other change; only a comparison that needs the network or AWS credentials belongs in `dependency-scan.sh`'s section.
+- **New recurring-hygiene check** (suppression file, base-image epoch, lockfile, …) — add a parser to `lib_dependency_scan.sh` and a section that filters by the shared thresholds (`SUPPRESSION_EXPIRY_WARN_DAYS`, `SECURITY_EPOCH_STALE_DAYS`).
+  Remember to wire the new `*_COUNT` into the summary, the all-zero `has_drift` gate, and both `rm -f` cleanup lines.
 
 #### Failure modes & debugging
 
@@ -762,7 +897,8 @@ To turn the check on without introducing long-lived access keys, configure a Git
    }
    ```
 
-4. **Add the OIDC step to `deps-scan.yml`** just above the "Run dependency scan" step. `id-token: write` belongs to the scan job only; `issues: write` stays on the separate `deps-scan:drift-issue` job, which runs no scan code:
+4. **Add the OIDC step to `deps-scan.yml`** just above the "Run dependency scan" step.
+   `id-token: write` belongs to the scan job only; `issues: write` stays on the separate `deps-scan:drift-issue` job, which runs no scan code:
 
    ```yaml
    permissions:          # the deps-scan job's own block
@@ -785,7 +921,8 @@ traffic. No script changes are needed when you enable the role.
 
 ### pip-audit-ignore validator
 
-`scripts/check_pip_audit_ignore.py` gates the `security:pip-audit:deps` job in `workflows/security.yml`. It validates the project-local `.pip-audit-ignore` file before pip-audit itself runs, so a stale CVE suppression can't quietly outlive its expiration date and hide a finding forever.
+`scripts/check_pip_audit_ignore.py` gates the `security:pip-audit:deps` job in `workflows/security.yml`.
+It validates the project-local `.pip-audit-ignore` file before pip-audit itself runs, so a stale CVE suppression can't quietly outlive its expiration date and hide a finding forever.
 
 #### What it checks
 
@@ -830,7 +967,9 @@ Exit codes: `0` (clean), `1` (one or more entries failed), `2` (argparse / I/O e
 
 #### Tests
 
-Validator coverage lives in `tests/test_pip_audit_ignore_validator.py` (19 tests). It covers happy paths, expired-date detection (boundary tests for ±1 day and equal-to-today), missing or malformed markers, `main()` exit codes / stdout, and a live-file check that runs the committed `.pip-audit-ignore` against the validator with today's date. The live-file check is what catches drift between the suppression file and the validator's own rules.
+Validator coverage lives in `tests/test_pip_audit_ignore_validator.py` (19 tests).
+It covers happy paths, expired-date detection (boundary tests for ±1 day and equal-to-today), missing or malformed markers, `main()` exit codes / stdout, and a live-file check that runs the committed `.pip-audit-ignore` against the validator with today's date.
+The live-file check is what catches drift between the suppression file and the validator's own rules.
 
 #### Adding a suppression
 
@@ -848,35 +987,66 @@ Append a single line to `.pip-audit-ignore` with rationale and an expiration dat
 PYSEC-XXXX-XXX exp:2026-09-30
 ```
 
-Pick an `exp:` date that gives upstream a reasonable window to ship a fix or have the advisory withdrawn (90 days is the typical default). When the date arrives, the validator step fails and forces a re-evaluation — extend with fresh rationale or remove the entry once the underlying CVE is fixed.
+Pick an `exp:` date that gives upstream a reasonable window to ship a fix or have the advisory withdrawn (90 days is the typical default).
+When the date arrives, the validator step fails and forces a re-evaluation — extend with fresh rationale or remove the entry once the underlying CVE is fixed.
 
 ### Shell coverage gate
 
-`scripts/check_bash_coverage.py` gates the `unit:bats:shell` job, the one that combines the BATS shards. Python has an exact 100% line-and-branch floor; this is the same idea for every tracked shell script the repository ships (`git ls-files '*.sh'` outside `tests/`), so a script can't quietly lose its tests.
+`scripts/check_bash_coverage.py` gates the `unit:bats:shell` job, the one that combines the BATS shards.
+Python has an exact 100% line-and-branch floor; this is the same idea for every tracked shell script the repository ships (`git ls-files '*.sh'` outside `tests/`), so a script can't quietly lose its tests.
 
 #### How the measurement works
 
-Each shard runs its slice of the BATS suite under [`bashcov`](https://github.com/infertux/bashcov), which traces Bash through `BASH_XTRACEFD` and writes a SimpleCov resultset describing every *relevant* line it saw and how many times each one ran. Deciding which lines of a shell script are even executable is the hard part — here-documents, `case` arms, line continuations and function headers all have to be classified — so that judgement is left to `bashcov`'s lexer rather than re-implemented. `.simplecov` at the repository root decides which files the report may contain: SimpleCov's default profile skips every path under a dot-directory, which would silently drop all of `.github/scripts/` (ten of the tracked scripts) from the report, so that filter is removed there, and the generated and vendored trees the Python side also omits are skipped.
+Each shard runs its slice of the BATS suite under [`bashcov`](https://github.com/infertux/bashcov), which traces Bash through `BASH_XTRACEFD` and writes a SimpleCov resultset describing every *relevant* line it saw and how many times each one ran.
+Deciding which lines of a shell script are even executable is the hard part — here-documents, `case` arms, line continuations and function headers all have to be classified — so that judgement is left to `bashcov`'s lexer rather than re-implemented.
+`.simplecov` at the repository root decides which files the report may contain: SimpleCov's default profile skips every path under a dot-directory, which would silently drop all of `.github/scripts/` (ten of the tracked scripts) from the report, so that filter is removed there, and the generated and vendored trees the Python side also omits are skipped.
 
-On a push or a dispatched run, each shard runs its slice **twice**: once plain (`bats` over the shard's suites), then traced over exactly the same list, and both exit codes gate the shard. A pull request runs the traced pass only. The traced run is not `bashcov -- bats ...` but `bashcov -- tests/BATS/bashcov_wrapper.sh ...`, because two things about `bashcov`'s own harness made the instrumented run measure a different suite from the plain one:
+On a push or a dispatched run, each shard runs its slice **twice**: once plain (`bats` over the shard's suites), then traced over exactly the same list, and both exit codes gate the shard.
+A pull request runs the traced pass only.
+The traced run is not `bashcov -- bats ...` but `bashcov -- tests/BATS/bashcov_wrapper.sh ...`, because two things about `bashcov`'s own harness made the instrumented run measure a different suite from the plain one:
 
-- `bashcov` switches tracing on in every child Bash by *exporting* `SHELLOPTS`, but each Bash re-exports its **whole** option set, and the `/usr/bin/bats` wrapper on Debian and Ubuntu runs `set -euo pipefail` — so every script under test inherited `nounset`, `errexit` and `pipefail` it never asked for (measured: `lib_demo.sh: line 274: DIM: unbound variable`, and nine assertions that passed without `bashcov`). The wrapper carries `PS4` and `set -o xtrace` through a `BASH_ENV` file instead, which reaches every non-interactive child but switches on tracing alone. Taking `PS4` out of the environment also stopped dash (a `set -x` in a script run under `sh`) from printing `bashcov`'s field markers into a test's `$output`, where the traced assignment forged a malformed record that aborted `bashcov`'s parser and dropped every hit after it.
-- `bashcov` reads its trace from a pipe Ruby created non-blocking, far slower than hundreds of Bash processes fill it; a write into the full pipe fails with `EAGAIN` and Bash does not retry the flush, so hits vanished at random (one probe measured 1, 2 and 5 hits on one line across three identical runs). The wrapper clears `O_NONBLOCK` on the shared pipe description, so every writer blocks like an ordinary pipe writer whenever Ruby falls behind. The trace still goes straight into `bashcov`'s pipe rather than through a spool file: `bashcov` resolves each record's path as it arrives, so a fixture the suite created under `$BATS_TEST_TMPDIR` is looked up while it still exists.
+- `bashcov` switches tracing on in every child Bash by *exporting* `SHELLOPTS`, but each Bash re-exports its **whole** option set, and the `/usr/bin/bats` wrapper on Debian and Ubuntu runs `set -euo pipefail` —
+  so every script under test inherited `nounset`, `errexit` and `pipefail` it never asked for (measured: `lib_demo.sh: line 274: DIM: unbound variable`, and nine assertions that passed without `bashcov`).
+  The wrapper carries `PS4` and `set -o xtrace` through a `BASH_ENV` file instead, which reaches every non-interactive child but switches on tracing alone.
+  Taking `PS4` out of the environment also stopped dash (a `set -x` in a script run under `sh`) from printing `bashcov`'s field markers into a test's `$output`, where the traced assignment forged a malformed record that aborted `bashcov`'s parser and dropped every hit after it.
+- `bashcov` reads its trace from a pipe Ruby created non-blocking, far slower than hundreds of Bash processes fill it; a write into the full pipe fails with `EAGAIN` and Bash does not retry the flush, so hits vanished at random (one probe measured 1, 2 and 5 hits on one line across three identical runs).
+  The wrapper clears `O_NONBLOCK` on the shared pipe description, so every writer blocks like an ordinary pipe writer whenever Ruby falls behind.
+  The trace still goes straight into `bashcov`'s pipe rather than through a spool file: `bashcov` resolves each record's path as it arrives, so a fixture the suite created under `$BATS_TEST_TMPDIR` is looked up while it still exists.
 
-With those fixed, a failure in the traced run that the plain run did not show means instrumentation is leaking into a script again, which is why the traced run's exit code is no longer advisory. It is also why pull requests skip the plain run: both runs execute the same tests the same way, in the 1,000 Unit Tests runs before v9.4.0 (back to 2026-08-20) no shard failed one and passed the other, and the plain pass cost 7.6 runner-minutes per run, 5.0 of them on shard 1, the workflow's longest job. Pushes to `main` and dispatched runs (the release PR's checks) keep it, so a script that starts behaving differently under tracing shows up on the next `main` run. Each shard uploads its resultset (renamed `bash-coverage-shard-N.resultset.json`, off the leading dot so the upload needs no hidden-file flag); the **Enforce the shell coverage floor** step in `unit:bats:shell` is handed the directory they were downloaded into, sums their hits line by line (the shards trace disjoint tests over the same scripts, so a line's counts add), and applies the floor to the result, exiting `2` if no usable report was found so a broken measurement cannot read as success. A script no shard's tests reach is absent from every resultset and still fails.
+With those fixed, a failure in the traced run that the plain run did not show means instrumentation is leaking into a script again, which is why the traced run's exit code is no longer advisory.
+It is also why pull requests skip the plain run: both runs execute the same tests the same way, in the 1,000 Unit Tests runs before v9.4.0 (back to 2026-08-20) no shard failed one and passed the other, and the plain pass cost 7.6 runner-minutes per run, 5.0 of them on shard 1, the workflow's longest job.
+Pushes to `main` and dispatched runs (the release PR's checks) keep it, so a script that starts behaving differently under tracing shows up on the next `main` run.
+Each shard uploads its resultset (renamed `bash-coverage-shard-N.resultset.json`, off the leading dot so the upload needs no hidden-file flag);
+the **Enforce the shell coverage floor** step in `unit:bats:shell` is handed the directory they were downloaded into, sums their hits line by line (the shards trace disjoint tests over the same scripts, so a line's counts add), and applies the floor to the result, exiting `2` if no usable report was found so a broken measurement cannot read as success.
+A script no shard's tests reach is absent from every resultset and still fails.
 
-Ruby comes from `.ruby-version` via `ruby/setup-ruby`, and the gems from the committed `Gemfile.lock` installed with `frozen true` (the Bundler equivalent of `npm ci`). See [Dependabot](#dependabot) for how that graph is watched and [Dependency-scan script](#dependency-scan-script) for the monthly interpreter-currency check.
+Ruby comes from `.ruby-version` via `ruby/setup-ruby`, and the gems from the committed `Gemfile.lock` installed with `frozen true` (the Bundler equivalent of `npm ci`).
+See [Dependabot](#dependabot) for how that graph is watched and [Dependency-scan script](#dependency-scan-script) for the monthly interpreter-currency check.
 
 #### What the checker adds
 
 Two corrections to the lexer's judgement, measured from what `set -x` actually prints, and two things SimpleCov cannot know about this repository:
 
-- **Lines Bash never traces.** The lexer works from the text alone and marks two shapes executable that the tracer never reports, so no test could ever cover them: a compound-command terminator carrying only redirections (`done <<< "$rows"`, `} > "$report"` — `set -x` prints simple commands, not the loop the redirection belongs to) and a `case` arm with no body (`*/*) ;;`). `untraceable_lines()` recognises exactly those two shapes and the checker leaves them out of the count, the way SimpleCov leaves out a comment. Anything that carries a command — a pipe after `}`, a `:` in the arm, a process substitution — is still measured.
-- **Statements that span lines.** Bash reports one line per statement, and which physical line it picks depends on the shape: the first line of a `python3 -c "..."` with a multi-line string, the *second* line of a plain backslash chain, the *last* line of `VAR=$(...)` or of a heredoc-in-substitution. The lexer propagates the count across some of these shapes and not others, which left dozens of lines permanently at zero. `statement_spans()` finds every statement that continues across lines and the checker folds each span onto its first line with the highest count seen anywhere in it, splitting a chain where a top-level `||`, `&&` or `|` starts a new command (Bash does report those on their own lines). Coverage is therefore measured in statements: a statement is covered when Bash reported it, wherever it reported it.
-- **Path shape.** Reported paths are absolute; the inventory and every error message are repository-relative. Each reported path is mapped onto the tracked script it refers to by longest path suffix (falling back to a unique basename), and hits from every path that maps to the same script are merged — so a script exercised by several suites is credited with all of them instead of looking like two half-covered files.
-- **The floor.** Every tracked `*.sh` file outside `tests/` must be at 100%. The climb was staged through a shrink-only list of not-yet-covered scripts (`[tool.bash-coverage] ratchet` in `pyproject.toml`); it emptied and was deleted, the checker reads no exclusion list of any kind, and the policy tests in `tests/test_check_bash_coverage.py` keep the section from coming back. A new script is covered, not listed.
+- **Lines Bash never traces.**
+  The lexer works from the text alone and marks two shapes executable that the tracer never reports, so no test could ever cover them: a compound-command terminator carrying only redirections (`done <<< "$rows"`, `} > "$report"` — `set -x` prints simple commands, not the loop the redirection belongs to) and a `case` arm with no body (`*/*) ;;`).
+  `untraceable_lines()` recognises exactly those two shapes and the checker leaves them out of the count, the way SimpleCov leaves out a comment.
+  Anything that carries a command — a pipe after `}`, a `:` in the arm, a process substitution — is still measured.
+- **Statements that span lines.**
+  Bash reports one line per statement, and which physical line it picks depends on the shape: the first line of a `python3 -c "..."` with a multi-line string, the *second* line of a plain backslash chain, the *last* line of `VAR=$(...)` or of a heredoc-in-substitution.
+  The lexer propagates the count across some of these shapes and not others, which left dozens of lines permanently at zero.
+  `statement_spans()` finds every statement that continues across lines and the checker folds each span onto its first line with the highest count seen anywhere in it, splitting a chain where a top-level `||`, `&&` or `|` starts a new command (Bash does report those on their own lines).
+  Coverage is therefore measured in statements: a statement is covered when Bash reported it, wherever it reported it.
+- **Path shape.**
+  Reported paths are absolute; the inventory and every error message are repository-relative.
+  Each reported path is mapped onto the tracked script it refers to by longest path suffix (falling back to a unique basename), and hits from every path that maps to the same script are merged — so a script exercised by several suites is credited with all of them instead of looking like two half-covered files.
+- **The floor.**
+  Every tracked `*.sh` file outside `tests/` must be at 100%.
+  The climb was staged through a shrink-only list of not-yet-covered scripts (`[tool.bash-coverage] ratchet` in `pyproject.toml`); it emptied and was deleted, the checker reads no exclusion list of any kind, and the policy tests in `tests/test_check_bash_coverage.py` keep the section from coming back.
+  A new script is covered, not listed.
 
-The gate fails closed. A tracked script absent from the report entirely is an error, not a pass, because that is what a mis-scoped `bashcov` run — or a suite that never executes its subject — looks like. Exit `2` is reserved for a missing or unparseable report, so "never ran" stays distinguishable from "not covered".
+The gate fails closed.
+A tracked script absent from the report entirely is an error, not a pass, because that is what a mis-scoped `bashcov` run — or a suite that never executes its subject — looks like.
+Exit `2` is reserved for a missing or unparseable report, so "never ran" stays distinguishable from "not covered".
 
 #### What it took to trace every script
 
@@ -897,65 +1067,152 @@ bundle exec bashcov --root . -- tests/BATS/bashcov_wrapper.sh tests/BATS/
 python3 .github/scripts/check_bash_coverage.py coverage/ --report coverage/report
 ```
 
-SimpleCov's own HTML lands in `coverage/index.html`; it renders the raw line hits, so it shows the two corrected shapes as misses and reads lower than the gate. The report to read is the checker's: `--report coverage/report` (which CI passes) writes a statement-level `index.html`, one page per script and a `summary.json` from the same corrected data the verdict comes from, and `pages.yml` serves that at `/bash-coverage/` and renders the README's Bash badge from the summary. CI uploads the whole `coverage/` directory as the `bash-coverage-report` artifact. Measure on Linux: bashcov reads the whole trace through one pipe, and macOS's 512-byte `PIPE_BUF` lets concurrently tracing shells tear each other's records, which aborts the parser. The Ubuntu job is authoritative; a container with the job's apt packages (`bash`, `bats`, `jq`, `python3` with PyYAML, `nodejs`) and the pinned Ruby reproduces it exactly.
+SimpleCov's own HTML lands in `coverage/index.html`; it renders the raw line hits, so it shows the two corrected shapes as misses and reads lower than the gate.
+The report to read is the checker's: `--report coverage/report` (which CI passes) writes a statement-level `index.html`, one page per script and a `summary.json` from the same corrected data the verdict comes from, and `pages.yml` serves that at `/bash-coverage/` and renders the README's Bash badge from the summary.
+CI uploads the whole `coverage/` directory as the `bash-coverage-report` artifact.
+Measure on Linux: bashcov reads the whole trace through one pipe, and macOS's 512-byte `PIPE_BUF` lets concurrently tracing shells tear each other's records, which aborts the parser.
+The Ubuntu job is authoritative; a container with the job's apt packages (`bash`, `bats`, `jq`, `python3` with PyYAML, `nodejs`) and the pinned Ruby reproduces it exactly.
 
 #### Tests
 
-`tests/test_check_bash_coverage.py` exercises the whole decision surface against synthetic resultsets — path mapping, hit merging, the two lexer corrections, and each failure mode — with no Ruby or bats needed, since `evaluate()` and the parsing helpers take plain data. The cases that matter most are the ones where a wrong answer would read as success: a report scoped to the wrong root, a script no suite executes, and a resultset whose shape changed under a gem bump all have to fail closed. Its policy tests pin the retirement of the ratchet: `[tool.bash-coverage]` must not reappear in `pyproject.toml`, `evaluate()` must take no exclusion list, and every tracked script must be one the gate can fail.
+`tests/test_check_bash_coverage.py` exercises the whole decision surface against synthetic resultsets — path mapping, hit merging, the two lexer corrections, and each failure mode — with no Ruby or bats needed, since `evaluate()` and the parsing helpers take plain data.
+The cases that matter most are the ones where a wrong answer would read as success: a report scoped to the wrong root, a script no suite executes, and a resultset whose shape changed under a gem bump all have to fail closed.
+Its policy tests pin the retirement of the ratchet: `[tool.bash-coverage]` must not reappear in `pyproject.toml`, `evaluate()` must take no exclusion list, and every tracked script must be one the gate can fail.
 
 ## Kind config
 
-- **`kind/kind-calico.yaml`** — kind cluster config with `disableDefaultCNI: true` so Calico can be installed on top and actually enforce the `NetworkPolicy` resources from `lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`. The default kindnet CNI does not enforce NetworkPolicy. It also turns on the `ExtendedResourceToleration` admission plugin, which EKS enables and kube-apiserver does not by default: the plugin gives a pod that names an extended resource, at any quantity, a toleration of that resource's taint, so `integration:kind:cluster-e2e` can prove that the `gco-jobs` `LimitRange` gives a defaulted CPU-only pod no `nvidia.com/gpu` toleration (a GPU entry there, even `0`, would let every pod onto GPU nodes) and that the `gco-jobs-container-gpu-limit` admission policy refuses a pod over the per-container GPU cap and admits one at it. Used by the three Calico kind jobs (`integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke`), which all install Calico through `.github/scripts/install-calico.sh`; `integration:kind:platform-addons` keeps kind's default CNI because nothing it proves depends on NetworkPolicy enforcement.
+- **`kind/kind-calico.yaml`** — kind cluster config with `disableDefaultCNI: true` so Calico can be installed on top and actually enforce the `NetworkPolicy` resources from `lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`.
+  The default kindnet CNI does not enforce NetworkPolicy.
+  It also turns on the `ExtendedResourceToleration` admission plugin, which EKS enables and kube-apiserver does not by default: the plugin gives a pod that names an extended resource, at any quantity, a toleration of that resource's taint,
+  so `integration:kind:cluster-e2e` can prove that the `gco-jobs` `LimitRange` gives a defaulted CPU-only pod no `nvidia.com/gpu` toleration (a GPU entry there, even `0`, would let every pod onto GPU nodes) and that the `gco-jobs-container-gpu-limit` admission policy refuses a pod over the per-container GPU cap and admits one at it.
+  Used by the three Calico kind jobs (`integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke`), which all install Calico through `.github/scripts/install-calico.sh`; `integration:kind:platform-addons` keeps kind's default CNI because nothing it proves depends on NetworkPolicy enforcement.
 
 ### In-cluster TLS in the kind jobs
 
-Every in-cluster hop GCO owns is verified HTTPS: a TLS sidecar (`gco.services.tls_proxy`) serves a leaf from the `gco-internal-ca` ClusterIssuer, and each client trusts only the `ca.crt` projected from a Secret in its own namespace (`gco.services.internal_tls`). The kind jobs split that in two:
+Every in-cluster hop GCO owns is verified HTTPS: a TLS sidecar (`gco.services.tls_proxy`) serves a leaf from the `gco-internal-ca` ClusterIssuer, and each client trusts only the `ca.crt` projected from a Secret in its own namespace (`gco.services.internal_tls`).
+The kind jobs split that in two:
 
-- **The shipped chain** meets the pinned cert-manager in `integration:kind:examples-smoke`, the one job that installs it anyway: `post-helm-api-workload-certificates.yaml` is applied as shipped, both ClusterIssuers and the CA Certificate must turn Ready, and every leaf must turn Ready with the CA's own certificate as `ca.crt` and pass `openssl verify -x509_strict` for the name clients dial. Strict is the point: Python 3.13+ verifies chains with `VERIFY_X509_STRICT` by default, so a chain that only passes a lenient check would fail every service call.
-- **The issuance fence** (`08-internal-ca-issuance.yaml`, the `gco-internal-ca-issuance` ValidatingAdmissionPolicy) is applied just before the chain, then proven in the same API server once a server-side dry run shows it enforced. A tenant `Certificate` in `gco-jobs` naming `gco-internal-ca` must be refused with the policy's message. So must a patch that widens `gco-inference-tls` to a `gco-system` name, and a `CertificateRequest` from a user in `system:masters` who is not cert-manager, since RBAC cannot refuse that one. A tenant's own selfSigned `Issuer`, named like the CA on purpose, must still issue, and cert-manager must still re-issue a deleted leaf that verifies against the CA. Each refusal fails the step if the API server admits the object instead, and the probe objects are deleted at the end. `tests/test_internal_tls_manifests.py` evaluates the same probes against the policy's CEL. The pinned `kindest/node` is Kubernetes 1.36; ValidatingAdmissionPolicy v1 needs 1.30 or later.
-- **The tenant write fence** (`09-tenant-write-fence.yaml`, the `gco-tenant-write-fence` ValidatingAdmissionPolicy) goes in with the issuance fence, so cert-manager issues `gco-inference-tls`, which only it may write, with the write fence in force. The next step waits for a refused dry run, then an identity in `system:masters` that is not the inference monitor must be refused, with the policy's messages, a patch of `gco-inference-tls`'s `ca.crt` (the monitor's ServiceAccount is refused that too), a ConfigMap carrying `gco.io/type: inference`, a rewrite or unlabelling of a monitor ConfigMap, a change or removal of its `gco.io/endpoint` or `project` label (and setting either again after the monitor's ServiceAccount has removed them), the recreation of a deleted `<name>-tls-proxy` ConfigMap without the label, an env change or restart of a monitor Deployment's pod template, the shared `mooncake-master` Service, and a forged `gco.io/lifecycle-id`. Its own labels and annotations, delete and scale in between are admitted, and so are the monitor's own writes, those two labels included. The probe Deployment has zero replicas. `tests/test_tenant_write_fence.py` evaluates the same rules offline.
-- **The MLflow hop** is the one verified end to end on cert-manager's own leaves, in the same job. The pinned trust-manager installs from the shipped values right after cert-manager (and again as an upgrade, the Helm 4 field-ownership class the trainer upgrade guards), and `kubectl auth can-i` proves its scope: Secrets in its own namespace only, never `cert-manager`'s, and ConfigMaps in `gco-jobs` only. The mlflow chart pod gets the regional stack's `mlflow-tls-proxy` sidecar, executed from the stack source as the cost pipeline does for OpenCost; this job builds no service image, so the same stdlib-only `tls_proxy.py` runs from a ConfigMap on the pinned Python image the inference monitor uses. That image is on ECR Public, and anonymous kubelet pulls of it failed the rollout with 429 "Data limit exceeded" from shared runner addresses. The job therefore stages its digest on the node first (`preload_kind_images.py --pinned`, Docker Hub's copy of the Docker Official Image before ECR Public) under a local tag, and the sidecar runs that tag with `imagePullPolicy: Never`. `post-helm-mlflow-tls.yaml` is applied as rendered: both leaves turn Ready, the `gco-internal-ca` Bundle turns `Synced`, and its ConfigMap must exist only in `gco-jobs` and hold exactly the internal CA's certificate. The write fence must refuse a tenant's rewrite of that ConfigMap with the policy's message and admit trust-manager's ServiceAccount, and the sidecar must answer a verified `/health` once the kubelet has filled its optional Secret volume. Then the real `examples/mlflow-tracking-job.yaml` runs as the manifest-processor ServiceAccount: it logs a run to `https://mlflow-tls.monitoring.svc.cluster.local:5443`, verifying the server against the mounted ConfigMap, and reads it back. Its path to the server is the shipped `allow-mlflow-clients` policy; a CI-only policy adds DNS and 443 for MLflow clients only (production's `03-network-policies.yaml` grants those to every `gco-jobs` pod, and applying it here would isolate the TrainJob's pods too). `test_kind_examples_smoke_serves_mlflow_over_verified_https` in `tests/test_supply_chain_integrity.py` pins that shape.
-- **The services** run on leaves from a one-day CI CA in `integration:kind:cluster-e2e` and `integration:kind:cost-pipeline`, which install no cert-manager. Each leaf takes the namespace, `secretName` and `dnsNames` of the shipped Certificate of the same name, each Secret carries the three keys cert-manager writes (`tls.crt`, `tls.key`, `ca.crt` — a pod whose Secret lacks `ca.crt` never leaves ContainerCreating), and every leaf is verified with `openssl verify -x509_strict` before it is stored.
+- **The shipped chain** meets the pinned cert-manager in `integration:kind:examples-smoke`, the one job that installs it anyway: `post-helm-api-workload-certificates.yaml` is applied as shipped, both ClusterIssuers and the CA Certificate must turn Ready, and every leaf must turn Ready with the CA's own certificate as `ca.crt` and pass `openssl verify -x509_strict` for the name clients dial.
+  Strict is the point: Python 3.13+ verifies chains with `VERIFY_X509_STRICT` by default, so a chain that only passes a lenient check would fail every service call.
+- **The issuance fence** (`08-internal-ca-issuance.yaml`, the `gco-internal-ca-issuance` ValidatingAdmissionPolicy) is applied just before the chain, then proven in the same API server once a server-side dry run shows it enforced.
+  A tenant `Certificate` in `gco-jobs` naming `gco-internal-ca` must be refused with the policy's message.
+  So must a patch that widens `gco-inference-tls` to a `gco-system` name, and a `CertificateRequest` from a user in `system:masters` who is not cert-manager, since RBAC cannot refuse that one.
+  A tenant's own selfSigned `Issuer`, named like the CA on purpose, must still issue, and cert-manager must still re-issue a deleted leaf that verifies against the CA.
+  Each refusal fails the step if the API server admits the object instead, and the probe objects are deleted at the end.
+  `tests/test_internal_tls_manifests.py` evaluates the same probes against the policy's CEL.
+  The pinned `kindest/node` is Kubernetes 1.36; ValidatingAdmissionPolicy v1 needs 1.30 or later.
+- **The tenant write fence** (`09-tenant-write-fence.yaml`, the `gco-tenant-write-fence` ValidatingAdmissionPolicy) goes in with the issuance fence, so cert-manager issues `gco-inference-tls`, which only it may write, with the write fence in force.
+  The next step waits for a refused dry run, then an identity in `system:masters` that is not the inference monitor must be refused, with the policy's messages, a patch of `gco-inference-tls`'s `ca.crt` (the monitor's ServiceAccount is refused that too), a ConfigMap carrying `gco.io/type: inference`, a rewrite or unlabelling of a monitor ConfigMap,
+  a change or removal of its `gco.io/endpoint` or `project` label (and setting either again after the monitor's ServiceAccount has removed them), the recreation of a deleted `<name>-tls-proxy` ConfigMap without the label, an env change or restart of a monitor Deployment's pod template, the shared `mooncake-master` Service, and a forged `gco.io/lifecycle-id`.
+  Its own labels and annotations, delete and scale in between are admitted, and so are the monitor's own writes, those two labels included.
+  The probe Deployment has zero replicas.
+  `tests/test_tenant_write_fence.py` evaluates the same rules offline.
+- **The MLflow hop** is the one verified end to end on cert-manager's own leaves, in the same job.
+  The pinned trust-manager installs from the shipped values right after cert-manager (and again as an upgrade, the Helm 4 field-ownership class the trainer upgrade guards), and `kubectl auth can-i` proves its scope: Secrets in its own namespace only, never `cert-manager`'s, and ConfigMaps in `gco-jobs` only.
+  The mlflow chart pod gets the regional stack's `mlflow-tls-proxy` sidecar, executed from the stack source as the cost pipeline does for OpenCost; this job builds no service image, so the same stdlib-only `tls_proxy.py` runs from a ConfigMap on the pinned Python image the inference monitor uses.
+  That image is on ECR Public, and anonymous kubelet pulls of it failed the rollout with 429 "Data limit exceeded" from shared runner addresses.
+  The job therefore stages its digest on the node first (`preload_kind_images.py --pinned`, Docker Hub's copy of the Docker Official Image before ECR Public) under a local tag, and the sidecar runs that tag with `imagePullPolicy: Never`.
+  `post-helm-mlflow-tls.yaml` is applied as rendered: both leaves turn Ready, the `gco-internal-ca` Bundle turns `Synced`, and its ConfigMap must exist only in `gco-jobs` and hold exactly the internal CA's certificate.
+  The write fence must refuse a tenant's rewrite of that ConfigMap with the policy's message and admit trust-manager's ServiceAccount, and the sidecar must answer a verified `/health` once the kubelet has filled its optional Secret volume.
+  Then the real `examples/mlflow-tracking-job.yaml` runs as the manifest-processor ServiceAccount: it logs a run to `https://mlflow-tls.monitoring.svc.cluster.local:5443`, verifying the server against the mounted ConfigMap, and reads it back.
+  Its path to the server is the shipped `allow-mlflow-clients` policy; a CI-only policy adds DNS and 443 for MLflow clients only (production's `03-network-policies.yaml` grants those to every `gco-jobs` pod, and applying it here would isolate the TrainJob's pods too).
+  `test_kind_examples_smoke_serves_mlflow_over_verified_https` in `tests/test_supply_chain_integrity.py` pins that shape.
+- **The services** run on leaves from a one-day CI CA in `integration:kind:cluster-e2e` and `integration:kind:cost-pipeline`, which install no cert-manager.
+  Each leaf takes the namespace, `secretName` and `dnsNames` of the shipped Certificate of the same name, each Secret carries the three keys cert-manager writes (`tls.crt`, `tls.key`, `ca.crt` — a pod whose Secret lacks `ca.crt` never leaves ContainerCreating), and every leaf is verified with `openssl verify -x509_strict` before it is stored.
 
-On top of the rollouts, cluster-e2e runs `internal_ssl_context()` inside a live inference-proxy container against its own sidecar (the Service name verifies, any other name is refused), and its NetworkPolicy probes cover the TLS-only ports: the inference monitor's metrics on 9443 admitted and 9090 denied, and model pods on 8443 from the inference proxy only. Its server-side dry-run of the monitor's model Deployments checks each one's `endpoint-tls-proxy` sidecar. The cost pipeline's two hops are covered in [The cost pipeline against the real OpenCost](#the-cost-pipeline-against-the-real-opencost). Tracing is rendered off in both jobs (`{{TRACING_ENABLED}}` `"false"`): kind has no X-Ray endpoint or credentials. Both renders let only listed opaque tokens (role ARNs, table and SSM parameter names, the Mooncake image) fall back to a stub; a new token a service parses fails the render until it gets a CI value.
+On top of the rollouts, cluster-e2e runs `internal_ssl_context()` inside a live inference-proxy container against its own sidecar (the Service name verifies, any other name is refused), and its NetworkPolicy probes cover the TLS-only ports: the inference monitor's metrics on 9443 admitted and 9090 denied, and model pods on 8443 from the inference proxy only.
+Its server-side dry-run of the monitor's model Deployments checks each one's `endpoint-tls-proxy` sidecar.
+The cost pipeline's two hops are covered in [The cost pipeline against the real OpenCost](#the-cost-pipeline-against-the-real-opencost).
+Tracing is rendered off in both jobs (`{{TRACING_ENABLED}}` `"false"`): kind has no X-Ray endpoint or credentials.
+Both renders let only listed opaque tokens (role ARNs, table and SSM parameter names, the Mooncake image) fall back to a stub; a new token a service parses fails the render until it gets a CI value.
 
 ### The SQS consumer's apply path
 
-`integration:kind:cluster-e2e` is also where the SQS submission loop closes, because it is the only job with both halves the queue processor needs: a real API server and an SQS wire API. `integration:docker:queue-processor` runs the same image against the emulator with a *stub* kubeconfig, which covers the empty-queue exit, the policy rejection that must retain its message, and the missing-configuration exit — every path that stops before the apply.
+`integration:kind:cluster-e2e` is also where the SQS submission loop closes, because it is the only job with both halves the queue processor needs: a real API server and an SQS wire API.
+`integration:docker:queue-processor` runs the same image against the emulator with a *stub* kubeconfig, which covers the empty-queue exit, the policy rejection that must retain its message, and the missing-configuration exit — every path that stops before the apply.
 
 The kind job supplies the rest, deliberately reusing production artifacts rather than restating them:
 
-- The **message** is built by `gco.job_envelope.build_job_message`, the same function `gco jobs submit-sqs` calls, from the CPU Job in `examples/sqs-job-submission.yaml` — the manifest the docs tell users to submit. Selected by name, so reordering the example cannot switch the test to the GPU job.
-- The **consumer** is the shipped `post-helm-sqs-consumer.yaml` ScaledJob's `jobTargetRef`, lifted out and applied as the `batch/v1` Job KEDA would have created (KEDA itself arrives through Helm, which this raw-manifest job does not install). The image, the `gco-manifest-processor-sa` ServiceAccount, the two projected service-account tokens, the non-root read-only security context, and the whole validation-policy env block are production's. Only three things change: static credentials plus `AWS_ENDPOINT_URL_SQS` replace the IRSA variables that resolve only on EKS, and `JOBS_TABLE_NAME` is empty because the failure-record path has no DynamoDB here.
-- The **queue** is the digest-pinned Floci emulator, this time as a Deployment in its own `gco-ci-sqs` namespace. gco-system's shipped default-deny egress is part of what the job tests, so instead of relaxing it, one CI-only NetworkPolicy admits exactly `app: queue-processor` → that namespace on 4566. The queue is created and the message sent through a `kubectl port-forward`; the URL the emulator returns names the forwarded loopback, so its authority is rewritten to the in-cluster Service before the consumer sees it.
+- The **message** is built by `gco.job_envelope.build_job_message`, the same function `gco jobs submit-sqs` calls, from the CPU Job in `examples/sqs-job-submission.yaml` — the manifest the docs tell users to submit.
+  Selected by name, so reordering the example cannot switch the test to the GPU job.
+- The **consumer** is the shipped `post-helm-sqs-consumer.yaml` ScaledJob's `jobTargetRef`, lifted out and applied as the `batch/v1` Job KEDA would have created (KEDA itself arrives through Helm, which this raw-manifest job does not install).
+  The image, the `gco-manifest-processor-sa` ServiceAccount, the two projected service-account tokens, the non-root read-only security context, and the whole validation-policy env block are production's.
+  Only three things change: static credentials plus `AWS_ENDPOINT_URL_SQS` replace the IRSA variables that resolve only on EKS, and `JOBS_TABLE_NAME` is empty because the failure-record path has no DynamoDB here.
+- The **queue** is the digest-pinned Floci emulator, this time as a Deployment in its own `gco-ci-sqs` namespace.
+  gco-system's shipped default-deny egress is part of what the job tests, so instead of relaxing it, one CI-only NetworkPolicy admits exactly `app: queue-processor` → that namespace on 4566.
+  The queue is created and the message sent through a `kubectl port-forward`; the URL the emulator returns names the forwarded loopback, so its authority is rewritten to the in-cluster Service before the consumer sees it.
 
-The assertions are the ones that would catch a real break: the consumer Job reaches `Complete` (both terminal conditions are polled, so a failed Job fails fast with its logs), the submitted manifest exists in `gco-jobs` with the example's own labels and image intact — proving the manifest-processor SA's RBAC really permits the create — and the queue drains to zero, which is the consumer's only success signal.
+The assertions are the ones that would catch a real break: the consumer Job reaches `Complete` (both terminal conditions are polled, so a failed Job fails fast with its logs), the submitted manifest exists in `gco-jobs` with the example's own labels and image intact —
+proving the manifest-processor SA's RBAC really permits the create — and the queue drains to zero, which is the consumer's only success signal.
 
 ### The kro capability's tenant RBAC
 
-The same job is where `07-kro-tenant-access.yaml`, the one base-pass file the opt-in [kro EKS Capability](../docs/EKS_CAPABILITIES.md) switches on, meets a real API server. kro itself is AWS-managed and has no kind equivalent (the example harness covers it live), but its RBAC is plain Kubernetes: the job renders the file with the helpers the regional stack uses (`gco.eks_capabilities_config.kro_kubernetes_username` for the session user the capability acts as, `compute_eks_capabilities_replacements` for the token), applies it, and proves the fence by impersonating that user. The allow-listed kinds are readable cluster-wide but Secrets are not; writes land in `gco-jobs`/`gco-inference` only; the guardrail kinds (`NetworkPolicy`, `ResourceQuota`, `LimitRange`, `Role`, `RoleBinding`) are never writable; nothing in `gco-system`, `kube-system` or at cluster scope is. The applier's own disable-path inventory (`_FEATURE_RESOURCE_INVENTORY`) then has to remove exactly what the file applied.
+The same job is where `07-kro-tenant-access.yaml`, the one base-pass file the opt-in [kro EKS Capability](../docs/EKS_CAPABILITIES.md) switches on, meets a real API server.
+kro itself is AWS-managed and has no kind equivalent (the example harness covers it live), but its RBAC is plain Kubernetes:
+the job renders the file with the helpers the regional stack uses (`gco.eks_capabilities_config.kro_kubernetes_username` for the session user the capability acts as, `compute_eks_capabilities_replacements` for the token), applies it, and proves the fence by impersonating that user.
+The allow-listed kinds are readable cluster-wide but Secrets are not; writes land in `gco-jobs`/`gco-inference` only; the guardrail kinds (`NetworkPolicy`, `ResourceQuota`, `LimitRange`, `Role`, `RoleBinding`) are never writable; nothing in `gco-system`, `kube-system` or at cluster scope is.
+The applier's own disable-path inventory (`_FEATURE_RESOURCE_INVENTORY`) then has to remove exactly what the file applied.
 
 ### The platform add-ons against the real charts
 
-`integration:kind:platform-addons` is where the self-managed [Argo CD](../docs/GITOPS.md) and [Crossplane](../docs/CROSSPLANE.md) add-ons meet a real API server before a live deploy. It reuses the production artifacts rather than restating them: the argo-cd, crossplane and crossview charts at their `charts.yaml` versions, namespaces and values (`validate_helm_charts.py --emit-ref/--emit-values`, prefetched with bounded retries and installed once from the local archive, in the installer Lambda's order), the chart values the stack derives from `helm.argocd` (`gco.argocd_config.argocd_chart_values`, merged over the shipped values the way the installer's `deep_merge` does), and the post-Helm manifests rendered by `compute_argocd_replacements`. kind's default CNI is enough: nothing here depends on NetworkPolicy enforcement.
+`integration:kind:platform-addons` is where the self-managed [Argo CD](../docs/GITOPS.md) and [Crossplane](../docs/CROSSPLANE.md) add-ons meet a real API server before a live deploy.
+It reuses the production artifacts rather than restating them: the argo-cd, crossplane and crossview charts at their `charts.yaml` versions, namespaces and values (`validate_helm_charts.py --emit-ref/--emit-values`, prefetched with bounded retries and installed once from the local archive, in the installer Lambda's order),
+the chart values the stack derives from `helm.argocd` (`gco.argocd_config.argocd_chart_values`, merged over the shipped values the way the installer's `deep_merge` does), and the post-Helm manifests rendered by `compute_argocd_replacements`.
+kind's default CNI is enough: nothing here depends on NetworkPolicy enforcement.
 
-Before each install, the job renders the chart with the install's values and preloads every image it runs into the kind node (`preload_kind_images.py`), so `helm install --wait` never waits on a registry pull. That matters for Argo CD's Redis, which the chart runs from Amazon ECR Public. ECR Public allows anonymous clients one pull request a second, and a pull by tag makes its manifest requests back to back, so the kubelet's pulls kept getting 429 Too Many Requests from GitHub's shared runner addresses until the install's wait expired. The script resolves that Docker Official Image's tag to its digest with paced requests to ECR Public, pulls the same digest from Docker Hub (the two publish the identical index), and tags it back to the chart's own reference. The node then holds the bytes ECR Public serves under the name the chart renders; every other image is pulled as written, with retry. The same script is the only way any `integration:kind:*` job loads an image (`--image` for one a previous step built or pulled, `--pinned` for a digest a pod must run under a local tag): it saves each image with `docker save --platform` for the daemon's platform and loads the archive with `kind load image-archive`, because `kind load docker-image` imports with `ctr images import --all-platforms` and fails on Docker 29's containerd image store, where a built or pulled image sits under its multi-platform index with content for one platform (kubernetes-sigs/kind#4224). `test_every_kind_image_load_goes_through_the_preload_script` in `tests/test_supply_chain_integrity.py` keeps raw `kind load` out of the workflows.
+Before each install, the job renders the chart with the install's values and preloads every image it runs into the kind node (`preload_kind_images.py`), so `helm install --wait` never waits on a registry pull.
+That matters for Argo CD's Redis, which the chart runs from Amazon ECR Public.
+ECR Public allows anonymous clients one pull request a second, and a pull by tag makes its manifest requests back to back, so the kubelet's pulls kept getting 429 Too Many Requests from GitHub's shared runner addresses until the install's wait expired.
+The script resolves that Docker Official Image's tag to its digest with paced requests to ECR Public, pulls the same digest from Docker Hub (the two publish the identical index), and tags it back to the chart's own reference.
+The node then holds the bytes ECR Public serves under the name the chart renders; every other image is pulled as written, with retry.
+The same script is the only way any `integration:kind:*` job loads an image (`--image` for one a previous step built or pulled, `--pinned` for a digest a pod must run under a local tag):
+it saves each image with `docker save --platform` for the daemon's platform and loads the archive with `kind load image-archive`, because `kind load docker-image` imports with `ctr images import --all-platforms` and fails on Docker 29's containerd image store, where a built or pulled image sits under its multi-platform index with content for one platform (kubernetes-sigs/kind#4224).
+`test_every_kind_image_load_goes_through_the_preload_script` in `tests/test_supply_chain_integrity.py` keeps raw `kind load` out of the workflows.
 
-- **Argo CD.** The block turns the repo-server autoscaler on with a floor of two. The job checks the chart's HPA (the repo-server container's CPU, the damped behavior), that the rendered Deployment leaves `replicas` out, and that the HPA lifts it to two ready pods; no metrics-server is needed for that, because the HPA clamps to `minReplicas` before it reads a metric. The root Application then syncs `examples/gitops/hello-job` from GitHub at the pull request's own head commit (fork PRs included) and the Job completes. A probe Application aimed at `gco-system` is refused by the `gco-tenants` project, and `kubectl auth can-i` impersonation proves the RBAC fence: the controller writes the tenant allow-list in the two tenant namespaces and nothing else, and the server only reads. Deleting the root Application detaches the Job; the shipped `examples/argocd-gitops-job.yaml`, repointed at this commit, adopts it; and the helm installer's own `_delete_chart_custom_resources` cascades its resources finalizer before the applier's disable-path inventories and `helm uninstall` remove the rest (the CRDs stay). The cascade has to finish inside the installer's wait, with the AppProjects in a later pass: a run that needs the finalizer-strip fallback fails. That cleanup runs only while GCO's Argo CD release exists and only in its `argocd` namespace (`argoproj.io` is also the group of Argo Workflows, Rollouts and Events, and of a cluster's own Argo CD), so the job checks for survivors there, and an AppProject it creates first in another namespace, with a finalizer of its own, must come through with neither a deletion timestamp nor a stripped finalizer.
-- **Crossplane.** The go-templating Function turns Healthy, `examples/crossplane-batch-api.yaml` serves `BatchJob`, `examples/crossplane-batch-job.yaml` composes a Job in `gco-jobs` that completes and marks the XR Ready, and an XR in `gco-system` is refused by the namespaced write grant. The Crossplane and Crossview fences hold under impersonation, Crossview answers `/api/health`, and teardown runs the installer cleanup (the packages in their own last pass, again without the finalizer-strip fallback) and the applier prune.
-- **Dashboards.** Both UIs are captured by the code `gco gitops screenshot` and `gco crossplane screenshot` run once their tunnel is up (port-forward, the Argo CD API login and session cookie, headless Chromium from the pinned Playwright) and uploaded as the `platform-addon-dashboards` artifact, the source of `images/argocd-ui.png` and `images/crossview-dashboard.png`.
+- **Argo CD.**
+  The block turns the repo-server autoscaler on with a floor of two.
+  The job checks the chart's HPA (the repo-server container's CPU, the damped behavior), that the rendered Deployment leaves `replicas` out, and that the HPA lifts it to two ready pods; no metrics-server is needed for that, because the HPA clamps to `minReplicas` before it reads a metric.
+  The root Application then syncs `examples/gitops/hello-job` from GitHub at the pull request's own head commit (fork PRs included) and the Job completes.
+  A probe Application aimed at `gco-system` is refused by the `gco-tenants` project, and `kubectl auth can-i` impersonation proves the RBAC fence: the controller writes the tenant allow-list in the two tenant namespaces and nothing else, and the server only reads.
+  Deleting the root Application detaches the Job; the shipped `examples/argocd-gitops-job.yaml`, repointed at this commit, adopts it; and the helm installer's own `_delete_chart_custom_resources` cascades its resources finalizer before the applier's disable-path inventories and `helm uninstall` remove the rest (the CRDs stay).
+  The cascade has to finish inside the installer's wait, with the AppProjects in a later pass: a run that needs the finalizer-strip fallback fails.
+  That cleanup runs only while GCO's Argo CD release exists and only in its `argocd` namespace (`argoproj.io` is also the group of Argo Workflows, Rollouts and Events, and of a cluster's own Argo CD),
+  so the job checks for survivors there, and an AppProject it creates first in another namespace, with a finalizer of its own, must come through with neither a deletion timestamp nor a stripped finalizer.
+- **Crossplane.**
+  The go-templating Function turns Healthy, `examples/crossplane-batch-api.yaml` serves `BatchJob`, `examples/crossplane-batch-job.yaml` composes a Job in `gco-jobs` that completes and marks the XR Ready, and an XR in `gco-system` is refused by the namespaced write grant.
+  The Crossplane and Crossview fences hold under impersonation, Crossview answers `/api/health`, and teardown runs the installer cleanup (the packages in their own last pass, again without the finalizer-strip fallback) and the applier prune.
+- **Dashboards.**
+  Both UIs are captured by the code `gco gitops screenshot` and `gco crossplane screenshot` run once their tunnel is up (port-forward, the Argo CD API login and session cookie, headless Chromium from the pinned Playwright) and uploaded as the `platform-addon-dashboards` artifact, the source of `images/argocd-ui.png` and `images/crossview-dashboard.png`.
 
 `test_kind_platform_addons_is_a_real_artifact_test_that_stays_fail_fast` in `tests/test_supply_chain_integrity.py` pins that shape.
 
 ### The cost pipeline against the real OpenCost
 
-`integration:kind:cost-pipeline` is the one place the three processes of the cost pipeline meet before a live deploy: Prometheus scrapes the cluster and OpenCost, OpenCost prices allocations from those series, and the cost monitor turns OpenCost's answer into Parquet in S3. Every other layer checks one of them in isolation — the unit suite feeds the monitor a hand-written `/allocation/compute` body, the Floci suite proves the S3 write against an OpenCost double, `integration:docker:cost-monitor` boots the image against an unreachable OpenCost, and `integration:kind:cluster-e2e` scales the monitor to zero before its rollouts (no AWS, and the node's CPU goes to the API tiers). The seams that only break for real — the response shape of the *pinned* OpenCost release, the shipped `charts.yaml` Prometheus wiring and ServiceMonitor, the `allow-cost-monitor-to-opencost` egress rule under an enforcing CNI, and `opencost_returning_data`, the status flag `gco release validate` gates on — used to be exercised for the first time on a real cluster.
+`integration:kind:cost-pipeline` is the one place the three processes of the cost pipeline meet before a live deploy: Prometheus scrapes the cluster and OpenCost, OpenCost prices allocations from those series, and the cost monitor turns OpenCost's answer into Parquet in S3.
+Every other layer checks one of them in isolation —
+the unit suite feeds the monitor a hand-written `/allocation/compute` body, the Floci suite proves the S3 write against an OpenCost double, `integration:docker:cost-monitor` boots the image against an unreachable OpenCost, and `integration:kind:cluster-e2e` scales the monitor to zero before its rollouts (no AWS, and the node's CPU goes to the API tiers).
+The seams that only break for real — the response shape of the *pinned* OpenCost release, the shipped `charts.yaml` Prometheus wiring and ServiceMonitor, the `allow-cost-monitor-to-opencost` egress rule under an enforcing CNI, and `opencost_returning_data`, the status flag `gco release validate` gates on — used to be exercised for the first time on a real cluster.
 
-The job reuses production artifacts rather than restating them. The charts are the installer Lambda's — `kube-prometheus-stack` and `opencost` at the `charts.yaml` version, namespace and static values via `validate_helm_charts.py --emit-ref/--emit-values`, prefetched once with bounded retries and installed from the local archive — and the only overlay is the deploy-time layer `GCORegionalStack._observability_chart_values` / `_opencost_chart_values` inject (the `cdk.json` retention and sizes, the `gco-observability-gp3` class name aliased to kind's local-path provisioner, the cluster id) plus CI-only omissions that sit outside the path under test and are named where they are set: Grafana, Alertmanager, node-exporter's host root mount, and the OpenCost UI. The OpenCost values are the stack's own output rather than a copy: `_opencost_chart_values` and the `_chart_tls_proxy_sidecar` it calls are executed from their source, `gco/stacks/regional/helm_values.py` (importing the module would need the `[cdk]` extra and a node runtime for two plain functions) with `cost-monitor:ci` as the image, so the `opencost-tls-proxy` sidecar, its optional `opencost-tls` Secret volume and the amd64 `nodeSelector` are exactly what a deploy injects; the price-sheet scratch volume joins the stack's `extraVolumes` list because Helm replaces lists. The monitor is `cost-monitor:ci` from the shipped Dockerfile, rendered from the shipped `34-cost-monitor.yaml` with the production `OPENCOST_BASE_URL`, its `api-tls-proxy` sidecar and every probe untouched (containers picked by name); as with the queue processor, the two IRSA variables go and static emulator credentials come in, with `AWS_ENDPOINT_URL` set by ClusterIP because botocore addresses a hostname endpoint virtual-hosted-style. gco-system's shipped policies are applied so the egress rule is a real verdict; one CI-only rule admits `app: cost-monitor` → the emulator namespace on 4566 and nothing else.
+The job reuses production artifacts rather than restating them.
+The charts are the installer Lambda's — `kube-prometheus-stack` and `opencost` at the `charts.yaml` version, namespace and static values via `validate_helm_charts.py --emit-ref/--emit-values`, prefetched once with bounded retries and installed from the local archive —
+and the only overlay is the deploy-time layer `GCORegionalStack._observability_chart_values` / `_opencost_chart_values` inject (the `cdk.json` retention and sizes, the `gco-observability-gp3` class name aliased to kind's local-path provisioner, the cluster id) plus CI-only omissions that sit outside the path under test and are named where they are set:
+Grafana, Alertmanager, node-exporter's host root mount, and the OpenCost UI.
+The OpenCost values are the stack's own output rather than a copy: `_opencost_chart_values` and the `_chart_tls_proxy_sidecar` it calls are executed from their source, `gco/stacks/regional/helm_values.py` (importing the module would need the `[cdk]` extra and a node runtime for two plain functions) with `cost-monitor:ci` as the image,
+so the `opencost-tls-proxy` sidecar, its optional `opencost-tls` Secret volume and the amd64 `nodeSelector` are exactly what a deploy injects; the price-sheet scratch volume joins the stack's `extraVolumes` list because Helm replaces lists.
+The monitor is `cost-monitor:ci` from the shipped Dockerfile, rendered from the shipped `34-cost-monitor.yaml` with the production `OPENCOST_BASE_URL`, its `api-tls-proxy` sidecar and every probe untouched (containers picked by name);
+as with the queue processor, the two IRSA variables go and static emulator credentials come in, with `AWS_ENDPOINT_URL` set by ClusterIP because botocore addresses a hostname endpoint virtual-hosted-style.
+gco-system's shipped policies are applied so the egress rule is a real verdict; one CI-only rule admits `app: cost-monitor` → the emulator namespace on 4566 and nothing else.
 
-Both of the monitor's hops are verified HTTPS, as shipped. There is no cert-manager in this job, so `post-helm-cost-monitoring-tls.yaml` is rendered the way the applier renders it and split: its `opencost-tls` Service is applied as shipped, and its two Certificates are issued by a CI CA with their own namespaces, Secret names and dnsNames — one CA for both, so the `ca.crt` the monitor projects from `cost-monitor-tls` is what verifies OpenCost's leaf. OpenCost starts before that Secret exists, as on a fresh cluster, so the step also proves the kubelet fills the optional volume and the sidecar's keypair wait picks the leaf up (a verified `/healthz` through `internal_ssl_context`, run inside the sidecar). The monitor's own API is then read the way the manifest processor reads it: `curl --cacert` through `svc/cost-monitor` on 8443, verified for the Service's cluster name.
+Both of the monitor's hops are verified HTTPS, as shipped.
+There is no cert-manager in this job, so `post-helm-cost-monitoring-tls.yaml` is rendered the way the applier renders it and split: its `opencost-tls` Service is applied as shipped, and its two Certificates are issued by a CI CA with their own namespaces, Secret names and dnsNames — one CA for both, so the `ca.crt` the monitor projects from `cost-monitor-tls` is what verifies OpenCost's leaf.
+OpenCost starts before that Secret exists, as on a fresh cluster, so the step also proves the kubelet fills the optional volume and the sidecar's keypair wait picks the leaf up (a verified `/healthz` through `internal_ssl_context`, run inside the sidecar).
+The monitor's own API is then read the way the manifest processor reads it: `curl --cacert` through `svc/cost-monitor` on 8443, verified for the Service's cluster name.
 
-The assertions follow the data: Prometheus reports an `up` OpenCost target and a `node_total_hourly_cost` series (the failure the monitor's data probe exists to catch, asserted at its source); `/internal/status` reaches `opencost_healthy` and `opencost_returning_data` within a bounded wait; `POST /internal/reports` returns a key under `adhoc/region=us-east-1/`, which the monitor's own `GET` lists, `aws s3api head-object` finds in the emulator, and the monitor's container reads back with the boto3 + pyarrow it wrote with — columns exactly `ALLOCATION_REPORT_FIELDS` (the Glue table contract in `gco/stacks/monitoring_stack.py`), matching row count, every row stamped with the injected cluster id, the `monitoring` namespace present, at least one row priced. Five probes that run one command and differ only in the client's namespace and labels and the target then prove the policies admit only the TLS hops: the monitor reaches `opencost-tls:9443` but not OpenCost's plaintext 9003, an unlabelled gco-system pod reaches neither, and only a manifest-processor-labelled pod reaches `cost-monitor:8443`. They run the loaded `cost-monitor:ci` image because a verdict on a TLS port needs a TLS client: "reachable" means a handshake verified against the CI CA answered `/healthz` with 200, "blocked" means the connect timed out, and anything else (a refusal, a DNS failure, a failed verification) fails the step. `test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts` in `tests/test_supply_chain_integrity.py` pins that shape.
+The assertions follow the data: Prometheus reports an `up` OpenCost target and a `node_total_hourly_cost` series (the failure the monitor's data probe exists to catch, asserted at its source); `/internal/status` reaches `opencost_healthy` and `opencost_returning_data` within a bounded wait; `POST /internal/reports` returns a key under `adhoc/region=us-east-1/`,
+which the monitor's own `GET` lists, `aws s3api head-object` finds in the emulator, and the monitor's container reads back with the boto3 + pyarrow it wrote with — columns exactly `ALLOCATION_REPORT_FIELDS` (the Glue table contract in `gco/stacks/monitoring_stack.py`), matching row count, every row stamped with the injected cluster id, the `monitoring` namespace present, at least one row priced.
+Five probes that run one command and differ only in the client's namespace and labels and the target then prove the policies admit only the TLS hops: the monitor reaches `opencost-tls:9443` but not OpenCost's plaintext 9003, an unlabelled gco-system pod reaches neither, and only a manifest-processor-labelled pod reaches `cost-monitor:8443`.
+They run the loaded `cost-monitor:ci` image because a verdict on a TLS port needs a TLS client: "reachable" means a handshake verified against the CI CA answered `/healthz` with 200, "blocked" means the connect timed out, and anything else (a refusal, a DNS failure, a failed verification) fails the step.
+`test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts` in `tests/test_supply_chain_integrity.py` pins that shape.
 
 ## Markdownlint config
 
@@ -965,14 +1222,19 @@ Configuration for the `lint:markdownlint:md` job lives in **`.github/config/.mar
 - The **pre-commit hook** (`markdownlint-cli2` in `.pre-commit-config.yaml`).
 - The local **npm command** (`npm run lint:markdown`).
 
-The vscode-markdownlint extension is not currently configured to read this nested file: `.vscode/settings.json` contains no markdownlint config path. Do not assume editor diagnostics match CI unless that workspace integration is deliberately added and verified.
+The vscode-markdownlint extension is not currently configured to read this nested file: `.vscode/settings.json` contains no markdownlint config path.
+Do not assume editor diagnostics match CI unless that workspace integration is deliberately added and verified.
 
 The config does two things worth calling out:
 
-1. **Rules** — starts from the markdownlint defaults and disables a few that fire a lot of aesthetic noise against this repo's style (`MD013` line-length, `MD033` inline HTML, `MD036` emphasis-as-heading, `MD041` first-line heading, `MD060` table column style). Every override is commented inline so future maintainers can audit the reason. `MD044` (proper-names) is intentionally left unconfigured: it does a case-insensitive substring match and mangles legitimate lowercase identifiers that share letters with product names (`cdk.json` becomes `cdk.JSON`, `kubernetes-sigs/karpenter` becomes `Kubernetes-sigs/...`, and so on).
-2. **Globs** — the `globs` list targets `**/*.md`; the `ignores` list excludes `cdk.out/`, `build/`, `node_modules/`, Lambda build-staging directories, every tool cache, and `.kiro/` (IDE-local workspace content). `gitignore: true` additionally pulls in everything the repo's `.gitignore` already excludes.
+1. **Rules** — starts from the markdownlint defaults and disables a few that fire a lot of aesthetic noise against this repo's style (`MD013` line-length, `MD033` inline HTML, `MD036` emphasis-as-heading, `MD041` first-line heading, `MD060` table column style).
+   Every override is commented inline so future maintainers can audit the reason.
+   `MD044` (proper-names) is intentionally left unconfigured: it does a case-insensitive substring match and mangles legitimate lowercase identifiers that share letters with product names (`cdk.json` becomes `cdk.JSON`, `kubernetes-sigs/karpenter` becomes `Kubernetes-sigs/...`, and so on).
+2. **Globs** — the `globs` list targets `**/*.md`; the `ignores` list excludes `cdk.out/`, `build/`, `node_modules/`, Lambda build-staging directories, every tool cache, and `.kiro/` (IDE-local workspace content).
+   `gitignore: true` additionally pulls in everything the repo's `.gitignore` already excludes.
 
-To add a new exclusion (e.g. a generated-docs folder), extend the `ignores` list. To loosen or tighten a rule, adjust the `config:` block — see the [markdownlint rule reference](https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md) for the full catalog.
+To add a new exclusion (e.g. a generated-docs folder), extend the `ignores` list.
+To loosen or tighten a rule, adjust the `config:` block — see the [markdownlint rule reference](https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md) for the full catalog.
 
 ## Running checks locally
 

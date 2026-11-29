@@ -52,11 +52,16 @@ The container itself ships Python 3.14, Node.js 24, CDK, kubectl, AWS CLI, and e
 - kubectl
 - A clean virtualenv (or pipx) for the GCO Python deps — see the warning under [Local Development Environment (Advanced)](#local-development-environment-advanced).
 
-> **Strong recommendation:** use the dev container. GCO pins many exact package versions (FastAPI, mypy, Ruff, AWS SDKs, CDK, etc.) so CI is reproducible. Installing those on top of an existing Python environment frequently triggers `ResolutionImpossible` / resolver errors. The dev container sidesteps this entirely and matches CI bit-for-bit.
+> **Strong recommendation:** use the dev container.
+> GCO pins many exact package versions (FastAPI, mypy, Ruff, AWS SDKs, CDK, etc.) so CI is reproducible.
+> Installing those on top of an existing Python environment frequently triggers `ResolutionImpossible` / resolver errors.
+> The dev container sidesteps this entirely and matches CI bit-for-bit.
 
 ### Using the Dev Container (Recommended)
 
-The dev container includes all dependencies pre-installed (Python 3.14, Node.js 24, CDK, kubectl, AWS CLI). This avoids "works on my machine" issues and is the supported path for everything from running tests to deploying stacks. [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-dev-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
+The dev container includes all dependencies pre-installed (Python 3.14, Node.js 24, CDK, kubectl, AWS CLI).
+This avoids "works on my machine" issues and is the supported path for everything from running tests to deploying stacks.
+[`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-dev-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
 
 ```bash
 ./scripts/setup-dev-alias.sh   # builds gco-dev from Dockerfile.dev + installs the `gco` shell function
@@ -64,7 +69,8 @@ source ~/.zshrc                # or ~/.bashrc — the script prints which file i
 gco stacks list
 ```
 
-The image is **multi-arch** — Apple Silicon (`linux/arm64`), Intel/x86_64 hosts, and CI all build natively from the same `Dockerfile.dev` because every baked-in binary (kubectl, AWS CLI v2, Docker static client) is selected by `$TARGETARCH`. Native builds on Apple Silicon take ~2 min; emulated cross-builds (e.g. `--platform linux/amd64` on an arm64 host) take ~7-8 min and are only needed when you specifically want to test the amd64 image.
+The image is **multi-arch** — Apple Silicon (`linux/arm64`), Intel/x86_64 hosts, and CI all build natively from the same `Dockerfile.dev` because every baked-in binary (kubectl, AWS CLI v2, Docker static client) is selected by `$TARGETARCH`.
+Native builds on Apple Silicon take ~2 min; emulated cross-builds (e.g. `--platform linux/amd64` on an arm64 host) take ~7-8 min and are only needed when you specifically want to test the amd64 image.
 
 The function runs the `gco` CLI only. For anything else inside the container — the test-suite, `cdk synth`, an interactive shell — run the image directly:
 
@@ -93,7 +99,8 @@ docker run -it --rm \
 
 ### Local Development Environment (Advanced)
 
-Use this path only if you specifically want to develop on your host (e.g., editor integrations like the Pyright/mypy LSP). It is not the supported path for one-off deploys or running tests — those should go through the dev container above.
+Use this path only if you specifically want to develop on your host (e.g., editor integrations like the Pyright/mypy LSP).
+It is not the supported path for one-off deploys or running tests — those should go through the dev container above.
 
 ```bash
 # Clone repository
@@ -109,13 +116,15 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
-If `pip install` fails with `ResolutionImpossible` or "the conflict is caused by..." messages, your venv is not actually clean (or you're on a Python version older than 3.14). Recreate the venv from scratch or switch to the dev container — please don't loosen the pins in `pyproject.toml` or `requirements-lock.txt` to make local install work, since CI will reject the lockfile drift.
+If `pip install` fails with `ResolutionImpossible` or "the conflict is caused by..." messages, your venv is not actually clean (or you're on a Python version older than 3.14).
+Recreate the venv from scratch or switch to the dev container — please don't loosen the pins in `pyproject.toml` or `requirements-lock.txt` to make local install work, since CI will reject the lockfile drift.
 
 ## Development Workflow
 
 ### Dependency Management
 
-GCO uses exact-pinned Python dependencies in `pyproject.toml` with a committed transitive lock (`requirements-lock.txt`). It also owns two isolated npm graphs, each with exact direct pins, a committed `package-lock.json`, an npm `packageManager` pin, Dependabot coverage, and CI audit enforcement.
+GCO uses exact-pinned Python dependencies in `pyproject.toml` with a committed transitive lock (`requirements-lock.txt`).
+It also owns two isolated npm graphs, each with exact direct pins, a committed `package-lock.json`, an npm `packageManager` pin, Dependabot coverage, and CI audit enforcement.
 
 #### Dependency Groups
 
@@ -133,21 +142,36 @@ GCO uses exact-pinned Python dependencies in `pyproject.toml` with a committed t
 | Image: queue processor | Docker reads `[image-queue-processor]` | Direct runtime roots for the SQS worker |
 | Image: cost monitor | Docker reads `[image-cost-monitor]` | Direct runtime roots for the cost API, report pipeline, and TLS sidecar, including uvloop + httptools for uvicorn, httpx2, and the OpenTelemetry tracing roots |
 
-HTTP clients use [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette 1.6's `TestClient` prefers it). The Mooncake PD proxy, which runs on the upstream vLLM image, falls back to that image's `httpx`. The four traced images carry the OpenTelemetry API and SDK, the OTLP protobuf encoder, the FastAPI and httpx instrumentations, and `protobuf`; the inference-monitor and queue-processor images do not trace and ship none of it. No Brotli package is installed, because no GCO client has to decode Brotli: the services GCO calls do not compress their responses with it, and the two relaying proxies (inference proxy, PD proxy) pass bytes through untouched and forward only the caller's `Accept-Encoding`. Every other client keeps httpx2's default `Accept-Encoding` (`gzip, deflate, zstd`); zstd decoding needs no extra package on Python 3.14, whose standard library ships `compression.zstd`.
+HTTP clients use [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette 1.6's `TestClient` prefers it).
+The Mooncake PD proxy, which runs on the upstream vLLM image, falls back to that image's `httpx`.
+The four traced images carry the OpenTelemetry API and SDK, the OTLP protobuf encoder, the FastAPI and httpx instrumentations, and `protobuf`; the inference-monitor and queue-processor images do not trace and ship none of it.
+No Brotli package is installed, because no GCO client has to decode Brotli: the services GCO calls do not compress their responses with it, and the two relaying proxies (inference proxy, PD proxy) pass bytes through untouched and forward only the caller's `Accept-Encoding`.
+Every other client keeps httpx2's default `Accept-Encoding` (`gzip, deflate, zstd`); zstd decoding needs no extra package on Python 3.14, whose standard library ships `compression.zstd`.
 
-CDK dependencies are in a separate `[cdk]` extras group so operators who only use the CLI don't need to install the full CDK toolchain. The six `image-*` groups are build metadata and the single source of each production service image's direct dependencies: each Dockerfile extracts only its own group with `tomllib`, constrains it with `requirements-lock.txt`, and deletes the generated requirements file in the same layer. The lock fixes the version of every package an image installs, so the groups name their packages without versions (see [One pin per package](#one-pin-per-package)). Do not add per-image requirements files or install `.[image-*]` inside production images, because either approach introduces extra dependencies or another synchronization surface.
+CDK dependencies are in a separate `[cdk]` extras group so operators who only use the CLI don't need to install the full CDK toolchain.
+The six `image-*` groups are build metadata and the single source of each production service image's direct dependencies: each Dockerfile extracts only its own group with `tomllib`, constrains it with `requirements-lock.txt`, and deletes the generated requirements file in the same layer.
+The lock fixes the version of every package an image installs, so the groups name their packages without versions (see [One pin per package](#one-pin-per-package)).
+Do not add per-image requirements files or install `.[image-*]` inside production images, because either approach introduces extra dependencies or another synchronization surface.
 
-The three Lambda builds that install packages (the `kubectl-applier-simple` package and the `helm-installer` and `tls-certificate-manager` images) keep their direct pins in their own `requirements.txt` and install it constrained by `requirements-lock.txt` in the same way, so the lock also fixes every indirect dependency they deploy. A lock change rebuilds all three; see [lambda/README.md](lambda/README.md#build). The versions in every `lambda/*/requirements.txt` are copies of the lock's: after regenerating the lock, run `python scripts/sync_lambda_requirements.py --write`, which rewrites only the version on each line. `tests/test_dependency_pin_consistency.py` fails while any pin differs from the lock, and the script refuses a line that is not one exact `name==version` pin or names a package the lock does not list.
+The three Lambda builds that install packages (the `kubectl-applier-simple` package and the `helm-installer` and `tls-certificate-manager` images) keep their direct pins in their own `requirements.txt` and install it constrained by `requirements-lock.txt` in the same way, so the lock also fixes every indirect dependency they deploy.
+A lock change rebuilds all three; see [lambda/README.md](lambda/README.md#build).
+The versions in every `lambda/*/requirements.txt` are copies of the lock's: after regenerating the lock, run `python scripts/sync_lambda_requirements.py --write`, which rewrites only the version on each line.
+`tests/test_dependency_pin_consistency.py` fails while any pin differs from the lock, and the script refuses a line that is not one exact `name==version` pin or names a package the lock does not list.
 
 #### One pin per package
 
 `pyproject.toml` writes each version once for each way the project is installed. `tests/test_dependency_pin_consistency.py` enforces three rules:
 
 - A base dependency is pinned in `[project] dependencies`. A group that also lists it names it without a version, because installing any extra installs the base dependencies too.
-- Any other group that pip installs (`pip install -e ".[<group>]"`) pins each package it adds, because it can be installed on its own. When two such groups add the same package, both pin it to the same version: `pandas` in `dashboard` and `metrics-parquet`, `pyarrow` in `metrics-parquet` and `test`, `pillow` in `test` and `security`, and `ruff` in `diagrams` and `lint`.
-- The `image-*` groups name their packages without versions. Their Dockerfiles always install them with `requirements-lock.txt` as the constraints file, so the lock fixes the versions. A package that no other group lists keeps one pin, in the first image group that names it, so regenerating the lock cannot move it: `image-health-monitor` pins `botocore`, `httptools` and `starlette`.
+- Any other group that pip installs (`pip install -e ".[<group>]"`) pins each package it adds, because it can be installed on its own.
+  When two such groups add the same package, both pin it to the same version: `pandas` in `dashboard` and `metrics-parquet`, `pyarrow` in `metrics-parquet` and `test`, `pillow` in `test` and `security`, and `ruff` in `diagrams` and `lint`.
+- The `image-*` groups name their packages without versions.
+  Their Dockerfiles always install them with `requirements-lock.txt` as the constraints file, so the lock fixes the versions.
+  A package that no other group lists keeps one pin, in the first image group that names it, so regenerating the lock cannot move it: `image-health-monitor` pins `botocore`, `httptools` and `starlette`.
 
-To bump a package, change its pin, then regenerate the lock as described below. A bare name never needs editing. The lock compiled from the file is the same as it would be with every group repeating the pins, because `pip-compile --all-extras` intersects all the requirements on a package.
+To bump a package, change its pin, then regenerate the lock as described below.
+A bare name never needs editing.
+The lock compiled from the file is the same as it would be with every group repeating the pins, because `pip-compile --all-extras` intersects all the requirements on a package.
 
 #### Node.js Dependency Graphs
 
@@ -163,19 +187,28 @@ exact npm release declared by `packageManager`:
 bash .github/scripts/use-pinned-npm.sh package.json
 ```
 
-Keep these graphs separate: root development tools must never enter the deployable Lambda bundle. Direct versions must be exact, lockfiles must be committed, and every new repository-owned `package.json` must add a matching npm entry in `.github/dependabot.yml`. CI's `check_npm_package_management` guard fails on an unlocked, ranged, unpinned, or unmanaged graph. Node 24 and npm 12.2.1 must also agree with `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
+Keep these graphs separate: root development tools must never enter the deployable Lambda bundle.
+Direct versions must be exact, lockfiles must be committed, and every new repository-owned `package.json` must add a matching npm entry in `.github/dependabot.yml`.
+CI's `check_npm_package_management` guard fails on an unlocked, ranged, unpinned, or unmanaged graph.
+Node 24 and npm 12.2.1 must also agree with `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
 
-An npm `overrides` entry is the one sanctioned way to lift a transitive package to an advisory's fixed release when the direct dependency pins the vulnerable version exactly and no release of that dependency has caught up (bundled copies are out of its reach and get an `.npm-audit-ignore` entry instead). Overrides must be exact versions and must go when the direct dependency catches up; `tests/test_supply_chain_integrity.py` fails the moment the lockfile shows the dependency requesting the fixed line itself.
+An npm `overrides` entry is the one sanctioned way to lift a transitive package to an advisory's fixed release when the direct dependency pins the vulnerable version exactly and no release of that dependency has caught up (bundled copies are out of its reach and get an `.npm-audit-ignore` entry instead).
+Overrides must be exact versions and must go when the direct dependency catches up; `tests/test_supply_chain_integrity.py` fails the moment the lockfile shows the dependency requesting the fixed line itself.
 
 #### Pins With More Than One Copy
 
-Some versions are written in more than one file, because more than one tool reads them: ruff (`pyproject.toml`, the pre-commit hook and `lint.yml`), the other pre-commit hooks (their `rev:` and the package pin CI installs), the Node.js major (`.nvmrc`, `LAMBDA_NODEJS_RUNTIME`, `Dockerfile.dev` and both `package.json` files), npm (`packageManager` and `Dockerfile.dev`), kubectl (`Dockerfile.dev` and `lambda/helm-installer/Dockerfile`), and boto3 and other packages (`pyproject.toml` and each Lambda's `requirements.txt`). Bump every copy in the same change. `lint:pins:consistency` fails a pull request whose copies disagree, and its message names each file and the value it holds. Run the same check from the repository root:
+Some versions are written in more than one file, because more than one tool reads them: ruff (`pyproject.toml`, the pre-commit hook and `lint.yml`), the other pre-commit hooks (their `rev:` and the package pin CI installs),
+the Node.js major (`.nvmrc`, `LAMBDA_NODEJS_RUNTIME`, `Dockerfile.dev` and both `package.json` files), npm (`packageManager` and `Dockerfile.dev`), kubectl (`Dockerfile.dev` and `lambda/helm-installer/Dockerfile`), and boto3 and other packages (`pyproject.toml` and each Lambda's `requirements.txt`).
+Bump every copy in the same change.
+`lint:pins:consistency` fails a pull request whose copies disagree, and its message names each file and the value it holds.
+Run the same check from the repository root:
 
 ```bash
 python3 .github/scripts/check_version_pins.py
 ```
 
-It reads files only and needs PyYAML, which the project already depends on. The script's docstring lists every copy it compares, and [`.github/CI.md`](.github/CI.md#single-source-pins) lists the pins that have one source.
+It reads files only and needs PyYAML, which the project already depends on.
+The script's docstring lists every copy it compares, and [`.github/CI.md`](.github/CI.md#single-source-pins) lists the pins that have one source.
 
 #### Regenerating the Lockfile
 
@@ -300,8 +333,11 @@ Python file — application packages, repo tooling and Lambda handlers alike. CI
 separates three dependency and module-resolution boundaries:
 
 1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `dockerfiles/`, and `docs/client-examples/`, excluding `gco/stacks/` so the fast job does not need CDK.
-2. **`lint:mypy:stacks`** — checks `gco/stacks/`, `app.py`, and `diagrams/` with the CDK dependencies installed (`diagrams/infra_diagrams/` imports `aws_cdk`). It also runs `.github/oidc_provider/` as a second invocation, because that tree and the repository root both contain a module named `app` and mypy rejects two source files resolving to one module name.
-3. **`lint:mypy:lambda`** — checks every authored Python package under `lambda/` one directory at a time. Lambda packages reuse names such as `handler.py`, so combining them in one invocation would create false duplicate-module errors. A CI contract discovers Python Lambda directories and requires the workflow inventory to remain complete.
+2. **`lint:mypy:stacks`** — checks `gco/stacks/`, `app.py`, and `diagrams/` with the CDK dependencies installed (`diagrams/infra_diagrams/` imports `aws_cdk`).
+   It also runs `.github/oidc_provider/` as a second invocation, because that tree and the repository root both contain a module named `app` and mypy rejects two source files resolving to one module name.
+3. **`lint:mypy:lambda`** — checks every authored Python package under `lambda/` one directory at a time.
+   Lambda packages reuse names such as `handler.py`, so combining them in one invocation would create false duplicate-module errors.
+   A CI contract discovers Python Lambda directories and requires the workflow inventory to remain complete.
 
 To run the same scopes locally:
 
@@ -397,7 +433,9 @@ HTTP method, exact path/query, and body digest, accepts current and pending
 Secrets Manager keys during rotation, and rejects stale or replayed envelopes.
 The reusable signing key is never sent to the cluster as a request header.
 
-**Important:** The middleware is fail-closed by default. If `AUTH_SECRET_ARN` is not set and `GCO_DEV_MODE` is not enabled, all authenticated requests return 503. To run services locally without Secrets Manager:
+**Important:** The middleware is fail-closed by default.
+If `AUTH_SECRET_ARN` is not set and `GCO_DEV_MODE` is not enabled, all authenticated requests return 503.
+To run services locally without Secrets Manager:
 
 ```bash
 export GCO_DEV_MODE=true
@@ -436,7 +474,9 @@ Follow these guidelines:
 
 ### 3. Test Locally
 
-Run the [Pre-Pull-Request Verification](#pre-pull-request-verification) sequence (Ruff, mypy, the accelerator validator, pytest at the coverage floor) and `cdk synth` if you touched the stacks. Every test in `tests/` is offline and mocked; nothing needs a deployed environment. When a change alters deployed behaviour, [Live Release Validation](#live-release-validation-applicability) is the separate, authorized, local process for exercising it against a real account — a personal `gco stacks deploy-all` is not a substitute for either.
+Run the [Pre-Pull-Request Verification](#pre-pull-request-verification) sequence (Ruff, mypy, the accelerator validator, pytest at the coverage floor) and `cdk synth` if you touched the stacks.
+Every test in `tests/` is offline and mocked; nothing needs a deployed environment.
+When a change alters deployed behaviour, [Live Release Validation](#live-release-validation-applicability) is the separate, authorized, local process for exercising it against a real account — a personal `gco stacks deploy-all` is not a substitute for either.
 
 ### 4. Submit Changes
 
@@ -643,30 +683,47 @@ Live release validation is a separate, explicitly authorized local operator proc
 | **Required** | CDK or CloudFormation topology and lifecycle changes; deploy/destroy or retained-resource cleanup changes; IAM, networking, regional routing, EKS/Kubernetes runtime wiring; and deployed service or Lambda behavior that depends on real AWS integration |
 | **Usually not required** | Isolated CLI changes that fast mocked/offline tests completely validate; CI/workflow/test-tooling-only changes; routine dependency bumps with no deployed runtime or infrastructure effect; docs-only or test-only changes; and behavior-preserving refactors |
 
-These are risk categories, not blanket path exemptions. A CLI command that mutates live AWS resources still requires validation, while a dependency bump may require it if it changes a deployed image, AWS SDK behavior, CDK output, or runtime integration. Explain the decision in the pull request; maintainers may require validation when impact is uncertain.
+These are risk categories, not blanket path exemptions.
+A CLI command that mutates live AWS resources still requires validation, while a dependency bump may require it if it changes a deployed image, AWS SDK behavior, CDK output, or runtime integration.
+Explain the decision in the pull request; maintainers may require validation when impact is uncertain.
 
-When required, obtain explicit account and KMS-deletion authorization, run `python -m scripts.live_release_validation --actions all` only on a developer's local machine, and post a sanitized summary comment (run ID, exact SHA, overall status, per-action statuses) on the pull request. The full reports enumerate the validation account's ID, ARNs, and endpoint URLs: keep them local alongside `checkpoint.json`, and share a full report only through a private maintainer channel. Never invoke the harness from GitHub Actions. See the [Live Release Validation runbook](docs/LIVE_RELEASE_VALIDATION.md) for the safety gates and complete command.
+When required, obtain explicit account and KMS-deletion authorization, run `python -m scripts.live_release_validation --actions all` only on a developer's local machine, and post a sanitized summary comment (run ID, exact SHA, overall status, per-action statuses) on the pull request.
+The full reports enumerate the validation account's ID, ARNs, and endpoint URLs: keep them local alongside `checkpoint.json`, and share a full report only through a private maintainer channel.
+Never invoke the harness from GitHub Actions.
+See the [Live Release Validation runbook](docs/LIVE_RELEASE_VALIDATION.md) for the safety gates and complete command.
 
-A change that can affect upgrading a running deployment from the previous release (stack names or what they retain, how the control plane stores its state, the teardown and deploy orchestration, the upgrade engine) also needs `gco release validate-upgrade`, under the same authorization and reporting rules. It deploys the previous release with that release's own `gco` and runs its `gco upgrade` to the change. See the [Upgrade Validation runbook](docs/UPGRADE_VALIDATION.md).
+A change that can affect upgrading a running deployment from the previous release (stack names or what they retain, how the control plane stores its state, the teardown and deploy orchestration, the upgrade engine) also needs `gco release validate-upgrade`, under the same authorization and reporting rules.
+It deploys the previous release with that release's own `gco` and runs its `gco upgrade` to the change.
+See the [Upgrade Validation runbook](docs/UPGRADE_VALIDATION.md).
 
 ### Example Manifest Validation
 
 Changes under `examples/` carry their own validation bar, enforced by the same risk framing:
 
-- **Any change** (including comment/doc edits): `gco examples validate --static-only` must pass. CI runs the identical checks (`tests/test_example_job_validation.py`), covering YAML validity, transport-gate acceptance for the documented submission path, workload namespaces, and three-way symmetry between `examples/`, the spec registry (`scripts/example_job_validation/specs.py`), and the `gco_mcp` example catalog.
-- **Behavior changes** (image, command, resources, scheduler, target namespace, new or removed example): additionally run a live validation scoped to the affected examples — `gco examples validate --examples <name>` with the same account/consent/KMS flags as live release validation — and post a sanitized per-example summary on the pull request. The same report-privacy rules apply.
+- **Any change** (including comment/doc edits): `gco examples validate --static-only` must pass.
+  CI runs the identical checks (`tests/test_example_job_validation.py`), covering YAML validity, transport-gate acceptance for the documented submission path, workload namespaces, and three-way symmetry between `examples/`, the spec registry (`scripts/example_job_validation/specs.py`), and the `gco_mcp` example catalog.
+- **Behavior changes** (image, command, resources, scheduler, target namespace, new or removed example): additionally run a live validation scoped to the affected examples — `gco examples validate --examples <name>` with the same account/consent/KMS flags as live release validation — and post a sanitized per-example summary on the pull request.
+  The same report-privacy rules apply.
 
 See the [Example Job Validation guide](docs/EXAMPLE_VALIDATION.md) for the full pipeline, per-example criteria, and scoping flags.
 
 ### CDK Logical IDs
 
-CloudFormation identifies each resource of a stack by its logical ID, and CDK derives that ID from the construct's path: the ids of the construct and of every construct above it in the stack. A refactor that moves a construct (under a new parent construct, into another stack, or to a new id) therefore gives its resource a new logical ID even when nothing else about it changed. On the next deploy CloudFormation creates a resource under the new ID and deletes the one under the old ID, and for a bucket, table, key, file system, database, cache, queue, log group, secret, user pool or cluster the data goes with it. This applies to every stack: `gco upgrade` updates the control-plane stacks in place (global, API Gateway, monitoring, analytics, and each Region's persistent bucket), and `gco stacks deploy-all` updates the regional stacks in place too.
+CloudFormation identifies each resource of a stack by its logical ID, and CDK derives that ID from the construct's path: the ids of the construct and of every construct above it in the stack.
+A refactor that moves a construct (under a new parent construct, into another stack, or to a new id) therefore gives its resource a new logical ID even when nothing else about it changed.
+On the next deploy CloudFormation creates a resource under the new ID and deletes the one under the old ID, and for a bucket, table, key, file system, database, cache, queue, log group, secret, user pool or cluster the data goes with it.
+This applies to every stack: `gco upgrade` updates the control-plane stacks in place (global, API Gateway, monitoring, analytics, and each Region's persistent bucket), and `gco stacks deploy-all` updates the regional stacks in place too.
 
-[`tests/snapshots/cdk_logical_ids.json`](tests/snapshots/README.md) records every stack's logical IDs and resource types for the shipped `cdk.json` and for the optional configurations that `SNAPSHOT_CONFIGS` in `tests/_cdk_logical_ids.py` names. `tests/test_cdk_logical_ids.py` compares the shipped configuration in `unit:pytest:core`, and `tests/test_cdk_synthesis_matrix.py` compares the others in `unit:cdk:config-matrix` as part of the synthesis it already runs. A failure lists first the stateful resources whose logical ID disappeared or whose type changed, each with the added resources of the same type it may have become, then every other difference.
+[`tests/snapshots/cdk_logical_ids.json`](tests/snapshots/README.md) records every stack's logical IDs and resource types for the shipped `cdk.json` and for the optional configurations that `SNAPSHOT_CONFIGS` in `tests/_cdk_logical_ids.py` names.
+`tests/test_cdk_logical_ids.py` compares the shipped configuration in `unit:pytest:core`, and `tests/test_cdk_synthesis_matrix.py` compares the others in `unit:cdk:config-matrix` as part of the synthesis it already runs.
+A failure lists first the stateful resources whose logical ID disappeared or whose type changed, each with the added resources of the same type it may have become, then every other difference.
 
 When the comparison fails:
 
-- **The change should not touch deployed resources** (a refactor): keep the old logical IDs. Create the construct in its old scope under its old id; a helper function can take the scope as a parameter. To wrap a resource in a new construct, give the wrapper the resource's old id and the resource the id `Default`, which CDK leaves out of the logical ID. As a last resort, pin the old ID on the CloudFormation resource with `override_logical_id`.
+- **The change should not touch deployed resources** (a refactor): keep the old logical IDs.
+  Create the construct in its old scope under its old id; a helper function can take the scope as a parameter.
+  To wrap a resource in a new construct, give the wrapper the resource's old id and the resource the id `Default`, which CDK leaves out of the logical ID.
+  As a last resort, pin the old ID on the CloudFormation resource with `override_logical_id`.
 - **The change adds, removes or replaces resources on purpose**: regenerate the snapshot and commit it with the change.
 
   ```bash
@@ -675,17 +732,27 @@ When the comparison fails:
   python scripts/update_cdk_logical_id_snapshot.py --check        # compare, write nothing
   ```
 
-A stateful resource's logical ID must not change without a migration plan. The pull request names each stateful resource the change deletes or replaces, says why, and says how a running deployment keeps its data, for example through CloudFormation stack refactoring ([`cdk refactor`](https://docs.aws.amazon.com/cdk/v2/guide/refactor.html), in preview) or by retaining the resource and importing it under its new ID; `docs/UPGRADING.md` then tells operators what to do. A new logical ID for a stateless resource, such as a role, a function or an alarm, needs only the snapshot update, unless the resource has a fixed physical name (a `role_name`, `function_name`, `parameter_name` and the like): CloudFormation creates the new resource before it deletes the old one, so that deploy fails on the name. An aws-cdk-lib upgrade or a changed `@aws-cdk/` feature flag in `cdk.json` can change the logical IDs of resources CDK generates itself, and the same rules apply.
+A stateful resource's logical ID must not change without a migration plan.
+The pull request names each stateful resource the change deletes or replaces, says why, and says how a running deployment keeps its data, for example through CloudFormation stack refactoring ([`cdk refactor`](https://docs.aws.amazon.com/cdk/v2/guide/refactor.html), in preview) or by retaining the resource and importing it under its new ID; `docs/UPGRADING.md` then tells operators what to do.
+A new logical ID for a stateless resource, such as a role, a function or an alarm, needs only the snapshot update, unless the resource has a fixed physical name (a `role_name`, `function_name`, `parameter_name` and the like): CloudFormation creates the new resource before it deletes the old one, so that deploy fails on the name.
+An aws-cdk-lib upgrade or a changed `@aws-cdk/` feature flag in `cdk.json` can change the logical IDs of resources CDK generates itself, and the same rules apply.
 
-A new optional feature whose resources no recorded configuration creates needs a configuration in `tests/_cdk_config_matrix.py` that turns it on; add that configuration's name to `SNAPSHOT_CONFIGS` and record it with `--config NAME`. The synthesis matrix fails a configuration outside `SNAPSHOT_CONFIGS` that synthesizes a stateful resource none of the recorded configurations has, and names the configuration to add.
+A new optional feature whose resources no recorded configuration creates needs a configuration in `tests/_cdk_config_matrix.py` that turns it on; add that configuration's name to `SNAPSHOT_CONFIGS` and record it with `--config NAME`.
+The synthesis matrix fails a configuration outside `SNAPSHOT_CONFIGS` that synthesizes a stateful resource none of the recorded configurations has, and names the configuration to add.
 
 ### CI/CD Pipeline
 
-The project uses GitHub Actions for automated testing. Every push and every non-draft pull request runs six primary workflows in parallel. Eight satellite workflows cover release publication, scheduled scans, Pages, and feature-specific contracts; some satellites also run on push or pull request.
+The project uses GitHub Actions for automated testing.
+Every push and every non-draft pull request runs six primary workflows in parallel.
+Eight satellite workflows cover release publication, scheduled scans, Pages, and feature-specific contracts; some satellites also run on push or pull request.
 
-Open a PR as a draft while you iterate and CI stays idle: every job in a PR-triggered workflow skips on drafts, and the full suite fires when you mark the PR ready for review. See [Draft pull requests](.github/CI.md#draft-pull-requests) for why the gate is per job and what `ready_for_review` guarantees.
+Open a PR as a draft while you iterate and CI stays idle: every job in a PR-triggered workflow skips on drafts, and the full suite fires when you mark the PR ready for review.
+See [Draft pull requests](.github/CI.md#draft-pull-requests) for why the gate is per job and what `ready_for_review` guarantees.
 
-A pull request runs only the jobs its change can affect. A documentation-only change (Markdown outside `lambda/`, pictures under `images/`) skips the image builds, kind clusters, CDK synthesis and emulator suites, while pytest, BATS, the linters and everything else that reads documentation still run; the lockfile and fresh-install jobs run only when `pyproject.toml` or `requirements-lock.txt` changes. Pushes to `main` run everything. See [Path filters](.github/CI.md#path-filters) for the categories and how to filter a new job.
+A pull request runs only the jobs its change can affect.
+A documentation-only change (Markdown outside `lambda/`, pictures under `images/`) skips the image builds, kind clusters, CDK synthesis and emulator suites, while pytest, BATS, the linters and everything else that reads documentation still run; the lockfile and fresh-install jobs run only when `pyproject.toml` or `requirements-lock.txt` changes.
+Pushes to `main` run everything.
+See [Path filters](.github/CI.md#path-filters) for the categories and how to filter a new job.
 
 #### Primary workflows (run on every push + PR)
 
@@ -698,7 +765,8 @@ A pull request runs only the jobs its change can affect. A documentation-only ch
 | `.github/workflows/inference-streaming-proxy.yml` | — (no badge) | Native Node.js 24 streaming-Lambda tests with exact 100% line/function/branch gates |
 | `.github/workflows/lint.yml` | Linting | actionlint, hadolint, markdownlint, strict Zensical wiki build, mypy, version-pin consistency, Ruff, ShellCheck, and yamllint |
 
-Each workflow file has a comment header documenting triggers and per-job purpose. Every job uses `category:tool:test_name` display names (for example, `unit:pytest:core`) and `category-tool-test_name` job IDs.
+Each workflow file has a comment header documenting triggers and per-job purpose.
+Every job uses `category:tool:test_name` display names (for example, `unit:pytest:core`) and `category-tool-test_name` job IDs.
 
 #### Satellite workflows
 
@@ -715,7 +783,11 @@ Each workflow file has a comment header documenting triggers and per-job purpose
 
 #### Published coverage reports and badges
 
-After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` and `bash-coverage-report` artifacts, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit. It publishes the three reports at `/python-coverage/` (coverage.py's `htmlcov/`), `/bash-coverage/` (the statement-level report `check_bash_coverage.py --report` writes) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile), keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json`, `bash-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`. The README's three shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated. Pull requests cannot deploy Pages because the workflow requires a successful same-repository default-branch push.
+After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` and `bash-coverage-report` artifacts, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
+It publishes the three reports at `/python-coverage/` (coverage.py's `htmlcov/`), `/bash-coverage/` (the statement-level report `check_bash_coverage.py --report` writes) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
+keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json`, `bash-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
+The README's three shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
+Pull requests cannot deploy Pages because the workflow requires a successful same-repository default-branch push.
 
 #### Running the pipeline locally
 
@@ -784,7 +856,8 @@ Click any badge to land on the workflow page; the Actions UI lists every job.
 
 ### Integration Tests
 
-The `Integration Tests` and `Floci Tests` workflows exercise the containers, kind clusters, Lambda imports and the emulated-AWS layer without AWS credentials; the `tests/` suite does not target a deployed environment. For changes that need a live account, follow [Live Release Validation](#live-release-validation-applicability).
+The `Integration Tests` and `Floci Tests` workflows exercise the containers, kind clusters, Lambda imports and the emulated-AWS layer without AWS credentials; the `tests/` suite does not target a deployed environment.
+For changes that need a live account, follow [Live Release Validation](#live-release-validation-applicability).
 
 ## Documentation
 
@@ -967,11 +1040,13 @@ We use semantic versioning (MAJOR.MINOR.PATCH):
 
 No long-lived tokens are required for the GitHub Actions pipeline. The release and dependency-scan workflows use the built-in `GITHUB_TOKEN`:
 
-- `release.yml` (stage 1) needs `contents: write` to push the `release/vX.Y.Z` branch, `pull-requests: write` to open the release PR, and `actions: write` to dispatch the PR-gating CI workflows against that branch. It also requires the repository Actions setting "Allow GitHub Actions to create and approve pull requests" to be enabled.
+- `release.yml` (stage 1) needs `contents: write` to push the `release/vX.Y.Z` branch, `pull-requests: write` to open the release PR, and `actions: write` to dispatch the PR-gating CI workflows against that branch.
+  It also requires the repository Actions setting "Allow GitHub Actions to create and approve pull requests" to be enabled.
 - `release-publish.yml` (stage 2) needs `contents: write` to push the release tag and create the GitHub Release. Each workflow declares its permissions at the top of the file.
 - `deps-scan.yml` needs `issues: write` to open a dependency-drift issue. Also declared at the top of the file.
 
-If you fork and run your own copy, no PAT setup is needed — the tokens are generated per-run by GitHub. Do enable the Actions PR-creation setting above, and keep a `v*` tag ruleset blocking update/deletion/force-push (no bypass actors) so released tags stay immutable; tag creation stays open for the publish workflow, whose existing-tag check refuses to re-point a released version.
+If you fork and run your own copy, no PAT setup is needed — the tokens are generated per-run by GitHub.
+Do enable the Actions PR-creation setting above, and keep a `v*` tag ruleset blocking update/deletion/force-push (no bypass actors) so released tags stay immutable; tag creation stays open for the publish workflow, whose existing-tag check refuses to re-point a released version.
 
 ### Creating a Release
 
@@ -1038,15 +1113,26 @@ and add the new `gate:<file>` context to the ruleset in the same review; a
 gate that reports on every PR but isn't required is a silent gap in the
 merge gate.
 
-After releasing, confirm the auto-generated GitHub Release notes read well (they are categorized by PR label per `.github/release.yml`), then deploy to production environments. The GitHub Releases page is GCO's changelog — there is no separate `CHANGELOG.md` to maintain.
+After releasing, confirm the auto-generated GitHub Release notes read well (they are categorized by PR label per `.github/release.yml`), then deploy to production environments.
+The GitHub Releases page is GCO's changelog — there is no separate `CHANGELOG.md` to maintain.
 
 ### Dependency Updates
 
 Dependency drift is tracked through three layers:
 
-1. **Dependabot (one weekly PR)** — GitHub Actions, Docker, the locked root npm tooling graph, the deployable inference-streaming Lambda graph, and the CI-only RubyGems graph, batched into a single grouped pull request every Monday. See `.github/dependabot.yml` and [`.github/CI.md`](.github/CI.md#dependabot). Python packages are intentionally excluded because `requirements-lock.txt` is managed through `pip-compile` and bumped intentionally.
-2. **`deps-scan` workflow (monthly issue)** — runs on the 1st of each month at 09:00 UTC. Checks Python packages, Docker images, Helm charts, EKS add-on versions, Aurora PostgreSQL engine versions, the ElastiCache Valkey major version, pre-commit hook revisions, and accelerator catalog/NodePool/watch-list policy. Deterministic accelerator validation always runs offline; with OIDC credentials the scan also compares the checked-in catalog with the live enabled-Region EC2 union. If anything is out of date or an online check cannot run correctly, it updates one GitHub issue labeled `dependencies, automated`. The scan logic lives in [`.github/scripts/dependency-scan.sh`](.github/scripts/dependency-scan.sh) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes). Pinned versions are centralised in [`gco/stacks/constants.py`](gco/stacks/constants.py).
-3. **`cve-scan` workflow (weekly job)** — runs Mondays at 09:00 UTC. Re-runs Trivy against the latest CVE databases over the source tree and every buildable image, with the flags the per-push `security.yml` scan uses, so a finding here is what the next push to `main` and the next PR that changes an image input would hit. (A PR that changes no image input reports Trivy findings without failing on them; see [Gate thresholds](.github/CI.md#gate-thresholds).) While it fails it keeps one GitHub issue labeled `security, automated` open with the findings table, and a clean, complete run closes it.
+1. **Dependabot (one weekly PR)** — GitHub Actions, Docker, the locked root npm tooling graph, the deployable inference-streaming Lambda graph, and the CI-only RubyGems graph, batched into a single grouped pull request every Monday.
+   See `.github/dependabot.yml` and [`.github/CI.md`](.github/CI.md#dependabot).
+   Python packages are intentionally excluded because `requirements-lock.txt` is managed through `pip-compile` and bumped intentionally.
+2. **`deps-scan` workflow (monthly issue)** — runs on the 1st of each month at 09:00 UTC.
+   Checks Python packages, Docker images, Helm charts, EKS add-on versions, Aurora PostgreSQL engine versions, the ElastiCache Valkey major version, pre-commit hook revisions, and accelerator catalog/NodePool/watch-list policy.
+   Deterministic accelerator validation always runs offline; with OIDC credentials the scan also compares the checked-in catalog with the live enabled-Region EC2 union.
+   If anything is out of date or an online check cannot run correctly, it updates one GitHub issue labeled `dependencies, automated`.
+   The scan logic lives in [`.github/scripts/dependency-scan.sh`](.github/scripts/dependency-scan.sh) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes).
+   Pinned versions are centralised in [`gco/stacks/constants.py`](gco/stacks/constants.py).
+3. **`cve-scan` workflow (weekly job)** — runs Mondays at 09:00 UTC.
+   Re-runs Trivy against the latest CVE databases over the source tree and every buildable image, with the flags the per-push `security.yml` scan uses, so a finding here is what the next push to `main` and the next PR that changes an image input would hit.
+   (A PR that changes no image input reports Trivy findings without failing on them; see [Gate thresholds](.github/CI.md#gate-thresholds).)
+   While it fails it keeps one GitHub issue labeled `security, automated` open with the findings table, and a clean, complete run closes it.
 
 #### What Gets Checked by `deps-scan`
 
@@ -1056,7 +1142,8 @@ Dependency drift is tracked through three layers:
 - **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values, and the default images pinned in `gco/stacks/default_images.json`
 - **Helm Charts**: from `lambda/helm-installer/charts.yaml`
 - **EKS Add-ons**: extracted from `gco/stacks/constants.py` (requires AWS credentials via OIDC; records an explicit skip otherwise)
-- **Accelerator Catalog and NodePools**: always runs `python scripts/accelerator_catalog.py validate` offline to reject deprecated scheduling, surface newer unreferenced generations, and require exact catalog/`watch_instance_types`/`ConfigLoader` synchronization; with AWS credentials, compares the catalog with NVIDIA GPU and AWS Neuron instance types returned by EC2 across enabled commercial Regions
+- **Accelerator Catalog and NodePools**: always runs `python scripts/accelerator_catalog.py validate` offline to reject deprecated scheduling, surface newer unreferenced generations, and require exact catalog/`watch_instance_types`/`ConfigLoader` synchronization;
+  with AWS credentials, compares the catalog with NVIDIA GPU and AWS Neuron instance types returned by EC2 across enabled commercial Regions
 - **Pre-commit Hooks**: `rev:` pins in `.pre-commit-config.yaml` are compared against the latest tag published by the upstream GitHub repo
 - **NVIDIA Run:ai API**: the routes and fields `gco capacity runai` reads (`gco/config/runai_api_contract.json`) are checked against every published Run:ai API reference version from the contract's minimum, plus latest (public documentation, no credentials)
 

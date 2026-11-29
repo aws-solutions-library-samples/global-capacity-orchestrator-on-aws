@@ -21,11 +21,21 @@ Reusable GitHub Actions composite actions shared across multiple CI workflows. I
 
 ### `apt-install-with-retry`
 
-Runs `apt-get update` + `apt-get install` with ordered fallback mirrors, bounded network timeouts, and a retry loop. GitHub-hosted runners resolve `archive.ubuntu.com` through an ordered mirror list (`/etc/apt/apt-mirrors.txt`); when the first mirror (`azure.archive.ubuntu.com`) is unreachable-but-hanging, stock apt waits out a timeout for **every** index fetch before falling back — observed in CI as ten-plus minutes of `Ign:` lines on a plain `sudo apt-get update` while the job's actual tests never started. Bounded timeouts alone don't fix that mode: 15 s × 3 retries × ~20 index files still serializes into minutes per attempt.
+Runs `apt-get update` + `apt-get install` with ordered fallback mirrors, bounded network timeouts, and a retry loop.
+GitHub-hosted runners resolve `archive.ubuntu.com` through an ordered mirror list (`/etc/apt/apt-mirrors.txt`); when the first mirror (`azure.archive.ubuntu.com`) is unreachable-but-hanging, stock apt waits out a timeout for **every** index fetch before falling back — observed in CI as ten-plus minutes of `Ign:` lines on a plain `sudo apt-get update` while the job's actual tests never started.
+Bounded timeouts alone don't fix that mode: 15 s × 3 retries × ~20 index files still serializes into minutes per attempt.
 
-Three layers, none of which mask real failures: each configured mirror is health-probed once with a 5-second cap and the reachable ones are written to the runner's mirror list in order (apt then falls back across healthy mirrors natively, per fetch; if nothing answers, the list is left untouched); every fetch is capped (`Acquire::http::Timeout=15`, `Acquire::Retries=3`) so a mirror that degrades mid-run costs seconds; and the update+install pair retries as one unit with backoff, because a failed install often means a stale index, clearing any partially fetched index before each retry. A genuinely missing package or dependency conflict still fails on the final attempt with the real apt error. Steps that add a third-party APT repo keep that setup in their own step — the mirror list only governs the Ubuntu archive, and other sources are never touched.
+Three layers, none of which mask real failures: each configured mirror is health-probed once with a 5-second cap and the reachable ones are written to the runner's mirror list in order (apt then falls back across healthy mirrors natively, per fetch; if nothing answers, the list is left untouched);
+every fetch is capped (`Acquire::http::Timeout=15`, `Acquire::Retries=3`) so a mirror that degrades mid-run costs seconds; and the update+install pair retries as one unit with backoff, because a failed install often means a stale index, clearing any partially fetched index before each retry.
+A genuinely missing package or dependency conflict still fails on the final attempt with the real apt error.
+Steps that add a third-party APT repo keep that setup in their own step — the mirror list only governs the Ubuntu archive, and other sources are never touched.
 
-`update` is advisory: its exit code does not fail the attempt, `install` does. Hosted runner images ship third-party repos this action never needs (Google Chrome, Microsoft, …), and when one of them serves a stale `Packages` index against a freshly signed `Release`, the fetch fails its digest check (`Hash Sum mismatch`) and apt exits non-zero for the whole run — which failed an `integration:dev-alias:podman` job three attempts running while every Ubuntu index was `Hit` and `podman` was installable. apt already degrades correctly there ("ignored, or old ones used instead"), and no amount of retrying outruns a CDN skew measured in hours. Letting `install` decide keeps the real signal: a missing package, or a broken index that actually matters, still fails with apt's own error. The tradeoff is that a stale *Ubuntu* index can yield a slightly older version instead of a hard failure — the right trade for CI on an image that ships a recent index.
+`update` is advisory: its exit code does not fail the attempt, `install` does.
+Hosted runner images ship third-party repos this action never needs (Google Chrome, Microsoft, …), and when one of them serves a stale `Packages` index against a freshly signed `Release`, the fetch fails its digest check (`Hash Sum mismatch`) and apt exits non-zero for the whole run —
+which failed an `integration:dev-alias:podman` job three attempts running while every Ubuntu index was `Hit` and `podman` was installable.
+apt already degrades correctly there ("ignored, or old ones used instead"), and no amount of retrying outruns a CDN skew measured in hours.
+Letting `install` decide keeps the real signal: a missing package, or a broken index that actually matters, still fails with apt's own error.
+The tradeoff is that a stale *Ubuntu* index can yield a slightly older version instead of a hard failure — the right trade for CI on an image that ships a recent index.
 
 **Inputs:**
 
@@ -37,7 +47,8 @@ Three layers, none of which mask real failures: each configured mirror is health
 | `attempts` | `3` | Total update+install attempts. Set to `1` to disable retries. |
 | `delay` | `15` | Seconds to sleep between attempts. |
 
-**Used by:** `unit-tests.yml` (`unit:bats:shell`), `inference-streaming-proxy.yml` (`unit:node:inference-streaming-proxy`, for `lcov`), `deps-scan.yml` (system tooling), and `integration-tests.yml` (`integration:dev-alias:podman`, `integration:dev-alias:finch`) — every job that installs Ubuntu packages on a hosted runner. Steps that add a third-party APT repo first (the Finch job) keep that setup in their own step; this action's `update` then indexes the new source before installing from it.
+**Used by:** `unit-tests.yml` (`unit:bats:shell`), `inference-streaming-proxy.yml` (`unit:node:inference-streaming-proxy`, for `lcov`), `deps-scan.yml` (system tooling), and `integration-tests.yml` (`integration:dev-alias:podman`, `integration:dev-alias:finch`) — every job that installs Ubuntu packages on a hosted runner.
+Steps that add a third-party APT repo first (the Finch job) keep that setup in their own step; this action's `update` then indexes the new source before installing from it.
 
 **Usage:**
 
@@ -50,9 +61,14 @@ Three layers, none of which mask real failures: each configured mirror is health
 
 ### `build-image-with-retry`
 
-Wraps `docker/build-push-action` with retry-on-failure. Every build starts by resolving base-image metadata against Docker Hub, whose registry and token endpoints intermittently time out on GitHub runners (`failed to resolve source metadata for docker.io/library/python:3.14.6-slim ... dial tcp ...:443: i/o timeout`) — a network fault that failed an integration job before a single layer was built. The build-push action has no retry of its own, so one blip fails the job.
+Wraps `docker/build-push-action` with retry-on-failure.
+Every build starts by resolving base-image metadata against Docker Hub, whose registry and token endpoints intermittently time out on GitHub runners (`failed to resolve source metadata for docker.io/library/python:3.14.6-slim ... dial tcp ...:443: i/o timeout`) — a network fault that failed an integration job before a single layer was built.
+The build-push action has no retry of its own, so one blip fails the job.
 
-Retrying the whole action keeps the GHA layer-cache semantics identical on every attempt, and layers completed by a failed attempt are reused by the next. Genuine build failures are deterministic and still fail on the final attempt with the real error. Behaviour matches `docker/build-push-action` on every successful path. Three attempts with a 15 s / 45 s backoff, matching [`setup-buildx-with-retry`](#setup-buildx-with-retry) (typically paired immediately before this action).
+Retrying the whole action keeps the GHA layer-cache semantics identical on every attempt, and layers completed by a failed attempt are reused by the next.
+Genuine build failures are deterministic and still fail on the final attempt with the real error.
+Behaviour matches `docker/build-push-action` on every successful path.
+Three attempts with a 15 s / 45 s backoff, matching [`setup-buildx-with-retry`](#setup-buildx-with-retry) (typically paired immediately before this action).
 
 **Inputs (passed straight through to `build-push-action`):**
 
@@ -67,7 +83,8 @@ Retrying the whole action keeps the GHA layer-cache semantics identical on every
 | `cache-from` | `""` | Cache sources |
 | `cache-to` | `""` | Cache destinations |
 
-**Used by:** every `integration:docker:*` image job and the kind E2E builds in `integration-tests.yml`, `security:trivy:container-scan` in `security.yml`, and `cve-scan:trivy:container-scan` in `cve-scan.yml`. Drop-in replacement for `docker/build-push-action` for the input surface above.
+**Used by:** every `integration:docker:*` image job and the kind E2E builds in `integration-tests.yml`, `security:trivy:container-scan` in `security.yml`, and `cve-scan:trivy:container-scan` in `cve-scan.yml`.
+Drop-in replacement for `docker/build-push-action` for the input surface above.
 
 **Usage:**
 
@@ -121,7 +138,10 @@ steps:
 
 ### `classify-changes`
 
-The step behind every gated workflow's `changes` job: it runs [`classify_changes.py`](../scripts/classify_changes.py) for the current event and exposes the verdicts as the outputs `code`, `deps` and `images`, each `"true"` or `"false"`. On a pull request it fetches the base commit and diffs it against the checked-out head, so the job must check out `github.event.pull_request.head.sha` first (depth 1 is enough; both sides are single commits). Any other event gets every output `"true"` without a diff, so pushes and dispatched runs run every filtered job. The verdicts and the paths behind them go to the step summary.
+The step behind every gated workflow's `changes` job: it runs [`classify_changes.py`](../scripts/classify_changes.py) for the current event and exposes the verdicts as the outputs `code`, `deps` and `images`, each `"true"` or `"false"`.
+On a pull request it fetches the base commit and diffs it against the checked-out head, so the job must check out `github.event.pull_request.head.sha` first (depth 1 is enough; both sides are single commits).
+Any other event gets every output `"true"` without a diff, so pushes and dispatched runs run every filtered job.
+The verdicts and the paths behind them go to the step summary.
 
 **Outputs:**
 
@@ -131,7 +151,8 @@ The step behind every gated workflow's `changes` job: it runs [`classify_changes
 | `deps` | `"true"` when `pyproject.toml`, `requirements-lock.txt` or `.github/workflows/unit-tests.yml` changed |
 | `images` | `"true"` when an image input or the image scans' configuration changed |
 
-**Used by:** the `changes` job of `unit-tests.yml`, `integration-tests.yml`, `floci-tests.yml`, `security.yml`, `mooncake-image.yml` and `grafana-dashboards.yml`. See [Path filters](../CI.md#path-filters) for which jobs read which output.
+**Used by:** the `changes` job of `unit-tests.yml`, `integration-tests.yml`, `floci-tests.yml`, `security.yml`, `mooncake-image.yml` and `grafana-dashboards.yml`.
+See [Path filters](../CI.md#path-filters) for which jobs read which output.
 
 **Usage:**
 
@@ -154,7 +175,10 @@ changes:
 
 ### `docker-build-with-retry`
 
-Runs a plain `docker build` (the daemon's default builder — no Buildx) with a retry loop, for jobs that deliberately want the image built exactly as a contributor's `docker build` would produce it. Same failure class as [`build-image-with-retry`](#build-image-with-retry): Docker Hub registry timeouts while resolving base-image metadata. Layers completed by a failed attempt stay in the daemon cache, so retries resume rather than rebuild. Genuine build failures still fail on the final attempt with the real error.
+Runs a plain `docker build` (the daemon's default builder — no Buildx) with a retry loop, for jobs that deliberately want the image built exactly as a contributor's `docker build` would produce it.
+Same failure class as [`build-image-with-retry`](#build-image-with-retry): Docker Hub registry timeouts while resolving base-image metadata.
+Layers completed by a failed attempt stay in the daemon cache, so retries resume rather than rebuild.
+Genuine build failures still fail on the final attempt with the real error.
 
 **Inputs:**
 
@@ -180,7 +204,9 @@ Runs a plain `docker build` (the daemon's default builder — no Buildx) with a 
 
 ### `docker-pull-with-retry`
 
-Pulls one or more pinned container images with a retry loop, so a following `docker run` finds them in the local cache. Docker Hub's registry and token endpoints intermittently time out on GitHub runners (`auth.docker.io ... Client.Timeout exceeded while awaiting headers`), and because a plain `docker run` pulls implicitly with no retry, a single blip failed a lint job whose checks never ran. Retrying with backoff makes that class self-healing; a genuinely missing or unauthorised image still fails on the final attempt with the real registry error.
+Pulls one or more pinned container images with a retry loop, so a following `docker run` finds them in the local cache.
+Docker Hub's registry and token endpoints intermittently time out on GitHub runners (`auth.docker.io ... Client.Timeout exceeded while awaiting headers`), and because a plain `docker run` pulls implicitly with no retry, a single blip failed a lint job whose checks never ran.
+Retrying with backoff makes that class self-healing; a genuinely missing or unauthorised image still fails on the final attempt with the real registry error.
 
 **Inputs:**
 
@@ -190,7 +216,8 @@ Pulls one or more pinned container images with a retry loop, so a following `doc
 | `attempts` | `3` | Total attempts per image. Set to `1` to disable retries. |
 | `delay` | `15` | Seconds to sleep between attempts. |
 
-**Used by:** `lint.yml` (`lint:hadolint:dockerfile`, `lint:shellcheck:shell`), `security.yml` (`security:trufflehog:secrets`, `security:gitleaks:secrets`, `security:checkov:iac`, `security:kics:iac`), `integration-tests.yml` (`integration:docker:dev-container` — DinD probe base image; every `integration:kind:*` job — kind node image, plus the probe and emulator images cluster-e2e and cost-pipeline load and the example images examples-smoke runs), and `mooncake-image.yml` — every job that runs or builds from a Docker Hub image it did not itself build.
+**Used by:** `lint.yml` (`lint:hadolint:dockerfile`, `lint:shellcheck:shell`), `security.yml` (`security:trufflehog:secrets`, `security:gitleaks:secrets`, `security:checkov:iac`, `security:kics:iac`),
+`integration-tests.yml` (`integration:docker:dev-container` — DinD probe base image; every `integration:kind:*` job — kind node image, plus the probe and emulator images cluster-e2e and cost-pipeline load and the example images examples-smoke runs), and `mooncake-image.yml` — every job that runs or builds from a Docker Hub image it did not itself build.
 
 **Usage:**
 
@@ -214,9 +241,14 @@ steps:
 
 ### `free-disk-space`
 
-Reclaims disk on GitHub-hosted Ubuntu runners for disk-heavy jobs, but only when the runner has less free space than the job needs. A disk that fills mid-run fails the job with a false negative: coverage.py's `.coverage` flush raises `sqlite3.OperationalError: database or disk is full`, which xdist surfaces as a pytest `INTERNALERROR` / `KeyError: <WorkerController gwN>`, and an image pull or `kind load` stops with "no space left on device".
+Reclaims disk on GitHub-hosted Ubuntu runners for disk-heavy jobs, but only when the runner has less free space than the job needs.
+A disk that fills mid-run fails the job with a false negative: coverage.py's `.coverage` flush raises `sqlite3.OperationalError: database or disk is full`, which xdist surfaces as a pytest `INTERNALERROR` / `KeyError: <WorkerController gwN>`, and an image pull or `kind load` stops with "no space left on device".
 
-Each caller passes `required-gb`, the space its own peak needs plus a margin. The action reads the least free space across the disks holding `/` (Docker, the toolcache), the workspace and `RUNNER_TEMP` (the job's `TMPDIR`), and skips the cleanup when that is enough. Ubuntu 26.04 runners start with about 86 GiB free (106 GiB on arm64), so on today's images the cleanup is skipped everywhere; it took 0.2 to 5.2 minutes per job on the v9.4.0 push. On a runner with less space (older images had about 14 GB free on the root volume) it removes large preinstalled toolchains the build never uses (Android SDK, .NET, Haskell/GHC, Swift, PowerShell, Chromium) and prunes cached Docker images, which reclaimed about 30 GiB on amd64 and 14 GiB on arm64. It prints `df -h /` and its decision either way, and warns when the runner is still short after the cleanup.
+Each caller passes `required-gb`, the space its own peak needs plus a margin.
+The action reads the least free space across the disks holding `/` (Docker, the toolcache), the workspace and `RUNNER_TEMP` (the job's `TMPDIR`), and skips the cleanup when that is enough.
+Ubuntu 26.04 runners start with about 86 GiB free (106 GiB on arm64), so on today's images the cleanup is skipped everywhere; it took 0.2 to 5.2 minutes per job on the v9.4.0 push.
+On a runner with less space (older images had about 14 GB free on the root volume) it removes large preinstalled toolchains the build never uses (Android SDK, .NET, Haskell/GHC, Swift, PowerShell, Chromium) and prunes cached Docker images, which reclaimed about 30 GiB on amd64 and 14 GiB on arm64.
+It prints `df -h /` and its decision either way, and warns when the runner is still short after the cleanup.
 
 **Inputs:**
 
@@ -229,9 +261,11 @@ Each caller passes `required-gb`, the space its own peak needs plus a margin. Th
 - Leaves `/opt/hostedtoolcache` untouched — `actions/setup-python` serves the job's interpreter from there (e.g. `/opt/hostedtoolcache/Python/3.14.x`), so removing it would break the run.
 - Every removal is best-effort (`|| true`), so a missing directory on a future runner-image revision can never fail the job.
 
-**Used by:** `unit:pytest:core (shard N/M)`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping` (`unit-tests.yml`), `integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke` (`integration-tests.yml`), and `integration:docker:mooncake-image` (`mooncake-image.yml`). Each call site's comment gives the measurement or estimate its `required-gb` rests on.
+**Used by:** `unit:pytest:core (shard N/M)`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping` (`unit-tests.yml`), `integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke` (`integration-tests.yml`), and `integration:docker:mooncake-image` (`mooncake-image.yml`).
+Each call site's comment gives the measurement or estimate its `required-gb` rests on.
 
-`tests/test_free_disk_space_action.py` runs the script against stubbed `df`, `sudo` and `docker`, and requires every call site to pass a whole-number `required-gb`. Add the step right after `actions/checkout` (before the Python/Node setup and install steps) so the space exists for the whole job, and size `required-gb` from the job's measured peak.
+`tests/test_free_disk_space_action.py` runs the script against stubbed `df`, `sudo` and `docker`, and requires every call site to pass a whole-number `required-gb`.
+Add the step right after `actions/checkout` (before the Python/Node setup and install steps) so the space exists for the whole job, and size `required-gb` from the job's measured peak.
 
 **Usage:**
 
@@ -248,14 +282,18 @@ steps:
 
 ### `install-trivy`
 
-Installs a pinned Trivy binary by wrapping the official `aquasecurity/setup-trivy` installer. A thin shim so workflows reference one place and the installer version + pin live here, not duplicated across `security.yml` and `cve-scan.yml`.
+Installs a pinned Trivy binary by wrapping the official `aquasecurity/setup-trivy` installer.
+A thin shim so workflows reference one place and the installer version + pin live here, not duplicated across `security.yml` and `cve-scan.yml`.
 
 **Why wrap `setup-trivy` instead of `curl ... contrib/install.sh | sh`:**
 
-- **Supply chain** — `setup-trivy` SHA-pins the `aquasecurity/trivy` ref it pulls `install.sh` from, so the install script is itself pinned. A raw `curl | sh` from the upstream `main` branch runs whatever is there at runtime, unpinned.
-- **Reliability** — the previous raw-curl step intermittently failed when the `raw.githubusercontent.com` fetch was throttled or dropped mid-download (a hard exit 1 right after the version resolved). `setup-trivy` installs via a pinned `actions/checkout` + release download and caches the binary, so most runs restore it without touching that path.
+- **Supply chain** — `setup-trivy` SHA-pins the `aquasecurity/trivy` ref it pulls `install.sh` from, so the install script is itself pinned.
+  A raw `curl | sh` from the upstream `main` branch runs whatever is there at runtime, unpinned.
+- **Reliability** — the previous raw-curl step intermittently failed when the `raw.githubusercontent.com` fetch was throttled or dropped mid-download (a hard exit 1 right after the version resolved).
+  `setup-trivy` installs via a pinned `actions/checkout` + release download and caches the binary, so most runs restore it without touching that path.
 
-**Why `setup-trivy` (installer), not `trivy-action` (scanner):** our jobs run `trivy fs` / `trivy image` directly with a two-pass JSON+table pattern and flags (`--file-patterns`, dual `--exit-code`, `--skip-version-check`) that don't map onto `trivy-action`'s single-run model. This action only puts the pinned binary on `PATH`; the run steps stay in the workflows.
+**Why `setup-trivy` (installer), not `trivy-action` (scanner):** our jobs run `trivy fs` / `trivy image` directly with a two-pass JSON+table pattern and flags (`--file-patterns`, dual `--exit-code`, `--skip-version-check`) that don't map onto `trivy-action`'s single-run model.
+This action only puts the pinned binary on `PATH`; the run steps stay in the workflows.
 
 **Inputs:**
 
@@ -264,7 +302,8 @@ Installs a pinned Trivy binary by wrapping the official `aquasecurity/setup-triv
 | `version` | `v0.76.1` | Trivy version tag. **The default is THE Trivy pin for this repository** — callers pass no version, so bumping the default bumps every workflow at once. Tracked for drift by dependency-scan.sh via `extract_install_trivy_pin`. |
 | `github-token` | `""` | Token forwarded to `setup-trivy` for the install-script checkout (authenticated API limit vs anonymous). Pass `${{ github.token }}`. |
 
-**Used by:** `security:trivy:filesystem`, `security:trivy:container-scan` (`security.yml`), and `cve-scan.yml` — all inherit the pin from the `version` default. `setup-trivy` itself is SHA-pinned in `action.yml` with its release tag in the trailing comment (`verify_action_pins.py` checks the two agree); bump it there after reviewing a newer release.
+**Used by:** `security:trivy:filesystem`, `security:trivy:container-scan` (`security.yml`), and `cve-scan.yml` — all inherit the pin from the `version` default.
+`setup-trivy` itself is SHA-pinned in `action.yml` with its release tag in the trailing comment (`verify_action_pins.py` checks the two agree); bump it there after reviewing a newer release.
 
 **Usage:**
 
@@ -279,7 +318,10 @@ Installs a pinned Trivy binary by wrapping the official `aquasecurity/setup-triv
 
 ### `setup-buildx-with-retry`
 
-Wraps `docker/setup-buildx-action` with retry-on-failure. Creating a `docker-container` builder pulls the BuildKit image from Docker Hub, so the same token-endpoint timeouts described above can fail a job before anything is built — one such blip failed a Trivy container scan before any image existed to scan. The action has no retry of its own. Retrying the whole action rather than pre-pulling a hard-coded BuildKit tag keeps this correct if the pinned buildx version changes the image it resolves.
+Wraps `docker/setup-buildx-action` with retry-on-failure.
+Creating a `docker-container` builder pulls the BuildKit image from Docker Hub, so the same token-endpoint timeouts described above can fail a job before anything is built — one such blip failed a Trivy container scan before any image existed to scan.
+The action has no retry of its own.
+Retrying the whole action rather than pre-pulling a hard-coded BuildKit tag keeps this correct if the pinned buildx version changes the image it resolves.
 
 Behaviour matches `docker/setup-buildx-action` for every successful path; the only observable difference is on transient failures. Three attempts with a 15 s / 45 s backoff.
 
@@ -306,7 +348,9 @@ Behaviour matches `docker/setup-buildx-action` for every successful path; the on
 
 ### `upload-artifact-with-retry`
 
-Wraps `actions/upload-artifact` with an inline retry loop. The GitHub Actions artifact backend occasionally returns 5xx or 403s during the finalize step (after the bytes are fully uploaded), and the default upload action surfaces those as a hard job failure. This composite retries the upload up to 3 times with a 30 s / 60 s backoff so a flaky finalize doesn't fail an otherwise-green CI run.
+Wraps `actions/upload-artifact` with an inline retry loop.
+The GitHub Actions artifact backend occasionally returns 5xx or 403s during the finalize step (after the bytes are fully uploaded), and the default upload action surfaces those as a hard job failure.
+This composite retries the upload up to 3 times with a 30 s / 60 s backoff so a flaky finalize doesn't fail an otherwise-green CI run.
 
 Behaviour matches `actions/upload-artifact` for every successful path; the only observable difference is on transient failures.
 
@@ -321,7 +365,8 @@ Behaviour matches `actions/upload-artifact` for every successful path; the only 
 | `overwrite` | `false` | Whether to overwrite an existing artifact with the same name |
 | `include-hidden-files` | `false` | Whether to include hidden files in the upload |
 
-**Used by:** every workflow that uploads artifacts — `unit-tests.yml`, `inference-streaming-proxy.yml`, `integration-tests.yml`, `floci-tests.yml`, `security.yml`, `mooncake-image.yml`, `cve-scan.yml`. Drop-in replacement for `actions/upload-artifact`.
+**Used by:** every workflow that uploads artifacts — `unit-tests.yml`, `inference-streaming-proxy.yml`, `integration-tests.yml`, `floci-tests.yml`, `security.yml`, `mooncake-image.yml`, `cve-scan.yml`.
+Drop-in replacement for `actions/upload-artifact`.
 
 **Usage:**
 

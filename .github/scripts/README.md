@@ -165,7 +165,8 @@ you have installed:
 ## Adding a New Script
 
 1. Create the script in this directory (shell or Python).
-2. Make it executable (`chmod +x .github/scripts/my-script.py`) and give it a shebang (`#!/usr/bin/env python3` or `#!/usr/bin/env bash`); ruff's `EXE001` fails a shebang whose file is not executable. Workflows still invoke Python scripts as `python3 .github/scripts/my-script.py`.
+2. Make it executable (`chmod +x .github/scripts/my-script.py`) and give it a shebang (`#!/usr/bin/env python3` or `#!/usr/bin/env bash`); ruff's `EXE001` fails a shebang whose file is not executable.
+   Workflows still invoke Python scripts as `python3 .github/scripts/my-script.py`.
 3. Extract reusable shell helpers into a `lib_*.sh` file; keep Python helpers as importable modules.
 4. Add tests under `tests/BATS/` (shell) or `tests/test_*.py` (Python).
 5. Reference it from the workflow with `run: bash .github/scripts/my-script.sh` or `run: python3 .github/scripts/my-script.py`.

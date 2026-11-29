@@ -3252,10 +3252,15 @@ def test_ci_md_names_every_permission_beyond_contents_read() -> None:
     """The permissions bullet in .github/CI.md listed some grants and not
     others (cve-scan's issues: write, pr-type-label's
     pull-requests: write and CodeQL's security-events: write were missing).
-    Every grant beyond contents: read must be named with its workflow."""
-    bullet = next(
-        line for line in _read(".github/CI.md").splitlines() if line.startswith("- `permissions:`")
-    )
+    Every grant beyond contents: read must be named with its workflow. The
+    bullet is written one sentence per line, so it runs from its ``-`` line
+    through the indented lines under it."""
+    lines = _read(".github/CI.md").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("- `permissions:`"))
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  "):
+        end += 1
+    bullet = "\n".join(lines[start:end])
     missing = []
     for workflow_path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
