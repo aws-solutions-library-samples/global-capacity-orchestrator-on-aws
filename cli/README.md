@@ -147,6 +147,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `cdk_cli.py` | Finding, running and stopping the CDK CLI; `list_stacks`, `synth` and `diff`; the CDK version-mismatch hint |
 | `cloudformation.py` | Stack state reads, settle and delete waits, deletion by stack ID, `StackInfo` |
 | `deploy_diagnostics.py` | The stuck-stack pre-check and the report of a failed deploy |
+| `bootstrap.py` | CDK bootstrap: the `CDKToolkit` stack of each Region |
 
 ## Installation
 
