@@ -43,7 +43,6 @@ GRANDFATHERED: frozenset[tuple[str, str]] = frozenset(
         ("cli/commands/upgrade_cmd.py", "upgrade"),
         ("cli/inference.py", "deploy"),
         ("cli/pcs_preflight.py", "_managed_mode_checks"),
-        ("cli/stacks/change_sets.py", "_execute_prepared_change_set"),
         ("cli/stacks/deploy.py", "deploy"),
         ("cli/stacks/destroy.py", "_destroy"),
         ("cli/stacks/orchestrated_destroy.py", "destroy_orchestrated"),

@@ -170,7 +170,7 @@ class ChangeSetMixin(CloudFormationMixin):
                 "Strict stack and change-set identities belong to different AWS authorities"
             )
 
-    def _execute_prepared_change_set(  # noqa: C901 - predates the complexity limit
+    def _execute_prepared_change_set(
         self,
         *,
         stack_name: str,
@@ -191,57 +191,19 @@ class ChangeSetMixin(CloudFormationMixin):
         if not region:
             raise RuntimeError(f"Could not resolve deploy Region for {stack_name}")
         cfn = boto3.client("cloudformation", region_name=region)
-        change_set: dict[str, Any] = {}
-        inspection_attempts = (
-            _STRICT_CHANGE_SET_INSPECTION_ATTEMPTS
-            if expected_stack_id is None and not prepared_change_sets
-            else 1
+        change_set = self._inspect_prepared_change_set(
+            cfn,
+            region=region,
+            stack_name=stack_name,
+            change_set_name=change_set_name,
+            expected_stack_id=expected_stack_id,
+            prepared_change_sets=prepared_change_sets,
+            authorize_stack=authorize_stack,
+            allow_noop=allow_noop,
         )
-        inspection_attempt = 0
-        while True:
-            try:
-                change_set = cfn.describe_change_set(
-                    ChangeSetName=change_set_name,
-                    StackName=stack_name,
-                )
-                break
-            except ClientError as exc:
-                fresh_create_not_visible = bool(
-                    expected_stack_id is None
-                    and not prepared_change_sets
-                    and (self._change_set_missing(exc) or self._stack_missing(exc))
-                )
-                if fresh_create_not_visible and inspection_attempt + 1 < inspection_attempts:
-                    if self._cdk_cancel_event.is_set():
-                        raise RuntimeError(
-                            "Strict change-set inspection cancelled before ownership checkpoint"
-                        ) from exc
-                    time.sleep(_STRICT_CHANGE_SET_INSPECTION_RETRY_SECONDS)
-                    inspection_attempt += 1
-                    continue
-                if not self._change_set_missing(exc) and not fresh_create_not_visible:
-                    raise RuntimeError(
-                        f"Could not inspect strict change set {change_set_name} for {stack_name}"
-                    ) from exc
-                if allow_noop and expected_stack_id:
-                    target = self._describe_stack_target(
-                        stack_name,
-                        expected_stack_id=expected_stack_id,
-                        require_expected_identity=True,
-                    )
-                    if target is not None:
-                        stack = target[2]
-                        status = str(stack.get("StackStatus") or "")
-                        if status in _BOOTSTRAP_HEALTHY_STATUSES:
-                            if authorize_stack is None:
-                                raise RuntimeError(
-                                    f"Strict no-op for {stack_name} lacks exact authorization"
-                                ) from exc
-                            authorize_stack(stack_name, region, expected_stack_id)
-                            return True
-                raise RuntimeError(
-                    f"CDK did not create the strict change set {change_set_name} for {stack_name}"
-                ) from exc
+        if change_set is None:
+            # No change set, but the exact stack is healthy: an authorized no-op.
+            return True
 
         change_set_id = str(change_set.get("ChangeSetId") or "")
         observed_change_set_name = str(change_set.get("ChangeSetName") or "")
@@ -263,25 +225,13 @@ class ChangeSetMixin(CloudFormationMixin):
             region=region,
         )
         prepared_record = prepared_change_sets.get(change_set_id)
-        if prepared_record is None:
-            # DescribeChangeSet does not expose ChangeSetType. For a newly
-            # prepared change set, the pre-CDK exact target state is the only
-            # authoritative source: absence means CREATE; an exact stack means
-            # UPDATE. Resumes use the persisted per-change-set record below.
-            change_set_type = "CREATE" if expected_stack_id is None else "UPDATE"
-        else:
-            recorded_change_set_id = str(prepared_record.get("change_set_id") or "")
-            recorded_stack_id = str(prepared_record.get("stack_id") or "")
-            change_set_type = str(prepared_record.get("change_set_type") or "")
-            if recorded_change_set_id != change_set_id or recorded_stack_id != stack_id:
-                raise RuntimeError(
-                    f"Persisted strict change-set authority changed for {stack_name}"
-                )
-            if change_set_type not in {"CREATE", "UPDATE"}:
-                raise RuntimeError(
-                    f"Persisted strict change set for {stack_name} has invalid type "
-                    f"{change_set_type or 'unknown'}"
-                )
+        change_set_type = self._prepared_change_set_type(
+            prepared_record,
+            stack_name=stack_name,
+            stack_id=stack_id,
+            change_set_id=change_set_id,
+            expected_stack_id=expected_stack_id,
+        )
         if change_set_type == "UPDATE" and expected_stack_id is None:
             raise RuntimeError(
                 f"Strict change set for absent {stack_name} unexpectedly performs UPDATE"
@@ -414,3 +364,111 @@ class ChangeSetMixin(CloudFormationMixin):
             )
             return False
         return True
+
+    def _inspect_prepared_change_set(
+        self,
+        cfn: Any,
+        *,
+        region: str,
+        stack_name: str,
+        change_set_name: str,
+        expected_stack_id: str | None,
+        prepared_change_sets: Mapping[str, Mapping[str, str]],
+        authorize_stack: StackAuthorizationCallback | None,
+        allow_noop: bool,
+    ) -> dict[str, Any] | None:
+        """Describe the deterministic change set CDK prepared for ``stack_name``.
+
+        A fresh CREATE (no expected stack and no prepared history) can stay
+        invisible for a moment after CDK returns, so only its absence is
+        retried, up to ``_STRICT_CHANGE_SET_INSPECTION_ATTEMPTS`` reads; every
+        other error fails at once.
+
+        Returns:
+            The change set, or None when there is none but a no-op is allowed
+            and the exact expected stack is healthy: the stack is then
+            authorized and there is nothing to execute.
+        """
+        change_set: dict[str, Any] = {}
+        inspection_attempts = (
+            _STRICT_CHANGE_SET_INSPECTION_ATTEMPTS
+            if expected_stack_id is None and not prepared_change_sets
+            else 1
+        )
+        inspection_attempt = 0
+        while True:
+            try:
+                change_set = cfn.describe_change_set(
+                    ChangeSetName=change_set_name,
+                    StackName=stack_name,
+                )
+                break
+            except ClientError as exc:
+                fresh_create_not_visible = bool(
+                    expected_stack_id is None
+                    and not prepared_change_sets
+                    and (self._change_set_missing(exc) or self._stack_missing(exc))
+                )
+                if fresh_create_not_visible and inspection_attempt + 1 < inspection_attempts:
+                    if self._cdk_cancel_event.is_set():
+                        raise RuntimeError(
+                            "Strict change-set inspection cancelled before ownership checkpoint"
+                        ) from exc
+                    time.sleep(_STRICT_CHANGE_SET_INSPECTION_RETRY_SECONDS)
+                    inspection_attempt += 1
+                    continue
+                if not self._change_set_missing(exc) and not fresh_create_not_visible:
+                    raise RuntimeError(
+                        f"Could not inspect strict change set {change_set_name} for {stack_name}"
+                    ) from exc
+                if allow_noop and expected_stack_id:
+                    target = self._describe_stack_target(
+                        stack_name,
+                        expected_stack_id=expected_stack_id,
+                        require_expected_identity=True,
+                    )
+                    if target is not None:
+                        stack = target[2]
+                        status = str(stack.get("StackStatus") or "")
+                        if status in _BOOTSTRAP_HEALTHY_STATUSES:
+                            if authorize_stack is None:
+                                raise RuntimeError(
+                                    f"Strict no-op for {stack_name} lacks exact authorization"
+                                ) from exc
+                            authorize_stack(stack_name, region, expected_stack_id)
+                            return None
+                raise RuntimeError(
+                    f"CDK did not create the strict change set {change_set_name} for {stack_name}"
+                ) from exc
+        return change_set
+
+    @staticmethod
+    def _prepared_change_set_type(
+        prepared_record: Mapping[str, str] | None,
+        *,
+        stack_name: str,
+        stack_id: str,
+        change_set_id: str,
+        expected_stack_id: str | None,
+    ) -> str:
+        """Return whether a prepared change set is a CREATE or an UPDATE.
+
+        DescribeChangeSet does not expose ChangeSetType. For a newly prepared
+        change set (no ``prepared_record``), the pre-CDK exact target state is
+        the only authoritative source: absence means CREATE; an exact stack
+        means UPDATE. A resume uses the persisted per-change-set record, which
+        must name this change set and stack and a valid type.
+        """
+        if prepared_record is None:
+            return "CREATE" if expected_stack_id is None else "UPDATE"
+        recorded_change_set_id = str(prepared_record.get("change_set_id") or "")
+        recorded_stack_id = str(prepared_record.get("stack_id") or "")
+        change_set_type = str(prepared_record.get("change_set_type") or "")
+        if recorded_change_set_id != change_set_id or recorded_stack_id != stack_id:
+            raise RuntimeError(f"Persisted strict change-set authority changed for {stack_name}")
+        if change_set_type not in {"CREATE", "UPDATE"}:
+            raise RuntimeError(
+                f"Persisted strict change set for {stack_name} has invalid type "
+                f"{change_set_type or 'unknown'}"
+            )
+        return change_set_type
