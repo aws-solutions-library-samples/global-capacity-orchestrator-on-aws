@@ -256,9 +256,13 @@ def _project_cdk_json() -> Path:
     file as the project name and the Regions. When that directory has none,
     as a subdirectory of a checkout does, the cdk.json next to this code.
     """
-    from .config import project_cdk_json
+    # During `gco upgrade` the previous release's CLI imports this module from
+    # the new checkout while its own cli.config stays loaded, so this may only
+    # use names every release's cli.config has: _project_dir, not the newer
+    # project_cdk_json.
+    from .config import _project_dir
 
-    candidate = project_cdk_json()
+    candidate = _project_dir() / "cdk.json"
     return candidate if candidate.is_file() else _CDK_JSON
 
 
