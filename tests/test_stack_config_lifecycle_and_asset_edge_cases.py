@@ -2006,6 +2006,7 @@ def test_regional_stack_configuration_shape_guards() -> None:
 
 def test_regional_stack_efs_guard_rejects_wrong_default_child() -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import file_systems
 
     subject = SimpleNamespace(
         config=SimpleNamespace(get_project_name=lambda: "gco"),
@@ -2017,8 +2018,8 @@ def test_regional_stack_efs_guard_rejects_wrong_default_child() -> None:
     fs = MagicMock()
     fs.node.default_child = object()
     with (
-        patch.object(regional.ec2, "SecurityGroup", return_value=MagicMock()),
-        patch.object(regional.efs, "FileSystem", return_value=fs),
+        patch.object(file_systems.ec2, "SecurityGroup", return_value=MagicMock()),
+        patch.object(file_systems.efs, "FileSystem", return_value=fs),
         pytest.raises(TypeError, match="default child must be AWS::EFS::FileSystem"),
     ):
         regional.GCORegionalStack._create_efs(subject)

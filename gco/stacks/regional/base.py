@@ -147,6 +147,9 @@ class RegionalStackBase(Stack):
         # custom_resources.py
         def _grant_custom_resource_parameter_read(self, parameter_name: str) -> None: ...
 
+        # eks_addons.py
+        def _create_fsx_csi_driver_addon(self, file_system: fsx.CfnFileSystem) -> None: ...
+
     @staticmethod
     def _create_irsa_role(
         scope: RegionalStackBase,
