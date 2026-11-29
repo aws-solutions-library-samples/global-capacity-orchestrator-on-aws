@@ -249,7 +249,7 @@ class OrchestratedDestroyMixin(
         finally:
             self.set_extra_cdk_context(saved_context)
 
-    def destroy_orchestrated(  # noqa: C901 - predates the complexity limit
+    def destroy_orchestrated(
         self,
         force: bool = False,
         on_stack_start: Callable[[str], None] | None = None,
@@ -288,47 +288,16 @@ class OrchestratedDestroyMixin(
         """
         app_stacks = self.list_stacks()
         strict_identity = expected_stack_ids is not None
-        if strict_identity:
-            assert expected_stack_ids is not None
-            missing = sorted(set(app_stacks) - set(expected_stack_ids))
-            if missing:
-                raise RuntimeError(
-                    f"Strict teardown target map is incomplete before cleanup; missing={missing}"
-                )
-            if authorize_stack is None:
-                raise RuntimeError("Strict teardown requires an exact stack authorizer")
-            invalid = sorted(
-                name
-                for name, stack_id in expected_stack_ids.items()
-                if stack_id is not None and not str(stack_id).startswith("arn:")
-            )
-            if invalid:
-                raise RuntimeError(
-                    f"Strict teardown has invalid stack identities for: {', '.join(invalid)}"
-                )
-
-        strict_prepared_deployment = (
-            strict_deployment_token is not None or on_change_set_prepared is not None
+        self._validate_strict_teardown(
+            app_stacks,
+            expected_stack_ids=expected_stack_ids,
+            authorize_stack=authorize_stack,
+            prepared_change_sets=prepared_change_sets,
+            strict_deployment_token=strict_deployment_token,
+            on_change_set_prepared=on_change_set_prepared,
         )
-        if strict_prepared_deployment:
-            if not strict_deployment_token or on_change_set_prepared is None:
-                raise RuntimeError(
-                    "Strict teardown dependency deployment requires both a run token "
-                    "and a prepared-change-set callback"
-                )
-            if prepared_change_sets is None:
-                raise RuntimeError("Strict teardown lacks prepared change-set history")
-            expected_history_keys = set(expected_stack_ids or {})
-            if set(prepared_change_sets) != expected_history_keys:
-                raise RuntimeError(
-                    "Strict teardown change-set history does not match target identities"
-                )
 
-        stacks = list(app_stacks)
-        if expected_stack_ids is not None:
-            for stack_name in expected_stack_ids:
-                if stack_name not in stacks:
-                    stacks.append(stack_name)
+        stacks = self._teardown_stacks(app_stacks, expected_stack_ids)
         project_name = self.config.project_name
         (
             post_regional_stacks,
@@ -389,35 +358,15 @@ class OrchestratedDestroyMixin(
             if on_cleanup_complete is not None:
                 on_cleanup_complete(name, details)
 
-        bastion_targets = {
-            name: details for name, details in strict_resources.items() if details.get("vpc_id")
-        }
-        bastions = self.cleanup_orphaned_bastions(
+        self._sweep_before_teardown(
             stacks,
+            regional_stacks,
+            strict_resources,
             parallel=parallel,
-            resource_targets=bastion_targets if strict_identity else None,
+            strict_identity=strict_identity,
+            keep_control_plane=keep_control_plane,
+            record_cleanup=record_cleanup,
         )
-        record_cleanup("bastions", {"terminated_instances": bastions})
-
-        # A full teardown also retires the bastions' shared IAM role and
-        # instance profile. Every ``--via-ssm auto`` bastion of the project
-        # uses the pair and closing a tunnel leaves it in place, so nothing
-        # else removes it; strict (live-validation) teardowns retire it too,
-        # and the harness's final inventory proves it gone. Only non-strict
-        # teardowns sweep the implicit log groups below: the harness owns
-        # fenced log-group deletion.
-        if not keep_control_plane:
-            record_cleanup("bastion-iam", self._cleanup_bastion_iam())
-
-        # A regional stack's role that something outside the stack put into an
-        # instance profile makes IAM refuse the role delete, leaving the stack
-        # DELETE_FAILED. Detach those memberships first. Runs for upgrades
-        # (keep_control_plane) too, since they delete every regional stack.
-        if not strict_identity:
-            record_cleanup(
-                "role-instance-profiles",
-                self._detach_stack_roles_from_instance_profiles(list(regional_stacks)),
-            )
 
         global_stack_name = f"{project_name}-global"
 
@@ -462,29 +411,13 @@ class OrchestratedDestroyMixin(
             stack_identities = self._collect_stack_identities(stacks)
 
         def sweep_log_groups(deleted_stacks: Collection[str]) -> None:
-            """Delete the log groups collected for ``deleted_stacks``.
-
-            The groups of the monitoring functions a keep-control-plane update
-            removed are deleted whichever stacks went: those functions are
-            already gone.
-            """
-            if implicit_log_groups:
-                record_cleanup(
-                    "implicit-log-groups",
-                    self._cleanup_implicit_log_groups(implicit_log_groups, deleted_stacks),
-                )
-            if stack_identities:
-                record_cleanup(
-                    "regenerated-log-groups",
-                    self._cleanup_regenerated_log_groups(stack_identities, deleted_stacks),
-                )
-            if removed_function_log_groups:
-                record_cleanup(
-                    "removed-function-log-groups",
-                    self._cleanup_implicit_log_groups(
-                        removed_function_log_groups, removed_function_log_groups
-                    ),
-                )
+            self._sweep_teardown_log_groups(
+                deleted_stacks,
+                implicit_log_groups=implicit_log_groups,
+                stack_identities=stack_identities,
+                removed_function_log_groups=removed_function_log_groups,
+                record_cleanup=record_cleanup,
+            )
 
         finishing = False
 
@@ -523,80 +456,45 @@ class OrchestratedDestroyMixin(
             CloudFormation, not from ``successful``; a stack whose absence is
             not confirmed keeps its log groups.
             """
-            deleted: list[str] = []
-            for stack_name in sorted(set(implicit_log_groups) | set(stack_identities)):
-                try:
-                    if not self._stack_exists_in_cloudformation(stack_name):
-                        deleted.append(stack_name)
-                except Exception as exc:
-                    logger.warning("Could not confirm %s is deleted: %s", stack_name, exc)
-            sweep_log_groups(deleted)
+            sweep_log_groups(
+                self._stacks_confirmed_deleted(
+                    sorted(set(implicit_log_groups) | set(stack_identities))
+                )
+            )
 
         try:
-            for stack_name in post_regional_stacks:
-                if on_stack_start:
-                    on_stack_start(stack_name)
-                success = self.destroy(
-                    stack_name=stack_name,
-                    force=force,
-                    expected_stack_id=(expected_stack_ids or {}).get(stack_name),
-                    **destroy_safety,
-                )
-                (successful if success else failed).append(stack_name)
-                if on_stack_complete:
-                    on_stack_complete(stack_name, success)
-
-            phase_remaining = self._destroy_phase_remaining_stacks(
-                "post-regional",
+            self._destroy_phase(
                 post_regional_stacks,
-                expected_stack_ids,
+                parallel=False,
+                force=force,
+                on_stack_start=on_stack_start,
+                on_stack_complete=on_stack_complete,
+                max_workers=max_workers,
+                destroy_safety=destroy_safety,
+                successful=successful,
+                failed=failed,
             )
-            for stack_name in phase_remaining:
-                if stack_name not in failed:
-                    failed.append(stack_name)
+            phase_remaining = self._phase_barrier(
+                "post-regional", post_regional_stacks, expected_stack_ids, failed
+            )
             if any(stack in failed for stack in post_regional_stacks) or phase_remaining:
                 return finish(False)
 
             if regional_api_stacks:
-                if parallel and len(regional_api_stacks) > 1:
-                    successful_api, failed_api = self._destroy_stacks_parallel(
-                        stacks=regional_api_stacks,
-                        force=force,
-                        on_stack_start=on_stack_start,
-                        on_stack_complete=on_stack_complete,
-                        max_workers=max_workers,
-                        expected_stack_ids=expected_stack_ids,
-                        authorize_stack=authorize_stack,
-                        allow_bootstrap=allow_bootstrap,
-                        bootstrap_stacks=bootstrap_stacks,
-                        prepared_change_sets=prepared_change_sets,
-                        strict_deployment_token=strict_deployment_token,
-                        on_change_set_prepared=on_change_set_prepared,
-                        on_ecr_repository_created=on_ecr_repository_created,
-                    )
-                    successful.extend(successful_api)
-                    failed.extend(failed_api)
-                else:
-                    for stack_name in regional_api_stacks:
-                        if on_stack_start:
-                            on_stack_start(stack_name)
-                        success = self.destroy(
-                            stack_name=stack_name,
-                            force=force,
-                            expected_stack_id=(expected_stack_ids or {}).get(stack_name),
-                            **destroy_safety,
-                        )
-                        (successful if success else failed).append(stack_name)
-                        if on_stack_complete:
-                            on_stack_complete(stack_name, success)
-                phase_remaining = self._destroy_phase_remaining_stacks(
-                    "regional API bridge",
+                self._destroy_phase(
                     regional_api_stacks,
-                    expected_stack_ids,
+                    parallel=parallel,
+                    force=force,
+                    on_stack_start=on_stack_start,
+                    on_stack_complete=on_stack_complete,
+                    max_workers=max_workers,
+                    destroy_safety=destroy_safety,
+                    successful=successful,
+                    failed=failed,
                 )
-                for stack_name in phase_remaining:
-                    if stack_name not in failed:
-                        failed.append(stack_name)
+                phase_remaining = self._phase_barrier(
+                    "regional API bridge", regional_api_stacks, expected_stack_ids, failed
+                )
                 if any(stack in failed for stack in regional_api_stacks) or phase_remaining:
                     return finish(False)
 
@@ -612,94 +510,34 @@ class OrchestratedDestroyMixin(
                 else list(regional_stacks)
             )
             try:
-                for stack_name in watchdog_targets:
-                    details = strict_resources.get(stack_name, {})
-                    stop_event = Event()
-                    watchdog_stops[stack_name] = stop_event
-                    watchdog_threads[stack_name] = self._start_eks_sg_watchdog(
-                        stack_name,
-                        stop_event,
-                        region=details.get("region"),
-                        security_group_id=details.get("cluster_security_group_id"),
-                        vpc_id=details.get("vpc_id"),
-                    )
-
+                self._start_teardown_watchdogs(
+                    watchdog_targets, strict_resources, watchdog_stops, watchdog_threads
+                )
                 if regional_stacks:
-                    if parallel and len(regional_stacks) > 1:
-                        successful_regional, failed_regional = self._destroy_stacks_parallel(
-                            stacks=regional_stacks,
-                            force=force,
-                            on_stack_start=on_stack_start,
-                            on_stack_complete=on_stack_complete,
-                            max_workers=max_workers,
-                            expected_stack_ids=expected_stack_ids,
-                            authorize_stack=authorize_stack,
-                            allow_bootstrap=allow_bootstrap,
-                            bootstrap_stacks=bootstrap_stacks,
-                            prepared_change_sets=prepared_change_sets,
-                            strict_deployment_token=strict_deployment_token,
-                            on_change_set_prepared=on_change_set_prepared,
-                            on_ecr_repository_created=on_ecr_repository_created,
-                        )
-                        successful.extend(successful_regional)
-                        failed.extend(failed_regional)
-                    else:
-                        for stack_name in regional_stacks:
-                            if on_stack_start:
-                                on_stack_start(stack_name)
-                            success = self.destroy(
-                                stack_name=stack_name,
-                                force=force,
-                                expected_stack_id=(expected_stack_ids or {}).get(stack_name),
-                                **destroy_safety,
-                            )
-                            (successful if success else failed).append(stack_name)
-                            if on_stack_complete:
-                                on_stack_complete(stack_name, success)
+                    self._destroy_phase(
+                        regional_stacks,
+                        parallel=parallel,
+                        force=force,
+                        on_stack_start=on_stack_start,
+                        on_stack_complete=on_stack_complete,
+                        max_workers=max_workers,
+                        destroy_safety=destroy_safety,
+                        successful=successful,
+                        failed=failed,
+                    )
             finally:
-                for stop_event in watchdog_stops.values():
-                    stop_event.set()
-                for stack_name, thread in watchdog_threads.items():
-                    try:
-                        thread.join(timeout=5)
-                    except Exception as exc:
-                        logger.exception("Could not join teardown watchdog for %s", stack_name)
-                        record_cleanup(
-                            "eks-security-group",
-                            {"stack": stack_name, "errors": [f"{type(exc).__name__}: {exc}"]},
-                        )
-                        if strict_identity and stack_name not in failed:
-                            failed.append(stack_name)
-                        continue
-                    details = strict_resources.get(stack_name, {})
-                    if strict_identity and thread.is_alive():
-                        outcome = {
-                            "stack": stack_name,
-                            "errors": ["watchdog thread did not stop"],
-                        }
-                    else:
-                        outcome = self._cleanup_eks_security_groups(
-                            stack_name,
-                            region=details.get("region"),
-                            security_group_id=details.get("cluster_security_group_id"),
-                            vpc_id=details.get("vpc_id"),
-                        )
-                    record_cleanup("eks-security-group", outcome)
-                    if (
-                        strict_identity
-                        and (outcome.get("errors") or outcome.get("blocked_by_enis"))
-                        and stack_name not in failed
-                    ):
-                        failed.append(stack_name)
+                self._stop_teardown_watchdogs(
+                    watchdog_stops,
+                    watchdog_threads,
+                    strict_resources=strict_resources,
+                    strict_identity=strict_identity,
+                    failed=failed,
+                    record_cleanup=record_cleanup,
+                )
 
-            phase_remaining = self._destroy_phase_remaining_stacks(
-                "regional",
-                regional_stacks,
-                expected_stack_ids,
+            phase_remaining = self._phase_barrier(
+                "regional", regional_stacks, expected_stack_ids, failed
             )
-            for stack_name in phase_remaining:
-                if stack_name not in failed:
-                    failed.append(stack_name)
             if any(stack in failed for stack in regional_stacks) or phase_remaining:
                 return finish(False)
 
@@ -712,68 +550,25 @@ class OrchestratedDestroyMixin(
             # Cleanup results deliberately do not feed ``failed``: these stacks are
             # already deleted, and relabeling one as failed would send the CLI's
             # retry loop back to CDK for a stack that no longer exists.
-            for stack_name in regional_stacks:
-                stack_region = strict_resources.get(stack_name, {}).get("region")
-                record_cleanup(
-                    "dynamic-pvs",
-                    self._cleanup_cluster_volumes(
-                        stack_name,
-                        region=stack_region,
-                        retain=retain_volumes,
-                    ),
-                )
-                record_cleanup(
-                    "addon-parameters",
-                    self._cleanup_addon_parameters(stack_name, region=stack_region),
-                )
+            self._sweep_destroyed_clusters(
+                regional_stacks,
+                strict_resources,
+                retain_volumes=retain_volumes,
+                record_cleanup=record_cleanup,
+            )
 
-            for stack_name in pre_regional_stacks:
-                if on_stack_start:
-                    on_stack_start(stack_name)
-                is_global_stack = stack_name == global_stack_name
-                if is_global_stack:
-                    # The vault was emptied when the teardown started, but the
-                    # backup plan's schedules (daily 03:00 UTC, Sundays 04:00 UTC)
-                    # may have written a recovery point since, and CloudFormation
-                    # cannot delete a vault that holds one.
-                    sweep_backup_vault(f"before deleting {stack_name}")
-                success = self.destroy(
-                    stack_name=stack_name,
-                    force=force,
-                    expected_stack_id=(expected_stack_ids or {}).get(stack_name),
-                    **destroy_safety,
-                )
-                if (
-                    not success
-                    and is_global_stack
-                    and sweep_backup_vault(f"before retrying {stack_name}").get("resource_status")
-                    == "DELETE_FAILED"
-                ):
-                    # A job that finished between the sweep and the delete still
-                    # writes a recovery point; the vault is empty again now.
-                    print(
-                        f"  {stack_name}: its backup vault was not empty; retrying the delete once."
-                    )
-                    success = self.destroy(
-                        stack_name=stack_name,
-                        force=force,
-                        expected_stack_id=(expected_stack_ids or {}).get(stack_name),
-                        **destroy_safety,
-                    )
-                (successful if success else failed).append(stack_name)
-                if on_stack_complete:
-                    on_stack_complete(stack_name, success)
-
-                phase_remaining = self._destroy_phase_remaining_stacks(
-                    "pre-regional global",
-                    [stack_name],
-                    expected_stack_ids,
-                )
-                for remaining_stack in phase_remaining:
-                    if remaining_stack not in failed:
-                        failed.append(remaining_stack)
-                if not success or phase_remaining:
-                    return finish(False)
+            if not self._destroy_pre_regional_stacks(
+                pre_regional_stacks,
+                global_stack_name=global_stack_name,
+                sweep_backup_vault=sweep_backup_vault,
+                force=force,
+                on_stack_start=on_stack_start,
+                on_stack_complete=on_stack_complete,
+                destroy_safety=destroy_safety,
+                successful=successful,
+                failed=failed,
+            ):
+                return finish(False)
 
             return finish(len(failed) == 0)
         except BaseException:
@@ -784,6 +579,397 @@ class OrchestratedDestroyMixin(
                     # Never mask the exception that ended the teardown.
                     logger.exception("Log-group sweep after a failed teardown failed")
             raise
+
+    @staticmethod
+    def _validate_strict_teardown(
+        app_stacks: list[str],
+        *,
+        expected_stack_ids: Mapping[str, str | None] | None,
+        authorize_stack: StackAuthorizationCallback | None,
+        prepared_change_sets: PreparedChangeSetAuthority | None,
+        strict_deployment_token: str | None,
+        on_change_set_prepared: ChangeSetPreparedCallback | None,
+    ) -> None:
+        """Refuse a strict :meth:`destroy_orchestrated` whose authority is incomplete.
+
+        With ``expected_stack_ids`` (an identity-fenced teardown), the map must
+        cover every stack ``cdk list`` returned and hold only ARNs, and an
+        exact authorizer is required. A teardown that may deploy (a run token
+        or a change-set callback) needs both, and change-set history for
+        exactly the stacks of the map.
+        """
+        strict_identity = expected_stack_ids is not None
+        if strict_identity:
+            assert expected_stack_ids is not None
+            missing = sorted(set(app_stacks) - set(expected_stack_ids))
+            if missing:
+                raise RuntimeError(
+                    f"Strict teardown target map is incomplete before cleanup; missing={missing}"
+                )
+            if authorize_stack is None:
+                raise RuntimeError("Strict teardown requires an exact stack authorizer")
+            invalid = sorted(
+                name
+                for name, stack_id in expected_stack_ids.items()
+                if stack_id is not None and not str(stack_id).startswith("arn:")
+            )
+            if invalid:
+                raise RuntimeError(
+                    f"Strict teardown has invalid stack identities for: {', '.join(invalid)}"
+                )
+
+        strict_prepared_deployment = (
+            strict_deployment_token is not None or on_change_set_prepared is not None
+        )
+        if strict_prepared_deployment:
+            if not strict_deployment_token or on_change_set_prepared is None:
+                raise RuntimeError(
+                    "Strict teardown dependency deployment requires both a run token "
+                    "and a prepared-change-set callback"
+                )
+            if prepared_change_sets is None:
+                raise RuntimeError("Strict teardown lacks prepared change-set history")
+            expected_history_keys = set(expected_stack_ids or {})
+            if set(prepared_change_sets) != expected_history_keys:
+                raise RuntimeError(
+                    "Strict teardown change-set history does not match target identities"
+                )
+
+    @staticmethod
+    def _teardown_stacks(
+        app_stacks: list[str], expected_stack_ids: Mapping[str, str | None] | None
+    ) -> list[str]:
+        """Return ``app_stacks``, then each stack of ``expected_stack_ids`` it lacks."""
+        stacks = list(app_stacks)
+        if expected_stack_ids is not None:
+            for stack_name in expected_stack_ids:
+                if stack_name not in stacks:
+                    stacks.append(stack_name)
+        return stacks
+
+    def _sweep_before_teardown(
+        self,
+        stacks: list[str],
+        regional_stacks: list[str],
+        strict_resources: Mapping[str, Mapping[str, str]],
+        *,
+        parallel: bool,
+        strict_identity: bool,
+        keep_control_plane: bool,
+        record_cleanup: CleanupOutcomeCallback,
+    ) -> None:
+        """Remove what would block the stack deletes of :meth:`destroy_orchestrated`.
+
+        Terminates the orphaned bastions, retires the bastions' IAM role and
+        instance profile unless ``keep_control_plane``, and detaches the
+        regional stacks' roles from outside instance profiles unless the
+        teardown is strict.
+        """
+        bastion_targets = {
+            name: details for name, details in strict_resources.items() if details.get("vpc_id")
+        }
+        bastions = self.cleanup_orphaned_bastions(
+            stacks,
+            parallel=parallel,
+            resource_targets=bastion_targets if strict_identity else None,
+        )
+        record_cleanup("bastions", {"terminated_instances": bastions})
+
+        # A full teardown also retires the bastions' shared IAM role and
+        # instance profile. Every ``--via-ssm auto`` bastion of the project
+        # uses the pair and closing a tunnel leaves it in place, so nothing
+        # else removes it; strict (live-validation) teardowns retire it too,
+        # and the harness's final inventory proves it gone. Only non-strict
+        # teardowns sweep the implicit log groups (see
+        # ``destroy_orchestrated``): the harness owns fenced log-group
+        # deletion.
+        if not keep_control_plane:
+            record_cleanup("bastion-iam", self._cleanup_bastion_iam())
+
+        # A regional stack's role that something outside the stack put into an
+        # instance profile makes IAM refuse the role delete, leaving the stack
+        # DELETE_FAILED. Detach those memberships first. Runs for upgrades
+        # (keep_control_plane) too, since they delete every regional stack.
+        if not strict_identity:
+            record_cleanup(
+                "role-instance-profiles",
+                self._detach_stack_roles_from_instance_profiles(list(regional_stacks)),
+            )
+
+    def _sweep_teardown_log_groups(
+        self,
+        deleted_stacks: Collection[str],
+        *,
+        implicit_log_groups: Mapping[str, Mapping[str, Any]],
+        stack_identities: Mapping[str, Mapping[str, str]],
+        removed_function_log_groups: Mapping[str, Mapping[str, Any]],
+        record_cleanup: CleanupOutcomeCallback,
+    ) -> None:
+        """Delete the log groups collected for ``deleted_stacks``.
+
+        The groups of the monitoring functions a keep-control-plane update
+        removed are deleted whichever stacks went: those functions are
+        already gone.
+        """
+        if implicit_log_groups:
+            record_cleanup(
+                "implicit-log-groups",
+                self._cleanup_implicit_log_groups(implicit_log_groups, deleted_stacks),
+            )
+        if stack_identities:
+            record_cleanup(
+                "regenerated-log-groups",
+                self._cleanup_regenerated_log_groups(stack_identities, deleted_stacks),
+            )
+        if removed_function_log_groups:
+            record_cleanup(
+                "removed-function-log-groups",
+                self._cleanup_implicit_log_groups(
+                    removed_function_log_groups, removed_function_log_groups
+                ),
+            )
+
+    def _stacks_confirmed_deleted(self, stack_names: list[str]) -> list[str]:
+        """Return the stacks of ``stack_names`` CloudFormation confirms are gone.
+
+        A stack whose lookup fails is left out, with a warning.
+        """
+        deleted: list[str] = []
+        for stack_name in stack_names:
+            try:
+                if not self._stack_exists_in_cloudformation(stack_name):
+                    deleted.append(stack_name)
+            except Exception as exc:
+                logger.warning("Could not confirm %s is deleted: %s", stack_name, exc)
+        return deleted
+
+    def _destroy_phase(
+        self,
+        stacks: list[str],
+        *,
+        parallel: bool,
+        force: bool,
+        on_stack_start: Callable[[str], None] | None,
+        on_stack_complete: Callable[[str, bool], None] | None,
+        max_workers: int,
+        destroy_safety: _StackOperationSafetyKwargs,
+        successful: list[str],
+        failed: list[str],
+    ) -> None:
+        """Destroy every stack of one :meth:`destroy_orchestrated` phase.
+
+        With ``parallel`` and more than one stack, the phase runs through
+        :meth:`_destroy_stacks_parallel`; otherwise one stack at a time. Every
+        stack is attempted, and each result is appended to ``successful`` or
+        ``failed``; the phase barrier decides what happens next.
+        """
+        if parallel and len(stacks) > 1:
+            phase_successful, phase_failed = self._destroy_stacks_parallel(
+                stacks=stacks,
+                force=force,
+                on_stack_start=on_stack_start,
+                on_stack_complete=on_stack_complete,
+                max_workers=max_workers,
+                **destroy_safety,
+            )
+            successful.extend(phase_successful)
+            failed.extend(phase_failed)
+            return
+        expected_stack_ids = destroy_safety["expected_stack_ids"]
+        for stack_name in stacks:
+            if on_stack_start:
+                on_stack_start(stack_name)
+            success = self.destroy(
+                stack_name=stack_name,
+                force=force,
+                expected_stack_id=(expected_stack_ids or {}).get(stack_name),
+                **destroy_safety,
+            )
+            (successful if success else failed).append(stack_name)
+            if on_stack_complete:
+                on_stack_complete(stack_name, success)
+
+    def _phase_barrier(
+        self,
+        phase_name: str,
+        stacks: Collection[str],
+        expected_stack_ids: Mapping[str, str | None] | None,
+        failed: list[str],
+    ) -> list[str]:
+        """Return the stacks of a phase CloudFormation still has, adding each to ``failed``."""
+        phase_remaining = self._destroy_phase_remaining_stacks(
+            phase_name,
+            stacks,
+            expected_stack_ids,
+        )
+        for stack_name in phase_remaining:
+            if stack_name not in failed:
+                failed.append(stack_name)
+        return phase_remaining
+
+    def _start_teardown_watchdogs(
+        self,
+        targets: list[str],
+        strict_resources: Mapping[str, Mapping[str, str]],
+        stops: dict[str, Event],
+        threads: dict[str, Thread],
+    ) -> None:
+        """Start an EKS security-group watchdog for each regional stack of ``targets``.
+
+        Each one's stop event and thread go into ``stops`` and ``threads`` as
+        it starts, so the caller can stop the ones that started when a later
+        one fails.
+        """
+        for stack_name in targets:
+            details = strict_resources.get(stack_name, {})
+            stop_event = Event()
+            stops[stack_name] = stop_event
+            threads[stack_name] = self._start_eks_sg_watchdog(
+                stack_name,
+                stop_event,
+                region=details.get("region"),
+                security_group_id=details.get("cluster_security_group_id"),
+                vpc_id=details.get("vpc_id"),
+            )
+
+    def _stop_teardown_watchdogs(
+        self,
+        stops: Mapping[str, Event],
+        threads: Mapping[str, Thread],
+        *,
+        strict_resources: Mapping[str, Mapping[str, str]],
+        strict_identity: bool,
+        failed: list[str],
+        record_cleanup: CleanupOutcomeCallback,
+    ) -> None:
+        """Stop the watchdogs, then sweep each stack's EKS security groups once more.
+
+        A strict teardown fails a stack whose watchdog cannot be joined or did
+        not stop, or whose sweep reports errors or blocking network interfaces.
+        """
+        for stop_event in stops.values():
+            stop_event.set()
+        for stack_name, thread in threads.items():
+            try:
+                thread.join(timeout=5)
+            except Exception as exc:
+                logger.exception("Could not join teardown watchdog for %s", stack_name)
+                record_cleanup(
+                    "eks-security-group",
+                    {"stack": stack_name, "errors": [f"{type(exc).__name__}: {exc}"]},
+                )
+                if strict_identity and stack_name not in failed:
+                    failed.append(stack_name)
+                continue
+            details = strict_resources.get(stack_name, {})
+            if strict_identity and thread.is_alive():
+                outcome = {
+                    "stack": stack_name,
+                    "errors": ["watchdog thread did not stop"],
+                }
+            else:
+                outcome = self._cleanup_eks_security_groups(
+                    stack_name,
+                    region=details.get("region"),
+                    security_group_id=details.get("cluster_security_group_id"),
+                    vpc_id=details.get("vpc_id"),
+                )
+            record_cleanup("eks-security-group", outcome)
+            if (
+                strict_identity
+                and (outcome.get("errors") or outcome.get("blocked_by_enis"))
+                and stack_name not in failed
+            ):
+                failed.append(stack_name)
+
+    def _sweep_destroyed_clusters(
+        self,
+        regional_stacks: list[str],
+        strict_resources: Mapping[str, Mapping[str, str]],
+        *,
+        retain_volumes: bool,
+        record_cleanup: CleanupOutcomeCallback,
+    ) -> None:
+        """Sweep the CSI volumes and add-on parameters of each deleted regional stack."""
+        for stack_name in regional_stacks:
+            stack_region = strict_resources.get(stack_name, {}).get("region")
+            record_cleanup(
+                "dynamic-pvs",
+                self._cleanup_cluster_volumes(
+                    stack_name,
+                    region=stack_region,
+                    retain=retain_volumes,
+                ),
+            )
+            record_cleanup(
+                "addon-parameters",
+                self._cleanup_addon_parameters(stack_name, region=stack_region),
+            )
+
+    def _destroy_pre_regional_stacks(
+        self,
+        stacks: list[str],
+        *,
+        global_stack_name: str,
+        sweep_backup_vault: Callable[[str], dict[str, Any]],
+        force: bool,
+        on_stack_start: Callable[[str], None] | None,
+        on_stack_complete: Callable[[str, bool], None] | None,
+        destroy_safety: _StackOperationSafetyKwargs,
+        successful: list[str],
+        failed: list[str],
+    ) -> bool:
+        """Destroy the pre-regional stacks one at a time, each behind its own barrier.
+
+        The global stack's backup vault is swept before its delete, and once
+        more before one retry when the delete failed on a recovery point.
+
+        Returns:
+            False at the first stack that failed or that CloudFormation still
+            has, which stops the teardown.
+        """
+        expected_stack_ids = destroy_safety["expected_stack_ids"]
+        for stack_name in stacks:
+            if on_stack_start:
+                on_stack_start(stack_name)
+            is_global_stack = stack_name == global_stack_name
+            if is_global_stack:
+                # The vault was emptied when the teardown started, but the
+                # backup plan's schedules (daily 03:00 UTC, Sundays 04:00 UTC)
+                # may have written a recovery point since, and CloudFormation
+                # cannot delete a vault that holds one.
+                sweep_backup_vault(f"before deleting {stack_name}")
+            success = self.destroy(
+                stack_name=stack_name,
+                force=force,
+                expected_stack_id=(expected_stack_ids or {}).get(stack_name),
+                **destroy_safety,
+            )
+            if (
+                not success
+                and is_global_stack
+                and sweep_backup_vault(f"before retrying {stack_name}").get("resource_status")
+                == "DELETE_FAILED"
+            ):
+                # A job that finished between the sweep and the delete still
+                # writes a recovery point; the vault is empty again now.
+                print(f"  {stack_name}: its backup vault was not empty; retrying the delete once.")
+                success = self.destroy(
+                    stack_name=stack_name,
+                    force=force,
+                    expected_stack_id=(expected_stack_ids or {}).get(stack_name),
+                    **destroy_safety,
+                )
+            (successful if success else failed).append(stack_name)
+            if on_stack_complete:
+                on_stack_complete(stack_name, success)
+
+            phase_remaining = self._phase_barrier(
+                "pre-regional global", [stack_name], expected_stack_ids, failed
+            )
+            if not success or phase_remaining:
+                return False
+        return True
 
     def _destroy_stacks_parallel(
         self,

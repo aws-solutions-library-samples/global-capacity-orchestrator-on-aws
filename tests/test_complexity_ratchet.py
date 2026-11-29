@@ -43,7 +43,6 @@ GRANDFATHERED: frozenset[tuple[str, str]] = frozenset(
         ("cli/commands/upgrade_cmd.py", "upgrade"),
         ("cli/inference.py", "deploy"),
         ("cli/pcs_preflight.py", "_managed_mode_checks"),
-        ("cli/stacks/orchestrated_destroy.py", "destroy_orchestrated"),
         ("diagrams/api_specs/generate.py", "topology_model"),
         ("gco_mcp/resources/ci.py", "ci_index"),
         ("gco_mcp/tools/_long_task.py", "_run_long_task"),

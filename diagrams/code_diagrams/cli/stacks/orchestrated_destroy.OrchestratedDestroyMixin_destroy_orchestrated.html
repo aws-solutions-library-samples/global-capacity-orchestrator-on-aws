@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="a581a8e3e8f35b2f976ee010dadfbf6402b60fc4d9e4de43f48a448f404e5e43">
+        <meta name="gco-source-digest" content="e8243ac3e2c6203925a2fe095003126471ab45ad460a880d114419b5f674ba1f">
         <title>gco stacks destroy-all — orchestrated multi-stack destroy</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -209,125 +209,83 @@ function base64ToSvgDocument(base64) {
         <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Destroy stacks in dependency order with optional exact-ARN authority.\n\n        ``retain_volumes`` reports the destroyed clusters' orphaned CSI volumes\n        instead of deleting them; see ``_cleanup_cluster_volumes``.\n\n        ``keep_control_plane`` tears down only the workload tier — the regional\n        API bridges and the base regional stacks — and leaves\n        ``<project>-global``, ``<project>-api-gateway``,\n        ``<project>-monitoring`` and, when deployed, ``<project>-analytics``\n        standing. It first updates the monitoring\n        stack in place so it no longer references the regional stacks (see\n        :meth:`detach_monitoring_from_regions`), then skips every sweep that\n        only makes sense when the whole deployment is going away: the\n        image-registry preflight, the backup-vault purge, bastion IAM\n        retirement, and the traffic-dial parameter purge. This is how a\n        deployment is scaled to zero workload Regions and the teardown half\n        of ``gco upgrade``.\n        "
 op4=>operation: app_stacks = self.list_stacks()
 op6=>operation: strict_identity = expected_stack_ids is not None
-cond9=>condition: if strict_identity
-op13=>operation: assert expected_stack_ids is not None
-op15=>operation: missing = sorted(set(app_stacks) - set(expected_stack_ids))
-cond18=>operation: raise RuntimeError(f'Strict teardown target map is incomplete before cleanup; missing={missing}') if  missing
-cond29=>operation: raise RuntimeError('Strict teardown requires an exact stack authorizer') if  authorize_stack is None
-op39=>operation: invalid = sorted((name for name, stack_id in expected_stack_ids.items() if stack_id is not None and (not str(stack_id).startswith('arn:'))))
-cond42=>operation: raise RuntimeError(f"Strict teardown has invalid stack identities for: {', '.join(invalid)}") if  invalid
-op55=>operation: strict_prepared_deployment = strict_deployment_token is not None or on_change_set_prepared is not None
-cond58=>condition: if strict_prepared_deployment
-cond63=>operation: raise RuntimeError('Strict teardown dependency deployment requires both a run token and a prepared-change-set callback') if  not strict_deployment_token or on_change_set_prepared is None
-cond74=>operation: raise RuntimeError('Strict teardown lacks prepared change-set history') if  prepared_change_sets is None
-op84=>operation: expected_history_keys = set(expected_stack_ids or {})
-cond87=>operation: raise RuntimeError('Strict teardown change-set history does not match target identities') if  set(prepared_change_sets) != expected_history_keys
-op100=>operation: stacks = list(app_stacks)
-cond103=>condition: if expected_stack_ids is not None
-cond108=>condition: for stack_name in expected_stack_ids
-cond113=>operation: stacks.append(stack_name) if  stack_name not in stacks
-op128=>operation: project_name = self.config.project_name
-op130=>operation: post_regional_stacks, regional_api_stacks, regional_stacks, pre_regional_stacks = _get_stack_destroy_phases(stacks, project_name=project_name)
-op132=>operation: removed_function_log_groups: dict[str, dict[str, Any]] = {}
-cond135=>condition: if keep_control_plane
-op139=>operation: monitoring_stack = f'{project_name}-monitoring'
-op141=>operation: monitoring_functions = None if strict_identity else self._collect_stack_functions(monitoring_stack)
-cond144=>condition: if not self.detach_monitoring_from_regions()
-io151=>inputoutput: output: (False, [], [monitoring_stack])
-e149=>end: end function return
-cond158=>operation: removed_function_log_groups = self._removed_function_log_groups(monitoring_stack, monitoring_functions) if  monitoring_functions is not None
-op168=>operation: workload_tier = set(regional_api_stacks) | set(regional_stacks)
-op170=>operation: post_regional_stacks = []
-op172=>operation: pre_regional_stacks = []
-op174=>operation: stacks = [stack for stack in stacks if stack in workload_tier]
-op179=>operation: strict_resources: dict[str, dict[str, str]] = {}
-cond182=>condition: if strict_identity
-op186=>operation: assert expected_stack_ids is not None
-op188=>operation: assert authorize_stack is not None
-op190=>operation: strict_resources = self._resolve_strict_teardown_resources(stacks=stacks, regional_stacks=regional_stacks, expected_stack_ids=expected_stack_ids, authorize_stack=authorize_stack)
-op195=>operation: destroy_safety: _StackOperationSafetyKwargs = {'expected_stack_ids': expected_stack_ids, 'prepared_change_sets': prepared_change_sets, 'authorize_stack': authorize_stack, 'allow_bootstrap': allow_bootstrap, 'bootstrap_stacks': bootstrap_stacks, 'strict_deployment_token': strict_deployment_token, 'on_change_set_prepared': on_change_set_prepared, 'on_ecr_repository_created': on_ecr_repository_created}
-st198=>start: start record_cleanup
-io200=>inputoutput: input: name, details
-cond204=>operation: on_cleanup_complete(name, details) if  on_cleanup_complete is not None
-e214=>end: end record_cleanup
-op217=>operation: bastion_targets = {name: details for name, details in strict_resources.items() if details.get('vpc_id')}
-op219=>operation: bastions = self.cleanup_orphaned_bastions(stacks, parallel=parallel, resource_targets=bastion_targets if strict_identity else None)
-sub221=>subroutine: record_cleanup('bastions', {'terminated_instances': bastions})
-cond224=>operation: record_cleanup('bastion-iam', self._cleanup_bastion_iam()) if  not keep_control_plane
-cond235=>operation: record_cleanup('role-instance-profiles', self._detach_stack_roles_from_instance_profiles(list(regional_stacks))) if  not strict_identity
-op245=>operation: global_stack_name = f'{project_name}-global'
-st248=>start: start sweep_backup_vault
-io250=>inputoutput: input: when
-op253=>operation: "Stop the global vault's backup jobs and delete its recovery points.\n\n            Strict teardowns fail closed on any error, before ``when``.\n            "
-op255=>operation: outcome = self._cleanup_backup_vault(expected_stack_id=(expected_stack_ids or {}).get(global_stack_name), authorize_stack=authorize_stack, require_expected_identity=strict_identity)
-sub257=>subroutine: record_cleanup('backup-vault', outcome)
-cond260=>operation: raise RuntimeError(f'Strict backup-vault cleanup failed {when}: ' + json.dumps(outcome['errors'], sort_keys=True)) if  strict_identity and outcome.get('errors')
-io273=>inputoutput: output: outcome
-e271=>end: end function return
+sub8=>subroutine: self._validate_strict_teardown(app_stacks, expected_stack_ids=expected_stack_ids, authorize_stack=authorize_stack, prepared_change_sets=prepared_change_sets, strict_deployment_token=strict_deployment_token, on_change_set_prepared=on_change_set_prepared)
+op10=>operation: stacks = self._teardown_stacks(app_stacks, expected_stack_ids)
+op12=>operation: project_name = self.config.project_name
+op14=>operation: post_regional_stacks, regional_api_stacks, regional_stacks, pre_regional_stacks = _get_stack_destroy_phases(stacks, project_name=project_name)
+op16=>operation: removed_function_log_groups: dict[str, dict[str, Any]] = {}
+cond19=>condition: if keep_control_plane
+op23=>operation: monitoring_stack = f'{project_name}-monitoring'
+op25=>operation: monitoring_functions = None if strict_identity else self._collect_stack_functions(monitoring_stack)
+cond28=>condition: if not self.detach_monitoring_from_regions()
+io35=>inputoutput: output: (False, [], [monitoring_stack])
+e33=>end: end function return
+cond42=>operation: removed_function_log_groups = self._removed_function_log_groups(monitoring_stack, monitoring_functions) if  monitoring_functions is not None
+op52=>operation: workload_tier = set(regional_api_stacks) | set(regional_stacks)
+op54=>operation: post_regional_stacks = []
+op56=>operation: pre_regional_stacks = []
+op58=>operation: stacks = [stack for stack in stacks if stack in workload_tier]
+op63=>operation: strict_resources: dict[str, dict[str, str]] = {}
+cond66=>condition: if strict_identity
+op70=>operation: assert expected_stack_ids is not None
+op72=>operation: assert authorize_stack is not None
+op74=>operation: strict_resources = self._resolve_strict_teardown_resources(stacks=stacks, regional_stacks=regional_stacks, expected_stack_ids=expected_stack_ids, authorize_stack=authorize_stack)
+op79=>operation: destroy_safety: _StackOperationSafetyKwargs = {'expected_stack_ids': expected_stack_ids, 'prepared_change_sets': prepared_change_sets, 'authorize_stack': authorize_stack, 'allow_bootstrap': allow_bootstrap, 'bootstrap_stacks': bootstrap_stacks, 'strict_deployment_token': strict_deployment_token, 'on_change_set_prepared': on_change_set_prepared, 'on_ecr_repository_created': on_ecr_repository_created}
+st82=>start: start record_cleanup
+io84=>inputoutput: input: name, details
+cond88=>operation: on_cleanup_complete(name, details) if  on_cleanup_complete is not None
+e98=>end: end record_cleanup
+sub101=>subroutine: self._sweep_before_teardown(stacks, regional_stacks, strict_resources, parallel=parallel, strict_identity=strict_identity, keep_control_plane=keep_control_plane, record_cleanup=record_cleanup)
+op103=>operation: global_stack_name = f'{project_name}-global'
+st106=>start: start sweep_backup_vault
+io108=>inputoutput: input: when
+op111=>operation: "Stop the global vault's backup jobs and delete its recovery points.\n\n            Strict teardowns fail closed on any error, before ``when``.\n            "
+op113=>operation: outcome = self._cleanup_backup_vault(expected_stack_id=(expected_stack_ids or {}).get(global_stack_name), authorize_stack=authorize_stack, require_expected_identity=strict_identity)
+sub115=>subroutine: record_cleanup('backup-vault', outcome)
+cond118=>operation: raise RuntimeError(f'Strict backup-vault cleanup failed {when}: ' + json.dumps(outcome['errors'], sort_keys=True)) if  strict_identity and outcome.get('errors')
+io131=>inputoutput: output: outcome
+e129=>end: end function return
 
 op2->op4
 op4->op6
-op6->cond9
-cond9(yes)->op13
-op13->op15
-op15->cond18
-cond18->cond29
-cond29->op39
-op39->cond42
-cond42->op55
-op55->cond58
-cond58(yes)->cond63
-cond63->cond74
-cond74->op84
-op84->cond87
-cond87->op100
-op100->cond103
-cond103(yes)->cond108
-cond108(yes)->cond113
-cond113->cond108
-cond108(no)->op128
-op128->op130
-op130->op132
-op132->cond135
-cond135(yes)->op139
-op139->op141
-op141->cond144
-cond144(yes)->io151
-io151->e149
-cond144(no)->cond158
-cond158->op168
-op168->op170
-op170->op172
-op172->op174
-op174->op179
-op179->cond182
-cond182(yes)->op186
-op186->op188
-op188->op190
-op190->op195
-op195->st198
-st198->io200
-io200->cond204
-cond204->e214
-e214->op217
-op217->op219
-op219->sub221
-sub221->cond224
-cond224->cond235
-cond235->op245
-op245->st248
-st248->io250
-io250->op253
-op253->op255
-op255->sub257
-sub257->cond260
-cond260->io273
-io273->e271
-cond182(no)->op195
-cond135(no)->op179
-cond103(no)->op128
-cond58(no)->op100
-cond9(no)->op55
+op6->sub8
+sub8->op10
+op10->op12
+op12->op14
+op14->op16
+op16->cond19
+cond19(yes)->op23
+op23->op25
+op25->cond28
+cond28(yes)->io35
+io35->e33
+cond28(no)->cond42
+cond42->op52
+op52->op54
+op54->op56
+op56->op58
+op58->op63
+op63->cond66
+cond66(yes)->op70
+op70->op72
+op72->op74
+op74->op79
+op79->st82
+st82->io84
+io84->cond88
+cond88->e98
+e98->sub101
+sub101->op103
+op103->st106
+st106->io108
+io108->op111
+op111->op113
+op113->sub115
+sub115->cond118
+cond118->io131
+io131->e129
+cond66(no)->op79
+cond19(no)->op63
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
