@@ -3976,7 +3976,7 @@ def test_delete_convergence_stops_when_stack_leaves_delete_state(
     stack_manager._stack_exists_in_cloudformation = MagicMock(return_value=True)
     stack_manager._get_stack_status = MagicMock(return_value="UPDATE_COMPLETE")
     stack_manager._print_stack_delete_heartbeat = MagicMock()
-    with patch("cli.stacks.time.sleep"):
+    with patch("cli.stacks.cloudformation.time.sleep"):
         assert (
             stack_manager._wait_for_stack_delete_convergence(
                 "gco-global",
@@ -6490,8 +6490,8 @@ def test_wait_for_delete_convergence_times_out_after_confirmed_delete_start(
     stack_manager._get_stack_status = MagicMock(return_value="DELETE_IN_PROGRESS")
     stack_manager._print_stack_delete_heartbeat = MagicMock()
     with (
-        patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.0, 2.0]),
-        patch("cli.stacks.time.sleep"),
+        patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.0, 2.0]),
+        patch("cli.stacks.cloudformation.time.sleep"),
     ):
         assert (
             stack_manager._wait_for_stack_delete_convergence(
@@ -6662,10 +6662,10 @@ def test_delete_convergence_skips_duplicate_heartbeat_before_cancellation(
     stack_manager._cdk_cancel_event.is_set.side_effect = [False, False, True]
     with (
         patch(
-            "cli.stacks.time.monotonic",
+            "cli.stacks.cloudformation.time.monotonic",
             side_effect=[0.0, 0.0, 0.1, 0.2],
         ),
-        patch("cli.stacks.time.sleep"),
+        patch("cli.stacks.cloudformation.time.sleep"),
     ):
         assert (
             stack_manager._wait_for_stack_delete_convergence(

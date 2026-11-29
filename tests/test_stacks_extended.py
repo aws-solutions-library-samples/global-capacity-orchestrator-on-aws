@@ -1617,8 +1617,8 @@ class TestDestroyCloudFormationConvergence:
         with (
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=True),
             patch.object(StackManager, "_print_stack_delete_heartbeat") as mock_heartbeat,
-            patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.0, 1.0]),
-            patch("cli.stacks.time.sleep") as mock_sleep,
+            patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.0, 1.0]),
+            patch("cli.stacks.cloudformation.time.sleep") as mock_sleep,
         ):
             assert (
                 manager._wait_for_stack_delete_convergence(

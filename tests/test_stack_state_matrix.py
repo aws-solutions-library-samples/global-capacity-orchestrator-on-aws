@@ -309,8 +309,8 @@ class TestCloudFormationObservation:
         statuses = MagicMock(side_effect=["UPDATE_IN_PROGRESS", "UPDATE_COMPLETE"])
         with (
             patch.object(manager, "_get_stack_status", statuses),
-            patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.1, 0.2]),
-            patch("cli.stacks.time.sleep") as sleep,
+            patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.1, 0.2]),
+            patch("cli.stacks.cloudformation.time.sleep") as sleep,
         ):
             assert (
                 manager._wait_for_stack_settle(STACK_NAME, timeout=30, stack_identifier=STACK_ID)
@@ -397,7 +397,7 @@ class TestDeleteConvergence:
         with (
             patch.object(manager, "_stack_exists_in_cloudformation", return_value=True),
             patch.object(manager, "_print_stack_delete_heartbeat") as heartbeat,
-            patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.0, 0.0]),
+            patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.0, 0.0]),
         ):
             assert (
                 manager._wait_for_stack_delete_convergence(
@@ -417,7 +417,7 @@ class TestDeleteConvergence:
                 "_stack_exists_in_cloudformation",
                 side_effect=OSError("transient"),
             ),
-            patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.0, 0.0]),
+            patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.0, 0.0]),
         ):
             assert (
                 manager._wait_for_stack_delete_convergence(
@@ -435,8 +435,8 @@ class TestDeleteConvergence:
             ),
             patch.object(manager, "_get_stack_status", return_value="DELETE_IN_PROGRESS"),
             patch.object(manager, "_print_stack_delete_heartbeat") as heartbeat,
-            patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.0, 0.0, 0.1]),
-            patch("cli.stacks.time.sleep") as sleep,
+            patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.0, 0.0, 0.1]),
+            patch("cli.stacks.cloudformation.time.sleep") as sleep,
         ):
             assert (
                 manager._wait_for_stack_delete_convergence(
