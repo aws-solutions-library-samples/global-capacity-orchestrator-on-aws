@@ -10,6 +10,9 @@ Usage:
     config = ConfigLoader(app)
     regions = config.get_regions()
     cluster_config = config.get_cluster_config("us-east-1")
+
+Without the AWS CDK, build it on the context values:
+``ConfigLoader.from_context(context)``.
 """
 
 from .config_loader import ConfigLoader, ConfigValidationError

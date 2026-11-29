@@ -22,6 +22,11 @@ Usage:
     config = ConfigLoader(app)
     regions = config.get_regions()
     cluster_config = config.get_cluster_config("us-east-1")
+
+The stacks build the loader on their ``aws_cdk.App``. Code without the AWS CDK
+(the CLI installed without the ``cdk`` extra) builds it on the context values
+themselves with :meth:`ConfigLoader.from_context`. The module imports nothing
+from ``aws_cdk``.
 """
 
 from __future__ import annotations
@@ -33,7 +38,8 @@ import logging
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from decimal import Decimal
+from typing import Any, Protocol, cast
 
 import boto3
 
@@ -108,11 +114,6 @@ from gco.stacks.constants import (
     validated_request_body_limit,
 )
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS
-
-if TYPE_CHECKING:
-    # Only for the annotation. The CLI imports this module (read_block_flag), and
-    # it may be installed without the AWS CDK (the cdk extra).
-    from aws_cdk import App
 
 logger = logging.getLogger(__name__)
 
@@ -943,9 +944,112 @@ def read_block_flag(
     )
 
 
+class LoaderNode(Protocol):
+    """The part of ``aws_cdk.App.node`` the loader reads.
+
+    ``try_get_context(key)`` returns the context value at ``key``, ``None``
+    when it is absent. A node that also has ``get_all_context()`` lets the
+    loader warn about top-level keys GCO does not read.
+    """
+
+    def try_get_context(self, key: str) -> Any:
+        """The context value at ``key``, or ``None`` when it is absent."""
+
+
+class LoaderApp(Protocol):
+    """What :class:`ConfigLoader` takes: an ``aws_cdk.App``, or anything with such a ``node``."""
+
+    @property
+    def node(self) -> LoaderNode:
+        """The construct node whose context the loader reads."""
+
+
+#: JavaScript's largest array index plus one: keys "0" to "4294967294" are the
+#: integer-like keys an object lists first.
+_JS_ARRAY_INDEX_LIMIT = 2**32 - 1
+
+
+def _is_js_array_index(key: object) -> bool:
+    """Whether JavaScript orders ``key`` as an array index ("0", "12"; not "012" or "-1")."""
+    return (
+        isinstance(key, str)
+        and key.isascii()
+        and key.isdecimal()
+        and (key == "0" or not key.startswith("0"))
+        and int(key) < _JS_ARRAY_INDEX_LIMIT
+    )
+
+
+def as_app_context_value(value: object) -> Any:
+    """``value`` as ``aws_cdk.App`` hands it back from its context.
+
+    The App keeps its context in JavaScript (jsii), so a value it returns has
+    been through JSON both ways. On the way:
+
+    - an object member whose value is ``null`` is dropped, at every depth,
+      while a ``null`` item of a list stays;
+    - a float with no fractional part becomes an int, as JavaScript prints it
+      without an exponent below 1e21 (``80.0`` reads as ``80``);
+    - an object's integer-like keys ("0", "12") move to the front in numeric
+      order, as JavaScript orders them; the other keys keep their order;
+    - every object and list is a fresh copy.
+
+    An integer beyond 2**53, which JavaScript cannot hold exactly, is left
+    as it is. :meth:`ConfigLoader.from_context` reads its mapping through this
+    so that a loader built on a mapping validates, warns and answers like one
+    built on an App holding the same context.
+    """
+    if isinstance(value, Mapping):
+        items = [(key, item) for key, item in value.items() if item is not None]
+        indexed = sorted((pair for pair in items if _is_js_array_index(pair[0])), key=_index_of)
+        named = [pair for pair in items if not _is_js_array_index(pair[0])]
+        return {key: as_app_context_value(item) for key, item in (*indexed, *named)}
+    if isinstance(value, list):
+        return [as_app_context_value(item) for item in value]
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
+        # Decimal(repr()) gives the digits JavaScript prints for the float.
+        return int(Decimal(repr(value)))
+    return value
+
+
+def _index_of(pair: tuple[str, object]) -> int:
+    """The numeric value of an array-index key, for sorting ``(key, value)`` pairs."""
+    return int(pair[0])
+
+
+class _MappingNode:
+    """A :class:`LoaderNode` over a plain mapping, answering as an ``aws_cdk.App`` does.
+
+    The mapping is read once, through :func:`as_app_context_value`, when the
+    node is built; like the App's context, later changes to it are not seen.
+    Each answer is a fresh copy.
+    """
+
+    def __init__(self, context: Mapping[str, Any]) -> None:
+        self._context: dict[str, Any] = as_app_context_value(context)
+
+    def try_get_context(self, key: str) -> Any:
+        return copy.deepcopy(self._context.get(key))
+
+    def get_all_context(self) -> dict[str, Any]:
+        return copy.deepcopy(self._context)
+
+
+class _MappingApp:
+    """A :class:`LoaderApp` over a plain mapping (see :class:`_MappingNode`)."""
+
+    def __init__(self, context: Mapping[str, Any]) -> None:
+        self.node = _MappingNode(context)
+
+
 class ConfigLoader:
     """
     Loads and validates configuration from CDK context (cdk.json)
+
+    Build it on the CDK app (``ConfigLoader(app)``), as the stacks do, or on
+    the context values themselves (:meth:`from_context`), which needs no AWS
+    CDK. Both read every value the same way, so they accept, reject, warn and
+    answer alike.
     """
 
     # Keep the public class attribute for compatibility. Endpoint metadata
@@ -953,13 +1057,34 @@ class ConfigLoader:
     # is not a project-specific allowlist.
     VALID_REGIONS = known_cloudformation_regions()
 
-    def __init__(self, app: App):
+    def __init__(self, app: LoaderApp):
+        """Validate the context of ``app`` (an ``aws_cdk.App``), reading it through ``app.node``.
+
+        Raises:
+            ConfigValidationError: If the configuration is invalid.
+        """
         self.app = app
         #: Non-fatal findings of the validation (deprecated keys, keys that
         #: take no effect), in the order they were found. Each is also logged
         #: at WARNING, which ``cdk synth`` prints.
         self.warnings: list[str] = []
         self._validate_configuration()
+
+    @classmethod
+    def from_context(cls, context: Mapping[str, Any]) -> ConfigLoader:
+        """Build the loader on cdk.json context values, without the AWS CDK.
+
+        ``context`` is what an App would hold: the ``context`` object of
+        cdk.json, with any ``--context`` pairs (strings, as the CDK CLI passes
+        them) merged over it. Values are read as the App returns them (see
+        :func:`as_app_context_value`): ``null`` object members count as
+        absent, and ``80.0`` reads as ``80``.
+
+        Raises:
+            ConfigValidationError: If the configuration is invalid, exactly
+                when ``ConfigLoader(aws_cdk.App(context=context))`` would.
+        """
+        return cls(_MappingApp(context))
 
     def _warn(self, message: str) -> None:
         """Record and log one validation warning (each distinct message once)."""

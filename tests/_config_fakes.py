@@ -9,6 +9,12 @@ builds a real loader without an ``aws_cdk.App``::
 
     loader = ConfigLoader(ContextApp({"project_name": "gco", ...}))
 
+``ConfigLoader.from_context(context)`` also builds a loader on a dict, reading
+it once and the way an App returns it (``null`` members dropped, ``80.0`` read
+as ``80``). :class:`ContextApp` hands each value back as it is and reads the
+dict on every call, which the tests that change the context after building
+the loader rely on.
+
 :class:`GlobalStackConfigLoader` replaces the loader itself for tests that
 synthesize ``GCOGlobalStack`` without a cdk.json.
 """
