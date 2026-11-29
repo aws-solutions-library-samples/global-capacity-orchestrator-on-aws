@@ -48,8 +48,8 @@ from typing import Any
 
 import boto3
 import httpx2
-from botocore.config import Config
 
+from gco.aws_client_config import cost_bucket_lookup_config, cost_report_bucket_config
 from gco.services import internal_tls, tracing
 
 logger = logging.getLogger(__name__)
@@ -156,11 +156,7 @@ class CostReportBucketLocator:
         self._ssm = ssm_client or boto3.client(
             "ssm",
             region_name=region,
-            config=Config(
-                connect_timeout=5,
-                read_timeout=10,
-                retries={"max_attempts": 3, "mode": "standard"},
-            ),
+            config=cost_bucket_lookup_config(),
         )
         self._cached: str | None = None
         self._cached_at: float | None = None
@@ -564,14 +560,7 @@ class CostMonitor:
         self._bucket_locator = bucket_locator
         self.opencost = opencost
         self.report_interval_minutes = min(max(int(report_interval_minutes), 5), 1_440)
-        self._s3 = s3_client or boto3.client(
-            "s3",
-            config=Config(
-                connect_timeout=5,
-                read_timeout=60,
-                retries={"max_attempts": 3, "mode": "standard"},
-            ),
-        )
+        self._s3 = s3_client or boto3.client("s3", config=cost_report_bucket_config())
         self.last_scheduled_report: dict[str, Any] | None = None
         self.last_error: str | None = None
         # Scheduled keys inside the backfill horizon known to need no write:

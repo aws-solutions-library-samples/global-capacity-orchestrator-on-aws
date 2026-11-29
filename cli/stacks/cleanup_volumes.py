@@ -169,7 +169,8 @@ class VolumeCleanupMixin(RegionsMixin):
         """
         try:
             import boto3
-            from botocore.config import Config
+
+            from gco.aws_client_config import teardown_price_lookup_config
 
             # The Price List API is only offered in a few Regions; us-east-1 is
             # the canonical endpoint and is what cli/capacity/checker.py uses.
@@ -177,11 +178,7 @@ class VolumeCleanupMixin(RegionsMixin):
             pricing = boto3.client(
                 "pricing",
                 region_name="us-east-1",
-                config=Config(
-                    connect_timeout=3,
-                    read_timeout=5,
-                    retries={"max_attempts": 2},
-                ),
+                config=teardown_price_lookup_config(),
             )
             response = pricing.get_products(
                 ServiceCode="AmazonEC2",

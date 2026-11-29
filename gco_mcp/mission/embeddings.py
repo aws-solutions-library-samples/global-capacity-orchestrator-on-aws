@@ -4,8 +4,8 @@ One free function, :func:`embed_text`, turns a Mission directive into the
 vector that the ``{project}-mission-memory`` DynamoDB vector index stores
 and queries. The Bedrock client is constructed exactly the way
 :class:`mcp.mission.sampling.BedrockSamplingBackend` builds its client
-(``boto3.Session().client("bedrock-runtime", config=Config(read_timeout=
-BEDROCK_READ_TIMEOUT_SECONDS))``), and the model id resolves through
+(``boto3.Session().client("bedrock-runtime", config=bedrock_runtime_config())``,
+from :mod:`gco.aws_client_config`), and the model id resolves through
 :func:`gco.bedrock.get_default_embedding_model_id` so the runtime and the
 deployed index share one configuration source.
 
@@ -37,7 +37,6 @@ import logging
 from typing import Any
 
 from gco.bedrock import (
-    BEDROCK_READ_TIMEOUT_SECONDS,
     get_default_embedding_model_id,
     raise_if_bedrock_ftu_form_error,
 )
@@ -76,16 +75,17 @@ def _build_client() -> Any:
     imports are local — see the module docstring.
     """
     import boto3
-    from botocore.config import Config
     from botocore.exceptions import (
         NoCredentialsError,
         PartialCredentialsError,
     )
 
+    from gco.aws_client_config import bedrock_runtime_config
+
     try:
         return boto3.Session().client(
             "bedrock-runtime",
-            config=Config(read_timeout=BEDROCK_READ_TIMEOUT_SECONDS),
+            config=bedrock_runtime_config(),
         )
     except (NoCredentialsError, PartialCredentialsError) as err:
         raise EmbeddingError("embedding_no_credentials") from err

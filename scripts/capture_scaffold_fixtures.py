@@ -382,15 +382,13 @@ def _backend_for_capture(
 
     if read_timeout_seconds is not None:
         import boto3
-        from botocore.config import Config
+
+        from gco.aws_client_config import bedrock_fixture_capture_config
 
         backend._client = boto3.Session().client(
             "bedrock-runtime",
             region_name=region,
-            config=Config(
-                connect_timeout=min(10, read_timeout_seconds),
-                read_timeout=read_timeout_seconds,
-            ),
+            config=bedrock_fixture_capture_config(read_timeout_seconds),
         )
     return backend
 

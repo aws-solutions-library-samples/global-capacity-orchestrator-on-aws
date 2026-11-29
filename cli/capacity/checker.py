@@ -68,10 +68,10 @@ from pathlib import Path
 from typing import Any
 
 import boto3
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from cli.config import GCOConfig, get_config
+from gco.aws_client_config import capacity_block_search_config
 from gco.services.structured_logging import sanitize_log_value
 
 from . import blocks
@@ -307,13 +307,10 @@ _CANCEL_DRY_RUN_PASSED = (
     "that this reservation exists; only the real request does."
 )
 
-# Adaptive client-side retry config for DescribeCapacityBlockOfferings. The
-# find_capacity_blocks sweep fans out region x duration probes in parallel, which
-# can trip the API's per-account request-rate limit (RequestLimitExceeded).
-# Adaptive mode adds client-side rate limiting plus exponential backoff, and a
-# higher attempt budget gives each probe room to succeed under throttling rather
-# than silently returning an empty (misleading) result for a throttled region.
-_CB_RETRY_CONFIG = Config(retries={"max_attempts": 10, "mode": "adaptive"})
+# Adaptive retries for DescribeCapacityBlockOfferings, which the parallel
+# find_capacity_blocks sweep can throttle (see capacity_block_search_config).
+# Every offering client shares this one object.
+_CB_RETRY_CONFIG = capacity_block_search_config()
 
 # A conservative cap on the parallel fan-out so a wide region x duration sweep
 # can't open an unbounded number of threads / sockets at once.

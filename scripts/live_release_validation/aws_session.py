@@ -28,25 +28,15 @@ import time
 from typing import Any
 
 import boto3
-from botocore.config import Config
 
 from cli.aws_client import GCOAWSClient
+from gco.aws_client_config import live_validation_retry_config
 
 logger = logging.getLogger(__name__)
 
-# ``adaptive`` includes everything ``standard`` retries (throttling errors,
-# transient 5xx, timeouts) and adds client-side rate limiting. The attempt
-# budget is deliberately deep: with exponential backoff it absorbs a
-# sustained Regional throttle window, while a genuine outage still fails
-# within a bounded, observable number of attempts.
-_RETRY_MAX_ATTEMPTS = 12
-
-_ADAPTIVE_RETRY_CONFIG = Config(
-    retries={
-        "mode": "adaptive",
-        "max_attempts": _RETRY_MAX_ATTEMPTS,
-    }
-)
+# Adaptive mode with a deep retry budget (see live_validation_retry_config).
+# Every client and resource the facade creates merges under this one object.
+_ADAPTIVE_RETRY_CONFIG = live_validation_retry_config()
 
 
 class ThrottleResilientSession:

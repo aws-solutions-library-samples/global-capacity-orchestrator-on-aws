@@ -1061,17 +1061,18 @@ class BedrockSamplingBackend:
             return self._client
         # Local import — keeps the module's import surface boto3-free.
         import boto3
-        from botocore.config import Config
         from botocore.exceptions import (
             NoCredentialsError,
             PartialCredentialsError,
         )
 
+        from gco.aws_client_config import bedrock_runtime_config
+
         try:
             self._client = boto3.Session().client(
                 "bedrock-runtime",
                 region_name=self._region,
-                config=Config(read_timeout=BEDROCK_READ_TIMEOUT_SECONDS),
+                config=bedrock_runtime_config(),
             )
         except (NoCredentialsError, PartialCredentialsError) as err:
             raise SamplingTransportError("bedrock_no_credentials") from err

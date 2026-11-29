@@ -56,12 +56,13 @@ class EksClusterMixin(RegionalStackBase):
             return []
         try:
             import boto3
-            from botocore.config import Config
+
+            from gco.aws_client_config import synth_availability_zone_lookup_config
 
             ec2_client = boto3.client(
                 "ec2",
                 region_name=self.deployment_region,
-                config=Config(connect_timeout=5, read_timeout=5, retries={"max_attempts": 2}),
+                config=synth_availability_zone_lookup_config(),
             )
             response = ec2_client.describe_availability_zones(
                 Filters=[{"Name": "zone-id", "Values": list(unsupported_ids)}]

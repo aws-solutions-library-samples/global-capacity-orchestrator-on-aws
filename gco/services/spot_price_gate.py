@@ -96,16 +96,11 @@ class SpotPriceGate:
     def _client(self) -> Any:
         if self._ec2 is None:
             import boto3
-            from botocore.config import Config
+
+            from gco.aws_client_config import in_cluster_lookup_config
 
             self._ec2 = boto3.client(
-                "ec2",
-                region_name=self.region,
-                config=Config(
-                    connect_timeout=3,
-                    read_timeout=10,
-                    retries={"max_attempts": 2, "mode": "standard"},
-                ),
+                "ec2", region_name=self.region, config=in_cluster_lookup_config()
             )
         return self._ec2
 

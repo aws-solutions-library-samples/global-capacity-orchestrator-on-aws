@@ -15,12 +15,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import boto3
-from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from cli.config import GCOConfig, get_config
+from gco.aws_client_config import bedrock_runtime_config
 from gco.bedrock import (
-    BEDROCK_READ_TIMEOUT_SECONDS,
     BedrockResponseTruncatedError,
     build_bedrock_converse_options,
     extract_bedrock_converse_text,
@@ -608,7 +607,7 @@ class BedrockCapacityAdvisor:
         return self._session.client(
             "bedrock-runtime",
             region_name=self.bedrock_region(),
-            config=Config(read_timeout=BEDROCK_READ_TIMEOUT_SECONDS),
+            config=bedrock_runtime_config(),
         )
 
     def gather_capacity_data(
