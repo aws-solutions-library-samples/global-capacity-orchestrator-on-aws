@@ -48,9 +48,11 @@ Utility scripts for development, testing, and operations.
 | `live_release_validation/` | Checkpointed, explicitly authorized live deployment/recovery validation and sanitized reporting harness. See its [README](live_release_validation/README.md) for the layout and where a new check belongs. |
 | `upgrade_validation/` | Authorized live validation of `gco upgrade`: deploys the previous release with its own `gco` from a private clone, upgrades it to the checkout, verifies what the upgrade keeps and recreates, and tears it down. See its [README](upgrade_validation/README.md) for the layout and why it owns stacks by run tag. |
 
-> CI-only scripts live under [`.github/scripts/`](../.github/scripts/). In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
+> CI-only scripts live under [`.github/scripts/`](../.github/scripts/).
+> In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
 
-Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell). The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.
+Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell).
+The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.
 
 ## Usage
 
@@ -77,9 +79,13 @@ source ~/.zshrc   # or ~/.bashrc — the script prints which file it updated
 ./scripts/setup-dev-alias.sh --no-build
 ```
 
-Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory — no interactive session needed, and no separate build step. Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it). Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file). This is the onboarding path recommended in the [main README](../README.md).
+Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory — no interactive session needed, and no separate build step.
+Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it).
+Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file).
+This is the onboarding path recommended in the [main README](../README.md).
 
-The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build. It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.
+The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build.
+It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.
 
 ### Bump Version
 
@@ -104,7 +110,8 @@ alone (tests, CI configuration, Dockerfiles, generated diagrams, history).
 
 ### Test CDK Synthesis
 
-The [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) configuration matrix is exercised via pytest. Run it serially, as CI does, because concurrent in-process synths can race while staging shared CDK assets:
+The [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) configuration matrix is exercised via pytest.
+Run it serially, as CI does, because concurrent in-process synths can race while staging shared CDK assets:
 
 ```bash
 pytest tests/test_cdk_synthesis_matrix.py
@@ -112,7 +119,9 @@ pytest tests/test_cdk_synthesis_matrix.py
 
 ### Dump cdk-nag Findings
 
-Reach for this when the `unit:cdk:nag-compliance` CI job fails. It synthesizes every config the job checks (`NAG_CONFIGS` in `tests/_cdk_config_matrix.py`) with the full cdk-nag rule pack lineup attached and prints a compact, grouped summary of every unsuppressed finding. Exits 0 if clean, 1 otherwise.
+Reach for this when the `unit:cdk:nag-compliance` CI job fails.
+It synthesizes every config the job checks (`NAG_CONFIGS` in `tests/_cdk_config_matrix.py`) with the full cdk-nag rule pack lineup attached and prints a compact, grouped summary of every unsuppressed finding.
+Exits 0 if clean, 1 otherwise.
 
 ```bash
 python3 scripts/dump_nag_findings.py
@@ -126,7 +135,9 @@ pytest tests/test_nag_compliance.py -q
 
 ### Update the CDK Logical-ID Snapshot
 
-Run this when `tests/test_cdk_logical_ids.py` or `tests/test_cdk_synthesis_matrix.py` reports that the synthesized logical IDs differ from `tests/snapshots/cdk_logical_ids.json` and the change is intended. Read [CDK Logical IDs](../CONTRIBUTING.md#cdk-logical-ids) first: a stateful resource's logical ID must not change without a migration plan. Each configuration is one offline in-process synthesis of the whole app, and every difference from the recorded snapshot is printed before the file is written.
+Run this when `tests/test_cdk_logical_ids.py` or `tests/test_cdk_synthesis_matrix.py` reports that the synthesized logical IDs differ from `tests/snapshots/cdk_logical_ids.json` and the change is intended.
+Read [CDK Logical IDs](../CONTRIBUTING.md#cdk-logical-ids) first: a stateful resource's logical ID must not change without a migration plan.
+Each configuration is one offline in-process synthesis of the whole app, and every difference from the recorded snapshot is printed before the file is written.
 
 ```bash
 python3 scripts/update_cdk_logical_id_snapshot.py                           # every recorded configuration
@@ -164,7 +175,8 @@ python3 scripts/test_webhook_delivery.py
 
 ### Capture Mission Scaffolder Fixtures
 
-Captures raw Bedrock model output for the Mission scaffolder prompt across a curated cross-family model set (Anthropic Claude, [Amazon Nova](https://docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html), Meta Llama, Mistral, DeepSeek). Each captured response is checked into `tests/fixtures/scaffold_responses/` and replayed by `tests/test_scaffold_fixture_replay.py` on every CI run, so a regression that breaks one model is caught against every captured model on the next push.
+Captures raw Bedrock model output for the Mission scaffolder prompt across a curated cross-family model set (Anthropic Claude, [Amazon Nova](https://docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html), Meta Llama, Mistral, DeepSeek).
+Each captured response is checked into `tests/fixtures/scaffold_responses/` and replayed by `tests/test_scaffold_fixture_replay.py` on every CI run, so a regression that breaks one model is caught against every captured model on the next push.
 
 ```bash
 # Capture every default model against the canonical directive set
@@ -233,7 +245,9 @@ complete [maintenance runbook](../docs/MAINTENANCE.md#adding-a-new-instance-type
 
 ### MCP Install Smoke Test
 
-Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, self-contained MCP server. These are the same checks the `unit:mcp:install` CI job runs. Invoke it with the target environment interpreter so it exercises the installed package, not the working tree:
+Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, self-contained MCP server.
+These are the same checks the `unit:mcp:install` CI job runs.
+Invoke it with the target environment interpreter so it exercises the installed package, not the working tree:
 
 ```bash
 # After installing into an isolated environment, e.g.:
@@ -241,4 +255,6 @@ Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, s
 /tmp/gco/bin/python scripts/mcp_install_smoke.py
 ```
 
-It asserts the package imports from site-packages as a regular package (with an `__init__.py`, not a namespace package), and that importing it neither puts `gco_mcp/` on `sys.path` nor loads any of its modules under a bare name such as `server`. It also asserts the PyPI `mcp` SDK is not shadowed by the in-tree `gco_mcp` package, `gco_mcp.run_mcp.main` is callable, and the server resolves its own bundled, version-matched `gco` CLI. It exits non-zero with the failing checks listed if any invariant breaks.
+It asserts the package imports from site-packages as a regular package (with an `__init__.py`, not a namespace package), and that importing it neither puts `gco_mcp/` on `sys.path` nor loads any of its modules under a bare name such as `server`.
+It also asserts the PyPI `mcp` SDK is not shadowed by the in-tree `gco_mcp` package, `gco_mcp.run_mcp.main` is callable, and the server resolves its own bundled, version-matched `gco` CLI.
+It exits non-zero with the failing checks listed if any invariant breaks.

@@ -48,10 +48,17 @@ When you run `gco capacity recommend-region -i g5.xlarge`:
 
 `--backend hyperpod` and `--backend pcs` replace steps 2–4 with the backend's own ranking (`backends.py` reads the signals; `multi_region.py` scores them, lower is better):
 
-- **HyperPod**: only Regions whose stack publishes a HyperPod cluster qualify (with `--instance-type`, only those with an instance group of that type). 1000 points for each of: a cluster that is not `InService` with every group at its target count, a GPU pool known to be smaller than `--gpu-count`, a cluster SageMaker could not describe, a missing job-queue signal; then `queue depth × 10 + running jobs × 5` for the Region's shared job queue. Ties go to the larger GPU pool, then more nodes, then the Region name. Busy GPUs on HyperPod nodes are not visible from outside the cluster (the CloudWatch agent does not run on them and Kueue's usage has no API route), so the pool size and the Region's queue stand in for load.
-- **PCS**: only Regions whose stack publishes a PCS cluster qualify. 1000 points for a cluster that is not `ACTIVE` and for each source that could not be read, 500 when the compute node groups are at their maximum with no idle Slurm node, then `pending Slurm jobs × 10 + running Slurm jobs × 5`. Ties go to the larger headroom (instances the node groups may still launch), then more idle nodes, then the Region name. The Region's EKS job queue plays no part.
+- **HyperPod**: only Regions whose stack publishes a HyperPod cluster qualify (with `--instance-type`, only those with an instance group of that type).
+  1000 points for each of: a cluster that is not `InService` with every group at its target count, a GPU pool known to be smaller than `--gpu-count`, a cluster SageMaker could not describe, a missing job-queue signal; then `queue depth × 10 + running jobs × 5` for the Region's shared job queue.
+  Ties go to the larger GPU pool, then more nodes, then the Region name.
+  Busy GPUs on HyperPod nodes are not visible from outside the cluster (the CloudWatch agent does not run on them and Kueue's usage has no API route), so the pool size and the Region's queue stand in for load.
+- **PCS**: only Regions whose stack publishes a PCS cluster qualify.
+  1000 points for a cluster that is not `ACTIVE` and for each source that could not be read, 500 when the compute node groups are at their maximum with no idle Slurm node, then `pending Slurm jobs × 10 + running Slurm jobs × 5`.
+  Ties go to the larger headroom (instances the node groups may still launch), then more idle nodes, then the Region name.
+  The Region's EKS job queue plays no part.
 
-`gco jobs submit-sqs --auto-region` reads the manifest first (`placement.py`) and uses the HyperPod ranking for a manifest routed to HyperPod; `gco slurm submit --auto-region` uses the PCS ranking. Both fail when no Region runs the backend rather than queueing work where it could never start.
+`gco jobs submit-sqs --auto-region` reads the manifest first (`placement.py`) and uses the HyperPod ranking for a manifest routed to HyperPod; `gco slurm submit --auto-region` uses the PCS ranking.
+Both fail when no Region runs the backend rather than queueing work where it could never start.
 
 ## Adding a New Signal
 

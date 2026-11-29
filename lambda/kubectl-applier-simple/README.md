@@ -1,6 +1,7 @@
 # Kubectl Applier Simple
 
-Applies Kubernetes manifests to [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) deployment. Pure Python implementation using the `kubernetes` client library — no Docker or kubectl binary required.
+Applies Kubernetes manifests to [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) deployment.
+Pure Python implementation using the `kubernetes` client library — no Docker or kubectl binary required.
 
 ## Table of Contents
 

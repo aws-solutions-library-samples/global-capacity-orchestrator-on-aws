@@ -15,13 +15,15 @@ Committed output that a test compares with a fresh run. A snapshot is regenerate
 
 ## CDK Logical IDs
 
-`cdk_logical_ids.json` records every stack's logical IDs and resource types for each configuration that `SNAPSHOT_CONFIGS` in `tests/_cdk_logical_ids.py` names, as the offline in-process synthesis of the whole app (`tests/_cdk_app_builder.py`) produces them. The configurations are entries of `tests/_cdk_config_matrix.py`, and the comments in `SNAPSHOT_CONFIGS` say why each one is recorded.
+`cdk_logical_ids.json` records every stack's logical IDs and resource types for each configuration that `SNAPSHOT_CONFIGS` in `tests/_cdk_logical_ids.py` names, as the offline in-process synthesis of the whole app (`tests/_cdk_app_builder.py`) produces them.
+The configurations are entries of `tests/_cdk_config_matrix.py`, and the comments in `SNAPSHOT_CONFIGS` say why each one is recorded.
 
 - `base` holds the shipped `cdk.json` configuration in full: `stacks` maps each stack name to its logical IDs and their resource types.
 - `variants` holds every other configuration as its difference from the base: `added` and `removed` list, per stack, the logical IDs the configuration adds or lacks (a logical ID whose type changes is in both), and `removed_stacks` names the base's stacks it does not synthesize.
 
 A change to resources that every configuration synthesizes therefore changes the base alone.
 
-The file holds no account ID and no asset hash. CDK appends an MD5 of the resource's own configuration to the logical ID of an API Gateway deployment and of a Lambda function version, so that a change creates a new one; the file records that suffix as `<content-hash>`.
+The file holds no account ID and no asset hash.
+CDK appends an MD5 of the resource's own configuration to the logical ID of an API Gateway deployment and of a Lambda function version, so that a change creates a new one; the file records that suffix as `<content-hash>`.
 
 See [CDK Logical IDs](../../CONTRIBUTING.md#cdk-logical-ids) for when to regenerate the file and what a stateful resource needs before its logical ID may change.

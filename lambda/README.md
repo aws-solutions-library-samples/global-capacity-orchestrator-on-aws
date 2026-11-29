@@ -1,6 +1,7 @@
 # Lambda Functions
 
-[AWS Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) functions that power GCO's infrastructure layer. These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stacks and handle cluster operations, API routing, security, and cross-region coordination.
+[AWS Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) functions that power GCO's infrastructure layer.
+These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stacks and handle cluster operations, API routing, security, and cross-region coordination.
 
 ## Table of Contents
 

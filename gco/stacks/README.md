@@ -1,6 +1,7 @@
 # CDK Stacks
 
-[AWS CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack definitions that create the GCO cloud infrastructure. Each stack is a self-contained unit that can be deployed independently (respecting dependency order).
+[AWS CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack definitions that create the GCO cloud infrastructure.
+Each stack is a self-contained unit that can be deployed independently (respecting dependency order).
 
 ## Table of Contents
 
@@ -12,7 +13,10 @@
 
 ## Overview
 
-GCO has seven stack types: global state plus optional commercial-partition routing, the global API and backend PKI, per-region workload infrastructure, always-deployed per-region aggregation bridges, optional per-region persistent buckets that `gco upgrade` leaves standing, cross-region monitoring, and an optional analytics environment. Direct regional access is optional in `aws` and required elsewhere. Dependencies—not construction order in `app.py`—determine deployment sequencing. Each regional stack creates one [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) cluster, internal application load balancer, storage layer, [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) functions, and platform images.
+GCO has seven stack types: global state plus optional commercial-partition routing, the global API and backend PKI, per-region workload infrastructure, always-deployed per-region aggregation bridges, optional per-region persistent buckets that `gco upgrade` leaves standing, cross-region monitoring, and an optional analytics environment.
+Direct regional access is optional in `aws` and required elsewhere.
+Dependencies—not construction order in `app.py`—determine deployment sequencing.
+Each regional stack creates one [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) cluster, internal application load balancer, storage layer, [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) functions, and platform images.
 
 ## Stack Dependency Order
 

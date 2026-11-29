@@ -1,6 +1,7 @@
 # Helm Installer
 
-Installs and manages Helm charts on [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) deployment. Supports KEDA, Volcano, KubeRay, Kueue, and more.
+Installs and manages Helm charts on [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) deployment.
+Supports KEDA, Volcano, KubeRay, Kueue, and more.
 
 ## Table of Contents
 
@@ -34,14 +35,22 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
 1. Lists and stops every visible create/update convergence execution, then repeats that cancellation on each 15-second completion poll to catch executions omitted by [Step Functions](https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html)' eventually consistent listing.
 2. Always waits 16 minutes so any [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) invocation already in flight reaches its hard 15-minute limit.
 3. Scales `gco-system/health-monitor` to zero and waits for all replicas to terminate, preventing endpoint-registry recreation during teardown.
-4. Uninstalls charts in reverse install order while the EKS API and Helm installer access entry still exist. Each serialized uninstall has a two-minute Helm deadline and 150-second subprocess cap so all supported releases fit within CloudFormation's one-hour custom-resource ceiling.
-5. Only after synchronous teardown succeeds does CloudFormation deregister the [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) from [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html), delete its [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) registry entry, and remove the convergence trigger/EKS access.
+4. Uninstalls charts in reverse install order while the EKS API and Helm installer access entry still exist.
+   Each serialized uninstall has a two-minute Helm deadline and 150-second subprocess cap so all supported releases fit within CloudFormation's one-hour custom-resource ceiling.
+5. Only after synchronous teardown succeeds does CloudFormation deregister the [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) from [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html),
+   delete its [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) registry entry, and remove the convergence trigger/EKS access.
 
-Helm's explicit `release: not found` result is idempotent success; generic `not found` output is not. Every other uninstall error is returned as a CloudFormation failure so teardown cannot silently leave live releases or external resources behind. Transient failures can be retried by retrying stack deletion after the underlying Kubernetes condition is resolved.
+Helm's explicit `release: not found` result is idempotent success; generic `not found` output is not.
+Every other uninstall error is returned as a CloudFormation failure so teardown cannot silently leave live releases or external resources behind.
+Transient failures can be retried by retrying stack deletion after the underlying Kubernetes condition is resolved.
 
 ### Custom-resource cleanup before an uninstall
 
-KEDA, Kueue, Argo CD, Crossplane and the Slinky Slurm cluster (`CHART_CUSTOM_RESOURCE_API_GROUPS` in `handler.py`) have controllers that put finalizers on their custom resources. Before uninstalling one of them, on a stack delete or on a deploy with the chart disabled, the installer deletes every object of the chart's API groups and waits for the controller to clear the finalizers (if a delete stalls it strips them and retries once), so Helm never removes a controller whose objects still need it. The cleanup runs only when `helm status` finds GCO's release: a disabled chart goes through the uninstall on every deploy, and without GCO's release the objects of those groups belong to an installation GCO does not manage, so nothing is deleted. A `helm status` failure other than Helm's `release: not found` fails the uninstall. Argo CD's cleanup stays in its release namespace and skips cluster-scoped types, because GCO's Argo CD reconciles only that namespace and `argoproj.io` is also the group of Argo Workflows, Rollouts and Events.
+KEDA, Kueue, Argo CD, Crossplane and the Slinky Slurm cluster (`CHART_CUSTOM_RESOURCE_API_GROUPS` in `handler.py`) have controllers that put finalizers on their custom resources.
+Before uninstalling one of them, on a stack delete or on a deploy with the chart disabled, the installer deletes every object of the chart's API groups and waits for the controller to clear the finalizers (if a delete stalls it strips them and retries once), so Helm never removes a controller whose objects still need it.
+The cleanup runs only when `helm status` finds GCO's release: a disabled chart goes through the uninstall on every deploy, and without GCO's release the objects of those groups belong to an installation GCO does not manage, so nothing is deleted.
+A `helm status` failure other than Helm's `release: not found` fails the uninstall.
+Argo CD's cleanup stays in its release namespace and skips cluster-scoped types, because GCO's Argo CD reconciles only that namespace and `argoproj.io` is also the group of Argo Workflows, Rollouts and Events.
 
 ## Packaging
 

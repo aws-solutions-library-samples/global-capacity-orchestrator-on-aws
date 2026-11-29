@@ -26,7 +26,8 @@
 
 ## What You're About to See
 
-Global Capacity Orchestrator (GCO) is a production-ready platform that submits GPU workloads across any number of SDK-known AWS Regions in one partition. This commercial `aws` demo uses EKS Auto Mode, Global Accelerator, and API Gateway; other partitions omit Global Accelerator and use IAM-authenticated regional API bridges for workload traffic.
+Global Capacity Orchestrator (GCO) is a production-ready platform that submits GPU workloads across any number of SDK-known AWS Regions in one partition.
+This commercial `aws` demo uses EKS Auto Mode, Global Accelerator, and API Gateway; other partitions omit Global Accelerator and use IAM-authenticated regional API bridges for workload traffic.
 
 This document walks through the live demo so you can follow along or replicate it in your own account afterward.
 
@@ -88,7 +89,9 @@ gco stacks status gco-us-east-1 --region us-east-1
 
 Note: Full deployment takes under 60 minutes via `gco stacks deploy-all -y`. For the demo, infrastructure is pre-deployed.
 
-**Important:** By default, EKS clusters are deployed with `endpoint_access: PRIVATE`, meaning kubectl can only reach the API server from within the VPC. For the demo, we temporarily switch to `PUBLIC_AND_PRIVATE` so we can run kubectl from a local machine. To do this before the demo:
+**Important:** By default, EKS clusters are deployed with `endpoint_access: PRIVATE`, meaning kubectl can only reach the API server from within the VPC.
+For the demo, we temporarily switch to `PUBLIC_AND_PRIVATE` so we can run kubectl from a local machine.
+To do this before the demo:
 
 ```bash
 python3 -c "
@@ -137,7 +140,9 @@ This is a standard Kubernetes Job that requests `nvidia.com/gpu: 1`. Nothing GCO
 gco jobs submit-sqs examples/gpu-job.yaml --auto-region
 ```
 
-What just happened: the CLI analyzed capacity across all configured regions, selected the best one, and placed the job manifest on that region's SQS queue. The queue processor — a KEDA ScaledJob running in each cluster — automatically picks up the message and applies the manifest to Kubernetes. No manual intervention needed.
+What just happened: the CLI analyzed capacity across all configured regions, selected the best one, and placed the job manifest on that region's SQS queue.
+The queue processor — a KEDA ScaledJob running in each cluster — automatically picks up the message and applies the manifest to Kubernetes.
+No manual intervention needed.
 
 **Verify it was queued and picked up:**
 
@@ -265,7 +270,10 @@ gco inference deploy vllm-demo \
   --extra-args '--model' --extra-args 'facebook/opt-125m'
 ```
 
-Omitting `-r` deploys to every configured Region, keeping endpoint availability consistent. In this commercial `aws` demo that also makes Global Accelerator routing safe. The inference_monitor in each Region picks up the DynamoDB record and creates the Kubernetes Deployment and internal ClusterIP Service. The shared Gateway API `HTTPRoute` sends `/inference/*` through the dedicated authenticated inference proxy before it reaches that Service; no endpoint-specific route is created.
+Omitting `-r` deploys to every configured Region, keeping endpoint availability consistent.
+In this commercial `aws` demo that also makes Global Accelerator routing safe.
+The inference_monitor in each Region picks up the DynamoDB record and creates the Kubernetes Deployment and internal ClusterIP Service.
+The shared Gateway API `HTTPRoute` sends `/inference/*` through the dedicated authenticated inference proxy before it reaches that Service; no endpoint-specific route is created.
 
 **Check status and invoke:**
 
@@ -340,7 +348,8 @@ gco queue stats
 
 ## Demo Segment 7: AWS Trainium and Inferentia (~2 min)
 
-GCO includes built-in support for AWS Trainium and Inferentia accelerators. These are purpose-built ML chips that use the Neuron SDK instead of CUDA, offering lower cost for training and inference workloads.
+GCO includes built-in support for AWS Trainium and Inferentia accelerators.
+These are purpose-built ML chips that use the Neuron SDK instead of CUDA, offering lower cost for training and inference workloads.
 
 **Submit a job on Inferentia (cost-optimized inference):**
 
@@ -435,7 +444,9 @@ User ──► API Gateway (IAM/SigV4 Auth)
   └────────────────┘  └────────────────┘  └────────────────┘
 ```
 
-Other AWS partitions omit Global Accelerator; users call the selected Region's IAM-authenticated regional API Gateway, whose VPC Lambda reaches the same internal ALB. Each Region runs an independent EKS Auto Mode cluster with GPU nodepools, shared storage, health monitoring, SQS job queues with automatic processing, inference endpoint reconciliation, and manifest processing. Adding an SDK-known Region in the deployment's partition is a one-line config change and a redeploy.
+Other AWS partitions omit Global Accelerator; users call the selected Region's IAM-authenticated regional API Gateway, whose VPC Lambda reaches the same internal ALB.
+Each Region runs an independent EKS Auto Mode cluster with GPU nodepools, shared storage, health monitoring, SQS job queues with automatic processing, inference endpoint reconciliation, and manifest processing.
+Adding an SDK-known Region in the deployment's partition is a one-line config change and a redeploy.
 
 ---
 

@@ -1,6 +1,7 @@
 # Analytics Cleanup Lambda
 
-[CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resource handler that runs during `gco-analytics` stack deletion. Removes resources that CloudFormation can't delete on its own because they were created at runtime (not in the template).
+[CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resource handler that runs during `gco-analytics` stack deletion.
+Removes resources that CloudFormation can't delete on its own because they were created at runtime (not in the template).
 
 ## Table of Contents
 
@@ -27,8 +28,10 @@ On **Create** or **Update**: no-op (returns SUCCESS immediately).
 
 ## Why it's needed
 
-- **Apps, spaces and user profiles** are created at runtime, the profiles by the presigned-URL [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) at first login (not by CloudFormation). CloudFormation can't delete the SageMaker domain while profiles exist.
-- **EFS access points** are created by the presigned-URL Lambda for per-user home directories. EFS requires a file system's access points and mount targets deleted before `DeleteFileSystem` ([Deleting EFS file systems](https://docs.aws.amazon.com/efs/latest/ug/delete-efs-fs.html)), and CloudFormation deletes the Studio file system after this custom resource.
+- **Apps, spaces and user profiles** are created at runtime, the profiles by the presigned-URL [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) at first login (not by CloudFormation).
+  CloudFormation can't delete the SageMaker domain while profiles exist.
+- **EFS access points** are created by the presigned-URL Lambda for per-user home directories.
+  EFS requires a file system's access points and mount targets deleted before `DeleteFileSystem` ([Deleting EFS file systems](https://docs.aws.amazon.com/efs/latest/ug/delete-efs-fs.html)), and CloudFormation deletes the Studio file system after this custom resource.
 - **The SageMaker-managed home file system and NFS security groups** are created by SageMaker, outside the template; the security groups would block the VPC delete.
 
 Without this cleanup, `cdk destroy gco-analytics` would fail with "domain has active user profiles", on the Studio file system, or on the VPC.
@@ -44,7 +47,8 @@ Without this cleanup, `cdk destroy gco-analytics` would fail with "domain has ac
 
 ## IAM permissions required
 
-The stack grants these through a customer-managed policy (`CleanupFunctionPolicy` in `gco/stacks/analytics_stack.py`), so the grant outlives the custom resource's run. Each statement names what the handler touches as far as the template knows it (`<region>`, `<account>` and `<domain-id>` are the stack's own):
+The stack grants these through a customer-managed policy (`CleanupFunctionPolicy` in `gco/stacks/analytics_stack.py`), so the grant outlives the custom resource's run.
+Each statement names what the handler touches as far as the template knows it (`<region>`, `<account>` and `<domain-id>` are the stack's own):
 
 | Actions | Resource |
 |---------|----------|
@@ -59,7 +63,8 @@ The stack grants these through a customer-managed policy (`CleanupFunctionPolicy
 
 ## Error handling
 
-- If an app, space or user profile fails to delete or does not drain in time, the handler raises: the custom resource fails and CloudFormation stops before the domain delete, which would fail on them. Retry the stack delete once the cause is fixed.
+- If an app, space or user profile fails to delete or does not drain in time, the handler raises: the custom resource fails and CloudFormation stops before the domain delete, which would fail on them.
+  Retry the stack delete once the cause is fixed.
 - Failures in the EFS policy, access-point, managed-EFS and security-group steps are logged and do not fail the custom resource.
 - Every error is collected and logged as one warning for operator visibility.
 

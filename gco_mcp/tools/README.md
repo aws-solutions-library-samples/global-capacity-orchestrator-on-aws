@@ -54,7 +54,9 @@ table is hand-written.
 
 ## Tool Reference
 
-Every registered MCP tool, grouped by module, with a one-line description from the tool docstring. Tools marked `(gated)` in the [Files](#files) table register only when their feature flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set; this reference lists the full set. `tests/test_docs_coverage.py` fails if a registered tool is missing from this section.
+Every registered MCP tool, grouped by module, with a one-line description from the tool docstring.
+Tools marked `(gated)` in the [Files](#files) table register only when their feature flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set; this reference lists the full set.
+`tests/test_docs_coverage.py` fails if a registered tool is missing from this section.
 
 ### `analytics.py`
 

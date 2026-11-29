@@ -67,7 +67,8 @@ evaluates the same app; deletion itself does not depend on them, since
 
 ![GCO Autopilot with OpenCode](autopilot-opencode.gif)
 
-*A real `gco autopilot --engine opencode --no-companions` session on Amazon Bedrock (Moonshot AI's Kimi K3), recorded with a least-privilege profile: only the GCO MCP `find_docs`/`read_resource` tools, every built-in OpenCode tool denied through OpenCode's own `OPENCODE_CONFIG_CONTENT` permission override, and any permission prompt fails the recording ([docs](../docs/AUTOPILOT.md) · [re-record](record_autopilot.sh), `DEMO_ENGINE=opencode DEMO_MODE=live`).*
+*A real `gco autopilot --engine opencode --no-companions` session on Amazon Bedrock (Moonshot AI's Kimi K3), recorded with a least-privilege profile:
+only the GCO MCP `find_docs`/`read_resource` tools, every built-in OpenCode tool denied through OpenCode's own `OPENCODE_CONFIG_CONTENT` permission override, and any permission prompt fails the recording ([docs](../docs/AUTOPILOT.md) · [re-record](record_autopilot.sh), `DEMO_ENGINE=opencode DEMO_MODE=live`).*
 
 </details>
 
@@ -170,9 +171,12 @@ ceiling, review the new asset before updating
 
 **DEMO_WALKTHROUGH** covers the core platform: deploying stacks, submitting jobs, health monitoring, the authenticated API, and multi-region routing. Good for a general technical audience.
 
-**INFERENCE_WALKTHROUGH** focuses on the inference serving feature: deploying vLLM endpoints, invoking through [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html), scaling, autoscaling with HPA, rolling image updates, stop/start, model weight management, and Valkey caching. Best for ML/AI-focused audiences.
+**INFERENCE_WALKTHROUGH** focuses on the inference serving feature: deploying vLLM endpoints, invoking through [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html), scaling, autoscaling with HPA, rolling image updates, stop/start, model weight management, and Valkey caching.
+Best for ML/AI-focused audiences.
 
-**live_demo.sh** is an automated terminal script for live presentations. It detects which features are enabled in `cdk.json` and runs through costs, schedulers, storage, and caching with narrated output. See [LIVE_DEMO.md](LIVE_DEMO.md) for full docs.
+**live_demo.sh** is an automated terminal script for live presentations.
+It detects which features are enabled in `cdk.json` and runs through costs, schedulers, storage, and caching with narrated output.
+See [LIVE_DEMO.md](LIVE_DEMO.md) for full docs.
 
 All walkthroughs can be run independently. The inference walkthrough assumes infrastructure is already deployed.
 

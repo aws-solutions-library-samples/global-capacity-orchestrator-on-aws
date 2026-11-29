@@ -1,6 +1,7 @@
 # GCO Services
 
-Runtime services and shared support modules used by the in-cluster GCO control plane. The HTTP applications are `health_api.py`, `manifest_api.py`, `inference_api.py`, and `cost_api.py`; loop-based workers and shared modules are listed alongside them so this file remains the authoritative package inventory.
+Runtime services and shared support modules used by the in-cluster GCO control plane.
+The HTTP applications are `health_api.py`, `manifest_api.py`, `inference_api.py`, and `cost_api.py`; loop-based workers and shared modules are listed alongside them so this file remains the authoritative package inventory.
 
 ## Module Inventory
 
@@ -73,10 +74,13 @@ The `api_routes/` package splits the manifest and inference applications into fo
 
 ## HTTP Clients, TLS, and Tracing
 
-- Outbound HTTP uses [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette's `TestClient` prefers it). The PD proxy is the one exception: it runs on the upstream vLLM image and falls back to that image's `httpx`.
-- In-cluster HTTPS clients take `verify=` from `internal_tls` and set it on the transport (`httpx2.AsyncHTTPTransport` / `HTTPTransport`), because a client given `transport=` ignores its own TLS settings. Only `https` URLs need the CA bundle; an `http://` override for kind or local runs does not.
+- Outbound HTTP uses [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette's `TestClient` prefers it).
+  The PD proxy is the one exception: it runs on the upstream vLLM image and falls back to that image's `httpx`.
+- In-cluster HTTPS clients take `verify=` from `internal_tls` and set it on the transport (`httpx2.AsyncHTTPTransport` / `HTTPTransport`), because a client given `transport=` ignores its own TLS settings.
+  Only `https` URLs need the CA bundle; an `http://` override for kind or local runs does not.
 - The two relaying proxies (inference proxy, PD proxy) remove the client's default `Accept-Encoding`, so only an encoding the caller asked for reaches the model and the bytes they relay are exactly what the caller negotiated.
-- The four FastAPI apps call `tracing.configure_tracing("<service>")` and `tracing.instrument_fastapi_app(app)` where the app is built and `tracing.shutdown_tracing()` in their lifespan; in-cluster clients wrap their transport with `tracing.wrap_async_transport` / `wrap_sync_transport`. See [`docs/MONITORING.md`](../../docs/MONITORING.md#distributed-tracing).
+- The four FastAPI apps call `tracing.configure_tracing("<service>")` and `tracing.instrument_fastapi_app(app)` where the app is built and `tracing.shutdown_tracing()` in their lifespan; in-cluster clients wrap their transport with `tracing.wrap_async_transport` / `wrap_sync_transport`.
+  See [`docs/MONITORING.md`](../../docs/MONITORING.md#distributed-tracing).
 
 ## How Services Are Deployed
 

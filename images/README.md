@@ -1,6 +1,7 @@
 # Images
 
-Screenshots and visual assets for Global Capacity Orchestrator (GCO) documentation. Generated infrastructure diagrams live under [`diagrams/infra_diagrams/`](../diagrams/infra_diagrams/README.md) and generated code flowcharts live under [`diagrams/code_diagrams/`](../diagrams/code_diagrams/README.md); keeping generated diagrams beside their tooling prevents unsourced architecture images from drifting.
+Screenshots and visual assets for Global Capacity Orchestrator (GCO) documentation.
+Generated infrastructure diagrams live under [`diagrams/infra_diagrams/`](../diagrams/infra_diagrams/README.md) and generated code flowcharts live under [`diagrams/code_diagrams/`](../diagrams/code_diagrams/README.md); keeping generated diagrams beside their tooling prevents unsourced architecture images from drifting.
 
 ## Table of Contents
 
@@ -23,7 +24,10 @@ The mark is a G whose crossbar doubles as a radar sweep, with an orange C and a 
 | [gco-logo-dark.svg](gco-logo-dark.svg) | The same mark recoloured for dark backgrounds; the README header in GitHub's dark mode |
 | [gco-icon.svg](gco-icon.svg) | The mark on a dark rounded tile, which reads on light and dark backgrounds; the wiki's header logo and favicon |
 
-The orange is the wiki theme's deep orange: `#F4511F`, or `#FF6E42` on dark backgrounds. The ink is `#171B26`, or `#F2F4F7` on dark backgrounds. Every file is drawn from filled paths and rectangles only, and is listed with a size limit in the SVG content policy, [`.github/scripts/validate_svg_assets.py`](../.github/scripts/validate_svg_assets.py). Edit the path data directly and keep to the policy's elements and attributes; exports from drawing tools usually add groups, transforms, styles or editor namespaces, which the policy rejects.
+The orange is the wiki theme's deep orange: `#F4511F`, or `#FF6E42` on dark backgrounds.
+The ink is `#171B26`, or `#F2F4F7` on dark backgrounds.
+Every file is drawn from filled paths and rectangles only, and is listed with a size limit in the SVG content policy, [`.github/scripts/validate_svg_assets.py`](../.github/scripts/validate_svg_assets.py).
+Edit the path data directly and keep to the policy's elements and attributes; exports from drawing tools usually add groups, transforms, styles or editor namespaces, which the policy rejects.
 
 ## Reference Architecture Diagrams
 
@@ -46,7 +50,8 @@ figure in the top-level README in step with its badges.
 
 ## MCP Server Screenshots
 
-Screenshots demonstrating the GCO MCP server integration with Kiro. Tool counts shown inside historical screenshots are illustrative; the live, feature-flag-aware counts are documented in [`gco_mcp/README.md`](../gco_mcp/README.md).
+Screenshots demonstrating the GCO MCP server integration with Kiro.
+Tool counts shown inside historical screenshots are illustrative; the live, feature-flag-aware counts are documented in [`gco_mcp/README.md`](../gco_mcp/README.md).
 
 | Image | Description |
 |-------|-------------|

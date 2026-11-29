@@ -262,7 +262,8 @@ modules = [
 [[category]]
 title = "MCP Server Tests"
 intro = '''
-The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag. Running the full set takes about a minute and gives end-to-end confidence in the tool surface without needing AWS credentials.
+The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag.
+Running the full set takes about a minute and gives end-to-end confidence in the tool surface without needing AWS credentials.
 '''
 modules = [
     "test_mcp_*.py",
@@ -332,7 +333,9 @@ modules = [
 [[category]]
 title = "Codebase Guardrail Tests"
 intro = '''
-Static analysis tests act as guardrails against regressions in specific drift directions: Python-3.15 deprecation surface re-appearing in production code, spec / planning-document references leaking into production code or human-facing docs, stale CVE suppressions in `.pip-audit-ignore` or `.trivyignore` outliving their expiration date, CI-config path references (CodeQL scan paths, coverage `--cov` targets, coverage source) outliving a package rename, MCP tools drifting out of sync with the CLI they wrap (invalid command paths / flags) or with the tool counts quoted in the docs, OS-base container images shipping without a build-time security upgrade, Helm chart pins in `charts.yaml` that no longer resolve to an installable chart at the pinned version, and trailing comments drifting out of the column an aligned block padded them into.
+Static analysis tests act as guardrails against regressions in specific drift directions:
+Python-3.15 deprecation surface re-appearing in production code, spec / planning-document references leaking into production code or human-facing docs, stale CVE suppressions in `.pip-audit-ignore` or `.trivyignore` outliving their expiration date, CI-config path references (CodeQL scan paths, coverage `--cov` targets, coverage source) outliving a package rename,
+MCP tools drifting out of sync with the CLI they wrap (invalid command paths / flags) or with the tool counts quoted in the docs, OS-base container images shipping without a build-time security upgrade, Helm chart pins in `charts.yaml` that no longer resolve to an installable chart at the pinned version, and trailing comments drifting out of the column an aligned block padded them into.
 '''
 modules = [
     "test_accelerator_catalog.py",

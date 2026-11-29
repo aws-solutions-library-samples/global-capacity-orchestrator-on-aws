@@ -68,7 +68,8 @@ python -m pytest -m mission_e2e --timeout=30
 command timeout 30 python -m pytest -m mission_e2e
 ```
 
-Every test wires a stub dispatcher and a `FilesystemBackend(root=tmp_path)` so the suite runs offline — no AWS credentials, no network, no real LLM. The full set completes in well under 30 seconds on a fresh checkout.
+Every test wires a stub dispatcher and a `FilesystemBackend(root=tmp_path)` so the suite runs offline — no AWS credentials, no network, no real LLM.
+The full set completes in well under 30 seconds on a fresh checkout.
 
 ## Test Organization
 
@@ -394,7 +395,8 @@ actually deploy anything, hit AWS, or spawn long-running subprocesses.
 
 ### MCP Server Tests
 
-The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag. Running the full set takes about a minute and gives end-to-end confidence in the tool surface without needing AWS credentials.
+The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag.
+Running the full set takes about a minute and gives end-to-end confidence in the tool surface without needing AWS credentials.
 
 | File | Description |
 |------|-------------|
@@ -522,7 +524,9 @@ Image-registry tests cover the CLI side (`cli/images.py::ImageManager`), the glo
 
 ### Codebase Guardrail Tests
 
-Static analysis tests act as guardrails against regressions in specific drift directions: Python-3.15 deprecation surface re-appearing in production code, spec / planning-document references leaking into production code or human-facing docs, stale CVE suppressions in `.pip-audit-ignore` or `.trivyignore` outliving their expiration date, CI-config path references (CodeQL scan paths, coverage `--cov` targets, coverage source) outliving a package rename, MCP tools drifting out of sync with the CLI they wrap (invalid command paths / flags) or with the tool counts quoted in the docs, OS-base container images shipping without a build-time security upgrade, Helm chart pins in `charts.yaml` that no longer resolve to an installable chart at the pinned version, and trailing comments drifting out of the column an aligned block padded them into.
+Static analysis tests act as guardrails against regressions in specific drift directions:
+Python-3.15 deprecation surface re-appearing in production code, spec / planning-document references leaking into production code or human-facing docs, stale CVE suppressions in `.pip-audit-ignore` or `.trivyignore` outliving their expiration date, CI-config path references (CodeQL scan paths, coverage `--cov` targets, coverage source) outliving a package rename,
+MCP tools drifting out of sync with the CLI they wrap (invalid command paths / flags) or with the tool counts quoted in the docs, OS-base container images shipping without a build-time security upgrade, Helm chart pins in `charts.yaml` that no longer resolve to an installable chart at the pinned version, and trailing comments drifting out of the column an aligned block padded them into.
 
 | File | Description |
 |------|-------------|
@@ -948,39 +952,57 @@ contract.
 
 The cdk.json configuration matrix — the set of overlays users can pick from (multi-region, FSx on/off, all feature toggles, resource threshold values, helm chart enable/disable, etc.) — lives in `tests/_cdk_config_matrix.CONFIGS` and is the single source of truth shared between two test surfaces:
 
-1. **`tests/test_cdk_synthesis_matrix.py`** builds the full CDK app in-process against every entry in `CONFIGS` and runs `app.synth()` serially. Serial execution avoids shared CDK asset-staging races while catching synth-time breakage, hardcoded regions, missing conditional guards, and broken feature-flag interactions. The same synthesis compares the logical IDs of the configurations `tests/_cdk_logical_ids.SNAPSHOT_CONFIGS` names with `tests/snapshots/cdk_logical_ids.json` and checks that every other configuration's stateful resources are recorded there (see [CDK Logical IDs](../CONTRIBUTING.md#cdk-logical-ids)). Run locally or in CI:
+1. **`tests/test_cdk_synthesis_matrix.py`** builds the full CDK app in-process against every entry in `CONFIGS` and runs `app.synth()` serially.
+   Serial execution avoids shared CDK asset-staging races while catching synth-time breakage, hardcoded regions, missing conditional guards, and broken feature-flag interactions.
+   The same synthesis compares the logical IDs of the configurations `tests/_cdk_logical_ids.SNAPSHOT_CONFIGS` names with `tests/snapshots/cdk_logical_ids.json` and checks that every other configuration's stateful resources are recorded there (see [CDK Logical IDs](../CONTRIBUTING.md#cdk-logical-ids)).
+   Run locally or in CI:
 
     ```bash
     pytest tests/test_cdk_synthesis_matrix.py
     ```
 
-2. **`tests/test_nag_compliance.py`** runs the full CDK app in-process against the IAM-relevant subset (`NAG_CONFIGS`) and asserts zero unsuppressed cdk-nag findings across five rule packs (AwsSolutions, HIPAA Security, NIST 800-53 R5, PCI DSS 3.2.1, Serverless). This is the gate that prevents a user from hitting a cdk-nag error at `cdk deploy` time on a config CI hasn't already validated. See [cdk-nag Compliance Testing](#cdk-nag-compliance-testing) below for details.
+2. **`tests/test_nag_compliance.py`** runs the full CDK app in-process against the IAM-relevant subset (`NAG_CONFIGS`) and asserts zero unsuppressed cdk-nag findings across five rule packs (AwsSolutions, HIPAA Security, NIST 800-53 R5, PCI DSS 3.2.1, Serverless).
+   This is the gate that prevents a user from hitting a cdk-nag error at `cdk deploy` time on a config CI hasn't already validated.
+   See [cdk-nag Compliance Testing](#cdk-nag-compliance-testing) below for details.
 
-Sharing the matrix is deliberate — divergence between the two lists is how we ended up with an `AwsSolutions-IAM5` error on a user's `gco-us-east-1` deploy that neither tool had exercised. Adding a new cdk.json knob means adding one entry to `tests/_cdk_config_matrix.py` and both tests pick it up. The two also share one stack builder, `tests/_cdk_app_builder.py::build_all_stacks`, with the project-name scoping and analytics property suites; `tests/test_cdk_harness_contract.py` fails if it stops constructing every stack `app.py` constructs, with the same keyword arguments and stack calls, or if another function builds the whole app. A builder that skipped the regional API bridge stacks is how the same-Region auth-secret finding in PR #461 reached a user.
+Sharing the matrix is deliberate — divergence between the two lists is how we ended up with an `AwsSolutions-IAM5` error on a user's `gco-us-east-1` deploy that neither tool had exercised.
+Adding a new cdk.json knob means adding one entry to `tests/_cdk_config_matrix.py` and both tests pick it up.
+The two also share one stack builder, `tests/_cdk_app_builder.py::build_all_stacks`, with the project-name scoping and analytics property suites; `tests/test_cdk_harness_contract.py` fails if it stops constructing every stack `app.py` constructs, with the same keyword arguments and stack calls, or if another function builds the whole app.
+A builder that skipped the regional API bridge stacks is how the same-Region auth-secret finding in PR #461 reached a user.
 
 ## cdk-nag Compliance Testing
 
-The cdk-nag rule packs that block production deploys (AwsSolutions-IAM5 wildcards, Serverless-LambdaTracing, etc.) are enforced by `tests/test_nag_compliance.py` across every `cdk.json` configuration in the shared matrix. If the test is green, every config the user can pick has been verified to produce zero unsuppressed findings.
+The cdk-nag rule packs that block production deploys (AwsSolutions-IAM5 wildcards, Serverless-LambdaTracing, etc.) are enforced by `tests/test_nag_compliance.py` across every `cdk.json` configuration in the shared matrix.
+If the test is green, every config the user can pick has been verified to produce zero unsuppressed findings.
 
-**Why this exists:** `cdk synth --quiet` exits 0 even when unsuppressed findings exist, and we shipped a regional-stack `AwsSolutions-IAM5` finding on the auth-secret ARN to v0.1.0 that only surfaced when a user ran `cdk deploy gco-us-east-1` for the first time. The CI matrix at that point only ran `cdk synth --quiet` and called exit 0 success — the finding slipped through.
+**Why this exists:** `cdk synth --quiet` exits 0 even when unsuppressed findings exist, and we shipped a regional-stack `AwsSolutions-IAM5` finding on the auth-secret ARN to v0.1.0 that only surfaced when a user ran `cdk deploy gco-us-east-1` for the first time.
+The CI matrix at that point only ran `cdk synth --quiet` and called exit 0 success — the finding slipped through.
 
 **How it works:**
 
-- cdk-nag v3 runs as a CDK **policy-validation plugin** (`IPolicyValidationPlugin`) rather than an `IAspect`. `app.synth()` writes every unacknowledged finding to `validation-report.json` in the cloud assembly directory (and does **not** raise on findings), so the test reads that report to assert on findings programmatically.
-- `tests/test_nag_compliance.py` parameterizes over the IAM-relevant `NAG_CONFIGS` subset, builds the complete CDK app (Global, API Gateway, a Regional and a regional API bridge stack per Region, Monitoring, and Analytics when enabled) the same way `app.py` does through `tests/_cdk_app_builder.py`, registers all five rule packs via `cdk.Validations.of(app).add_plugins(...)`, calls `app.synth()`, and asserts the report's finding list is empty. Only the Docker image assets are stood in; the Helm installer Lambda and its convergence state machine synthesize for real.
-- CI runs the whole module in one job, `unit:cdk:nag-compliance`: every `NAG_CONFIGS` entry plus `test_no_unsuppressed_findings_with_concrete_account` (the default config with a literal account, as a real `cdk deploy` renders it), serially and without stopping at the first failure, followed by a per-configuration table on the run page from `.github/scripts/summarize_junit.py`. `tests/test_cdk_harness_contract.py` fails if the job's selection leaves a test out, narrows it, or stops at the first failure.
+- cdk-nag v3 runs as a CDK **policy-validation plugin** (`IPolicyValidationPlugin`) rather than an `IAspect`.
+  `app.synth()` writes every unacknowledged finding to `validation-report.json` in the cloud assembly directory (and does **not** raise on findings), so the test reads that report to assert on findings programmatically.
+- `tests/test_nag_compliance.py` parameterizes over the IAM-relevant `NAG_CONFIGS` subset, builds the complete CDK app (Global, API Gateway, a Regional and a regional API bridge stack per Region, Monitoring, and Analytics when enabled) the same way `app.py` does through `tests/_cdk_app_builder.py`,
+  registers all five rule packs via `cdk.Validations.of(app).add_plugins(...)`, calls `app.synth()`, and asserts the report's finding list is empty.
+  Only the Docker image assets are stood in; the Helm installer Lambda and its convergence state machine synthesize for real.
+- CI runs the whole module in one job, `unit:cdk:nag-compliance`: every `NAG_CONFIGS` entry plus `test_no_unsuppressed_findings_with_concrete_account` (the default config with a literal account, as a real `cdk deploy` renders it), serially and without stopping at the first failure, followed by a per-configuration table on the run page from `.github/scripts/summarize_junit.py`.
+  `tests/test_cdk_harness_contract.py` fails if the job's selection leaves a test out, narrows it, or stops at the first failure.
 
 **Scope discipline for new suppressions:**
 
 Any `acknowledge_nag_findings` call this test forces you to add should:
 
-- Scope via `applies_to` to the specific finding detail — an exact string such as a literal ARN or `Resource::<LogicalId.Arn>/*`. cdk-nag v3 matches details verbatim (there is no regex), so it must match exactly, including any synthesis-time logical-id hash. Never use `applies_to=["Resource::*"]` or `applies_to=["Action::*"]` unless the AWS API genuinely offers no resource-level scoping — blanket bypasses defeat the whole test.
+- Scope via `applies_to` to the specific finding detail — an exact string such as a literal ARN or `Resource::<LogicalId.Arn>/*`.
+  cdk-nag v3 matches details verbatim (there is no regex), so it must match exactly, including any synthesis-time logical-id hash.
+  Never use `applies_to=["Resource::*"]` or `applies_to=["Action::*"]` unless the AWS API genuinely offers no resource-level scoping — blanket bypasses defeat the whole test.
 - Include a `reason` string that explains WHY the wildcard is necessary (cross-stack token, AWS-managed policy, [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html) suffix, etc.) and links to any relevant AWS documentation.
-- Live as close to the construct that created the finding as possible. `acknowledge_nag_findings(construct, ...)` records the acknowledgment on that construct's node and cdk-nag walks the ancestor tree, so scope it to the smallest construct that owns the finding rather than the whole stack — that fails closed when the construct is renamed.
+- Live as close to the construct that created the finding as possible.
+  `acknowledge_nag_findings(construct, ...)` records the acknowledgment on that construct's node and cdk-nag walks the ancestor tree, so scope it to the smallest construct that owns the finding rather than the whole stack — that fails closed when the construct is renamed.
 
 **Debugging findings locally:**
 
-If the test fails, run `scripts/dump_nag_findings.py` for a compact, per-finding report grouped by rule + path + config name. It uses the same test harness and gives cleaner output than pytest's `AssertionError` repr.
+If the test fails, run `scripts/dump_nag_findings.py` for a compact, per-finding report grouped by rule + path + config name.
+It uses the same test harness and gives cleaner output than pytest's `AssertionError` repr.
 
 ```bash
 python3 scripts/dump_nag_findings.py
@@ -988,7 +1010,8 @@ python3 scripts/dump_nag_findings.py
 
 ## Fresh Install Verification
 
-The `unit:fresh-install` CI job does a cold `pip install -e ".[cdk]"` (no pip cache, no lock) and verifies all critical imports work — including `cdk-nag`, `aws_cdk.aws_eks_v2`, the CLI entry point, and the CDK stack classes. This catches missing or mismatched dependencies in `pyproject.toml`.
+The `unit:fresh-install` CI job does a cold `pip install -e ".[cdk]"` (no pip cache, no lock) and verifies all critical imports work — including `cdk-nag`, `aws_cdk.aws_eks_v2`, the CLI entry point, and the CDK stack classes.
+This catches missing or mismatched dependencies in `pyproject.toml`.
 
 ## Lambda Build Verification
 
@@ -1008,17 +1031,24 @@ sys.modules.pop("handler", None)
 import handler
 ```
 
-That works in isolation but leaks across tests. Pytest runs the whole suite in one Python process, so the first test to `import handler` wins `sys.modules['handler']`. Any later test that forgets to pop — or runs after a fixture that populated it with a different Lambda's module — silently gets the wrong handler. This collision broke CI on the v0.1.0 launch when two test files' `handler` imports collided.
+That works in isolation but leaks across tests.
+Pytest runs the whole suite in one Python process, so the first test to `import handler` wins `sys.modules['handler']`.
+Any later test that forgets to pop — or runs after a fixture that populated it with a different Lambda's module — silently gets the wrong handler.
+This collision broke CI on the v0.1.0 launch when two test files' `handler` imports collided.
 
-**The helper:** `tests/_lambda_imports.py` exposes `load_lambda_module(lambda_dir, module_name="handler", *, shared_dirs=())`. It loads the target module under a unique, namespace-safe name (e.g. `_gco_lambda_secret_rotation_handler`) via `importlib.util.spec_from_file_location`, so registrations cannot collide across tests.
+**The helper:** `tests/_lambda_imports.py` exposes `load_lambda_module(lambda_dir, module_name="handler", *, shared_dirs=())`.
+It loads the target module under a unique, namespace-safe name (e.g. `_gco_lambda_secret_rotation_handler`) via `importlib.util.spec_from_file_location`, so registrations cannot collide across tests.
 
 Features:
 
 - **Unique `sys.modules` name** per `(lambda_dir, module_name)` — zero collision risk.
-- **Fresh load on every call** — matches the semantics of the old `sys.modules.pop + import` pattern. Fixtures that wrap the load in `patch("boto3.client")` see the mock applied on every invocation, which is required by handlers like `secret-rotation/handler.py` that create AWS clients at module-import time.
-- **The module's own directory on `sys.path`** — as Lambda puts the task root there, so a handler imports the files packaged beside it (its copy of `eks_bearer_token.py`) for the duration of the load. A module of the same name an earlier test cached is set aside for the load and put back afterwards, so each handler gets its own copy.
+- **Fresh load on every call** — matches the semantics of the old `sys.modules.pop + import` pattern.
+  Fixtures that wrap the load in `patch("boto3.client")` see the mock applied on every invocation, which is required by handlers like `secret-rotation/handler.py` that create AWS clients at module-import time.
+- **The module's own directory on `sys.path`** — as Lambda puts the task root there, so a handler imports the files packaged beside it (its copy of `eks_bearer_token.py`) for the duration of the load.
+  A module of the same name an earlier test cached is set aside for the load and put back afterwards, so each handler gets its own copy.
 - **`shared_dirs`** — for handlers that `import` from a sibling lambda dir (e.g. `lambda/api-gateway-proxy/handler.py` doing `from proxy_utils import ...`), `shared_dirs=["proxy-shared"]` pushes that dir onto `sys.path` for the duration of the load only, ahead of the module's own directory.
-- **Collateral cleanup** — when `shared_dirs` is non-empty, any new entries the load added to `sys.modules` (e.g. a bare `proxy_utils` entry) are removed afterward, so the next fixture gets a truly fresh re-import under its own mocks. Standalone loads (no `shared_dirs`) remove only the new entries loaded from `lambda/` (a handler's sibling files), so third-party globals like `boto3` aren't disturbed.
+- **Collateral cleanup** — when `shared_dirs` is non-empty, any new entries the load added to `sys.modules` (e.g. a bare `proxy_utils` entry) are removed afterward, so the next fixture gets a truly fresh re-import under its own mocks.
+  Standalone loads (no `shared_dirs`) remove only the new entries loaded from `lambda/` (a handler's sibling files), so third-party globals like `boto3` aren't disturbed.
 - **Input validation** — rejects path traversal in `lambda_dir` and `shared_dirs`, raises a clean `ValueError` if the target file doesn't exist.
 
 Typical usage in a fixture:
@@ -1046,7 +1076,8 @@ proxy_utils._cached_secret = None
 handler = load_lambda_module("api-gateway-proxy", shared_dirs=["proxy-shared"])
 ```
 
-Every Lambda handler test in this repo now loads via this helper. The legacy `sys.path.insert + import handler` pattern is gone, and `tests/test_lambda_imports.py` pins the helper's contract against regression.
+Every Lambda handler test in this repo now loads via this helper.
+The legacy `sys.path.insert + import handler` pattern is gone, and `tests/test_lambda_imports.py` pins the helper's contract against regression.
 
 ## Writing New Tests
 
@@ -1060,13 +1091,18 @@ Every Lambda handler test in this repo now loads via this helper. The legacy `sy
 
 2. **One assertion per test when possible**: Makes failures easier to diagnose.
 
-3. **Use the shared fakes and fixtures**: Take them from [Shared Fakes](#shared-fakes) before writing your own. Put a new fixture that several modules need in `conftest.py`, and a new fake in a `tests/_<topic>.py` helper module, not in a test module that others would have to import.
+3. **Use the shared fakes and fixtures**: Take them from [Shared Fakes](#shared-fakes) before writing your own.
+   Put a new fixture that several modules need in `conftest.py`, and a new fake in a `tests/_<topic>.py` helper module, not in a test module that others would have to import.
 
 4. **Test both success and failure paths**: Don't just test the happy path.
 
 5. **Mock external dependencies**: Use `unittest.mock` to isolate tests from external services.
 
-6. **Add tests to the main test module of the code they exercise**: Tests for `cli/storage.py` go in `tests/test_storage.py`. Do not start a module named `*_coverage.py`, `*_gap_coverage.py`, `*_extended.py` or `*_edge_cases.py`; `tests/test_suite_conventions.py` fails on a new one. The modules with those names from before the rule are listed in that test. When you change one, move its tests into the main module and delete its entry. A new test module needs a docstring whose first paragraph says what it tests, and a row in this README.
+6. **Add tests to the main test module of the code they exercise**: Tests for `cli/storage.py` go in `tests/test_storage.py`.
+   Do not start a module named `*_coverage.py`, `*_gap_coverage.py`, `*_extended.py` or `*_edge_cases.py`; `tests/test_suite_conventions.py` fails on a new one.
+   The modules with those names from before the rule are listed in that test.
+   When you change one, move its tests into the main module and delete its entry.
+   A new test module needs a docstring whose first paragraph says what it tests, and a row in this README.
 
 ### Test Structure
 
@@ -1133,7 +1169,9 @@ index is stale or a module has no docstring or no category.
 
 ### Shared Fakes
 
-Use these instead of writing a local copy. Helper modules are named `tests/_<topic>.py`, so pytest does not collect them, and test modules import them as `from tests._<topic> import <name>`. `tests/test_shared_fakes.py` pins how the fakes in `tests/_aws.py` and `tests/_config_fakes.py` behave, and `tests/test_suite_conventions.py` fails on a new local copy of them: a function that returns a hand-built `ClientError`, a class with a `try_get_context` method, or a fixture that only returns `CliRunner()`.
+Use these instead of writing a local copy.
+Helper modules are named `tests/_<topic>.py`, so pytest does not collect them, and test modules import them as `from tests._<topic> import <name>`.
+`tests/test_shared_fakes.py` pins how the fakes in `tests/_aws.py` and `tests/_config_fakes.py` behave, and `tests/test_suite_conventions.py` fails on a new local copy of them: a function that returns a hand-built `ClientError`, a class with a `try_get_context` method, or a fixture that only returns `CliRunner()`.
 
 | Fake | Module | Use it for |
 |------|--------|------------|
@@ -1157,9 +1195,11 @@ s3.head_object.side_effect = client_error("404", message="Not Found", http_statu
 loader = ConfigLoader(ContextApp(minimal_context(project_name="research")))
 ```
 
-Keep a local fake only when it has to differ, and say why in a comment. `tests/test_config_loader.py`, for example, keeps a node without `get_all_context` to show that the loader then skips the unknown-key check.
+Keep a local fake only when it has to differ, and say why in a comment.
+`tests/test_config_loader.py`, for example, keeps a node without `get_all_context` to show that the loader then skips the unknown-key check.
 
-Some fakes still live in test modules, such as `MockConfigLoader` and `TestRegionalStackSynthesis._mock_helm_installer` in `tests/test_regional_stack.py`. Import a `Test*` class under a private name (`from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures`): pytest collects every `Test*` class a module holds, so the plain name runs that class's tests a second time.
+Some fakes still live in test modules, such as `MockConfigLoader` and `TestRegionalStackSynthesis._mock_helm_installer` in `tests/test_regional_stack.py`.
+Import a `Test*` class under a private name (`from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures`): pytest collects every `Test*` class a module holds, so the plain name runs that class's tests a second time.
 
 ### Mocking FastAPI Applications
 

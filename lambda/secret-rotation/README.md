@@ -1,6 +1,8 @@
 # Secret Rotation
 
-Rotates the GCO backend HMAC signing key in AWS Secrets Manager. The key is used to sign exact proxy-to-backend requests and is never sent as a reusable credential. The [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) follows the standard four-step [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html) rotation protocol.
+Rotates the GCO backend HMAC signing key in AWS Secrets Manager.
+The key is used to sign exact proxy-to-backend requests and is never sent as a reusable credential.
+The [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) follows the standard four-step [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html) rotation protocol.
 
 ## Table of Contents
 
@@ -22,7 +24,8 @@ Implements the 4-step rotation protocol:
 3. **testSecret** — Validates that the pending key can be retrieved and has the expected structure and length
 4. **finishSecret** — Atomically moves `AWSPENDING` to `AWSCURRENT`
 
-Multi-region replication distributes the new key automatically. Proxies and services accept both `AWSCURRENT` and `AWSPENDING` during the rotation window for zero downtime; backend requests carry only short-lived HMAC envelopes, never the key itself.
+Multi-region replication distributes the new key automatically.
+Proxies and services accept both `AWSCURRENT` and `AWSPENDING` during the rotation window for zero downtime; backend requests carry only short-lived HMAC envelopes, never the key itself.
 
 ## Input
 

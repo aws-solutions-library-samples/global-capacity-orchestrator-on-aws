@@ -1,6 +1,7 @@
 # Live Demo Script
 
-Automated feature demonstration for **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region.* Run `live_demo.sh` in a terminal during presentations to showcase the platform's capabilities in real time.
+Automated feature demonstration for **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region.*
+Run `live_demo.sh` in a terminal during presentations to showcase the platform's capabilities in real time.
 
 ---
 
@@ -19,9 +20,11 @@ Automated feature demonstration for **Global Capacity Orchestrator (GCO)** — *
 
 ## What It Does
 
-`live_demo.sh` is a single script designed to be run in a visible terminal during a live presentation. It walks through GCO's core capabilities automatically, with clear narration, pauses, and visually formatted output so the audience can follow along.
+`live_demo.sh` is a single script designed to be run in a visible terminal during a live presentation.
+It walks through GCO's core capabilities automatically, with clear narration, pauses, and visually formatted output so the audience can follow along.
 
-The script detects which optional features are enabled (schedulers, FSx, Valkey, Aurora pgvector, the vector store) and adapts its flow accordingly — it only demos what's actually deployed. See [Feature detection](#feature-detection) for how that decision is made.
+The script detects which optional features are enabled (schedulers, FSx, Valkey, Aurora pgvector, the vector store) and adapts its flow accordingly — it only demos what's actually deployed.
+See [Feature detection](#feature-detection) for how that decision is made.
 
 ---
 
@@ -229,8 +232,10 @@ This script depends on the example manifests in `examples/` and the `gco` CLI. W
 
 1. **New schedulers or features added to cdk.json** — Add a detection block and demo section in `live_demo.sh`. Follow the pattern of existing scheduler sections.
 2. **Example manifest names changed** — Update the corresponding `submit` commands in the script. The manifest filenames are referenced directly.
-3. **CLI command changes** — If `gco` subcommands change syntax, update the commands in the script. The recorded overview uses `gco status --with-costs --with-policy`; later sections call `gco capacity`, `gco jobs`, `gco files`, and `gco inference`.
-4. **New example jobs** — If a new example is added that showcases a feature worth demoing, add a section. Use the `section_header`, `narrate`, and `run_cmd` helper functions for consistent formatting.
+3. **CLI command changes** — If `gco` subcommands change syntax, update the commands in the script.
+   The recorded overview uses `gco status --with-costs --with-policy`; later sections call `gco capacity`, `gco jobs`, `gco files`, and `gco inference`.
+4. **New example jobs** — If a new example is added that showcases a feature worth demoing, add a section.
+   Use the `section_header`, `narrate`, and `run_cmd` helper functions for consistent formatting.
 5. **cdk.json schema changes** — The script parses `cdk.json` with `jq`. If the config structure changes (e.g., `helm.volcano.enabled` moves), update the `jq` queries.
 
 ### Testing Changes
@@ -259,4 +264,7 @@ GCO_DEMO_FAST=1 bash demo/live_demo.sh
 | FSx / Valkey / Aurora section skipped | Set that feature's `enabled` to `true` in cdk.json, or name it in `GCO_DEMO_ENABLE` for a one-run demo |
 | A section runs but its commands fail | The feature is enabled for detection but was never deployed. Deploy with the matching `gco stacks deploy-all --enable <name>` (or set the cdk.json flag and redeploy) |
 
-> **Installing the GCO CLI on your host?** GCO pins exact versions of many Python packages, so host installs frequently fail with `ResolutionImpossible` / dependency-resolver errors. Prefer the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) — it ships every dependency at the exact versions CI uses. See [Common Issues](../QUICKSTART.md#pip-install-fails-with-resolutionimpossible-or-dependency-conflicts) for the resolver-error fix.
+> **Installing the GCO CLI on your host?**
+> GCO pins exact versions of many Python packages, so host installs frequently fail with `ResolutionImpossible` / dependency-resolver errors.
+> Prefer the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) — it ships every dependency at the exact versions CI uses.
+> See [Common Issues](../QUICKSTART.md#pip-install-fails-with-resolutionimpossible-or-dependency-conflicts) for the resolver-error fix.

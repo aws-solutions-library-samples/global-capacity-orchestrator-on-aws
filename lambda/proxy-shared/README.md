@@ -91,4 +91,5 @@ Constructs the target URL from endpoint, path, and query parameters.
 
 ## Usage
 
-The `proxy_utils.py` and `backend_tls.py` files are synchronized into each proxy Lambda deployment package by `cli/stacks/asset_builds.py`. The proxy Lambdas import them as local modules; this directory is not deployed independently.
+The `proxy_utils.py` and `backend_tls.py` files are synchronized into each proxy Lambda deployment package by `cli/stacks/asset_builds.py`.
+The proxy Lambdas import them as local modules; this directory is not deployed independently.

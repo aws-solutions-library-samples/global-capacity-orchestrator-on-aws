@@ -1,6 +1,7 @@
 # pcs-lookup
 
-[CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resources (one CDK `cr.Provider` on-event handler) that look up the [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) facts a managed-mode `pcs` block needs at deploy time and `cr.AwsCustomResource` cannot shape (`gco/stacks/pcs_cluster.py` `PcsLookup`). The event's `ResourceType` selects the lookup.
+[CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resources (one CDK `cr.Provider` on-event handler) that look up the [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) facts a managed-mode `pcs` block needs at deploy time and `cr.AwsCustomResource` cannot shape (`gco/stacks/pcs_cluster.py` `PcsLookup`).
+The event's `ResourceType` selects the lookup.
 
 ## `Custom::PcsAmiLookup`
 
@@ -21,22 +22,28 @@ Resolves the AMI a compute node group launches. A node group's `ami` is `sample`
 | `Region` | Where to look |
 | `NodeGroup` | For the physical id and the log line |
 
-Create and Update return `Data.ImageId`, `Data.Name` and `Data.Description`; Delete is a no-op. The physical id is stable per node group, so the resource is never replaced; a newer AMI is picked up on the next deploy. No match raises, which CloudFormation reports as the resource failing with the pattern that found nothing.
+Create and Update return `Data.ImageId`, `Data.Name` and `Data.Description`; Delete is a no-op.
+The physical id is stable per node group, so the resource is never replaced; a newer AMI is picked up on the next deploy.
+No match raises, which CloudFormation reports as the resource failing with the pattern that found nothing.
 
 ## `Custom::PcsControllerLookup`
 
-Resolves the cluster controller's address for the Prometheus scrape of its Slurm metrics (`pcs.managed.metrics.enabled`). `GetCluster` lists the controller's endpoints (`SLURMCTLD`, `SLURMDBD`, `SLURMRESTD`) in no guaranteed order and `cr.AwsCustomResource` can only address a list by index, so the handler picks the `SLURMCTLD` entry by type.
+Resolves the cluster controller's address for the Prometheus scrape of its Slurm metrics (`pcs.managed.metrics.enabled`).
+`GetCluster` lists the controller's endpoints (`SLURMCTLD`, `SLURMDBD`, `SLURMRESTD`) in no guaranteed order and `cr.AwsCustomResource` can only address a list by index, so the handler picks the `SLURMCTLD` entry by type.
 
 | `ResourceProperties` | Meaning |
 |---|---|
 | `ClusterId` | The cluster to describe (`pcs_...`) |
 | `Region` | Where it lives |
 
-Create and Update return `Data.PrivateIpAddress`, `Data.Port` (6817) and `Data.Address` (`ip:port`, the `{{PCS_CONTROLLER_ADDRESS}}` the kubectl-applier writes into the `ScrapeConfig`); Delete is a no-op. A cluster without a `SLURMCTLD` endpoint raises, which CloudFormation reports with the cluster's status.
+Create and Update return `Data.PrivateIpAddress`, `Data.Port` (6817) and `Data.Address` (`ip:port`, the `{{PCS_CONTROLLER_ADDRESS}}` the kubectl-applier writes into the `ScrapeConfig`); Delete is a no-op.
+A cluster without a `SLURMCTLD` endpoint raises, which CloudFormation reports with the cluster's status.
 
 ## `Custom::PcsSubnetLookup`
 
-Narrows a node group's candidate subnets to the Availability Zones that offer every one of its instance types. PCS refuses a node group whose instance types are not offered in each zone of its subnets (`The following instance type isn't offered in 1 or more of the cluster's Availability Zones`), and the regional VPC spans every zone in the Region, some of which (`us-east-1e` for one) lack most current types. `describe-subnets` gives each candidate's zone and `describe-instance-type-offerings` (`availability-zone` location type) the zones each type is offered in.
+Narrows a node group's candidate subnets to the Availability Zones that offer every one of its instance types.
+PCS refuses a node group whose instance types are not offered in each zone of its subnets (`The following instance type isn't offered in 1 or more of the cluster's Availability Zones`), and the regional VPC spans every zone in the Region, some of which (`us-east-1e` for one) lack most current types.
+`describe-subnets` gives each candidate's zone and `describe-instance-type-offerings` (`availability-zone` location type) the zones each type is offered in.
 
 | `ResourceProperties` | Meaning |
 |---|---|
@@ -45,7 +52,8 @@ Narrows a node group's candidate subnets to the Availability Zones that offer ev
 | `Region` | Where to look |
 | `NodeGroup` | For the physical id, the log line and the error |
 
-Create and Update return `Data.SubnetIds` (the kept subnets, in the caller's order), `Data.AvailabilityZones` and `Data.DroppedZones` (a readable summary, or `none`); Delete is a no-op. No zone left raises, naming what each zone lacks.
+Create and Update return `Data.SubnetIds` (the kept subnets, in the caller's order), `Data.AvailabilityZones` and `Data.DroppedZones` (a readable summary, or `none`); Delete is a no-op.
+No zone left raises, naming what each zone lacks.
 
 ## Permissions
 

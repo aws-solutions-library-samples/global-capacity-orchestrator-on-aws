@@ -112,7 +112,8 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 
 ### dashboard/
 
-The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): a Streamlit app that reaches the fleet through the same managers and API client as the commands. Streamlit, Altair, pydeck and pandas come from the optional `dashboard` extra; no module imports Streamlit at package import, so `gco` loads `server.py` and `container.py` without it.
+The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): a Streamlit app that reaches the fleet through the same managers and API client as the commands.
+Streamlit, Altair, pydeck and pandas come from the optional `dashboard` extra; no module imports Streamlit at package import, so `gco` loads `server.py` and `container.py` without it.
 
 | File | Description |
 |------|-------------|
@@ -131,7 +132,8 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 
 ### stacks/
 
-[CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack deployment, destruction, and status: `StackManager`, which runs the `gco stacks` lifecycle, and the functions around it. `from cli.stacks import ...` works for every name other code uses.
+[CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack deployment, destruction, and status: `StackManager`, which runs the `gco stacks` lifecycle, and the functions around it.
+`from cli.stacks import ...` works for every name other code uses.
 
 | File | Description |
 |------|-------------|

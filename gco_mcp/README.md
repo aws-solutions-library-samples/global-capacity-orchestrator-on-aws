@@ -2,7 +2,8 @@
 
 Some MCP tools are disabled by default and gated behind environment-variable feature flags — see [Feature Flags](#feature-flags) before enabling deploys, destroys, capacity purchases, model uploads, image publishes, local filesystem writes, or destructive operations.
 
-An MCP (Model Context Protocol) server that exposes the Global Capacity Orchestrator (GCO) CLI as tools for LLM interaction. This lets you manage your multi-region [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) infrastructure through natural language in an AI-powered IDE with MCP support like [Kiro](https://kiro.dev).
+An MCP (Model Context Protocol) server that exposes the Global Capacity Orchestrator (GCO) CLI as tools for LLM interaction.
+This lets you manage your multi-region [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) infrastructure through natural language in an AI-powered IDE with MCP support like [Kiro](https://kiro.dev).
 
 ## Table of Contents
 
@@ -128,9 +129,13 @@ The MCP server exposes 155 tools by default (up to 216 with all flags enabled) a
 
 ## Prerequisites
 
-The quickest way to *run* the server — no clone, no manual dependency install — is [`uv`](https://docs.astral.sh/uv/). Install it once with the [official uv installation guide](https://docs.astral.sh/uv/getting-started/installation/) (`uvx` ships with `uv`), then jump to [Install with `uv` (recommended)](#install-with-uv-recommended) below; `uv` resolves the pinned GCO dependencies into an isolated environment for you.
+The quickest way to *run* the server — no clone, no manual dependency install — is [`uv`](https://docs.astral.sh/uv/).
+Install it once with the [official uv installation guide](https://docs.astral.sh/uv/getting-started/installation/) (`uvx` ships with `uv`), then jump to [Install with `uv` (recommended)](#install-with-uv-recommended) below; `uv` resolves the pinned GCO dependencies into an isolated environment for you.
 
-For **development** — or when you need the local-clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`, …) and CDK/stack lifecycle operations — work from a checkout instead. The GCO [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) is the smoothest path here: it ships the `gco` CLI and the `.[dev,mcp]` extras (including `fastmcp` **and** the `[cdk]` [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) toolchain, plus the Node CDK CLI, `kubectl`, Docker + Buildx, and the AWS CLI) pre-installed at the right versions, so you only point your MCP client at `python3 gco_mcp/run_mcp.py` running inside the container. This sidesteps the dependency-resolver issues that often hit users layering the many pinned GCO packages onto an existing Python environment.
+For **development** — or when you need the local-clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`, …) and CDK/stack lifecycle operations — work from a checkout instead.
+The GCO [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) is the smoothest path here:
+it ships the `gco` CLI and the `.[dev,mcp]` extras (including `fastmcp` **and** the `[cdk]` [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) toolchain, plus the Node CDK CLI, `kubectl`, Docker + Buildx, and the AWS CLI) pre-installed at the right versions, so you only point your MCP client at `python3 gco_mcp/run_mcp.py` running inside the container.
+This sidesteps the dependency-resolver issues that often hit users layering the many pinned GCO packages onto an existing Python environment.
 
 To set up that clone on your host instead:
 
@@ -139,19 +144,25 @@ To set up that clone on your host instead:
 - AWS credentials configured (the CLI handles [SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html) auth)
 - Dependencies installed from the project root, in a fresh venv if possible:
   - `pip install -e ".[mcp]"` for the base tool surface (jobs, capacity, costs, inference, …).
-  - `pip install -e ".[cdk,mcp]"` if you also want the CDK/stack lifecycle tools (`deploy_*`, `destroy_*`, `bootstrap_cdk`, `stack_synth`/`diff`/`list`). The `[cdk]` extra pulls `aws-cdk-lib` + `cdk-nag`; without it those tools fail fast with an actionable error. See [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
+  - `pip install -e ".[cdk,mcp]"` if you also want the CDK/stack lifecycle tools (`deploy_*`, `destroy_*`, `bootstrap_cdk`, `stack_synth`/`diff`/`list`).
+    The `[cdk]` extra pulls `aws-cdk-lib` + `cdk-nag`; without it those tools fail fast with an actionable error.
+    See [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
 
 > If `pip install -e ".[cdk,mcp]"` errors out with `ResolutionImpossible`, see [Troubleshooting → Installation Issues](../docs/TROUBLESHOOTING.md#pip-install-fails-with-dependency-conflicts).
 
 ## Setup
 
-> **Version note:** the GCO MCP server (`gco-mcp`) first shipped in **v3.2.0**; earlier tags do not include it. The examples below pin the repository's current reviewed release. Browse the [releases page](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/releases) before intentionally selecting another exact tag.
+> **Version note:** the GCO MCP server (`gco-mcp`) first shipped in **v3.2.0**; earlier tags do not include it.
+> The examples below pin the repository's current reviewed release.
+> Browse the [releases page](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/releases) before intentionally selecting another exact tag.
 
-The **recommended** way to run the server is [`uv`](https://docs.astral.sh/uv/), straight from a release tag — no clone and no manual dependency install (see [Install with `uv` (recommended)](#install-with-uv-recommended) just below). The **clone-based** per-client configs further down are the secondary path: reach for them when you are developing GCO or need the local-clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`) and CDK/stack lifecycle operations.
+The **recommended** way to run the server is [`uv`](https://docs.astral.sh/uv/), straight from a release tag — no clone and no manual dependency install (see [Install with `uv` (recommended)](#install-with-uv-recommended) just below).
+The **clone-based** per-client configs further down are the secondary path: reach for them when you are developing GCO or need the local-clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`) and CDK/stack lifecycle operations.
 
 ### Install with `uv` (recommended)
 
-If you have [`uv`](https://docs.astral.sh/uv/) installed, you can run the GCO MCP server straight from a tagged GitHub release — no clone, no manual dependency install. `uv` resolves the pinned GCO dependencies into an isolated environment and exposes the `gco-mcp` console script:
+If you have [`uv`](https://docs.astral.sh/uv/) installed, you can run the GCO MCP server straight from a tagged GitHub release — no clone, no manual dependency install.
+`uv` resolves the pinned GCO dependencies into an isolated environment and exposes the `gco-mcp` console script:
 
 ```bash
 # Current reviewed release; v3.2.0 was the first release that shipped gco-mcp.
@@ -164,7 +175,9 @@ uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/g
 uv tool install --python 3.14 "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@${GCO_REF}"
 ```
 
-> **Always pass `--python 3.14`.** GCO requires Python >= 3.14, but `uvx` / `uv tool install` resolve against the host's default interpreter unless told otherwise — on a machine whose default Python is older (3.13 or below) the install fails with `No solution found … does not satisfy Python>=3.14`. With `--python 3.14`, uv selects a matching interpreter and [downloads a managed CPython 3.14 automatically](https://docs.astral.sh/uv/concepts/python-versions/) when the host has none, so the same command works everywhere.
+> **Always pass `--python 3.14`.**
+> GCO requires Python >= 3.14, but `uvx` / `uv tool install` resolve against the host's default interpreter unless told otherwise — on a machine whose default Python is older (3.13 or below) the install fails with `No solution found … does not satisfy Python>=3.14`.
+> With `--python 3.14`, uv selects a matching interpreter and [downloads a managed CPython 3.14 automatically](https://docs.astral.sh/uv/concepts/python-versions/) when the host has none, so the same command works everywhere.
 
 Then point any stdio MCP client at that same command. For Kiro (`~/.kiro/settings/mcp.json`):
 
@@ -188,26 +201,39 @@ Then point any stdio MCP client at that same command. For Kiro (`~/.kiro/setting
 }
 ```
 
-> The `@v9.4.0` value is an exact reproducibility pin, not a version range. Update it deliberately when adopting a newer reviewed release. (Shell snippets can interpolate `${GCO_REF}`; JSON cannot, so the tag is written inline.)
+> The `@v9.4.0` value is an exact reproducibility pin, not a version range.
+> Update it deliberately when adopting a newer reviewed release.
+> (Shell snippets can interpolate `${GCO_REF}`; JSON cannot, so the tag is written inline.)
 >
-> **Heads-up on `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` (shown above):** a bare `uvx` install runs the AWS-facing cluster tools, but the infra/stack tools this flag gates also need the CDK toolchain and a checkout. On a base install they register and then fail fast with an actionable error — to actually deploy, use the [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
+> **Heads-up on `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` (shown above):** a bare `uvx` install runs the AWS-facing cluster tools, but the infra/stack tools this flag gates also need the CDK toolchain and a checkout.
+> On a base install they register and then fail fast with an actionable error — to actually deploy, use the [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
 
-The identical `command` / `args` pair works in Claude Desktop, Claude Code, and Cursor — drop the `env` block if you do not need any [feature flags](#feature-flags), or use `@main` to track the latest. `uv` caches the build so subsequent launches start quickly.
+The identical `command` / `args` pair works in Claude Desktop, Claude Code, and Cursor — drop the `env` block if you do not need any [feature flags](#feature-flags), or use `@main` to track the latest.
+`uv` caches the build so subsequent launches start quickly.
 
 What this install covers, and what still needs a checkout:
 
-- **Works out of the box, no separate CLI setup** — `uv` installs the `gco` CLI and the `gco-mcp` server together (both are console scripts of the single `gco-cli` package), and the server shells out to its own bundled, version-matched `gco` — so there is nothing extra to install and no dev container needed. Every AWS-facing tool (jobs, capacity, costs, inference, images, queues, nodepools, …) works once your AWS credentials are configured.
-- **Needs a local clone *and* the `[cdk]` extra** — CDK/stack lifecycle operations (`deploy_*`, `destroy_*`, `bootstrap_cdk`, `stack_synth`/`diff`/`list`) plus the resources that read the project tree (`docs://`, `source://`, `k8s://`, `infra://`, `ci://`, …). The base `uvx`/`pip` install does **not** ship `aws-cdk-lib`/`cdk-nag`, so those tools need the CDK toolchain in the same environment as `gco` (the `[cdk]` extra) and a checkout providing `app.py`/`cdk.json` — otherwise they fail fast with an actionable error. See [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
+- **Works out of the box, no separate CLI setup** — `uv` installs the `gco` CLI and the `gco-mcp` server together (both are console scripts of the single `gco-cli` package), and the server shells out to its own bundled, version-matched `gco` — so there is nothing extra to install and no dev container needed.
+  Every AWS-facing tool (jobs, capacity, costs, inference, images, queues, nodepools, …) works once your AWS credentials are configured.
+- **Needs a local clone *and* the `[cdk]` extra** — CDK/stack lifecycle operations (`deploy_*`, `destroy_*`, `bootstrap_cdk`, `stack_synth`/`diff`/`list`) plus the resources that read the project tree (`docs://`, `source://`, `k8s://`, `infra://`, `ci://`, …).
+  The base `uvx`/`pip` install does **not** ship `aws-cdk-lib`/`cdk-nag`, so those tools need the CDK toolchain in the same environment as `gco` (the `[cdk]` extra) and a checkout providing `app.py`/`cdk.json` — otherwise they fail fast with an actionable error.
+  See [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
 
 The per-client sections below also include a **secondary, clone-based** config (`python3 gco_mcp/run_mcp.py`) for development or when you want the full resource and CDK surface.
 
 ### Deploy-capable setup (infrastructure tools)
 
-The `deploy_*`, `destroy_*`, `bootstrap_cdk`, and `stack_synth`/`diff`/`list` tools shell out to the CDK, which imports `aws-cdk-lib` + `cdk-nag` and reads `app.py`/`cdk.json`. A base `uvx`/`pip` install has neither, so those tools fail fast with an actionable error until you use one of the setups below. (The AWS-facing cluster tools — jobs, capacity, costs, inference, … — need none of this.)
+The `deploy_*`, `destroy_*`, `bootstrap_cdk`, and `stack_synth`/`diff`/`list` tools shell out to the CDK, which imports `aws-cdk-lib` + `cdk-nag` and reads `app.py`/`cdk.json`.
+A base `uvx`/`pip` install has neither, so those tools fail fast with an actionable error until you use one of the setups below.
+(The AWS-facing cluster tools — jobs, capacity, costs, inference, … — need none of this.)
 
-**Option 1 — dev container (turnkey, recommended for infra).** The [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) bundles everything: the `.[dev,mcp]` Python extras (which include `[cdk]`) plus the Node CDK CLI, `kubectl`, Docker + Buildx, and the AWS CLI. Point your client at `python3 gco_mcp/run_mcp.py` inside the container.
+**Option 1 — dev container (turnkey, recommended for infra).**
+The [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) bundles everything: the `.[dev,mcp]` Python extras (which include `[cdk]`) plus the Node CDK CLI, `kubectl`, Docker + Buildx, and the AWS CLI.
+Point your client at `python3 gco_mcp/run_mcp.py` inside the container.
 
-**Option 2 — `uv`, with the `[cdk]` extra, from a clone.** Put the `[cdk]` extra in the `--from` spec so the CDK toolchain lands in the server's environment, and point the server at your checkout so `app.py`/`cdk.json` resolve — either with the client's `cwd` setting (shown below; the server walks up from its working directory to find `cdk.json`), or, for MCP clients that cannot set a working directory, with the `GCO_PROJECT_ROOT` environment variable in the `env` block (it takes precedence over `cwd` when both are set):
+**Option 2 — `uv`, with the `[cdk]` extra, from a clone.**
+Put the `[cdk]` extra in the `--from` spec so the CDK toolchain lands in the server's environment, and point the server at your checkout so `app.py`/`cdk.json` resolve —
+either with the client's `cwd` setting (shown below; the server walks up from its working directory to find `cdk.json`), or, for MCP clients that cannot set a working directory, with the `GCO_PROJECT_ROOT` environment variable in the `env` block (it takes precedence over `cwd` when both are set):
 
 ```json
 {
@@ -230,9 +256,12 @@ The `deploy_*`, `destroy_*`, `bootstrap_cdk`, and `stack_synth`/`diff`/`list` to
 
 **Option 3 — `pip`, from a clone.** In a fresh venv at the repo root run `pip install -e ".[cdk,mcp]"`, then point the client at `python3 gco_mcp/run_mcp.py` (add `cwd` on Kiro).
 
-All three also need the non-Python tooling the CDK drives: **Node.js + the AWS CDK CLI** (`cdk`), **`kubectl`**, a **container runtime** (Docker/Finch/Podman, plus Buildx for image builds and CDK [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) bundling), and the **AWS CLI** with credentials configured. The dev container ships all of these; on a host, install them yourself.
+All three also need the non-Python tooling the CDK drives: **Node.js + the AWS CDK CLI** (`cdk`), **`kubectl`**, a **container runtime** (Docker/Finch/Podman, plus Buildx for image builds and CDK [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) bundling), and the **AWS CLI** with credentials configured.
+The dev container ships all of these; on a host, install them yourself.
 
-> **Optional metric-file formats.** Reading Parquet or TensorBoard `tfevents` metric files (via `metrics_from_shared_storage_file` / `metrics_from_local_file`) needs extra libraries, added the same way: `.[metrics-parquet]` (pandas + pyarrow), `.[metrics-tfevents]` (tbparse + tensorboard), or `.[metrics]` for both — e.g. `pip install -e ".[cdk,metrics,mcp]"`, or `gco-cli[cdk,metrics] @ git+…@v9.4.0` for the `uvx` form. Every other metric source ([CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html), job logs, and JSON/CSV/JSONL/YAML/HF-Trainer-state files) works without them.
+> **Optional metric-file formats.**
+> Reading Parquet or TensorBoard `tfevents` metric files (via `metrics_from_shared_storage_file` / `metrics_from_local_file`) needs extra libraries, added the same way: `.[metrics-parquet]` (pandas + pyarrow), `.[metrics-tfevents]` (tbparse + tensorboard), or `.[metrics]` for both — e.g. `pip install -e ".[cdk,metrics,mcp]"`, or `gco-cli[cdk,metrics] @ git+…@v9.4.0` for the `uvx` form.
+> Every other metric source ([CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html), job logs, and JSON/CSV/JSONL/YAML/HF-Trainer-state files) works without them.
 
 ### Kiro
 
@@ -279,7 +308,9 @@ To enable a feature flag, add an `env` block alongside `args`:
 
 The `@v9.4.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
-**From a local clone (development).** When you need the clone-only resources or CDK/stack operations, point Kiro at `run_mcp.py` instead. Kiro additionally honors a `cwd` field, so you can use the absolute-path form or the `cwd` shorthand:
+**From a local clone (development).**
+When you need the clone-only resources or CDK/stack operations, point Kiro at `run_mcp.py` instead.
+Kiro additionally honors a `cwd` field, so you can use the absolute-path form or the `cwd` shorthand:
 
 ```json
 {
@@ -338,7 +369,11 @@ Replace `/path/to/global-capacity-orchestrator-on-aws` with the absolute path to
 
 ### Claude Code
 
-> **Shortcut: `gco autopilot`.** If you have the [GCO CLI](../docs/CLI.md) installed, `gco autopilot` launches Claude Code by default, `gco autopilot --engine codex` launches OpenAI Codex, and `gco autopilot --engine opencode` launches OpenCode. All three run on Amazon Bedrock with this GCO MCP server and every [recommended companion server](#recommended-companion-mcp-servers) below already wired up. See [docs/AUTOPILOT.md](../docs/AUTOPILOT.md). The manual steps below remain the right path for adding GCO to an existing Claude Code setup.
+> **Shortcut: `gco autopilot`.**
+> If you have the [GCO CLI](../docs/CLI.md) installed, `gco autopilot` launches Claude Code by default, `gco autopilot --engine codex` launches OpenAI Codex, and `gco autopilot --engine opencode` launches OpenCode.
+> All three run on Amazon Bedrock with this GCO MCP server and every [recommended companion server](#recommended-companion-mcp-servers) below already wired up.
+> See [docs/AUTOPILOT.md](../docs/AUTOPILOT.md).
+> The manual steps below remain the right path for adding GCO to an existing Claude Code setup.
 
 [Claude Code](https://code.claude.com/docs/en/mcp) registers stdio servers with the `claude mcp add` CLI. The recommended `uvx` form needs no clone — everything after `--` is the launch command:
 
@@ -352,7 +387,8 @@ Add a feature flag with `--env`:
 claude mcp add --env GCO_ENABLE_INFRASTRUCTURE_DEPLOY=true gco -- uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.4.0" gco-mcp
 ```
 
-Pass `--scope project` to write a shareable `.mcp.json` at the project root (checked into version control) instead of your personal config. That file uses the same `mcpServers` schema as the other clients:
+Pass `--scope project` to write a shareable `.mcp.json` at the project root (checked into version control) instead of your personal config.
+That file uses the same `mcpServers` schema as the other clients:
 
 ```json
 {
@@ -374,11 +410,14 @@ Pass `--scope project` to write a shareable `.mcp.json` at the project root (che
 }
 ```
 
-The `@v9.4.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release. For a local clone (development), swap the launch command for `python3 /absolute/path/to/global-capacity-orchestrator-on-aws/gco_mcp/run_mcp.py`.
+The `@v9.4.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
+For a local clone (development), swap the launch command for `python3 /absolute/path/to/global-capacity-orchestrator-on-aws/gco_mcp/run_mcp.py`.
 
 ### OpenAI Codex
 
-> **Shortcut: `gco autopilot --engine codex`.** This is the recommended path: Autopilot selects the reviewed Amazon Bedrock provider/model/reasoning settings, generates an isolated `CODEX_HOME`, and wires in this GCO MCP server plus the [recommended companions](#recommended-companion-mcp-servers). See [docs/AUTOPILOT.md](../docs/AUTOPILOT.md).
+> **Shortcut: `gco autopilot --engine codex`.**
+> This is the recommended path: Autopilot selects the reviewed Amazon Bedrock provider/model/reasoning settings, generates an isolated `CODEX_HOME`, and wires in this GCO MCP server plus the [recommended companions](#recommended-companion-mcp-servers).
+> See [docs/AUTOPILOT.md](../docs/AUTOPILOT.md).
 
 To add only the GCO server to an existing Codex setup instead, add this table to `~/.codex/config.toml`:
 
@@ -396,11 +435,17 @@ enabled = true
 startup_timeout_sec = 60.0
 ```
 
-That table configures the MCP server only; it does not select Codex's model provider, Bedrock profile, reasoning effort, or isolation policy. Use `gco autopilot --engine codex` for the complete reviewed session configuration. The configuration pins the current reviewed release exactly; update that tag deliberately when adopting a newer release. For a local clone, replace `command`/`args` with the interpreter and absolute `gco_mcp/run_mcp.py` path used by the other clone-based examples above.
+That table configures the MCP server only; it does not select Codex's model provider, Bedrock profile, reasoning effort, or isolation policy.
+Use `gco autopilot --engine codex` for the complete reviewed session configuration.
+The configuration pins the current reviewed release exactly; update that tag deliberately when adopting a newer release.
+For a local clone, replace `command`/`args` with the interpreter and absolute `gco_mcp/run_mcp.py` path used by the other clone-based examples above.
 
 ### OpenCode
 
-> **Shortcut: `gco autopilot --engine opencode`.** This is the recommended path: Autopilot selects the reviewed Amazon Bedrock provider and model (Moonshot AI's Kimi K3 by default), generates an isolated `opencode.json` that OpenCode reads through `OPENCODE_CONFIG` with project configuration disabled, pins `small_model` so title generation never drifts to another vendor, and wires in this GCO MCP server plus the [recommended companions](#recommended-companion-mcp-servers). See [docs/AUTOPILOT.md](../docs/AUTOPILOT.md).
+> **Shortcut: `gco autopilot --engine opencode`.**
+> This is the recommended path: Autopilot selects the reviewed Amazon Bedrock provider and model (Moonshot AI's Kimi K3 by default), generates an isolated `opencode.json` that OpenCode reads through `OPENCODE_CONFIG` with project configuration disabled,
+> pins `small_model` so title generation never drifts to another vendor, and wires in this GCO MCP server plus the [recommended companions](#recommended-companion-mcp-servers).
+> See [docs/AUTOPILOT.md](../docs/AUTOPILOT.md).
 
 To add only the GCO server to an existing [OpenCode](https://opencode.ai/docs/mcp-servers/) setup instead, add this `mcp` entry to `~/.config/opencode/opencode.json` (or a project-level `opencode.json`):
 
@@ -425,7 +470,12 @@ To add only the GCO server to an existing [OpenCode](https://opencode.ai/docs/mc
 }
 ```
 
-OpenCode's `local` servers take the whole launch command as one `command` array; feature flags go in an `environment` map on the same entry (for example `"environment": {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"}`). The `timeout` is in milliseconds — the 60-second value leaves room for a first-use `uvx` download, which OpenCode's five-second default cuts off. That entry configures the MCP server only; it does not select OpenCode's Bedrock provider, model, `small_model`, ask-first permission floor, or isolation policy. Use `gco autopilot --engine opencode` for the complete reviewed session configuration. The configuration pins the current reviewed release exactly; update that tag deliberately when adopting a newer release. For a local clone, replace the `command` array with the interpreter and absolute `gco_mcp/run_mcp.py` path used by the other clone-based examples above.
+OpenCode's `local` servers take the whole launch command as one `command` array; feature flags go in an `environment` map on the same entry (for example `"environment": {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"}`).
+The `timeout` is in milliseconds — the 60-second value leaves room for a first-use `uvx` download, which OpenCode's five-second default cuts off.
+That entry configures the MCP server only; it does not select OpenCode's Bedrock provider, model, `small_model`, ask-first permission floor, or isolation policy.
+Use `gco autopilot --engine opencode` for the complete reviewed session configuration.
+The configuration pins the current reviewed release exactly; update that tag deliberately when adopting a newer release.
+For a local clone, replace the `command` array with the interpreter and absolute `gco_mcp/run_mcp.py` path used by the other clone-based examples above.
 
 ### Cursor
 
@@ -466,7 +516,8 @@ Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@
 }
 ```
 
-Replace `/path/to/global-capacity-orchestrator-on-aws` with the absolute path to your GCO clone. After saving, hit the reload icon next to the `gco` server in Cursor → Settings → MCP so the tool descriptors get picked up.
+Replace `/path/to/global-capacity-orchestrator-on-aws` with the absolute path to your GCO clone.
+After saving, hit the reload icon next to the `gco` server in Cursor → Settings → MCP so the tool descriptors get picked up.
 
 ### Other MCP Clients
 
@@ -487,9 +538,14 @@ Set environment variables on the launching shell to enable any feature flags (se
 
 ## Feature Flags
 
-A handful of GCO MCP tools can incur AWS charges, mutate live infrastructure, delete data, or run for tens of minutes at a time. Those tools are disabled by default and gated behind environment-variable feature flags so an LLM can't reach them through a stray prompt — you opt in only the categories you actually want enabled for a given client. Each flag is opt-in, defaults off, and is read fresh from the environment at server startup.
+A handful of GCO MCP tools can incur AWS charges, mutate live infrastructure, delete data, or run for tens of minutes at a time.
+Those tools are disabled by default and gated behind environment-variable feature flags so an LLM can't reach them through a stray prompt — you opt in only the categories you actually want enabled for a given client.
+Each flag is opt-in, defaults off, and is read fresh from the environment at server startup.
 
-> **A few flags need more than a base install.** `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` and `GCO_ENABLE_INFRASTRUCTURE_DESTROY` require the CDK toolchain (the `[cdk]` extra) plus a repository checkout — see [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools) — and `GCO_ENABLE_IMAGE_PUBLISH` needs a container runtime (Docker/Finch/Podman). On a bare `uvx`/`pip` install these tools still register, but they fail fast with an actionable error until the prerequisites are present. Every other flag works on a base install once AWS credentials are configured.
+> **A few flags need more than a base install.**
+> `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` and `GCO_ENABLE_INFRASTRUCTURE_DESTROY` require the CDK toolchain (the `[cdk]` extra) plus a repository checkout — see [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools) — and `GCO_ENABLE_IMAGE_PUBLISH` needs a container runtime (Docker/Finch/Podman).
+> On a bare `uvx`/`pip` install these tools still register, but they fail fast with an actionable error until the prerequisites are present.
+> Every other flag works on a base install once AWS credentials are configured.
 
 | Flag | Default | Tools Gated | Why It's Gated |
 |------|---------|-------------|----------------|
@@ -578,7 +634,8 @@ Set the flag in the MCP client `env` block. The same `env` block works whether y
 }
 ```
 
-Each `@v9.4.0` above is an exact release pin; update all of them together when adopting a newer reviewed release. For a clone-based client, swap `command` / `args` for the `python3 gco_mcp/run_mcp.py` form (plus `cwd` on Kiro) shown in [Setup](#setup); the `env` block is identical.
+Each `@v9.4.0` above is an exact release pin; update all of them together when adopting a newer reviewed release.
+For a clone-based client, swap `command` / `args` for the `python3 gco_mcp/run_mcp.py` form (plus `cwd` on Kiro) shown in [Setup](#setup); the `env` block is identical.
 
 To enable everything for a development client, set the umbrella flag instead of every individual flag:
 
@@ -594,7 +651,8 @@ Multiple per-flag entries can be combined in the same `env` block — set only t
 
 ### Non-Gating Environment Variables
 
-These environment variables tune the MCP server's behaviour but **do not gate any tools** — they only control discovery and transport. They're called out here so they don't get conflated with the gating family above.
+These environment variables tune the MCP server's behaviour but **do not gate any tools** — they only control discovery and transport.
+They're called out here so they don't get conflated with the gating family above.
 
 | Variable | Values | Default | What It Does |
 |----------|--------|---------|--------------|
@@ -613,7 +671,9 @@ These environment variables tune the MCP server's behaviour but **do not gate an
 
 ### IAM role (`GCO_MCP_ROLE_ARN`)
 
-Each regional stack creates `McpServerRole` and exports its ARN as the `McpServerRoleArn` output (set `mcp_server.enabled` to `false` in `cdk.json` to skip it). With `GCO_MCP_ROLE_ARN` set to that ARN, the server and every `gco` and `kubectl` process it starts run as the role. The role grants what the tools registered without a `GCO_ENABLE_*` flag call, derived from their code in [`gco/stacks/mcp_role_permissions.py`](../gco/stacks/mcp_role_permissions.py), and nothing else:
+Each regional stack creates `McpServerRole` and exports its ARN as the `McpServerRoleArn` output (set `mcp_server.enabled` to `false` in `cdk.json` to skip it).
+With `GCO_MCP_ROLE_ARN` set to that ARN, the server and every `gco` and `kubectl` process it starts run as the role.
+The role grants what the tools registered without a `GCO_ENABLE_*` flag call, derived from their code in [`gco/stacks/mcp_role_permissions.py`](../gco/stacks/mcp_role_permissions.py), and nothing else:
 
 | Access | Scope | Used by |
 |--------|-------|---------|
@@ -631,7 +691,8 @@ Each regional stack creates `McpServerRole` and exports its ARN as the `McpServe
 | EFS and FSx describes, DynamoDB `Query` on `<project>-capacity-history`, Cognito user pool metadata | Describes and listings; no Cognito users | `list_file_systems`, `files_get`, `files_access_points`, `capacity_history_*`, `analytics_status`, `analytics_doctor` |
 | DynamoDB `Scan` and `GetItem` | `<project>-inference-endpoints` in the global Region | `images_orphans` (the images every inference endpoint names), `list_inference_endpoints` and `fleet_status` (`Scan`); `inference_status`, `mooncake_topology_status`, `invoke_inference`, `chat_inference`, `inference_health`, `list_endpoint_models` and the `gco://inference/{endpoint_name}` resource (`GetItem`) |
 
-No statement lets the role assume or pass a role, so it cannot use the CDK bootstrap roles that deploy, destroy and bootstrap need, and it writes no stack, image, model, bucket object or inference endpoint record. Every gated tool that deploys, destroys, builds, pushes, uploads, deletes or buys capacity, and these default tools, need your own credentials (unset `GCO_MCP_ROLE_ARN`) or a role you extend with the permission:
+No statement lets the role assume or pass a role, so it cannot use the CDK bootstrap roles that deploy, destroy and bootstrap need, and it writes no stack, image, model, bucket object or inference endpoint record.
+Every gated tool that deploys, destroys, builds, pushes, uploads, deletes or buys capacity, and these default tools, need your own credentials (unset `GCO_MCP_ROLE_ARN`) or a role you extend with the permission:
 
 - `setup_cluster_access`: creates an EKS access entry for the caller with cluster-admin (AmazonEKSClusterAdminPolicy); the role has its own read-only entry.
 - `monitoring_users_list`: reads the Grafana admin Secret and port-forwards to Grafana.
@@ -663,9 +724,11 @@ No statement lets the role assume or pass a role, so it cannot use the CDK boots
 - `promote_canary`: updates the endpoint's record in the inference endpoints table (DynamoDB UpdateItem).
 - `rollback_canary`: updates the endpoint's record in the inference endpoints table (DynamoDB UpdateItem).
 
-The access entry is on the role's own Region's cluster. In a multi-Region deployment the kubectl-backed tools reach the other Regions' clusters only with your own credentials (or that Region's `McpServerRoleArn`); the GCO API tools work everywhere.
+The access entry is on the role's own Region's cluster.
+In a multi-Region deployment the kubectl-backed tools reach the other Regions' clusters only with your own credentials (or that Region's `McpServerRoleArn`); the GCO API tools work everywhere.
 
-The trust policy names the account, which leaves the decision to IAM: a principal can assume the role only when its own identity policy allows `sts:AssumeRole` on the role's ARN. Grant that to the people and hosts that run the MCP server.
+The trust policy names the account, which leaves the decision to IAM: a principal can assume the role only when its own identity policy allows `sts:AssumeRole` on the role's ARN.
+Grant that to the people and hosts that run the MCP server.
 
 ### Breaking Changes in This Version
 
@@ -673,13 +736,26 @@ These tools previously accepted broader access and are now gated or additionally
 
 - `upload_to_regional_bucket` now requires `GCO_ENABLE_MODEL_UPLOAD=true` and a source beneath `GCO_STORAGE_LOCAL_ROOT`.
 - `models_upload` remains gated by `GCO_ENABLE_MODEL_UPLOAD` and now also requires a source beneath `GCO_STORAGE_LOCAL_ROOT`.
-- `populate_kv_cache` used to register by default and upload any host path. It now registers only with `GCO_ENABLE_MODEL_UPLOAD=true` and requires a source beneath `GCO_STORAGE_LOCAL_ROOT`, like `upload_to_regional_bucket`, which writes the same regional bucket.
-- The short-upload tools fail closed unless they can create a private same-filesystem snapshot. Descendant symlinks, special files, and pre-existing hard links are rejected rather than followed. On macOS, which cannot walk an open directory through `/dev/fd`, every upload used to fail with `No such file or directory: '/dev/fd/<n>/<name>'`; the CLI now gets the snapshot's path there, which requires a `GCO_STORAGE_LOCAL_ROOT` that other users cannot modify.
+- `populate_kv_cache` used to register by default and upload any host path.
+  It now registers only with `GCO_ENABLE_MODEL_UPLOAD=true` and requires a source beneath `GCO_STORAGE_LOCAL_ROOT`, like `upload_to_regional_bucket`, which writes the same regional bucket.
+- The short-upload tools fail closed unless they can create a private same-filesystem snapshot.
+  Descendant symlinks, special files, and pre-existing hard links are rejected rather than followed.
+  On macOS, which cannot walk an open directory through `/dev/fd`, every upload used to fail with `No such file or directory: '/dev/fd/<n>/<name>'`; the CLI now gets the snapshot's path there, which requires a `GCO_STORAGE_LOCAL_ROOT` that other users cannot modify.
 - `delete_job` and `delete_inference` remain gated behind `GCO_ENABLE_DESTRUCTIVE_OPERATIONS`.
-- Local path arguments must resolve inside the project root the server runs `gco` from (`GCO_PROJECT_ROOT`, else the checkout, else the server's working directory). This covers `manifest_path` (`submit_job_sqs`, `submit_job_api`, `check_job_policy`, `queue_submit`, `templates_create`, `dag_validate`, `dag_run`), `slurm_submit`'s `script_path`, `images_build`'s `context`, the `deploy_*` tools' `outputs_file`, and every step manifest a DAG file names (reported as `steps[<i>].manifest`). An absolute path anywhere on the host used to be accepted; it now returns `code: path_outside_project_root`. Move the files under the project, or point `GCO_PROJECT_ROOT` (or the client's `cwd`) at a directory that contains them. When the server runs from `/` with no checkout, every absolute path is inside that root, so set `GCO_PROJECT_ROOT` to get confinement.
-- With `GCO_MCP_ROLE_ARN` set, the role now applies to the `gco` and kubectl processes behind almost every tool; they used to run with the operator's ambient credentials. The role the regional stack creates now grants what the default tools call ([IAM role](#iam-role-gco_mcp_role_arn)), including `execute-api:Invoke` on the GCO APIs and read-only Kubernetes access through its own EKS access entry. The default tools listed there, and the gated tools that deploy, destroy, build, push, upload, delete or buy capacity, fail with `AccessDenied` or `Forbidden` under it: unset `GCO_MCP_ROLE_ARN` for them, or extend the role.
-- Mission `predicate` criteria are size-bounded (see [Size bounds](../docs/MISSION.md#size-bounds)): at most 4096 characters and 100 levels of nesting, `**` only with a constant exponent of at most 64, `*` on a possible list or string only with an int literal of at most 1000, `%` only as modulo on a number, f-string widths of at most 1000, and no attribute of `obs` other than its read-only methods (`obs.events` used to validate and then failed at evaluation; `key=obs.update` mutated the observation). `mission_start` and `swarm_start` reject such a predicate with `validation_error`; a session saved before the upgrade reports it as `inconclusive` with `predicate_rejected_post_load: <reason>`. Rewrite it with subscripts (`obs["events"]`) and `int()`/`float()` around the operands (`int(obs["step"]) % 10 == 0`).
-- Prompts, chat messages, and other free text containing `..` are no longer refused. A name or ID that the CLI puts into an API request path (jobs, pods, namespaces, templates, webhooks, queue jobs, and `invoke_inference`'s `api_path`) is still refused when it has a `..` segment (`code: path_traversal_segment`).
+- Local path arguments must resolve inside the project root the server runs `gco` from (`GCO_PROJECT_ROOT`, else the checkout, else the server's working directory).
+  This covers `manifest_path` (`submit_job_sqs`, `submit_job_api`, `check_job_policy`, `queue_submit`, `templates_create`, `dag_validate`, `dag_run`), `slurm_submit`'s `script_path`, `images_build`'s `context`, the `deploy_*` tools' `outputs_file`, and every step manifest a DAG file names (reported as `steps[<i>].manifest`).
+  An absolute path anywhere on the host used to be accepted; it now returns `code: path_outside_project_root`.
+  Move the files under the project, or point `GCO_PROJECT_ROOT` (or the client's `cwd`) at a directory that contains them.
+  When the server runs from `/` with no checkout, every absolute path is inside that root, so set `GCO_PROJECT_ROOT` to get confinement.
+- With `GCO_MCP_ROLE_ARN` set, the role now applies to the `gco` and kubectl processes behind almost every tool; they used to run with the operator's ambient credentials.
+  The role the regional stack creates now grants what the default tools call ([IAM role](#iam-role-gco_mcp_role_arn)), including `execute-api:Invoke` on the GCO APIs and read-only Kubernetes access through its own EKS access entry.
+  The default tools listed there, and the gated tools that deploy, destroy, build, push, upload, delete or buy capacity, fail with `AccessDenied` or `Forbidden` under it: unset `GCO_MCP_ROLE_ARN` for them, or extend the role.
+- Mission `predicate` criteria are size-bounded (see [Size bounds](../docs/MISSION.md#size-bounds)): at most 4096 characters and 100 levels of nesting, `**` only with a constant exponent of at most 64, `*` on a possible list or string only with an int literal of at most 1000,
+  `%` only as modulo on a number, f-string widths of at most 1000, and no attribute of `obs` other than its read-only methods (`obs.events` used to validate and then failed at evaluation; `key=obs.update` mutated the observation).
+  `mission_start` and `swarm_start` reject such a predicate with `validation_error`; a session saved before the upgrade reports it as `inconclusive` with `predicate_rejected_post_load: <reason>`.
+  Rewrite it with subscripts (`obs["events"]`) and `int()`/`float()` around the operands (`int(obs["step"]) % 10 == 0`).
+- Prompts, chat messages, and other free text containing `..` are no longer refused.
+  A name or ID that the CLI puts into an API request path (jobs, pods, namespaces, templates, webhooks, queue jobs, and `invoke_inference`'s `api_path`) is still refused when it has a `..` segment (`code: path_traversal_segment`).
 
 If your client relied on uploads, set the model-upload gate and an absolute confinement root. If it relied on deletes, set the destructive-operations gate. A client that needs both can use:
 
@@ -711,7 +787,8 @@ Setting the umbrella `GCO_ENABLE_ALL_TOOLS=true` enables every gated tool, but l
 
 ## Available Tools
 
-Each table lists the `Risk Tier` and `Gated By` columns alongside the description so you can spot the operational impact of every tool at a glance. `—` in the Gated By column means the tool is registered by default and needs no flag.
+Each table lists the `Risk Tier` and `Gated By` columns alongside the description so you can spot the operational impact of every tool at a glance.
+`—` in the Gated By column means the tool is registered by default and needs no flag.
 
 ### Job Management
 
@@ -949,7 +1026,8 @@ requires `s3:DeleteObject`, and upload does not require `s3:ListBucket`.
 
 ### Metrics
 
-Read-only metric-reader tools that surface a single training-style scalar (loss, accuracy, throughput, GPU utilization) in the canonical `{"metrics": {...}}` shape a Mission `metric_threshold` criterion can observe with zero scripting. The three remote-source readers are registered by default; `metrics_from_local_file` reads the MCP host's local filesystem and is therefore gated default-off behind `GCO_ENABLE_LOCAL_METRICS`.
+Read-only metric-reader tools that surface a single training-style scalar (loss, accuracy, throughput, GPU utilization) in the canonical `{"metrics": {...}}` shape a Mission `metric_threshold` criterion can observe with zero scripting.
+The three remote-source readers are registered by default; `metrics_from_local_file` reads the MCP host's local filesystem and is therefore gated default-off behind `GCO_ENABLE_LOCAL_METRICS`.
 
 | Tool | Description | Risk Tier | Gated By |
 |------|-------------|-----------|----------|
@@ -989,7 +1067,9 @@ Read-only metric-reader tools that surface a single training-style scalar (loss,
 
 ### Slurm
 
-A region's Slurm cluster(s), reached through the GCO API's `/api/v1/slurm/*` routes: the [Slinky](../docs/SLURM_OPERATOR.md) cluster deployed on the EKS cluster when `cdk.json` `helm.slurm.enabled` is on, the [AWS PCS](../docs/PCS.md) cluster GCO manages or connects to when `pcs.enabled` is on, or both. Every tool takes the region whose cluster it addresses and, except `slurm_backends`, a `backend` (`slinky` or `pcs`) that may be left out when the region runs one backend and is required when it runs both. The interactive `gco slurm shell` and the streaming `gco slurm output --follow` have no tool.
+A region's Slurm cluster(s), reached through the GCO API's `/api/v1/slurm/*` routes: the [Slinky](../docs/SLURM_OPERATOR.md) cluster deployed on the EKS cluster when `cdk.json` `helm.slurm.enabled` is on, the [AWS PCS](../docs/PCS.md) cluster GCO manages or connects to when `pcs.enabled` is on, or both.
+Every tool takes the region whose cluster it addresses and, except `slurm_backends`, a `backend` (`slinky` or `pcs`) that may be left out when the region runs one backend and is required when it runs both.
+The interactive `gco slurm shell` and the streaming `gco slurm output --follow` have no tool.
 
 | Tool | Description | Risk Tier | Gated By |
 |------|-------------|-----------|----------|
@@ -1095,7 +1175,8 @@ A region's Slurm cluster(s), reached through the GCO API's `/api/v1/slurm/*` rou
 
 ### Mission (Goal-Directed Loop)
 
-All ten Mission tools are gated behind `GCO_ENABLE_MISSION` — the loop can call any tool in its allowlist, so it is off by default to prevent unattended autonomous execution. See [`gco_mcp/mission/README.md`](mission/README.md) and [`docs/MISSION.md`](../docs/MISSION.md).
+All ten Mission tools are gated behind `GCO_ENABLE_MISSION` — the loop can call any tool in its allowlist, so it is off by default to prevent unattended autonomous execution.
+See [`gco_mcp/mission/README.md`](mission/README.md) and [`docs/MISSION.md`](../docs/MISSION.md).
 
 | Tool | Description | Risk Tier | Gated By |
 |------|-------------|-----------|----------|
@@ -1112,7 +1193,9 @@ All ten Mission tools are gated behind `GCO_ENABLE_MISSION` — the loop can cal
 
 ### Swarm (Supervisor of Missions)
 
-All six Swarm tools are gated behind `GCO_ENABLE_SWARM` — one orchestrator Mission session spawns and supervises concurrent child Mission sessions through in-process supervisor tools, under hard rails (fleet cap, pooled child-iteration budget, concurrency bound, finite child budgets). The three supervisor tools (`mission_spawn`, `children_status`, `child_abort`) are deliberately **not** MCP tools: they exist only inside an orchestrator engine's dispatcher, which is the recursion guard. See [`docs/SWARM.md`](../docs/SWARM.md).
+All six Swarm tools are gated behind `GCO_ENABLE_SWARM` — one orchestrator Mission session spawns and supervises concurrent child Mission sessions through in-process supervisor tools, under hard rails (fleet cap, pooled child-iteration budget, concurrency bound, finite child budgets).
+The three supervisor tools (`mission_spawn`, `children_status`, `child_abort`) are deliberately **not** MCP tools: they exist only inside an orchestrator engine's dispatcher, which is the recursion guard.
+See [`docs/SWARM.md`](../docs/SWARM.md).
 
 | Tool | Description | Risk Tier | Gated By |
 |------|-------------|-----------|----------|
@@ -1156,7 +1239,9 @@ two children at once unless `allow_overlapping_mutating_tools` is set. The
 
 ### Live State
 
-The synthetic `read_resource` tool (added by FastMCP's Resources As Tools transform) reaches every resource path the server exposes — including the live-state paths below, which materialize current cluster state on demand. Live kubectl-backed reads require an explicit AWS region and use an account-qualified EKS context; legacy regionless URIs return a structured `eks_region_required` error rather than using kubectl's ambient current context. Tool-only clients can call `read_resource(uri="gco://jobs/us-east-1/my-job")` and get the same answer the regional resource handler would return directly.
+The synthetic `read_resource` tool (added by FastMCP's Resources As Tools transform) reaches every resource path the server exposes — including the live-state paths below, which materialize current cluster state on demand.
+Live kubectl-backed reads require an explicit AWS region and use an account-qualified EKS context; legacy regionless URIs return a structured `eks_region_required` error rather than using kubectl's ambient current context.
+Tool-only clients can call `read_resource(uri="gco://jobs/us-east-1/my-job")` and get the same answer the regional resource handler would return directly.
 
 | Tool / Resource Path | Description | Risk Tier | Gated By |
 |----------------------|-------------|-----------|----------|
@@ -1171,7 +1256,8 @@ The synthetic `read_resource` tool (added by FastMCP's Resources As Tools transf
 
 ## Available Resources
 
-Beyond tools, the MCP server exposes documentation, source code, examples, and operational resources as MCP resources. This means an agent can read GCO's docs, code, manifests, and config on demand to answer in-depth questions about how the platform works.
+Beyond tools, the MCP server exposes documentation, source code, examples, and operational resources as MCP resources.
+This means an agent can read GCO's docs, code, manifests, and config on demand to answer in-depth questions about how the platform works.
 
 ### Documentation (`docs://`)
 
@@ -1216,7 +1302,8 @@ Beyond tools, the MCP server exposes documentation, source code, examples, and o
 
 ### CI / GitHub Actions (`ci://`)
 
-Everything under `.github/` — workflows, composite actions, issue/PR templates, scripts, and policy files. Useful when an agent needs to reason about or explain a CI job, debug a workflow failure, or look up which action caused a pipeline step to fail.
+Everything under `.github/` — workflows, composite actions, issue/PR templates, scripts, and policy files.
+Useful when an agent needs to reason about or explain a CI job, debug a workflow failure, or look up which action caused a pipeline step to fail.
 
 | Resource | Description |
 |----------|-------------|
@@ -1337,13 +1424,16 @@ The agent will pull the relevant docs and source code to give you a grounded ans
 
 ## Getting Started with the MCP Server
 
-A great way to get familiar with GCO is through the capacity recommendation system. It touches several core concepts — multi-region awareness, GPU capacity, spot pricing, and job scheduling — and gives you a practical feel for how the platform thinks about workload placement.
+A great way to get familiar with GCO is through the capacity recommendation system.
+It touches several core concepts — multi-region awareness, GPU capacity, spot pricing, and job scheduling — and gives you a practical feel for how the platform thinks about workload placement.
 
 Try asking:
 
 1. **"Check GPU capacity for g5.xlarge across all regions"** — this calls `check_capacity` and shows you how GCO queries EC2 spot placement scores, spot price history, and on-demand availability.
 
-2. **"Which region should I use for a GPU job?"** — this triggers `recommend_region`, which aggregates queue depth, GPU utilization, and running job counts across all deployed regions, then ranks them. Pass an instance type (e.g. `g5.xlarge`) for weighted multi-signal scoring that also factors in spot placement scores, pricing trends, and capacity block availability. For a job that must run on SageMaker HyperPod or a Slurm job for AWS PCS, pass `backend="hyperpod"` or `backend="pcs"`: only the Regions running that backend are ranked, on the HyperPod cluster's health and GPU pool or on the PCS node groups' headroom and Slurm queue, and the tool fails when no Region runs it.
+2. **"Which region should I use for a GPU job?"** — this triggers `recommend_region`, which aggregates queue depth, GPU utilization, and running job counts across all deployed regions, then ranks them.
+   Pass an instance type (e.g. `g5.xlarge`) for weighted multi-signal scoring that also factors in spot placement scores, pricing trends, and capacity block availability.
+   For a job that must run on SageMaker HyperPod or a Slurm job for AWS PCS, pass `backend="hyperpod"` or `backend="pcs"`: only the Regions running that backend are ranked, on the HyperPod cluster's health and GPU pool or on the PCS node groups' headroom and Slurm queue, and the tool fails when no Region runs it.
 
 3. **"Explain how the capacity recommendation works under the hood"** — the agent will read `cli/capacity/` via the source resources and walk you through the three-layer architecture:
    - `CapacityChecker` — core AWS queries (spot scores, pricing, instance offerings)
@@ -1434,7 +1524,11 @@ gco_mcp/
     └── tasks.py           — tasks://gco/{task_id} (FastMCP background task status)
 ```
 
-Long-running tools (`deploy_stack`, `destroy_stack`, `images_build`, etc.) use the MCP tasks extension (`io.modelcontextprotocol/tasks`, SEP-2663 — FastMCP's `fastmcp-tasks` package, registered in `server.py`) rather than an in-house operation registry. The shared `tools/_long_task.py` helper drives `asyncio.create_subprocess_exec`, streams progress messages back through the FastMCP `Progress` dependency, and converts mid-flight cancellation into a structured result (with a partial-CloudFormation-state disclaimer for stack ops). Cancelling sends SIGTERM to `gco` and gives it 45 seconds to exit before killing it. That is longer than the 30 seconds `gco` gives each CDK process group to exit (all groups of a parallel run at once), so a cancelled deploy or destroy stops CDK instead of leaving it running without a parent. The task's status file then records `state: cancelled` with `gco`'s exit code (143 once it has stopped CDK).
+Long-running tools (`deploy_stack`, `destroy_stack`, `images_build`, etc.) use the MCP tasks extension (`io.modelcontextprotocol/tasks`, SEP-2663 — FastMCP's `fastmcp-tasks` package, registered in `server.py`) rather than an in-house operation registry.
+The shared `tools/_long_task.py` helper drives `asyncio.create_subprocess_exec`, streams progress messages back through the FastMCP `Progress` dependency, and converts mid-flight cancellation into a structured result (with a partial-CloudFormation-state disclaimer for stack ops).
+Cancelling sends SIGTERM to `gco` and gives it 45 seconds to exit before killing it.
+That is longer than the 30 seconds `gco` gives each CDK process group to exit (all groups of a parallel run at once), so a cancelled deploy or destroy stops CDK instead of leaving it running without a parent.
+The task's status file then records `state: cancelled` with `gco`'s exit code (143 once it has stopped CDK).
 
 Most operational tools shell out to the `gco` CLI, while discovery, introspection, task-observability, and Mission tools use their dedicated in-process backends. The CLI-backed approach:
 
@@ -1447,7 +1541,13 @@ Most operational tools shell out to the `gco` CLI, while discovery, introspectio
 LLM ←→ MCP Protocol (stdio) ←→ run_mcp.py ←→ gco CLI ←→ AWS APIs
 ```
 
-Arguments reach the CLI as separate argv elements (no shell). Before the call, each tool checks the arguments that are paths: a local file or directory must resolve, symlinks included, inside the project root, and a name or ID that the CLI puts into an API request path must not contain a `..` segment. Free text such as prompts and chat messages is passed through unchanged. Secrets go through the child's environment instead of its command line, which every local user can read: `analytics_login_url` sets `GCO_STUDIO_PASSWORD` (and `GCO_STUDIO_NEW_PASSWORD` at a first sign-in), `monitoring_user_add` sets `GCO_GRAFANA_USER_PASSWORD`, and `webhooks_create` sets `GCO_WEBHOOK_URL` and `GCO_WEBHOOK_SECRET` (webhook URLs often embed a token). The audit log redacts password, secret, token and key arguments and records a URL argument as its scheme and host only. Child processes get `/dev/null` as stdin, never the server's stdin (the client's message stream under the stdio transport): a CLI prompt reads end-of-file and fails at once, `destroy_stack`/`destroy_all` with `yes=False` stop before destroying anything, and `analytics_login_url` with neither a `password` argument nor `GCO_STUDIO_PASSWORD` returns `code: password_required` without running the CLI. See [How Tools Work](tools/README.md#how-tools-work).
+Arguments reach the CLI as separate argv elements (no shell).
+Before the call, each tool checks the arguments that are paths: a local file or directory must resolve, symlinks included, inside the project root, and a name or ID that the CLI puts into an API request path must not contain a `..` segment.
+Free text such as prompts and chat messages is passed through unchanged.
+Secrets go through the child's environment instead of its command line, which every local user can read: `analytics_login_url` sets `GCO_STUDIO_PASSWORD` (and `GCO_STUDIO_NEW_PASSWORD` at a first sign-in), `monitoring_user_add` sets `GCO_GRAFANA_USER_PASSWORD`, and `webhooks_create` sets `GCO_WEBHOOK_URL` and `GCO_WEBHOOK_SECRET` (webhook URLs often embed a token).
+The audit log redacts password, secret, token and key arguments and records a URL argument as its scheme and host only.
+Child processes get `/dev/null` as stdin, never the server's stdin (the client's message stream under the stdio transport): a CLI prompt reads end-of-file and fails at once, `destroy_stack`/`destroy_all` with `yes=False` stop before destroying anything, and `analytics_login_url` with neither a `password` argument nor `GCO_STUDIO_PASSWORD` returns `code: password_required` without running the CLI.
+See [How Tools Work](tools/README.md#how-tools-work).
 
 ## Examples
 
@@ -1462,9 +1562,12 @@ Once connected, you can interact naturally:
 
 ## Recommended Companion MCP Servers
 
-These are MCP servers we've found genuinely useful while developing GCO and while operating it day-to-day. None of them are required — the GCO MCP server is fully functional on its own — but each one has earned its spot by coming up often enough that we'd rather have it installed than not.
+These are MCP servers we've found genuinely useful while developing GCO and while operating it day-to-day.
+None of them are required — the GCO MCP server is fully functional on its own — but each one has earned its spot by coming up often enough that we'd rather have it installed than not.
 
-> **All of the servers listed below are free to use as of 2026-05-10** — no paid plans, API keys, or usage-based fees. A few (the AWS ones in particular) call APIs that themselves have free tiers / pay-per-call pricing on the AWS side, but the MCP servers wrapping them don't charge anything. Worth re-checking the upstream projects before relying on this for the long haul.
+> **All of the servers listed below are free to use as of 2026-05-10** — no paid plans, API keys, or usage-based fees.
+> A few (the AWS ones in particular) call APIs that themselves have free tiers / pay-per-call pricing on the AWS side, but the MCP servers wrapping them don't charge anything.
+> Worth re-checking the upstream projects before relying on this for the long haul.
 
 Add any of them to your MCP config (e.g. `~/.kiro/settings/mcp.json`) the same way you added the `gco` server. A full example combining several of them is at the bottom of this section.
 
@@ -1510,7 +1613,9 @@ Small helpers that round out the toolbox.
 
 ### Example combined config
 
-Here's a `~/.kiro/settings/mcp.json` that wires up the GCO MCP server alongside the companions above. Drop in only the ones you want. The `gco` entry uses the recommended `uvx` form (no clone, no path to set); see [Setup](#setup) for the clone-based alternative and the feature-flag `env` blocks — everything else carries over as-is.
+Here's a `~/.kiro/settings/mcp.json` that wires up the GCO MCP server alongside the companions above.
+Drop in only the ones you want.
+The `gco` entry uses the recommended `uvx` form (no clone, no path to set); see [Setup](#setup) for the clone-based alternative and the feature-flag `env` blocks — everything else carries over as-is.
 
 ```json
 {
@@ -1577,7 +1682,8 @@ Here's a `~/.kiro/settings/mcp.json` that wires up the GCO MCP server alongside 
 }
 ```
 
-> These are recommendations, not endorsements — each MCP server runs as a separate process with its own permissions. Review what a server does and which credentials it can see before you enable it, especially for anything with `--allow-write` or shell access.
+> These are recommendations, not endorsements — each MCP server runs as a separate process with its own permissions.
+> Review what a server does and which credentials it can see before you enable it, especially for anything with `--allow-write` or shell access.
 
 ## Troubleshooting
 
@@ -1592,35 +1698,63 @@ Here's a `~/.kiro/settings/mcp.json` that wires up the GCO MCP server alongside 
 
 If a tool you expect to see is missing from your client's tool list, check these in order:
 
-1. **Feature flag not set.** Many tools are disabled by default. The most common cause of a "missing" tool is that the feature flag gating it isn't set in the client's `env` block. See [Feature Flags](#feature-flags) for the flag-to-tool mapping. If you're looking for `delete_job`, `delete_inference`, or any other destructive operation, set `GCO_ENABLE_DESTRUCTIVE_OPERATIONS=true`. For `deploy_stack` / `destroy_stack`, set `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` / `GCO_ENABLE_INFRASTRUCTURE_DESTROY`. For `reserve_capacity`, set `GCO_ENABLE_CAPACITY_PURCHASE`. For `models_upload`, `upload_to_regional_bucket`, or `populate_kv_cache`, set `GCO_ENABLE_MODEL_UPLOAD` and configure `GCO_STORAGE_LOCAL_ROOT`. For `images_build` / `images_push`, set `GCO_ENABLE_IMAGE_PUBLISH`. For `sync_storage_bucket`, set `GCO_ENABLE_LOCAL_STORAGE_SYNC=true` and configure `GCO_STORAGE_LOCAL_ROOT`.
-2. **Tool search mode is hiding it.** The default `GCO_MCP_TOOL_SEARCH=bm25` replaces the full tool listing with a search-based catalog and a small set of always-visible entry-point tools (`find_examples`, `find_docs`, `list_jobs`, `submit_job_sqs`, `list_inference_endpoints`, `check_capacity`, `task_status`). Every other tool is reachable through the synthetic `search_tools` tool — ask your agent to call `search_tools` with a query that matches the tool you want, and it will surface the candidates. To disable the search catalog and see the full list directly, set `GCO_MCP_TOOL_SEARCH=off` (legacy listing).
+1. **Feature flag not set.**
+   Many tools are disabled by default.
+   The most common cause of a "missing" tool is that the feature flag gating it isn't set in the client's `env` block.
+   See [Feature Flags](#feature-flags) for the flag-to-tool mapping.
+   If you're looking for `delete_job`, `delete_inference`, or any other destructive operation, set `GCO_ENABLE_DESTRUCTIVE_OPERATIONS=true`.
+   For `deploy_stack` / `destroy_stack`, set `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` / `GCO_ENABLE_INFRASTRUCTURE_DESTROY`.
+   For `reserve_capacity`, set `GCO_ENABLE_CAPACITY_PURCHASE`.
+   For `models_upload`, `upload_to_regional_bucket`, or `populate_kv_cache`, set `GCO_ENABLE_MODEL_UPLOAD` and configure `GCO_STORAGE_LOCAL_ROOT`.
+   For `images_build` / `images_push`, set `GCO_ENABLE_IMAGE_PUBLISH`.
+   For `sync_storage_bucket`, set `GCO_ENABLE_LOCAL_STORAGE_SYNC=true` and configure `GCO_STORAGE_LOCAL_ROOT`.
+2. **Tool search mode is hiding it.**
+   The default `GCO_MCP_TOOL_SEARCH=bm25` replaces the full tool listing with a search-based catalog and a small set of always-visible entry-point tools (`find_examples`, `find_docs`, `list_jobs`, `submit_job_sqs`, `list_inference_endpoints`, `check_capacity`, `task_status`).
+   Every other tool is reachable through the synthetic `search_tools` tool — ask your agent to call `search_tools` with a query that matches the tool you want, and it will surface the candidates.
+   To disable the search catalog and see the full list directly, set `GCO_MCP_TOOL_SEARCH=off` (legacy listing).
 
 ### Tools returning errors
 
 - Check AWS credentials: `aws sts get-caller-identity`
 - Verify infrastructure is deployed: `gco stacks list`
 - Check the tool's error message — it includes the CLI's stderr output
-- A failed call returns `{"error": ..., "exit_code": N}`. When the command printed a JSON document before exiting non-zero, as the status and preflight commands do when a check fails (`addons_status`, `eks_capabilities_status`, `hyperpod_status`, `hyperpod_preflight`, `analytics_doctor`), the parsed document is also under `output`, so the per-item results stay readable
+- A failed call returns `{"error": ..., "exit_code": N}`.
+  When the command printed a JSON document before exiting non-zero, as the status and preflight commands do when a check fails (`addons_status`, `eks_capabilities_status`, `hyperpod_status`, `hyperpod_preflight`, `analytics_doctor`), the parsed document is also under `output`, so the per-item results stay readable
 - That stderr never carries AWS SDK debug output: `GCO_VERBOSE=true` on the host adds GCO's debug lines and SDK info messages only, and the CLI's `--debug-aws` has no environment or config spelling, so a tool result cannot carry signing material or credentials (see [Verbose and debug output](../docs/CLI.md#verbose-and-debug-output))
 
 ### Timeout on long operations
 
-The default subprocess timeout is 120 seconds. Long-running tools (`deploy_stack`, `deploy_all`, `destroy_stack`, `destroy_all`, `bootstrap_cdk`, `images_build`, `images_push`) bypass that limit by running through `_run_long_task`, which streams progress through FastMCP's Progress dependency rather than buffering output for a single 120 s response. They opt into the FastMCP task protocol with `mode="optional"` so clients can choose between two execution shapes:
+The default subprocess timeout is 120 seconds.
+Long-running tools (`deploy_stack`, `deploy_all`, `destroy_stack`, `destroy_all`, `bootstrap_cdk`, `images_build`, `images_push`) bypass that limit by running through `_run_long_task`, which streams progress through FastMCP's Progress dependency rather than buffering output for a single 120 s response.
+They opt into the FastMCP task protocol with `mode="optional"` so clients can choose between two execution shapes:
 
-- **Inline (synchronous)** — the call blocks for the full duration (15-60 minutes for a multi-stack deploy or destroy) and returns a JSON payload at the end. Progress messages stream through `await ctx.info(...)` / `await progress.set_message(...)` so a client that observes the same call can render them in real time, but a client that doesn't (e.g. a `call_tool` proxy) only sees the final result.
-- **Background task** — when the client passes `task_meta` on the request, the tool returns a `task_id` immediately and runs the CDK process in the background. Any client (including a *different* client/session) can read `tasks://gco/{task_id}` to get the current status, message, and progress count without blocking on the original call.
+- **Inline (synchronous)** — the call blocks for the full duration (15-60 minutes for a multi-stack deploy or destroy) and returns a JSON payload at the end.
+  Progress messages stream through `await ctx.info(...)` / `await progress.set_message(...)` so a client that observes the same call can render them in real time, but a client that doesn't (e.g. a `call_tool` proxy) only sees the final result.
+- **Background task** — when the client passes `task_meta` on the request, the tool returns a `task_id` immediately and runs the CDK process in the background.
+  Any client (including a *different* client/session) can read `tasks://gco/{task_id}` to get the current status, message, and progress count without blocking on the original call.
 
 ### Observing a long-running call
 
 Four observation paths exist depending on how the tool was invoked:
 
-1. **FastMCP Progress (calling client only)** — for both inline and task-mode calls, every line of CDK stdout/stderr is forwarded through `await progress.set_message(line[:200])` and `await progress.increment()` is called on every `(CREATE|UPDATE|DELETE)_COMPLETE` line. Clients that observe the Progress channel render these inline. Clients that don't (synchronous proxies) only see the final return value.
-2. **`tasks://gco/{task_id}` (any client, task-mode only)** — when the call was kicked off with `task_meta` set, the FastMCP docket store records status, message, and progress under that ID. Any MCP client can read the resource — including a different agent or a parallel session — without holding open the original call. Inline calls don't have a task_id and so don't populate this resource.
-3. **`task_status` / `task_tail` (any client, any invocation)** — every long-running call writes a JSON status file plus a raw log file under `~/.gco/tasks/{task_id}.{json,log}` on every output line. The two read-only MCP tools `task_status` (one task, or list all newest-first) and `task_tail` (last N lines of raw log) read from that disk surface, so even when the MCP wire drops or buries notifications you can still see exactly what the underlying CDK is producing. Orphan detection is built in: a status file claiming `state=running` whose recorded PID is no longer alive is rewritten to `state=orphaned` on read, so callers always see honest data.
-4. **CloudFormation / `stack_status` (any observer, any invocation)** — independent of the MCP layer entirely. Run `stack_status(stack_name="gco-us-east-1", region="us-east-1")` (read-only, no auth gate), `list_stacks`, or `aws cloudformation describe-stack-events --stack-name gco-us-east-1 --region us-east-1` from a terminal. This always works regardless of how the destroy/deploy was started — the source of truth is CloudFormation, not the MCP server's view of it — and is the recommended way for human operators or secondary agents to track a destroy/deploy that's already running.
+1. **FastMCP Progress (calling client only)** — for both inline and task-mode calls, every line of CDK stdout/stderr is forwarded through `await progress.set_message(line[:200])` and `await progress.increment()` is called on every `(CREATE|UPDATE|DELETE)_COMPLETE` line.
+   Clients that observe the Progress channel render these inline.
+   Clients that don't (synchronous proxies) only see the final return value.
+2. **`tasks://gco/{task_id}` (any client, task-mode only)** — when the call was kicked off with `task_meta` set, the FastMCP docket store records status, message, and progress under that ID.
+   Any MCP client can read the resource — including a different agent or a parallel session — without holding open the original call.
+   Inline calls don't have a task_id and so don't populate this resource.
+3. **`task_status` / `task_tail` (any client, any invocation)** — every long-running call writes a JSON status file plus a raw log file under `~/.gco/tasks/{task_id}.{json,log}` on every output line.
+   The two read-only MCP tools `task_status` (one task, or list all newest-first) and `task_tail` (last N lines of raw log) read from that disk surface, so even when the MCP wire drops or buries notifications you can still see exactly what the underlying CDK is producing.
+   Orphan detection is built in: a status file claiming `state=running` whose recorded PID is no longer alive is rewritten to `state=orphaned` on read, so callers always see honest data.
+4. **CloudFormation / `stack_status` (any observer, any invocation)** — independent of the MCP layer entirely.
+   Run `stack_status(stack_name="gco-us-east-1", region="us-east-1")` (read-only, no auth gate), `list_stacks`, or `aws cloudformation describe-stack-events --stack-name gco-us-east-1 --region us-east-1` from a terminal.
+   This always works regardless of how the destroy/deploy was started — the source of truth is CloudFormation, not the MCP server's view of it — and is the recommended way for human operators or secondary agents to track a destroy/deploy that's already running.
 
-The same disk surface is also exposed at the terminal as `gco tasks list`, `gco tasks show TASK_ID`, and `gco tasks tail TASK_ID [-f]`. The follow mode (`-f`) polls the log file on a one-second interval — useful when you want to watch a deploy live in a side terminal while another agent or session drives the MCP call.
+The same disk surface is also exposed at the terminal as `gco tasks list`, `gco tasks show TASK_ID`, and `gco tasks tail TASK_ID [-f]`.
+The follow mode (`-f`) polls the log file on a one-second interval — useful when you want to watch a deploy live in a side terminal while another agent or session drives the MCP call.
 
-For deployments where `~/.gco` isn't writable (sandboxed CI runs, container builds with a read-only home), set `GCO_DISABLE_TASK_STATUS=1` to skip the disk emission. The MCP wire-side observability (paths 1, 2, 4) still works; only the disk channel is suppressed. Override the directory with `GCO_TASK_STATUS_DIR=/path/to/dir` for tests or shared multi-tenant setups.
+For deployments where `~/.gco` isn't writable (sandboxed CI runs, container builds with a read-only home), set `GCO_DISABLE_TASK_STATUS=1` to skip the disk emission.
+The MCP wire-side observability (paths 1, 2, 4) still works; only the disk channel is suppressed.
+Override the directory with `GCO_TASK_STATUS_DIR=/path/to/dir` for tests or shared multi-tenant setups.
 
 When in doubt, paths 3 and 4 are the most reliable because they observe state outside the original MCP call's lifetime — the disk surface and CloudFormation are both updated continuously even when the MCP wrapper has long since returned.

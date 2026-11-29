@@ -1,6 +1,8 @@
 # Inference Streaming Proxy
 
-Node.js 24 [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) response-streaming proxy for the authenticated `/inference/...` surface. Set `ROUTING_MODE=global` to use [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or `ROUTING_MODE=regional` to discover and verify the regional internal ALB. The deployable package owns a separate exact-pinned npm graph containing only the three AWS SDK clients it imports.
+Node.js 24 [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) response-streaming proxy for the authenticated `/inference/...` surface.
+Set `ROUTING_MODE=global` to use [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or `ROUTING_MODE=regional` to discover and verify the regional internal ALB.
+The deployable package owns a separate exact-pinned npm graph containing only the three AWS SDK clients it imports.
 
 ## Environment
 
@@ -24,11 +26,14 @@ Node.js 24 [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) r
 | `SECRET_CACHE_TTL_SECONDS` / `SECRET_CACHE_MAX_STALE_SECONDS` / `SECRET_CACHE_RETRY_SECONDS` | Both | Signing-key cache controls (defaults `300` / `900` / `5`). |
 | `BACKEND_TLS_CA_CACHE_TTL_SECONDS` / `BACKEND_TLS_CA_MAX_STALE_SECONDS` / `BACKEND_TLS_CA_RETRY_SECONDS` | Both | Public-trust cache controls (defaults `300` / `3600` / `5`). |
 
-The execution role needs `secretsmanager:GetSecretValue` and trust-parameter `ssm:GetParameter`. Regional mode also needs registry-parameter `ssm:GetParameter`, `elasticloadbalancing:DescribeLoadBalancers`, and `elasticloadbalancing:DescribeTags`.
+The execution role needs `secretsmanager:GetSecretValue` and trust-parameter `ssm:GetParameter`.
+Regional mode also needs registry-parameter `ssm:GetParameter`, `elasticloadbalancing:DescribeLoadBalancers`, and `elasticloadbalancing:DescribeTags`.
 
 ## Dependencies and CI
 
-`package.json` and `package-lock.json` are the deployment graph and pin Node 24, npm 12.2.1, and each direct AWS SDK client exactly. The root tooling graph is intentionally separate so [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html), diagram, and markdown tooling cannot enter the Lambda bundle. Install this graph with lifecycle scripts disabled:
+`package.json` and `package-lock.json` are the deployment graph and pin Node 24, npm 12.2.1, and each direct AWS SDK client exactly.
+The root tooling graph is intentionally separate so [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html), diagram, and markdown tooling cannot enter the Lambda bundle.
+Install this graph with lifecycle scripts disabled:
 
 ```bash
 npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --no-fund
@@ -46,12 +51,21 @@ shared Lambda packaging action stages production dependencies with
 
 ## Behavior
 
-The handler accepts only `GET`, `HEAD`, and `POST` under `/inference/...`, rejects base64 request bodies, and applies `MAX_REQUEST_BODY_BYTES` to the UTF-8 byte length for every supported method before any AWS, routing, or TLS dependency runs. It forwards only the existing request-header allowlist, strips hop-by-hop response headers, and drops upstream `Set-Cookie` rather than corrupting repeated cookie values in Lambda's single-value streaming metadata. It signs the exact outbound method, encoded path/query (including duplicate query values), UTF-8 body digest, timestamp, and nonce with the Python-compatible `v1` HMAC envelope.
+The handler accepts only `GET`, `HEAD`, and `POST` under `/inference/...`, rejects base64 request bodies, and applies `MAX_REQUEST_BODY_BYTES` to the UTF-8 byte length for every supported method before any AWS, routing, or TLS dependency runs.
+It forwards only the existing request-header allowlist, strips hop-by-hop response headers, and drops upstream `Set-Cookie` rather than corrupting repeated cookie values in Lambda's single-value streaming metadata.
+It signs the exact outbound method, encoded path/query (including duplicate query values), UTF-8 body digest, timestamp, and nonce with the Python-compatible `v1` HMAC envelope.
 
-Both modes require HTTPS/443 with a public root bundle loaded from SSM, TLS 1.2 or newer, and explicit `BACKEND_TLS_SERVER_NAME` SNI/hostname verification. Regional mode accepts only the SSM-registered ELB DNS name after ELB confirms the exact account/region, internal application type, GCO cluster tag, and `gco.aws/gateway` ownership tag. Secret and trust refresh failures may use only bounded stale cache entries; failed or expired route verification is never accepted.
+Both modes require HTTPS/443 with a public root bundle loaded from SSM, TLS 1.2 or newer, and explicit `BACKEND_TLS_SERVER_NAME` SNI/hostname verification.
+Regional mode accepts only the SSM-registered ELB DNS name after ELB confirms the exact account/region, internal application type, GCO cluster tag, and `gco.aws/gateway` ownership tag.
+Secret and trust refresh failures may use only bounded stale cache entries; failed or expired route verification is never accepted.
 
-Retries apply only to `GET` and `HEAD` for 429/502/503/504 or retryable transport failures. `POST` is attempted exactly once and is never replayed. Locally generated failures are bounded JSON messages and do not expose secret, certificate, registry, or backend details.
+Retries apply only to `GET` and `HEAD` for 429/502/503/504 or retryable transport failures.
+`POST` is attempted exactly once and is never replayed.
+Locally generated failures are bounded JSON messages and do not expose secret, certificate, registry, or backend details.
 
-The handler writes API Gateway's response metadata JSON and required eight-null-byte delimiter as one bounded prefix, then pipes the upstream body with backpressure. The prefix is emitted even when the upstream body is empty, and locally generated errors await stream completion before the handler returns. A downstream disconnect aborts and destroys the upstream request/response.
+The handler writes API Gateway's response metadata JSON and required eight-null-byte delimiter as one bounded prefix, then pipes the upstream body with backpressure.
+The prefix is emitted even when the upstream body is empty, and locally generated errors await stream completion before the handler returns.
+A downstream disconnect aborts and destroys the upstream request/response.
 
-Both edge/global and regional modes can stream for the Lambda invocation's full remaining budget (up to the 15-minute Lambda/API Gateway integration limit, with one second reserved for response handling). Edge/global mode retains a 30-second **idle** timeout, while regional mode uses a 5-minute idle timeout; each timeout resets while response bytes continue to arrive.
+Both edge/global and regional modes can stream for the Lambda invocation's full remaining budget (up to the 15-minute Lambda/API Gateway integration limit, with one second reserved for response handling).
+Edge/global mode retains a 30-second **idle** timeout, while regional mode uses a 5-minute idle timeout; each timeout resets while response bytes continue to arrive.

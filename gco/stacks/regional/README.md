@@ -1,6 +1,8 @@
 # Regional Stack Parts
 
-`GCORegionalStack` ([`regional_stack.py`](../regional_stack.py)) is built from the mixins in this package, one module per concern of the regional stack. Every mixin derives from `RegionalStackBase` in `base.py`, which is an `aws_cdk.Stack`. `regional_stack.py` keeps the constructor, which creates the VPC and the job queues and calls the parts in order, and the stack outputs.
+`GCORegionalStack` ([`regional_stack.py`](../regional_stack.py)) is built from the mixins in this package, one module per concern of the regional stack.
+Every mixin derives from `RegionalStackBase` in `base.py`, which is an `aws_cdk.Stack`.
+`regional_stack.py` keeps the constructor, which creates the VPC and the job queues and calls the parts in order, and the stack outputs.
 
 ## Table of Contents
 
@@ -33,9 +35,11 @@
 
 ## How the Parts Fit Together
 
-- Every part creates its constructs on `self`, the stack, so a construct's path, and with it the resource's CloudFormation logical ID, does not depend on the module that defines it. A construct moved under a new parent gets a new logical ID, and CloudFormation replaces the resource (see [CDK Logical IDs](../../../CONTRIBUTING.md#cdk-logical-ids)).
+- Every part creates its constructs on `self`, the stack, so a construct's path, and with it the resource's CloudFormation logical ID, does not depend on the module that defines it.
+  A construct moved under a new parent gets a new logical ID, and CloudFormation replaces the resource (see [CDK Logical IDs](../../../CONTRIBUTING.md#cdk-logical-ids)).
 - `GCORegionalStack.__init__` decides the order the parts run in. An attribute that one part sets and another reads is declared, with its type, on `RegionalStackBase`.
-- The names that other modules and tests import from `gco.stacks.regional_stack` are re-exported there (its `__all__`). A test that patches a module-level name, such as a constant or a helper function, patches it in the module whose code looks the name up.
+- The names that other modules and tests import from `gco.stacks.regional_stack` are re-exported there (its `__all__`).
+  A test that patches a module-level name, such as a constant or a helper function, patches it in the module whose code looks the name up.
 
 ## Adding to the Regional Stack
 
