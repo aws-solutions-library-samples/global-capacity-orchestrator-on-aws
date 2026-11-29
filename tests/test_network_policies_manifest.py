@@ -1102,7 +1102,8 @@ class TestEnforcementSwitch:
         assert '"{{NETWORK_POLICY_ENFORCEMENT}}"' in source
         # Read like every other eks_cluster key: with the loader's default, so a
         # partial block (test fakes, hand-written context) still renders "true".
-        assert 'get_eks_cluster_config().get("network_policy_enforcement", True)' in source
+        reader = Path("gco/stacks/regional/base.py").read_text(encoding="utf-8")
+        assert 'get_eks_cluster_config().get("network_policy_enforcement", True)' in reader
 
     def test_kind_ci_applies_the_switch_and_the_policies(self):
         workflow = Path(".github/workflows/integration-tests.yml").read_text(encoding="utf-8")

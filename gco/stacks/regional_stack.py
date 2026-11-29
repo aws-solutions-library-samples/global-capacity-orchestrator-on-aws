@@ -91,7 +91,6 @@ from aws_cdk import (
     Acknowledgment,
     Annotations,
     CfnElement,
-    CfnJson,
     CfnOutput,
     CfnResource,
     CfnTag,
@@ -99,7 +98,6 @@ from aws_cdk import (
     Duration,
     Fn,
     RemovalPolicy,
-    Stack,
     Token,
     Validations,
 )
@@ -124,49 +122,28 @@ from aws_cdk import aws_stepfunctions_tasks as sfn_tasks
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
-from gco.argocd_config import (
-    argocd_chart_values,
-    compute_argocd_replacements,
-    validate_argocd_config,
-)
+from gco.argocd_config import argocd_chart_values, compute_argocd_replacements
 from gco.config.config_loader import (
-    TRACING_CONTEXT_KEY,
-    TRACING_OVERRIDES_CONTEXT_KEY,
     ConfigLoader,
     ConfigValidationError,
     parse_bool_flag,
     read_block_flag,
-    resolve_tracing_config,
 )
 from gco.eks_capabilities_config import (
     CAPABILITY_TYPE_API_NAMES,
     compute_eks_capabilities_replacements,
     enabled_capability_types,
     kro_kubernetes_username,
-    normalize_eks_capabilities_config,
 )
 from gco.fsx_lustre_config import default_per_unit_storage_throughput
-from gco.gateway_health_check_config import (
-    GATEWAY_HEALTH_CHECK_CONTEXT_KEY,
-    compute_gateway_health_check_replacements,
-    validate_gateway_health_check_config,
-)
-from gco.hyperpod_config import (
-    compute_hyperpod_replacements,
-    hyperpod_enabled,
-    validate_hyperpod_config,
-)
+from gco.gateway_health_check_config import compute_gateway_health_check_replacements
+from gco.hyperpod_config import compute_hyperpod_replacements, hyperpod_enabled
 from gco.inference_proxy_config import (
     compute_inference_proxy_tls_replacements as _compute_inference_proxy_tls_replacements,
 )
-from gco.keep_warm import (
-    KEEP_WARM_CONTEXT_KEY,
-    KEEP_WARM_LABEL,
-    compute_keep_warm_replacements,
-    validate_keep_warm_config,
-)
+from gco.keep_warm import KEEP_WARM_LABEL, compute_keep_warm_replacements
 from gco.manifest_security_policy import validate_manifest_security_policy
-from gco.pcs_config import compute_pcs_replacements, pcs_enabled, validate_pcs_config
+from gco.pcs_config import compute_pcs_replacements, pcs_enabled
 from gco.resource_governance import kueue_efa_quota, parse_k8s_quantity, validated_resource_quota
 from gco.service_images import SERVICE_DOCKERFILE, discover_services, service_build_args
 from gco.slurm_config import (
@@ -175,7 +152,6 @@ from gco.slurm_config import (
     accounting_in_cluster,
     compute_slurm_replacements,
     slurm_chart_values,
-    validate_slurm_config,
 )
 from gco.stacks.aws_load_balancer_controller_policy import (
     aws_load_balancer_controller_policy_document,
@@ -196,7 +172,6 @@ from gco.stacks.constants import (
     api_gateway_auth_secret_name,
     backend_tls_certificate_arn_parameter_name,
     cluster_shared_ssm_parameter_prefix,
-    cost_report_ssm_parameter_prefix,
     regional_persistent_ssm_parameter_prefix,
     regional_shared_ssm_parameter_prefix,
     s3_bucket_kms_conditions,
@@ -204,6 +179,7 @@ from gco.stacks.constants import (
 from gco.stacks.hyperpod_cluster import HyperpodCluster
 from gco.stacks.lambda_assets import lambda_source_code
 from gco.stacks.pcs_cluster import PcsCluster
+from gco.stacks.regional.base import RegionalStackBase
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -1041,7 +1017,7 @@ def _load_helm_chart_order() -> list[str]:
     return list(charts)
 
 
-class GCORegionalStack(Stack):
+class GCORegionalStack(RegionalStackBase):
     """
     Regional resources stack for a single AWS region.
 
@@ -1052,75 +1028,6 @@ class GCORegionalStack(Stack):
         vpc: VPC with public/private subnets
         cluster: EKS Auto Mode cluster
     """
-
-    @staticmethod
-    def _create_irsa_role(
-        scope: GCORegionalStack,
-        id: str,
-        oidc_provider_arn: str,
-        oidc_issuer_url: str,
-        service_account_names: list[str],
-        namespaces: list[str],
-        *,
-        include_pod_identity: bool = True,
-    ) -> iam.Role:
-        """Create an OIDC IRSA role, optionally trusted by EKS Pod Identity.
-
-        IRSA is the primary credential mechanism — it works reliably on EKS Auto
-        Mode by projecting a service-account token that the AWS SDK exchanges for
-        temporary credentials via the OIDC provider. General platform roles retain
-        Pod Identity as a secondary path; controller roles can disable it to keep
-        their trust policy bound to one exact Kubernetes service account.
-
-        Uses CfnJson to defer OIDC condition key resolution to deploy time,
-        because the issuer URL is a CloudFormation token that can't be used
-        as a Python dict key at synth time.
-        """
-        # Strip https:// from issuer URL for the OIDC condition
-        issuer = Fn.select(1, Fn.split("//", oidc_issuer_url))
-
-        # Build OIDC conditions using CfnJson to defer token resolution
-        # The issuer URL is a CFN token — can't be used as a dict key at synth time
-        aud_key = Fn.join("", [issuer, ":aud"])
-        sub_key = Fn.join("", [issuer, ":sub"])
-
-        conditions_json = CfnJson(
-            scope,
-            f"{id}OidcConditions",
-            value={
-                aud_key: "sts.amazonaws.com",
-                sub_key: [
-                    f"system:serviceaccount:{ns}:{sa}"
-                    for ns in namespaces
-                    for sa in service_account_names
-                ],
-            },
-        )
-
-        role = iam.Role(
-            scope,
-            id,
-            assumed_by=iam.FederatedPrincipal(
-                federated=oidc_provider_arn,
-                conditions={
-                    "StringEquals": conditions_json,
-                },
-                assume_role_action="sts:AssumeRoleWithWebIdentity",
-            ),
-        )
-
-        if include_pod_identity:
-            # Secondary credential path for platform workloads. Dedicated
-            # controllers such as LBC deliberately remain OIDC-only.
-            assert role.assume_role_policy is not None
-            role.assume_role_policy.add_statements(
-                iam.PolicyStatement(
-                    effect=iam.Effect.ALLOW,
-                    principals=[iam.ServicePrincipal("pods.eks.amazonaws.com")],
-                    actions=["sts:AssumeRole", "sts:TagSession"],
-                )
-            )
-        return role
 
     def __init__(
         self,
@@ -2088,69 +1995,6 @@ class GCORegionalStack(Stack):
         "kro": "Kro",
     }
 
-    def _eks_capabilities_config(self) -> dict[str, Any]:
-        """The normalized ``eks_capabilities`` block, or the all-off defaults.
-
-        Many stack tests build the regional stack with hand-rolled config
-        doubles that predate this knob (or with ``MagicMock``), so the accessor
-        is optional: a missing method or a non-dict result reads as "every
-        capability off", which is also the shipped cdk.json default.
-        """
-        getter = getattr(self.config, "get_eks_capabilities_config", None)
-        raw = getter() if callable(getter) else None
-        if not isinstance(raw, dict):
-            return normalize_eks_capabilities_config(None)
-        return raw
-
-    def _argocd_config(self) -> dict[str, Any]:
-        """The validated ``helm.argocd`` block, or the all-default block.
-
-        Same optional-accessor posture as :meth:`_eks_capabilities_config`:
-        config doubles without ``get_argocd_config`` (or a ``MagicMock``
-        returning a non-dict) read as the shipped default (Argo CD off, no
-        GitOps hand-off).
-        """
-        getter = getattr(self.config, "get_argocd_config", None)
-        raw = getter() if callable(getter) else None
-        if not isinstance(raw, dict):
-            return validate_argocd_config(None)
-        return raw
-
-    def _slurm_config(self) -> dict[str, Any]:
-        """The validated ``helm.slurm`` block, or the all-default block.
-
-        Same optional-accessor posture as :meth:`_argocd_config`: config
-        doubles without ``get_slurm_config`` (or a ``MagicMock`` returning a
-        non-dict) read as the shipped default (Slurm off; when forced on by a
-        run-scoped override, the shipped partitions).
-        """
-        getter = getattr(self.config, "get_slurm_config", None)
-        raw = getter() if callable(getter) else None
-        if not isinstance(raw, dict):
-            return validate_slurm_config(None)
-        return raw
-
-    def _slurm_fsx_enabled(self) -> bool:
-        """Whether this region's cluster has the FSx for Lustre claim Slurm can mount."""
-        getter = getattr(self.config, "get_fsx_lustre_config", None)
-        fsx = getter(self.deployment_region) if callable(getter) else None
-        return bool(fsx.get("enabled")) if isinstance(fsx, dict) else False
-
-    def _pcs_config(self) -> dict[str, Any]:
-        """The validated ``pcs`` block for this region, or the all-default block.
-
-        Same optional-accessor posture as :meth:`_slurm_config`: config
-        doubles without ``get_pcs_config`` (or a ``MagicMock`` returning a
-        non-dict) read as the shipped default (PCS off). The loader applies
-        this region's ``pcs_regions`` overlay and the run-scoped
-        ``feature_enabled_overrides=pcs`` context.
-        """
-        getter = getattr(self.config, "get_pcs_config", None)
-        raw = getter(self.deployment_region) if callable(getter) else None
-        if not isinstance(raw, dict):
-            return validate_pcs_config(None)
-        return raw
-
     def _create_pcs(self) -> None:
         """Deploy the ``pcs`` block for this region (see :mod:`gco.stacks.pcs_cluster`).
 
@@ -2178,25 +2022,6 @@ class GCORegionalStack(Stack):
             fsx_security_group=getattr(self, "fsx_security_group", None),
             provider_log_group_removal_policy=self.provider_log_group_removal_policy,
         )
-
-    def _hyperpod_config(self) -> dict[str, Any]:
-        """The validated ``hyperpod`` block for this region, or the all-default block.
-
-        Same optional-accessor posture as :meth:`_pcs_config`: config doubles
-        without ``get_hyperpod_config`` (or a ``MagicMock`` returning a
-        non-dict) read as the shipped default (HyperPod off). The loader
-        applies this region's ``hyperpod_regions`` overlay and the run-scoped
-        ``feature_enabled_overrides=hyperpod`` context.
-        """
-        getter = getattr(self.config, "get_hyperpod_config", None)
-        raw = getter(self.deployment_region) if callable(getter) else None
-        if not isinstance(raw, dict):
-            return validate_hyperpod_config(None)
-        return raw
-
-    def _hyperpod_active(self) -> bool:
-        """Whether this region deploys a SageMaker HyperPod cluster."""
-        return hyperpod_enabled(self._hyperpod_config())
 
     def _create_hyperpod(self) -> None:
         """Deploy the ``hyperpod`` block for this region (see :mod:`gco.stacks.hyperpod_cluster`).
@@ -2237,77 +2062,6 @@ class GCORegionalStack(Stack):
         # value. Converging after the add-on exists makes the applier's
         # rendering the final word on both keys the live validation reads.
         self.converge_trigger.node.add_dependency(self.hyperpod.addons["vpc-cni"])
-
-    def _network_policy_enforcement(self) -> bool:
-        """Whether ``eks_cluster.network_policy_enforcement`` keeps the policy controller on (default on)."""
-        return bool(self.config.get_eks_cluster_config().get("network_policy_enforcement", True))
-
-    def _project_tag(self) -> str:
-        """The value of every explicit ``Project`` tag: cdk.json ``context.tags.Project``.
-
-        app.py tags the whole app with ``context.tags``, and the cost reports
-        filter on that ``Project`` value. The app-level tag overrides an L1
-        resource's own ``Project`` tag, but not a tag the app's tagging never
-        reaches: the PCS launch templates' tag specifications (the instances
-        and volumes PCS launches) and the tags a construct adds itself. Those
-        use this value too. ``project_name`` stands in when ``context.tags``
-        sets no ``Project``.
-        """
-        value = self.config.get_tags().get("Project")
-        return value if isinstance(value, str) else self.config.get_project_name()
-
-    def _tracing_config(self) -> dict[str, Any]:
-        """The validated ``tracing`` block (``enabled``, ``sample_ratio``, ...).
-
-        Same optional-accessor posture as :meth:`_eks_capabilities_config`,
-        except that a config double without ``get_tracing_config`` (or a
-        ``MagicMock``) resolves this stack's own ``tracing`` /
-        ``tracing_overrides`` context through the loader's resolver. An
-        absent block yields the shipped defaults (tracing on), so stack tests
-        exercise the default deployment's resources.
-        """
-        getter = getattr(self.config, "get_tracing_config", None)
-        raw = getter() if callable(getter) else None
-        if isinstance(raw, dict):
-            return raw
-        return resolve_tracing_config(
-            self.node.try_get_context(TRACING_CONTEXT_KEY),
-            self.node.try_get_context(TRACING_OVERRIDES_CONTEXT_KEY),
-        )
-
-    def _gateway_health_check_config(self) -> dict[str, int]:
-        """The validated ``gateway_health_check`` block (ALB target-group probe).
-
-        Same optional-accessor posture as :meth:`_tracing_config`: a config
-        double without ``get_gateway_health_check_config`` (or a
-        ``MagicMock``) resolves this stack's own ``gateway_health_check``
-        context, so an absent block yields the shipped 15 / 5 / 2 / 2 probe.
-        """
-        getter = getattr(self.config, "get_gateway_health_check_config", None)
-        raw = getter() if callable(getter) else None
-        if isinstance(raw, dict):
-            return raw
-        return validate_gateway_health_check_config(
-            self.node.try_get_context(GATEWAY_HEALTH_CHECK_CONTEXT_KEY)
-        )
-
-    def _gpu_keep_warm_config(self) -> dict[str, Any]:
-        """The validated ``gpu_keep_warm`` block (the keep-warm pool's window).
-
-        Same optional-accessor posture as :meth:`_gateway_health_check_config`:
-        a config double without ``get_gpu_keep_warm_config`` resolves this
-        stack's own context, so an absent block yields the 10-minute default.
-        """
-        getter = getattr(self.config, "get_gpu_keep_warm_config", None)
-        raw = getter() if callable(getter) else None
-        if isinstance(raw, dict):
-            return raw
-        return validate_keep_warm_config(self.node.try_get_context(KEEP_WARM_CONTEXT_KEY))
-
-    def _transaction_search_active(self) -> bool:
-        """Whether this region's stack manages CloudWatch Transaction Search."""
-        tracing = self._tracing_config()
-        return bool(tracing["enabled"]) and bool(tracing["enable_transaction_search"])
 
     def _create_eks_capabilities(self) -> None:
         """Attach the enabled EKS Capabilities to this region's cluster.
@@ -4335,10 +4089,6 @@ class GCORegionalStack(Stack):
             raise ValueError(f"expected a template parameter reference, got {resolved!r}")
         return str(resolved["Ref"])
 
-    def _cost_report_bucket_parameter_name(self) -> str:
-        """SSM parameter (in the monitoring region) publishing the cost bucket name."""
-        return f"{cost_report_ssm_parameter_prefix(self.config.get_project_name())}/name"
-
     def _grant_cost_report_bucket_discovery_to_cost_monitor(self) -> None:
         """Let the cost-monitor role resolve the cost report bucket it writes to.
 
@@ -5849,27 +5599,6 @@ class GCORegionalStack(Stack):
             }
 
         return overrides
-
-    def _cost_monitoring_active(self) -> bool:
-        """Return whether the per-region cost monitoring pipeline deploys here.
-
-        Delegates to ``ConfigLoader.get_cost_monitoring_enabled``, which is
-        already the conjunction of the ``cost_monitoring`` toggle and its
-        ``cluster_observability`` data-source dependency — disabling either
-        switches OpenCost, the cost-monitor service, and the cost dashboard
-        off together.
-        """
-        return self.config.get_cost_monitoring_enabled()
-
-    def _mlflow_active(self) -> bool:
-        """Return whether the MLflow tracking server deploys on this cluster.
-
-        Delegates to ``ConfigLoader.get_mlflow_enabled`` — the conjunction of
-        ``cluster_observability.mlflow.enabled`` and observability itself,
-        so the chart, its IRSA role, the gated backend PVC, and the value
-        overrides all switch together.
-        """
-        return self.config.get_mlflow_enabled()
 
     def _mlflow_chart_values(self) -> dict[str, Any]:
         """Build the MLflow value overrides that carry deployment tokens.
