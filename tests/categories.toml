@@ -380,6 +380,7 @@ modules = [
     "test_shared_fakes.py",
     "test_suite_conventions.py",
     "test_trivyignore_validator.py",
+    "test_upgrade_notes_versioned.py",
     "test_wiki.py",
     "test_workload_probe_timing_contract.py",
 ]

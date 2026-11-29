@@ -1016,6 +1016,10 @@ Tables, code blocks and headings are exempt, because they cannot be split withou
 Paragraphs already wrapped at a fixed width can stay as they are.
 Text a generator writes, between a pair of BEGIN and END marker comments or in a file whose header says it is generated, is changed in the generator's source and then regenerated.
 
+A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
+Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag.
+`tests/test_upgrade_notes_versioned.py` fails for a note without the line.
+
 ## Code Review Guidelines
 
 ### For Authors

@@ -43,10 +43,10 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Narrower platform service-account RBAC](#narrower-platform-service-account-rbac)
   - [Endpoint and project labels on the monitor's objects](#endpoint-and-project-labels-on-the-monitors-objects)
   - [Training job admission](#training-job-admission)
-  - [The per-container GPU cap is an admission policy](#the-per-container-gpu-cap-is-an-admission-policy)
   - [One admission for the REST and SQS paths](#one-admission-for-the-rest-and-sqs-paths)
   - [The inference monitor's leader Lease](#the-inference-monitors-leader-lease)
   - [Lambda dependencies follow the lock file](#lambda-dependencies-follow-the-lock-file)
+  - [The per-container GPU cap is an admission policy](#the-per-container-gpu-cap-is-an-admission-policy)
   - [Stopped inference endpoints stay stopped](#stopped-inference-endpoints-stay-stopped)
   - [Health readings and the `active_jobs` metric](#health-readings-and-the-active_jobs-metric)
   - [Job status filter and request paths](#job-status-filter-and-request-paths)
@@ -375,7 +375,12 @@ the new release's state. The notes below describe what an operator sees when a
 running deployment is instead updated in place with `gco stacks deploy-all` on
 a newer checkout, plus any account-level effect that applies either way.
 
+Each note opens with the release it first shipped in.
+When you update a deployment, the notes that apply are the ones from releases after the release it runs.
+
 ### In-cluster TLS and tracing
+
+Since v8.7.0.
 
 The release that moves every in-cluster hop to verified HTTPS
 ([ARCHITECTURE.md → In-cluster TLS](ARCHITECTURE.md#in-cluster-tls)) and adds
@@ -418,6 +423,8 @@ changes running clusters in these ways during an in-place redeploy:
   tracing at all.
 
 ### Tenant write fence and MLflow over HTTPS
+
+Since v8.8.0.
 
 The release that fences the monitor's objects in the tenant namespaces
 ([ARCHITECTURE.md → Tenant write fence](ARCHITECTURE.md#tenant-write-fence))
@@ -482,6 +489,8 @@ ways during an in-place redeploy:
 
 ### Clusters first deployed with v4.1.0 or earlier
 
+Since v9.0.0.
+
 Releases up to v4.1.0 published the API through an internet-facing ALB that
 EKS Auto Mode built from the Ingress `gco-system/gco-ingress`, the IngressClass
 `alb` and the IngressClassParams `alb`. v5.0.0 moved the API to the internal
@@ -497,6 +506,8 @@ clusters updated in place; it routes to a Service port that no longer exists.
   and point those Ingresses at it with `spec.ingressClassName`.
 
 ### vLLM endpoints deployed with MODEL
+
+Since v8.13.1.
 
 From v8.12.0 the inference monitor starts vLLM with `--model $(MODEL)` when an
 endpoint names its model only through `-e MODEL=...`. Earlier releases did not,
@@ -514,6 +525,8 @@ v0.31.0 and v0.32.0) and `gco inference invoke` gets a 404 for the model it asks
   rejects the requested one.
 
 ### Stricter cdk.json validation
+
+Since v9.0.0.
 
 This release validates every block of `cdk.json` when the app synthesizes,
 before any stack changes. `gco upgrade` keeps your `cdk.json` byte for byte,
@@ -602,6 +615,8 @@ Command changes that go with it:
 
 ### API calls need an IAM permission
 
+Since v9.0.0.
+
 Earlier releases put a statement in the global API's resource policy that
 admitted every principal of the deployment account, and the regional bridges
 had the same statement when `api_gateway.regional_api_enabled` was `true` (and
@@ -629,6 +644,8 @@ IAM-authorized route without an `execute-api:Invoke` permission of its own.
 
 ### The APIs answer over IPv6 too
 
+Since v9.2.0.
+
 The global API and every regional API bridge are now dual-stack by default
 (`api_gateway.ip_address_type`, see
 [CUSTOMIZATION.md → API Gateway IP Address Type](CUSTOMIZATION.md#api-gateway-ip-address-type)).
@@ -649,6 +666,8 @@ IPv4 ones, so callers with IPv6 connectivity start connecting over IPv6.
   `gco` against the deployment.
 
 ### A persistent bucket in each Region
+
+Since v9.2.0.
 
 This release adds an optional stack per workload Region,
 `<project>-<region>-persistent`, holding an S3 bucket that `gco upgrade` and
@@ -671,6 +690,8 @@ block, such as yours from an earlier release, leaves it off.
   objects**, like every other GCO bucket.
 
 ### Workload pods reach fewer AWS resources
+
+Since v9.0.0.
 
 Every job and model pod runs as `gco-service-account` in `gco-jobs` or
 `gco-inference`, which assumes the regional stack's `ServiceAccountRole`.
@@ -707,6 +728,8 @@ decrypt through S3 with any key in the account.
 
 ### In-VPC hosts need the cluster security group
 
+Since v9.0.0.
+
 Earlier releases let the EKS cluster security group admit HTTPS (443) from the
 whole VPC CIDR, a rule meant for the GA registration Lambda. Through it, any
 host in the regional VPC could reach the cluster's private Kubernetes API
@@ -737,6 +760,8 @@ endpoint.
   lists every client GCO runs and the rule that admits it.
 
 ### MCP server role and its access entry
+
+Since v9.0.0.
 
 Each regional stack creates `McpServerRole`, exported as `McpServerRoleArn`,
 for the MCP server's `GCO_MCP_ROLE_ARN` setting. In earlier releases the role
@@ -779,6 +804,8 @@ the role had no EKS access entry.
 
 ### Workload alarms move to their Regions
 
+Since v9.0.0.
+
 Earlier releases created every workload Region's SQS, EKS node and
 manifest-processor alarms in the monitoring stack. CloudWatch evaluates an
 alarm only against metrics in its own Region, so in any Region other than the
@@ -808,6 +835,8 @@ monitoring Region those alarms never left `OK`.
 
 ### ECR replication rules of your own are kept
 
+Since v9.0.0.
+
 The global stack's `AWS::ECR::ReplicationConfiguration` is the registry's whole
 replication configuration in the global Region. Earlier releases did not retain
 it, so changing GCO's rule rewrote every rule in the registry and deleting the
@@ -829,6 +858,8 @@ stack, or turning `images.replication` off, deleted all of them.
 
 ### Default-deny ingress in `gco-inference`
 
+Since v9.0.0.
+
 Earlier releases isolated only the pods the inference monitor labels
 (`gco.io/type: inference`) and the shared Mooncake master. Any other pod in
 `gco-inference`, such as a Deployment of your own whose pods lack that label,
@@ -844,6 +875,8 @@ accepted connections from every namespace on every port.
 
 ### Valkey and Aurora ConfigMaps only in `gco-jobs`
 
+Since v9.0.0.
+
 Earlier releases published the `gco-valkey` and `gco-aurora-pgvector`
 ConfigMaps in `gco-system`, `gco-jobs` and `gco-inference`, but only
 `gco-jobs` has an egress rule that reaches the cache and the database.
@@ -855,6 +888,8 @@ ConfigMaps in `gco-system`, `gco-jobs` and `gco-inference`, but only
   ConfigMap of your own.
 
 ### Valkey 9 for the optional cache
+
+Since v9.3.0.
 
 With `valkey.enabled`, the regional stacks now create their ElastiCache
 Serverless caches with Valkey 9 instead of Valkey 8.
@@ -872,6 +907,8 @@ Serverless caches with Valkey 9 instead of Valkey 8.
   that strict parsers, such as older go-redis releases, may reject.
 
 ### Narrower platform service-account RBAC
+
+Since v9.0.0.
 
 The health monitor's and the manifest processor's Kubernetes roles now grant
 exactly the calls those services make.
@@ -894,6 +931,8 @@ exactly the calls those services make.
 
 ### Endpoint and project labels on the monitor's objects
 
+Since v9.0.0.
+
 The tenant write fence
 ([Tenant write fence and MLflow over HTTPS](#tenant-write-fence-and-mlflow-over-https))
 kept the inference monitor's `gco.io/type` label and provenance annotations
@@ -913,6 +952,8 @@ monitor checks before it deletes a stale object
   affected.
 
 ### Training job admission
+
+Since v9.0.0.
 
 - **BREAKING: TrainJob runtime patches without containers are validated.**
   A Kubeflow TrainJob runtime patch may set pod-level fields alone, and the
@@ -961,6 +1002,8 @@ monitor checks before it deletes a stale object
 
 ### One admission for the REST and SQS paths
 
+Since v9.4.0.
+
 - **The SQS queue consumer judges manifests with the REST service's
   admission code.** It ran its own copy of every check, and a copy that
   drifts on that path admits a manifest the REST path refuses. Both now run
@@ -983,6 +1026,8 @@ monitor checks before it deletes a stale object
 
 ### The inference monitor's leader Lease
 
+Since v9.4.0.
+
 - **The manifests create the Lease, and the monitor's RBAC shrinks.** The
   `inference-monitor-leader` Lease in `gco-inference` is created by
   `02-rbac.yaml` (45 seconds, the 15-second reconcile interval times three),
@@ -1004,6 +1049,8 @@ monitor checks before it deletes a stale object
 
 ### Lambda dependencies follow the lock file
 
+Since v9.4.0.
+
 The kubectl-applier Lambda package and the helm installer and TLS certificate
 manager images now install their dependencies constrained by
 `requirements-lock.txt`, as the service images do, so their indirect
@@ -1015,6 +1062,8 @@ repository root (its asset keeps only its own files and the lock). No
 configuration changes.
 
 ### The per-container GPU cap is an admission policy
+
+Since v9.4.0.
 
 The gco-jobs `LimitRange` capped each container's GPUs and wrote
 `nvidia.com/gpu: 0` into every container that asked for none. EKS runs the
@@ -1054,6 +1103,8 @@ changes this:
 
 ### Stopped inference endpoints stay stopped
 
+Since v9.0.0.
+
 - **BREAKING: changing a stopped endpoint no longer starts it.**
   `gco inference update-image`, `set-topology`, `configure-store`, `canary`,
   `promote` and `rollback` moved a stopped endpoint back to `deploying`, and
@@ -1069,6 +1120,8 @@ changes this:
   positive whole number.
 
 ### Health readings and the `active_jobs` metric
+
+Since v9.0.0.
 
 - **BREAKING (dashboards and alarms): `active_jobs` counts Jobs.** The
   `active_jobs` field of `GET /api/v1/metrics` and the health monitor's
@@ -1120,6 +1173,8 @@ changes this:
 
 ### Job status filter and request paths
 
+Since v9.0.0.
+
 - **BREAKING (scripts that filter on `succeeded`): `succeeded` matches
   finished jobs.** The job responses call a finished Job `succeeded`, but the
   `status` filter of `GET /api/v1/jobs` and `GET /api/v1/global/jobs`, and of
@@ -1140,6 +1195,8 @@ changes this:
   paths from unchecked names gets 400 for them.
 
 ### Access-logs buckets use SSE-S3
+
+Since v9.0.0.
 
 Earlier releases encrypted the server access logs of the cluster-shared,
 regional-shared and cost report buckets with each bucket's KMS key. S3 server
@@ -1162,6 +1219,8 @@ log objects might be delivered encrypted with a key the account cannot use.
   before redeploying, or point them at another bucket.
 
 ### Analytics roles act on their own domain
+
+Since v9.0.0.
 
 With `analytics_environment.enabled`, the analytics stack's roles were scoped
 to what they use.
@@ -1189,6 +1248,8 @@ to what they use.
 
 ### Studio login takes an access token
 
+Since v9.3.0.
+
 With `analytics_environment.enabled`, `GET /studio/login` on
 `<project>-api-gateway` requires the Cognito scope
 `aws.cognito.signin.user.admin`. A Cognito authorizer reads the token as an
@@ -1215,6 +1276,8 @@ requiring scopes because nothing else tells the two token types apart.
   `docs/openapi/api-gateway-global.json`.
 
 ### Studio users: first sign-in and removal
+
+Since v9.3.0.
 
 - **A new user can sign in with the temporary password.**
   `gco analytics users add` now generates the temporary password, prints
@@ -1259,6 +1322,8 @@ requiring scopes because nothing else tells the two token types apart.
 
 ### Studio spaces can attach Studio_EFS
 
+Since v9.3.0.
+
 In earlier releases the analytics environment's `Studio_EFS` could not be
 used, and new users could not sign in:
 
@@ -1297,6 +1362,8 @@ The redeploy of `<project>-analytics` fixes all three
 
 ### `Project` tag on PCS instances
 
+Since v9.0.0.
+
 The cost reports filter Cost Explorer on the `Project` tag that `cdk.json`
 `context.tags` puts on the whole app (`GCO` as shipped). In `pcs` managed
 mode, the EC2 instances and EBS volumes AWS PCS launches take their tags from
@@ -1314,6 +1381,8 @@ fell outside the reports.
   project name, or the new value.
 
 ### Add-on replay input in parts
+
+Since v9.0.0.
 
 A regional deployment whose Helm convergence input encoded to more than 8 KiB
 failed and rolled back with
@@ -1336,6 +1405,8 @@ and EKS capabilities enabled, are one configuration that reaches that size.
 
 ### Volcano Jobs get their pods
 
+Since v9.0.0.
+
 Releases from v8.18.1 to v8.23.0 install the Volcano 1.16.0 chart with
 v1.15.2 images. The chart registers the PodGroup validating webhook for
 updates as well as creations, and the v1.15.2 webhook manager rejects every
@@ -1355,6 +1426,8 @@ whose pods set `schedulerName: volcano` are still scheduled.
 
 ### Kueue's controller is not preempted
 
+Since v9.0.0.
+
 Earlier releases ran the Kueue controller at the default priority (0). Its
 Job and Pod webhooks reject creates in every namespace but `kube-system` and
 `kueue-system` while it is down (`failurePolicy: Fail`), and on full nodes
@@ -1367,6 +1440,8 @@ preempted it. Until its replacement started, Job submissions failed with
   once.
 
 ### The keep-warm GPU pool
+
+Since v9.1.0.
 
 The release adds `gpu-keep-warm-pool`, which keeps an empty GPU node for a
 window so that short GPU Jobs run back to back reuse it
@@ -1404,6 +1479,8 @@ window so that short GPU Jobs run back to back reuse it
 
 ### Log groups earlier upgrades left behind
 
+Since v9.3.0.
+
 Each `gco upgrade` and `gco stacks destroy-all --keep-control-plane` run with
 v9.2.0 or earlier left one CloudWatch log group in the monitoring Region when a
 workload Region was not the monitoring Region:
@@ -1434,6 +1511,8 @@ never expires.
   ```
 
 ### CLI exit codes, output and prompts
+
+Since v9.0.0.
 
 Scripts that check `gco`'s exit status, parse its `-o json` or `-o yaml`
 output, or run it without a terminal see the changes below. Exit status 1
@@ -1649,6 +1728,8 @@ Prompts, namespaces, Regions and permissions:
 
 ### Errors the CLI's Python modules raise
 
+Since v9.4.0.
+
 For code that imports the CLI's modules instead of running `gco`:
 
 - **`APIRequestError` is also a `requests.HTTPError`, and carries the API's
@@ -1673,6 +1754,8 @@ For code that imports the CLI's modules instead of running `gco`:
   read that failed.
 
 ### MCP server tools
+
+Since v9.0.0.
 
 These change what a client of the MCP server (`gco-mcp`) sees;
 [gco_mcp/README.md → Breaking Changes in This Version](../gco_mcp/README.md#breaking-changes-in-this-version)
@@ -1763,6 +1846,8 @@ For code that imports the server's modules instead of running `gco-mcp`:
   `sys.path` alone.
 
 ### Pre-commit hook for contributors
+
+Since v9.0.0.
 
 - **The linter hook's id is `ruff-check`.** `.pre-commit-config.yaml` uses
   ruff-pre-commit's current id instead of its legacy alias `ruff`, so
