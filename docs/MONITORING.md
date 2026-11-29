@@ -117,7 +117,7 @@ Per regional cluster, when enabled:
   pins Grafana, Prometheus and MLflow to instances with more than 4 GiB
   (`eks.amazonaws.com/instance-memory`): EKS Auto Mode's 2-vCPU/4 GiB
   general-purpose nodes cannot carry one of them next to the host footprint
-  (see `_LARGE_MEMORY_NODE_AFFINITY` in `gco/stacks/regional_stack.py`).
+  (see `_LARGE_MEMORY_NODE_AFFINITY` in `gco/stacks/regional/helm_values.py`).
 - A standalone DCGM exporter DaemonSet on every NVIDIA GPU node (selected by
   the Auto Mode `eks.amazonaws.com/instance-gpu-manufacturer` label, so the
   training, Arm, inference, EFA and reserved-capacity pools are all covered)
@@ -330,7 +330,7 @@ logs, captured through the tunnel command above.
 > whose sidecar relays the client's `Host` header unchanged), the loopback
 > spellings this tunnel forwards to, and a wildcard per `vpc_endpoint_cidrs`
 > entry so Prometheus can scrape the pod IP. The list is assembled at deploy time from that one
-> `cdk.json` key (see `_mlflow_allowed_hosts` in `gco/stacks/regional_stack.py`)
+> `cdk.json` key (see `_mlflow_allowed_hosts` in `gco/stacks/regional/helm_values.py`)
 > — arbitrary DNS names stay rejected, and `/health` is exempt so probes never
 > depend on it.
 

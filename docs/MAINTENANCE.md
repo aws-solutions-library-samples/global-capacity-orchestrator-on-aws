@@ -90,7 +90,7 @@ expected, not a mistake; do not remove one for that reason alone (see
 | Karpenter scheduling | `lambda/kubectl-applier-simple/manifests/40-*.yaml` through `46-*.yaml` | Explicit `eks.amazonaws.com/instance-family` policy per workload class |
 | Reservation NodePool taints | `cli/nodepools.py` (`describe_instance_type`) | No list to maintain: `gco nodepools create-odcr` / `create-capacity-block` read each instance type's accelerator class from EC2 `DescribeInstanceTypes` (`GpuInfo` manufacturer, `NeuronInfo`) and, when that lookup fails, from the catalog's `families`, which ships inside the wheel. `tests/test_nodepools.py` checks that every shipped NodePool family resolves to its pool's taint |
 | Rich CLI hardware/pricing metadata | `cli/capacity/models.py` and the curated defaults in `cli/capacity/advisor.py` | Add only when the CLI needs local vCPU, memory, accelerator, or advisor metadata |
-| Pinned examples and prose | `examples/*.yaml`, `gco/stacks/regional_stack.py`, `README.md`, `docs/CUSTOMIZATION.md` | Keep selectors and human guidance aligned with reviewed scheduling support |
+| Pinned examples and prose | `examples/*.yaml`, `gco/stacks/regional_stack.py`, `gco/stacks/regional/eks.py`, `README.md`, `docs/CUSTOMIZATION.md` | Keep selectors and human guidance aligned with reviewed scheduling support |
 
 `45-nodepool-cpu-general.yaml` selects by category and generation, so accelerator
 catalog maintenance does not require per-type CPU edits.

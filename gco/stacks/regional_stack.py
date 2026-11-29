@@ -64,10 +64,20 @@ Dependencies:
     - GCOApiGatewayGlobalStack (for auth secret ARN)
 
 Modification Guide:
+    - The stack is one mixin per concern, each in a module of gco/stacks/regional/ (its
+      README.md lists them), on the base class in gco/stacks/regional/base.py. This file
+      keeps the constructor, which creates the VPC and the job queues and calls the parts
+      in order, and the outputs. Put new code in the part it belongs to, and declare on
+      ``RegionalStackBase`` any attribute or method that one part uses from another
     - To add a new NodePool: add a YAML manifest in lambda/kubectl-applier-simple/manifests/ (40-49 range)
     - To add a new service: add its stage to dockerfiles/Dockerfile.service (discovery
-      picks it up), call ``self._service_image_asset`` here, add a manifest in manifests/
-    - To add a new optional feature: add a cdk.json context toggle, guard with if/else in this file
+      picks it up), build it with ``self._service_image_asset`` in
+      ``_create_container_images`` (gco/stacks/regional/images.py), declare the image on
+      ``RegionalStackBase``, add its ``{{..._IMAGE}}`` replacement in
+      ``_apply_kubernetes_manifests`` (gco/stacks/regional/manifests.py) and add a
+      manifest in manifests/
+    - To add a new optional feature: add a cdk.json context toggle and guard its resources
+      with if/else in the part that creates them
     - To change the EKS version: edit ``context.kubernetes_version`` in cdk.json and follow
       "Upgrading the EKS Kubernetes version" in docs/MAINTENANCE.md (kubectl, kind, Calico,
       add-on builds and the Python client move with it)

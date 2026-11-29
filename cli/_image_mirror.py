@@ -36,7 +36,7 @@ returns a flat list of fully-qualified upstream refs
 
 Then wire up the **consumer** so the cluster actually pulls the mirrored copy
 instead of the upstream — typically a Helm ``image_registry``/``image`` override
-in ``gco/stacks/regional_stack.py`` (see ``_helm_chart_value_overrides`` /
+in ``gco/stacks/regional/helm_values.py`` (see ``_helm_chart_value_overrides`` /
 ``_configure_volcano_image_mirror`` for the Volcano example) or a manifest image
 reference. The mirror copies ``<registry>/<repo>:<tag>`` to
 ``<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>/<repo>:<tag>``, so the

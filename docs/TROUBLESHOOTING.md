@@ -764,7 +764,7 @@ gco stacks deploy-all -y
 
 **Solution**:
 
-Edit `gco/stacks/regional_stack.py`:
+Edit `_create_kubectl_lambda` in `gco/stacks/regional/manifests.py`:
 
 ```python
 kubectl_lambda = lambda_.Function(

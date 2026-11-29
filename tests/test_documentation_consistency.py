@@ -392,11 +392,27 @@ def test_readme_mcp_install_table_matches_generator_and_version() -> None:
 
 def test_stack_module_readme_inventory_is_exact() -> None:
     stacks = ROOT / "gco" / "stacks"
-    actual = {path.name for path in stacks.glob("*.py")}
+    actual = {path.name for path in stacks.glob("*.py")} | {
+        f"{package.parent.name}/" for package in stacks.glob("*/__init__.py")
+    }
     readme = (stacks / "README.md").read_text(encoding="utf-8")
     documented = _backticked_first_cells(_section(readme, "## Files", "## Deployment"))
     assert documented == actual, (
         "gco/stacks/README.md module inventory drifted; "
+        f"missing={sorted(actual - documented)!r}, "
+        f"stale={sorted(documented - actual)!r}"
+    )
+
+
+def test_regional_stack_parts_readme_inventory_is_exact() -> None:
+    regional = ROOT / "gco" / "stacks" / "regional"
+    actual = {path.name for path in regional.glob("*.py")}
+    readme = (regional / "README.md").read_text(encoding="utf-8")
+    documented = _backticked_first_cells(
+        _section(readme, "## Files", "## How the Parts Fit Together")
+    )
+    assert documented == actual, (
+        "gco/stacks/regional/README.md module inventory drifted; "
         f"missing={sorted(actual - documented)!r}, "
         f"stale={sorted(documented - actual)!r}"
     )

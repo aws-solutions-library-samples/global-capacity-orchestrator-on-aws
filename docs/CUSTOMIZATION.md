@@ -1323,18 +1323,20 @@ Add the build recipe as a `FROM runtime AS my-service` stage of
 `dockerfiles/Dockerfile.service`, with a matching `image-my-service` dependency
 group in `pyproject.toml` (see [`dockerfiles/README.md`](../dockerfiles/README.md)).
 The stages are the catalog, so `gco/service_images.py` discovers it and the CI
-container-scan matrix picks it up with no list to edit. Then edit
-`gco/stacks/regional_stack.py`:
+container-scan matrix picks it up with no list to edit. Then build the image in
+`gco/stacks/regional/images.py`, declare `my_service_image` with the other images on
+`RegionalStackBase` (`gco/stacks/regional/base.py`), and add its placeholder in
+`gco/stacks/regional/manifests.py`:
 
 ```python
-# In _create_container_images method. The helper builds the my-service stage
+# In _create_container_images (images.py). The helper builds the my-service stage
 # of dockerfiles/Dockerfile.service (--target my-service --build-arg
 # SERVICE=my-service) from the repository root, and excludes the inputs no
 # service image copies so an unrelated edit does not churn its asset hash.
 self.my_service_image = self._service_image_asset("MyServiceImage", "my-service")
 
-# In _create_kubectl_lambda method, add to ImageReplacements
-"ImageReplacements": {
+# In _apply_kubernetes_manifests (manifests.py), add to image_replacements
+image_replacements = {
     "{{HEALTH_MONITOR_IMAGE}}": self.health_monitor_image.image_uri,
     "{{MANIFEST_PROCESSOR_IMAGE}}": self.manifest_processor_image.image_uri,
     "{{MY_SERVICE_IMAGE}}": self.my_service_image.image_uri,  # Add this
@@ -1409,7 +1411,7 @@ self.vpc.add_interface_endpoint("EcrEndpoint", service=ec2.InterfaceVpcEndpointA
 
 ### Modify Security Groups
 
-The platform ALB and its security group are created by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources; there is no `alb_security_group` CDK construct to edit in `regional_stack.py`. Keep the platform Gateway internal (`LoadBalancerConfiguration.spec.scheme: internal`) and make network changes through the Gateway API configuration in `post-helm-gateway.yaml`, VPC routing, and Kubernetes NetworkPolicies. After any change, verify that Global Accelerator health checks can still reach `/api/v1/health` and that direct unsigned backend requests remain rejected.
+The platform ALB and its security group are created by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources; there is no `alb_security_group` CDK construct to edit in the regional stack. Keep the platform Gateway internal (`LoadBalancerConfiguration.spec.scheme: internal`) and make network changes through the Gateway API configuration in `post-helm-gateway.yaml`, VPC routing, and Kubernetes NetworkPolicies. After any change, verify that Global Accelerator health checks can still reach `/api/v1/health` and that direct unsigned backend requests remain rejected.
 
 ## Adjusting Resource Limits
 
@@ -1444,7 +1446,7 @@ spec:
 ### Lambda Configuration
 
 The kubectl-applier Lambda (`KubectlApplierFunction` in
-`gco/stacks/regional_stack.py`) already runs with Lambda's maximum timeout of
+`gco/stacks/regional/manifests.py`) already runs with Lambda's maximum timeout of
 15 minutes, so its timeout cannot be raised. Its memory (512 MB) can, which also
 gives it more CPU:
 
@@ -1612,7 +1614,7 @@ multi-arch copy strategy, the MCP tools and troubleshooting, see
 
 EKS control-plane logging is already on. The regional stack creates every
 cluster with all five log types (API server, audit, authenticator, controller
-manager and scheduler; `cluster_logging` in `gco/stacks/regional_stack.py`), so
+manager and scheduler; `cluster_logging` in `gco/stacks/regional/eks.py`), so
 there is nothing to enable. EKS writes them to the CloudWatch Logs group
 `/aws/eks/<project>-<region>/cluster`.
 

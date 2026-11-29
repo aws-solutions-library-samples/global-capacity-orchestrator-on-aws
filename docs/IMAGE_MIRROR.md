@@ -44,7 +44,7 @@ The mirror has three moving parts: the **source set**, the **copy**, and the **c
 
 1. **Source set.** [`cli/_image_mirror.py`](../cli/_image_mirror.py) builds the list of upstream images to mirror in `collect_source_refs()`. Volcano's entries are derived from [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml) — the per-component `*_image_name` fields under `volcano.values.basic` plus the pinned `image_tag_version` — so the mirrored tag is always exactly what Helm requests and never drifts from the deployed chart.
 2. **Copy.** For each source ref `<registry>/<repo>:<tag>`, the mirror ensures an ECR repository `<ecr_namespace>/<repo>` exists and copies the image into `<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>/<repo>:<tag>`, preserving the full multi-arch manifest list. Copies are idempotent — a tag already present in ECR is skipped.
-3. **Consumer override.** When the mirror is enabled, the regional stack ([`gco/stacks/regional_stack.py`](../gco/stacks/regional_stack.py)) injects a single Volcano Helm value override — `basic.image_registry` → `<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>` — into the `HelmInstallCharts` custom resource. Every Volcano image (controller, scheduler, admission webhook, and the pre-install admission-init hook) renders from `basic.image_registry`, so all of them resolve from the mirror.
+3. **Consumer override.** When the mirror is enabled, the regional stack ([`gco/stacks/regional/helm_values.py`](../gco/stacks/regional/helm_values.py)) injects a single Volcano Helm value override — `basic.image_registry` → `<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>` — into the `HelmInstallCharts` custom resource. Every Volcano image (controller, scheduler, admission webhook, and the pre-install admission-init hook) renders from `basic.image_registry`, so all of them resolve from the mirror.
 
 The override creates **no** CloudFormation resources of its own — it is just a value passed to the existing Helm install path. The ECR repositories are created by the copy step, not by CDK.
 
@@ -143,7 +143,7 @@ The mirror is general — the set of images is a single list, and adding one is 
    refs.extend(_my_chart_source_refs(charts_config))
    ```
 
-2. **Point the consumer at the mirror.** Wire whatever pulls the image to `<registry_host>/<ecr_namespace>/<repo>` instead of the upstream — typically a Helm `image_registry` / `image` value override in [`gco/stacks/regional_stack.py`](../gco/stacks/regional_stack.py) (see `_configure_volcano_image_mirror` / `_helm_chart_value_overrides` for the Volcano example) or a manifest image reference.
+2. **Point the consumer at the mirror.** Wire whatever pulls the image to `<registry_host>/<ecr_namespace>/<repo>` instead of the upstream — typically a Helm `image_registry` / `image` value override in [`gco/stacks/regional/helm_values.py`](../gco/stacks/regional/helm_values.py) (see `_configure_volcano_image_mirror` / `_helm_chart_value_overrides` for the Volcano example) or a manifest image reference.
 
 The copy step needs no change — it mirrors whatever `collect_source_refs()` returns. Add a test case alongside the others in [`tests/test_image_mirror.py`](../tests/test_image_mirror.py) so the new ref's plan layout is asserted.
 
@@ -190,7 +190,7 @@ Via MCP, `images_mirror_status` returns the same presence check (`all_mirrored` 
 | [`cli/_image_mirror.py`](../cli/_image_mirror.py) | General mirror core — source set, plan, multi-arch copy, status. The extension point. |
 | [`cli/commands/images_cmd.py`](../cli/commands/images_cmd.py) | The `gco images mirror` operator CLI over the core. |
 | [`cli/stacks.py`](../cli/stacks.py) | `gco stacks deploy` auto-mirror hook (runs before CDK). |
-| [`gco/stacks/regional_stack.py`](../gco/stacks/regional_stack.py) | Reads the toggle and injects Volcano's `image_registry` override. |
+| [`gco/stacks/regional/helm_values.py`](../gco/stacks/regional/helm_values.py) | Reads the toggle and injects Volcano's `image_registry` override. |
 | [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml) | Volcano image names and the pinned tag the mirror derives from. |
 | [`gco_mcp/tools/images.py`](../gco_mcp/tools/images.py) | `images_mirror_plan` / `images_mirror_status` / `images_mirror` MCP tools. |
 

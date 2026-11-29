@@ -70,7 +70,7 @@ To modify a service:
 To add a service, add a `FROM runtime AS <service>` stage to `Dockerfile.service`
 (its smoke `RUN` mounting `/opt/build/<service>`, then its `EXPOSE` if it serves
 a port and its exec-form `CMD`) and its `image-<service>` dependency group, then
-build the asset in `gco/stacks/regional_stack.py` with
+build the asset in `gco/stacks/regional/images.py` with
 `self._service_image_asset(...)` and add an `integration:docker:<service>` job.
 Discovery picks the stage up from there: `tests/test_service_images.py` and the
 CI container-scan matrix need no edit.

@@ -1,7 +1,7 @@
 """Alphabetical-order contracts for the documentation that is an inventory: a
 declarative registry of file/module inventory tables (`.github/AUTOMATION.md`,
 `.github/scripts/README.md`, `cli/README.md`, `cli/commands/README.md`,
-`gco/{models,services,stacks}/README.md`,
+`gco/{models,services,stacks,stacks/regional}/README.md`,
 `gco_mcp/{resources,tools}/README.md`, `lambda/README.md`, the numbered and
 post-Helm applier manifest tables, `scripts/README.md`, the ADR index), of
 file-named heading sequences (composite actions, `.github/config`, MCP tool
@@ -202,6 +202,7 @@ TABLE_SPECS: tuple[TableSpec, ...] = (
     TableSpec("gco/services/README.md", heading="Module Inventory"),
     TableSpec("gco/services/README.md", heading="API Routes"),
     TableSpec("gco/stacks/README.md", heading="Files"),
+    TableSpec("gco/stacks/regional/README.md", heading="Files"),
     TableSpec("gco_mcp/resources/README.md", heading="Files"),
     # MCP tools: the module inventory plus every per-module tool table
     # (tests/test_docs_coverage.py proves each registered tool has a row;

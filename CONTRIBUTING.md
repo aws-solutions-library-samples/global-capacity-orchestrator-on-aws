@@ -453,7 +453,7 @@ scripts/             # Utility scripts
 1. Create service code in `gco/services/`
 2. Add its stage to `dockerfiles/Dockerfile.service` (see `dockerfiles/README.md`)
 3. Add manifest to `lambda/kubectl-applier-simple/manifests/`
-4. Update `regional_stack.py` to build image
+4. Build its image in `gco/stacks/regional/images.py` and add its image replacement in `gco/stacks/regional/manifests.py`
 5. Document in README
 
 #### New Region Support
@@ -1047,7 +1047,8 @@ done
 ```
 
 Current add-on versions are defined in `gco/stacks/constants.py` and consumed by
-`gco/stacks/regional_stack.py`. To update:
+`gco/stacks/regional/eks_addons.py`, and by `gco/stacks/hyperpod_cluster.py` for the
+three HyperPod add-ons. To update:
 
 1. Run the command above to get latest versions
 2. Update the matching `EKS_ADDON_*` constants in `gco/stacks/constants.py`
@@ -1115,7 +1116,7 @@ spec:
 EOF
 
 # 2. Update CDK stack to build image (if needed)
-# Edit gco/stacks/regional_stack.py
+# Edit gco/stacks/regional/images.py and gco/stacks/regional/manifests.py
 
 # 3. Deploy
 gco stacks deploy-all -y

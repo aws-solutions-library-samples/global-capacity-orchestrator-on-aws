@@ -3249,7 +3249,7 @@ def addons_install(config: Any, region: Any, all_regions: bool) -> None:
 
 
 #: Construct id of the regional stack's Helm install state machine
-#: (gco/stacks/regional_stack.py); CDK appends a hash to form the logical id.
+#: (gco/stacks/regional/helm_installer.py); CDK appends a hash to form the logical id.
 _HELM_INSTALL_STATE_MACHINE_ID = "HelmInstallStateMachine"
 
 
