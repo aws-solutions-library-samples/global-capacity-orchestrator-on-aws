@@ -20,6 +20,8 @@ from pathlib import Path
 from threading import Lock, RLock, local
 from typing import Any, BinaryIO
 
+from gco.cdk_json_paths import nearest_cdk_json
+
 from .file_locks import _acquire_file_lock, _acquire_posix_flock, _release_file_lock
 
 # Every writer that replaces cdk.json must participate in the same transaction
@@ -167,9 +169,4 @@ def _config_mutation_lock(path: Path) -> Iterator[None]:
 
 def _find_cdk_json() -> Path | None:
     """Find cdk.json in current or parent directories."""
-    current = Path.cwd()
-    for parent in [current, *current.parents]:
-        cdk_path = parent / "cdk.json"
-        if cdk_path.exists():
-            return cdk_path
-    return None
+    return nearest_cdk_json()

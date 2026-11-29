@@ -15,6 +15,8 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import TYPE_CHECKING, Any, TypedDict
 
+from gco.cdk_json_paths import nearest_cdk_json
+
 if TYPE_CHECKING:
     from ..config import GCOConfig
 
@@ -112,8 +114,5 @@ class StackManagerBase:
 
     def _find_project_root(self) -> Path:
         """Find the project root by looking for cdk.json."""
-        current = Path.cwd()
-        for parent in [current, *current.parents]:
-            if (parent / "cdk.json").exists():
-                return parent
-        return current
+        found = nearest_cdk_json()
+        return found.parent if found is not None else Path.cwd()
