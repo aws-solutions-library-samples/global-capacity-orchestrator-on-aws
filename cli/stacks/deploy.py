@@ -63,7 +63,7 @@ def _detect_container_runtime() -> str | None:
 class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMixin):
     """Deploy one stack."""
 
-    def deploy(  # noqa: C901 - predates the complexity limit
+    def deploy(
         self,
         stack_name: str | None = None,
         require_approval: bool = True,
@@ -138,29 +138,17 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
         prepared_change_set_records: Mapping[str, Mapping[str, str]] = {}
         change_set_name: str | None = None
         if strict_deployment:
-            if not stack_name or all_stacks:
-                raise RuntimeError("Strict deployment requires exactly one named stack")
-            if not strict_deployment_token or on_change_set_prepared is None:
-                raise RuntimeError(
-                    "Strict deployment requires both a run token and a prepared-change-set callback"
+            expected_stack_id, prepared_change_set_records, change_set_name = (
+                self._strict_deployment_authority(
+                    stack_name,
+                    all_stacks=all_stacks,
+                    allow_bootstrap=allow_bootstrap,
+                    expected_stack_ids=expected_stack_ids,
+                    prepared_change_sets=prepared_change_sets,
+                    authorize_stack=authorize_stack,
+                    strict_deployment_token=strict_deployment_token,
+                    on_change_set_prepared=on_change_set_prepared,
                 )
-            if allow_bootstrap:
-                raise RuntimeError("Strict deployment cannot auto-bootstrap a Region")
-            if authorize_stack is None:
-                raise RuntimeError("Strict deployment requires an exact stack authorizer")
-            if expected_stack_ids is None or stack_name not in expected_stack_ids:
-                raise RuntimeError(
-                    f"Strict deployment lacks authoritative target state for {stack_name}"
-                )
-            expected_stack_id = expected_stack_ids[stack_name]
-            if prepared_change_sets is None or stack_name not in prepared_change_sets:
-                raise RuntimeError(
-                    f"Strict deployment lacks prepared change-set history for {stack_name}"
-                )
-            prepared_change_set_records = prepared_change_sets[stack_name]
-            change_set_name = self._strict_change_set_name(
-                stack_name,
-                strict_deployment_token,
             )
 
         # Validate bootstrap identity before any AWS mutation. In strict mode
@@ -230,53 +218,19 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
             on_repository_created=on_ecr_repository_created,
         )
 
-        cmd = ["deploy"]
-
-        if all_stacks:
-            cmd.append("--all")
-        elif stack_name:
-            cmd.append(stack_name)
-
-        # --exclusively tells CDK to deploy *only* the named stack, not its
-        # transitive dependencies. deploy_orchestrated sets this once the
-        # earlier phases (global, api-gateway) are already in place so that
-        # the regional and monitoring phases don't re-synthesize and
-        # re-evaluate globals on every pass.
-        if exclusively and stack_name and not all_stacks:
-            cmd.append("--exclusively")
-
-        if strict_deployment:
-            assert change_set_name is not None
-            cmd.extend(
-                [
-                    "--method",
-                    "prepare-change-set",
-                    "--change-set-name",
-                    change_set_name,
-                    "--context",
-                    f"{_LIVE_VALIDATION_PROVIDER_LOG_CONTEXT}=true",
-                ]
-            )
-
-        if not require_approval:
-            cmd.extend(["--require-approval", "never"])
-
-        if outputs_file:
-            cmd.extend(["--outputs-file", outputs_file])
-
-        if parameters:
-            for key, value in parameters.items():
-                cmd.extend(["--parameters", f"{key}={value}"])
-
-        if tags:
-            for key, value in tags.items():
-                cmd.extend(["--tags", f"{key}={value}"])
-
-        cmd.extend(["--progress", progress])
-
-        # Use custom output directory for parallel deployments
-        if output_dir:
-            cmd.extend(["--output", output_dir])
+        cmd = self._deploy_command(
+            stack_name,
+            all_stacks=all_stacks,
+            exclusively=exclusively,
+            strict_deployment=strict_deployment,
+            change_set_name=change_set_name,
+            require_approval=require_approval,
+            outputs_file=outputs_file,
+            parameters=parameters,
+            tags=tags,
+            progress=progress,
+            output_dir=output_dir,
+        )
 
         # Set CDK_DOCKER env var if not already set
         env = {"CDK_DOCKER": runtime} if not os.environ.get("CDK_DOCKER") else None
@@ -354,70 +308,10 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
                 )
             return success
 
-        # Reconcile a cdk failure/timeout against CloudFormation. cdk's
-        # client-side polling can give up (a transient ``read EADDRNOTAVAIL``
-        # socket error, or our wall-clock timeout) while CloudFormation keeps
-        # working server-side, so a non-zero exit does not always mean the
-        # deploy failed. The trick is to reconcile without masking a *real*
-        # failure by mistaking a stale terminal state for a fresh success.
+        # Reconcile a cdk failure/timeout against CloudFormation: a non-zero
+        # exit does not always mean the deploy failed.
         if stack_name and not all_stacks and not success:
-            cfn_status = self._get_stack_status(stack_name)
-            if cfn_status == "REVIEW_IN_PROGRESS":
-                # A change set was created for a new stack and never executed,
-                # so CloudFormation is running nothing and the stack stays in
-                # this state until it is deleted. Waiting for it to settle
-                # would only burn the settle timeout. The next deploy's
-                # stuck-stack pre-check deletes the review stack.
-                print(
-                    f"  cdk exited non-zero and {stack_name} is REVIEW_IN_PROGRESS in "
-                    "CloudFormation: its change set was never executed. Treating as a "
-                    "failed deploy."
-                )
-            elif cfn_status is not None and cfn_status.endswith("_IN_PROGRESS"):
-                # CloudFormation is still mid-operation — observing that is
-                # itself proof it ran an operation for this attempt. Wait for it
-                # to settle and accept a terminal COMPLETE as a genuine success.
-                print(
-                    f"  cdk exited non-zero but {stack_name} is {cfn_status} in "
-                    "CloudFormation; waiting for the operation to settle..."
-                )
-                settled_status = self._wait_for_stack_settle(stack_name)
-                if settled_status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
-                    print(
-                        f"  cdk reported a non-zero exit but {stack_name} settled "
-                        f"to {settled_status} in CloudFormation — treating as "
-                        "success."
-                    )
-                    success = True
-            elif cfn_status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
-                # The stack is already terminal and CloudFormation is not
-                # mid-flight. Two very different situations look identical on
-                # status alone; only the stack's last-operation time tells them
-                # apart:
-                #   * cdk's polling gave up just *after* CloudFormation finished
-                #     this attempt's operation — a genuine success whose
-                #     last-update time is newer than when we started.
-                #   * cdk failed *before* it ever touched CloudFormation (a
-                #     synth error, a cloud-assembly schema mismatch, an
-                #     asset/image build failure); the stack is merely sitting in
-                #     a *previous* deploy's COMPLETE state, whose last-update
-                #     time predates this attempt. Masking this is the
-                #     false-success bug this guards against.
-                last_op = self._get_stack_last_update_time(stack_name)
-                if last_op is not None and last_op >= deploy_start:
-                    print(
-                        f"  cdk reported a non-zero exit but {stack_name} shows a "
-                        f"fresh {cfn_status} in CloudFormation — treating as "
-                        "success."
-                    )
-                    success = True
-                else:
-                    print(
-                        f"  cdk failed and {stack_name} is {cfn_status}, but no "
-                        "new CloudFormation operation ran for this attempt — cdk "
-                        "failed before touching CloudFormation. Treating as a "
-                        "failed deploy."
-                    )
+            success = self._reconcile_failed_deploy(stack_name, deploy_start)
 
         # Conversely, when cdk reports success, confirm CloudFormation actually
         # landed in a terminal success state. A zero cdk exit can still mask a
@@ -471,3 +365,186 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
             )
 
         return success
+
+    def _strict_deployment_authority(
+        self,
+        stack_name: str | None,
+        *,
+        all_stacks: bool,
+        allow_bootstrap: bool,
+        expected_stack_ids: Mapping[str, str | None] | None,
+        prepared_change_sets: PreparedChangeSetAuthority | None,
+        authorize_stack: StackAuthorizationCallback | None,
+        strict_deployment_token: str | None,
+        on_change_set_prepared: ChangeSetPreparedCallback | None,
+    ) -> tuple[str | None, Mapping[str, Mapping[str, str]], str]:
+        """Check a strict :meth:`deploy`'s arguments and return its change-set authority.
+
+        A strict deployment names exactly one stack, never auto-bootstraps,
+        and has a run token, a change-set callback, an exact authorizer, and
+        the stack's entries in the target map and the change-set history.
+
+        Returns:
+            The stack's expected ID (None for a stack to create), its prepared
+            change-set records, and the deterministic change-set name.
+        """
+        if not stack_name or all_stacks:
+            raise RuntimeError("Strict deployment requires exactly one named stack")
+        if not strict_deployment_token or on_change_set_prepared is None:
+            raise RuntimeError(
+                "Strict deployment requires both a run token and a prepared-change-set callback"
+            )
+        if allow_bootstrap:
+            raise RuntimeError("Strict deployment cannot auto-bootstrap a Region")
+        if authorize_stack is None:
+            raise RuntimeError("Strict deployment requires an exact stack authorizer")
+        if expected_stack_ids is None or stack_name not in expected_stack_ids:
+            raise RuntimeError(
+                f"Strict deployment lacks authoritative target state for {stack_name}"
+            )
+        expected_stack_id = expected_stack_ids[stack_name]
+        if prepared_change_sets is None or stack_name not in prepared_change_sets:
+            raise RuntimeError(
+                f"Strict deployment lacks prepared change-set history for {stack_name}"
+            )
+        prepared_change_set_records = prepared_change_sets[stack_name]
+        change_set_name = self._strict_change_set_name(
+            stack_name,
+            strict_deployment_token,
+        )
+        return expected_stack_id, prepared_change_set_records, change_set_name
+
+    @staticmethod
+    def _deploy_command(
+        stack_name: str | None,
+        *,
+        all_stacks: bool,
+        exclusively: bool,
+        strict_deployment: bool,
+        change_set_name: str | None,
+        require_approval: bool,
+        outputs_file: str | None,
+        parameters: dict[str, str] | None,
+        tags: dict[str, str] | None,
+        progress: str,
+        output_dir: str | None,
+    ) -> list[str]:
+        """Return the ``cdk deploy`` arguments of one :meth:`deploy` call."""
+        cmd = ["deploy"]
+
+        if all_stacks:
+            cmd.append("--all")
+        elif stack_name:
+            cmd.append(stack_name)
+
+        # --exclusively tells CDK to deploy *only* the named stack, not its
+        # transitive dependencies. deploy_orchestrated sets this once the
+        # earlier phases (global, api-gateway) are already in place so that
+        # the regional and monitoring phases don't re-synthesize and
+        # re-evaluate globals on every pass.
+        if exclusively and stack_name and not all_stacks:
+            cmd.append("--exclusively")
+
+        if strict_deployment:
+            assert change_set_name is not None
+            cmd.extend(
+                [
+                    "--method",
+                    "prepare-change-set",
+                    "--change-set-name",
+                    change_set_name,
+                    "--context",
+                    f"{_LIVE_VALIDATION_PROVIDER_LOG_CONTEXT}=true",
+                ]
+            )
+
+        if not require_approval:
+            cmd.extend(["--require-approval", "never"])
+
+        if outputs_file:
+            cmd.extend(["--outputs-file", outputs_file])
+
+        if parameters:
+            for key, value in parameters.items():
+                cmd.extend(["--parameters", f"{key}={value}"])
+
+        if tags:
+            for key, value in tags.items():
+                cmd.extend(["--tags", f"{key}={value}"])
+
+        cmd.extend(["--progress", progress])
+
+        # Use custom output directory for parallel deployments
+        if output_dir:
+            cmd.extend(["--output", output_dir])
+
+        return cmd
+
+    def _reconcile_failed_deploy(self, stack_name: str, deploy_start: datetime) -> bool:
+        """Return whether CloudFormation shows a deploy CDK reported failed as a success.
+
+        cdk's client-side polling can give up (a transient ``read EADDRNOTAVAIL``
+        socket error, or our wall-clock timeout) while CloudFormation keeps
+        working server-side, so a non-zero exit does not always mean the
+        deploy failed. The trick is to reconcile without masking a *real*
+        failure by mistaking a stale terminal state for a fresh success:
+        ``deploy_start`` is when this attempt began.
+        """
+        cfn_status = self._get_stack_status(stack_name)
+        if cfn_status == "REVIEW_IN_PROGRESS":
+            # A change set was created for a new stack and never executed,
+            # so CloudFormation is running nothing and the stack stays in
+            # this state until it is deleted. Waiting for it to settle
+            # would only burn the settle timeout. The next deploy's
+            # stuck-stack pre-check deletes the review stack.
+            print(
+                f"  cdk exited non-zero and {stack_name} is REVIEW_IN_PROGRESS in "
+                "CloudFormation: its change set was never executed. Treating as a "
+                "failed deploy."
+            )
+        elif cfn_status is not None and cfn_status.endswith("_IN_PROGRESS"):
+            # CloudFormation is still mid-operation — observing that is
+            # itself proof it ran an operation for this attempt. Wait for it
+            # to settle and accept a terminal COMPLETE as a genuine success.
+            print(
+                f"  cdk exited non-zero but {stack_name} is {cfn_status} in "
+                "CloudFormation; waiting for the operation to settle..."
+            )
+            settled_status = self._wait_for_stack_settle(stack_name)
+            if settled_status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
+                print(
+                    f"  cdk reported a non-zero exit but {stack_name} settled "
+                    f"to {settled_status} in CloudFormation — treating as "
+                    "success."
+                )
+                return True
+        elif cfn_status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
+            # The stack is already terminal and CloudFormation is not
+            # mid-flight. Two very different situations look identical on
+            # status alone; only the stack's last-operation time tells them
+            # apart:
+            #   * cdk's polling gave up just *after* CloudFormation finished
+            #     this attempt's operation — a genuine success whose
+            #     last-update time is newer than when we started.
+            #   * cdk failed *before* it ever touched CloudFormation (a
+            #     synth error, a cloud-assembly schema mismatch, an
+            #     asset/image build failure); the stack is merely sitting in
+            #     a *previous* deploy's COMPLETE state, whose last-update
+            #     time predates this attempt. Masking this is the
+            #     false-success bug this guards against.
+            last_op = self._get_stack_last_update_time(stack_name)
+            if last_op is not None and last_op >= deploy_start:
+                print(
+                    f"  cdk reported a non-zero exit but {stack_name} shows a "
+                    f"fresh {cfn_status} in CloudFormation — treating as "
+                    "success."
+                )
+                return True
+            else:
+                print(
+                    f"  cdk failed and {stack_name} is {cfn_status}, but no "
+                    "new CloudFormation operation ran for this attempt — cdk "
+                    "failed before touching CloudFormation. Treating as a "
+                    "failed deploy."
+                )
+        return False
