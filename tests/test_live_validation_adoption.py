@@ -309,7 +309,7 @@ class TestStackCreationTime:
 
 class TestAdoptRunTaggedStacks:
     def _adopt(self, ctx: Any, **kwargs: Any) -> dict[str, Any]:
-        return ownership_stacks._adopt_run_tagged_stacks(
+        return ownership_stacks.adopt_run_tagged_stacks(
             ctx, phase=kwargs.pop("phase", "deploy"), window_started_at=_WINDOW, **kwargs
         )
 
@@ -319,7 +319,7 @@ class TestAdoptRunTaggedStacks:
 
     def test_the_window_must_be_timezone_aware(self) -> None:
         with pytest.raises(ValueError, match="timezone-aware"):
-            ownership_stacks._adopt_run_tagged_stacks(
+            ownership_stacks.adopt_run_tagged_stacks(
                 _adoption_ctx(), phase="deploy", window_started_at=_WINDOW.replace(tzinfo=None)
             )
 
@@ -775,8 +775,8 @@ class TestPriorReleaseImageTargets:
 
     def test_without_a_prior_release_the_checkpoint_list_is_used_as_is(self) -> None:
         ctx = _ctx(_stack_state(expected_ecr_images=[self._TARGET]))
-        assert ownership_ecr._checkpointed_ecr_image_targets(ctx) == [self._TARGET]
-        assert ownership_ecr._checkpointed_ecr_image_targets(_ctx(_stack_state())) == []
+        assert ownership_ecr.checkpointed_ecr_image_targets(ctx) == [self._TARGET]
+        assert ownership_ecr.checkpointed_ecr_image_targets(_ctx(_stack_state())) == []
 
     def test_a_prior_release_adds_its_targets_and_merges_shared_ones(self) -> None:
         prior_source = {"kind": "cdk-asset", "stack": _STACK, "asset_id": "old"}
@@ -789,7 +789,7 @@ class TestPriorReleaseImageTargets:
                 ],
             )
         )
-        targets = ownership_ecr._checkpointed_ecr_image_targets(ctx)
+        targets = ownership_ecr.checkpointed_ecr_image_targets(ctx)
         assert [(item["repository"], item["tag"]) for item in targets] == [
             ("cdk-assets", "abc"),
             ("cdk-assets", "old"),
@@ -844,7 +844,7 @@ class TestPriorReleaseImageTargets:
         )
         ctx = _ctx()
         ctx.settings.repo_root = tmp_path / "elsewhere"
-        assert ownership_ecr._expected_ecr_images(ctx, [_STACK], root=tmp_path) == [
+        assert ownership_ecr.expected_ecr_image_targets(ctx, [_STACK], root=tmp_path) == [
             {
                 "region": _REGION,
                 "repository": "cdk-assets",
@@ -855,4 +855,4 @@ class TestPriorReleaseImageTargets:
 
 
 def test_the_run_tag_key_is_the_one_the_harness_writes() -> None:
-    assert constants._RUN_STACK_TAG == "GcoLiveValidationRun"
+    assert constants.RUN_STACK_TAG == "GcoLiveValidationRun"

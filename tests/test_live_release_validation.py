@@ -1098,7 +1098,7 @@ class TestDeterministicTopologyReadiness:
                     "ClusterName": stack_name,
                     "AddonDeploymentToken": tokens[region],
                 },
-                "tags": {constants._RUN_STACK_TAG: "run-123"},
+                "tags": {constants.RUN_STACK_TAG: "run-123"},
             }
             execution_input = {
                 "ClusterName": stack_name,
@@ -1458,7 +1458,7 @@ class TestDeterministicTopologyReadiness:
             return environment.stacks[stack_name]
 
         with (
-            patch_live_validation_helper("_reconcile_stack_ownership"),
+            patch_live_validation_helper("reconcile_stack_ownership"),
             patch_live_validation_helper("describe_stack", side_effect=describe),
             patch_live_validation_helper("_record_stack_identity"),
             patch("time.sleep", environment.sleep),
@@ -2241,14 +2241,14 @@ class TestRolledBackLogGroupCheckpoint:
         }
         live_stack = {
             "status": stack_status,
-            "tags": {constants._RUN_STACK_TAG: "run-123"},
+            "tags": {constants.RUN_STACK_TAG: "run-123"},
         }
         return SimpleNamespace(ctx=ctx, logs=logs, stack_record=stack_record, live_stack=live_stack)
 
     def _invoke(self, environment: SimpleNamespace) -> list[dict[str, object]]:
         with (
             patch_live_validation_helper(
-                "_owned_stack_record", return_value=environment.stack_record
+                "owned_stack_record", return_value=environment.stack_record
             ),
             patch_live_validation_helper("describe_stack", return_value=environment.live_stack),
             patch_live_validation_helper(
@@ -2306,7 +2306,7 @@ class TestRetainedLogCleanupGenerationFencing:
             "arn": cls._ARN,
             "creation_time": creation_time,
             "tags": {
-                constants._RUN_STACK_TAG: run_tag,
+                constants.RUN_STACK_TAG: run_tag,
                 constants._LOG_CLEANUP_TOKEN_TAG: cleanup_token or cls._TOKEN,
             },
         }
@@ -2544,7 +2544,7 @@ class TestRetainedLogCleanupGenerationFencing:
         environment.normal_logs.tag_resource.assert_called_once_with(
             resourceArn=self._ARN,
             tags={
-                constants._RUN_STACK_TAG: "run-123",
+                constants.RUN_STACK_TAG: "run-123",
                 constants._LOG_CLEANUP_TOKEN_TAG: self._TOKEN,
             },
         )
@@ -2631,7 +2631,7 @@ class TestRetainedLogCleanupGenerationFencing:
                 self._NAME,
                 expected_identity=self._identity(1_750_000_000_000),
                 expected_tags={
-                    constants._RUN_STACK_TAG: "run-123",
+                    constants.RUN_STACK_TAG: "run-123",
                     constants._LOG_CLEANUP_TOKEN_TAG: self._TOKEN,
                 },
                 required_present=2,
@@ -2654,7 +2654,7 @@ class TestStrictStackOwnership:
             "name": "gco-live-global",
             "stack_id": self._STACK_ID,
             "status": "CREATE_COMPLETE",
-            "tags": {constants._RUN_STACK_TAG: "run-123"},
+            "tags": {constants.RUN_STACK_TAG: "run-123"},
         }
 
     def test_deploy_never_delegates_private_report_path_to_cdk(self) -> None:
@@ -2672,10 +2672,10 @@ class TestStrictStackOwnership:
         )
 
         with (
-            patch_live_validation_helper("_reconcile_stack_ownership"),
+            patch_live_validation_helper("reconcile_stack_ownership"),
             patch_live_validation_helper("_checkpoint_new_ecr_repositories"),
             patch_live_validation_helper("_checkpoint_new_ecr_images"),
-            patch_live_validation_helper("_checkpoint_retained_kms_keys"),
+            patch_live_validation_helper("checkpoint_retained_kms_keys"),
             patch_live_validation_helper(
                 "prune_local_cdk_asset_images_safely",
                 return_value={"runtime": None, "removed_images": [], "errors": []},
@@ -3106,7 +3106,7 @@ class TestEcrOwnershipCleanup:
             "arn": "arn:aws:ecr:us-east-1:123456789012:repository/gco-live/new",
             "registry_id": "123456789012",
             "created_at": "2026-07-17T00:00:00+00:00",
-            "tags": {constants._RUN_STACK_TAG: "run-123"},
+            "tags": {constants.RUN_STACK_TAG: "run-123"},
             "images": [{**self._IDENTITY, "tags": ["asset-tag"]}],
         }
         delta_image = {**self._IDENTITY, "tags": ["run-tag"]}
@@ -4297,7 +4297,7 @@ class TestStrictDestroyCheckpointing:
 
         with (
             patch_live_validation_helper("_verify_target_stack_absence", return_value=absent),
-            patch_live_validation_helper("_checkpoint_retained_kms_keys") as checkpoint_kms,
+            patch_live_validation_helper("checkpoint_retained_kms_keys") as checkpoint_kms,
             patch_live_validation_helper("_retained_resource_cleanup") as retained_cleanup,
             pytest.raises(RuntimeError, match="no completed workload cleanup barrier"),
         ):
@@ -4329,7 +4329,7 @@ class TestStrictDestroyCheckpointing:
             patch_live_validation_helper(
                 "cleanup_workloads", return_value=cleanup
             ) as cleanup_workloads,
-            patch_live_validation_helper("_checkpoint_retained_kms_keys"),
+            patch_live_validation_helper("checkpoint_retained_kms_keys"),
             patch_live_validation_helper("_retained_resource_cleanup", return_value={"errors": []}),
         ):
             result = actions_destroy.destroy_deployment(ctx)
@@ -4358,10 +4358,10 @@ class TestStrictDestroyCheckpointing:
                 "cleanup_workloads",
                 return_value={"complete": True, "errors": [], "unresolved": []},
             ),
-            patch_live_validation_helper("_reconcile_stack_ownership"),
+            patch_live_validation_helper("reconcile_stack_ownership"),
             patch_live_validation_helper("_checkpoint_new_ecr_repositories"),
             patch_live_validation_helper("_checkpoint_new_ecr_images"),
-            patch_live_validation_helper("_checkpoint_retained_kms_keys"),
+            patch_live_validation_helper("checkpoint_retained_kms_keys"),
             patch_live_validation_helper("_retained_resource_cleanup", return_value={"errors": []}),
         ):
             result = actions_destroy.destroy_deployment(ctx)
@@ -4464,7 +4464,7 @@ class TestStrictDestroyCheckpointing:
             patch_live_validation_helper("_read_central_job_item") as read_central_job,
             patch_live_validation_helper("_checkpoint_new_ecr_repositories"),
             patch_live_validation_helper("_checkpoint_new_ecr_images"),
-            patch_live_validation_helper("_checkpoint_retained_kms_keys"),
+            patch_live_validation_helper("checkpoint_retained_kms_keys"),
             patch_live_validation_helper(
                 "_retained_resource_cleanup",
                 return_value={"errors": []},
@@ -4499,10 +4499,10 @@ class TestStrictDestroyCheckpointing:
                 "cleanup_workloads",
                 return_value={"complete": True, "errors": [], "unresolved": []},
             ),
-            patch_live_validation_helper("_reconcile_stack_ownership"),
+            patch_live_validation_helper("reconcile_stack_ownership"),
             patch_live_validation_helper("_checkpoint_new_ecr_repositories"),
             patch_live_validation_helper("_checkpoint_new_ecr_images"),
-            patch_live_validation_helper("_checkpoint_retained_kms_keys"),
+            patch_live_validation_helper("checkpoint_retained_kms_keys"),
             patch_live_validation_helper("_retained_resource_cleanup", return_value={"errors": []}),
         ):
             actions_destroy.destroy_deployment(ctx)
@@ -5240,7 +5240,7 @@ class TestLocalOnlyRuntime:
         monkeypatch.setenv("GITHUB_REF_NAME", "github-ref")
 
         with (
-            patch_live_validation_helper("_run_git", return_value=""),
+            patch_live_validation_helper("run_git", return_value=""),
             pytest.raises(RuntimeError, match="requires a checked-out branch"),
         ):
             context._resolve_branch(tmp_path)
@@ -6975,7 +6975,7 @@ class TestAcceptedEfsAutomaticBackupRecoveryPoints:
                 }
             )
         }
-        backup.list_tags.return_value = {"Tags": {constants._RUN_STACK_TAG: "prior-validation-run"}}
+        backup.list_tags.return_value = {"Tags": {constants.RUN_STACK_TAG: "prior-validation-run"}}
         efs = MagicMock()
         if source_exists:
             efs.describe_file_systems.return_value = {
@@ -7154,7 +7154,7 @@ class TestAcceptedEfsAutomaticBackupRecoveryPoints:
 
     def test_malformed_validation_run_tag_remains_residual(self):
         ctx, backup, _efs = self._ctx_and_clients()
-        backup.list_tags.return_value = {"Tags": {constants._RUN_STACK_TAG: " bad tag "}}
+        backup.list_tags.return_value = {"Tags": {constants.RUN_STACK_TAG: " bad tag "}}
 
         cleaned, accepted = (
             ownership_efs_backups._strip_accepted_efs_automatic_backup_recovery_points(
@@ -8062,7 +8062,7 @@ class TestInferencePreflightPrerequisites:
             session=session,
         )
         with (
-            patch.object(preflight, "_run_git", side_effect=["a" * 40, ""]),
+            patch.object(preflight, "run_git", side_effect=["a" * 40, ""]),
             patch.object(preflight, "_resolve_branch", return_value="feature/test"),
             patch.object(preflight.shutil, "which", return_value=None),
             pytest.raises(RuntimeError, match="Session Manager plugin"),

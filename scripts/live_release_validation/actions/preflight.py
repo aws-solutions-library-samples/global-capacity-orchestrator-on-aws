@@ -19,14 +19,14 @@ from ..checks.hyperpod import effective_hyperpod_config
 from ..checks.pcs import effective_pcs_config
 from ..constants import (
     _CLUSTER_TUNNEL_ACTIONS,
-    _HEALTHY_STACK_STATUSES,
+    HEALTHY_STACK_STATUSES,
 )
 from ..context import (
     _resolve_branch,
-    _run_git,
     _topology_regions,
     _validate_profile,
     effective_kubernetes_version,
+    run_git,
 )
 from ..inventory import (
     collect_project_stacks,
@@ -35,10 +35,10 @@ from ..inventory import (
 )
 from ..models import RunContext, RunSettings
 from ..ownership.ecr import (
-    _expected_ecr_images,
+    expected_ecr_image_targets,
 )
 from ..ownership.stacks import (
-    _reconcile_stack_ownership,
+    reconcile_stack_ownership,
 )
 
 _GIB = float(1024**3)
@@ -186,7 +186,7 @@ def action_preflight(
     checkout's ``cdk.out``, where the expected images are read from next.
     """
     settings = ctx.settings
-    head = _run_git(settings.repo_root, "rev-parse", "HEAD")
+    head = run_git(settings.repo_root, "rev-parse", "HEAD")
     if head != settings.expected_sha:
         raise RuntimeError(f"HEAD {head} does not match expected SHA {settings.expected_sha}")
 
@@ -196,7 +196,7 @@ def action_preflight(
             f"Current branch {branch!r} does not match expected branch {settings.expected_branch!r}"
         )
 
-    dirty = _run_git(
+    dirty = run_git(
         settings.repo_root,
         "status",
         "--porcelain=v1",
@@ -266,7 +266,7 @@ def action_preflight(
     target_stacks = (list_target_stacks or ctx.stack_manager.list_stacks)()
     if not target_stacks:
         raise RuntimeError("CDK returned no target stacks")
-    expected_ecr_images = _expected_ecr_images(ctx, target_stacks)
+    expected_ecr_images = expected_ecr_image_targets(ctx, target_stacks)
     unexpected_names = [
         name
         for name in target_stacks
@@ -296,7 +296,7 @@ def action_preflight(
     bootstrap_stacks: dict[str, Any] = {}
     for region in sorted(target_region_set):
         bootstrap = describe_stack(ctx.session, region, "CDKToolkit")
-        if bootstrap is None or bootstrap.get("status") not in _HEALTHY_STACK_STATUSES:
+        if bootstrap is None or bootstrap.get("status") not in HEALTHY_STACK_STATUSES:
             status = bootstrap.get("status") if bootstrap else "absent"
             raise RuntimeError(
                 f"Region {region} must already contain a healthy CDKToolkit stack; found {status}. "
@@ -348,7 +348,7 @@ def action_preflight(
     )
     ctx.persist()
     if ctx.checkpoint.deployment_attempted:
-        _reconcile_stack_ownership(ctx)
+        reconcile_stack_ownership(ctx)
 
     return {
         "account": account,

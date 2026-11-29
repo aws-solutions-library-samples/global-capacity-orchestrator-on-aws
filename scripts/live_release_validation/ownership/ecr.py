@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..constants import (
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
 )
 from ..context import (
     _topology_regions,
@@ -301,7 +301,7 @@ def _strip_expected_retained_ecr(
         repository = matches[0]
         if _ecr_creation_identity(repository) != record.get("creation_identity"):
             raise RuntimeError(f"Retained ECR repository identity changed for {region}:{name}")
-        if (repository.get("tags") or {}).get(_RUN_STACK_TAG) != record.get("run_tag"):
+        if (repository.get("tags") or {}).get(RUN_STACK_TAG) != record.get("run_tag"):
             raise RuntimeError(f"Retained ECR repository run tag changed for {record['arn']}")
         repositories.remove(repository)
         accepted["repositories"].append(
@@ -442,7 +442,7 @@ def _resolved_destination_field(value: str, *, account: str, region: str | None,
     return resolved
 
 
-def _expected_ecr_images(
+def expected_ecr_image_targets(
     ctx: RunContext,
     stack_names: list[str],
     *,
@@ -532,7 +532,7 @@ def _expected_ecr_images(
     ]
 
 
-def _checkpointed_ecr_image_targets(ctx: RunContext) -> list[dict[str, Any]]:
+def checkpointed_ecr_image_targets(ctx: RunContext) -> list[dict[str, Any]]:
     """Every image target this run may publish, from the checkpoint.
 
     Normally the validated checkout's ``expected_ecr_images``. A run that
@@ -591,7 +591,7 @@ def _record_ecr_repository_creation(
         created_at = str(created_at_raw)
     expected = {
         (str(item["region"]), str(item["repository"]))
-        for item in _checkpointed_ecr_image_targets(ctx)
+        for item in checkpointed_ecr_image_targets(ctx)
     }
     baseline_names = {
         (str(baseline_region), str(item["name"]))
@@ -655,7 +655,7 @@ def _checkpoint_new_ecr_repositories(ctx: RunContext) -> list[dict[str, Any]]:
             continue
         if _ecr_creation_identity(repository) != record.get("creation_identity"):
             raise RuntimeError(f"ECR repository identity changed for {key[0]}:{key[1]}")
-        if (repository.get("tags") or {}).get(_RUN_STACK_TAG) != record.get("run_tag"):
+        if (repository.get("tags") or {}).get(RUN_STACK_TAG) != record.get("run_tag"):
             raise RuntimeError(f"ECR repository run tag changed for {record['arn']}")
         record["last_observed"] = _ecr_creation_identity(repository)
     ctx.persist()
@@ -699,7 +699,7 @@ def _checkpoint_new_ecr_images(ctx: RunContext) -> list[dict[str, Any]]:
     }
 
     deltas: list[dict[str, Any]] = []
-    for expected in _checkpointed_ecr_image_targets(ctx):
+    for expected in checkpointed_ecr_image_targets(ctx):
         key = (
             str(expected["region"]),
             str(expected["repository"]),

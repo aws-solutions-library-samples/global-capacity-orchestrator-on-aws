@@ -63,7 +63,7 @@ _LOG_GROUP_ARN = f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{_LOG_GROUP}"
 _CREATED_AT = "2026-08-11T00:00:00+00:00"
 _RUN_STARTED_MS = int(datetime.fromisoformat(_CREATED_AT).timestamp() * 1000)
 _AUTHORITY_TAGS = {
-    constants._RUN_STACK_TAG: _RUN_ID,
+    constants.RUN_STACK_TAG: _RUN_ID,
     constants._LOG_CLEANUP_TOKEN_TAG: _TOKEN,
 }
 
@@ -129,7 +129,7 @@ def _live_stack(
     status: str = "CREATE_COMPLETE",
     run_tag: str | None = _RUN_ID,
 ) -> dict[str, Any]:
-    tags = {constants._RUN_STACK_TAG: run_tag} if run_tag is not None else {}
+    tags = {constants.RUN_STACK_TAG: run_tag} if run_tag is not None else {}
     return {"name": name, "stack_id": stack_id, "status": status, "tags": tags}
 
 
@@ -175,8 +175,8 @@ class TestOwnedStackRecords:
         assert ctx.checkpoint.state["owned_stacks"] == {}
 
         ctx = _ctx(_stack_state())
-        assert ownership_stacks._owned_stack_record(ctx, _REGION, _STACK) == _owned_stack()
-        assert ownership_stacks._owned_stack_record(ctx, _OTHER_REGION, _STACK) is None
+        assert ownership_stacks.owned_stack_record(ctx, _REGION, _STACK) == _owned_stack()
+        assert ownership_stacks.owned_stack_record(ctx, _OTHER_REGION, _STACK) is None
 
     @pytest.mark.parametrize(
         ("owned", "match"),
@@ -361,9 +361,9 @@ class TestReconcileStackOwnership:
 
     def test_checkpoint_must_name_targets_and_regions(self) -> None:
         with pytest.raises(RuntimeError, match="lacks target stack Regions"):
-            ownership_stacks._reconcile_stack_ownership(_ctx({"enabled_regions": [_REGION]}))
+            ownership_stacks.reconcile_stack_ownership(_ctx({"enabled_regions": [_REGION]}))
         with pytest.raises(RuntimeError, match="lacks target stack Regions"):
-            ownership_stacks._reconcile_stack_ownership(
+            ownership_stacks.reconcile_stack_ownership(
                 _ctx({"target_stack_regions": {_STACK: _REGION}})
             )
 
@@ -378,7 +378,7 @@ class TestReconcileStackOwnership:
                 RuntimeError, match=f"outside the checkpoint target set.*{_PROJECT}-orphan"
             ),
         ):
-            ownership_stacks._reconcile_stack_ownership(ctx)
+            ownership_stacks.reconcile_stack_ownership(ctx)
 
     def test_present_stacks_are_verified_and_absent_ones_skipped(self) -> None:
         ctx = self._ctx()
@@ -402,7 +402,7 @@ class TestReconcileStackOwnership:
                 }
             ) as fakes,
         ):
-            present = ownership_stacks._reconcile_stack_ownership(ctx)
+            present = ownership_stacks.reconcile_stack_ownership(ctx)
 
         assert set(present[_REGION]) == {_STACK}
         assert present[_REGION][_STACK]["stack_id"] == _STACK_ID
@@ -432,7 +432,7 @@ class TestReconcileStackOwnership:
             ),
             pytest.raises(RuntimeError, match=match),
         ):
-            ownership_stacks._reconcile_stack_ownership(ctx)
+            ownership_stacks.reconcile_stack_ownership(ctx)
 
 
 class TestAuthorizeOwnedStack:
@@ -780,7 +780,7 @@ def _kms_client(
                 else {"Arn": _KEY_ARN, "KeyState": "Enabled", "Description": "EKS secrets"}
             )
         }
-    tag_values = {constants._RUN_STACK_TAG: _RUN_ID} if tags is None else dict(tags)
+    tag_values = {constants.RUN_STACK_TAG: _RUN_ID} if tags is None else dict(tags)
     kms.list_resource_tags.return_value = {
         "Tags": [{"TagKey": key, "TagValue": value} for key, value in tag_values.items()],
         "Truncated": False,
@@ -888,7 +888,7 @@ class TestValidatedOwnedKmsIdentity:
 
 
 class TestCheckpointRetainedKmsKeys:
-    """``_checkpoint_retained_kms_keys`` — exact stack-resource authority only."""
+    """``checkpoint_retained_kms_keys`` — exact stack-resource authority only."""
 
     @staticmethod
     def _resource(logical_id: str, key_id: str) -> dict[str, str]:
@@ -953,7 +953,7 @@ class TestCheckpointRetainedKmsKeys:
                 "describe_stack": describe_stack,
             }
         ) as fakes:
-            records = ownership_kms._checkpoint_retained_kms_keys(ctx)
+            records = ownership_kms.checkpoint_retained_kms_keys(ctx)
         fakes["_checkpoint_owned_log_groups"].assert_called_once_with(ctx)
         return records
 
@@ -1078,7 +1078,7 @@ class TestCheckpointRetainedKmsKeys:
         assert self._invoke(ctx) == []
 
     def test_key_lacking_the_run_tag_fails_closed(self) -> None:
-        ctx = self._environment(kms=_kms_client(tags={constants._RUN_STACK_TAG: "other-run"}))
+        ctx = self._environment(kms=_kms_client(tags={constants.RUN_STACK_TAG: "other-run"}))
         with pytest.raises(RuntimeError, match="lacks the exact live-validation run tag"):
             self._invoke(ctx)
         assert ctx.checkpoint.state.get("owned_kms_keys", []) == []
@@ -1178,7 +1178,7 @@ class TestStripExpectedPendingKms:
                 "state": "PendingDeletion",
                 "description": "EKS secrets",
                 "deletion_date": _DELETION_DATE.isoformat(),
-                "tags": {constants._RUN_STACK_TAG: _RUN_ID},
+                "tags": {constants.RUN_STACK_TAG: _RUN_ID},
                 "stack_id": _STACK_ID,
                 "logical_id": constants._EKS_KEY_LOGICAL_ID,
                 "ownership_authority": "cloudformation-stack-resource",
@@ -1237,7 +1237,7 @@ class TestStripExpectedPendingKms:
             ),
             (
                 {"Arn": _KEY_ARN, "KeyState": "PendingDeletion", "DeletionDate": _DELETION_DATE},
-                {constants._RUN_STACK_TAG: "other-run"},
+                {constants.RUN_STACK_TAG: "other-run"},
                 "run ownership changed",
             ),
             ({"Arn": _KEY_ARN, "KeyState": "PendingDeletion"}, None, "deletion date changed"),
@@ -1381,7 +1381,7 @@ class TestLogCleanupPolicy:
                     "Resource": f"arn:aws:logs:*:{_ACCOUNT}:log-group:*",
                     "Condition": {
                         "StringEquals": {
-                            f"aws:ResourceTag/{constants._RUN_STACK_TAG}": _RUN_ID,
+                            f"aws:ResourceTag/{constants.RUN_STACK_TAG}": _RUN_ID,
                             f"aws:ResourceTag/{constants._LOG_CLEANUP_TOKEN_TAG}": _TOKEN,
                         }
                     },
@@ -2413,7 +2413,7 @@ class TestTagConditionedLogDeleter:
             "role_arn": harness.spec["role_arn"],
             "helper_stack_id": harness.stack_id,
             "atomic_resource_tag_condition": True,
-            "condition_tag_keys": [constants._RUN_STACK_TAG, constants._LOG_CLEANUP_TOKEN_TAG],
+            "condition_tag_keys": [constants.RUN_STACK_TAG, constants._LOG_CLEANUP_TOKEN_TAG],
             "session_expiration": "2026-08-11T02:00:00+00:00",
         }
 
@@ -3084,11 +3084,11 @@ class TestObserveLogGroupStability:
         assert sleep.call_count == 1
 
     def test_authority_tag_drift_stops_observation(self) -> None:
-        drifted = _identity(tags={constants._RUN_STACK_TAG: "other-run"})
+        drifted = _identity(tags={constants.RUN_STACK_TAG: "other-run"})
         outcome, _sleep = self._observe([drifted, drifted], expected_tags=_AUTHORITY_TAGS)
         assert outcome["status"] == "tag-drift"
         assert outcome["tag_drift"] == {
-            constants._RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"},
+            constants.RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"},
             constants._LOG_CLEANUP_TOKEN_TAG: {"expected": _TOKEN, "observed": None},
         }
         assert outcome["attempt_count"] == 1
@@ -3702,7 +3702,7 @@ class TestCheckpointOwnedLogGroups:
         [
             ([{"status": "unsettled"}], "checkpoint-initial-stability", "could not be stably"),
             (
-                [_present(_identity(tags={constants._RUN_STACK_TAG: "other-run"}))],
+                [_present(_identity(tags={constants.RUN_STACK_TAG: "other-run"}))],
                 "checkpoint-authority-tag-conflict",
                 "authority tags conflict",
             ),
@@ -3731,7 +3731,7 @@ class TestCheckpointOwnedLogGroups:
         if phase == "checkpoint-authority-tag-conflict":
             assert incident["outcome"]["status"] == "tag-drift"
             assert incident["outcome"]["tag_drift"] == {
-                constants._RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"}
+                constants.RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"}
             }
 
     @pytest.mark.parametrize(
@@ -3778,7 +3778,7 @@ def _repository(
         "arn": f"arn:aws:ecr:{_REGION}:{_ACCOUNT}:repository/{name}",
         "registry_id": _ACCOUNT,
         "created_at": created_at,
-        "tags": {constants._RUN_STACK_TAG: _RUN_ID} if tags == "default" else dict(tags or {}),
+        "tags": {constants.RUN_STACK_TAG: _RUN_ID} if tags == "default" else dict(tags or {}),
         "images": list(images or []),
     }
 
@@ -4014,7 +4014,7 @@ class TestStripExpectedRetainedEcr:
             )
         with pytest.raises(RuntimeError, match="repository run tag changed"):
             ownership_ecr._strip_expected_retained_ecr(
-                ctx, self._final(_repository(tags={constants._RUN_STACK_TAG: "other-run"}))
+                ctx, self._final(_repository(tags={constants.RUN_STACK_TAG: "other-run"}))
             )
 
     def test_image_delta_authority_must_be_unique_and_baseline_scoped(self) -> None:
@@ -4211,7 +4211,7 @@ class TestExpectedEcrImages:
             patch("cli._image_mirror.load_charts_config", return_value={}),
             patch("cli._image_mirror.collect_source_refs", return_value=list(refs or [])),
         ):
-            return ownership_ecr._expected_ecr_images(ctx, stack_names)
+            return ownership_ecr.expected_ecr_image_targets(ctx, stack_names)
 
     def test_the_chart_catalogue_path_matches_the_mirrors(self) -> None:
         from cli import _image_mirror
@@ -4240,7 +4240,7 @@ class TestExpectedEcrImages:
             encoding="utf-8",
         )
 
-        targets = ownership_ecr._expected_ecr_images(ctx, [_STACK], root=base)
+        targets = ownership_ecr.expected_ecr_image_targets(ctx, [_STACK], root=base)
 
         assert [(item["region"], item["repository"], item["tag"]) for item in targets] == [
             (region, f"{_PROJECT}/dockerhub/volcanosh/vc-scheduler", "v0.0.9")
@@ -4513,7 +4513,7 @@ class TestCheckpointNewEcrRepositories:
             self._run(ctx, {_REGION: [_repository(created_at="2026-08-12T00:00:00+00:00")]})
         ctx = _ctx({"created_ecr_repositories": [_created_record()]})
         with pytest.raises(RuntimeError, match="repository run tag changed"):
-            self._run(ctx, {_REGION: [_repository(tags={constants._RUN_STACK_TAG: "other-run"})]})
+            self._run(ctx, {_REGION: [_repository(tags={constants.RUN_STACK_TAG: "other-run"})]})
 
 
 class TestCheckpointNewEcrImages:

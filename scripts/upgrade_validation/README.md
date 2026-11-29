@@ -62,7 +62,7 @@ The release harness owns a stack through the change set it prepared itself,
 checkpointed before CloudFormation executed it. Here the stacks are created by
 a `gco` subprocess, so there is no such change set. `ownership/stacks.py` in
 the sibling package therefore has a second authority, `run-tag-adoption`,
-recorded by `_adopt_run_tagged_stacks`: a target stack is adopted when it
+recorded by `adopt_run_tagged_stacks`: a target stack is adopted when it
 carries this run's `GcoLiveValidationRun` tag and CloudFormation reports it
 created after the phase that created it began (the phase checkpoints the AWS
 server time from an STS response first). A stack the upgrade recreates is a
@@ -99,7 +99,7 @@ either release's mirror copies into (the `configured-mirror` targets of both
 checkpointed image graphs) to be in the baseline: the mirror can then only add
 tags, which `_checkpoint_new_ecr_images` records as retained deltas exactly as
 it does for a release run. The base graph's mirror targets come from the base
-clone's own `charts.yaml`, because `_expected_ecr_images` reads the chart
+clone's own `charts.yaml`, because `expected_ecr_image_targets` reads the chart
 catalogue of the checkout it is given.
 
 The run tag reaches the stacks through the base checkout's cdk.json:

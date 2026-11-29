@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..constants import (
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
 )
 from ..inventory import (
     collect_ecr_inventory,
@@ -71,7 +71,7 @@ def _cleanup_new_ecr_repositories(ctx: RunContext) -> dict[str, Any]:
             raise RuntimeError(
                 f"ECR repository creation identity changed for {region}:{record['name']}"
             )
-        if (current.get("tags") or {}).get(_RUN_STACK_TAG) != record.get("run_tag"):
+        if (current.get("tags") or {}).get(RUN_STACK_TAG) != record.get("run_tag"):
             raise RuntimeError(f"ECR run ownership changed for {record['arn']}")
         results.append(
             {

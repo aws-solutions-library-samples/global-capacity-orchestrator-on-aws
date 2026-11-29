@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from ..constants import (
-    _HEALTHY_STACK_STATUSES,
+    HEALTHY_STACK_STATUSES,
 )
 from ..models import RunContext, to_jsonable, utc_now
 
@@ -288,7 +288,7 @@ def _state_machine_stack_resource(
     resource_status = resource.get("ResourceStatus")
     if not isinstance(logical_id, str) or not logical_id:
         raise RuntimeError(f"State-machine stack resource lacks a logical ID in {stack_id}")
-    if resource_status not in _HEALTHY_STACK_STATUSES:
+    if resource_status not in HEALTHY_STACK_STATUSES:
         raise RuntimeError(
             f"State-machine stack resource {logical_id} is not complete: {resource_status}"
         )

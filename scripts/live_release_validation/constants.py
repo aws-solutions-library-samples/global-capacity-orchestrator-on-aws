@@ -19,10 +19,10 @@ _MANIFEST_DIR = Path(__file__).resolve().with_name("manifests")
 _TERMINAL_QUEUE_STATUSES = {"succeeded", "failed", "cancelled"}
 
 
-_HEALTHY_STACK_STATUSES = {"CREATE_COMPLETE", "UPDATE_COMPLETE"}
+HEALTHY_STACK_STATUSES = {"CREATE_COMPLETE", "UPDATE_COMPLETE"}
 
 
-_RUN_STACK_TAG = "GcoLiveValidationRun"
+RUN_STACK_TAG = "GcoLiveValidationRun"
 
 
 _RUN_JOB_LABEL = "gco.aws/validation-run"

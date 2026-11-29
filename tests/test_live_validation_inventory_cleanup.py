@@ -339,9 +339,9 @@ class TestKmsKeyScanner:
     }
     _TAGS: dict[str, dict[str, str]] = {
         "k-project": {"gco:project": _PROJECT},
-        "k-other-pending": {constants._RUN_STACK_TAG: "run-999"},
-        "k-other-active": {constants._RUN_STACK_TAG: "run-999"},
-        "k-this-run": {constants._RUN_STACK_TAG: "run-123"},
+        "k-other-pending": {constants.RUN_STACK_TAG: "run-999"},
+        "k-other-active": {constants.RUN_STACK_TAG: "run-999"},
+        "k-this-run": {constants.RUN_STACK_TAG: "run-123"},
         "k-unrelated": {"Name": "someone-elses-key"},
     }
 
@@ -423,7 +423,7 @@ class TestKmsKeyScanner:
         this_run = keys[-1]
         assert this_run["state"] == "PendingDeletion"
         assert this_run["deletion_date"] == _PUSHED_AT.isoformat()
-        assert this_run["tags"] == {constants._RUN_STACK_TAG: "run-123"}
+        assert this_run["tags"] == {constants.RUN_STACK_TAG: "run-123"}
 
 
 class TestEcrRepositoryAndGlobalAcceleratorScanners:
@@ -2866,7 +2866,7 @@ class TestEcrCleanup:
             "arn": f"arn:aws:ecr:{_REGION}:{_ACCOUNT}:repository/{_PROJECT}/new",
             "registry_id": _ACCOUNT,
             "created_at": "2026-07-17T00:00:00+00:00",
-            "tags": {constants._RUN_STACK_TAG: "run-123"},
+            "tags": {constants.RUN_STACK_TAG: "run-123"},
             "images": [],
         }
 
@@ -2988,7 +2988,7 @@ class TestRetainedKmsScheduling:
             for state in states
         ]
         ctx.session.client.side_effect = lambda service, *, region_name: kms
-        self._tags = {constants._RUN_STACK_TAG: "run-123"} if tags is None else tags
+        self._tags = {constants.RUN_STACK_TAG: "run-123"} if tags is None else tags
         return ctx, kms
 
     def _schedule(self, ctx: Any) -> dict[str, Any]:
@@ -3080,7 +3080,7 @@ class TestRetainedKmsScheduling:
         ctx, kms = self._environment(
             records=[self._record()],
             states=["Enabled"],
-            tags={constants._RUN_STACK_TAG: "another-run"},
+            tags={constants.RUN_STACK_TAG: "another-run"},
         )
         with pytest.raises(RuntimeError, match="KMS run ownership changed"):
             self._schedule(ctx)
@@ -3621,7 +3621,7 @@ _LOG_NAME = "gco-live-provider-log"
 _LOG_ARN = f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{_LOG_NAME}"
 _LOG_TOKEN = "a" * 32
 _LOG_AUTHORITY = {
-    constants._RUN_STACK_TAG: "run-123",
+    constants.RUN_STACK_TAG: "run-123",
     constants._LOG_CLEANUP_TOKEN_TAG: _LOG_TOKEN,
 }
 
@@ -3635,7 +3635,7 @@ def _log_identity(
 ) -> dict[str, Any]:
     tags: dict[str, str] = {}
     if run_tag is not None:
-        tags[constants._RUN_STACK_TAG] = run_tag
+        tags[constants.RUN_STACK_TAG] = run_tag
     if token is not None:
         tags[constants._LOG_CLEANUP_TOKEN_TAG] = token
     tags.update(extra_tags or {})
@@ -3674,7 +3674,7 @@ class TestLogGroupAdoptionBlockers:
 
         assert blockers(
             _log_identity(1, run_tag="run-999"), run_id="run-123", cleanup_token=_LOG_TOKEN
-        ) == [f"foreign {constants._RUN_STACK_TAG}='run-999'"]
+        ) == [f"foreign {constants.RUN_STACK_TAG}='run-999'"]
         assert blockers(
             _log_identity(1, token="b" * 32), run_id="run-123", cleanup_token=_LOG_TOKEN
         ) == [f"foreign {constants._LOG_CLEANUP_TOKEN_TAG}"]

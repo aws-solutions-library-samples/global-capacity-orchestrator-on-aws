@@ -17,7 +17,7 @@ from ..constants import (
     _LOG_GROUP_CLEANUP_MAX_PASSES,
     _LOG_GROUP_CLEANUP_STABLE_OBSERVATIONS,
     _LOG_GROUP_OBSERVATION_POLL_SECONDS,
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
     _LogGroupCleanupError,
 )
 from ..models import RunContext, utc_now
@@ -55,8 +55,8 @@ def _log_group_adoption_blockers(
     tags_value = identity.get("tags")
     tags: dict[str, str] = dict(tags_value) if isinstance(tags_value, Mapping) else {}
     blockers = []
-    if tags.get(_RUN_STACK_TAG) not in (None, run_id):
-        blockers.append(f"foreign {_RUN_STACK_TAG}={tags.get(_RUN_STACK_TAG)!r}")
+    if tags.get(RUN_STACK_TAG) not in (None, run_id):
+        blockers.append(f"foreign {RUN_STACK_TAG}={tags.get(RUN_STACK_TAG)!r}")
     if tags.get(_LOG_CLEANUP_TOKEN_TAG) not in (None, cleanup_token):
         blockers.append(f"foreign {_LOG_CLEANUP_TOKEN_TAG}")
     stack_tags = sorted(key for key in tags if key.startswith("aws:cloudformation:"))
@@ -514,7 +514,7 @@ def _cleanup_owned_log_groups(ctx: RunContext) -> dict[str, Any]:
     try:
         validated, cleanup_token = _validated_log_group_cleanup_records(ctx)
         authority_tags = {
-            _RUN_STACK_TAG: ctx.settings.run_id,
+            RUN_STACK_TAG: ctx.settings.run_id,
             _LOG_CLEANUP_TOKEN_TAG: cleanup_token,
         }
 

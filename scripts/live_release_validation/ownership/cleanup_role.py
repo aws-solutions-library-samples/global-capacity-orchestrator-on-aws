@@ -25,7 +25,7 @@ from ..constants import (
     _LOG_CLEANUP_STACK_POLL_ATTEMPTS,
     _LOG_CLEANUP_STACK_POLL_SECONDS,
     _LOG_CLEANUP_TOKEN_TAG,
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
 )
 from ..inventory import (
     describe_stack,
@@ -119,7 +119,7 @@ def _log_cleanup_policy(
                     ),
                     "Condition": {
                         "StringEquals": {
-                            f"aws:ResourceTag/{_RUN_STACK_TAG}": ctx.settings.run_id,
+                            f"aws:ResourceTag/{RUN_STACK_TAG}": ctx.settings.run_id,
                             f"aws:ResourceTag/{_LOG_CLEANUP_TOKEN_TAG}": cleanup_token,
                         }
                     },
@@ -719,6 +719,6 @@ class TagConditionedLogDeleter:
             "role_arn": helper["role_arn"],
             "helper_stack_id": helper["stack_id"],
             "atomic_resource_tag_condition": True,
-            "condition_tag_keys": [_RUN_STACK_TAG, _LOG_CLEANUP_TOKEN_TAG],
+            "condition_tag_keys": [RUN_STACK_TAG, _LOG_CLEANUP_TOKEN_TAG],
             "session_expiration": (expiration.isoformat() if expiration is not None else None),
         }

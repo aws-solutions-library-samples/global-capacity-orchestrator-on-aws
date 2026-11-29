@@ -337,7 +337,7 @@ Stacks have two creation proofs. This harness uses *prepared-change-set*
 authority: it prepared the change set and checkpointed its identity before
 CloudFormation executed it. The [upgrade harness](../upgrade_validation/README.md),
 whose stacks a `gco` subprocess deploys, uses *run-tag adoption*
-(`_adopt_run_tagged_stacks` in `ownership/stacks.py`): the exact run tag plus a
+(`adopt_run_tagged_stacks` in `ownership/stacks.py`): the exact run tag plus a
 creation time after the phase began, with each generation an upgrade replaced
 kept in `replaced_generations`. Only settings with the
 `allows_run_tag_adoption` class attribute can record or honor it. A validator
