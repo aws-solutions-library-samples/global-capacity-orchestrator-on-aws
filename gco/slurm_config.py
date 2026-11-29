@@ -35,10 +35,10 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
-from gco.config_blocks import deep_merge
+from gco.config_blocks import BlockChecks, deep_merge
 from gco.resource_governance import parse_k8s_quantity
 
 # ---------------------------------------------------------------------------
@@ -390,41 +390,23 @@ class SlurmConfigError(ValueError):
     """Raised when the ``helm.slurm`` block is malformed."""
 
 
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(SlurmConfigError)
+_reject_unknown_keys = _checks.reject_unknown_keys
+_require_object = _checks.require_object
+_require_bool = _checks.require_bool
+_require_int = _checks.require_int
+_require_nonempty_string = _checks.require_nonempty_string
+
+
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
 
 
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
-    allowed_set = set(allowed)
-    unknown = sorted(str(key) for key in block if key not in allowed_set)
-    if unknown:
-        raise SlurmConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed_set))}"
-        )
-
-
-def _require_object(value: object, path: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise SlurmConfigError(f"{path} must be an object, got {value!r}")
-    return value
-
-
-def _require_bool(value: object, path: str) -> bool:
-    if type(value) is not bool:
-        raise SlurmConfigError(f"{path} must be a boolean, got {value!r}")
-    return value
-
-
-def _require_int(value: object, bounds: tuple[int, int], path: str) -> int:
-    """An exact integer (``bool`` rejected) inside the inclusive ``bounds``."""
-    low, high = bounds
-    if type(value) is not int or not low <= value <= high:
-        raise SlurmConfigError(f"{path} must be an integer between {low} and {high}, got {value!r}")
-    return value
-
-
+# Not hyperpod_config's: a number or a string, greater than zero, returned
+# parsed so callers can check its size (whole cores, at least 1Gi).
 def _require_quantity(value: object, path: str) -> float:
     """A positive Kubernetes quantity (``"8"``, ``"500m"``, ``"32Gi"``, ``8``)."""
     if type(value) is bool or not isinstance(value, str | int | float):
@@ -436,12 +418,6 @@ def _require_quantity(value: object, path: str) -> float:
     if parsed <= 0:
         raise SlurmConfigError(f"{path} must be greater than zero, got {value!r}")
     return parsed
-
-
-def _require_nonempty_string(value: object, path: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise SlurmConfigError(f"{path} must be a non-empty string, got {value!r}")
-    return value.strip()
 
 
 def _validate_conf_map(raw: object, path: str, owned: frozenset[str]) -> dict[str, list[str]]:

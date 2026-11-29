@@ -27,7 +27,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from gco.config_blocks import deep_merge
+from gco.config_blocks import BlockChecks, deep_merge
 
 #: cdk.json context key.
 EKS_CAPABILITIES_CONTEXT_KEY = "eks_capabilities"
@@ -84,6 +84,13 @@ EKS_CAPABILITIES_DEFAULTS: dict[str, Any] = {
 
 class EksCapabilitiesConfigError(ValueError):
     """Raised when the ``eks_capabilities`` block is malformed."""
+
+
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(EksCapabilitiesConfigError)
+_require_bool = _checks.require_bool
+_reject_unknown_keys = _checks.reject_unknown_keys
 
 
 def parse_eks_capabilities_overrides(raw: object) -> dict[str, Any]:
@@ -151,11 +158,8 @@ def normalize_eks_capabilities_config(raw: object) -> dict[str, Any]:
     return deep_merge(EKS_CAPABILITIES_DEFAULTS, raw, none_keeps_mapping=False)
 
 
-def _require_bool(value: object, path: str) -> None:
-    if type(value) is not bool:
-        raise EksCapabilitiesConfigError(f"{path} must be a boolean, got {value!r}")
-
-
+# Not pcs_config's: a blank entry and a repeated one each fail with their
+# own message, and the entries are returned as written.
 def _require_string_list(value: object, path: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise EksCapabilitiesConfigError(f"{path} must be a list of strings, got {value!r}")
@@ -170,15 +174,6 @@ def _require_arn(value: object, path: str, *, prefix: str = "arn:") -> None:
     if not isinstance(value, str) or not value.startswith(prefix):
         raise EksCapabilitiesConfigError(
             f"{path} must be an ARN starting with {prefix!r}, got {value!r}"
-        )
-
-
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
-    unknown = sorted(str(key) for key in block if key not in set(allowed))
-    if unknown:
-        raise EksCapabilitiesConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed))}"
         )
 
 

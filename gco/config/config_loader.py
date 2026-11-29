@@ -810,6 +810,10 @@ def _is_ipv4_cidr(value: object) -> bool:
     return True
 
 
+# The loader's checks below are not gco.config_blocks.BlockChecks: their
+# messages differ (a full path for every key, ``_comment*`` keys skipped, an
+# open upper bound, choices listed sorted), and sharing would change the
+# errors cdk synth prints.
 def _check_block_keys(path: str, block: Mapping[str, Any], allowed: Iterable[str]) -> None:
     """Reject keys of ``block`` (at cdk.json ``path``) outside ``allowed``.
 

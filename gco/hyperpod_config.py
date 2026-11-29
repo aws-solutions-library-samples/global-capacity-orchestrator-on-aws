@@ -43,10 +43,10 @@ from __future__ import annotations
 import copy
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
-from gco.config_blocks import deep_merge
+from gco.config_blocks import BlockChecks, deep_merge
 from gco.k8s_quantity import parse_quantity
 from gco.resource_governance import kueue_efa_quota
 
@@ -176,48 +176,19 @@ class HyperpodConfigError(ValueError):
     """Raised when the ``hyperpod`` block is malformed."""
 
 
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(HyperpodConfigError)
+_reject_unknown_keys = _checks.reject_unknown_keys
+_require_object = _checks.require_object
+_require_bool = _checks.require_bool
+_require_int = _checks.require_int
+_require_choice = _checks.require_choice
+
+
 # ---------------------------------------------------------------------------
 # Validation helpers
 # ---------------------------------------------------------------------------
-
-
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
-    allowed_set = set(allowed)
-    unknown = sorted(str(key) for key in block if key not in allowed_set)
-    if unknown:
-        raise HyperpodConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed_set))}"
-        )
-
-
-def _require_object(value: object, path: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise HyperpodConfigError(f"{path} must be an object, got {value!r}")
-    return value
-
-
-def _require_bool(value: object, path: str) -> bool:
-    if type(value) is not bool:
-        raise HyperpodConfigError(f"{path} must be a boolean, got {value!r}")
-    return value
-
-
-def _require_int(value: object, bounds: tuple[int, int], path: str) -> int:
-    """An exact integer (``bool`` rejected) inside the inclusive ``bounds``."""
-    low, high = bounds
-    if type(value) is not int or not low <= value <= high:
-        raise HyperpodConfigError(
-            f"{path} must be an integer between {low} and {high}, got {value!r}"
-        )
-    return value
-
-
-def _require_choice(value: object, choices: Iterable[str], path: str) -> str:
-    options = tuple(choices)
-    if not isinstance(value, str) or value not in options:
-        raise HyperpodConfigError(f"{path} must be one of {', '.join(options)}, got {value!r}")
-    return value
 
 
 def _require_name(value: object, path: str) -> str:
@@ -229,6 +200,8 @@ def _require_name(value: object, path: str) -> str:
     return value
 
 
+# Not slurm_config's: a Kueue nominal quota is a string, may be zero, and
+# is returned as written (stripped) rather than parsed.
 def _require_quantity(value: object, path: str) -> str:
     """A non-negative quantity string, as the Kueue ClusterQueue nominal quotas take it.
 

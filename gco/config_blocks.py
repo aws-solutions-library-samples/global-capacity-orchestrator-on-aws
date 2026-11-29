@@ -1,12 +1,14 @@
-"""The deep merge the cdk.json block readers share.
+"""What the cdk.json block readers share: one deep merge and the shape checks.
 
-The config loader (``gco/config/config_loader.py``), the block validators
+:func:`deep_merge` is the one merge of the config loader
+(``gco/config/config_loader.py``), the block validators
 (``gco/argocd_config.py``, ``gco/eks_capabilities_config.py``,
 ``gco/hyperpod_config.py``, ``gco/pcs_config.py``, ``gco/slurm_config.py``)
-and the CLI preflights (``cli/pcs_preflight.py``, ``cli/hyperpod_preflight.py``)
-merge blocks through this module instead of keeping a copy each.
-It imports only the standard library, so the CLI can use it without the AWS
-CDK (the ``cdk`` extra) and without importing the config loader.
+and the CLI preflights (``cli/pcs_preflight.py``, ``cli/hyperpod_preflight.py``).
+:class:`BlockChecks` holds the checks the block validators had copied word
+for word. The module imports only the standard library, so the CLI can use it
+without the AWS CDK (the ``cdk`` extra) and without importing the config
+loader.
 
 The Helm installer Lambda keeps its own ``deep_merge``
 (``lambda/helm-installer/handler.py``) because its image carries no ``gco``
@@ -17,7 +19,7 @@ stay shared with its inputs, and ``None`` replaces like any other value.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 
@@ -54,3 +56,67 @@ def deep_merge(
         else:
             merged[key] = copy.deepcopy(value)
     return merged
+
+
+class BlockChecks:
+    """The shape checks of one block validator, raising that validator's error type.
+
+    A ``gco/*_config.py`` module builds one for its error class and binds the
+    checks it uses to its own private names, so each message and exception
+    type stays the module's own::
+
+        _checks = BlockChecks(PcsConfigError)
+        _require_bool = _checks.require_bool
+
+    ``path`` is the value's full cdk.json path (``pcs.managed.accounting.enabled``),
+    which every message names. Checks that differ between modules on purpose
+    (an optional sub-block, a list that may not repeat a value, a quantity
+    that may or may not be zero) stay in the module that needs them.
+    """
+
+    def __init__(self, error: type[Exception]) -> None:
+        self.error = error
+
+    def reject_unknown_keys(
+        self, block: Mapping[str, Any], allowed: Iterable[str], path: str
+    ) -> None:
+        """Raise if ``block`` holds a key outside ``allowed``, naming each unknown and allowed key."""
+        allowed_set = set(allowed)
+        unknown = sorted(str(key) for key in block if key not in allowed_set)
+        if unknown:
+            raise self.error(
+                f"{path} contains unknown key(s): {', '.join(unknown)}; "
+                f"allowed keys: {', '.join(sorted(allowed_set))}"
+            )
+
+    def require_object(self, value: object, path: str) -> Mapping[str, Any]:
+        """Return ``value`` if it is an object (a mapping)."""
+        if not isinstance(value, Mapping):
+            raise self.error(f"{path} must be an object, got {value!r}")
+        return value
+
+    def require_bool(self, value: object, path: str) -> bool:
+        """Return ``value`` if it is a JSON boolean (no string or number reads as one)."""
+        if type(value) is not bool:
+            raise self.error(f"{path} must be a boolean, got {value!r}")
+        return value
+
+    def require_int(self, value: object, bounds: tuple[int, int], path: str) -> int:
+        """An exact integer (``bool`` rejected) inside the inclusive ``bounds``."""
+        low, high = bounds
+        if type(value) is not int or not low <= value <= high:
+            raise self.error(f"{path} must be an integer between {low} and {high}, got {value!r}")
+        return value
+
+    def require_choice(self, value: object, choices: Iterable[str], path: str) -> str:
+        """Return ``value`` if it is one of the (case-sensitive) ``choices``, listed in order."""
+        options = tuple(choices)
+        if not isinstance(value, str) or value not in options:
+            raise self.error(f"{path} must be one of {', '.join(options)}, got {value!r}")
+        return value
+
+    def require_nonempty_string(self, value: object, path: str) -> str:
+        """Return ``value`` stripped, if it is a string with a non-blank character."""
+        if not isinstance(value, str) or not value.strip():
+            raise self.error(f"{path} must be a non-empty string, got {value!r}")
+        return value.strip()

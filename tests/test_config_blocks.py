@@ -1,4 +1,4 @@
-"""The deep merge the cdk.json block readers share (`gco/config_blocks.py`), checked against the copies it replaced.
+"""The deep merge and shape checks the cdk.json block readers share (`gco/config_blocks.py`), checked against the copies they replaced.
 
 ``deep_merge`` replaced seven private copies: the config loader's, those of the
 ``eks_capabilities``, ``helm.argocd``, ``hyperpod``, ``pcs`` and ``helm.slurm``
@@ -9,12 +9,21 @@ checks the shared function against each over random JSON-shaped blocks. Table
 tests then pin, through each caller's public function, the rule that caller
 uses. The Helm installer Lambda keeps its own ``deep_merge`` (its image has no
 ``gco`` package); it is held to the same results here.
+
+``BlockChecks`` replaced the shape checks that the ``helm.argocd``,
+``eks_capabilities``, ``hyperpod``, ``pcs`` and ``helm.slurm`` validators had
+copied with the same messages: ``_reject_unknown_keys``, ``_require_object``,
+``_require_bool``, ``_require_int``, ``_require_choice`` and
+``_require_nonempty_string``. Each module binds the shared checks to those
+names with its own error type; Hypothesis checks every binding against the
+copy it replaced (same return value, or the same exception type and message).
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -23,9 +32,10 @@ from hypothesis import strategies as st
 
 from cli.hyperpod_preflight import raw_hyperpod_config
 from cli.pcs_preflight import raw_pcs_config
+from gco import argocd_config, eks_capabilities_config, hyperpod_config, pcs_config, slurm_config
 from gco.argocd_config import validate_argocd_config
 from gco.config.config_loader import ConfigLoader, apply_analytics_environment_overrides
-from gco.config_blocks import deep_merge
+from gco.config_blocks import BlockChecks, deep_merge
 from gco.eks_capabilities_config import (
     merge_eks_capabilities_overrides,
     normalize_eks_capabilities_config,
@@ -259,3 +269,202 @@ class TestNoneKeepsMappingCallers:
 
     def test_slurm(self) -> None:
         assert validate_slurm_config({"controller": None}) == validate_slurm_config({})
+
+
+# ---------------------------------------------------------------------------
+# BlockChecks: the shape checks five validators had copied
+# ---------------------------------------------------------------------------
+
+
+def _reject_unknown_keys_copy(error: type[Exception]) -> Callable[..., None]:
+    """``_reject_unknown_keys`` of hyperpod_config, pcs_config and slurm_config."""
+
+    def check(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
+        allowed_set = set(allowed)
+        unknown = sorted(str(key) for key in block if key not in allowed_set)
+        if unknown:
+            raise error(
+                f"{path} contains unknown key(s): {', '.join(unknown)}; "
+                f"allowed keys: {', '.join(sorted(allowed_set))}"
+            )
+
+    return check
+
+
+def _reject_unknown_keys_sorted_copy(error: type[Exception]) -> Callable[..., None]:
+    """``_reject_unknown_keys`` of argocd_config and eks_capabilities_config.
+
+    It sorts ``allowed`` itself rather than a set of it, which reads the same
+    for every caller: each passes keys or a tuple without a repeated name.
+    """
+
+    def check(block: Mapping[str, Any], allowed: Any, path: str) -> None:
+        unknown = sorted(str(key) for key in block if key not in set(allowed))
+        if unknown:
+            raise error(
+                f"{path} contains unknown key(s): {', '.join(unknown)}; "
+                f"allowed keys: {', '.join(sorted(allowed))}"
+            )
+
+    return check
+
+
+def _require_object_copy(error: type[Exception]) -> Callable[..., Mapping[str, Any]]:
+    def check(value: object, path: str) -> Mapping[str, Any]:
+        if not isinstance(value, Mapping):
+            raise error(f"{path} must be an object, got {value!r}")
+        return value
+
+    return check
+
+
+def _require_bool_copy(error: type[Exception]) -> Callable[..., bool]:
+    def check(value: object, path: str) -> bool:
+        if type(value) is not bool:
+            raise error(f"{path} must be a boolean, got {value!r}")
+        return value
+
+    return check
+
+
+def _require_int_copy(error: type[Exception]) -> Callable[..., int]:
+    def check(value: object, bounds: tuple[int, int], path: str) -> int:
+        low, high = bounds
+        if type(value) is not int or not low <= value <= high:
+            raise error(f"{path} must be an integer between {low} and {high}, got {value!r}")
+        return value
+
+    return check
+
+
+def _require_choice_copy(error: type[Exception]) -> Callable[..., str]:
+    def check(value: object, choices: Iterable[str], path: str) -> str:
+        options = tuple(choices)
+        if not isinstance(value, str) or value not in options:
+            raise error(f"{path} must be one of {', '.join(options)}, got {value!r}")
+        return value
+
+    return check
+
+
+def _require_nonempty_string_copy(error: type[Exception]) -> Callable[..., str]:
+    def check(value: object, path: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise error(f"{path} must be a non-empty string, got {value!r}")
+        return value.strip()
+
+    return check
+
+
+_ANY = (
+    st.none()
+    | st.booleans()
+    | st.integers(-20, 20)
+    | st.floats(allow_nan=False)
+    | st.text(max_size=4)
+    | st.lists(st.integers(), max_size=2)
+    | st.dictionaries(st.text(max_size=2), st.integers(), max_size=2)
+)
+_PATH = st.sampled_from(["pcs.managed.size", "hyperpod.queue", "helm.slurm.partitions.cpu"])
+_NAMES = st.sampled_from(["a", "b", "enabled", "mode", "_comment"])
+_ARGUMENTS: dict[str, st.SearchStrategy[tuple[Any, ...]]] = {
+    "_reject_unknown_keys": st.tuples(
+        st.dictionaries(_NAMES | st.integers(0, 2), _ANY, max_size=4),
+        st.frozensets(_NAMES) | st.lists(_NAMES, unique=True).map(tuple),
+        _PATH,
+    ),
+    "_require_object": st.tuples(_ANY, _PATH),
+    "_require_bool": st.tuples(_ANY, _PATH),
+    "_require_int": st.tuples(
+        _ANY | st.integers(-5, 5), st.tuples(st.integers(-5, 5), st.integers(-5, 5)), _PATH
+    ),
+    "_require_choice": st.tuples(
+        _ANY | _NAMES, st.lists(_NAMES, unique=True, max_size=4).map(tuple), _PATH
+    ),
+    "_require_nonempty_string": st.tuples(_ANY | st.sampled_from(["", " ", " x ", "y"]), _PATH),
+}
+
+#: Each module's bound check and the copy it replaced. ``eks_capabilities``'
+#: ``_require_bool`` returned ``None``; its callers never read the result.
+_BOUND_CHECKS = [
+    (argocd_config, "_reject_unknown_keys", _reject_unknown_keys_sorted_copy),
+    (argocd_config, "_require_int", _require_int_copy),
+    (eks_capabilities_config, "_reject_unknown_keys", _reject_unknown_keys_sorted_copy),
+    (eks_capabilities_config, "_require_bool", _require_bool_copy),
+    *(
+        (module, helper, copy_of)
+        for module in (hyperpod_config, pcs_config, slurm_config)
+        for helper, copy_of in (
+            ("_reject_unknown_keys", _reject_unknown_keys_copy),
+            ("_require_object", _require_object_copy),
+            ("_require_bool", _require_bool_copy),
+            ("_require_int", _require_int_copy),
+        )
+    ),
+    (hyperpod_config, "_require_choice", _require_choice_copy),
+    (pcs_config, "_require_choice", _require_choice_copy),
+    (pcs_config, "_require_nonempty_string", _require_nonempty_string_copy),
+    (slurm_config, "_require_nonempty_string", _require_nonempty_string_copy),
+]
+
+_ERRORS = {
+    argocd_config: argocd_config.ArgoCdConfigError,
+    eks_capabilities_config: eks_capabilities_config.EksCapabilitiesConfigError,
+    hyperpod_config: hyperpod_config.HyperpodConfigError,
+    pcs_config: pcs_config.PcsConfigError,
+    slurm_config: slurm_config.SlurmConfigError,
+}
+
+
+def _outcome(check: Callable[..., Any], arguments: tuple[Any, ...]) -> tuple[Any, ...]:
+    try:
+        return ("returned", check(*arguments))
+    except Exception as exc:
+        return ("raised", type(exc), str(exc))
+
+
+@pytest.mark.parametrize(
+    ("module", "helper", "copy_of"),
+    _BOUND_CHECKS,
+    ids=[f"{module.__name__.rpartition('.')[2]}.{helper}" for module, helper, _ in _BOUND_CHECKS],
+)
+@settings(max_examples=150, deadline=None)
+@given(data=st.data())
+def test_each_bound_check_behaves_like_the_copy_it_replaced(
+    module: ModuleType, helper: str, copy_of: Callable[..., Any], data: st.DataObject
+) -> None:
+    arguments = data.draw(_ARGUMENTS[helper])
+    shared = _outcome(getattr(module, helper), arguments)
+    expected = _outcome(copy_of(_ERRORS[module]), arguments)
+    assert shared == expected
+
+
+def test_the_checks_raise_the_error_type_they_were_built_with() -> None:
+    class BlockError(ValueError):
+        pass
+
+    checks = BlockChecks(BlockError)
+    with pytest.raises(BlockError, match=r"^p must be a boolean, got 'true'$"):
+        checks.require_bool("true", "p")
+    with pytest.raises(BlockError, match=r"^p must be an integer between 0 and 5, got True$"):
+        checks.require_int(True, (0, 5), "p")
+    with pytest.raises(BlockError, match=r"^p must be one of b, a, got 'c'$"):
+        checks.require_choice("c", ("b", "a"), "p")
+    with pytest.raises(BlockError, match=r"^p must be an object, got \[\]$"):
+        checks.require_object([], "p")
+    with pytest.raises(BlockError, match=r"^p must be a non-empty string, got ' '$"):
+        checks.require_nonempty_string(" ", "p")
+    with pytest.raises(
+        BlockError, match=r"^blk contains unknown key\(s\): 1, z; allowed keys: a, b$"
+    ):
+        checks.reject_unknown_keys({"z": 1, 1: 2, "a": 3}, ("b", "a"), "blk")
+
+
+def test_the_checks_return_what_they_accept() -> None:
+    checks = BlockChecks(ValueError)
+    assert checks.require_bool(False, "p") is False
+    assert checks.require_int(5, (0, 5), "p") == 5
+    assert checks.require_choice("a", ("b", "a"), "p") == "a"
+    assert checks.require_object({"k": 1}, "p") == {"k": 1}
+    assert checks.require_nonempty_string(" x ", "p") == "x"
+    assert checks.reject_unknown_keys({"a": 1}, {"a"}, "blk") is None
