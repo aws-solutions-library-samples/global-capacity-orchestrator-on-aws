@@ -17,6 +17,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `aws_client.py` | AWS SDK client wrapper with region discovery and credential handling |
 | `config.py` | CLI configuration loader (cdk.json, env vars, user config) |
 | `output.py` | Output formatting (table, JSON, YAML) |
+| `errors.py` | `GCOError`, the exception a command raises for an expected failure: Click prints it as `✗ <message>` on stderr and exits 1 |
 | `jobs.py` | Job submission, listing, logs, and lifecycle management |
 | `inference.py` | Inference endpoint deployment, scaling, canary, and invocation |
 | `models.py` | Model weight upload, listing, and [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) URI management |

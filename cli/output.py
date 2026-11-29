@@ -16,12 +16,23 @@ from contextvars import ContextVar
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from io import StringIO
-from typing import Any
+from typing import IO, Any
 
 import click
 import yaml
 
 from .config import GCOConfig, get_config
+
+
+def print_error_line(message: str, file: IO[str] | None = None) -> None:
+    """Write ``✗ <message>`` to ``file`` (stderr by default).
+
+    The one error line of the CLI, in every output format:
+    :meth:`OutputFormatter.print_error` and :class:`cli.errors.GCOError`
+    both print through it, so a command that raises ``GCOError`` shows
+    the same bytes as one that printed the error itself.
+    """
+    print(f"✗ {message}", file=sys.stderr if file is None else file)
 
 
 def _serialize_value(value: Any) -> Any:
@@ -618,7 +629,7 @@ class OutputFormatter:
 
     def print_error(self, message: str) -> None:
         """Print an error message."""
-        print(f"✗ {message}", file=sys.stderr)
+        print_error_line(message)
 
     def print_warning(self, message: str) -> None:
         """Print a warning message."""
