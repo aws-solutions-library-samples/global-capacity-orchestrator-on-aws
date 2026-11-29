@@ -1203,7 +1203,7 @@ def test_asset_tree_digest_handles_entries_and_failures(tmp_path: Path) -> None:
     (tmp_path / "file.txt").write_text("changed", encoding="utf-8")
     assert stacks._asset_tree_digest(tmp_path) != first
 
-    with patch.object(stacks, "_asset_tree_paths", side_effect=UnicodeError("bad path")):
+    with patch.object(stacks.assets, "_asset_tree_paths", side_effect=UnicodeError("bad path")):
         assert stacks._asset_tree_digest(tmp_path) is None
     assert stacks._asset_tree_digest(tmp_path / "absent") is None
 
@@ -1371,7 +1371,7 @@ def test_write_build_manifest_refuses_unhashable_tree(tmp_path: Path) -> None:
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks, "_asset_tree_digest", return_value=None),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value=None),
         pytest.raises(RuntimeError, match="Unable to hash completed Lambda asset"),
     ):
         stacks._write_build_manifest(tmp_path, "source")
@@ -1444,8 +1444,8 @@ def test_lambda_asset_lock_nested_and_upgrade_contract(tmp_path: Path) -> None:
     lock_path = build.with_name(f".{build.name}.lock")
     lock_key = os.path.normcase(os.path.abspath(lock_path))
     with (
-        patch.object(stacks, "_acquire_file_lock") as acquire,
-        patch.object(stacks, "_release_file_lock") as release,
+        patch.object(stacks.assets, "_acquire_file_lock") as acquire,
+        patch.object(stacks.assets, "_release_file_lock") as release,
     ):
         with stacks._lambda_asset_lock(build, exclusive=True):
             with stacks._lambda_asset_lock(build, exclusive=False):
@@ -1456,8 +1456,8 @@ def test_lambda_asset_lock_nested_and_upgrade_contract(tmp_path: Path) -> None:
     release.assert_called_once()
 
     with (
-        patch.object(stacks, "_acquire_file_lock"),
-        patch.object(stacks, "_release_file_lock"),
+        patch.object(stacks.assets, "_acquire_file_lock"),
+        patch.object(stacks.assets, "_release_file_lock"),
         stacks._lambda_asset_lock(build, exclusive=False),
         pytest.raises(RuntimeError, match="Cannot upgrade shared"),
         stacks._lambda_asset_lock(build, exclusive=True),
@@ -1504,7 +1504,7 @@ def test_publish_staged_asset_rolls_back_previous_tree(tmp_path: Path) -> None:
         real_replace(source, target)
 
     with (
-        patch.object(stacks.os, "replace", side_effect=replace),
+        patch.object(stacks.assets.os, "replace", side_effect=replace),
         pytest.raises(OSError, match="publish failed"),
     ):
         stacks._publish_staged_asset(staging, build)
@@ -1535,8 +1535,8 @@ def test_prepare_lambda_asset_rechecks_and_cleans_staging(tmp_path: Path) -> Non
     assert (build / "handler.py").read_text(encoding="utf-8") == "built"
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_asset_tree_digest", return_value=None),
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value=None),
         pytest.raises(RuntimeError, match="incomplete or unreadable"),
     ):
         stacks._prepare_lambda_asset(
@@ -1612,8 +1612,8 @@ def test_safe_rmtree_uses_validated_fallback(tmp_path: Path) -> None:
     target = tmp_path / "lambda" / "demo-build"
     target.mkdir(parents=True)
     with (
-        patch.object(stacks.shutil, "rmtree", side_effect=OSError("busy")),
-        patch.object(stacks.subprocess, "run") as run,
+        patch.object(stacks.assets.shutil, "rmtree", side_effect=OSError("busy")),
+        patch.object(stacks.assets.subprocess, "run") as run,
     ):
         stacks._safe_rmtree(target)
     run.assert_called_once_with(["rm", "-rf", "--", str(target.resolve())], check=True)
@@ -2507,11 +2507,15 @@ def test_published_while_waiting_is_throttled_and_needs_the_shared_lock(tmp_path
     source.mkdir(parents=True)
     clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 6.5])
     with (
-        patch.object(stacks, "_ASSET_PUBLISHED_RECHECK_SECONDS", 2.0),
-        patch.object(stacks.time, "monotonic", side_effect=lambda: next(clock)),
-        patch.object(stacks, "_try_shared_file_lock", side_effect=[False, True, True]) as lock,
-        patch.object(stacks, "_release_file_lock") as release,
-        patch.object(stacks, "_asset_build_is_fresh_unlocked", side_effect=[False, True]) as fresh,
+        patch.object(stacks.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 2.0),
+        patch.object(stacks.assets.time, "monotonic", side_effect=lambda: next(clock)),
+        patch.object(
+            stacks.assets, "_try_shared_file_lock", side_effect=[False, True, True]
+        ) as lock,
+        patch.object(stacks.assets, "_release_file_lock") as release,
+        patch.object(
+            stacks.assets, "_asset_build_is_fresh_unlocked", side_effect=[False, True]
+        ) as fresh,
     ):
         published = stacks._published_while_waiting(
             source,
@@ -2550,8 +2554,8 @@ def test_lambda_asset_lock_yields_false_and_holds_nothing_when_the_wait_stops(
     lock_key = os.path.normcase(os.path.abspath(build.with_name(f".{build.name}.lock")))
     stop_waiting = MagicMock()
     with (
-        patch.object(stacks, "_acquire_file_lock", return_value=False) as acquire,
-        patch.object(stacks, "_release_file_lock") as release,
+        patch.object(stacks.assets, "_acquire_file_lock", return_value=False) as acquire,
+        patch.object(stacks.assets, "_release_file_lock") as release,
         stacks._lambda_asset_lock(build, exclusive=True, stop_waiting=stop_waiting) as locked,
     ):
         assert locked is False
@@ -2575,9 +2579,9 @@ def test_prepare_lambda_asset_returns_when_another_publish_ends_the_wait(tmp_pat
     builder = MagicMock()
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_acquire_file_lock", return_value=False) as acquire,
-        patch.object(stacks, "_recover_interrupted_asset_publish") as recover,
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_acquire_file_lock", return_value=False) as acquire,
+        patch.object(stacks.assets, "_recover_interrupted_asset_publish") as recover,
     ):
         changed = stacks._prepare_lambda_asset(
             source,
@@ -2617,10 +2621,10 @@ def test_prepare_lambda_asset_accepts_concurrent_fresh_publish(tmp_path: Path) -
     (source / "handler.py").write_text("source", encoding="utf-8")
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_recover_interrupted_asset_publish"),
-        patch.object(stacks, "_asset_tree_digest", return_value="digest"),
-        patch.object(stacks, "_asset_build_is_fresh_unlocked", return_value=True),
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_recover_interrupted_asset_publish"),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value="digest"),
+        patch.object(stacks.assets, "_asset_build_is_fresh_unlocked", return_value=True),
     ):
         changed = stacks._prepare_lambda_asset(
             source,
@@ -2642,14 +2646,14 @@ def test_prepare_lambda_asset_removes_failed_verification_staging(tmp_path: Path
     (source / "handler.py").write_text("source", encoding="utf-8")
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_asset_tree_digest", return_value="digest"),
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value="digest"),
         patch.object(
-            stacks,
+            stacks.assets,
             "_asset_build_is_fresh_unlocked",
             side_effect=[False, False],
         ),
-        patch.object(stacks, "_write_build_manifest"),
+        patch.object(stacks.assets, "_write_build_manifest"),
         pytest.raises(RuntimeError, match="completion manifest verification failed"),
     ):
         stacks._prepare_lambda_asset(
@@ -6410,7 +6414,7 @@ def test_publish_failure_without_previous_asset_does_not_invent_rollback(
     staging = tmp_path / ".asset.staging"
     staging.mkdir()
     with (
-        patch.object(stacks.os, "replace", side_effect=OSError("publish failed")),
+        patch.object(stacks.assets.os, "replace", side_effect=OSError("publish failed")),
         pytest.raises(OSError, match="publish failed"),
     ):
         stacks._publish_staged_asset(staging, tmp_path / "asset")

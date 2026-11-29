@@ -418,7 +418,7 @@ class TestCdkAssetConsumerLocking:
         def publish() -> None:
             try:
                 with (
-                    patch.object(stacks_module.os, "replace", side_effect=pausing_replace),
+                    patch.object(stacks_module.assets.os, "replace", side_effect=pausing_replace),
                     stacks_module._lambda_asset_lock(build_dir, exclusive=True),
                 ):
                     stacks_module._publish_staged_asset(staging_dir, build_dir)
@@ -683,7 +683,7 @@ class TestAssetLockSharedFirst:
         import cli.stacks as stacks_module
 
         monkeypatch.setenv("GCO_ASSET_LOCK_TIMEOUT_SECONDS", "10")
-        monkeypatch.setattr(stacks_module, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
+        monkeypatch.setattr(stacks_module.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
         source_dir, build_dir = TestCdkAssetConsumerLocking._write_fresh_helm_asset(
             stacks_module, tmp_path, "old-version"
         )
@@ -737,7 +737,7 @@ class TestAssetLockSharedFirst:
         import cli.stacks as stacks_module
 
         monkeypatch.setenv("GCO_ASSET_LOCK_TIMEOUT_SECONDS", "0.5")
-        monkeypatch.setattr(stacks_module, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
+        monkeypatch.setattr(stacks_module.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
         source_dir, build_dir = TestCdkAssetConsumerLocking._write_fresh_helm_asset(
             stacks_module, tmp_path, "old-version"
         )
@@ -764,7 +764,9 @@ class TestAssetLockSharedFirst:
         try:
             with (
                 patch.object(
-                    stacks_module, "_asset_build_is_fresh_unlocked", side_effect=counted_is_fresh
+                    stacks_module.assets,
+                    "_asset_build_is_fresh_unlocked",
+                    side_effect=counted_is_fresh,
                 ),
                 pytest.raises(TimeoutError, match="GCO_ASSET_LOCK_TIMEOUT_SECONDS"),
             ):
@@ -791,7 +793,7 @@ class TestAssetLockSharedFirst:
 
         import cli.stacks as stacks_module
 
-        monkeypatch.setattr(stacks_module, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.0)
+        monkeypatch.setattr(stacks_module.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.0)
         source_dir, build_dir = TestCdkAssetConsumerLocking._write_fresh_helm_asset(
             stacks_module, tmp_path, "fresh-version"
         )
@@ -802,7 +804,7 @@ class TestAssetLockSharedFirst:
         with lock_path.open("a+b") as publisher_lock:
             fcntl.flock(publisher_lock.fileno(), fcntl.LOCK_EX)
             with patch.object(
-                stacks_module,
+                stacks_module.assets,
                 "_asset_build_is_fresh_unlocked",
                 side_effect=AssertionError("must not read during a publish"),
             ):

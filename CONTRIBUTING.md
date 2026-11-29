@@ -285,7 +285,7 @@ To share a new module:
      line in its Dockerfile, like the one for `eks_bearer_token.py` in
      `lambda/helm-installer/Dockerfile`.
    - For `kubectl-applier-simple`, add the file name to
-     `_KUBECTL_PACKAGE_COPIES` in `cli/stacks.py`
+     `_KUBECTL_PACKAGE_COPIES` in `cli/stacks/assets.py`
      (`_CdkAssetSpec.copied_files`). Do not add it to
      `_KUBECTL_PACKAGE_INPUTS`; the `kubectl-applier-simple` item in
      [lambda/README.md](lambda/README.md#build) says why. Add it to the

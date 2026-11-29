@@ -95,7 +95,7 @@ three builds, and a change to it rebuilds them:
   agree on which build is current. For the same reason the package's copy of
   `eks_bearer_token.py` is not in `source_digest`: the build is stale while
   that copy differs from the one in `lambda/kubectl-applier-simple/`
-  (`_CdkAssetSpec.copied_files` in `cli/stacks.py`).
+  (`_CdkAssetSpec.copied_files` in `cli/stacks/assets.py`).
 - `helm-installer`: the CLI copies the lock into `helm-installer-build`, the
   Docker context the regional stack builds the image from.
 - `tls-certificate-manager`: the image builds from the repository root, like

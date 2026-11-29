@@ -100,9 +100,9 @@ def restrictive_umask() -> Iterator[None]:
 
 
 def test_mode_bits_gate_reads_everywhere_but_windows() -> None:
-    with patch.object(stacks.os, "name", "nt"):
+    with patch.object(stacks.assets.os, "name", "nt"):
         on_windows = stacks._modes_gate_reads()
-    with patch.object(stacks.os, "name", "posix"):
+    with patch.object(stacks.assets.os, "name", "posix"):
         on_posix = stacks._modes_gate_reads()
     assert (on_windows, on_posix) == (False, True)
 
@@ -171,9 +171,9 @@ def test_a_single_file_or_symlinked_root_is_normalized_without_following_links(
 def test_modes_are_left_alone_where_they_do_not_gate_reads(tmp_path: Path) -> None:
     private = _write(tmp_path / "lambda" / "fn" / "handler.py", mode=0o600)
     with (
-        patch.object(stacks, "_modes_gate_reads", return_value=False),
-        patch.object(stacks, "unreadable_asset_sources") as walk,
-        patch.object(stacks, "_published_asset_copies") as copies,
+        patch.object(stacks.assets, "_modes_gate_reads", return_value=False),
+        patch.object(stacks.assets, "unreadable_asset_sources") as walk,
+        patch.object(stacks.assets, "_published_asset_copies") as copies,
     ):
         normalized = stacks._normalize_asset_modes(tmp_path)
         world_readable = stacks._asset_tree_is_world_readable(tmp_path)
@@ -203,7 +203,7 @@ def test_the_completion_manifest_is_published_world_readable(tmp_path: Path) -> 
 def test_the_manifest_keeps_its_mode_where_modes_do_not_gate_reads(tmp_path: Path) -> None:
     _write(tmp_path / "handler.py")
 
-    with patch.object(stacks, "_modes_gate_reads", return_value=False):
+    with patch.object(stacks.assets, "_modes_gate_reads", return_value=False):
         stacks._write_build_manifest(tmp_path, "source")
 
     assert _mode(tmp_path / stacks._LAMBDA_BUILD_MANIFEST) == 0o600
@@ -249,7 +249,7 @@ def test_world_readability_ignores_the_root_and_fails_closed(tmp_path: Path) -> 
 
     # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     os.chmod(build / "pkg", 0o755)
-    with patch.object(stacks.Path, "lstat", side_effect=PermissionError("denied")):
+    with patch.object(stacks.assets.Path, "lstat", side_effect=PermissionError("denied")):
         assert stacks._asset_tree_is_world_readable(build) is False
 
 
