@@ -18,6 +18,7 @@ from ..capacity.blocks import group_rejections
 from ..capacity.history import METRIC_FIELDS
 from ..capacity.multi_region import NO_GPU_NODES_REASON
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, format_capacity_table, get_output_formatter, interactive_echo
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -157,8 +158,7 @@ def check_capacity(
             formatter.print(estimates)
 
     except Exception as e:
-        formatter.print_error(f"Failed to check capacity: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to check capacity: {e}") from e
 
 
 @capacity.command("recommend")
@@ -200,8 +200,7 @@ def recommend_capacity(config: Any, instance_type: Any, region: Any, fault_toler
             )
 
     except Exception as e:
-        formatter.print_error(f"Failed to get recommendation: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get recommendation: {e}") from e
 
 
 @capacity.command("spot-prices")
@@ -251,8 +250,7 @@ def spot_prices(config: Any, instance_type: Any, region: Any, days: Any) -> None
         )
 
     except Exception as e:
-        formatter.print_error(f"Failed to get spot prices: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get spot prices: {e}") from e
 
 
 @capacity.command("instance-info")
@@ -372,8 +370,7 @@ def instance_info(config: Any, instance_type: Any, region: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to get instance info: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get instance info: {e}") from e
 
 
 @capacity.command("status")
@@ -451,8 +448,7 @@ def capacity_status(config: Any, region: Any, all_regions: Any) -> None:
                 formatter.print(capacities)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get capacity status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get capacity status: {e}") from e
 
 
 def _gpu_cell(utilization: float, total_gpus: int | None, *, measured: bool = True) -> str:
@@ -579,8 +575,7 @@ def recommend_region(
             formatter.print(recommendation)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get recommendation: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get recommendation: {e}") from e
 
 
 _AI_DISCLAIMER_LINES = (
@@ -1007,8 +1002,7 @@ def ai_recommend(
 
     except Exception as e:
         if is_bedrock_ftu_form_error(e):
-            formatter.print_error(BEDROCK_FTU_REMEDIATION)
-            sys.exit(1)
+            raise GCOError(BEDROCK_FTU_REMEDIATION) from e
         # Advisor errors are already fully worded (and may carry their own
         # remediation); re-prefixing here used to print the same phrase twice.
         formatter.print_error(str(e))
@@ -1094,8 +1088,7 @@ def list_reservations(config: Any, instance_type: Any, region: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to list reservations: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list reservations: {e}") from e
 
 
 @capacity.command("reservation-check")
@@ -1254,8 +1247,7 @@ def reservation_check(
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to check reservations: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to check reservations: {e}") from e
 
 
 def _print_find_blocks_report(result: dict[str, Any]) -> None:
@@ -1420,8 +1412,7 @@ def find_blocks(
         _print_find_blocks_report(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to find capacity blocks: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to find capacity blocks: {e}") from e
 
 
 def _default_capacity_regions(config: Any) -> list[str]:
@@ -1600,8 +1591,7 @@ def find_training_plans(
 
     formatter = get_output_formatter(config)
     if duration_hours is not None and duration_days is not None:
-        formatter.print_error("Pass --duration-hours or --duration-days, not both")
-        sys.exit(1)
+        raise GCOError("Pass --duration-hours or --duration-days, not both")
     hours = (
         duration_hours
         if duration_hours is not None
@@ -1618,8 +1608,7 @@ def find_training_plans(
             target=target,
         )
     except Exception as exc:
-        formatter.print_error(f"Failed to find Training Plan offerings: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to find Training Plan offerings: {exc}") from exc
     if config.output_format != "table":
         formatter.print(result)
         return
@@ -1668,8 +1657,7 @@ def list_training_plans(config: Any, instance_type: Any, regions: Any, status: A
             status=status,
         )
     except Exception as exc:
-        formatter.print_error(f"Failed to list Training Plans: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list Training Plans: {exc}") from exc
     if config.output_format != "table":
         formatter.print(result)
         return
@@ -1738,8 +1726,7 @@ def runai_capacity(
             page_size=page_size,
         )
     except runai.RunAIError as exc:
-        formatter.print_error(f"Run:ai capacity: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Run:ai capacity: {exc}") from exc
     if config.output_format != "table":
         formatter.print(report)
         return
@@ -1853,8 +1840,7 @@ def reserve_capacity(config: Any, offering_id: Any, region: Any, dry_run: Any, y
             sys.exit(1)
 
     except Exception as e:
-        formatter.print_error(f"Failed to reserve capacity: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to reserve capacity: {e}") from e
 
 
 def _print_find_reservations_report(result: dict[str, Any]) -> None:
@@ -1972,8 +1958,7 @@ def find_reservations(
         _print_find_reservations_report(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to find reservations: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to find reservations: {e}") from e
 
 
 def _create_reservation_command(
@@ -2171,8 +2156,7 @@ def create_reservation(
             sys.exit(1)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create reservation: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create reservation: {e}") from e
 
 
 @capacity.command("cancel-reservation")
@@ -2246,8 +2230,7 @@ def cancel_reservation(
             sys.exit(1)
 
     except Exception as e:
-        formatter.print_error(f"Failed to cancel reservation: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to cancel reservation: {e}") from e
 
 
 _HISTORY_DISABLED_HINT = (
@@ -2605,11 +2588,9 @@ def predict_capacity(
 
     formatter = get_output_formatter(config)
     if all_regions and region:
-        formatter.print_error("Pass either --region or --all-regions, not both.")
-        sys.exit(1)
+        raise GCOError("Pass either --region or --all-regions, not both.")
     if not all_regions and not region:
-        formatter.print_error("Provide --region <region> or --all-regions.")
-        sys.exit(1)
+        raise GCOError("Provide --region <region> or --all-regions.")
 
     try:
         advisor = get_bedrock_capacity_advisor(config, model_id=model)
@@ -2636,8 +2617,7 @@ def predict_capacity(
             )
             return
         if is_bedrock_ftu_form_error(e):
-            formatter.print_error(BEDROCK_FTU_REMEDIATION)
-            sys.exit(1)
+            raise GCOError(BEDROCK_FTU_REMEDIATION) from e
         formatter.print_error(f"Failed to predict capacity window: {e}")
         sys.exit(1)
 
@@ -2690,11 +2670,9 @@ def traffic_dial_show(config: Any) -> None:
         statuses = manager.get_status()
         state = manager.read_controller_state()
     except TrafficDialError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
-        formatter.print_error(f"Failed to read traffic-dial status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read traffic-dial status: {e}") from e
 
     if config.output_format == "table" and state:
         formatter.print_info(
@@ -2751,11 +2729,9 @@ def traffic_dial_set(config: Any, region: Any, percentage: Any, yes: Any) -> Non
     try:
         status = manager.set_dial(region, percentage)
     except TrafficDialError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
-        formatter.print_error(f"Failed to set traffic dial: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to set traffic dial: {e}") from e
 
     for warning in status.warnings:
         formatter.print_warning(warning)
@@ -2785,11 +2761,9 @@ def traffic_dial_clear(config: Any, region: Any) -> None:
     try:
         existed = manager.clear_override(region)
     except TrafficDialError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
-        formatter.print_error(f"Failed to clear traffic-dial override: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to clear traffic-dial override: {e}") from e
 
     if existed:
         formatter.print_success(f"Cleared the {region} traffic-dial override.")

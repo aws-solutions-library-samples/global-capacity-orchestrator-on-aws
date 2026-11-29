@@ -42,6 +42,7 @@ from click.testing import CliRunner
 
 from cli.capacity import blocks
 from cli.config import GCOConfig
+from tests._cli_results import error_messages
 
 
 def _make_checker():
@@ -1561,7 +1562,7 @@ class TestFindBlocksCLI:
             cli, ["capacity", "find-blocks", "-i", "p5.48xlarge", "-r", "us-east-1", "-c", "999"]
         )
         assert result.exit_code == 1
-        message = fmt.print_error.call_args.args[0]
+        message = error_messages(result, fmt)[-1]
         assert message.startswith(
             "Failed to find capacity blocks: EC2 rejected every Capacity Block probe"
         )

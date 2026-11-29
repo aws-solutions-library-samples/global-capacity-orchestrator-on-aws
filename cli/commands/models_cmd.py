@@ -1,11 +1,11 @@
 """Model weight management commands."""
 
-import sys
 from typing import Any
 
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -52,8 +52,7 @@ def models_upload(config: Any, local_path: Any, name: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to upload model: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to upload model: {e}") from e
 
 
 @models.command("upload-regional")
@@ -101,8 +100,7 @@ def models_upload_regional(config: Any, local_path: Any, region: Any, prefix: An
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to upload to regional bucket: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to upload to regional bucket: {e}") from e
 
 
 @models.command("list")
@@ -140,8 +138,7 @@ def models_list(config: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to list models: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list models: {e}") from e
 
 
 @models.command("delete")
@@ -183,8 +180,7 @@ def models_delete(config: Any, model_name: Any, yes: Any) -> None:
             formatter.print({"model_name": model_name, "files_deleted": deleted})
 
     except Exception as e:
-        formatter.print_error(f"Failed to delete model: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete model: {e}") from e
 
 
 @models.command("uri")
@@ -209,5 +205,4 @@ def models_uri(config: Any, model_name: Any) -> None:
             formatter.print({"model_name": model_name, "s3_uri": uri})
 
     except Exception as e:
-        formatter.print_error(f"Failed to get model URI: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get model URI: {e}") from e
