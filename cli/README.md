@@ -152,6 +152,12 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `ecr.py` | ECR replication-rule fences and the pre-deploy image mirror |
 | `deploy.py` | Deploying one stack, reconciled with CloudFormation |
 | `destroy.py` | Destroying one stack, the analytics stack included |
+| `cleanup_backup.py` | Teardown: the recovery points in the global stack's backup vault |
+| `cleanup_iam.py` | Teardown: the bastion IAM role and profile, and stack roles held in instance profiles |
+| `cleanup_logs.py` | Teardown: the log groups services create outside CloudFormation |
+| `cleanup_network.py` | Teardown: bastions, orphaned network interfaces and EKS security groups |
+| `cleanup_parameters.py` | Teardown: the SSM parameters no stack owns (traffic dial, add-on bookkeeping) |
+| `cleanup_volumes.py` | Teardown: the EBS volumes a destroyed cluster left behind |
 
 ## Installation
 
