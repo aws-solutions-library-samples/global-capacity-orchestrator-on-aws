@@ -11,7 +11,6 @@ ConfigMaps.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import cast
 
 from aws_cdk import CfnElement, Duration, RemovalPolicy
@@ -29,29 +28,12 @@ from gco.stacks.constants import (
     s3_bucket_kms_conditions,
 )
 from gco.stacks.regional.base import RegionalStackBase
+from gco.stacks.regional.bucket_identities import PersistentBucketIdentity, SharedBucketIdentity
 from gco.stacks.regional.helm_values import (
     _HELM_OVERRIDE_CONTEXT_KEY,
     _helm_chart_enabled,
     _parse_helm_enabled_overrides,
 )
-
-
-@dataclass(frozen=True)
-class SharedBucketIdentity:
-    """Identity of the always-on ``Cluster_Shared_Bucket`` owned by ``GCOGlobalStack``.
-
-    Every regional stack resolves this identity from the three SSM parameters
-    ``/gco/cluster-shared-bucket/{name,arn,region}`` published by
-    ``GCOGlobalStack`` in the global region. The three values are used to
-    grant IAM permissions on the bucket to the regional job-pod role and to
-    populate the ``gco-cluster-shared-bucket`` ConfigMap applied to every
-    regional EKS cluster. Frozen so it can be safely shared across helper
-    methods without accidental mutation.
-    """
-
-    name: str
-    arn: str
-    region: str
 
 
 def _compute_kubectl_cluster_shared_replacements(
@@ -99,21 +81,6 @@ def _compute_kubectl_regional_shared_replacements(
         "{{REGIONAL_SHARED_BUCKET_ARN}}": arn,
         "{{REGIONAL_SHARED_BUCKET_REGION}}": region,
     }
-
-
-@dataclass(frozen=True)
-class PersistentBucketIdentity:
-    """This Region's persistent bucket, read back from the SSM parameters its stack publishes.
-
-    ``GCORegionalPersistentStack`` (``<project>-<region>-persistent``) owns the
-    bucket and its key; this stack only references them. Each value is a CDK
-    token CloudFormation resolves from SSM when the regional stack deploys.
-    """
-
-    name: str
-    arn: str
-    region: str
-    kms_key_arn: str
 
 
 def _compute_kubectl_regional_persistent_replacements(

@@ -96,10 +96,9 @@ from constructs import Construct
 
 from gco.config.config_loader import ConfigLoader, ConfigValidationError, parse_bool_flag
 from gco.stacks.constants import LIVE_VALIDATION_DISABLE_EFS_BACKUPS_CONTEXT
+from gco.stacks.regional.bucket_identities import PersistentBucketIdentity, SharedBucketIdentity
 from gco.stacks.regional.buckets import (
     BucketsMixin,
-    PersistentBucketIdentity,
-    SharedBucketIdentity,
     _compute_kubectl_cluster_shared_replacements,
     _compute_kubectl_regional_persistent_replacements,
     _compute_kubectl_regional_shared_replacements,

@@ -16,6 +16,7 @@ Every mixin derives from `RegionalStackBase` in `base.py`, which is an `aws_cdk.
 |------|-------------|
 | `__init__.py` | Package docstring only; import each part from its module |
 | `base.py` | `RegionalStackBase`: the attributes one part sets and another reads, the configuration readers several parts use (`_tracing_config`, `_pcs_config`, `_cost_monitoring_active` and the rest), `_create_irsa_role`, and, under `TYPE_CHECKING`, the methods one part calls on another |
+| `bucket_identities.py` | `SharedBucketIdentity` and `PersistentBucketIdentity`, the buckets other stacks own and this stack reads back from SSM; a leaf module so `base.py` can name them without importing `buckets.py` |
 | `buckets.py` | `BucketsMixin`: the regional shared bucket with its KMS key and access-logs bucket, the Cluster_Shared_Bucket and persistent-bucket identities read from SSM, the job-pod role's grants on those buckets and on the model bucket, the MLflow artifact role, and the replacements for the three bucket ConfigMaps |
 | `custom_resources.py` | `CustomResourceRoleMixin`: the role every `cr.AwsCustomResource` runs as, its per-parameter SSM read grants, and the read of this Region's backend TLS certificate ARN |
 | `databases.py` | `DatabasesMixin`: the optional ElastiCache Serverless Valkey cache and Aurora Serverless v2 PostgreSQL cluster with pgvector |

@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from aws_cdk import aws_rds as rds
 
     from gco.models.cluster_models import ClusterConfig
-    from gco.stacks.regional.buckets import PersistentBucketIdentity, SharedBucketIdentity
+    from gco.stacks.regional.bucket_identities import PersistentBucketIdentity, SharedBucketIdentity
 
 
 class RegionalStackBase(Stack):
@@ -145,24 +145,39 @@ class RegionalStackBase(Stack):
         # declared here so that each mixin type-checks without the others.
 
         # custom_resources.py
-        def _grant_custom_resource_parameter_read(self, parameter_name: str) -> None: ...
+        def _grant_custom_resource_parameter_read(self, parameter_name: str) -> None:
+            """Defined in ``custom_resources.py``."""
 
         # eks_addons.py
-        def _create_pod_identity_agent_addon(self) -> None: ...
-        def _create_metrics_server_addon(self) -> None: ...
-        def _create_efs_csi_driver_addon(self) -> None: ...
-        def _create_cloudwatch_observability_addon(self) -> None: ...
-        def _create_fsx_csi_driver_addon(self, file_system: fsx.CfnFileSystem) -> None: ...
+        def _create_pod_identity_agent_addon(self) -> None:
+            """Defined in ``eks_addons.py``."""
+
+        def _create_metrics_server_addon(self) -> None:
+            """Defined in ``eks_addons.py``."""
+
+        def _create_efs_csi_driver_addon(self) -> None:
+            """Defined in ``eks_addons.py``."""
+
+        def _create_cloudwatch_observability_addon(self) -> None:
+            """Defined in ``eks_addons.py``."""
+
+        def _create_fsx_csi_driver_addon(self, file_system: fsx.CfnFileSystem) -> None:
+            """Defined in ``eks_addons.py``."""
 
         # service_roles.py
-        def _create_service_account_role(self) -> None: ...
+        def _create_service_account_role(self) -> None:
+            """Defined in ``service_roles.py``."""
 
         # helm_values.py
-        def _helm_chart_value_overrides_json(self) -> str: ...
-        def _get_enabled_helm_charts(self) -> list[str]: ...
+        def _helm_chart_value_overrides_json(self) -> str:
+            """Defined in ``helm_values.py``."""
+
+        def _get_enabled_helm_charts(self) -> list[str]:
+            """Defined in ``helm_values.py``."""
 
         # manifests.py
-        def _create_kubectl_lambda(self) -> None: ...
+        def _create_kubectl_lambda(self) -> None:
+            """Defined in ``manifests.py``."""
 
     @staticmethod
     def _create_irsa_role(
