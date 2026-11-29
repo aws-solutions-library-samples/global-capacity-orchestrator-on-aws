@@ -621,7 +621,7 @@ def run_python(
     """Run ``script`` from ``tree`` with ``request`` on stdin; return its JSON answer."""
     with tempfile.TemporaryDirectory(prefix="gco-upgrade-compat-") as home:
         try:
-            # nosemgrep: dangerous-subprocess-use-audit - fixed argv list, never a shell
+            # nosemgrep: dangerous-subprocess-use-audit, python.django.security.injection.command.subprocess-injection.subprocess-injection - fixed argv list, never a shell; the interpreter is the harness's own or the caller's --old-python
             result = subprocess.run(
                 [python, "-c", script],
                 cwd=tree,
