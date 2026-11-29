@@ -28,10 +28,12 @@ settings that name both the mode and the attempt count.
 
 The module imports botocore and :mod:`gco.bedrock`, which needs only the
 standard library, so the CLI, the MCP server, the CDK app and every service
-image can import it. A new kind of call gets a new function here.
-``scripts/accelerator_catalog.py`` keeps its ``Config`` inline because it
-imports no project package. The Lambda functions under ``lambda/`` are
-packaged on their own and keep their settings in their handlers.
+image can import it. ``tests/test_aws_client_config.py`` fails when a
+``Config`` is built anywhere else in ``cli/``, ``gco/``, ``gco_mcp/`` or
+``scripts/``: add a function here instead. The one listed exception is
+``scripts/accelerator_catalog.py``, which imports no project package. The
+Lambda functions under ``lambda/`` are packaged on their own and keep their
+settings in their handlers.
 """
 
 from __future__ import annotations

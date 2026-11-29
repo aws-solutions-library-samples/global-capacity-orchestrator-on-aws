@@ -1,9 +1,17 @@
-"""The botocore client settings in ``gco/aws_client_config.py`` and the call sites that use them.
+"""The botocore client settings in ``gco/aws_client_config.py``, and the guard that keeps them there.
 
 Each named setting is pinned to its exact options and comes back as a new
 ``Config``, with a ``retries`` dict of its own, on every call. Every call site
 that uses one is driven through its own code, with ``boto3`` patched the way
-its module tests patch it, and must hand its client that setting.
+its module tests patch it, and must hand its client that setting. The guard
+parses the Python under ``cli/``, ``gco/``, ``gco_mcp/`` and ``scripts/`` with
+:mod:`ast` and fails on a ``botocore.config.Config(...)`` built anywhere but the
+settings module, however ``Config`` was imported (by name, under an alias,
+through ``botocore.config`` or ``botocore.client``, at module level or inside a
+function). A file that has to keep its ``Config`` inline is listed in
+:data:`ALLOWED_INLINE_CONFIGS` with the reason, and a listed site that no
+longer builds one fails too. The Lambda packages under ``lambda/`` keep their
+own settings and are not scanned.
 
 One test pins the botocore behaviour the module's design rests on: building a
 client rewrites the ``Config``'s ``retries`` dict in place, which is why each
@@ -12,9 +20,12 @@ function returns a new object.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -26,9 +37,45 @@ from botocore.config import Config
 from gco import aws_client_config
 from gco.bedrock import BEDROCK_READ_TIMEOUT_SECONDS
 
-#: The trees whose AWS clients take their settings from the module. The
-#: Lambda packages under ``lambda/`` are packaged on their own and keep theirs.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+#: The module every botocore ``Config`` is built in.
+SETTINGS_MODULE = "gco/aws_client_config.py"
+
+#: The trees the guard parses. ``lambda/`` is left out on purpose: each Lambda
+#: is packaged on its own and cannot import ``gco``.
 SCANNED_ROOTS = ("cli", "gco", "gco_mcp", "scripts")
+
+#: Directories skipped wherever they occur, and any ``*-build`` directory.
+EXCLUDED_DIR_NAMES = frozenset(
+    {
+        "__pycache__",
+        ".hypothesis",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".venv",
+        "build",
+        "cdk.out",
+        "dist",
+        "htmlcov",
+        "node_modules",
+    }
+)
+
+#: ``Config`` constructions that stay where they are, keyed by (path, enclosing
+#: function or class), each with the reason it cannot use the settings module.
+ALLOWED_INLINE_CONFIGS: dict[tuple[str, str], str] = {
+    ("scripts/accelerator_catalog.py", "discover_accelerator_catalog"): (
+        "the script imports no project package by design (it reads "
+        "gco/config/accelerator_catalog.json and parses gco/config/config_loader.py "
+        "by path), so `python3 scripts/accelerator_catalog.py` runs from a checkout "
+        "whether or not the project is installed"
+    ),
+}
+
+#: Modules a botocore ``Config`` can be imported from.
+_CONFIG_MODULES = frozenset({"botocore.config", "botocore.client"})
 
 
 def _options(config: Config) -> dict[str, Any]:
@@ -496,3 +543,238 @@ def test_every_named_setting_has_a_call_site() -> None:
     used = {getattr(setting, "func", setting).__name__ for _, _, setting in CALL_SITES}
     unused = sorted(set(aws_client_config.__all__) - used)
     assert not unused, f"Add a CALL_SITES row that drives a client using each of: {unused}"
+
+
+# ---------------------------------------------------------------------------
+# The guard
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, order=True)
+class InlineConfig:
+    """One ``botocore.config.Config(...)`` construction."""
+
+    path: str
+    scope: str
+    line: int
+    text: str
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.path, self.scope)
+
+    def describe(self) -> str:
+        return f"{self.path}:{self.line}: {self.scope}: {self.text}"
+
+
+@dataclass
+class _ConfigNames:
+    """The names a module binds to botocore's ``Config``, its modules and ``botocore``."""
+
+    config_class: set[str]
+    config_module: set[str]
+    botocore_package: set[str]
+
+
+def _imported_names(tree: ast.Module) -> _ConfigNames:
+    """Every name, anywhere in ``tree``, that an import binds to ``Config`` or its modules."""
+    names = _ConfigNames(set(), set(), set())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                if node.module in _CONFIG_MODULES and alias.name == "Config":
+                    names.config_class.add(bound)
+                elif node.module == "botocore" and f"botocore.{alias.name}" in _CONFIG_MODULES:
+                    names.config_module.add(bound)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname is not None and alias.name in _CONFIG_MODULES:
+                    names.config_module.add(alias.asname)
+                elif alias.name == "botocore":
+                    names.botocore_package.add(alias.asname or "botocore")
+                elif alias.name.startswith("botocore.") and alias.asname is None:
+                    names.botocore_package.add("botocore")
+    return names
+
+
+def _is_config_module(node: ast.expr, names: _ConfigNames) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in names.config_module
+    return (
+        isinstance(node, ast.Attribute)
+        and f"botocore.{node.attr}" in _CONFIG_MODULES
+        and isinstance(node.value, ast.Name)
+        and node.value.id in names.botocore_package
+    )
+
+
+def _builds_config(call: ast.Call, names: _ConfigNames) -> bool:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id in names.config_class
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "Config"
+        and _is_config_module(func.value, names)
+    )
+
+
+class _ConfigFinder(ast.NodeVisitor):
+    """Collects the ``Config`` constructions of one module with their enclosing scope."""
+
+    def __init__(self, path: str, names: _ConfigNames) -> None:
+        self.path = path
+        self.names = names
+        self.scopes: list[str] = []
+        self.found: list[InlineConfig] = []
+
+    def _visit_scope(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.scopes.append(node.name)
+        self.generic_visit(node)
+        self.scopes.pop()
+
+    visit_ClassDef = _visit_scope
+    visit_FunctionDef = _visit_scope
+    visit_AsyncFunctionDef = _visit_scope
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if _builds_config(node, self.names):
+            self.found.append(
+                InlineConfig(
+                    path=self.path,
+                    scope=".".join(self.scopes) or "<module>",
+                    line=node.lineno,
+                    text=ast.unparse(node),
+                )
+            )
+        self.generic_visit(node)
+
+
+def find_inline_configs(source: str, path: str) -> list[InlineConfig]:
+    """Every ``botocore.config.Config(...)`` construction in ``source``."""
+    tree = ast.parse(source, filename=path)
+    finder = _ConfigFinder(path, _imported_names(tree))
+    finder.visit(tree)
+    return finder.found
+
+
+def _python_files(root: Path, roots: Iterable[str]) -> Iterator[Path]:
+    for top in roots:
+        for path in sorted((root / top).rglob("*.py")):
+            directories = path.relative_to(root).parts[:-1]
+            if not any(p in EXCLUDED_DIR_NAMES or p.endswith("-build") for p in directories):
+                yield path
+
+
+def scan(root: Path, roots: Iterable[str] = SCANNED_ROOTS) -> list[InlineConfig]:
+    """Every ``Config`` construction under ``roots`` outside the settings module."""
+    found: list[InlineConfig] = []
+    for path in _python_files(root, roots):
+        relative = path.relative_to(root).as_posix()
+        if relative != SETTINGS_MODULE:
+            found.extend(find_inline_configs(path.read_text(encoding="utf-8"), relative))
+    return sorted(found)
+
+
+@functools.cache
+def _repository_configs() -> tuple[InlineConfig, ...]:
+    return tuple(scan(PROJECT_ROOT))
+
+
+def test_scanned_roots_and_the_settings_module_exist() -> None:
+    for top in SCANNED_ROOTS:
+        assert any(_python_files(PROJECT_ROOT, [top])), top
+    module = PROJECT_ROOT / SETTINGS_MODULE
+    assert find_inline_configs(module.read_text(encoding="utf-8"), SETTINGS_MODULE)
+
+
+def test_no_botocore_config_is_built_outside_the_settings_module() -> None:
+    unreviewed = [site for site in _repository_configs() if site.key not in ALLOWED_INLINE_CONFIGS]
+    assert not unreviewed, (
+        "Build botocore client settings (timeouts, retries, user agent, ...) in "
+        f"{SETTINGS_MODULE}: add a function there whose docstring says where it is used "
+        "and why it has its values, and pass its result as config=. If a file cannot "
+        "import gco, list it in ALLOWED_INLINE_CONFIGS with the reason.\n"
+        + "\n".join(site.describe() for site in unreviewed)
+    )
+
+
+def test_every_allowed_site_still_builds_a_config() -> None:
+    present = {site.key for site in _repository_configs()}
+    stale = sorted(set(ALLOWED_INLINE_CONFIGS) - present)
+    assert not stale, f"ALLOWED_INLINE_CONFIGS entries that build no Config any more: {stale}"
+
+
+_SAMPLE = """
+import botocore
+import botocore as core
+import botocore.config as bc
+from botocore import config as config_module
+from botocore.config import Config
+from botocore.config import Config as BotoConfig
+from botocore.client import Config as ClientConfig
+
+PLAIN = Config(retries={"max_attempts": 2})
+DOTTED = botocore.config.Config(read_timeout=5)
+VIA_CLIENT = botocore.client.Config(signature_version="v4")
+PACKAGE_ALIAS = core.config.Config(proxies={})
+MODULE_ALIAS = bc.Config(connect_timeout=1)
+FROM_PACKAGE = config_module.Config(**SETTINGS)
+RE_EXPORTED = ClientConfig(max_pool_connections=20)
+
+
+def build():
+    return BotoConfig(user_agent_extra="gco-test/1")
+
+
+class Holder:
+    def make(self):
+        from botocore.config import Config as Local
+
+        return Local(tcp_keepalive=True)
+
+
+MERGED = PLAIN.merge(DOTTED)
+RETRIES = run(retries=3)
+OTHER = settings.Config(1)
+CORE = botocore.Config()
+"""
+
+_UNRELATED = """
+class Config:
+    pass
+
+
+FIRST = Config()
+SECOND = kubernetes.client.Configuration()
+"""
+
+
+def test_the_finder_sees_every_way_of_building_a_config() -> None:
+    found = find_inline_configs(_SAMPLE, "sample.py")
+    assert [(site.scope, site.line) for site in found] == [
+        ("<module>", 10),
+        ("<module>", 11),
+        ("<module>", 12),
+        ("<module>", 13),
+        ("<module>", 14),
+        ("<module>", 15),
+        ("<module>", 16),
+        ("build", 20),
+        ("Holder.make", 27),
+    ]
+    assert found[0].describe() == "sample.py:10: <module>: Config(retries={'max_attempts': 2})"
+
+
+def test_the_finder_leaves_other_config_classes_alone() -> None:
+    assert find_inline_configs(_UNRELATED, "unrelated.py") == []
+
+
+def test_the_scan_skips_the_settings_module_caches_and_build_trees(tmp_path: Path) -> None:
+    for directory in ("pkg", "pkg/__pycache__", "pkg/helm-installer-build", "gco"):
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "module.py").write_text(_SAMPLE, encoding="utf-8")
+    (tmp_path / "gco" / "module.py").rename(tmp_path / SETTINGS_MODULE)
+    found = scan(tmp_path, roots=("pkg", "gco"))
+    assert {site.path for site in found} == {"pkg/module.py"}
