@@ -159,7 +159,7 @@ class EcrMixin(RegionsMixin):
         """
         from .. import _image_mirror as image_mirror
 
-        cfg = image_mirror.read_mirror_config()
+        cfg = image_mirror.read_mirror_config(self.project_root / "cdk.json")
         if not cfg["enabled"]:
             return
 

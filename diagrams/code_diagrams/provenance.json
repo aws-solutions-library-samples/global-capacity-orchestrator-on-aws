@@ -18,7 +18,7 @@
     "cli/jobs.py::JobManager.submit_job": "238840f5ff7532a0048cac55fa0b8cf1c3af1519290367e85183a957062a4f5d",
     "cli/jobs.py::JobManager.submit_job_sqs": "b9e9d39e924d1ba68b419a31a553a203e693fd45984cfb45d74fc2bbccbbd08b",
     "cli/stacks/change_sets.py::ChangeSetMixin._execute_prepared_change_set": "223d7cce186091a43d50e229dc92a4ca2a080f95206edf31aee90e276363f191",
-    "cli/stacks/ecr.py::EcrMixin._mirror_images_if_enabled": "f945fbc9b301aa7a56848484b2763459dbc12a2b251c2f85a970a7c547539501",
+    "cli/stacks/ecr.py::EcrMixin._mirror_images_if_enabled": "bdeb49aa9f7a53c170da48f7acf19b3e194ce755330ecfa5a07873e7705b69cb",
     "cli/stacks/orchestrated_deploy.py::OrchestratedDeployMixin.deploy_orchestrated": "806674dca4932dac4c44cd5086081a4451f9b3f604131e5012f61e6bb5aa67cf",
     "cli/stacks/orchestrated_destroy.py::OrchestratedDestroyMixin.destroy_orchestrated": "e8243ac3e2c6203925a2fe095003126471ab45ad460a880d114419b5f674ba1f",
     "cli/upgrade.py::run_stack_cycle": "0e3c84380869ab9c52eba712ed7d8e56d577c6ac1c7b7e957eee226a105361da",
