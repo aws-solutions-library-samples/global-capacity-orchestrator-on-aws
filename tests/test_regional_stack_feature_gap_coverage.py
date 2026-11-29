@@ -30,7 +30,7 @@ from gco.stacks import regional_stack as rs
 from gco.stacks.aws_load_balancer_controller_policy import (
     aws_load_balancer_controller_policy_document,
 )
-from gco.stacks.constants import VALKEY_MAJOR_ENGINE_VERSION
+from gco.stacks.constants import EKS_UNSUPPORTED_AZ_IDS, VALKEY_MAJOR_ENGINE_VERSION
 from gco.stacks.regional import helm_installer, manifests
 from tests._cfn_json import decode_cfn_json
 from tests._lambda_imports import load_lambda_module
@@ -434,7 +434,7 @@ def test_unsupported_az_lookup_maps_ids_and_fails_closed(monkeypatch):
         Filters=[
             {
                 "Name": "zone-id",
-                "Values": list(rs.EKS_UNSUPPORTED_AZ_IDS[_REGION]),
+                "Values": list(EKS_UNSUPPORTED_AZ_IDS[_REGION]),
             }
         ]
     )

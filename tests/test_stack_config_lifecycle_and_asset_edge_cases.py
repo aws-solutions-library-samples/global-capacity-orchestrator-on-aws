@@ -1951,11 +1951,12 @@ def test_regional_stack_manifest_policy_rejects_non_boolean() -> None:
 
 def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import eks as regional_eks
 
     subject = SimpleNamespace(deployment_region="us-east-1")
     monkeypatch.setenv("CDK_DEFAULT_ACCOUNT", "123456789012")
     with (
-        patch.object(regional, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
+        patch.object(regional_eks, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
         patch("boto3.client", side_effect=RuntimeError("ec2 unavailable")),
         pytest.raises(RuntimeError, match="Unable to resolve"),
     ):
@@ -1964,7 +1965,7 @@ def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
     client = MagicMock()
     client.describe_availability_zones.return_value = {"AvailabilityZones": "bad"}
     with (
-        patch.object(regional, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
+        patch.object(regional_eks, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="malformed Availability Zone data"),
     ):
@@ -1972,7 +1973,7 @@ def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
 
     client.describe_availability_zones.return_value = {"AvailabilityZones": []}
     with (
-        patch.object(regional, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
+        patch.object(regional_eks, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="did not resolve"),
     ):
