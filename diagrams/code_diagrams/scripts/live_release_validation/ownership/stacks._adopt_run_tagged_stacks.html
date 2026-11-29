@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="3a69f91c1ba9bcc74d7a08274c881ede7020478c6483ca347974855f67f3adf4">
+        <meta name="gco-source-digest" content="277638256edcc18adbc0587e2a1448d3174949dd44a3935091c860b2ab8a7347">
         <title>Run-tag stack adoption (exact tag, creation window, replaceable workload generations)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -217,7 +217,7 @@ op52=>operation: window = window_started_at.astimezone(UTC)
 op54=>operation: evidence: dict[str, Any] = {'phase': phase, 'window_started_at': window.isoformat(), 'adopted': [], 'replaced': [], 'unchanged': [], 'absent': []}
 cond57=>condition: for stack_name, raw_region in sorted(target_regions.items())
 op61=>operation: region = str(raw_region)
-op63=>operation: record = _owned_stack_record(ctx, region, stack_name)
+op63=>operation: record = owned_stack_record(ctx, region, stack_name)
 op65=>operation: live = describe_stack(ctx.session, region, stack_name)
 cond68=>condition: if live is None or live.get('status') == 'DELETE_COMPLETE'
 sub72=>subroutine: evidence['absent'].append({'name': stack_name, 'region': region, 'owned_stack_id': (record or {}).get('stack_id')})
@@ -227,7 +227,7 @@ cond82=>operation: raise RuntimeError(f'Could not resolve AWS partition for {reg
 op92=>operation: stack_id = str(live.get('stack_id') or '')
 op94=>operation: prefix = f'arn:{partition}:cloudformation:{region}:{ctx.settings.expected_account}:stack/{stack_name}/'
 cond97=>operation: raise RuntimeError(f'CloudFormation returned an invalid identity for {region}:{stack_name}') if  live.get('name') != stack_name or not stack_id.startswith(prefix)
-cond108=>operation: raise RuntimeError(f'Stack {region}:{stack_name} is not tagged for run {ctx.settings.run_id!r}; refusing adoption') if  (live.get('tags') or {}).get(_RUN_STACK_TAG) != ctx.settings.run_id
+cond108=>operation: raise RuntimeError(f'Stack {region}:{stack_name} is not tagged for run {ctx.settings.run_id!r}; refusing adoption') if  (live.get('tags') or {}).get(RUN_STACK_TAG) != ctx.settings.run_id
 op118=>operation: summary = {'name': stack_name, 'region': region, 'stack_id': stack_id}
 cond121=>condition: if record is not None and record.get('stack_id') == stack_id
 sub125=>subroutine: _require_stack_authority(ctx, record, region=region, stack_name=stack_name)

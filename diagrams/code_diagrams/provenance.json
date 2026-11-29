@@ -13,7 +13,7 @@
     "cli/images.py::ImageManager.cleanup": "bae6e169f34edef92de0254e27fa5e6de64825c7ef8e19ab2d6e5f5d13b921d4",
     "cli/images.py::ImageManager.push": "5cc470bcb14c0075130fedfb2af321e39730a705d548b1a0c173229a910d2974",
     "cli/inference.py::InferenceManager.canary_deploy": "ebb9c6d4454cd175f7f59c3ee7e99b20b0a282a117daff9db82dd140c76734e5",
-    "cli/inference.py::InferenceManager.deploy": "b3653d45ccfb33813ed74de7819fcbf1234ea9d3eca5245cb11520d16ede5c2e",
+    "cli/inference.py::InferenceManager.deploy": "9cea87d344e4c3b291635edbcb29801aa26a5b9acbdeeb1f48610f4b25f2e631",
     "cli/jobs.py::JobManager.get_job_logs": "b875757d9b6edc3df05bdd9e834c7901588f9a811788cb8d190ee1a46992e93b",
     "cli/jobs.py::JobManager.submit_job": "238840f5ff7532a0048cac55fa0b8cf1c3af1519290367e85183a957062a4f5d",
     "cli/jobs.py::JobManager.submit_job_sqs": "b9e9d39e924d1ba68b419a31a553a203e693fd45984cfb45d74fc2bbccbbd08b",
@@ -82,7 +82,7 @@
     "lambda/tls-shared/backend_tls.py::get_backend_http_pool": "004e9540b642ed9218a7d69766bb2d31aba074d9ce540c9122705b8251248388",
     "lambda/traffic-dial-controller/handler.py::lambda_handler": "7990c6b429fecdb3d4325813e29d60cf3e67bb918d83741d88f5c5845b0a329b",
     "lambda/vector-ingest/handler.py::lambda_handler": "08da65b7fdf33c69fe5696c1603283bd36bf66f14a1b89457b4f649f8b010ccf",
-    "scripts/live_release_validation/ownership/stacks.py::_adopt_run_tagged_stacks": "3a69f91c1ba9bcc74d7a08274c881ede7020478c6483ca347974855f67f3adf4",
-    "scripts/upgrade_validation/actions.py::action_upgrade": "e44b8037dcd4eab979eb7e2862d7e0df777dff54d57f395b5e627e7f9053e114"
+    "scripts/live_release_validation/ownership/stacks.py::_adopt_run_tagged_stacks": "277638256edcc18adbc0587e2a1448d3174949dd44a3935091c860b2ab8a7347",
+    "scripts/upgrade_validation/actions.py::action_upgrade": "465abc9468a03ddd8cd9c59a7911e15f56a1a7e93e9abd132b2810770f395b58"
   }
 }

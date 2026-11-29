@@ -135,20 +135,27 @@ python3 scripts/update_cdk_logical_id_snapshot.py --check                   # co
 ```
 
 ### Generate Documentation Indexes
+
 Some docs repeat what the code already knows: one row per test module, the
 `@test` count of every BATS suite, and how many tools the MCP server registers.
 This script renders those parts from the code. `--check` writes nothing and
 exits 1 with a short diff when a file is stale; `--write` rewrites it.
+
+```bash
 python3 scripts/generate_doc_indexes.py --check               # every target
 python3 scripts/generate_doc_indexes.py --write               # rewrite stale files
 python3 scripts/generate_doc_indexes.py --write tests-index   # one target
+```
+
 | Target | Generated part | Source |
 |--------|----------------|--------|
 | `tests-index` | The "Test Files by Category" tables in `tests/README.md` | The first paragraph of each `tests/*.py` module docstring, and `tests/categories.toml` |
 | `bats-index` | The per-file counts and the total in `tests/BATS/README.md` | The `@test` lines of each suite |
 | `mcp-counts` | The default and all-flags tool counts in `README.md`, `QUICKSTART.md`, `gco_mcp/README.md` and `gco_mcp/tools/README.md`, and that last file's per-module counts | The tools the server registers with every flag off, and with `GCO_ENABLE_ALL_TOOLS` |
+
 `tests/test_docs_coverage.py` and `tests/test_mcp_tool_count_docs.py` run the
 same check, so a stale file fails CI with the command that fixes it.
+
 ### Test Webhook Delivery
 
 ```bash
