@@ -1641,7 +1641,7 @@ EOF
 }
 
 @test "extract_python_string_constant: reads the immutable AWS CLI image" {
-    run extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py
+    run extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^public\.ecr\.aws/aws-cli/aws-cli:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
 }
@@ -1649,7 +1649,7 @@ EOF
 @test "extract_python_string_constant: tolerates source grammar newer than system Python" {
     [ -x /usr/bin/python3 ] || skip "/usr/bin/python3 is unavailable"
     run env PATH="/usr/bin:/bin" /bin/bash -c \
-        'source .github/scripts/lib_dependency_scan.sh; extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py'
+        'source .github/scripts/lib_dependency_scan.sh; extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py'
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^public\.ecr\.aws/aws-cli/aws-cli:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
 }

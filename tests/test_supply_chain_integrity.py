@@ -1771,7 +1771,7 @@ def test_new_authenticated_pins_are_in_monthly_drift_inventory() -> None:
     ) in scanner
     assert "ARGOCD_PIN" not in scanner
     assert "extract_python_string_constant" in scanner
-    assert "AWS_CLI_IMAGE gco/services/inference_monitor.py" in scanner
+    assert "AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py" in scanner
     # The digest-freshness mechanics moved into shared lib helpers so every
     # digest-pinned image (AWS CLI runtime + live-validation smoke images)
     # gets the same committed-vs-published comparison.
@@ -2454,7 +2454,7 @@ def test_no_ci_step_greps_for_an_inline_command_substitution() -> None:
 
 
 def test_model_sync_uses_an_immutable_official_aws_cli_image() -> None:
-    source = _read("gco/services/inference_monitor.py")
+    source = _read("gco/services/inference_monitor_deployments.py")
     module = ast.parse(source)
     image = next(
         node.value.value

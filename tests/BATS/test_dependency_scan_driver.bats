@@ -777,7 +777,7 @@ PY
                     | grep -v '{{' | sed 's/image: //'
                 extract_chart_value_images lambda/helm-installer/charts.yaml
                 extract_default_images gco/stacks/default_images.json
-                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py | sed 's/@sha256:.*//'
+                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py | sed 's/@sha256:.*//'
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null \
                     | sed 's/^image: //; s/@sha256:.*//'
                 grep -rhoE "[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" .github/workflows 2>/dev/null \
@@ -788,7 +788,7 @@ PY
                 echo "image|${parsed%%|*}/${parsed#*|}|${img#*:}"
             done
             {
-                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py
+                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null | sed 's/^image: //'
                 extract_crossplane_function_packages lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml function-go-templating
                 extract_kind_pins .github/workflows/integration-tests.yml | awk -F'|' '$1=="kind-node"{print $2}'
@@ -965,7 +965,7 @@ LAMBDA_PYTHON_RUNTIME = "PYTHON_3_14"
 LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"
 PY
     printf '# the stack reads its pins from constants.py\n' > "$root/gco/stacks/regional_stack.py"
-    printf 'AWS_CLI_IMAGE = "public.ecr.aws/aws-cli/aws-cli:2.36.41@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor.py"
+    printf 'AWS_CLI_IMAGE = "public.ecr.aws/aws-cli/aws-cli:2.36.41@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
     printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\n' > "$root/gco/slurm_config.py"
     # The AWS PCS pins the scan reads without importing: the lifecycle
     # scripts beside CDK code, the annotated tuple and nested default, and
@@ -1858,7 +1858,7 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not enumerate repository-owned npm package manifests."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart value images."* ]]
     [[ "$output" == *"INCOMPLETE: Could not read the default images from gco/stacks/default_images.json."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor_deployments.py."* ]]
     [[ "$output" == *"INCOMPLETE: No digest-pinned smoke images found under scripts/live_release_validation/manifests/."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse the Crossplane function-go-templating package from post-helm-crossplane.yaml."* ]]
     [[ "$output" == *"INCOMPLETE: lambda/helm-installer/charts.yaml is missing."* ]]
@@ -1991,14 +1991,14 @@ YAML
     printf 'not_charts: {}\n' > "$root/lambda/helm-installer/charts.yaml"
     printf 'COMPANION_MCP_SERVERS = ()\n' > "$root/cli/autopilot.py"
     # A digest-pinned reference the tag/digest splitter cannot take apart.
-    printf 'AWS_CLI_IMAGE = ":x:2.0@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor.py"
+    printf 'AWS_CLI_IMAGE = ":x:2.0@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
     build_catalog "$root"
     run_scan "$root" FAKE_SKOPEO=unlisted FAKE_PIP_FILTER=fail
 
     [ "$status" -eq 0 ]
     [[ "$output" == *"INCOMPLETE: Could not parse or filter pip's outdated-package response."* ]]
     [[ "$output" == *"INCOMPLETE: Pinned tag 1.38.0 is no longer listed by docker.io/library/busybox."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor_deployments.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart pins from lambda/helm-installer/charts.yaml."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse tooling pins from Dockerfile.dev."* ]]
     [[ "$output" == *"CLAUDE_CODE_VERSION not found in cli/autopilot.py."* ]]

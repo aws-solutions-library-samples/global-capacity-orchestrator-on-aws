@@ -37,8 +37,8 @@
 #     no AWS creds, no GitHub API quota)
 #   - Dockerfile.dev ARG pins (Node LTS major, npm, CDK CLI, kubectl,
 #     AWS CLI v2, Docker CLI, Docker Buildx, uv) and the immutable AWS CLI
-#     runtime image in gco/services/inference_monitor.py — public registries,
-#     no AWS creds needed
+#     runtime image in gco/services/inference_monitor_deployments.py — public
+#     registries, no AWS creds needed
 #   - GCO Autopilot pins from cli/autopilot.py: CLAUDE_CODE_VERSION,
 #     CODEX_VERSION and OPENCODE_VERSION install pins vs their npm latest
 #     dist-tags, plus companion MCP server liveness (missing/deprecated/yanked
@@ -509,9 +509,9 @@ fi
 # The model-sync init container uses an official AWS CLI image pinned by both
 # version and manifest-list digest. Strip only the digest for the registry tag
 # lookup; the offline provenance contract separately requires the digest.
-echo "Checking AWS CLI runtime image (gco/services/inference_monitor.py)..."
+echo "Checking AWS CLI runtime image (gco/services/inference_monitor_deployments.py)..."
 AWS_CLI_RUNTIME_IMAGE="$(extract_python_string_constant \
-  AWS_CLI_IMAGE gco/services/inference_monitor.py)"
+  AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py)"
 # check_pinned_digest <repo:tag@sha256:digest> <origin label> [sweep]
 #
 # Shared digest-freshness check for every digest-pinned image the repository
@@ -546,9 +546,9 @@ check_pinned_digest() {
 }
 
 if [[ "$AWS_CLI_RUNTIME_IMAGE" =~ ^[^@]+:[^@]+@sha256:[0-9a-f]{64}$ ]]; then
-  check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE" "gco/services/inference_monitor.py"
+  check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE" "gco/services/inference_monitor_deployments.py"
 else
-  mark_scan_incomplete "Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor.py."
+  mark_scan_incomplete "Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor_deployments.py."
 fi
 
 # The live-validation smoke manifests pin every image by tag AND manifest-list
