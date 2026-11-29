@@ -22,6 +22,7 @@ run model (identity gates, checkpoints, ownership, reporting).
 - [How a run executes](#how-a-run-executes)
 - [Why ownership works differently here](#why-ownership-works-differently-here)
 - [The workspace](#the-workspace)
+- [The upgrade compatibility check](#the-upgrade-compatibility-check)
 - [Phases and resume](#phases-and-resume)
 - [Testing your change](#testing-your-change)
 
@@ -35,6 +36,7 @@ run model (identity gates, checkpoints, ownership, reporting).
 | `actions.py` | `preflight`, `prepare`, `deploy`, `sentinels`, `upgrade`, `topology`, and `verify-upgrade`, and the phase bookkeeping `deploy` and `upgrade` share. |
 | `workspace.py` | Everything local: the private git mirror and clone, the run-scoped cdk.json, the cloud-assembly reader, the environment the base `gco` runs in, and `run_logged`, which runs a command in its own session with its output logged and mirrored to the console. |
 | `sentinel.py` | The job template written through the API before the upgrade and required unchanged after it. |
+| `compat.py` | The upgrade compatibility check: whether the base release's `gco upgrade`, with its own modules still in memory, can load this checkout's modules. Offline and AWS-free (`python -m scripts.upgrade_validation.compat`). See [The upgrade compatibility check](#the-upgrade-compatibility-check). |
 
 ## How a run executes
 
@@ -128,6 +130,38 @@ Every command runs under `umask 022` with the venv first on `PATH`, no
 inherited `PYTHONPATH` or git plumbing variables, and `GCO_*` project and
 Region settings pinned to the harness's.
 
+## The upgrade compatibility check
+
+`gco upgrade` runs in the base release's process.
+It checks this commit out into its own tree and keeps running: the modules it has imported stay in memory at the base release, while a module it imports later, from inside a function, is read from this commit's files.
+Upgrade validation from v9.4.0 stopped in its stack cycle on that, after 90 minutes and with the regional stacks already destroyed: v9.4.0's stack manager imports `cli._image_mirror` inside a method, and this commit's `_image_mirror` imported `project_cdk_json`, which v9.4.0's in-memory `cli.config` did not have.
+
+`compat.py` finds that class of break without deploying anything:
+
+1. The base release's interpreter starts its CLI the way `gco upgrade --yes` does, up to the stack cycle: it imports `cli.main` and every command module, runs the `gco` group's callback, parses the `upgrade` command's options so their callbacks run, runs the imports in the upgrade command's own body, and imports `cli.upgrade` and `cli.stacks`.
+   It records every first-party module in memory and the names each one has.
+   The interpreter gets a clean environment, an empty home directory, and an audit hook that refuses every network connection and name lookup.
+2. From the upgrade command and those callbacks, the check follows what the upgrade can run: the functions and classes reached code names, the methods of reached classes whose names it reads off objects, and every method of a class that extends a library's class.
+   A function-level import in reached code of the base release loads a module of this commit when the module is not in memory, and that module's top level and its reached functions are followed in turn.
+   Following only what the upgrade reaches keeps code it never runs out, such as the CDK stacks, which the CDK app synthesizes in a process of its own.
+3. It reports, with file and line, a name a newly loaded module imports from an in-memory module that lacks it, a submodule of an in-memory module that is not a package, a module or name the base release imports that this commit removed, and a call across the boundary whose positional count or keyword names no longer bind to the other side's signature.
+
+A fresh interpreter importing this commit's files answers the lookups on this commit's side; a module that interpreter cannot import (a dependency it lacks) is read from its source instead, its calls are not bound, and the report says so in a note.
+
+It does not check reading a module's attribute without calling it (`config.DEFAULT_REGION`), the arguments of a call on an object (`manager.deploy()`), imports made with `importlib`, third-party packages (the base release keeps the versions it imported in memory after the upgrade reinstalls them), or behavior changes.
+The live run is still the proof; the check finds this class of break in seconds, where the live run met it in the middle of the stack cycle.
+
+The rule it enforces is in [CONTRIBUTING.md](../../CONTRIBUTING.md#code-the-previous-release-loads-during-an-upgrade).
+Run it against a checkout of the newest release in your history:
+
+```bash
+git worktree add --detach ../previous-release "$(git describe --tags --abbrev=0 --match 'v*')"
+python -m scripts.upgrade_validation.compat --old-tree ../previous-release --new-tree .
+```
+
+`--old-python` names an interpreter with the previous release's dependencies; by default the running one serves both sides.
+The exit status is 0 without a problem, 1 with at least one, and 2 when the check could not run.
+
 ## Phases and resume
 
 `deploy` and `upgrade` each run one long subprocess inside a phase
@@ -149,9 +183,10 @@ process with that ID still runs the workspace's `gco`.
 
 ```bash
 PYTHONPATH=. python -m pytest -q tests/test_upgrade_validation.py \
-  tests/test_live_validation_adoption.py
+  tests/test_upgrade_validation_compat.py tests/test_live_validation_adoption.py
 ```
 
 The first covers this package against fakes and a real temporary git
-repository; the second covers the shared adoption primitive. Neither touches
+repository; the second covers the compatibility check against synthetic
+release trees; the third covers the shared adoption primitive. None touches
 AWS. `python -m scripts.upgrade_validation --list-actions` prints the registry.

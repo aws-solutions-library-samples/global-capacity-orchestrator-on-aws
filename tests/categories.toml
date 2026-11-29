@@ -256,6 +256,7 @@ modules = [
     "test_split_tests.py",
     "test_sync_lambda_requirements.py",
     "test_upgrade_validation.py",
+    "test_upgrade_validation_compat.py",
     "test_webhook_delivery_script.py",
 ]
 

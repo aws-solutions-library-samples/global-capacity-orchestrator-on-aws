@@ -13,6 +13,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
   - [Type Checking](#type-checking)
   - [Complexity Limit](#complexity-limit)
   - [CLI Errors](#cli-errors)
+  - [Code the Previous Release Loads During an Upgrade](#code-the-previous-release-loads-during-an-upgrade)
   - [Authentication](#authentication)
   - [Tenet-Driven Decisions](#tenet-driven-decisions)
 - [Code Organization](#code-organization)
@@ -423,6 +424,32 @@ print more than the error, exit with another status, or are not `✗` lines;
 when you rewrite one, lower its module's count. A test that mocks the
 command's `OutputFormatter` reads the errors with
 `tests._cli_results.error_messages`, which also returns a raised `GCOError`.
+
+### Code the Previous Release Loads During an Upgrade
+
+`gco upgrade` runs in the previous release's `gco` process.
+That process checks the new release out into its own tree and keeps running: the modules it has already imported stay in memory at the previous release, and a module it imports later, from inside a function, is read from the new files.
+The stack manager loads the image mirror that way (`from . import _image_mirror` inside a method), so the image mirror's own imports run against the previous release's `cli.config`.
+
+The rule: a module the previous release's CLI may load during `gco upgrade` can only import names the previous release's modules already have, and the calls between the two sides must still bind.
+In practice:
+
+- Keep each name, module and function signature that the previous release's code imports or calls from inside a function.
+  Add a new one beside it instead of renaming it, and remove the old one once the newest release no longer imports or calls it.
+- In a module the upgrade loads, import names that the previous release's modules define too, as `cli/_image_mirror.py` imports `_project_dir` rather than the newer `project_cdk_json`.
+- When such a module calls a function the previous release keeps in memory, pass only arguments that release's signature accepts.
+
+`python -m scripts.upgrade_validation.compat` enforces the rule.
+To run it locally:
+
+```bash
+git worktree add --detach ../previous-release "$(git describe --tags --abbrev=0 --match 'v*')"
+python -m scripts.upgrade_validation.compat --old-tree ../previous-release --new-tree .
+```
+
+Each problem names a file and line.
+A line marked `(previous release)` is in the previous release's code and shows what this commit has to keep.
+What the check cannot see is listed in [the upgrade validation developer guide](scripts/upgrade_validation/README.md#the-upgrade-compatibility-check).
 
 ### Authentication
 
