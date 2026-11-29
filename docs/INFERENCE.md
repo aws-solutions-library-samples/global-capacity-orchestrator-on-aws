@@ -137,7 +137,7 @@ internal CA (the chain is described in
   source, which the monitor publishes in a per-endpoint `<name>-tls-proxy`
   ConfigMap, on the official Python 3.14 slim image from Amazon ECR Public
   (`public.ecr.aws/docker/library/python`), pinned by tag and OCI index digest
-  in `ENDPOINT_TLS_PROXY_IMAGE` (`gco/services/inference_monitor.py`; override
+  in `ENDPOINT_TLS_PROXY_IMAGE` (`gco/services/inference_monitor_tls.py`; override
   it with that variable on the inference monitor). It runs as UID 65532
   with a read-only root filesystem, no capabilities, no AWS credentials, and
   socket probes against its own listener only, so a slow model never restarts
