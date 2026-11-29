@@ -1227,7 +1227,9 @@ Do not assume editor diagnostics match CI unless that workspace integration is d
 
 The config does two things worth calling out:
 
-1. **Rules** — starts from the markdownlint defaults and disables a few that fire a lot of aesthetic noise against this repo's style (`MD013` line-length, `MD033` inline HTML, `MD036` emphasis-as-heading, `MD041` first-line heading, `MD060` table column style).
+1. **Rules** — starts from the markdownlint defaults and disables a few that fire a lot of aesthetic noise against this repo's style (`MD033` inline HTML, `MD036` emphasis-as-heading, `MD041` first-line heading, `MD060` table column style).
+   `MD013` (line length) allows 400 characters per line of prose, which is written one sentence per line (see [Documentation Style](../CONTRIBUTING.md#documentation-style)); tables, code blocks and headings are exempt.
+   An `overrides` entry turns `MD013` off for the files a generator writes in full (`diagrams/api_specs/*.md` and `diagrams/code_diagrams/README.md`).
    Every override is commented inline so future maintainers can audit the reason.
    `MD044` (proper-names) is intentionally left unconfigured: it does a case-insensitive substring match and mangles legitimate lowercase identifiers that share letters with product names (`cdk.json` becomes `cdk.JSON`, `kubernetes-sigs/karpenter` becomes `Kubernetes-sigs/...`, and so on).
 2. **Globs** — the `globs` list targets `**/*.md`; the `ignores` list excludes `cdk.out/`, `build/`, `node_modules/`, Lambda build-staging directories, every tool cache, and `.kiro/` (IDE-local workspace content).
