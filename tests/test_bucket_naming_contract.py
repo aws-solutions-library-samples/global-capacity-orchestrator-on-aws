@@ -25,12 +25,11 @@ from pathlib import Path
 
 import pytest
 
+from tests._regional_stack_sources import REGIONAL_STACK_SOURCES
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STACKS_DIR = REPO_ROOT / "gco" / "stacks"
 STACK_SOURCES = sorted(STACKS_DIR.glob("*.py"))
-#: The modules GCORegionalStack is built from besides regional_stack.py; the
-#: checks below read them as part of that stack.
-REGIONAL_STACK_PARTS = sorted((STACKS_DIR / "regional").glob("*.py"))
 
 #: Every SSM identity contract a bucket owner must publish (prefix helper name,
 #: owning stack module). The three suffixes are the shared shape every consumer
@@ -44,8 +43,8 @@ IDENTITY_SUFFIXES = ("/name", "/arn", "/region")
 
 
 def _stack_files(source: Path) -> list[Path]:
-    """``source``, and for ``regional_stack.py`` the parts in ``gco/stacks/regional/``."""
-    return [source, *REGIONAL_STACK_PARTS] if source.name == "regional_stack.py" else [source]
+    """``source``, or for ``regional_stack.py`` every file of the regional stack."""
+    return list(REGIONAL_STACK_SOURCES) if source.name == "regional_stack.py" else [source]
 
 
 def _label(path: Path) -> str:

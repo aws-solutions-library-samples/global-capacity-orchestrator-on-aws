@@ -405,6 +405,7 @@ modules = [
     "_lambda_imports.py",
     "_live_validation_patching.py",
     "_minimal_cdk_context.py",
+    "_regional_stack_sources.py",
     "_scaffold_replay.py",
     "conftest.py",
     "runai_fake_control_plane.py",

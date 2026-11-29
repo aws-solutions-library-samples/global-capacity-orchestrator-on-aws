@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from aws_cdk import aws_rds as rds
 
     from gco.models.cluster_models import ClusterConfig
-    from gco.stacks.regional_stack import PersistentBucketIdentity, SharedBucketIdentity
+    from gco.stacks.regional.buckets import PersistentBucketIdentity, SharedBucketIdentity
 
 
 class RegionalStackBase(Stack):
@@ -139,6 +139,13 @@ class RegionalStackBase(Stack):
     kubectl_lambda: lambda_.Function
     kubectl_lambda_access_entry: eks.AccessEntry
     converge_trigger: CustomResource
+
+    if TYPE_CHECKING:
+        # Methods one part calls on another, by the module that defines them;
+        # declared here so that each mixin type-checks without the others.
+
+        # custom_resources.py
+        def _grant_custom_resource_parameter_read(self, parameter_name: str) -> None: ...
 
     @staticmethod
     def _create_irsa_role(

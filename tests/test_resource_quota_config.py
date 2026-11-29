@@ -21,6 +21,8 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from tests._regional_stack_sources import REGIONAL_STACK_SOURCES
+
 
 class TestResourceQuotaTemplateVars:
     """Verify resource quota template variables are replaced in manifests."""
@@ -341,8 +343,9 @@ class TestResourceQuotaErrorMessages:
 #
 # This test enumerates every {{...}} placeholder in every manifest YAML
 # and asserts that a production replacement source contains a matching string
-# literal. Most replacements live in regional_stack.py; dependency-light pure
-# renderers may own their tokens in a leaf module imported by that stack.
+# literal. Most replacements live in the regional stack (regional_stack.py and
+# gco/stacks/regional/); dependency-light pure renderers may own their tokens
+# in a leaf module imported by that stack.
 
 
 class TestManifestTemplatePlaceholderCoverage:
@@ -351,7 +354,8 @@ class TestManifestTemplatePlaceholderCoverage:
 
     MANIFEST_DIR = Path("lambda/kubectl-applier-simple/manifests")
     REPLACEMENT_SOURCES = (
-        Path("gco/stacks/regional_stack.py"),
+        # regional_stack.py and the parts in gco/stacks/regional/.
+        *REGIONAL_STACK_SOURCES,
         Path("gco/inference_proxy_config.py"),
         # The {{KRO_CAPABILITY_USERNAME}} token gating 07-kro-tenant-access.yaml
         # is rendered by this CDK-free module (the stack and the kind CI job

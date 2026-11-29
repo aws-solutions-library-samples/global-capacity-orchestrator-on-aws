@@ -595,6 +595,7 @@ Static analysis tests act as guardrails against regressions in specific drift di
 | `_lambda_imports.py` | Shared helper for loading Lambda handler modules in tests. |
 | `_live_validation_patching.py` | Patch a live-validation helper wherever the package binds its name. |
 | `_minimal_cdk_context.py` | `minimal_context(**blocks)`: the smallest cdk.json context `ConfigLoader` accepts (the required fields only, every optional block left at its default), for tests that read a getter's defaults or call one validator in isolation, since validation now runs for every context. |
+| `_regional_stack_sources.py` | The source files of `GCORegionalStack`, for tests that check what its code says. |
 | `_scaffold_replay.py` | Strict shared loader for captured Mission scaffolder responses. |
 | `conftest.py` | Shared pytest fixtures and configuration. Also routes every `aws_cdk.App()` built without an `outdir` into a session-owned temp root and reaps each test's assemblies in the background: aws-cdk-lib otherwise leaves one `$TMPDIR/cdk.outXXXXXX` per App (~150 MB once synthesized) behind forever, which cost a full local run about 25 GiB |
 | `runai_fake_control_plane.py` | A fake NVIDIA Run:ai control plane over real HTTPS, for the reader's tests. |
