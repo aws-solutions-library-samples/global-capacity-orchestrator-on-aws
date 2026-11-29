@@ -320,7 +320,12 @@ class TestImageMirrorReadOnlyTools:
 
         (tmp_path / "cdk.json").write_text(
             json.dumps(
-                {"context": {"project_name": "research", "volcano_image_mirror": {"enabled": False}}}
+                {
+                    "context": {
+                        "project_name": "research",
+                        "volcano_image_mirror": {"enabled": False},
+                    }
+                }
             ),
             encoding="utf-8",
         )
