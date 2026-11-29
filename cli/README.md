@@ -149,6 +149,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `deploy_diagnostics.py` | The stuck-stack pre-check and the report of a failed deploy |
 | `bootstrap.py` | CDK bootstrap: the `CDKToolkit` stack of each Region |
 | `change_sets.py` | Strict deployments through prepared, checkpointed change sets |
+| `ecr.py` | ECR replication-rule fences and the pre-deploy image mirror |
 
 ## Installation
 

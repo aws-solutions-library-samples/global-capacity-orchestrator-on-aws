@@ -372,8 +372,8 @@ TARGETS: list[Target] = [
         title="Image mirror into project-scoped ECR (plan, strategy, auth, per-image copy, #139)",
     ),
     Target(
-        source="cli/stacks/__init__.py",
-        function="StackManager._mirror_images_if_enabled",
+        source="cli/stacks/ecr.py",
+        function="EcrMixin._mirror_images_if_enabled",
         title="gco stacks deploy — pre-deploy image mirror gate (regional-only, #139)",
     ),
     Target(

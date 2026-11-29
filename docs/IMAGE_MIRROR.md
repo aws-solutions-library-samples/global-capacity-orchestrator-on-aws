@@ -189,7 +189,7 @@ Via MCP, `images_mirror_status` returns the same presence check (`all_mirrored` 
 |------|------|
 | [`cli/_image_mirror.py`](../cli/_image_mirror.py) | General mirror core — source set, plan, multi-arch copy, status. The extension point. |
 | [`cli/commands/images_cmd.py`](../cli/commands/images_cmd.py) | The `gco images mirror` operator CLI over the core. |
-| [`cli/stacks/`](../cli/stacks/) | `gco stacks deploy` auto-mirror hook (runs before CDK). |
+| [`cli/stacks/ecr.py`](../cli/stacks/ecr.py) | `gco stacks deploy` auto-mirror hook (runs before CDK). |
 | [`gco/stacks/regional/helm_values.py`](../gco/stacks/regional/helm_values.py) | Reads the toggle and injects Volcano's `image_registry` override. |
 | [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml) | Volcano image names and the pinned tag the mirror derives from. |
 | [`gco_mcp/tools/images.py`](../gco_mcp/tools/images.py) | `images_mirror_plan` / `images_mirror_status` / `images_mirror` MCP tools. |

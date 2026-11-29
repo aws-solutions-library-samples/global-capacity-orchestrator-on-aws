@@ -14,7 +14,8 @@ This module is the reusable, **general** mirror core — it copies an arbitrary
 list of images, not just Volcano's. It is shared by two callers:
 
 - ``gco images mirror`` (in ``cli/commands/images_cmd.py``) — the operator CLI.
-- ``cli/stacks.py`` (``StackManager.deploy``) — the auto-mirror that runs before
+- ``cli/stacks/ecr.py`` (``StackManager._mirror_images_if_enabled``, which
+  ``StackManager.deploy`` calls) — the auto-mirror that runs before
   a regional stack's Helm install, so a fresh ``gco stacks deploy`` with
   ``volcano_image_mirror.enabled`` just works (no separate manual step).
 

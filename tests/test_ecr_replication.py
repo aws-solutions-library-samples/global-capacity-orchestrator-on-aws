@@ -307,7 +307,7 @@ def test_context_reader_handles_a_missing_or_odd_cdk_json(manager: Any, tmp_path
     assert manager._ecr_replication_context() == CONTEXT
     (tmp_path / "cdk.json").write_text(json.dumps({"context": ["odd"]}), encoding="utf-8")
     assert manager._ecr_replication_context() == {}
-    with patch("cli.stacks._find_cdk_json", return_value=None):
+    with patch("cli.stacks.ecr._find_cdk_json", return_value=None):
         assert manager._ecr_replication_context() == {}
 
 
