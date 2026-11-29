@@ -79,7 +79,7 @@ _REQUIRED_HIGH_VALUE_TARGETS = {
         "InferenceMonitor._reconcile_endpoint_authorized",
     ),
     ("cli/upgrade.py", "run_stack_cycle"),
-    ("cli/stacks/__init__.py", "StackManager._execute_prepared_change_set"),
+    ("cli/stacks/change_sets.py", "ChangeSetMixin._execute_prepared_change_set"),
     ("lambda/proxy-shared/proxy_utils.py", "forward_request"),
     ("gco_mcp/local_data.py", "resolve_local_path"),
     (

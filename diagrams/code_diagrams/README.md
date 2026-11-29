@@ -113,7 +113,7 @@ has multiple charted entry points.
   - gco stacks deploy-all — orchestrated multi-stack deploy &mdash; `cli/stacks/__init__.py::StackManager.deploy_orchestrated` &mdash; [HTML](./cli/stacks/__init__.StackManager_deploy_orchestrated.html) · [PNG](./cli/stacks/__init__.StackManager_deploy_orchestrated.png)
   - gco stacks destroy-all — orchestrated multi-stack destroy &mdash; `cli/stacks/__init__.py::StackManager.destroy_orchestrated` &mdash; [HTML](./cli/stacks/__init__.StackManager_destroy_orchestrated.html) · [PNG](./cli/stacks/__init__.StackManager_destroy_orchestrated.png)
   - gco stacks deploy — pre-deploy image mirror gate (regional-only, #139) &mdash; `cli/stacks/__init__.py::StackManager._mirror_images_if_enabled` &mdash; [HTML](./cli/stacks/__init__.StackManager__mirror_images_if_enabled.html) · [PNG](./cli/stacks/__init__.StackManager__mirror_images_if_enabled.png)
-  - Strict change-set execution (identity, type, and tag fencing; no-op and resume authority) &mdash; `cli/stacks/__init__.py::StackManager._execute_prepared_change_set` &mdash; [HTML](./cli/stacks/__init__.StackManager__execute_prepared_change_set.html) · [PNG](./cli/stacks/__init__.StackManager__execute_prepared_change_set.png)
+  - Strict change-set execution (identity, type, and tag fencing; no-op and resume authority) &mdash; `cli/stacks/change_sets.py::ChangeSetMixin._execute_prepared_change_set` &mdash; [HTML](./cli/stacks/change_sets.ChangeSetMixin__execute_prepared_change_set.html) · [PNG](./cli/stacks/change_sets.ChangeSetMixin__execute_prepared_change_set.png)
 
 ### `gco/`
 

@@ -488,8 +488,8 @@ TARGETS: list[Target] = [
         title="gco upgrade stack cycle (asset gate, retried teardown, control-plane update + regional recreate)",
     ),
     Target(
-        source="cli/stacks/__init__.py",
-        function="StackManager._execute_prepared_change_set",
+        source="cli/stacks/change_sets.py",
+        function="ChangeSetMixin._execute_prepared_change_set",
         title="Strict change-set execution (identity, type, and tag fencing; no-op and resume authority)",
     ),
     Target(

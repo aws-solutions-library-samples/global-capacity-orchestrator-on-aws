@@ -148,6 +148,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `cloudformation.py` | Stack state reads, settle and delete waits, deletion by stack ID, `StackInfo` |
 | `deploy_diagnostics.py` | The stuck-stack pre-check and the report of a failed deploy |
 | `bootstrap.py` | CDK bootstrap: the `CDKToolkit` stack of each Region |
+| `change_sets.py` | Strict deployments through prepared, checkpointed change sets |
 
 ## Installation
 

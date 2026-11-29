@@ -722,7 +722,7 @@ class TestStrictChangeSetExecution:
         ]
         review_target = (REGION, cfn, _stack("REVIEW_IN_PROGRESS"))
         with (
-            patch("cli.stacks.time.sleep") as sleep,
+            patch("cli.stacks.change_sets.time.sleep") as sleep,
             patch.object(manager, "_describe_stack_target", return_value=review_target),
             patch.object(manager, "_wait_for_stack_settle", return_value="CREATE_COMPLETE"),
         ):
@@ -740,7 +740,7 @@ class TestStrictChangeSetExecution:
             "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
         )
         with (
-            patch("cli.stacks.time.sleep") as sleep,
+            patch("cli.stacks.change_sets.time.sleep") as sleep,
             pytest.raises(RuntimeError, match="did not create"),
         ):
             self._execute(manager, cfn, expected_stack_id=None)
@@ -767,7 +767,7 @@ class TestStrictChangeSetExecution:
             "ValidationError", message="stack does not exist", operation="DescribeChangeSet"
         )
         with (
-            patch("cli.stacks.time.sleep") as sleep,
+            patch("cli.stacks.change_sets.time.sleep") as sleep,
             pytest.raises(RuntimeError, match="Could not inspect"),
         ):
             self._execute(
@@ -790,7 +790,7 @@ class TestStrictChangeSetExecution:
         )
         manager._cdk_cancel_event.set()
         with (
-            patch("cli.stacks.time.sleep") as sleep,
+            patch("cli.stacks.change_sets.time.sleep") as sleep,
             pytest.raises(RuntimeError, match="cancelled before ownership checkpoint"),
         ):
             self._execute(manager, cfn, expected_stack_id=None)

@@ -4820,7 +4820,7 @@ def test_change_set_inspection_retries_until_visible(stack_manager: Any) -> None
     ]
     with (
         patch("boto3.client", return_value=client),
-        patch("cli.stacks.time.sleep") as sleep,
+        patch("cli.stacks.change_sets.time.sleep") as sleep,
     ):
         assert (
             stack_manager._execute_prepared_change_set(
@@ -5112,7 +5112,7 @@ def test_wait_for_bastion_network_interfaces_handles_absent_and_detached() -> No
         return {"NetworkInterfaces": [{"Status": "available"}]}
 
     ec2.describe_network_interfaces.side_effect = describe_network_interfaces
-    with patch("cli.stacks.time.sleep"):
+    with patch("time.sleep"):
         assert (
             StackManager._wait_for_bastion_network_interfaces(
                 ec2,
