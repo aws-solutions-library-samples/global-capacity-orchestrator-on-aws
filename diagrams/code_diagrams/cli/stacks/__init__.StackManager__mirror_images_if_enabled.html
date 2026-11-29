@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="a0ca974d2b8411ff3020ee816085f310313323893726c2be397623a9d6576cd5">
+        <meta name="gco-source-digest" content="f945fbc9b301aa7a56848484b2763459dbc12a2b251c2f85a970a7c547539501">
         <title>gco stacks deploy — pre-deploy image mirror gate (regional-only, #139)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -207,7 +207,7 @@ function base64ToSvgDocument(base64) {
     </head>
     <body>
         <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Mirror third-party images into ECR before a regional stack deploys.\n\n        No-op unless ``volcano_image_mirror.enabled`` is set in cdk.json. Mirrors\n        every relevant regional region (see :meth:`_mirror_target_regions`); the\n        copy is idempotent and skips images already present, so a fresh deploy\n        seeds the mirror automatically and repeat deploys cost only a few ECR\n        describe calls. Raises **before** any CDK call if an enabled mirror fails,\n        so a deploy never points a consumer (e.g. Volcano's ``image_registry``)\n        at images that aren't in ECR yet.\n        "
-op4=>operation: from . import _image_mirror as image_mirror
+op4=>operation: from .. import _image_mirror as image_mirror
 op6=>operation: cfg = image_mirror.read_mirror_config()
 cond9=>condition: if not cfg['enabled']
 e14=>end: end function return

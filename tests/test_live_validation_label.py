@@ -70,7 +70,7 @@ def dependabot() -> dict[str, Any]:
         "requirements-lock.txt",
         "package.json",
         "package-lock.json",
-        "cli/stacks.py",
+        "cli/stacks/__init__.py",
     ],
 )
 def test_deployed_paths_are_flagged(script: Any, path: str) -> None:

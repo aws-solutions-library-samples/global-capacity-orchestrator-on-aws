@@ -34,7 +34,7 @@ one, in addition to live release validation:
 - stack names, the split between the control plane and the regional stacks, or anything a stack retains;
 - how the control plane's shared state is stored (the DynamoDB tables, the buckets, the image registry);
 - cdk.json keys a previous release's configuration must still deploy with;
-- the teardown and deploy orchestration in `cli/stacks.py`, or the upgrade engine in `cli/upgrade.py` (see [Which Code Each Release Contributes](#which-code-each-release-contributes)).
+- the teardown and deploy orchestration in `cli/stacks/`, or the upgrade engine in `cli/upgrade.py` (see [Which Code Each Release Contributes](#which-code-each-release-contributes)).
 
 A pull request that changes none of these does not need it. Record the decision
 in the pull request like the live-validation one.
@@ -145,7 +145,7 @@ checkout, the reinstall, and the stack cycle, while the app, charts, and
 manifests the redeploy synthesizes are the checked-out commit's. So:
 
 - a change to the app, the stacks, or what they retain is validated by this run;
-- a change to `cli/upgrade.py` or `cli/stacks.py`'s orchestration is validated by the *next* release's run, when this commit is the base. Until then its offline tests are the evidence.
+- a change to `cli/upgrade.py` or to the orchestration in `cli/stacks/` is validated by the *next* release's run, when this commit is the base. Until then its offline tests are the evidence.
 
 The version file is not evidence: the harness verifies the upgrade by commit.
 

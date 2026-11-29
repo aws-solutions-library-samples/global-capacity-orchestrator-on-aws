@@ -21,7 +21,6 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `inference.py` | Inference endpoint deployment, scaling, canary, and invocation |
 | `models.py` | Model weight upload, listing, and [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) URI management |
 | `storage.py` | Human-friendly GCO S3 bucket discovery (including each Region's persistent bucket) and incremental download/upload sync |
-| `stacks.py` | [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack deployment, destruction, and status |
 | `ecr_replication.py` | Guard around the global stack's ECR replication configuration: refuses deploys and destroys that would delete or overwrite replication rules GCO did not create, and removes only GCO's rule after the global stack is destroyed |
 | `status.py` | Fleet-wide status document assembly: independent section gathers, findings, degradation model |
 | `costs.py` | Cost tracking via AWS [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) |
@@ -128,6 +127,14 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `container.py` | The dashboard container (`gco dashboard start`, `stop`, `status`, `logs`): builds `Dockerfile.dashboard`, runs it locked down, and keeps the state file `~/.gco/dashboard.json` |
 | `brand.py`, `regions.py` | Colours and the icon; Region names and map coordinates |
 | `assets/`, `.streamlit/` | The offline world map, derived from the public-domain 1:110m land polygons of [Natural Earth](https://www.naturalearthdata.com/), and the light and dark themes |
+
+### stacks/
+
+[CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack deployment, destruction, and status: `StackManager`, which runs the `gco stacks` lifecycle, and the functions around it. `from cli.stacks import ...` works for every name other code uses.
+
+| File | Description |
+|------|-------------|
+| `__init__.py` | `StackManager` and everything it uses |
 
 ## Installation
 

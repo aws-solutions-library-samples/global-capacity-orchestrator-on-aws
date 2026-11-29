@@ -40,14 +40,14 @@ import sys
 #: label from ``.github/dependabot.yml``; a test keeps the two in agreement.
 LABEL = "live-validation-required"
 
-#: Directories whose contents ship in a deployment: the CDK app and services
-#: (``gco/``), every Lambda (``lambda/``) and the service images
-#: (``dockerfiles/``).
-DEPLOYED_PREFIXES: tuple[str, ...] = ("gco/", "lambda/", "dockerfiles/")
+#: Directories whose contents ship in, or drive, a deployment: the CDK app and
+#: services (``gco/``), every Lambda (``lambda/``), the service images
+#: (``dockerfiles/``) and the deploy/destroy orchestration (``cli/stacks/``).
+DEPLOYED_PREFIXES: tuple[str, ...] = ("gco/", "lambda/", "dockerfiles/", "cli/stacks/")
 
 #: Single files that change what a deployment synthesizes or runs: the CDK
-#: entry point and context, the Python runtime graph, the root npm graph (it
-#: carries the AWS CDK CLI), and the deploy/destroy orchestration.
+#: entry point and context, the Python runtime graph, and the root npm graph
+#: (it carries the AWS CDK CLI).
 DEPLOYED_FILES: frozenset[str] = frozenset(
     {
         "app.py",
@@ -56,7 +56,6 @@ DEPLOYED_FILES: frozenset[str] = frozenset(
         "requirements-lock.txt",
         "package.json",
         "package-lock.json",
-        "cli/stacks.py",
     }
 )
 

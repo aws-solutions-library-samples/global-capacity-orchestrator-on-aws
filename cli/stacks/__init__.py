@@ -77,20 +77,20 @@ from gco.stacks.constants import (
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
-#   * ``StackManager.deploy_orchestrated`` -> ``diagrams/code_diagrams/cli/stacks.StackManager_deploy_orchestrated.html``
-#     (PNG: ``diagrams/code_diagrams/cli/stacks.StackManager_deploy_orchestrated.png``)
-#   * ``StackManager.destroy_orchestrated`` -> ``diagrams/code_diagrams/cli/stacks.StackManager_destroy_orchestrated.html``
-#     (PNG: ``diagrams/code_diagrams/cli/stacks.StackManager_destroy_orchestrated.png``)
-#   * ``StackManager._mirror_images_if_enabled`` -> ``diagrams/code_diagrams/cli/stacks.StackManager__mirror_images_if_enabled.html``
-#     (PNG: ``diagrams/code_diagrams/cli/stacks.StackManager__mirror_images_if_enabled.png``)
-#   * ``StackManager._execute_prepared_change_set`` -> ``diagrams/code_diagrams/cli/stacks.StackManager__execute_prepared_change_set.html``
-#     (PNG: ``diagrams/code_diagrams/cli/stacks.StackManager__execute_prepared_change_set.png``)
+#   * ``StackManager.deploy_orchestrated`` -> ``diagrams/code_diagrams/cli/stacks/__init__.StackManager_deploy_orchestrated.html``
+#     (PNG: ``diagrams/code_diagrams/cli/stacks/__init__.StackManager_deploy_orchestrated.png``)
+#   * ``StackManager.destroy_orchestrated`` -> ``diagrams/code_diagrams/cli/stacks/__init__.StackManager_destroy_orchestrated.html``
+#     (PNG: ``diagrams/code_diagrams/cli/stacks/__init__.StackManager_destroy_orchestrated.png``)
+#   * ``StackManager._mirror_images_if_enabled`` -> ``diagrams/code_diagrams/cli/stacks/__init__.StackManager__mirror_images_if_enabled.html``
+#     (PNG: ``diagrams/code_diagrams/cli/stacks/__init__.StackManager__mirror_images_if_enabled.png``)
+#   * ``StackManager._execute_prepared_change_set`` -> ``diagrams/code_diagrams/cli/stacks/__init__.StackManager__execute_prepared_change_set.html``
+#     (PNG: ``diagrams/code_diagrams/cli/stacks/__init__.StackManager__execute_prepared_change_set.png``)
 # After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
 if TYPE_CHECKING:
-    from .config import GCOConfig
+    from ..config import GCOConfig
 
 logger = logging.getLogger(__name__)
 
@@ -2596,8 +2596,8 @@ class StackManager:
         if user_site and os.path.isdir(user_site):
             site_packages.append(user_site)
 
-        # Include the directory containing the current module (for editable installs)
-        current_module_dir = Path(__file__).parent.parent
+        # Include the directory that contains the cli package (for editable installs)
+        current_module_dir = Path(__file__).parent.parent.parent
         if current_module_dir.exists():
             site_packages.append(str(current_module_dir))
 
@@ -5001,7 +5001,7 @@ class StackManager:
 
     def _get_deploy_region(self, stack_name: str) -> str | None:
         """Determine the target AWS region for a given stack name."""
-        from .config import _load_cdk_json
+        from ..config import _load_cdk_json
 
         cdk_regions = _load_cdk_json()
 
@@ -5097,7 +5097,7 @@ class StackManager:
             f"{prefix}analytics",
         }
         if all_stacks:
-            from .config import _load_cdk_json
+            from ..config import _load_cdk_json
 
             regional = _load_cdk_json().get("regional") or []
             return list(dict.fromkeys(str(r) for r in regional))
@@ -5134,7 +5134,7 @@ class StackManager:
         so a deploy never points a consumer (e.g. Volcano's ``image_registry``)
         at images that aren't in ECR yet.
         """
-        from . import _image_mirror as image_mirror
+        from .. import _image_mirror as image_mirror
 
         cfg = image_mirror.read_mirror_config()
         if not cfg["enabled"]:
@@ -6690,7 +6690,7 @@ class StackManager:
         """Terminate tagged bastions only inside a resolved stack VPC."""
         import boto3
 
-        from .ephemeral_bastion import (
+        from ..ephemeral_bastion import (
             BASTION_PURPOSE,
             TAG_EPHEMERAL_KEY,
             TAG_PROJECT_KEY,
@@ -7209,7 +7209,7 @@ class StackManager:
         teardown — while any stack remains, the accelerator may still be
         live and an override on it is standing operator intent.
         """
-        from .capacity.traffic_dial import TrafficDialManager
+        from ..capacity.traffic_dial import TrafficDialManager
 
         outcome: dict[str, Any] = {"deleted": [], "errors": []}
         try:
@@ -7300,7 +7300,7 @@ class StackManager:
         from the bastion naming contract; a ``NoSuchEntity`` response simply
         means there was nothing to clean.
         """
-        from .ephemeral_bastion import (
+        from ..ephemeral_bastion import (
             _run_aws,
             bastion_profile_name,
             bastion_role_name,

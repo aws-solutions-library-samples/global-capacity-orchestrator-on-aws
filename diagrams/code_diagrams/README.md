@@ -95,8 +95,6 @@ has multiple charted entry points.
   - gco jobs submit-sqs — SQS-backed submission path &mdash; `cli/jobs.py::JobManager.submit_job_sqs` &mdash; [HTML](./cli/jobs.JobManager_submit_job_sqs.html) · [PNG](./cli/jobs.JobManager_submit_job_sqs.png)
   - Cognito password sign-in (gco analytics studio login) &mdash; `cli/analytics_user_mgmt.py::authenticate_with_password` &mdash; [HTML](./cli/analytics_user_mgmt.authenticate_with_password.html) · [PNG](./cli/analytics_user_mgmt.authenticate_with_password.png)
   - Studio presigned-URL fetch (gco analytics studio login) &mdash; `cli/analytics_user_mgmt.py::fetch_studio_url` &mdash; [HTML](./cli/analytics_user_mgmt.fetch_studio_url.html) · [PNG](./cli/analytics_user_mgmt.fetch_studio_url.png)
-  - gco stacks deploy-all — orchestrated multi-stack deploy &mdash; `cli/stacks.py::StackManager.deploy_orchestrated` &mdash; [HTML](./cli/stacks.StackManager_deploy_orchestrated.html) · [PNG](./cli/stacks.StackManager_deploy_orchestrated.png)
-  - gco stacks destroy-all — orchestrated multi-stack destroy &mdash; `cli/stacks.py::StackManager.destroy_orchestrated` &mdash; [HTML](./cli/stacks.StackManager_destroy_orchestrated.html) · [PNG](./cli/stacks.StackManager_destroy_orchestrated.png)
   - gco inference deploy — multi-region endpoint deploy &mdash; `cli/inference.py::InferenceManager.deploy` &mdash; [HTML](./cli/inference.InferenceManager_deploy.html) · [PNG](./cli/inference.InferenceManager_deploy.png)
   - gco inference canary — weighted canary rollout &mdash; `cli/inference.py::InferenceManager.canary_deploy` &mdash; [HTML](./cli/inference.InferenceManager_canary_deploy.html) · [PNG](./cli/inference.InferenceManager_canary_deploy.png)
   - Container runtime detection (docker > finch > podman) &mdash; `cli/_container_runtime.py::detect_container_runtime` &mdash; [HTML](./cli/_container_runtime.detect_container_runtime.html) · [PNG](./cli/_container_runtime.detect_container_runtime.png)
@@ -105,13 +103,17 @@ has multiple charted entry points.
   - gco images cleanup — bulk tag delete with filter branches &mdash; `cli/images.py::ImageManager.cleanup` &mdash; [HTML](./cli/images.ImageManager_cleanup.html) · [PNG](./cli/images.ImageManager_cleanup.png)
   - Volcano image-mirror config read (project-scoped ECR namespace default, #139) &mdash; `cli/_image_mirror.py::read_mirror_config` &mdash; [HTML](./cli/_image_mirror.read_mirror_config.html) · [PNG](./cli/_image_mirror.read_mirror_config.png)
   - Image mirror into project-scoped ECR (plan, strategy, auth, per-image copy, #139) &mdash; `cli/_image_mirror.py::mirror_images` &mdash; [HTML](./cli/_image_mirror.mirror_images.html) · [PNG](./cli/_image_mirror.mirror_images.png)
-  - gco stacks deploy — pre-deploy image mirror gate (regional-only, #139) &mdash; `cli/stacks.py::StackManager._mirror_images_if_enabled` &mdash; [HTML](./cli/stacks.StackManager__mirror_images_if_enabled.html) · [PNG](./cli/stacks.StackManager__mirror_images_if_enabled.png)
   - gco jobs logs — TrainJob rank resolution and CloudWatch fallback chain &mdash; `cli/jobs.py::JobManager.get_job_logs` &mdash; [HTML](./cli/jobs.JobManager_get_job_logs.html) · [PNG](./cli/jobs.JobManager_get_job_logs.png)
   - gco upgrade stack cycle (asset gate, retried teardown, control-plane update + regional recreate) &mdash; `cli/upgrade.py::run_stack_cycle` &mdash; [HTML](./cli/upgrade.run_stack_cycle.html) · [PNG](./cli/upgrade.run_stack_cycle.png)
-  - Strict change-set execution (identity, type, and tag fencing; no-op and resume authority) &mdash; `cli/stacks.py::StackManager._execute_prepared_change_set` &mdash; [HTML](./cli/stacks.StackManager__execute_prepared_change_set.html) · [PNG](./cli/stacks.StackManager__execute_prepared_change_set.png)
 
 - **`cli/commands/`**
   - Autopilot launch planner (engine, model, MCP, imports, resume) &mdash; `cli/commands/autopilot_cmd.py::_plan` &mdash; [HTML](./cli/commands/autopilot_cmd._plan.html) · [PNG](./cli/commands/autopilot_cmd._plan.png)
+
+- **`cli/stacks/`**
+  - gco stacks deploy-all — orchestrated multi-stack deploy &mdash; `cli/stacks/__init__.py::StackManager.deploy_orchestrated` &mdash; [HTML](./cli/stacks/__init__.StackManager_deploy_orchestrated.html) · [PNG](./cli/stacks/__init__.StackManager_deploy_orchestrated.png)
+  - gco stacks destroy-all — orchestrated multi-stack destroy &mdash; `cli/stacks/__init__.py::StackManager.destroy_orchestrated` &mdash; [HTML](./cli/stacks/__init__.StackManager_destroy_orchestrated.html) · [PNG](./cli/stacks/__init__.StackManager_destroy_orchestrated.png)
+  - gco stacks deploy — pre-deploy image mirror gate (regional-only, #139) &mdash; `cli/stacks/__init__.py::StackManager._mirror_images_if_enabled` &mdash; [HTML](./cli/stacks/__init__.StackManager__mirror_images_if_enabled.html) · [PNG](./cli/stacks/__init__.StackManager__mirror_images_if_enabled.png)
+  - Strict change-set execution (identity, type, and tag fencing; no-op and resume authority) &mdash; `cli/stacks/__init__.py::StackManager._execute_prepared_change_set` &mdash; [HTML](./cli/stacks/__init__.StackManager__execute_prepared_change_set.html) · [PNG](./cli/stacks/__init__.StackManager__execute_prepared_change_set.png)
 
 ### `gco/`
 

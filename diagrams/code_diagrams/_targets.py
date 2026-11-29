@@ -141,12 +141,12 @@ TARGETS: list[Target] = [
     ),
     # --- Additional CLI branchy paths ------------------------------------
     Target(
-        source="cli/stacks.py",
+        source="cli/stacks/__init__.py",
         function="StackManager.deploy_orchestrated",
         title="gco stacks deploy-all — orchestrated multi-stack deploy",
     ),
     Target(
-        source="cli/stacks.py",
+        source="cli/stacks/__init__.py",
         function="StackManager.destroy_orchestrated",
         title="gco stacks destroy-all — orchestrated multi-stack destroy",
     ),
@@ -372,7 +372,7 @@ TARGETS: list[Target] = [
         title="Image mirror into project-scoped ECR (plan, strategy, auth, per-image copy, #139)",
     ),
     Target(
-        source="cli/stacks.py",
+        source="cli/stacks/__init__.py",
         function="StackManager._mirror_images_if_enabled",
         title="gco stacks deploy — pre-deploy image mirror gate (regional-only, #139)",
     ),
@@ -488,7 +488,7 @@ TARGETS: list[Target] = [
         title="gco upgrade stack cycle (asset gate, retried teardown, control-plane update + regional recreate)",
     ),
     Target(
-        source="cli/stacks.py",
+        source="cli/stacks/__init__.py",
         function="StackManager._execute_prepared_change_set",
         title="Strict change-set execution (identity, type, and tag fencing; no-op and resume authority)",
     ),
