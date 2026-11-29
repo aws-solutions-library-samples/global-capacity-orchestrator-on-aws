@@ -4091,8 +4091,8 @@ class TestRemoveApiGatewayAnalyticsDependency:
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=True),
             patch.object(StackManager, "_api_gateway_imports_from_analytics", return_value=True),
             patch.object(StackManager, "deploy", return_value=False),
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-            patch("cli.stacks.update_analytics_config"),
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+            patch("cli.stacks.destroy.update_analytics_config"),
         ):
             manager = StackManager(config)
             result = manager._remove_api_gateway_analytics_dependency()
@@ -4118,8 +4118,8 @@ class TestRemoveApiGatewayAnalyticsDependency:
                 side_effect=lambda: next(import_results),
             ),
             patch.object(StackManager, "deploy", return_value=False),
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-            patch("cli.stacks.update_analytics_config"),
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+            patch("cli.stacks.destroy.update_analytics_config"),
         ):
             manager = StackManager(config)
             result = manager._remove_api_gateway_analytics_dependency()

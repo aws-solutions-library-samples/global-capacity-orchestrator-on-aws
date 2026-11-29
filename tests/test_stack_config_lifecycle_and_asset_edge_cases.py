@@ -3746,8 +3746,8 @@ def test_destroy_takes_analytics_paths_only_for_the_exact_analytics_stack(
 
     stack_manager.config.project_name = "dataanalytics"
     with (
-        patch.object(stacks, "_find_cdk_json") as find_config,
-        patch.object(stacks, "_config_mutation_lock") as config_lock,
+        patch.object(stacks.destroy, "_find_cdk_json") as find_config,
+        patch.object(stacks.destroy, "_config_mutation_lock") as config_lock,
         patch.object(stack_manager, "_destroy", return_value=True),
     ):
         assert stack_manager.destroy(stack_name="dataanalytics-us-east-1") is True
@@ -4092,16 +4092,16 @@ def test_analytics_dependency_fast_paths_and_failed_redeploy(
     stack_manager._api_gateway_imports_from_analytics.side_effect = [True, False]
     stack_manager.deploy = MagicMock(return_value=False)
     with (
-        patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-        patch("cli.stacks.update_analytics_config") as update,
+        patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+        patch("cli.stacks.destroy.update_analytics_config") as update,
     ):
         assert stack_manager._remove_api_gateway_analytics_dependency()
     assert update.call_args_list == [call({"enabled": False}), call({"enabled": True})]
 
     stack_manager._api_gateway_imports_from_analytics.side_effect = [True, True]
     with (
-        patch("cli.stacks.get_analytics_config", return_value={"enabled": False}),
-        patch("cli.stacks.update_analytics_config"),
+        patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": False}),
+        patch("cli.stacks.destroy.update_analytics_config"),
     ):
         assert stack_manager._remove_api_gateway_analytics_dependency() is False
 
@@ -4782,14 +4782,14 @@ def test_analytics_dependency_exception_rechecks_actual_imports(
 ) -> None:
     stack_manager._stack_exists_in_cloudformation = MagicMock(return_value=True)
     stack_manager._api_gateway_imports_from_analytics = MagicMock(side_effect=[True, False])
-    with patch("cli.stacks.get_analytics_config", side_effect=RuntimeError("bad config")):
+    with patch("cli.stacks.destroy.get_analytics_config", side_effect=RuntimeError("bad config")):
         assert stack_manager._remove_api_gateway_analytics_dependency() is True
 
     stack_manager._api_gateway_imports_from_analytics.side_effect = [
         True,
         RuntimeError("cannot recheck"),
     ]
-    with patch("cli.stacks.get_analytics_config", side_effect=RuntimeError("bad config")):
+    with patch("cli.stacks.destroy.get_analytics_config", side_effect=RuntimeError("bad config")):
         assert stack_manager._remove_api_gateway_analytics_dependency() is False
 
 
@@ -5663,7 +5663,7 @@ def test_public_analytics_destroy_requires_configuration_file(
     stack_manager: Any,
 ) -> None:
     with (
-        patch("cli.stacks._find_cdk_json", return_value=None),
+        patch("cli.stacks.destroy._find_cdk_json", return_value=None),
         pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
     ):
         stack_manager.destroy(stack_name="gco-analytics")

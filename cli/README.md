@@ -151,6 +151,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `change_sets.py` | Strict deployments through prepared, checkpointed change sets |
 | `ecr.py` | ECR replication-rule fences and the pre-deploy image mirror |
 | `deploy.py` | Deploying one stack, reconciled with CloudFormation |
+| `destroy.py` | Destroying one stack, the analytics stack included |
 
 ## Installation
 

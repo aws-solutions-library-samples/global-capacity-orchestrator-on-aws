@@ -231,31 +231,33 @@ class TestCloudFormationHelpers:
 class TestAnalyticsToggle:
     def test_ensure_analytics_enabled_flips_when_disabled(self, manager: Any) -> None:
         with (
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": False}),
-            patch("cli.stacks.update_analytics_config") as mock_update,
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": False}),
+            patch("cli.stacks.destroy.update_analytics_config") as mock_update,
         ):
             assert manager._ensure_analytics_enabled_for_destroy() is True
             mock_update.assert_called_once_with({"enabled": True})
 
     def test_ensure_analytics_enabled_no_op_when_already_enabled(self, manager: Any) -> None:
         with (
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-            patch("cli.stacks.update_analytics_config") as mock_update,
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+            patch("cli.stacks.destroy.update_analytics_config") as mock_update,
         ):
             assert manager._ensure_analytics_enabled_for_destroy() is False
             mock_update.assert_not_called()
 
     def test_ensure_analytics_enabled_handles_exception(self, manager: Any) -> None:
-        with patch("cli.stacks.get_analytics_config", side_effect=RuntimeError("missing")):
+        with patch("cli.stacks.destroy.get_analytics_config", side_effect=RuntimeError("missing")):
             assert manager._ensure_analytics_enabled_for_destroy() is False
 
     def test_restore_analytics_disabled(self, manager: Any) -> None:
-        with patch("cli.stacks.update_analytics_config") as mock_update:
+        with patch("cli.stacks.destroy.update_analytics_config") as mock_update:
             manager._restore_analytics_disabled()
             mock_update.assert_called_once_with({"enabled": False})
 
     def test_restore_analytics_disabled_swallows_errors(self, manager: Any) -> None:
-        with patch("cli.stacks.update_analytics_config", side_effect=RuntimeError("denied")):
+        with patch(
+            "cli.stacks.destroy.update_analytics_config", side_effect=RuntimeError("denied")
+        ):
             # Must not raise.
             manager._restore_analytics_disabled()
 
@@ -274,7 +276,7 @@ class TestAnalyticsToggle:
             raise KeyboardInterrupt
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=path),
+            patch("cli.stacks.destroy._find_cdk_json", return_value=path),
             patch.object(manager, "_destroy", side_effect=interrupting_destroy),
             pytest.raises(KeyboardInterrupt),
         ):
@@ -2583,7 +2585,7 @@ class TestStrictAnalyticsTeardown:
         with (
             patch.object(manager, "_stack_exists_in_cloudformation", return_value=True),
             patch.object(manager, "_api_gateway_imports_from_analytics", return_value=True),
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": False}),
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": False}),
             patch.object(manager, "deploy", return_value=True) as deploy,
         ):
             assert (
