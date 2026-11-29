@@ -1045,10 +1045,17 @@ class TestNamespaceScopedServiceDoesNotUseClusterAPIs:
     )
 
     def test_inference_monitor_does_not_call_cluster_namespace_apis(self):
-        source = Path("gco/services/inference_monitor.py").read_text()
-        offenders = [call for call in self.FORBIDDEN_CALLS if call in source]
-        assert not offenders, (
-            "inference_monitor.py must not call cluster-scoped namespace APIs "
+        # Every module of the monitor; tests/test_inference_monitor_layout.py
+        # holds this glob to the modules the entry module imports.
+        sources = sorted(Path("gco/services").glob("inference_monitor*.py"))
+        offenders = [
+            f"{path.name}: {call}"
+            for path in sources
+            for call in self.FORBIDDEN_CALLS
+            if call in path.read_text()
+        ]
+        assert sources and not offenders, (
+            "the inference monitor must not call cluster-scoped namespace APIs "
             "because the gco-inference-monitor-role is a namespace-scoped Role "
             "(02-rbac.yaml). These calls will fail with HTTP 403 at runtime and "
             f"crash-loop the monitor: {offenders}"
