@@ -145,8 +145,10 @@ has multiple charted entry points.
   - Analytics stack constructor (KMS, VPC, EFS, Studio, EMR, Cognito) &mdash; `gco/stacks/analytics_stack.py::GCOAnalyticsStack.__init__` &mdash; [HTML](./gco/stacks/analytics_stack.GCOAnalyticsStack___init__.html) · [PNG](./gco/stacks/analytics_stack.GCOAnalyticsStack___init__.png)
   - Analytics stack SageMaker execution role (hyperpod/canvas branches) &mdash; `gco/stacks/analytics_stack.py::GCOAnalyticsStack._create_execution_role_and_grants` &mdash; [HTML](./gco/stacks/analytics_stack.GCOAnalyticsStack__create_execution_role_and_grants.html) · [PNG](./gco/stacks/analytics_stack.GCOAnalyticsStack__create_execution_role_and_grants.png)
   - Analytics stack Studio domain (Canvas override branch) &mdash; `gco/stacks/analytics_stack.py::GCOAnalyticsStack._create_studio_domain` &mdash; [HTML](./gco/stacks/analytics_stack.GCOAnalyticsStack__create_studio_domain.html) · [PNG](./gco/stacks/analytics_stack.GCOAnalyticsStack__create_studio_domain.png)
-  - Regional volcano image-mirror config (project-prefix + ECR-path validation, #139) &mdash; `gco/stacks/regional_stack.py::GCORegionalStack._get_volcano_image_mirror_config` &mdash; [HTML](./gco/stacks/regional_stack.GCORegionalStack__get_volcano_image_mirror_config.html) · [PNG](./gco/stacks/regional_stack.GCORegionalStack__get_volcano_image_mirror_config.png)
   - Global ECR replication rule (project-scoped PREFIX_MATCH filter, #139) &mdash; `gco/stacks/global_stack.py::GCOGlobalStack._create_image_replication_rule` &mdash; [HTML](./gco/stacks/global_stack.GCOGlobalStack__create_image_replication_rule.html) · [PNG](./gco/stacks/global_stack.GCOGlobalStack__create_image_replication_rule.png)
+
+- **`gco/stacks/regional/`**
+  - Regional volcano image-mirror config (project-prefix + ECR-path validation, #139) &mdash; `gco/stacks/regional/helm_values.py::HelmValuesMixin._get_volcano_image_mirror_config` &mdash; [HTML](./gco/stacks/regional/helm_values.HelmValuesMixin__get_volcano_image_mirror_config.html) · [PNG](./gco/stacks/regional/helm_values.HelmValuesMixin__get_volcano_image_mirror_config.png)
 
 ### `gco_mcp/`
 

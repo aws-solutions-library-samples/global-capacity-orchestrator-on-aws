@@ -3990,10 +3990,11 @@ jobs:
         # Exactly what the installer Lambda does for this chart, with the
         # values the regional stack injects at deploy time. They are not
         # restated here: GCORegionalStack._opencost_chart_values and the
-        # _chart_tls_proxy_sidecar it calls are executed from the stack source
-        # (importing the module would need the [cdk] extra and a node runtime
-        # for jsii, for two plain functions), with cost-monitor:ci as the
-        # cost-monitor image URI. That is the cluster id OpenCost stamps on
+        # _chart_tls_proxy_sidecar it calls are executed from their source,
+        # gco/stacks/regional/helm_values.py (importing the module would need
+        # the [cdk] extra and a node runtime for jsii, for two plain
+        # functions), with cost-monitor:ci as the cost-monitor image URI.
+        # That is the cluster id OpenCost stamps on
         # every allocation, the amd64 nodeSelector, and the opencost-tls-proxy
         # sidecar: verified TLS on 9443 in front of the exporter's
         # 127.0.0.1:9003, with the opencost-tls leaf mounted from an optional
@@ -4040,11 +4041,11 @@ jobs:
               return True
 
 
-          source = Path("gco/stacks/regional_stack.py")
+          source = Path("gco/stacks/regional/helm_values.py")
           tree = ast.parse(source.read_text(encoding="utf-8"))
-          (stack_class,) = [
+          (values_class,) = [
               node for node in tree.body
-              if isinstance(node, ast.ClassDef) and node.name == "GCORegionalStack"
+              if isinstance(node, ast.ClassDef) and node.name == "HelmValuesMixin"
           ]
           lifted = [
               # The module's literal constants (the sidecar's uid, wait budget
@@ -4060,7 +4061,7 @@ jobs:
                   if isinstance(node, ast.FunctionDef) and node.name == "_chart_tls_proxy_sidecar"
               ),
               *(
-                  node for node in stack_class.body
+                  node for node in values_class.body
                   if isinstance(node, ast.FunctionDef) and node.name == "_opencost_chart_values"
               ),
           ]
@@ -5584,8 +5585,9 @@ jobs:
         #
         # The chart pod also gets the HTTPS front door the regional stack
         # injects: GCORegionalStack._mlflow_chart_values and the
-        # _chart_tls_proxy_sidecar it calls are executed from the stack source
-        # (as the cost-pipeline job does for OpenCost), and their TLS keys are
+        # _chart_tls_proxy_sidecar it calls are executed from their source,
+        # gco/stacks/regional/helm_values.py (as the cost-pipeline job does
+        # for OpenCost), and their TLS keys are
         # applied: the mlflow-tls-proxy sidecar (verified TLS on 5443 in front
         # of the server's 127.0.0.1:5000, the mlflow-tls leaf mounted from an
         # optional Secret volume that does not exist yet) and the amd64 node
@@ -5627,11 +5629,11 @@ jobs:
               return True
 
 
-          source = Path("gco/stacks/regional_stack.py")
+          source = Path("gco/stacks/regional/helm_values.py")
           tree = ast.parse(source.read_text(encoding="utf-8"))
-          (stack_class,) = [
+          (values_class,) = [
               node for node in tree.body
-              if isinstance(node, ast.ClassDef) and node.name == "GCORegionalStack"
+              if isinstance(node, ast.ClassDef) and node.name == "HelmValuesMixin"
           ]
           helpers = {"_chart_tls_proxy_sidecar", "_mlflow_allowed_hosts"}
           lifted = [
@@ -5648,7 +5650,7 @@ jobs:
                   if isinstance(node, ast.FunctionDef) and node.name in helpers
               ),
               *(
-                  node for node in stack_class.body
+                  node for node in values_class.body
                   if isinstance(node, ast.FunctionDef) and node.name == "_mlflow_chart_values"
               ),
           ]

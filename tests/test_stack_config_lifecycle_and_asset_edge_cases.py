@@ -1980,6 +1980,7 @@ def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
 
 def test_regional_stack_configuration_shape_guards() -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import helm_values
 
     node = MagicMock()
     node.try_get_context.return_value = ["invalid"]
@@ -1992,7 +1993,7 @@ def test_regional_stack_configuration_shape_guards() -> None:
     subject._cost_monitoring_active = MagicMock(return_value=False)
     subject._mlflow_active = MagicMock(return_value=False)
     with (
-        patch.object(regional, "_HELM_CHART_CONFIG_KEYS", frozenset({"drifted"})),
+        patch.object(helm_values, "_HELM_CHART_CONFIG_KEYS", frozenset({"drifted"})),
         pytest.raises(RuntimeError, match="chart_map keys drifted"),
     ):
         regional.GCORegionalStack._get_enabled_helm_charts(subject)

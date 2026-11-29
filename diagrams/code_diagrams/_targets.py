@@ -377,8 +377,8 @@ TARGETS: list[Target] = [
         title="gco stacks deploy — pre-deploy image mirror gate (regional-only, #139)",
     ),
     Target(
-        source="gco/stacks/regional_stack.py",
-        function="GCORegionalStack._get_volcano_image_mirror_config",
+        source="gco/stacks/regional/helm_values.py",
+        function="HelmValuesMixin._get_volcano_image_mirror_config",
         title="Regional volcano image-mirror config (project-prefix + ECR-path validation, #139)",
     ),
     Target(

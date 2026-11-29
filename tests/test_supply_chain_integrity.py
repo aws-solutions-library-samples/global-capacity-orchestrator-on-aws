@@ -1199,7 +1199,8 @@ def test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts() ->
     opencost = by_name["Install pinned OpenCost with shipped values"]["run"]
     # The deploy-time values are the stack's own output, not a copy: the two
     # functions are executed from the stack source with the loaded image.
-    assert 'source = Path("gco/stacks/regional_stack.py")' in opencost
+    assert 'source = Path("gco/stacks/regional/helm_values.py")' in opencost
+    assert 'node.name == "HelmValuesMixin"' in opencost
     assert 'node.name == "_chart_tls_proxy_sidecar"' in opencost
     assert 'node.name == "_opencost_chart_values"' in opencost
     assert 'cost_monitor_image=SimpleNamespace(image_uri="cost-monitor:ci")' in opencost
@@ -1576,7 +1577,8 @@ def test_kind_examples_smoke_serves_mlflow_over_verified_https() -> None:
     assert "validatingwebhookconfiguration trust-manager" in run
 
     run = by_name[mlflow]["run"]
-    assert 'source = Path("gco/stacks/regional_stack.py")' in run
+    assert 'source = Path("gco/stacks/regional/helm_values.py")' in run
+    assert 'node.name == "HelmValuesMixin"' in run
     assert 'helpers = {"_chart_tls_proxy_sidecar", "_mlflow_allowed_hosts"}' in run
     assert 'node.name == "_mlflow_chart_values"' in run
     assert 'manifest_processor_image=SimpleNamespace(image_uri="manifest-processor:ci")' in run
