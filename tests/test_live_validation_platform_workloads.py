@@ -32,7 +32,6 @@ and clock boundary is faked.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import json
 import re
 import threading
@@ -47,6 +46,7 @@ import yaml
 from scripts.live_release_validation.actions import platform_workloads as action_module
 from scripts.live_release_validation.checks import cluster as checks_cluster
 from scripts.live_release_validation.checks import platform_workloads as checks
+from tests._lambda_imports import load_lambda_module
 
 REGION = "us-east-1"
 ALL_DEPLOYMENTS = (*checks.PLATFORM_DEPLOYMENTS, checks.COST_MONITOR_DEPLOYMENT)
@@ -767,12 +767,10 @@ class TestAction:
 
     def test_platform_deployments_match_the_applier_inventory(self) -> None:
         """The check and the applier must agree on what a platform Deployment is."""
-        spec = importlib.util.spec_from_file_location(
-            "kubectl_applier_handler", APPLIER_DIR / "handler.py"
-        )
-        assert spec is not None and spec.loader is not None
-        handler = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(handler)
+        # The shared loader puts the handler's own directory on sys.path while it
+        # loads, as Lambda does, so the handler's sibling eks_bearer_token copy
+        # imports no matter which tests ran first.
+        handler = load_lambda_module("kubectl-applier-simple")
         applier = [name for _namespace, name, _sa in handler.PLATFORM_DEPLOYMENTS]
         assert applier == list(ALL_DEPLOYMENTS)
         assert {namespace for namespace, _name, _sa in handler.PLATFORM_DEPLOYMENTS} == {
