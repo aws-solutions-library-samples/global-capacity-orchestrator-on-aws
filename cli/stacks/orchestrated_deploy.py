@@ -40,7 +40,7 @@ from .ordering import (
 class OrchestratedDeployMixin(DeployMixin):
     """Deploy every stack in dependency order."""
 
-    def deploy_orchestrated(  # noqa: C901 - predates the complexity limit
+    def deploy_orchestrated(
         self,
         require_approval: bool = True,
         outputs_file: str | None = None,
@@ -96,61 +96,17 @@ class OrchestratedDeployMixin(DeployMixin):
             strict_deployment_token is not None or on_change_set_prepared is not None
         )
         if strict_deployment:
-            if not strict_deployment_token or on_change_set_prepared is None:
-                raise RuntimeError(
-                    "Strict deployment requires both a run token and a prepared-change-set callback"
-                )
-            if allow_bootstrap:
-                raise RuntimeError("Strict orchestrated deployment cannot auto-bootstrap")
-            if authorize_stack is None:
-                raise RuntimeError("Strict orchestrated deployment requires an exact authorizer")
-            if expected_stack_ids is None:
-                raise RuntimeError("Strict orchestrated deployment lacks target identities")
-            if prepared_change_sets is None:
-                raise RuntimeError("Strict orchestrated deployment lacks change-set history")
-            missing = sorted(set(stacks) - set(expected_stack_ids))
-            unexpected = sorted(set(expected_stack_ids) - set(stacks))
-            if missing or unexpected:
-                raise RuntimeError(
-                    "Strict deployment target map does not match the CDK graph; "
-                    f"missing={missing}, unexpected={unexpected}"
-                )
-            missing_history = sorted(set(stacks) - set(prepared_change_sets))
-            unexpected_history = sorted(set(prepared_change_sets) - set(stacks))
-            if missing_history or unexpected_history:
-                raise RuntimeError(
-                    "Strict change-set history does not match the CDK graph; "
-                    f"missing={missing_history}, unexpected={unexpected_history}"
-                )
-
-            # Validate every toolkit and every expected stack before the first
-            # repository copy, stuck-stack recovery, or CloudFormation mutation.
-            validated_regions: set[str] = set()
-            for target_name in ordered_stacks:
-                region = self._get_deploy_region(target_name)
-                if not region:
-                    raise RuntimeError(f"Could not resolve deploy Region for {target_name}")
-                if region not in validated_regions:
-                    expected_bootstrap = (bootstrap_stacks or {}).get(region)
-                    if expected_bootstrap is None:
-                        raise RuntimeError(
-                            f"Strict deployment lacks a checkpointed CDKToolkit identity for {region}"
-                        )
-                    self._validate_bootstrap_stack(region, expected_bootstrap)
-                    validated_regions.add(region)
-
-                expected_id = expected_stack_ids[target_name]
-                target = self._describe_stack_target(
-                    target_name,
-                    expected_stack_id=expected_id,
-                    require_expected_identity=True,
-                )
-                if expected_id is not None and target is None:
-                    raise RuntimeError(
-                        f"Checkpointed stack {expected_id} is absent; refusing recreation"
-                    )
-                if target is not None:
-                    authorize_stack(target_name, region, str(target[2]["StackId"]))
+            self._validate_strict_orchestrated_deployment(
+                stacks,
+                ordered_stacks,
+                allow_bootstrap=allow_bootstrap,
+                bootstrap_stacks=bootstrap_stacks,
+                expected_stack_ids=expected_stack_ids,
+                prepared_change_sets=prepared_change_sets,
+                authorize_stack=authorize_stack,
+                strict_deployment_token=strict_deployment_token,
+                on_change_set_prepared=on_change_set_prepared,
+            )
 
         # Separate stacks into four dependency levels by suffix/marker so
         # ordering is independent of project_name (#139):
@@ -200,8 +156,170 @@ class OrchestratedDeployMixin(DeployMixin):
             "on_ecr_repository_created": on_ecr_repository_created,
         }
 
-        # Phase 1: Deploy pre-regional global stacks sequentially
-        for stack_name in pre_regional_stacks:
+        # Deploy the four levels in order; a failed stack stops the run.
+        # Phase 1 deploys the pre-regional global stacks one at a time.
+        # The later phases pass --exclusively: globals are already deployed
+        # in Phase 1, so CDK doesn't need to re-evaluate them. Skipping that
+        # re-evaluation avoids re-running custom resources (notably
+        # KubectlApplyManifests) on the global stacks every time a regional
+        # stack is deployed — that would otherwise re-apply manifests and
+        # rollout-restart controllers for no actual change. Phase 2 deploys
+        # the base regional stacks (in parallel when asked to); Phase 3 the
+        # regional API bridges, only after every base regional stack is
+        # complete (bridges within this level remain parallel-safe); Phase 4
+        # the post-regional stacks (monitoring), one at a time.
+        phases = (
+            (pre_regional_stacks, False, False),
+            (regional_stacks, parallel, True),
+            (regional_api_stacks, parallel, True),
+            (post_regional_stacks, False, True),
+        )
+        for phase_stacks, phase_parallel, exclusively in phases:
+            if not self._deploy_phase(
+                phase_stacks,
+                parallel=phase_parallel,
+                exclusively=exclusively,
+                successful=successful,
+                failed=failed,
+                require_approval=require_approval,
+                outputs_file=outputs_file,
+                parameters=parameters,
+                tags=tags,
+                progress=progress,
+                on_stack_start=on_stack_start,
+                on_stack_complete=on_stack_complete,
+                max_workers=max_workers,
+                deployment_safety=deployment_safety,
+            ):
+                return False, successful, failed
+
+        return len(failed) == 0, successful, failed
+
+    def _validate_strict_orchestrated_deployment(
+        self,
+        stacks: list[str],
+        ordered_stacks: list[str],
+        *,
+        allow_bootstrap: bool,
+        bootstrap_stacks: Mapping[str, Mapping[str, str]] | None,
+        expected_stack_ids: Mapping[str, str | None] | None,
+        prepared_change_sets: PreparedChangeSetAuthority | None,
+        authorize_stack: StackAuthorizationCallback | None,
+        strict_deployment_token: str | None,
+        on_change_set_prepared: ChangeSetPreparedCallback | None,
+    ) -> None:
+        """Refuse a strict ``deploy_orchestrated`` whose authority does not cover the CDK graph.
+
+        The run token, the change-set callback, the exact authorizer, the
+        target map and the change-set history must all be present, and the
+        target map and history must name exactly the stacks ``cdk list``
+        returned. Then each Region's checkpointed CDKToolkit and each expected
+        stack are revalidated, and every live stack is authorized.
+        """
+        if not strict_deployment_token or on_change_set_prepared is None:
+            raise RuntimeError(
+                "Strict deployment requires both a run token and a prepared-change-set callback"
+            )
+        if allow_bootstrap:
+            raise RuntimeError("Strict orchestrated deployment cannot auto-bootstrap")
+        if authorize_stack is None:
+            raise RuntimeError("Strict orchestrated deployment requires an exact authorizer")
+        if expected_stack_ids is None:
+            raise RuntimeError("Strict orchestrated deployment lacks target identities")
+        if prepared_change_sets is None:
+            raise RuntimeError("Strict orchestrated deployment lacks change-set history")
+        missing = sorted(set(stacks) - set(expected_stack_ids))
+        unexpected = sorted(set(expected_stack_ids) - set(stacks))
+        if missing or unexpected:
+            raise RuntimeError(
+                "Strict deployment target map does not match the CDK graph; "
+                f"missing={missing}, unexpected={unexpected}"
+            )
+        missing_history = sorted(set(stacks) - set(prepared_change_sets))
+        unexpected_history = sorted(set(prepared_change_sets) - set(stacks))
+        if missing_history or unexpected_history:
+            raise RuntimeError(
+                "Strict change-set history does not match the CDK graph; "
+                f"missing={missing_history}, unexpected={unexpected_history}"
+            )
+
+        # Validate every toolkit and every expected stack before the first
+        # repository copy, stuck-stack recovery, or CloudFormation mutation.
+        validated_regions: set[str] = set()
+        for target_name in ordered_stacks:
+            region = self._get_deploy_region(target_name)
+            if not region:
+                raise RuntimeError(f"Could not resolve deploy Region for {target_name}")
+            if region not in validated_regions:
+                expected_bootstrap = (bootstrap_stacks or {}).get(region)
+                if expected_bootstrap is None:
+                    raise RuntimeError(
+                        f"Strict deployment lacks a checkpointed CDKToolkit identity for {region}"
+                    )
+                self._validate_bootstrap_stack(region, expected_bootstrap)
+                validated_regions.add(region)
+
+            expected_id = expected_stack_ids[target_name]
+            target = self._describe_stack_target(
+                target_name,
+                expected_stack_id=expected_id,
+                require_expected_identity=True,
+            )
+            if expected_id is not None and target is None:
+                raise RuntimeError(
+                    f"Checkpointed stack {expected_id} is absent; refusing recreation"
+                )
+            if target is not None:
+                authorize_stack(target_name, region, str(target[2]["StackId"]))
+
+    def _deploy_phase(
+        self,
+        stacks: list[str],
+        *,
+        parallel: bool,
+        exclusively: bool,
+        successful: list[str],
+        failed: list[str],
+        require_approval: bool,
+        outputs_file: str | None,
+        parameters: dict[str, str] | None,
+        tags: dict[str, str] | None,
+        progress: str,
+        on_stack_start: Callable[[str], None] | None,
+        on_stack_complete: Callable[[str, bool], None] | None,
+        max_workers: int,
+        deployment_safety: _StackOperationSafetyKwargs,
+    ) -> bool:
+        """Deploy one dependency level of :meth:`deploy_orchestrated`.
+
+        With ``parallel`` and more than one stack, the level deploys through
+        :meth:`_deploy_stacks_parallel`; otherwise one stack at a time,
+        stopping at the first failure. ``exclusively`` passes
+        ``exclusively=True`` to :meth:`deploy`. Each result is appended to
+        ``successful`` or ``failed``.
+
+        Returns:
+            False when a stack of the level failed, which stops the run.
+        """
+        if parallel and len(stacks) > 1:
+            level_successful, level_failed = self._deploy_stacks_parallel(
+                stacks=stacks,
+                require_approval=require_approval,
+                outputs_file=outputs_file,
+                parameters=parameters,
+                tags=tags,
+                progress=progress,
+                on_stack_start=on_stack_start,
+                on_stack_complete=on_stack_complete,
+                max_workers=max_workers,
+                **deployment_safety,
+            )
+            successful.extend(level_successful)
+            failed.extend(level_failed)
+            return not level_failed
+
+        phase_options: dict[str, Any] = {"exclusively": True} if exclusively else {}
+        for stack_name in stacks:
             if on_stack_start:
                 on_stack_start(stack_name)
 
@@ -212,6 +330,7 @@ class OrchestratedDeployMixin(DeployMixin):
                 parameters=parameters,
                 tags=tags,
                 progress=progress,
+                **phase_options,
                 **deployment_safety,
             )
 
@@ -225,154 +344,8 @@ class OrchestratedDeployMixin(DeployMixin):
 
             # Stop on failure to prevent cascading issues
             if not success:
-                return False, successful, failed
-
-        # Phase 2: Deploy regional stacks (parallel or sequential)
-        # All regional stacks pass --exclusively: globals are already deployed
-        # in Phase 1, so CDK doesn't need to re-evaluate them. Skipping that
-        # re-evaluation avoids re-running custom resources (notably
-        # KubectlApplyManifests) on the global stacks every time a regional
-        # stack is deployed — that would otherwise re-apply manifests and
-        # rollout-restart controllers for no actual change.
-        if regional_stacks:
-            if parallel and len(regional_stacks) > 1:
-                # Parallel deployment of regional stacks
-                successful_regional, failed_regional = self._deploy_stacks_parallel(
-                    stacks=regional_stacks,
-                    require_approval=require_approval,
-                    outputs_file=outputs_file,
-                    parameters=parameters,
-                    tags=tags,
-                    progress=progress,
-                    on_stack_start=on_stack_start,
-                    on_stack_complete=on_stack_complete,
-                    max_workers=max_workers,
-                    allow_bootstrap=allow_bootstrap,
-                    bootstrap_stacks=bootstrap_stacks,
-                    expected_stack_ids=expected_stack_ids,
-                    prepared_change_sets=prepared_change_sets,
-                    authorize_stack=authorize_stack,
-                    strict_deployment_token=strict_deployment_token,
-                    on_change_set_prepared=on_change_set_prepared,
-                    on_ecr_repository_created=on_ecr_repository_created,
-                )
-                successful.extend(successful_regional)
-                failed.extend(failed_regional)
-
-                # Stop if any regional stack failed
-                if failed_regional:
-                    return False, successful, failed
-            else:
-                # Sequential deployment
-                for stack_name in regional_stacks:
-                    if on_stack_start:
-                        on_stack_start(stack_name)
-
-                    success = self.deploy(
-                        stack_name=stack_name,
-                        require_approval=require_approval,
-                        outputs_file=outputs_file,
-                        parameters=parameters,
-                        tags=tags,
-                        progress=progress,
-                        exclusively=True,
-                        **deployment_safety,
-                    )
-
-                    if success:
-                        successful.append(stack_name)
-                    else:
-                        failed.append(stack_name)
-
-                    if on_stack_complete:
-                        on_stack_complete(stack_name, success)
-
-                    # Stop on failure
-                    if not success:
-                        return False, successful, failed
-
-        # Phase 3: Deploy regional API bridges only after every base regional
-        # stack is complete. Bridges within this level remain parallel-safe.
-        if regional_api_stacks:
-            if parallel and len(regional_api_stacks) > 1:
-                successful_api, failed_api = self._deploy_stacks_parallel(
-                    stacks=regional_api_stacks,
-                    require_approval=require_approval,
-                    outputs_file=outputs_file,
-                    parameters=parameters,
-                    tags=tags,
-                    progress=progress,
-                    on_stack_start=on_stack_start,
-                    on_stack_complete=on_stack_complete,
-                    max_workers=max_workers,
-                    allow_bootstrap=allow_bootstrap,
-                    bootstrap_stacks=bootstrap_stacks,
-                    expected_stack_ids=expected_stack_ids,
-                    prepared_change_sets=prepared_change_sets,
-                    authorize_stack=authorize_stack,
-                    strict_deployment_token=strict_deployment_token,
-                    on_change_set_prepared=on_change_set_prepared,
-                    on_ecr_repository_created=on_ecr_repository_created,
-                )
-                successful.extend(successful_api)
-                failed.extend(failed_api)
-                if failed_api:
-                    return False, successful, failed
-            else:
-                for stack_name in regional_api_stacks:
-                    if on_stack_start:
-                        on_stack_start(stack_name)
-
-                    success = self.deploy(
-                        stack_name=stack_name,
-                        require_approval=require_approval,
-                        outputs_file=outputs_file,
-                        parameters=parameters,
-                        tags=tags,
-                        progress=progress,
-                        exclusively=True,
-                        **deployment_safety,
-                    )
-                    if success:
-                        successful.append(stack_name)
-                    else:
-                        failed.append(stack_name)
-                    if on_stack_complete:
-                        on_stack_complete(stack_name, success)
-                    if not success:
-                        return False, successful, failed
-
-        # Phase 4: Deploy post-regional stacks (monitoring) sequentially.
-        # Same rationale as Phase 2: every upstream stack is already
-        # deployed, so --exclusively prevents a redundant pass over
-        # global/api-gateway/regional.
-        for stack_name in post_regional_stacks:
-            if on_stack_start:
-                on_stack_start(stack_name)
-
-            success = self.deploy(
-                stack_name=stack_name,
-                require_approval=require_approval,
-                outputs_file=outputs_file,
-                parameters=parameters,
-                tags=tags,
-                progress=progress,
-                exclusively=True,
-                **deployment_safety,
-            )
-
-            if success:
-                successful.append(stack_name)
-            else:
-                failed.append(stack_name)
-
-            if on_stack_complete:
-                on_stack_complete(stack_name, success)
-
-            if not success:
-                return False, successful, failed
-
-        return len(failed) == 0, successful, failed
+                return False
+        return True
 
     def _deploy_stacks_parallel(
         self,

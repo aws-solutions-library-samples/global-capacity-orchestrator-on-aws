@@ -46,7 +46,6 @@ GRANDFATHERED: frozenset[tuple[str, str]] = frozenset(
         ("cli/stacks/change_sets.py", "_execute_prepared_change_set"),
         ("cli/stacks/deploy.py", "deploy"),
         ("cli/stacks/destroy.py", "_destroy"),
-        ("cli/stacks/orchestrated_deploy.py", "deploy_orchestrated"),
         ("cli/stacks/orchestrated_destroy.py", "destroy_orchestrated"),
         ("diagrams/api_specs/generate.py", "topology_model"),
         ("gco_mcp/resources/ci.py", "ci_index"),

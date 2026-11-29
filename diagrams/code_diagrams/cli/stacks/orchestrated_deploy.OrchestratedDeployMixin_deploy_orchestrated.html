@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="fd2d066c0be13f8a674eb503ce65accaf06a37fcc097820441c2f87a6932e634">
+        <meta name="gco-source-digest" content="806674dca4932dac4c44cd5086081a4451f9b3f604131e5012f61e6bb5aa67cf">
         <title>gco stacks deploy-all — orchestrated multi-stack deploy</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -213,96 +213,21 @@ op8=>operation: stack_names = set(stacks)
 op10=>operation: project_name = self.config.project_name
 op12=>operation: ordered_stacks = get_stack_deployment_order(stacks, project_name=project_name)
 op14=>operation: strict_deployment = strict_deployment_token is not None or on_change_set_prepared is not None
-cond17=>condition: if strict_deployment
-cond22=>operation: raise RuntimeError('Strict deployment requires both a run token and a prepared-change-set callback') if  not strict_deployment_token or on_change_set_prepared is None
-cond33=>operation: raise RuntimeError('Strict orchestrated deployment cannot auto-bootstrap') if  allow_bootstrap
-cond44=>operation: raise RuntimeError('Strict orchestrated deployment requires an exact authorizer') if  authorize_stack is None
-cond55=>operation: raise RuntimeError('Strict orchestrated deployment lacks target identities') if  expected_stack_ids is None
-cond66=>operation: raise RuntimeError('Strict orchestrated deployment lacks change-set history') if  prepared_change_sets is None
-op76=>operation: missing = sorted(set(stacks) - set(expected_stack_ids))
-op78=>operation: unexpected = sorted(set(expected_stack_ids) - set(stacks))
-cond81=>operation: raise RuntimeError(f'Strict deployment target map does not match the CDK graph; missing={missing}, unexpected={unexpected}') if  missing or unexpected
-op91=>operation: missing_history = sorted(set(stacks) - set(prepared_change_sets))
-op93=>operation: unexpected_history = sorted(set(prepared_change_sets) - set(stacks))
-cond96=>operation: raise RuntimeError(f'Strict change-set history does not match the CDK graph; missing={missing_history}, unexpected={unexpected_history}') if  missing_history or unexpected_history
-op106=>operation: validated_regions: set[str] = set()
-cond109=>condition: for target_name in ordered_stacks
-op113=>operation: region = self._get_deploy_region(target_name)
-cond116=>operation: raise RuntimeError(f'Could not resolve deploy Region for {target_name}') if  not region
-cond127=>condition: if region not in validated_regions
-op131=>operation: expected_bootstrap = (bootstrap_stacks or {}).get(region)
-cond134=>operation: raise RuntimeError(f'Strict deployment lacks a checkpointed CDKToolkit identity for {region}') if  expected_bootstrap is None
-sub144=>subroutine: self._validate_bootstrap_stack(region, expected_bootstrap)
-sub146=>subroutine: validated_regions.add(region)
-op151=>operation: expected_id = expected_stack_ids[target_name]
-op153=>operation: target = self._describe_stack_target(target_name, expected_stack_id=expected_id, require_expected_identity=True)
-cond156=>operation: raise RuntimeError(f'Checkpointed stack {expected_id} is absent; refusing recreation') if  expected_id is not None and target is None
-cond167=>operation: authorize_stack(target_name, region, str(target[2]['StackId'])) if  target is not None
-op182=>operation: pre_regional_stacks = [s for s in ordered_stacks if _is_pre_regional_stack(s, project_name=project_name)]
-op184=>operation: regional_api_stacks = [s for s in ordered_stacks if _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names)]
-op186=>operation: regional_stacks = [s for s in ordered_stacks if not s.endswith('-monitoring') and (not _is_pre_regional_stack(s, project_name=project_name)) and (not _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names))]
-op188=>operation: post_regional_stacks = [s for s in ordered_stacks if s.endswith('-monitoring')]
-op190=>operation: successful: list[str] = []
-op192=>operation: failed: list[str] = []
-op194=>operation: deployment_safety: _StackOperationSafetyKwargs = {'allow_bootstrap': allow_bootstrap, 'bootstrap_stacks': bootstrap_stacks, 'expected_stack_ids': expected_stack_ids, 'prepared_change_sets': prepared_change_sets, 'authorize_stack': authorize_stack, 'strict_deployment_token': strict_deployment_token, 'on_change_set_prepared': on_change_set_prepared, 'on_ecr_repository_created': on_ecr_repository_created}
-cond197=>condition: for stack_name in pre_regional_stacks
-cond202=>operation: on_stack_start(stack_name) if  on_stack_start
-op212=>operation: success = self.deploy(stack_name=stack_name, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, **deployment_safety)
-cond215=>condition: if success
-sub219=>subroutine: successful.append(stack_name)
-cond227=>operation: on_stack_complete(stack_name, success) if  on_stack_complete
-cond238=>condition: if not success
-io245=>inputoutput: output: (False, successful, failed)
-e243=>end: end function return
-sub223=>subroutine: failed.append(stack_name)
-cond254=>condition: if regional_stacks
-cond259=>condition: if parallel and len(regional_stacks) > 1
-op263=>operation: successful_regional, failed_regional = self._deploy_stacks_parallel(stacks=regional_stacks, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete, max_workers=max_workers, allow_bootstrap=allow_bootstrap, bootstrap_stacks=bootstrap_stacks, expected_stack_ids=expected_stack_ids, prepared_change_sets=prepared_change_sets, authorize_stack=authorize_stack, strict_deployment_token=strict_deployment_token, on_change_set_prepared=on_change_set_prepared, on_ecr_repository_created=on_ecr_repository_created)
-sub265=>subroutine: successful.extend(successful_regional)
-sub267=>subroutine: failed.extend(failed_regional)
-cond270=>condition: if failed_regional
-io277=>inputoutput: output: (False, successful, failed)
-e275=>end: end function return
-cond347=>condition: if regional_api_stacks
-cond352=>condition: if parallel and len(regional_api_stacks) > 1
-op356=>operation: successful_api, failed_api = self._deploy_stacks_parallel(stacks=regional_api_stacks, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete, max_workers=max_workers, allow_bootstrap=allow_bootstrap, bootstrap_stacks=bootstrap_stacks, expected_stack_ids=expected_stack_ids, prepared_change_sets=prepared_change_sets, authorize_stack=authorize_stack, strict_deployment_token=strict_deployment_token, on_change_set_prepared=on_change_set_prepared, on_ecr_repository_created=on_ecr_repository_created)
-sub358=>subroutine: successful.extend(successful_api)
-sub360=>subroutine: failed.extend(failed_api)
-cond363=>condition: if failed_api
-io370=>inputoutput: output: (False, successful, failed)
-e368=>end: end function return
-cond440=>condition: for stack_name in post_regional_stacks
-cond445=>operation: on_stack_start(stack_name) if  on_stack_start
-op455=>operation: success = self.deploy(stack_name=stack_name, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, exclusively=True, **deployment_safety)
-cond458=>condition: if success
-sub462=>subroutine: successful.append(stack_name)
-cond470=>operation: on_stack_complete(stack_name, success) if  on_stack_complete
-cond481=>condition: if not success
-io488=>inputoutput: output: (False, successful, failed)
-e486=>end: end function return
-sub466=>subroutine: failed.append(stack_name)
-io499=>inputoutput: output: (len(failed) == 0, successful, failed)
-e497=>end: end function return
-cond379=>condition: for stack_name in regional_api_stacks
-cond384=>operation: on_stack_start(stack_name) if  on_stack_start
-op394=>operation: success = self.deploy(stack_name=stack_name, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, exclusively=True, **deployment_safety)
-cond397=>condition: if success
-sub401=>subroutine: successful.append(stack_name)
-cond409=>operation: on_stack_complete(stack_name, success) if  on_stack_complete
-cond420=>condition: if not success
-io427=>inputoutput: output: (False, successful, failed)
-e425=>end: end function return
-sub405=>subroutine: failed.append(stack_name)
-cond286=>condition: for stack_name in regional_stacks
-cond291=>operation: on_stack_start(stack_name) if  on_stack_start
-op301=>operation: success = self.deploy(stack_name=stack_name, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, exclusively=True, **deployment_safety)
-cond304=>condition: if success
-sub308=>subroutine: successful.append(stack_name)
-cond316=>operation: on_stack_complete(stack_name, success) if  on_stack_complete
-cond327=>condition: if not success
-io334=>inputoutput: output: (False, successful, failed)
-e332=>end: end function return
-sub312=>subroutine: failed.append(stack_name)
+cond17=>operation: self._validate_strict_orchestrated_deployment(stacks, ordered_stacks, allow_bootstrap=allow_bootstrap, bootstrap_stacks=bootstrap_stacks, expected_stack_ids=expected_stack_ids, prepared_change_sets=prepared_change_sets, authorize_stack=authorize_stack, strict_deployment_token=strict_deployment_token, on_change_set_prepared=on_change_set_prepared) if  strict_deployment
+op27=>operation: pre_regional_stacks = [s for s in ordered_stacks if _is_pre_regional_stack(s, project_name=project_name)]
+op29=>operation: regional_api_stacks = [s for s in ordered_stacks if _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names)]
+op31=>operation: regional_stacks = [s for s in ordered_stacks if not s.endswith('-monitoring') and (not _is_pre_regional_stack(s, project_name=project_name)) and (not _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names))]
+op33=>operation: post_regional_stacks = [s for s in ordered_stacks if s.endswith('-monitoring')]
+op35=>operation: successful: list[str] = []
+op37=>operation: failed: list[str] = []
+op39=>operation: deployment_safety: _StackOperationSafetyKwargs = {'allow_bootstrap': allow_bootstrap, 'bootstrap_stacks': bootstrap_stacks, 'expected_stack_ids': expected_stack_ids, 'prepared_change_sets': prepared_change_sets, 'authorize_stack': authorize_stack, 'strict_deployment_token': strict_deployment_token, 'on_change_set_prepared': on_change_set_prepared, 'on_ecr_repository_created': on_ecr_repository_created}
+op41=>operation: phases = ((pre_regional_stacks, False, False), (regional_stacks, parallel, True), (regional_api_stacks, parallel, True), (post_regional_stacks, False, True))
+cond44=>condition: for phase_stacks, phase_parallel, exclusively in phases
+cond49=>condition: if not self._deploy_phase(phase_stacks, parallel=phase_parallel, exclusively=exclusively, successful=successful, failed=failed, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete, max_workers=max_workers, deployment_safety=deployment_safety)
+io56=>inputoutput: output: (False, successful, failed)
+e54=>end: end function return
+io67=>inputoutput: output: (len(failed) == 0, successful, failed)
+e65=>end: end function return
 
 op2->sub4
 sub4->op6
@@ -311,110 +236,21 @@ op8->op10
 op10->op12
 op12->op14
 op14->cond17
-cond17(yes)->cond22
-cond22->cond33
-cond33->cond44
-cond44->cond55
-cond55->cond66
-cond66->op76
-op76->op78
-op78->cond81
-cond81->op91
-op91->op93
-op93->cond96
-cond96->op106
-op106->cond109
-cond109(yes)->op113
-op113->cond116
-cond116->cond127
-cond127(yes)->op131
-op131->cond134
-cond134->sub144
-sub144->sub146
-sub146->op151
-op151->op153
-op153->cond156
-cond156->cond167
-cond167->cond109
-cond127(no)->op151
-cond109(no)->op182
-op182->op184
-op184->op186
-op186->op188
-op188->op190
-op190->op192
-op192->op194
-op194->cond197
-cond197(yes)->cond202
-cond202->op212
-op212->cond215
-cond215(yes)->sub219
-sub219->cond227
-cond227->cond238
-cond238(yes)->io245
-io245->e243
-cond238(no)->cond197
-cond215(no)->sub223
-sub223->cond227
-cond197(no)->cond254
-cond254(yes)->cond259
-cond259(yes)->op263
-op263->sub265
-sub265->sub267
-sub267->cond270
-cond270(yes)->io277
-io277->e275
-cond270(no)->cond347
-cond347(yes)->cond352
-cond352(yes)->op356
-op356->sub358
-sub358->sub360
-sub360->cond363
-cond363(yes)->io370
-io370->e368
-cond363(no)->cond440
-cond440(yes)->cond445
-cond445->op455
-op455->cond458
-cond458(yes)->sub462
-sub462->cond470
-cond470->cond481
-cond481(yes)->io488
-io488->e486
-cond481(no)->cond440
-cond458(no)->sub466
-sub466->cond470
-cond440(no)->io499
-io499->e497
-cond352(no)->cond379
-cond379(yes)->cond384
-cond384->op394
-op394->cond397
-cond397(yes)->sub401
-sub401->cond409
-cond409->cond420
-cond420(yes)->io427
-io427->e425
-cond420(no)->cond379
-cond397(no)->sub405
-sub405->cond409
-cond379(no)->cond440
-cond347(no)->cond440
-cond259(no)->cond286
-cond286(yes)->cond291
-cond291->op301
-op301->cond304
-cond304(yes)->sub308
-sub308->cond316
-cond316->cond327
-cond327(yes)->io334
-io334->e332
-cond327(no)->cond286
-cond304(no)->sub312
-sub312->cond316
-cond286(no)->cond347
-cond254(no)->cond347
-cond17(no)->op182
+cond17->op27
+op27->op29
+op29->op31
+op31->op33
+op33->op35
+op35->op37
+op37->op39
+op39->op41
+op41->cond44
+cond44(yes)->cond49
+cond49(yes)->io56
+io56->e54
+cond49(no)->cond44
+cond44(no)->io67
+io67->e65
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)

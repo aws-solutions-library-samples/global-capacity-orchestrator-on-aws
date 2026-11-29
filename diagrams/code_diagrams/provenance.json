@@ -19,7 +19,7 @@
     "cli/jobs.py::JobManager.submit_job_sqs": "b9e9d39e924d1ba68b419a31a553a203e693fd45984cfb45d74fc2bbccbbd08b",
     "cli/stacks/change_sets.py::ChangeSetMixin._execute_prepared_change_set": "b13732cb24b7ca94cbd3c13609123e7bea9145c7e8542b8b43db0477a06c170b",
     "cli/stacks/ecr.py::EcrMixin._mirror_images_if_enabled": "f945fbc9b301aa7a56848484b2763459dbc12a2b251c2f85a970a7c547539501",
-    "cli/stacks/orchestrated_deploy.py::OrchestratedDeployMixin.deploy_orchestrated": "fd2d066c0be13f8a674eb503ce65accaf06a37fcc097820441c2f87a6932e634",
+    "cli/stacks/orchestrated_deploy.py::OrchestratedDeployMixin.deploy_orchestrated": "806674dca4932dac4c44cd5086081a4451f9b3f604131e5012f61e6bb5aa67cf",
     "cli/stacks/orchestrated_destroy.py::OrchestratedDestroyMixin.destroy_orchestrated": "a581a8e3e8f35b2f976ee010dadfbf6402b60fc4d9e4de43f48a448f404e5e43",
     "cli/upgrade.py::run_stack_cycle": "0e3c84380869ab9c52eba712ed7d8e56d577c6ac1c7b7e957eee226a105361da",
     "gco/services/api_routes/inference_proxy.py::_proxy": "3086c17957c24f079f1e93106ae31c99c4fb754d2fcceabaad9df2107aba5c59",
