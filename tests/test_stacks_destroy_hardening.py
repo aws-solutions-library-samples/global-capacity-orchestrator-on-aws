@@ -52,7 +52,7 @@ class TestDeploySuccessStateVerification:
         config.global_region = "us-east-2"
         get_status = MagicMock(return_value=cfn_status)
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -108,7 +108,7 @@ class TestDeployFailureReconcileWaitsForSettle:
         config.global_region = "us-east-2"
         get_status = MagicMock(side_effect=list(status_sequence))
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -187,7 +187,7 @@ class TestWaitForStackSettle:
 
         config = MagicMock()
         config.global_region = "us-east-2"
-        with patch("cli.stacks._detect_container_runtime", return_value="docker"):
+        with patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"):
             return StackManager(config)
 
     def test_returns_terminal_immediately_without_sleeping(self):

@@ -263,7 +263,7 @@ class TestStackManagerDeployOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -283,7 +283,7 @@ class TestStackManagerDeployOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -309,7 +309,7 @@ class TestStackManagerDeployOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -336,7 +336,7 @@ class TestStackManagerDeployOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -363,7 +363,7 @@ class TestStackManagerDeployOptions:
 
         with (
             patch.dict(os.environ, {"CDK_DOCKER": "finch"}),
-            patch("cli.stacks._detect_container_runtime", return_value="finch"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="finch"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -1078,7 +1078,7 @@ class TestDeployCallsEnsureBootstrapped:
         ):
             return __import__("cli.stacks", fromlist=["StackManager"]).StackManager(config)
 
-    @patch("cli.stacks._detect_container_runtime", return_value="docker")
+    @patch("cli.stacks.deploy._detect_container_runtime", return_value="docker")
     @patch("cli.config._load_cdk_json", return_value={})
     def test_deploy_calls_ensure_bootstrapped(self, mock_cdk, mock_runtime):
         """deploy() calls ensure_bootstrapped with the resolved region."""
@@ -1091,7 +1091,7 @@ class TestDeployCallsEnsureBootstrapped:
         mgr.deploy(stack_name="gco-global", require_approval=False)
         mgr.ensure_bootstrapped.assert_called_once_with("us-east-2")
 
-    @patch("cli.stacks._detect_container_runtime", return_value="docker")
+    @patch("cli.stacks.deploy._detect_container_runtime", return_value="docker")
     @patch("cli.config._load_cdk_json", return_value={})
     def test_deploy_raises_on_bootstrap_failure(self, mock_cdk, mock_runtime):
         """deploy() raises RuntimeError when ensure_bootstrapped returns False."""
@@ -1104,7 +1104,7 @@ class TestDeployCallsEnsureBootstrapped:
         with pytest.raises(RuntimeError, match="could not be bootstrapped"):
             mgr.deploy(stack_name="gco-global", require_approval=False)
 
-    @patch("cli.stacks._detect_container_runtime", return_value="docker")
+    @patch("cli.stacks.deploy._detect_container_runtime", return_value="docker")
     def test_deploy_skips_bootstrap_when_no_stack_name(self, mock_runtime):
         """deploy() with all_stacks=True skips bootstrap check."""
         mgr = self._make_manager()
@@ -1790,7 +1790,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1811,7 +1811,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1832,7 +1832,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1858,7 +1858,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1885,7 +1885,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1912,7 +1912,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1936,7 +1936,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -1956,7 +1956,7 @@ class TestDeployTimeoutAndReconciliation:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,

@@ -1622,9 +1622,11 @@ def test_safe_rmtree_uses_validated_fallback(tmp_path: Path) -> None:
 def test_container_runtime_none_result_is_cached() -> None:
     import cli.stacks as stacks
 
-    stacks._container_runtime_checked = False
-    stacks._container_runtime_cache = None
-    with patch.object(stacks, "_detect_container_runtime_uncached", return_value=None) as probe:
+    stacks.deploy._container_runtime_checked = False
+    stacks.deploy._container_runtime_cache = None
+    with patch.object(
+        stacks.deploy, "_detect_container_runtime_uncached", return_value=None
+    ) as probe:
         assert stacks._detect_container_runtime() is None
         assert stacks._detect_container_runtime() is None
     probe.assert_called_once_with()
@@ -3465,7 +3467,7 @@ def test_deploy_fails_closed_before_cdk_mutation(
         runtime = None
 
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value=runtime),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value=runtime),
         patch(
             "cli._container_runtime.container_runtime_error_message",
             return_value="container runtime unavailable",
@@ -3484,7 +3486,7 @@ def test_deploy_builds_complete_cdk_command_and_all_stacks_variant(
 
     _ready_deploy_manager(stack_manager)
     monkeypatch.delenv("CDK_DOCKER", raising=False)
-    with patch.object(stacks, "_detect_container_runtime", return_value="podman"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="podman"):
         assert stack_manager.deploy(
             stack_name="gco-global",
             require_approval=False,
@@ -3517,7 +3519,7 @@ def test_deploy_builds_complete_cdk_command_and_all_stacks_variant(
 
     stack_manager._run_cdk.reset_mock()
     monkeypatch.setenv("CDK_DOCKER", "configured")
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(all_stacks=True)
     assert stack_manager._run_cdk.call_args.args[0] == [
         "deploy",
@@ -3563,7 +3565,7 @@ def test_deploy_reconciles_cdk_and_cloudformation_outcomes(
 
         stack_manager._get_stack_last_update_time.return_value = datetime.min.replace(tzinfo=UTC)
 
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(stack_name="gco-global") is expected
     if not expected:
         stack_manager._diagnose_deploy_failure.assert_called_once_with("gco-global")
@@ -3580,7 +3582,7 @@ def test_deploy_does_not_wait_for_a_review_in_progress_stack_to_settle(
     stack_manager._run_cdk.return_value = SimpleNamespace(returncode=1)
     stack_manager._get_stack_status.return_value = "REVIEW_IN_PROGRESS"
 
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(stack_name="gco-global") is False
 
     stack_manager._wait_for_stack_settle.assert_not_called()
@@ -3598,7 +3600,7 @@ def test_deploy_timeout_and_cancellation_are_reconciled_separately(
     _ready_deploy_manager(stack_manager)
     stack_manager._run_cdk.side_effect = subprocess.TimeoutExpired("cdk", 3)
     stack_manager._get_stack_status.return_value = None
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(stack_name="gco-global") is False
 
     _ready_deploy_manager(stack_manager)
@@ -3609,7 +3611,7 @@ def test_deploy_timeout_and_cancellation_are_reconciled_separately(
 
     stack_manager._run_cdk.side_effect = cancel
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         pytest.raises(RuntimeError, match="cancelled before AWS-side reconciliation"),
     ):
         stack_manager.deploy(stack_name="gco-global")
@@ -3639,14 +3641,14 @@ def test_strict_deploy_diagnoses_execution_failure_and_exception(
     stack_manager._describe_stack_target = MagicMock(return_value=None)
     stack_manager._preflight_strict_change_set = MagicMock()
     stack_manager._execute_prepared_change_set = MagicMock(return_value=False)
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(**_strict_deploy_kwargs()) is False
     stack_manager._diagnose_deploy_failure.assert_called_once_with("gco-analytics")
 
     stack_manager._diagnose_deploy_failure.reset_mock()
     stack_manager._execute_prepared_change_set.side_effect = RuntimeError("change set failed")
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         pytest.raises(RuntimeError, match="change set failed"),
     ):
         stack_manager.deploy(**_strict_deploy_kwargs())
@@ -3664,7 +3666,7 @@ def test_strict_and_standard_analytics_deploy_refresh_routes(
     stack_manager._preflight_strict_change_set = MagicMock()
     stack_manager._execute_prepared_change_set = MagicMock(return_value=True)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, **_strict_deploy_kwargs()) is True
@@ -3673,7 +3675,7 @@ def test_strict_and_standard_analytics_deploy_refresh_routes(
 
     _ready_deploy_manager(stack_manager)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, stack_name="gco-analytics") is True
@@ -3700,7 +3702,7 @@ def test_analytics_route_refresh_needs_the_exact_analytics_stack(
     original = stacks.StackManager.deploy
     _ready_deploy_manager(stack_manager)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, stack_name=stack_name) is True
@@ -3717,7 +3719,7 @@ def test_analytics_route_refresh_needs_the_exact_analytics_stack(
         "prepared_change_sets": {stack_name: {}},
     }
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, **strict) is True
@@ -3725,7 +3727,7 @@ def test_analytics_route_refresh_needs_the_exact_analytics_stack(
 
     _ready_deploy_manager(stack_manager)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, stack_name="dataanalytics-analytics") is True
@@ -5651,7 +5653,7 @@ def test_strict_deploy_rejects_disappeared_expected_stack(stack_manager: Any) ->
     kwargs["expected_stack_ids"] = {"gco-global": "arn:expected"}
     kwargs["prepared_change_sets"] = {"gco-global": {}}
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         pytest.raises(RuntimeError, match="absent; refusing recreation"),
     ):
         stack_manager.deploy(**kwargs)
@@ -6634,7 +6636,7 @@ def test_deploy_without_stack_selector_leaves_cdk_default_selection(
     import cli.stacks as stacks
 
     _ready_deploy_manager(stack_manager)
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy() is True
     assert stack_manager._run_cdk.call_args.args[0] == [
         "deploy",

@@ -56,8 +56,8 @@ def stacks_module(monkeypatch: pytest.MonkeyPatch) -> Any:
     """
     import cli.stacks as stacks_mod
 
-    monkeypatch.setattr(stacks_mod, "_container_runtime_cache", None)
-    monkeypatch.setattr(stacks_mod, "_container_runtime_checked", False)
+    monkeypatch.setattr(stacks_mod.deploy, "_container_runtime_cache", None)
+    monkeypatch.setattr(stacks_mod.deploy, "_container_runtime_checked", False)
     return stacks_mod
 
 
@@ -1741,7 +1741,7 @@ class TestStrictPreparedChangeSets:
             patch.object(manager, "_mirror_images_if_enabled"),
             patch.object(manager, "_run_cdk", new=run_cdk),
             patch.object(manager, "_diagnose_deploy_failure") as diagnose,
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch("boto3.client", return_value=cfn),
         ):
             result = manager.deploy(
@@ -2038,7 +2038,7 @@ class TestStrictOrchestrationPreflight:
         with (
             patch.object(manager, "_sync_lambda_sources"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(manager, "_get_deploy_region", return_value="us-east-2"),
             patch.object(manager, "_validate_bootstrap_stack"),
             patch.object(manager, "_describe_stack_target", return_value=None),
@@ -2185,7 +2185,7 @@ class TestStrictOrchestrationPreflight:
         with (
             patch.object(manager, "_sync_lambda_sources"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(manager, "_get_deploy_region", return_value="us-east-2"),
             patch.object(manager, "_validate_bootstrap_stack"),
             patch.object(manager, "_describe_stack_target", return_value=target),

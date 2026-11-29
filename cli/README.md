@@ -150,6 +150,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `bootstrap.py` | CDK bootstrap: the `CDKToolkit` stack of each Region |
 | `change_sets.py` | Strict deployments through prepared, checkpointed change sets |
 | `ecr.py` | ECR replication-rule fences and the pre-deploy image mirror |
+| `deploy.py` | Deploying one stack, reconciled with CloudFormation |
 
 ## Installation
 

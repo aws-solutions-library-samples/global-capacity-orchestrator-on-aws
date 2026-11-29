@@ -165,11 +165,11 @@ class TestContainerRuntimeDetection:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_checked = False
+        stacks_module.deploy._container_runtime_cache = None
         yield
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_checked = False
+        stacks_module.deploy._container_runtime_cache = None
 
     def test_detect_cdk_docker_env_var(self):
         """Test that CDK_DOCKER env var is respected."""
@@ -1293,7 +1293,7 @@ class TestStackManagerOperations:
         manager._cdk_path = "cdk"
         process = _FakePopenProcess(stdout="", stderr="")
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(manager, "ensure_asset_sources_readable"),
             patch.object(manager, "_sync_lambda_sources"),
             patch.object(manager, "_check_and_fix_stuck_stack"),
@@ -1456,7 +1456,7 @@ class TestStackManagerOperations:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -1472,7 +1472,7 @@ class TestStackManagerOperations:
 
         config = MagicMock()
 
-        with patch("cli.stacks._detect_container_runtime", return_value=None):
+        with patch("cli.stacks.deploy._detect_container_runtime", return_value=None):
             manager = StackManager(config)
 
             with pytest.raises(RuntimeError, match="container runtime"):
@@ -1485,7 +1485,7 @@ class TestStackManagerOperations:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_get_stack_status", return_value=None),
             patch.object(StackManager, "_diagnose_deploy_failure"),
@@ -1930,7 +1930,7 @@ class TestStackManagerOrchestrated:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -1960,7 +1960,7 @@ class TestStackManagerOrchestrated:
             "gco-us-west-2",
         ]
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks", return_value=stacks),
             patch.object(StackManager, "deploy", return_value=True) as mock_deploy,
         ):
@@ -1999,7 +1999,7 @@ class TestStackManagerOrchestrated:
             "gco-us-west-2",
         ]
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks", return_value=stacks),
             patch.object(StackManager, "deploy", return_value=True) as mock_deploy,
         ):
@@ -2061,7 +2061,7 @@ class TestStackManagerOrchestrated:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2097,7 +2097,7 @@ class TestStackManagerOrchestrated:
             completed.append((name, success))
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2132,7 +2132,7 @@ class TestStackManagerOrchestrated:
         config.project_name = "gco"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2177,7 +2177,7 @@ class TestStackManagerOrchestrated:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_ensure_lambda_build"),
@@ -2298,7 +2298,7 @@ class TestParallelDeployment:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
             patch("shutil.rmtree"),  # Mock cleanup
@@ -2350,7 +2350,7 @@ class TestParallelDeployment:
             return list(stacks), []
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks", return_value=stacks),
             patch.object(StackManager, "deploy", return_value=True),
             patch.object(StackManager, "_deploy_stacks_parallel", side_effect=deploy_batch),
@@ -2436,7 +2436,7 @@ class TestParallelDeployment:
             return stack_name != "gco-us-west-2"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
             patch("shutil.rmtree"),
@@ -2467,7 +2467,7 @@ class TestParallelDeployment:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2572,7 +2572,7 @@ class TestParallelDeployment:
             return True
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
             patch("shutil.rmtree"),
@@ -2609,7 +2609,7 @@ class TestParallelDeployment:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2644,20 +2644,20 @@ class TestStackManagerContainerRuntimeExtended:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_checked = False
+        stacks_module.deploy._container_runtime_cache = None
         yield
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_checked = False
+        stacks_module.deploy._container_runtime_cache = None
 
     def test_detect_container_runtime_docker(self):
         """Test container runtime detection finds docker."""
         from cli.stacks import _detect_container_runtime
 
         with (
-            patch("cli.stacks.os.environ.get", return_value=None),
+            patch("cli._container_runtime.os.environ.get", return_value=None),
             patch("cli._container_runtime.shutil.which", return_value="/usr/bin/docker"),
-            patch("cli.stacks.subprocess.run") as mock_run,
+            patch("cli._container_runtime.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
             runtime = _detect_container_runtime()
@@ -2675,9 +2675,9 @@ class TestStackManagerContainerRuntimeExtended:
             return None
 
         with (
-            patch("cli.stacks.os.environ.get", return_value=None),
+            patch("cli._container_runtime.os.environ.get", return_value=None),
             patch("cli._container_runtime.shutil.which", side_effect=which_side_effect),
-            patch("cli.stacks.subprocess.run") as mock_run,
+            patch("cli._container_runtime.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
             runtime = _detect_container_runtime()
@@ -2703,7 +2703,7 @@ class TestStackManagerDeploymentExtended:
         (tmp_path / "cdk.json").write_text('{"app": "python app.py"}')
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value=None),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value=None),
             patch("cli.stacks.cdk_cli.subprocess.run") as mock_run,
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
@@ -3748,7 +3748,7 @@ class TestStackManagerDeployWithOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_sync_lambda_sources"),
         ):
@@ -3780,7 +3780,7 @@ class TestStackManagerDeployWithOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_sync_lambda_sources"),
         ):
@@ -4240,7 +4240,7 @@ class TestStackManagerDeployAnalyticsAutoApiGateway:
         config.api_gateway_region = "us-east-2"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-2"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
@@ -4269,7 +4269,7 @@ class TestStackManagerDeployAnalyticsAutoApiGateway:
         config.api_gateway_region = "us-east-2"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
@@ -4299,7 +4299,7 @@ class TestStackManagerOrchestratedParallel:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -4359,7 +4359,7 @@ class TestStackManagerOrchestratedParallel:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -4546,11 +4546,11 @@ class TestContainerRuntimeDetectionExtended:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_checked = False
+        stacks_module.deploy._container_runtime_cache = None
         yield
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_checked = False
+        stacks_module.deploy._container_runtime_cache = None
 
     def test_detect_finch_when_docker_fails(self):
         """Test finch detection when docker command fails."""
@@ -5035,7 +5035,7 @@ class TestEksSgWatchdog:
             return t
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "destroy", return_value=True),
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=False),
@@ -5089,7 +5089,7 @@ class TestEksSgWatchdog:
             return t
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "destroy", return_value=True),
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=False),
