@@ -134,7 +134,7 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 
 | File | Description |
 |------|-------------|
-| `__init__.py` | `StackManager` (with the methods not yet in a mixin module below), the code not yet moved, and the re-exports |
+| `__init__.py` | `StackManager`, assembled from the mixins below, `get_stack_manager`, and the re-exports |
 | `base.py` | `StackManagerBase`: the manager's configuration, project root and run-scoped CDK settings; the strict-mode callback types; the package logger |
 | `file_locks.py` | Interprocess file locks (`flock` on POSIX, `msvcrt` on Windows) with an announced, bounded wait |
 | `assets.py` | The generated Lambda assets: their build manifest and digests, published file modes, per-asset locks and atomic publication; the checkout readability preflight |
@@ -158,6 +158,8 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `cleanup_network.py` | Teardown: bastions, orphaned network interfaces and EKS security groups |
 | `cleanup_parameters.py` | Teardown: the SSM parameters no stack owns (traffic dial, add-on bookkeeping) |
 | `cleanup_volumes.py` | Teardown: the EBS volumes a destroyed cluster left behind |
+| `orchestrated_deploy.py` | `gco stacks deploy-all`: every stack in dependency order |
+| `orchestrated_destroy.py` | `gco stacks destroy-all` and the teardown of `gco upgrade`: every stack in reverse order, with the cleanup sweeps |
 
 ## Installation
 

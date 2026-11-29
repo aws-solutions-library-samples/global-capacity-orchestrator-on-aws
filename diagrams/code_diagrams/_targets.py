@@ -141,13 +141,13 @@ TARGETS: list[Target] = [
     ),
     # --- Additional CLI branchy paths ------------------------------------
     Target(
-        source="cli/stacks/__init__.py",
-        function="StackManager.deploy_orchestrated",
+        source="cli/stacks/orchestrated_deploy.py",
+        function="OrchestratedDeployMixin.deploy_orchestrated",
         title="gco stacks deploy-all — orchestrated multi-stack deploy",
     ),
     Target(
-        source="cli/stacks/__init__.py",
-        function="StackManager.destroy_orchestrated",
+        source="cli/stacks/orchestrated_destroy.py",
+        function="OrchestratedDestroyMixin.destroy_orchestrated",
         title="gco stacks destroy-all — orchestrated multi-stack destroy",
     ),
     Target(

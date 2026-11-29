@@ -1091,8 +1091,8 @@ class TestOrchestrationStateMachines:
                 events.append(f"shutdown:{wait}:{cancel_futures}")
 
         with (
-            patch("cli.stacks.ThreadPoolExecutor", return_value=Executor()),
-            patch("cli.stacks.as_completed", return_value=[future]),
+            patch("cli.stacks.orchestrated_destroy.ThreadPoolExecutor", return_value=Executor()),
+            patch("cli.stacks.orchestrated_destroy.as_completed", return_value=[future]),
             patch.object(
                 manager,
                 "cancel_active_cdk_processes",

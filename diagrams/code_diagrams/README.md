@@ -110,8 +110,8 @@ has multiple charted entry points.
   - Autopilot launch planner (engine, model, MCP, imports, resume) &mdash; `cli/commands/autopilot_cmd.py::_plan` &mdash; [HTML](./cli/commands/autopilot_cmd._plan.html) · [PNG](./cli/commands/autopilot_cmd._plan.png)
 
 - **`cli/stacks/`**
-  - gco stacks deploy-all — orchestrated multi-stack deploy &mdash; `cli/stacks/__init__.py::StackManager.deploy_orchestrated` &mdash; [HTML](./cli/stacks/__init__.StackManager_deploy_orchestrated.html) · [PNG](./cli/stacks/__init__.StackManager_deploy_orchestrated.png)
-  - gco stacks destroy-all — orchestrated multi-stack destroy &mdash; `cli/stacks/__init__.py::StackManager.destroy_orchestrated` &mdash; [HTML](./cli/stacks/__init__.StackManager_destroy_orchestrated.html) · [PNG](./cli/stacks/__init__.StackManager_destroy_orchestrated.png)
+  - gco stacks deploy-all — orchestrated multi-stack deploy &mdash; `cli/stacks/orchestrated_deploy.py::OrchestratedDeployMixin.deploy_orchestrated` &mdash; [HTML](./cli/stacks/orchestrated_deploy.OrchestratedDeployMixin_deploy_orchestrated.html) · [PNG](./cli/stacks/orchestrated_deploy.OrchestratedDeployMixin_deploy_orchestrated.png)
+  - gco stacks destroy-all — orchestrated multi-stack destroy &mdash; `cli/stacks/orchestrated_destroy.py::OrchestratedDestroyMixin.destroy_orchestrated` &mdash; [HTML](./cli/stacks/orchestrated_destroy.OrchestratedDestroyMixin_destroy_orchestrated.html) · [PNG](./cli/stacks/orchestrated_destroy.OrchestratedDestroyMixin_destroy_orchestrated.png)
   - gco stacks deploy — pre-deploy image mirror gate (regional-only, #139) &mdash; `cli/stacks/ecr.py::EcrMixin._mirror_images_if_enabled` &mdash; [HTML](./cli/stacks/ecr.EcrMixin__mirror_images_if_enabled.html) · [PNG](./cli/stacks/ecr.EcrMixin__mirror_images_if_enabled.png)
   - Strict change-set execution (identity, type, and tag fencing; no-op and resume authority) &mdash; `cli/stacks/change_sets.py::ChangeSetMixin._execute_prepared_change_set` &mdash; [HTML](./cli/stacks/change_sets.ChangeSetMixin__execute_prepared_change_set.html) · [PNG](./cli/stacks/change_sets.ChangeSetMixin__execute_prepared_change_set.png)
 

@@ -3259,7 +3259,8 @@ def test_sigterm_during_a_parallel_batch_cancels_every_cdk_process(
 
     with (
         _sigterm_must_not_reach_previous_handler() as previous,
-        patch("cli.stacks.as_completed", side_effect=interrupted_wait),
+        patch("cli.stacks.orchestrated_deploy.as_completed", side_effect=interrupted_wait),
+        patch("cli.stacks.orchestrated_destroy.as_completed", side_effect=interrupted_wait),
         patch.object(stack_manager, "deploy", return_value=True),
         patch.object(stack_manager, "destroy", return_value=True),
         patch.object(stack_manager, "cancel_active_cdk_processes") as cancel,
