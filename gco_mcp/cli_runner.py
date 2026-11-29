@@ -18,6 +18,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from gco.cdk_json_paths import nearest_cdk_json
+
 from .iam import child_environment
 
 
@@ -55,10 +57,8 @@ def _resolve_project_root() -> Path:
     if (package_parent / "cdk.json").exists():
         return package_parent
     cwd = Path.cwd()
-    for parent in (cwd, *cwd.parents):
-        if (parent / "cdk.json").exists():
-            return parent
-    return cwd
+    nearest = nearest_cdk_json(cwd)
+    return nearest.parent if nearest is not None else cwd
 
 
 PROJECT_ROOT = _resolve_project_root()

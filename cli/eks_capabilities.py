@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from gco.cdk_json_paths import working_directory_cdk_json
 from gco.eks_capabilities_config import (
     CAPABILITY_TYPE_API_NAMES,
     EKS_CAPABILITIES_CONTEXT_KEY,
@@ -71,7 +72,7 @@ def load_eks_capabilities_config(
     ``gco.eks_capabilities_config.EksCapabilitiesConfigError`` (a
     ``ValueError``) when the block is malformed.
     """
-    path = cdk_json_path or Path.cwd() / "cdk.json"
+    path = working_directory_cdk_json(cdk_json_path)
     if not path.exists():
         raise RuntimeError(f"cdk.json not found at {path}")
     with open(path, encoding="utf-8") as handle:

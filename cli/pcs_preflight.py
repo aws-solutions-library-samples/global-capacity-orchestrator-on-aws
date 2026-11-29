@@ -46,6 +46,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
+from gco.cdk_json_paths import working_directory_cdk_json
 from gco.config_blocks import deep_merge
 from gco.pcs_config import (
     CAPACITY_RESERVATION_TYPES,
@@ -127,7 +128,7 @@ class PreflightReport:
 
 
 def _cdk_context(cdk_json_path: Path | None) -> dict[str, Any]:
-    path = cdk_json_path or Path.cwd() / "cdk.json"
+    path = working_directory_cdk_json(cdk_json_path)
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:

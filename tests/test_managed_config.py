@@ -171,7 +171,7 @@ class TestEngineResolution:
 
     def test_no_cdk_json_found_names_the_remedies(self):
         with (
-            patch("cli.managed_config._find_cdk_json", return_value=None),
+            patch("cli.managed_config.nearest_cdk_json", return_value=None),
             pytest.raises(ManagedConfigError) as excinfo,
         ):
             get_deployment_regions_status()
@@ -179,8 +179,8 @@ class TestEngineResolution:
         assert "--config-path" in message
         assert "uvx/pip" in message
 
-    def test_default_resolution_uses_find_cdk_json(self, cdk_json: Path):
-        with patch("cli.managed_config._find_cdk_json", return_value=cdk_json):
+    def test_default_resolution_uses_the_nearest_cdk_json(self, cdk_json: Path):
+        with patch("cli.managed_config.nearest_cdk_json", return_value=cdk_json):
             status = get_deployment_regions_status()
         assert status["config_path"] == str(cdk_json)
 

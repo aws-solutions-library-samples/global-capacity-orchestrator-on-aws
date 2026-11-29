@@ -21,6 +21,7 @@ modules = [
     "test_cli_*.py",
     "test_asset_permissions.py",
     "test_autopilot_ci_contract.py",
+    "test_cdk_json_paths.py",
     "test_cli.py",
     "test_log_redaction.py",
     "test_ssm_tunnel_process.py",

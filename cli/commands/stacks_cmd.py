@@ -3094,10 +3094,11 @@ def aurora_disable(config: Any, yes: Any) -> None:
 def _project_name() -> str:
     """Read project_name from cdk.json context (default 'gco')."""
     import json
-    from pathlib import Path
+
+    from gco.cdk_json_paths import working_directory_cdk_json
 
     try:
-        with open(Path.cwd() / "cdk.json", encoding="utf-8") as f:
+        with open(working_directory_cdk_json(), encoding="utf-8") as f:
             document = json.load(f)
         if not isinstance(document, dict):
             return "gco"

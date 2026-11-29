@@ -34,6 +34,8 @@ from typing import IO, Any, cast
 import click
 import yaml
 
+from gco.cdk_json_paths import working_directory_cdk_json
+
 from .kubectl_helpers import kubectl_context_flags
 
 #: Viewport for UI captures (matches the monitoring screenshots).
@@ -101,7 +103,7 @@ def load_cdk_context(cdk_json_path: Path | None = None) -> dict[str, Any]:
     Raises ``RuntimeError`` when cdk.json is missing or is not JSON; a
     document without a ``context`` object reads as ``{}``.
     """
-    path = cdk_json_path or Path.cwd() / "cdk.json"
+    path = working_directory_cdk_json(cdk_json_path)
     if not path.exists():
         raise RuntimeError(f"cdk.json not found at {path}")
     try:

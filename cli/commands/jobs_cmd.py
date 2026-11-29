@@ -1616,9 +1616,10 @@ def _cdk_job_validation_policy() -> tuple[dict[str, Any], str]:
     would look like a successful check of the user's configuration.
     """
     import json
-    from pathlib import Path
 
-    path = Path.cwd() / "cdk.json"
+    from gco.cdk_json_paths import working_directory_cdk_json
+
+    path = working_directory_cdk_json()
     if not path.is_file():
         raise FileNotFoundError(
             f"no cdk.json at {path}; --offline reads the policy from a checkout"

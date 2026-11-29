@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from gco.cdk_json_paths import nearest_cdk_json
 from gco.stacks.constants import (
     validated_deployment_partition,
     validated_regional_deployment_regions,
@@ -50,7 +51,6 @@ from gco.stacks.constants import (
 from .stacks import (
     ConfigMutationLockError,
     _atomic_write_bytes,
-    _find_cdk_json,
     serialize_cdk_json,
 )
 from .stacks import (
@@ -335,7 +335,7 @@ def _resolve_config_path(config_path: Path | str | None) -> Path:
         if not path.is_file():
             raise ManagedConfigError(f"config path {path} does not exist or is not a file")
         return path
-    found = _find_cdk_json()
+    found = nearest_cdk_json()
     if found is None:
         raise ManagedConfigError(
             "cdk.json not found in the current directory or any parent. "
