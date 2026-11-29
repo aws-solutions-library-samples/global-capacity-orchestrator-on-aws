@@ -191,7 +191,8 @@ def monitoring_disable(config: Any, yes: bool) -> None:
     "via_ssm",
     metavar="INSTANCE_ID|auto",
     help=(
-        "Tunnel to the private API endpoint through an SSM-managed instance. "
+        "Tunnel to the private API endpoint through an SSM-managed instance "
+        "(requires the Session Manager plugin). "
         "Pass an instance id to use an existing one, or 'auto' to provision a "
         "self-terminating ephemeral bastion and tear it down when the forward stops. "
         "Used whenever private endpoint access is on, PUBLIC_AND_PRIVATE included."
@@ -312,7 +313,8 @@ def _grafana_conn_options(func: Any) -> Any:
         help=(
             "Read the Grafana Secret through an SSM tunnel to the private API endpoint "
             "(an instance id, or 'auto' for a self-terminating ephemeral bastion), on a "
-            "local port of its own. Not needed with --admin-password."
+            "local port of its own (requires the Session Manager plugin). Not needed "
+            "with --admin-password."
         ),
     )(func)
     func = click.option("--region", "-r", help=cluster_ui._REGION_HELP)(func)

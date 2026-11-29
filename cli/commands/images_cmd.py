@@ -163,7 +163,12 @@ def images_uri(config: Any, name: Any, tag: Any) -> None:
 @click.argument("context")
 @click.option("--name", "-n", required=True, help="Image name")
 @click.option("--tag", "-t", default=None, help="Image tag (default: git SHA or 'latest')")
-@click.option("--dockerfile", "-f", default="Dockerfile", help="Path to Dockerfile")
+@click.option(
+    "--dockerfile",
+    "-f",
+    default="Dockerfile",
+    help="Path to the Dockerfile within the build context",
+)
 @click.option("--build-arg", "build_args", multiple=True, help="Build arg KEY=VALUE")
 @click.option("--platform", default="linux/amd64", help="Target platform")
 @click.option(

@@ -152,7 +152,10 @@ _DEBUG_AWS_NOTICE = (
     "-v",
     is_flag=True,
     default=None,
-    help="Verbose output: GCO debug logging plus AWS SDK info messages",
+    help=(
+        "Verbose output: GCO debug logging plus AWS SDK info messages (which credential "
+        "provider was used, retries), never the SDK's debug output"
+    ),
 )
 @click.option(
     "--debug-aws",

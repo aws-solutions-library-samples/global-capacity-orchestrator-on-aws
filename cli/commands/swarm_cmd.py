@@ -382,9 +382,27 @@ def swarm_cmd() -> None:
 
 
 _SWARM_OPTIONS = [
-    click.option("--max-children", type=int, default=3, show_default=True),
-    click.option("--child-iteration-pool", type=int, default=15, show_default=True),
-    click.option("--max-concurrent-children", type=int, default=3, show_default=True),
+    click.option(
+        "--max-children",
+        type=int,
+        default=3,
+        show_default=True,
+        help="Fleet cap on live child slots.",
+    ),
+    click.option(
+        "--child-iteration-pool",
+        type=int,
+        default=15,
+        show_default=True,
+        help="Pooled child-iteration budget every spawn reserves from.",
+    ),
+    click.option(
+        "--max-concurrent-children",
+        type=int,
+        default=3,
+        show_default=True,
+        help="Concurrency bound on simultaneously advancing children.",
+    ),
     click.option(
         "--allow-overlapping-mutating-tools",
         is_flag=True,
@@ -392,6 +410,19 @@ _SWARM_OPTIONS = [
         help="Allow two live children to share a non-read-only tool.",
     ),
 ]
+
+
+_DIRECTIVE_HELP = "The swarm-level goal, natural language."
+_TOOL_ALLOWLIST_HELP = "Tool allowed to scaffolded children (repeatable)."
+_ALLOW_ALL_TOOLS_HELP = (
+    "Resolve child allowlists to every registered tool (minus loop-management names)."
+)
+_STAGNATION_HELP = (
+    "Evaluated iterations with no criterion transition before terminating; "
+    "also the pool-exhaustion exit."
+)
+_SAMPLING_HELP = "Force the advisory sampler on or off (default: auto-detect)."
+_RETRIES_HELP = "Sampled-plan retry budget before the deterministic fallback."
 
 
 def _swarm_options(func: Any) -> Any:
@@ -420,20 +451,33 @@ def _swarm_config_from_flags(
 
 
 @swarm_cmd.command("run")
-@click.option("--directive", required=True, help="The swarm-level goal, natural language.")
-@click.option(
-    "--tool-allowlist",
-    multiple=True,
-    metavar="NAME",
-    help="Tool allowed to scaffolded children (repeatable).",
-)
-@click.option("--allow-all-tools", is_flag=True, default=False)
+@click.option("--directive", required=True, help=_DIRECTIVE_HELP)
+@click.option("--tool-allowlist", multiple=True, metavar="NAME", help=_TOOL_ALLOWLIST_HELP)
+@click.option("--allow-all-tools", is_flag=True, default=False, help=_ALLOW_ALL_TOOLS_HELP)
 @_swarm_options
-@click.option("--max-iterations", type=int, default=25, show_default=True)
-@click.option("--max-wall-clock", type=int, default=1800, show_default=True)
-@click.option("--stagnation-threshold", type=int, default=3, show_default=True)
-@click.option("--use-sampling/--no-sampling", "use_sampling", default=None)
-@click.option("--retries", type=int, default=3, show_default=True)
+@click.option(
+    "--max-iterations",
+    type=int,
+    default=25,
+    show_default=True,
+    help="Orchestrator loop cap on iterations.",
+)
+@click.option(
+    "--max-wall-clock",
+    type=int,
+    default=1800,
+    show_default=True,
+    help="Orchestrator loop cap on wall-clock seconds.",
+)
+@click.option(
+    "--stagnation-threshold",
+    type=int,
+    default=3,
+    show_default=True,
+    help=_STAGNATION_HELP,
+)
+@click.option("--use-sampling/--no-sampling", "use_sampling", default=None, help=_SAMPLING_HELP)
+@click.option("--retries", type=int, default=3, show_default=True, help=_RETRIES_HELP)
 @click.option(
     "--save-plan",
     type=click.Path(dir_okay=False, writable=True),
@@ -584,20 +628,53 @@ def _emit_report(final: dict[str, Any]) -> None:
 
 
 @swarm_cmd.command("start")
-@click.option("--directive", required=True)
+@click.option("--directive", required=True, help=_DIRECTIVE_HELP)
 @click.option(
     "--criteria-file",
     type=click.Path(exists=True, dir_okay=False),
     required=True,
     help="JSON array of orchestrator criteria (over the fleet metrics).",
 )
-@click.option("--tool-allowlist", multiple=True, metavar="NAME")
-@click.option("--allow-all-tools", is_flag=True, default=False)
+@click.option(
+    "--tool-allowlist",
+    multiple=True,
+    metavar="NAME",
+    help=(
+        "Extra tool for the orchestrator's allowlist (repeatable); "
+        "the supervisor tools are always on it."
+    ),
+)
+@click.option(
+    "--allow-all-tools",
+    is_flag=True,
+    default=False,
+    help=(
+        "Add every registered tool (minus loop-management names) to the orchestrator's allowlist."
+    ),
+)
 @_swarm_options
-@click.option("--max-iterations", type=int, default=25, show_default=True)
-@click.option("--max-wall-clock", type=int, default=1800, show_default=True)
-@click.option("--stagnation-threshold", type=int, default=3, show_default=True)
-@click.option("--use-sampling/--no-sampling", "use_sampling", default=None)
+@click.option(
+    "--max-iterations",
+    type=int,
+    default=25,
+    show_default=True,
+    help="Orchestrator loop cap on iterations.",
+)
+@click.option(
+    "--max-wall-clock",
+    type=int,
+    default=1800,
+    show_default=True,
+    help="Orchestrator loop cap on wall-clock seconds.",
+)
+@click.option(
+    "--stagnation-threshold",
+    type=int,
+    default=3,
+    show_default=True,
+    help=_STAGNATION_HELP,
+)
+@click.option("--use-sampling/--no-sampling", "use_sampling", default=None, help=_SAMPLING_HELP)
 def swarm_start_cmd(
     directive: str,
     criteria_file: str,
@@ -649,9 +726,14 @@ def swarm_start_cmd(
     "--max-orchestrator-iterations",
     type=int,
     default=None,
-    help="Detach after this many orchestrator iterations (fleet stays resumable).",
+    help="Detach after this many orchestrator iterations (fleet stays resumable, no abort cascade).",
 )
-@click.option("--dry-run", is_flag=True, default=False)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Use the canned-stub tool dispatcher (loop mechanics only).",
+)
 def swarm_iterate_cmd(
     session_id: str, max_orchestrator_iterations: int | None, dry_run: bool
 ) -> None:
@@ -700,7 +782,13 @@ def _load_orchestrator_or_exit(session_id: str) -> tuple[Any, dict[str, Any]]:
 
 @swarm_cmd.command("status")
 @click.argument("session_id")
-@click.option("--output", type=click.Choice(["json", "table"]), default="json", show_default=True)
+@click.option(
+    "--output",
+    type=click.Choice(["json", "table"]),
+    default="json",
+    show_default=True,
+    help="Output format (table prints a human summary).",
+)
 def swarm_status_cmd(session_id: str, output: str) -> None:
     """One-call fleet rollup: rails, pool, child table, findings."""
     from gco_mcp.mission.swarm_runner import build_fleet_rollup
@@ -753,13 +841,19 @@ def swarm_list_cmd(status: str | None) -> None:
 
 
 @swarm_cmd.command("scaffold-plan")
-@click.option("--directive", required=True)
-@click.option("--tool-allowlist", multiple=True, metavar="NAME")
-@click.option("--allow-all-tools", is_flag=True, default=False)
+@click.option("--directive", required=True, help=_DIRECTIVE_HELP)
+@click.option("--tool-allowlist", multiple=True, metavar="NAME", help=_TOOL_ALLOWLIST_HELP)
+@click.option("--allow-all-tools", is_flag=True, default=False, help=_ALLOW_ALL_TOOLS_HELP)
 @_swarm_options
-@click.option("--max-plan-children", "max_plan_children", type=int, default=None)
-@click.option("--use-sampling/--no-sampling", "use_sampling", default=None)
-@click.option("--retries", type=int, default=3, show_default=True)
+@click.option(
+    "--max-plan-children",
+    "max_plan_children",
+    type=int,
+    default=None,
+    help="Cap on the sampled plan's fleet size.",
+)
+@click.option("--use-sampling/--no-sampling", "use_sampling", default=None, help=_SAMPLING_HELP)
+@click.option("--retries", type=int, default=3, show_default=True, help=_RETRIES_HELP)
 @click.option(
     "--output-file",
     type=click.Path(dir_okay=False, writable=True),

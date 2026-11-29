@@ -60,7 +60,11 @@ def dag(config: Any) -> None:
 @click.option(
     "--timeout", "-t", default=3600, type=int, help="Timeout per step in seconds (default: 3600)"
 )
-@click.option("--dry-run", is_flag=True, help="Validate the DAG without running it")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Validate the DAG and show its execution order without running it",
+)
 @pass_config
 def dag_run(config: Any, dag_file: Any, region: Any, timeout: Any, dry_run: Any) -> None:
     """Run a DAG pipeline from a YAML definition.

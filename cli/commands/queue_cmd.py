@@ -21,8 +21,8 @@ sandbox_option = click.option(
     type=click.Choice(sorted(SANDBOX_MODES)),
     help=(
         "Run every pod in an AWS Nitro Sandbox: isolated sets runtimeClassName: "
-        "isolated-sandbox on each pod template. Needs EKS 1.36 or later; see "
-        "docs/NITRO_SANDBOXES.md"
+        "isolated-sandbox on each pod template. Needs EKS 1.36 or later and CPU-only "
+        "pods; see docs/NITRO_SANDBOXES.md"
     ),
 )
 #: ``--keep-warm`` for every submit command (gco.job_admission.apply_keep_warm),
@@ -99,7 +99,7 @@ def queue(config: Any) -> None:
     "-n",
     help=(
         "Namespace for a manifest that declares none (default: the configured "
-        "default namespace); must match one the manifest declares"
+        "default namespace, normally gco-jobs); must match one the manifest declares"
     ),
 )
 @click.option(
@@ -109,7 +109,12 @@ def queue(config: Any) -> None:
     default=0,
     help="Job priority (0-100, higher = more important)",
 )
-@click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
+@click.option(
+    "--label",
+    "-l",
+    multiple=True,
+    help="Add labels (key=value with a non-empty key; the value may be empty)",
+)
 @sandbox_option
 @keep_warm_option
 @click.option(

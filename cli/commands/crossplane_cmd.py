@@ -65,7 +65,12 @@ def crossplane_status(config: Any) -> None:
 
 @crossplane.command("open")
 @cluster_ui.tunnel_options
-@click.option("--local-port", type=int, help="Local port to bind (default 3001).", default=None)
+@click.option(
+    "--local-port",
+    type=int,
+    help="Local port to bind (default 3001, the port the dashboard's CORS origin names).",
+    default=None,
+)
 @pass_config
 def crossplane_open(
     config: Any,
@@ -140,7 +145,12 @@ def crossplane_open(
     default=None,
     help="PNG to write (default: ./crossview-dashboard.png).",
 )
-@click.option("--local-port", type=int, help="Local port to bind (default 3001).", default=None)
+@click.option(
+    "--local-port",
+    type=int,
+    help="Local port to bind (default 3001, the port the dashboard's CORS origin names).",
+    default=None,
+)
 @click.option("--headed", is_flag=True, help="Show the browser window while capturing.")
 @pass_config
 def crossplane_screenshot(

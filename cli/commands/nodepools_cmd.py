@@ -20,7 +20,10 @@ def nodepools(config: Any) -> None:
     """Manage Karpenter NodePools with ODCR/Capacity Reservation support."""
 
 
-_CLUSTER_HELP = "EKS cluster name (defaults to <project_name>-<region>)"
+_CLUSTER_HELP = (
+    "EKS cluster whose node role, subnets and security group the NodeClass uses "
+    "(defaults to <project_name>-<region>)"
+)
 _OUTPUT_FILE_HELP = "Write the manifest to this file instead of printing it"
 
 
@@ -57,7 +60,7 @@ def _write_or_print_manifest(
     "--instance-type",
     "-i",
     multiple=True,
-    help="Instance types (can specify multiple)",
+    help="Instance types (can specify multiple; without one, any amd64 type the reservation offers)",
 )
 @click.option("--max-nodes", default=100, help="Maximum nodes in pool")
 @click.option("--fallback-on-demand", is_flag=True, help="Fall back to on-demand if ODCR exhausted")
@@ -142,7 +145,7 @@ def create_odcr_nodepool(
     "--instance-type",
     "-i",
     multiple=True,
-    help="Instance types (can specify multiple)",
+    help="Instance types (can specify multiple; without one, any amd64 type the reservation offers)",
 )
 @click.option("--max-nodes", default=100, help="Maximum nodes in pool")
 @click.option(
@@ -238,7 +241,8 @@ def _api_server_options(func: Any) -> Any:
         help=(
             "Reach the private API endpoint through an SSM-managed instance: an instance "
             "id, or 'auto' to provision a self-terminating ephemeral bastion and tear it "
-            "down afterwards. Used whenever private endpoint access is on."
+            "down afterwards (requires the Session Manager plugin). Used whenever private "
+            "endpoint access is on."
         ),
     )(func)
     return func

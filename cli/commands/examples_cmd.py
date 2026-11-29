@@ -65,7 +65,10 @@ def examples() -> None:
     "selected",
     default=None,
     metavar="NAME[,NAME...]",
-    help="Only validate these examples (file stems under examples/; default: all).",
+    help=(
+        "Only validate these examples (comma-separated file stems under examples/; default: "
+        "all); the Helm charts and features they need are derived from the selection."
+    ),
 )
 @click.option(
     "--skip-examples",
@@ -77,7 +80,10 @@ def examples() -> None:
     "--static-only",
     is_flag=True,
     default=False,
-    help="Run only the offline checks (no AWS access, no consent flags needed).",
+    help=(
+        "Run only the offline checks (parse, transport-gate acceptance, namespace policy, "
+        "spec/catalog symmetry) and exit; no AWS access or consent flags needed."
+    ),
 )
 @click.option(
     "--max-parallel",
@@ -85,7 +91,10 @@ def examples() -> None:
     default=0,
     show_default="0 (all selected at once)",
     metavar="N",
-    help="Maximum examples running concurrently in the examples action (1 = serial).",
+    help=(
+        "Maximum examples running concurrently in the examples action (1 = serial); "
+        "not part of the resume identity."
+    ),
 )
 @click.option(
     "--actions",
@@ -94,7 +103,11 @@ def examples() -> None:
     metavar="NAME[,NAME...]",
     help="Harness actions to run; dependencies are added automatically.",
 )
-@click.option("--run-id", default=None, help="Stable run id (default: UTC timestamp + SHA).")
+@click.option(
+    "--run-id",
+    default=None,
+    help="Stable run id (default: UTC timestamp + commit SHA prefix).",
+)
 @click.option(
     "--report-dir",
     default=None,

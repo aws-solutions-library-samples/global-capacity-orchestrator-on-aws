@@ -235,7 +235,10 @@ def release() -> None:
     "--expected-account",
     required=True,
     metavar="ACCOUNT_ID",
-    help="Exact 12-digit AWS account id this run is allowed to touch.",
+    help=(
+        "Exact 12-digit AWS account id this run is allowed to touch; preflight fails on "
+        "any mismatch with the caller identity."
+    ),
 )
 @click.option(
     CONSENT_FLAG,
@@ -261,22 +264,46 @@ def release() -> None:
     default="all",
     show_default=True,
     metavar="NAME[,NAME...]",
-    help="Harness actions to run; dependencies are added automatically.",
+    help=(
+        "Harness actions to run; dependencies are added automatically. A subset run "
+        "reports PARTIAL, never PASSED."
+    ),
 )
-@click.option("--inference-region", default=None, help="Region for the inference matrix.")
-@click.option("--inference-vllm-image", default=None, help="Immutable vLLM @sha256 image.")
-@click.option("--inference-vllm-model-id", default=None, help="Exact vLLM model identifier.")
+@click.option(
+    "--inference-region",
+    default=None,
+    help="Deployed Region for the inference matrix; all six scenarios run there, one at a time."
+    " Required when the inference action runs.",
+)
+@click.option(
+    "--inference-vllm-image",
+    default=None,
+    help="Immutable vLLM @sha256 image. Required when the inference action runs.",
+)
+@click.option(
+    "--inference-vllm-model-id",
+    default=None,
+    help="Exact vLLM model identifier. Required when the inference action runs.",
+)
 @click.option(
     "--inference-vllm-model-revision",
     default=None,
-    help="Full immutable 40-hex vLLM model commit.",
+    help="Full immutable 40-hex vLLM model commit. Required when the inference action runs.",
 )
-@click.option("--inference-sglang-image", default=None, help="Immutable SGLang @sha256 image.")
-@click.option("--inference-sglang-model-id", default=None, help="Exact SGLang model identifier.")
+@click.option(
+    "--inference-sglang-image",
+    default=None,
+    help="Immutable SGLang @sha256 image. Required when the inference action runs.",
+)
+@click.option(
+    "--inference-sglang-model-id",
+    default=None,
+    help="Exact SGLang model identifier. Required when the inference action runs.",
+)
 @click.option(
     "--inference-sglang-model-revision",
     default=None,
-    help="Full immutable 40-hex SGLang model commit.",
+    help="Full immutable 40-hex SGLang model commit. Required when the inference action runs.",
 )
 @click.option(
     "--inference-triton-image",
@@ -284,7 +311,7 @@ def release() -> None:
     help=(
         "Immutable Triton Inference Server @sha256 image. Its model is the "
         "harness-generated identity repository, uploaded to the model registry "
-        "for the run and removed afterwards."
+        "for the run and removed afterwards. Required when the inference action runs."
     ),
 )
 @click.option(
@@ -314,7 +341,8 @@ def release() -> None:
     metavar="NAME[,NAME...]",
     help=(
         "Enable off-by-default EKS Capabilities (ack, kro, or all) for this run's "
-        "deploy so the eks-capabilities action proves each one attaches ACTIVE."
+        "deploy so the eks-capabilities action proves each one attaches ACTIVE with no "
+        "drift. Part of the checkpoint identity."
     ),
 )
 @click.option(
@@ -326,8 +354,10 @@ def release() -> None:
         "Deploy this run's regional EKS clusters at this Kubernetes minor (for example "
         "1.36) instead of cdk.json's kubernetes_version — the same CDK context a "
         "deployment sets in cdk.json. For a feature the run turns on that trails EKS: "
-        "SageMaker HyperPod publishes its node AMI per minor, after the minor ships. "
-        "The topology action then verifies this minor."
+        "SageMaker HyperPod, which every release run deploys, publishes its node AMI per "
+        "minor, after the minor ships. The preflight action checks this minor, the "
+        "topology action verifies the clusters run it, and it is part of the checkpoint "
+        "identity."
     ),
 )
 @click.option(
@@ -337,12 +367,19 @@ def release() -> None:
     show_default=True,
     help="Topology profile to validate against cdk.json (never rewritten).",
 )
-@click.option("--run-id", default=None, help="Stable run id (default: UTC timestamp + SHA).")
+@click.option(
+    "--run-id",
+    default=None,
+    help="Stable run id (default: UTC timestamp + commit SHA prefix).",
+)
 @click.option(
     "--report-dir",
     default=None,
     type=click.Path(path_type=Path),
-    help="Report directory (default: ~/gco-live-release-validation-reports/<run-id>).",
+    help=(
+        "Report directory (default: ~/gco-live-release-validation-reports/<run-id>, outside "
+        "the checkout so the clean-worktree preflight holds)."
+    ),
 )
 @click.option(
     "--resume",
@@ -598,7 +635,10 @@ def release_validate(  # noqa: C901 - predates the complexity limit
     "--expected-account",
     required=True,
     metavar="ACCOUNT_ID",
-    help="Exact 12-digit AWS account id this run may touch.",
+    help=(
+        "Exact 12-digit AWS account id this run may touch; preflight fails on any "
+        "mismatch with the caller identity."
+    ),
 )
 @click.option(
     CONSENT_FLAG,
@@ -616,28 +656,43 @@ def release_validate(  # noqa: C901 - predates the complexity limit
     default=False,
     help=(
         "Authorize scheduling this run's retained EKS KMS keys (both the base and the "
-        "upgraded generation) for their 7-day deletion window during cleanup."
+        "upgraded generation) for their 7-day deletion window during cleanup. Required "
+        "whenever the selected actions reach the deploy action."
     ),
 )
 @click.option(
     "--base-ref",
     default=None,
     metavar="vX.Y.Z",
-    help="Release to deploy first and upgrade from (default: the newest earlier release).",
+    help=(
+        "Release tag to deploy first and upgrade from (default: the newest release tag in "
+        "the checkout's history other than the checkout itself)."
+    ),
 )
 @click.option(
     "--actions",
     default="all",
     show_default=True,
     metavar="NAME[,NAME...]",
-    help="Harness actions to run; dependencies are added automatically.",
+    help=(
+        "Harness actions to run; dependencies are added automatically. A subset run "
+        "reports PARTIAL, never PASSED."
+    ),
 )
-@click.option("--run-id", default=None, help="Stable run id (default: UTC timestamp + SHA).")
+@click.option(
+    "--run-id",
+    default=None,
+    help="Stable run id (default: UTC timestamp + commit SHA prefix).",
+)
 @click.option(
     "--report-dir",
     default=None,
     type=click.Path(path_type=Path),
-    help="Report directory (default: ~/gco-upgrade-validation-reports/<run-id>).",
+    help=(
+        "Report directory (default: ~/gco-upgrade-validation-reports/<run-id>); the "
+        "workspace goes beside it at <report-dir>.workspace and is removed once teardown "
+        "completes."
+    ),
 )
 @click.option(
     "--resume",

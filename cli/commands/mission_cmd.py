@@ -310,7 +310,7 @@ def mission_cmd() -> None:
 @click.option(
     "--allow-scripted-strategies",
     is_flag=True,
-    help="Allow scripted strategies to run via the Mission sandbox.",
+    help="Allow scripted strategies to run in the Mission sandbox (AST-validated Python).",
 )
 @click.option(
     "--with-defaults",
@@ -676,6 +676,7 @@ def _resolve_cli_allowlist(*, allow_all_tools: bool, tool_allowlist: tuple[str, 
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_status_cmd(session_id: str, output: str) -> None:
     """Get the full state of a Mission session."""
@@ -714,7 +715,7 @@ def mission_status_cmd(session_id: str, output: str) -> None:
     type=int,
     default=1,
     show_default=True,
-    help="How many iterations to run in this call.",
+    help="How many iterations to run in this call (distinct from the session-wide budget cap).",
 )
 @click.option(
     "--dry-run",
@@ -730,6 +731,7 @@ def mission_status_cmd(session_id: str, output: str) -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_iterate_cmd(session_id: str, max_iterations: int, dry_run: bool, output: str) -> None:
     """Run one or more iterations on a Mission session.
@@ -820,6 +822,7 @@ def mission_iterate_cmd(session_id: str, max_iterations: int, dry_run: bool, out
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_checkpoint_cmd(session_id: str, output: str) -> None:
     """Re-run the verdict cascade on the latest iteration of a session."""
@@ -861,6 +864,7 @@ def mission_checkpoint_cmd(session_id: str, output: str) -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_complete_cmd(session_id: str, output: str) -> None:
     """Force a Mission session into ``completed`` status."""
@@ -907,6 +911,7 @@ def mission_complete_cmd(session_id: str, output: str) -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_abort_cmd(session_id: str, pause: bool, output: str) -> None:
     """Pause or terminate a Mission session.
@@ -956,6 +961,7 @@ def mission_abort_cmd(session_id: str, pause: bool, output: str) -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_resume_cmd(session_id: str, output: str) -> None:
     """Resume a paused Mission session."""
@@ -1011,6 +1017,7 @@ def mission_resume_cmd(session_id: str, output: str) -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_history_cmd(session_id: str, fmt: str, include_obs: bool, output: str) -> None:
     """Get the iteration history of a Mission session."""
@@ -1093,6 +1100,7 @@ def mission_history_cmd(session_id: str, fmt: str, include_obs: bool, output: st
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_list_cmd(status: str | None, output: str) -> None:
     """List Mission sessions."""
@@ -1133,9 +1141,10 @@ def mission_list_cmd(status: str | None, output: str) -> None:
     multiple=True,
     help=(
         "Optional tool names that the resulting session would be "
-        "configured with. Used informationally on the deterministic "
-        "path; on the sampling path, shapes the prompt so the model "
-        "picks metric/event names plausibly produced by the listed tools."
+        "configured with. On the deterministic path, a search-flavoured "
+        "directive gets one tool_call_succeeded criterion per listed tool; "
+        "on the sampling path, they shape the prompt so the model picks "
+        "metric/event names plausibly produced by the listed tools."
     ),
 )
 @click.option(
@@ -1164,7 +1173,10 @@ def mission_list_cmd(status: str | None, output: str) -> None:
     type=int,
     default=3,
     show_default=True,
-    help="Sampling-path retry budget on validator rejections.",
+    help=(
+        "Sampling-path retry budget on validator rejections; once it runs out, the "
+        "scaffolder falls back to deterministic templates."
+    ),
 )
 @click.option(
     "--output-file",
@@ -1350,7 +1362,10 @@ def mission_scaffold_criteria_cmd(
     type=int,
     default=3,
     show_default=True,
-    help="Sampling-path retry budget on validator rejections during scaffolding.",
+    help=(
+        "Sampling-path retry budget on validator rejections during scaffolding; once it "
+        "runs out, the scaffolder falls back to deterministic templates."
+    ),
 )
 @click.option(
     "--use-sampling/--no-sampling",
@@ -1370,7 +1385,7 @@ def mission_scaffold_criteria_cmd(
 @click.option(
     "--allow-scripted-strategies",
     is_flag=True,
-    help="Allow scripted strategies to run via the Mission sandbox.",
+    help="Allow scripted strategies to run in the Mission sandbox (AST-validated Python).",
 )
 @click.option(
     "--save-criteria",
@@ -1672,6 +1687,7 @@ def mission_memory_cmd() -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_memory_search_cmd(directive: str, top_k: int, verdict: str | None, output: str) -> None:
     """Search mission memory for missions similar to DIRECTIVE."""
@@ -1715,6 +1731,7 @@ def mission_memory_search_cmd(directive: str, top_k: int, verdict: str | None, o
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def mission_memory_list_cmd(limit: int, output: str) -> None:
     """List what mission memory currently holds."""

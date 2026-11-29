@@ -147,7 +147,8 @@ def jobs(config: Any) -> None:
     help=(
         "Before submitting, check the manifests against the policy the target "
         "region actually enforces and report anything that would be rejected. "
-        "Advisory: findings are printed and submission continues"
+        "Advisory: findings are printed and submission continues (on stderr with -o json "
+        "or -o yaml, so stdout stays the submission document)"
     ),
 )
 @click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
@@ -428,11 +429,19 @@ def submit_job_direct(
 
 @jobs.command("submit-sqs")
 @click.argument("manifest_path", type=click.Path(exists=True))
-@click.option("--region", "-r", help="Target region (auto-selects optimal if not specified)")
+@click.option(
+    "--region",
+    "-r",
+    help="Target region (default: the configured default region; --auto-region picks one "
+    "by capacity)",
+)
 @click.option(
     "--namespace",
     "-n",
-    help="Fallback namespace for manifests that don't declare their own",
+    help=(
+        "Fallback namespace for manifests that don't declare their own (default: the "
+        "configured default namespace, GCO_DEFAULT_NAMESPACE)"
+    ),
 )
 @click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
 @click.option("--priority", "-p", default=0, help="Job priority (higher = more important)")
@@ -443,7 +452,7 @@ def submit_job_direct(
     is_flag=True,
     help=(
         "Auto-select optimal region based on capacity (a manifest routed to SageMaker "
-        "HyperPod is placed only where HyperPod is deployed)"
+        "HyperPod is placed only where HyperPod is deployed); ignored with --region"
     ),
 )
 @pass_config
@@ -617,7 +626,12 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
 @jobs.command("list")
 @click.option("--namespace", "-n", help="Filter by namespace")
 @click.option("--region", "-r", help="Target region (required unless --all-regions)")
-@click.option("--status", "-s", type=click.Choice(["pending", "running", "succeeded", "failed"]))
+@click.option(
+    "--status",
+    "-s",
+    type=click.Choice(["pending", "running", "succeeded", "failed"]),
+    help="Filter by status (the status gco jobs get reports)",
+)
 @click.option("--all-regions", "-a", is_flag=True, help="Query all regions via global API")
 @click.option(
     "--limit",
@@ -625,7 +639,7 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
     default=50,
     type=click.IntRange(min=1),
     help=(
-        f"Maximum jobs to return (at most {JOBS_PAGE_MAX} with --all-regions; "
+        f"Maximum jobs to return, newest first (at most {JOBS_PAGE_MAX} with --all-regions; "
         "with --region, read across as many API pages as needed)"
     ),
 )
@@ -1237,7 +1251,12 @@ def retry_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any)
 
 @jobs.command("bulk-delete")
 @click.option("--namespace", "-n", help="Filter by namespace")
-@click.option("--status", "-s", type=click.Choice(["completed", "succeeded", "failed"]))
+@click.option(
+    "--status",
+    "-s",
+    type=click.Choice(["completed", "succeeded", "failed"]),
+    help="Filter by status (completed is a synonym of succeeded)",
+)
 @click.option("--older-than-days", "-d", type=int, help="Delete jobs older than N days")
 @click.option("--label-selector", "-l", help="Kubernetes label selector")
 @click.option("--region", "-r", help="Target region (required unless --all-regions)")

@@ -52,7 +52,8 @@ def cluster(config: Any) -> None:
     metavar="INSTANCE_ID|auto",
     help=(
         "Tunnel through an SSM-managed instance id, or 'auto' to provision a "
-        "self-terminating ephemeral bastion and tear it down on exit. Used whenever "
+        "self-terminating ephemeral bastion and tear it down on exit (requires the "
+        "Session Manager plugin). Used whenever "
         "private endpoint access is on, PUBLIC_AND_PRIVATE included."
     ),
 )

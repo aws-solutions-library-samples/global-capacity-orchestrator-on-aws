@@ -108,24 +108,29 @@ def _autoscale_metrics(
 @click.option("--gpu-count", default=1, help="GPUs per replica (default: 1)")
 @click.option(
     "--gpu-type",
-    help="Preferred instance type (e.g. g5.xlarge). A hint, not a requirement: "
-    "the pods prefer it, and Karpenter launches another type when it can't get this one.",
+    help="Preferred instance type (e.g. g5.xlarge), rendered as a preferred node affinity on "
+    "node.kubernetes.io/instance-type. A hint, not a requirement: the pods prefer it, and "
+    "Karpenter launches another type when it can't get this one.",
 )
 @click.option(
     "--port",
     default=8000,
-    help="Container port (default: 8000; SGLang's documented default is 30000)",
+    help="Container port (default: 8000; SGLang's documented default is 30000). 8443 is "
+    "refused: it is reserved for the pod's TLS sidecar, the only port the endpoint's "
+    "Service publishes.",
 )
 @click.option(
     "--model-path",
-    help="Mount the inference namespace's EFS volume at /models without syncing "
-    "anything (--model-source mounts it too); point -e MODEL at a path under it.",
+    help="Mount the inference namespace's EFS volume (efs-claim, separate from the "
+    "gco-shared-storage volume jobs use) at /models without syncing anything "
+    "(--model-source mounts it too); point -e MODEL at a path under it.",
 )
 @click.option(
     "--model-source",
     help="S3 URI for model weights in the GCO model bucket (e.g. $(gco models uri "
-    "llama3)), synced to /models/<endpoint name> in each region by an init container. "
-    "Pods can read no other bucket outside the two shared buckets.",
+    "llama3)), synced to /models/<endpoint name> in each region by an init container "
+    "running as gco-service-account. Pods can read no other bucket outside the two "
+    "shared buckets.",
 )
 @click.option("--health-path", default="/health", help="Health check path (default: /health)")
 @click.option(
@@ -133,7 +138,7 @@ def _autoscale_metrics(
     "-e",
     multiple=True,
     callback=_key_value_options,
-    help="Environment variable (KEY=VALUE). Repeatable",
+    help="Environment variable (KEY=VALUE; refused without = or a key). Repeatable",
 )
 @click.option("--namespace", "-n", default="gco-inference", help="Kubernetes namespace")
 @click.option(
@@ -141,7 +146,7 @@ def _autoscale_metrics(
     "-l",
     multiple=True,
     callback=_key_value_options,
-    help="Label (key=value). Repeatable",
+    help="Label (key=value; refused without = or a key). Repeatable",
 )
 @click.option(
     "--min-replicas",
@@ -154,8 +159,8 @@ def _autoscale_metrics(
     "--max-replicas",
     type=click.IntRange(min=1),
     default=None,
-    help=f"Autoscaling: maximum replicas (default: {_DEFAULT_MAX_REPLICAS}). "
-    "Requires --autoscale-metric.",
+    help=f"Autoscaling: maximum replicas, at least --min-replicas (default: "
+    f"{_DEFAULT_MAX_REPLICAS}). Requires --autoscale-metric.",
 )
 @click.option(
     "--autoscale-metric",
@@ -183,7 +188,8 @@ def _autoscale_metrics(
 @click.option(
     "--extra-args",
     multiple=True,
-    help="Extra arguments passed to the container (e.g. '--kv-transfer-config {...}'). Repeatable.",
+    help="Extra arguments passed to the container, one argument per value (e.g. "
+    "--extra-args=--max-model-len --extra-args 4096). Repeatable.",
 )
 @click.option(
     "--accelerator",
@@ -195,7 +201,8 @@ def _autoscale_metrics(
     "--node-selector",
     multiple=True,
     callback=_key_value_options,
-    help="Node selector (key=value). Repeatable. E.g. --node-selector eks.amazonaws.com/instance-family=inf2",
+    help="Node selector (key=value; refused without = or a key). Repeatable. "
+    "E.g. --node-selector eks.amazonaws.com/instance-family=inf2",
 )
 @click.option(
     "--no-rewrite-image",
@@ -216,13 +223,15 @@ def _autoscale_metrics(
     "--prefill-replicas",
     type=int,
     default=1,
-    help="Prefill instance count (X in an XpYd topology) for split modes.",
+    help="Prefill instance count (X in an XpYd topology) for the split modes, "
+    "--mooncake-mode disaggregated or both.",
 )
 @click.option(
     "--decode-replicas",
     type=int,
     default=1,
-    help="Decode instance count (Y in an XpYd topology) for split modes.",
+    help="Decode instance count (Y in an XpYd topology) for the split modes, "
+    "--mooncake-mode disaggregated or both.",
 )
 @click.option(
     "--mooncake-protocol",
@@ -1181,14 +1190,14 @@ _SGLANG_SERVER_INFO_IDENTITY_KEYS = (
 @inference.command("invoke")
 @click.argument("endpoint_name")
 @click.option("--prompt", "-p", help="Text prompt to send")
-@click.option("--data", "-d", help="Raw JSON body to send")
+@click.option("--data", "-d", help="Raw JSON body to send (overrides --prompt)")
 @click.option(
     "--path",
     "api_path",
     default=None,
     help=(
         "API sub-path under the endpoint, starting with '/' and without '.' or '..' "
-        "segments (default: auto-detect from framework)"
+        "segments, literal or percent-encoded (default: auto-detect from framework)"
     ),
 )
 @click.option("--region", "-r", help="Target region for the request")

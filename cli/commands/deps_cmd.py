@@ -289,7 +289,10 @@ def deps() -> None:
     "report_file",
     type=click.Path(dir_okay=False, writable=True, path_type=Path),
     default=None,
-    help="Write the Markdown report to this file instead of stdout.",
+    help=(
+        "Write the Markdown report to this file instead of stdout (with -o json or -o yaml "
+        "the envelope still goes to stdout)."
+    ),
 )
 @click.pass_context
 def scan(ctx: click.Context, nodepools_only: bool, report_file: Path | None) -> None:

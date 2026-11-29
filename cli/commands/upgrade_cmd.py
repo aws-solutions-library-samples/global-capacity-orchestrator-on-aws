@@ -127,12 +127,15 @@ def _render_plan(
     "--remote",
     default=DEFAULT_REMOTE,
     show_default=True,
-    help="Git remote whose tags define the releases",
+    help="Git remote whose tags define the releases (forks that track upstream use --remote upstream)",
 )
 @click.option(
     "--skip-checkout",
     is_flag=True,
-    help="Keep the current checkout and toolchain; only cycle the stacks",
+    help=(
+        "Keep the current checkout and toolchain; only cycle the stacks (finish an "
+        "interrupted upgrade, or deploy a release a fork merged itself)"
+    ),
 )
 @click.option("--skip-container", is_flag=True, help="Do not rebuild the dev-container image")
 @click.option(

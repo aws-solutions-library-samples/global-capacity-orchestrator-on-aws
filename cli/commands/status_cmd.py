@@ -347,7 +347,10 @@ def _watch_loop(
 @click.option(
     "--with-nodepools",
     is_flag=True,
-    help="Include Karpenter nodepools (requires a reachable cluster API endpoint)",
+    help=(
+        "Include Karpenter nodepools (requires a reachable cluster API endpoint; private "
+        "endpoints report unavailable and point at gco nodepools list --via-ssm auto)"
+    ),
 )
 @click.option(
     "--watch",
@@ -356,7 +359,8 @@ def _watch_loop(
     metavar="SECONDS",
     help=(
         f"Re-gather and redraw every SECONDS (minimum "
-        f"{WATCH_INTERVAL_FLOOR_SECONDS}; table output only)"
+        f"{WATCH_INTERVAL_FLOOR_SECONDS}; table output only). With --with-costs the costs "
+        "section is re-fetched at most every 15 minutes and carries an as_of timestamp"
     ),
 )
 @click.option(

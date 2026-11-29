@@ -697,7 +697,7 @@ def destroy_all_orchestrated(
 
 
 @stacks.command("bootstrap")
-@click.option("--account", "-a", help="AWS account ID")
+@click.option("--account", "-a", help="AWS account ID (defaults to the active credentials)")
 @click.option("--region", "-r", required=True, help="AWS region")
 @pass_config
 def bootstrap_cdk(config: Any, account: Any, region: Any) -> None:
@@ -1887,7 +1887,13 @@ _FSX_THROUGHPUT_CHOICES: dict[str, tuple[tuple[int, ...], int]] = {
         "(default 250)"
     ),
 )
-@click.option("--compression", "-c", type=click.Choice(["LZ4", "NONE"]), default="LZ4")
+@click.option(
+    "--compression",
+    "-c",
+    type=click.Choice(["LZ4", "NONE"]),
+    default="LZ4",
+    help="Data compression type (data_compression_type)",
+)
 @click.option("--import-path", help="S3 path for data import (s3://bucket/prefix)")
 @click.option("--export-path", help="S3 path for data export (s3://bucket/prefix)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
@@ -2177,7 +2183,11 @@ def _print_pcs_status(formatter: Any, document: Mapping[str, Any]) -> None:
 
 
 @pcs_cmd.command("enable")
-@click.option("--region", "-r", help="Enable PCS for this region only (a pcs_regions overlay)")
+@click.option(
+    "--region",
+    "-r",
+    help="Enable PCS for this region only (a pcs_regions overlay instead of the global block)",
+)
 @click.option(
     "--mode",
     type=click.Choice(["managed", "existing"]),
@@ -2264,7 +2274,11 @@ def pcs_enable(
 
 
 @pcs_cmd.command("disable")
-@click.option("--region", "-r", help="Disable PCS for this region only")
+@click.option(
+    "--region",
+    "-r",
+    help="Disable PCS for this region only (a pcs_regions overlay instead of the global block)",
+)
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def pcs_disable(config: Any, region: Any, yes: bool) -> None:
@@ -2628,7 +2642,12 @@ def _print_hyperpod_status(formatter: Any, document: Mapping[str, Any]) -> None:
 
 @hyperpod_cmd.command("enable")
 @click.option(
-    "--region", "-r", help="Enable HyperPod for this region only (a hyperpod_regions overlay)"
+    "--region",
+    "-r",
+    help=(
+        "Enable HyperPod for this region only (a hyperpod_regions overlay instead of the "
+        "global block)"
+    ),
 )
 @click.option(
     "--instance-type",
@@ -2637,7 +2656,10 @@ def _print_hyperpod_status(formatter: Any, document: Mapping[str, Any]) -> None:
 @click.option(
     "--instance-count",
     type=int,
-    help="Instances in the instance group (default: 1, or as configured)",
+    help=(
+        "Instances in the instance group (default: 1, or as configured; 0 keeps the group "
+        "defined but empty)"
+    ),
 )
 @click.option(
     "--training-plan-arn",
@@ -2645,7 +2667,10 @@ def _print_hyperpod_status(formatter: Any, document: Mapping[str, Any]) -> None:
 )
 @click.option(
     "--availability-zone",
-    help="The zone the instance groups launch into (default: first EKS subnet)",
+    help=(
+        "The zone the instance groups launch into (default: the first EKS-supported "
+        "private subnet's zone)"
+    ),
 )
 @click.option("--cluster-name", help="The HyperPod cluster name (default: <project>-hyperpod)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
@@ -2745,7 +2770,14 @@ def hyperpod_enable(
 
 
 @hyperpod_cmd.command("disable")
-@click.option("--region", "-r", help="Disable HyperPod for this region only")
+@click.option(
+    "--region",
+    "-r",
+    help=(
+        "Disable HyperPod for this region only (a hyperpod_regions overlay instead of the "
+        "global block)"
+    ),
+)
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def hyperpod_disable(config: Any, region: Any, yes: bool) -> None:

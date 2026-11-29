@@ -500,7 +500,13 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
 )
 @click.option("--min-gpus", default=0, help="Minimum GPUs required")
 @click.option(
-    "--instance-type", "-i", default=None, help="Specific instance type for workload-aware scoring"
+    "--instance-type",
+    "-i",
+    default=None,
+    help=(
+        "Specific instance type for workload-aware scoring; with --backend hyperpod, "
+        "the instance group type a Region must have"
+    ),
 )
 @click.option("--gpu-count", default=0, help="Number of GPUs required")
 @click.option(
@@ -1133,7 +1139,7 @@ def list_reservations(config: Any, instance_type: Any, region: Any) -> None:
 @click.option(
     "--latest-start",
     default=None,
-    help="Latest block start date (YYYY-MM-DD or ISO datetime)",
+    help="Latest block start date (YYYY-MM-DD or ISO datetime); a date means the whole of that day",
 )
 @pass_config
 def reservation_check(
@@ -1343,7 +1349,9 @@ def _print_find_blocks_report(result: dict[str, Any]) -> None:
     "--earliest-start", default=None, help="Earliest block start (YYYY-MM-DD or ISO datetime)"
 )
 @click.option(
-    "--latest-start", default=None, help="Latest block start (YYYY-MM-DD or ISO datetime)"
+    "--latest-start",
+    default=None,
+    help="Latest block start (YYYY-MM-DD or ISO datetime); a date means the whole of that day",
 )
 @click.option(
     "--find-longest",
@@ -1528,7 +1536,7 @@ def _print_training_plans(result: dict[str, Any]) -> None:
     "--instance-type",
     "-i",
     required=True,
-    help="HyperPod instance type or alias (e.g. ml.p5.48xlarge, p5)",
+    help="HyperPod instance type or alias (e.g. ml.p5.48xlarge, p5; the ml. prefix is added when missing)",
 )
 @click.option(
     "--region",
@@ -1538,8 +1546,18 @@ def _print_training_plans(result: dict[str, Any]) -> None:
     help="Region(s) to search; repeatable (default: all deployed regions)",
 )
 @click.option("--count", "-c", default=1, type=int, help="Instances the plan must reserve")
-@click.option("--duration-hours", default=None, type=int, help="Plan duration in hours")
-@click.option("--duration-days", default=None, type=int, help="Plan duration in days")
+@click.option(
+    "--duration-hours",
+    default=None,
+    type=int,
+    help="Plan duration in hours (not with --duration-days)",
+)
+@click.option(
+    "--duration-days",
+    default=None,
+    type=int,
+    help="Plan duration in days (not with --duration-hours)",
+)
 @click.option("--start-after", default=None, help="Earliest start (YYYY-MM-DD or ISO datetime)")
 @click.option(
     "--end-before",
@@ -1609,7 +1627,11 @@ def find_training_plans(
 
 
 @capacity.command("training-plans")
-@click.option("--instance-type", "-i", help="Keep the plans reserving this instance type")
+@click.option(
+    "--instance-type",
+    "-i",
+    help="Keep the plans reserving this instance type (an alias or an ml. type)",
+)
 @click.option(
     "--region",
     "-r",
@@ -1660,11 +1682,14 @@ def list_training_plans(config: Any, instance_type: Any, regions: Any, status: A
 @click.option(
     "--gpu-count",
     type=click.IntRange(min=1),
-    help="Mark which node pools have this many whole GPUs free",
+    help="Mark which node pools have this many whole GPUs free (fits_gpu_count)",
 )
 @click.option(
     "--project",
-    help="Report this Run:ai project's quota headroom on each node pool",
+    help=(
+        "Report this Run:ai project's quota headroom on each node pool "
+        "(project_headroom_gpus, plus within_project_quota with --gpu-count)"
+    ),
 )
 @click.option(
     "--page-size",

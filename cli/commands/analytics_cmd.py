@@ -255,12 +255,22 @@ def _require_cognito_pool_id(config: Any) -> tuple[str, str]:
 
 
 @users_cmd.command("add")
-@click.option("--username", required=True, help="Cognito username to create.")
+@click.option(
+    "--username",
+    required=True,
+    help=(
+        "Cognito username to create: letters, digits and hyphens, starting and ending "
+        "with a letter or digit, 63 characters at most."
+    ),
+)
 @click.option("--email", help="Email address for the new user (optional).")
 @click.option(
     "--no-email",
     is_flag=True,
-    help="Suppress the Cognito welcome email (MessageAction=SUPPRESS).",
+    help=(
+        "Suppress the Cognito welcome email (MessageAction=SUPPRESS); hand the printed "
+        "temporary password over yourself."
+    ),
 )
 @click.option(
     "--password",
@@ -755,7 +765,10 @@ def _studio_tokens(
 @click.option(
     "--password",
     envvar="GCO_STUDIO_PASSWORD",
-    help="Password (also read from $GCO_STUDIO_PASSWORD; prompted otherwise).",
+    help=(
+        "Password (also read from $GCO_STUDIO_PASSWORD; otherwise prompted for, "
+        "without echo, on stderr)."
+    ),
 )
 @click.option(
     "--new-password",
@@ -765,8 +778,16 @@ def _studio_tokens(
         "from $GCO_STUDIO_NEW_PASSWORD; prompted on a terminal otherwise)."
     ),
 )
-@click.option("--api-url", help="Override the API Gateway base URL (otherwise auto-discovered).")
-@click.option("--open", "open_browser", is_flag=True, help="Open the URL in the default browser.")
+@click.option(
+    "--api-url",
+    help="Override the API Gateway base URL (otherwise auto-discovered from CloudFormation).",
+)
+@click.option(
+    "--open",
+    "open_browser",
+    is_flag=True,
+    help="Open the URL in the default browser after printing it.",
+)
 @pass_config
 def studio_login(
     config: Any,

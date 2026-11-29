@@ -250,13 +250,16 @@ def tasks_show(task_id: str) -> None:
     type=int,
     default=100,
     show_default=True,
-    help="Lines to show.",
+    help="Lines to show from the end of the log.",
 )
 @click.option(
     "-f",
     "--follow",
     is_flag=True,
-    help="Follow the log file (poll for new lines, like 'tail -f').",
+    help=(
+        "Follow the log file: poll it every half second for new lines, like tail -f, "
+        "until the task is no longer running."
+    ),
 )
 def tasks_tail(task_id: str, lines: int, follow: bool) -> None:
     """Print the last N lines of a task's raw output log.

@@ -66,7 +66,10 @@ def _token_option(function: Any) -> Any:
     return click.option(
         "--no-token",
         is_flag=True,
-        help="Admit any browser session without the link's access token (not recommended)",
+        help=(
+            "Admit any browser session without the link's access token (not recommended; "
+            "refused when the dashboard listens beyond loopback, as in the dev container)"
+        ),
     )(function)
 
 
@@ -474,7 +477,14 @@ def dashboard_status(config: Any) -> None:
 
 @dashboard.command("logs")
 @click.option("--follow", "-f", is_flag=True, help="Keep printing new lines")
-@click.option("--tail", "-n", type=click.IntRange(min=0), default=200, show_default=True)
+@click.option(
+    "--tail",
+    "-n",
+    type=click.IntRange(min=0),
+    default=200,
+    show_default=True,
+    help="Lines to print from the end of the log",
+)
 @pass_config
 def dashboard_logs(config: Any, follow: bool, tail: int) -> None:
     """Print the dashboard container's logs."""

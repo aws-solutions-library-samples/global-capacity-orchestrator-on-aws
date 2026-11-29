@@ -374,7 +374,8 @@ def tunnel_options(func: Any) -> Any:
         "via_ssm",
         metavar="INSTANCE_ID|auto",
         help=(
-            "Tunnel to the private API endpoint through an SSM-managed instance. "
+            "Tunnel to the private API endpoint through an SSM-managed instance "
+            "(requires the Session Manager plugin). "
             "Pass an instance id to use an existing one, or 'auto' to provision a "
             "self-terminating ephemeral bastion and tear it down afterwards. Used "
             "whenever private endpoint access is on, PUBLIC_AND_PRIVATE included."

@@ -109,6 +109,7 @@ def vector() -> None:
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def vector_status_cmd(region: str | None, output: str) -> None:
     """Show table, replica, and vector-index state."""
@@ -143,18 +144,22 @@ def vector_status_cmd(region: str | None, output: str) -> None:
 @click.option(
     "--demo",
     is_flag=True,
-    help="Ingest the checkout's docs/*.md as a self-contained demo corpus.",
+    help="Ingest the checkout's docs/*.md as a self-contained demo corpus (requires a source checkout).",
 )
 @click.option(
     "--wait",
     is_flag=True,
-    help="Wait until every uploaded document is searchable (up to 5 minutes).",
+    help=(
+        "Wait until every uploaded document is searchable (up to 5 minutes); exits 1 if "
+        "the wait times out."
+    ),
 )
 @click.option(
     "--output",
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def vector_ingest_cmd(files: tuple[Path, ...], demo: bool, wait: bool, output: str) -> None:
     """Upload FILES (.txt/.md/.jsonl) to the corpus for ingestion.
@@ -236,6 +241,7 @@ def vector_ingest_cmd(files: tuple[Path, ...], demo: bool, wait: bool, output: s
     type=click.Choice(["json", "table"]),
     default="json",
     show_default=True,
+    help="Output format.",
 )
 def vector_search_cmd(
     query: str, top_k: int, source: str | None, region: str | None, output: str
