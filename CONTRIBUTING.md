@@ -463,6 +463,29 @@ scripts/             # Utility scripts
 3. Update documentation
 4. Verify Global Accelerator integration
 
+#### New AWS Client
+
+The timeouts, retries and other botocore settings of GCO's AWS clients live in
+`gco/aws_client_config.py`, one function per kind of call, such as
+`in_cluster_lookup_config()` for a lookup an in-cluster service makes before it
+can answer. Each function returns a new `botocore.config.Config`, and its
+docstring says where it is used and why it has its values. Pass the result as
+`config=` where you create the client:
+
+```python
+boto3.client("pcs", region_name=region, config=in_cluster_lookup_config())
+```
+
+Use the function whose docstring fits the new call, or add one beside the others
+instead of building a `Config` in place: `tests/test_aws_client_config.py` fails
+on a `Config(...)` built anywhere else in `cli/`, `gco/`, `gco_mcp/` or
+`scripts/`. A new function also needs a row in that test's `NAMED_SETTINGS`
+table, which pins its exact options, and in its `CALL_SITES` table, which checks
+that a call site hands it to its client. A script that cannot import `gco`
+keeps its own `Config`, listed with the reason in the test's
+`ALLOWED_INLINE_CONFIGS`. The Lambda functions under `lambda/` are packaged on
+their own and keep their settings in their handlers.
+
 #### New CLI Command or Option
 
 The usage lines, options tables and command lists in [docs/CLI.md](docs/CLI.md)
