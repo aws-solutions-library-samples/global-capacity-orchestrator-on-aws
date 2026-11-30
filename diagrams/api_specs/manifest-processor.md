@@ -1186,7 +1186,7 @@ Example:
   },
   "name": "gpu-training-template",
   "parameters": {
-    "image": "pytorch/pytorch:latest"
+    "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"
   }
 }
 ```

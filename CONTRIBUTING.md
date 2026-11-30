@@ -1224,7 +1224,12 @@ Three pins need a step more:
   `post-helm-kubeflow-trainer-runtimes.yaml` extracts from the pinned
   `kubeflow-trainer` chart, and `.github/scripts/validate_helm_charts.py`
   fails while the two differ. Move it with a chart bump: re-extract the
-  runtime, then set the pin to its image.
+  runtime, then set the pin to its image. The pin is also the image of the
+  job template API's request example in `gco/services/api_shared.py`, which
+  `--write` moves with its copies in `docs/openapi/`, so the bump rebuilds
+  the service images. The API spec sheets quote the example too, and
+  `--write` leaves generated diagrams alone: regenerate them with
+  `python diagrams/generate.py --api-only`.
 - `ray` also names its release in `spec.rayVersion`, in
   `examples/ray-cluster.yaml` and `docs/KUBERAY.md`. Set those by hand;
   `tests/test_default_images.py` fails while one names another release.

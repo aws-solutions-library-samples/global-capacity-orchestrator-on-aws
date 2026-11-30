@@ -117,17 +117,6 @@ OTHER_TAGS: tuple[Allowed, ...] = (
         "tag pattern X.Y.Z-slim; Dependabot moves the Dockerfile's FROM line.",
         frozenset({"python"}),
     ),
-    Allowed(
-        "gco/services/api_shared.py",
-        "The job template API's request example, part of the OpenAPI documents the services serve.",
-        frozenset({"pytorch"}),
-    ),
-    Allowed(
-        "docs/openapi/*.json",
-        "Generated from the services' OpenAPI schemas, gco/services/api_shared.py's "
-        "examples among them.",
-        frozenset({"pytorch"}),
-    ),
 )
 
 #: A release number at the start of a tag: ``v0.32.0``, ``3.14.9``,

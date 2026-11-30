@@ -20,8 +20,11 @@ default container image") lists the PyTorch, Ray and MariaDB pins, which
 need a step more.
 
 The pins live in ``gco/stacks/`` because the platform service images copy
-``gco/`` without ``gco/stacks/``, so a bump does not rebuild them. The module
-uses only the standard library, so importing it costs one small file read.
+``gco/`` without ``gco/stacks/``, so a bump does not rebuild them. The PyTorch
+pin is the exception: the job template API's request example in
+``gco/services/api_shared.py``, which every service image ships, is one of its
+copies. The module uses only the standard library, so importing it costs one
+small file read.
 """
 
 from __future__ import annotations
