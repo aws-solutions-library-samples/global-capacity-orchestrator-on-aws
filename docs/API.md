@@ -2065,7 +2065,7 @@ POST /api/v1/templates
 gco templates create job.yaml --name gpu-training-template -d "GPU training template"
 
 # With default parameters
-gco templates create job.yaml -n my-template -p image=pytorch:latest -p gpus=4
+gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime -p gpus=4
 ```
 
 **Request Body:**
