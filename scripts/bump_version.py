@@ -4,7 +4,8 @@ Version bump script for GCO.
 
 The authoritative version lives in the top-level ``VERSION`` file so that
 shell scripts, Dockerfiles, and CI workflows can read it without importing
-Python. This script keeps the release version and maintained exact-ref examples in sync:
+Python. This script keeps the release version and maintained exact-ref examples
+in sync, and dates the upgrade notes written for the release:
 
 - ``VERSION``                  (source of truth, plain text: ``MAJOR.MINOR.PATCH``)
 - ``gco/_version.py``          (mirrors VERSION as ``__version__``)
@@ -14,6 +15,11 @@ Python. This script keeps the release version and maintained exact-ref examples 
 - ``README.md``                (one-click MCP install buttons whose deep links embed
                                 the release ref URL-encoded and base64-encoded; the
                                 whole marked block is regenerated, not regex-patched)
+- ``docs/UPGRADING.md``        (a note under "Release notes for running deployments"
+                                written before its release opens with
+                                ``Since the release after vX.Y.Z.``; that first line
+                                becomes ``Since v<new version>.``, and the phrase
+                                anywhere else stays as written)
 
 ``gco._version.__version__`` reads its value at import time and should always
 match ``VERSION`` on a clean checkout.
@@ -42,6 +48,7 @@ import json
 import re
 import sys
 import urllib.parse
+from collections.abc import Sequence
 from pathlib import Path
 
 # File paths relative to project root
@@ -52,6 +59,17 @@ CLI_INIT_FILE = PROJECT_ROOT / "cli" / "__init__.py"
 MCP_README_FILE = PROJECT_ROOT / "gco_mcp" / "README.md"
 ANALYTICS_DOC_FILE = PROJECT_ROOT / "docs" / "ANALYTICS.md"
 ROOT_README_FILE = PROJECT_ROOT / "README.md"
+UPGRADING_FILE = PROJECT_ROOT / "docs" / "UPGRADING.md"
+
+# The section of docs/UPGRADING.md whose notes each open with the release they
+# first ship in, on the first line under their ``###`` heading
+# (tests/test_upgrade_notes_versioned.py holds every note to it).
+RELEASE_NOTES_SECTION = "## Release notes for running deployments"
+# That first line: ``Since vX.Y.Z.``, or ``Since the release after vX.Y.Z.``
+# (the latest tag) until the release that ships the note is cut.
+SINCE_LINE = re.compile(r"Since (?:the release after )?v(?P<version>\d+\.\d+\.\d+)\.")
+UNRELEASED_SINCE_LINE = re.compile(r"Since the release after v\d+\.\d+\.\d+\.")
+_FENCE = re.compile(r"^\s*(```|~~~)")
 
 # Markers delimiting the auto-generated one-click MCP install table in the
 # top-level README. Everything between them is owned by this script.
@@ -235,6 +253,103 @@ def update_root_readme_install_table(version: str, dry_run: bool = False) -> Non
     print(f"  ✓ Updated {ROOT_README_FILE.relative_to(PROJECT_ROOT)}")
 
 
+def release_note_first_lines(lines: Sequence[str]) -> list[tuple[str, int | None]]:
+    """``(heading, index of the first non-blank line under it)`` for every upgrade note.
+
+    The notes are the ``###`` headings of :data:`RELEASE_NOTES_SECTION`, up to
+    the next ``##`` heading, outside fenced code blocks; the index is ``None``
+    for a heading with no line under it.
+
+    Raises:
+        ValueError: If ``lines`` has no :data:`RELEASE_NOTES_SECTION` line.
+    """
+    try:
+        start = lines.index(RELEASE_NOTES_SECTION)
+    except ValueError:
+        raise ValueError(f"no {RELEASE_NOTES_SECTION!r} line") from None
+    notes: list[tuple[str, int | None]] = []
+    fence = ""
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        opened = _FENCE.match(line)
+        if opened and (not fence or opened.group(1) == fence):
+            fence = "" if fence else opened.group(1)
+            continue
+        if fence:
+            continue
+        if line.startswith("## "):
+            break
+        if line.startswith("### "):
+            first = next(
+                (below for below in range(index + 1, len(lines)) if lines[below].strip()), None
+            )
+            notes.append((line.removeprefix("### "), first))
+    return notes
+
+
+def release_notes(text: str) -> list[tuple[str, str]]:
+    """``(heading, first non-blank line under it)`` for every upgrade note in ``text``."""
+    lines = text.splitlines()
+    return [
+        (heading, "" if first is None else lines[first])
+        for heading, first in release_note_first_lines(lines)
+    ]
+
+
+def date_unreleased_upgrade_notes(text: str, version: str) -> tuple[str, int]:
+    """``text`` with each note's ``Since the release after vX.Y.Z.`` line made ``Since v<version>.``.
+
+    Returns the new text and how many notes changed. Only the first line
+    under a note's heading changes; every other line, line endings included,
+    is kept as it is.
+    """
+    bare = text.splitlines()
+    lines = text.splitlines(keepends=True)
+    dated = 0
+    for _heading, first in release_note_first_lines(bare):
+        if first is not None and UNRELEASED_SINCE_LINE.fullmatch(bare[first]):
+            lines[first] = f"Since v{version}." + lines[first][len(bare[first]) :]
+            dated += 1
+    return "".join(lines), dated
+
+
+def update_upgrade_notes(version: str, dry_run: bool = False) -> None:
+    """Date the upgrade notes this release ships: ``Since v<version>.``.
+
+    A note written before its release is cut opens with ``Since the release
+    after vX.Y.Z.``, naming the latest tag (CONTRIBUTING.md); this bump cuts
+    that release.
+    """
+    path = UPGRADING_FILE.relative_to(PROJECT_ROOT)
+    content = UPGRADING_FILE.read_text(encoding="utf-8", newline="")
+    try:
+        new_content, dated = date_unreleased_upgrade_notes(content, version)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}; its upgrade notes cannot be dated.") from exc
+    if not dated:
+        print(f'  - {path}: no upgrade note opens "Since the release after vX.Y.Z."')
+        return
+    notes = f"{dated} upgrade note{'' if dated == 1 else 's'}"
+    if dry_run:
+        print(f'  [dry-run] Would update {path} ({notes} to open "Since v{version}.")')
+        return
+    UPGRADING_FILE.write_text(new_content, encoding="utf-8", newline="")
+    print(f'  ✓ Updated {path} ({notes} now open "Since v{version}.")')
+
+
+def version_locations() -> list[tuple[Path, str]]:
+    """Every tracked file the bump writes, with what it holds there; ``VERSION`` first."""
+    return [
+        (VERSION_FILE, "source of truth"),
+        (VERSION_PY, ""),
+        (CLI_INIT_FILE, ""),
+        (MCP_README_FILE, "MCP launch refs"),
+        (ANALYTICS_DOC_FILE, "Studio CLI install ref"),
+        (ROOT_README_FILE, "MCP install buttons"),
+        (UPGRADING_FILE, 'upgrade notes\' "Since the release after" lines'),
+    ]
+
+
 def bump_version(bump_type: str) -> str:
     """Bump version based on type (major, minor, patch)."""
     current = get_version()
@@ -256,7 +371,7 @@ def bump_version(bump_type: str) -> str:
 
 
 def set_version(version: str, dry_run: bool = False) -> None:
-    """Update the source version, Python mirrors, and documented launch refs."""
+    """Update the source version, Python mirrors, documented launch refs, and upgrade notes."""
     action = "Would update" if dry_run else "Updating"
     print(f"\n{action} version to {version}:")
     update_version_file(version, dry_run)
@@ -265,6 +380,7 @@ def set_version(version: str, dry_run: bool = False) -> None:
     update_mcp_readme_release_refs(version, dry_run)
     update_analytics_doc_release_ref(version, dry_run)
     update_root_readme_install_table(version, dry_run)
+    update_upgrade_notes(version, dry_run)
 
 
 def main() -> None:
@@ -275,12 +391,8 @@ def main() -> None:
     if len(args) < 1:
         print(f"Current version: {get_version()}")
         print("\nVersion locations:")
-        print(f"  - {VERSION_FILE.relative_to(PROJECT_ROOT)}  (source of truth)")
-        print(f"  - {VERSION_PY.relative_to(PROJECT_ROOT)}")
-        print(f"  - {CLI_INIT_FILE.relative_to(PROJECT_ROOT)}")
-        print(f"  - {MCP_README_FILE.relative_to(PROJECT_ROOT)}  (MCP launch refs)")
-        print(f"  - {ANALYTICS_DOC_FILE.relative_to(PROJECT_ROOT)}  (Studio CLI install ref)")
-        print(f"  - {ROOT_README_FILE.relative_to(PROJECT_ROOT)}  (MCP install buttons)")
+        for path, holds in version_locations():
+            print(f"  - {path.relative_to(PROJECT_ROOT)}" + (f"  ({holds})" if holds else ""))
         return
 
     bump_type = args[0]
@@ -297,10 +409,10 @@ def main() -> None:
     else:
         print(f"\n✓ Bumped version: {old_version} -> {new_version}")
         print("\nTo complete the release PR:")
-        print(
-            "  git add VERSION gco/_version.py cli/__init__.py gco_mcp/README.md "
-            "docs/ANALYTICS.md README.md"
+        staged = " ".join(
+            path.relative_to(PROJECT_ROOT).as_posix() for path, _ in version_locations()
         )
+        print(f"  git add {staged}")
         print(f"  git commit -m 'Release v{new_version}'")
         print("  git push -u origin HEAD")
         print(

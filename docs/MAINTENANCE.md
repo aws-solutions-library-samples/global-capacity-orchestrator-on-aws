@@ -979,6 +979,9 @@ Semantic Versioning (`MAJOR.MINOR.PATCH`). `VERSION` is the source of truth;
 (`version = {attr = "gco._version.__version__"}`). `gco_mcp` reports the same
 version, so there is no second number to bump.
 
+The bump also dates the upgrade notes written for the release: in `docs/UPGRADING.md`, a note's first line `Since the release after v<latest tag>.` becomes `Since v<new version>.`.
+`python scripts/bump_version.py` with no argument lists every file it writes.
+
 ### Cadence
 
 Releases are cut **on demand**, not on a calendar — ship when a change set

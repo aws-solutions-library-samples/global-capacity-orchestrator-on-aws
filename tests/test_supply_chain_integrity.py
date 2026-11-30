@@ -2108,21 +2108,44 @@ def test_incomplete_reports_do_not_claim_zero_count_surfaces_are_current() -> No
     assert "Zero-count surfaces are provisional, not confirmed current." in scanner
 
 
+def _version_bump_outputs() -> set[str]:
+    """Every tracked file ``scripts/bump_version.py`` writes, as a release stages it."""
+    from scripts import bump_version
+
+    return {
+        path.relative_to(bump_version.PROJECT_ROOT).as_posix()
+        for path, _holds in bump_version.version_locations()
+    }
+
+
 def test_release_stage_one_commits_every_version_bump_output() -> None:
-    """The workflow must stage every tracked file the bumper maintains."""
+    """The workflow must stage every tracked file the bumper maintains, each by name, so
+    ``git diff --exit-code`` still fails on a file the bumper changed and nothing staged."""
     step = _workflow_step(".github/workflows/release.yml", "Push release branch")
     matches = re.findall(r"^\s*git add (.+)$", step, re.MULTILINE)
 
     assert len(matches) == 1
-    assert set(matches[0].split()) == {
+    assert set(matches[0].split()) == _version_bump_outputs()
+    assert _version_bump_outputs() == {
         "VERSION",
         "README.md",
         "gco/_version.py",
         "cli/__init__.py",
         "gco_mcp/README.md",
         "docs/ANALYTICS.md",
+        "docs/UPGRADING.md",
     }
     assert step.index("git add ") < step.index("git diff --exit-code") < step.index("git commit ")
+
+
+def test_the_manual_release_stages_every_version_bump_output() -> None:
+    """CONTRIBUTING.md's release without stage 1 commits everything the bumper wrote."""
+    manual = _read("CONTRIBUTING.md").split("#### Manual Release (Alternative)", 1)[1]
+    section = re.split(r"\n#{2,} ", manual, maxsplit=1)[0]
+    staged = re.findall(r"^git add (.+)$", section, re.MULTILINE)
+
+    assert len(staged) == 1
+    assert set(staged[0].split()) == _version_bump_outputs()
 
 
 def test_release_stage_one_never_writes_to_main() -> None:

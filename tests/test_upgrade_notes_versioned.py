@@ -3,52 +3,32 @@
 The first line under each ``###`` note heading of that section is
 ``Since vX.Y.Z.``, so an operator can tell which notes are new since the
 release a deployment runs. A note written before its release is tagged says
-``Since the release after vX.Y.Z.``, naming the latest tag. Either way the
-version is no newer than ``VERSION``, and where the checkout has its release
-tags (a clone does; CI's one-commit checkout does not) it is one of them, or
-the ``VERSION`` a release pull request prepares.
+``Since the release after vX.Y.Z.``, naming the latest tag, and
+``scripts/bump_version.py`` rewrites that line to ``Since v<new version>.``
+when the release is cut; the notes are read with the same parser the bump
+uses. Either way the version is no newer than ``VERSION``, and where the
+checkout has its release tags (a clone does; CI's one-commit checkout does
+not) it is one of them, or the ``VERSION`` a release pull request prepares.
 """
 
 from __future__ import annotations
 
-import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from scripts.bump_version import RELEASE_NOTES_SECTION as SECTION
+from scripts.bump_version import SINCE_LINE as SINCE
+from scripts.bump_version import release_notes
+
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs" / "UPGRADING.md"
-SECTION = "## Release notes for running deployments"
-SINCE = re.compile(r"Since (?:the release after )?v(?P<version>\d+\.\d+\.\d+)\.")
-FENCE = re.compile(r"^\s*(```|~~~)")
 HOW = (
     "Add the line under the heading: 'Since vX.Y.Z.' with the first release "
     "that carries the note, or 'Since the release after vX.Y.Z.' with the "
     "latest tag while the note's release is not tagged yet."
 )
-
-
-def release_notes(text: str) -> list[tuple[str, str]]:
-    """``(heading, first non-blank line under it)`` for every note of the section."""
-    lines = text.splitlines()
-    start = lines.index(SECTION)
-    notes: list[tuple[str, str]] = []
-    fence = ""
-    for index in range(start + 1, len(lines)):
-        line = lines[index]
-        opened = FENCE.match(line)
-        if opened and (not fence or opened.group(1) == fence):
-            fence = "" if fence else opened.group(1)
-            continue
-        if fence:
-            continue
-        if line.startswith("## "):
-            break
-        if line.startswith("### "):
-            first = next((below for below in lines[index + 1 :] if below.strip()), "")
-            notes.append((line.removeprefix("### "), first))
-    return notes
 
 
 def _release(version: str) -> tuple[int, ...]:
@@ -167,3 +147,7 @@ def test_release_notes_reads_only_the_section_and_skips_code() -> None:
         ("First note", "Since v1.2.3."),
         ("Second note", "Body without the line."),
     ]
+
+
+def test_a_note_at_the_end_with_nothing_under_it_has_an_empty_first_line() -> None:
+    assert release_notes(f"{SECTION}\n### Last note\n\n") == [("Last note", "")]

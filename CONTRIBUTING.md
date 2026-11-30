@@ -1049,7 +1049,8 @@ Paragraphs already wrapped at a fixed width can stay as they are.
 Text a generator writes, between a pair of BEGIN and END marker comments or in a file whose header says it is generated, is changed in the generator's source and then regenerated.
 
 A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
-Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag.
+Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag, and leave it: `scripts/bump_version.py` rewrites that line to `Since v<new version>.` when the release is cut.
+It rewrites only that first line of a note, so the phrase in a note's prose stays as written.
 `tests/test_upgrade_notes_versioned.py` fails for a note without the line.
 
 ## Code Review Guidelines
@@ -1102,9 +1103,12 @@ including the release automation, pushes to it directly.
 2. Click "Run workflow" on `main`, pick the bump type (`patch`, `minor`, or
    `major`), and run it.
 3. Stage 1 (`release.yml`) bumps the version files on a `release/vX.Y.Z`
-   branch, opens a pull request titled `Release vX.Y.Z`, and dispatches the
-   PR-gating CI workflows against that branch (required checks appear on the
-   PR as those runs finish).
+   branch, dates the upgrade notes written for the release (in
+   `docs/UPGRADING.md`, a note's first line
+   `Since the release after v<latest tag>.` becomes `Since vX.Y.Z.`), opens
+   a pull request titled `Release vX.Y.Z`, and dispatches the PR-gating CI
+   workflows against that branch (required checks appear on the PR as those
+   runs finish).
 4. Review, approve, and **squash-merge** the release PR. Squash keeps the
    merge commit subject `Release vX.Y.Z (#N)`, which stage 2 verifies before
    tagging.
@@ -1130,7 +1134,7 @@ git checkout -b release/v1.2.3 main
 python scripts/bump_version.py patch  # or minor/major
 
 # Commit and open the PR (title must stay "Release v1.2.3")
-git add VERSION README.md gco/_version.py cli/__init__.py gco_mcp/README.md docs/ANALYTICS.md
+git add VERSION README.md gco/_version.py cli/__init__.py gco_mcp/README.md docs/ANALYTICS.md docs/UPGRADING.md
 git commit -m "Release v1.2.3"
 git push -u origin release/v1.2.3
 gh pr create --base main --title "Release v1.2.3" \
