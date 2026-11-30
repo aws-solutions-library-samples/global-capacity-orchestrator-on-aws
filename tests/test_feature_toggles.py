@@ -691,6 +691,23 @@ _LEFT_OUT = {
 #: Stands for a key the getter does not resolve.
 _ABSENT = "<not resolved by ConfigLoader>"
 
+#: The cdk.json key of each block whose defaults hold sub-blocks, which ConfigLoader
+#: merges over the default sub-blocks one by one.
+_SUB_BLOCK_KEYS = {
+    "_ANALYTICS_DEFAULTS": "analytics_environment",
+    "_CLUSTER_OBSERVABILITY_DEFAULTS": "cluster_observability",
+}
+
+
+def _sub_blocks() -> list[object]:
+    """``(defaults, block, sub-block)`` for every sub-block of ``_SUB_BLOCK_KEYS``."""
+    return [
+        pytest.param(defaults, block, key, id=f"{block}.{key}")
+        for defaults, block in sorted(_SUB_BLOCK_KEYS.items())
+        for key, value in getattr(feature_toggles, defaults).items()
+        if isinstance(value, dict)
+    ]
+
 
 def _loader(**blocks: object) -> ConfigLoader:
     """A ConfigLoader on the smallest context it accepts, with ``blocks`` set over it."""
@@ -716,6 +733,32 @@ class TestDefaultsAreTheConfigLoaders:
         resolved = getattr(_loader(), _LOADER_GETTERS[defaults])()
         assert {key: resolved.get(key, _ABSENT) for key in cli_defaults} == cli_defaults
         assert set(resolved) - set(cli_defaults) == set(_LEFT_OUT.get(defaults, {}))
+
+    def test_every_block_with_sub_blocks_is_compared_sub_block_by_sub_block(self) -> None:
+        holding = {
+            name
+            for name in _LOADER_GETTERS
+            if any(isinstance(value, dict) for value in getattr(feature_toggles, name).values())
+        }
+        assert holding == set(_SUB_BLOCK_KEYS)
+
+    @pytest.mark.parametrize(("defaults", "block", "sub_block"), _sub_blocks())
+    def test_a_sub_block_written_in_part_keeps_the_defaults_it_leaves_out(
+        self, defaults: str, block: str, sub_block: str, tmp_path: Path
+    ) -> None:
+        """``gco monitoring status`` used to show ``prometheus: {retention: 30d}`` alone, without
+        the 50Gi volume the deployment gives Prometheus.
+        """
+        cli_defaults = getattr(feature_toggles, defaults)
+        default_sub_block = cli_defaults[sub_block]
+        last = list(default_sub_block)[-1]
+        written = {sub_block: {last: default_sub_block[last]}}
+        cdk_path = tmp_path / "cdk.json"
+        cdk_path.write_text(json.dumps({"context": {block: written}}), encoding="utf-8")
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
+            shown = feature_toggles._get_feature_config(block, cli_defaults)
+        resolved = getattr(_loader(**{block: written}), _LOADER_GETTERS[defaults])()
+        assert shown[sub_block] == resolved[sub_block] == default_sub_block
 
     @pytest.mark.parametrize(
         ("command", "getter", "new_key"),

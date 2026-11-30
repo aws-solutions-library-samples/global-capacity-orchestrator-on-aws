@@ -156,6 +156,11 @@ def _get_feature_config(
 ) -> dict[str, Any]:
     """Get configuration for a toggleable feature from cdk.json.
 
+    The global block over ``default_config``, as ConfigLoader layers them:
+    a sub-block the block writes (``cluster_observability.prometheus``) is
+    merged over its default one, so a nested key it leaves out keeps its
+    default. A Region's overlay patches the result.
+
     Args:
         feature_key: The cdk.json context key (e.g. "valkey", "aurora_pgvector").
         default_config: Default configuration values when the key is missing.
@@ -174,18 +179,22 @@ def _get_feature_config(
         cdk_config = json.load(f)
 
     global_config = cdk_config.get("context", {}).get(feature_key, default_config)
+    over_defaults = {**default_config, **global_config}
+    for key, default in default_config.items():
+        if isinstance(default, dict) and isinstance(global_config.get(key), dict):
+            over_defaults[key] = {**default, **global_config[key]}
 
     if region:
         region_key = f"{feature_key}_regions"
         region_overrides = cdk_config.get("context", {}).get(region_key, {})
         if region in region_overrides:
             # The overlay patches the global block, which keeps its defaults.
-            merged = {**default_config, **global_config, **region_overrides[region]}
+            merged = {**over_defaults, **region_overrides[region]}
             merged["region"] = region
             merged["is_region_specific"] = True
             return merged
 
-    result = {**default_config, **global_config}
+    result = over_defaults
     result["is_region_specific"] = False
     return result
 
