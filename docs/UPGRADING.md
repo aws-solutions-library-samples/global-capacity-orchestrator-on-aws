@@ -65,6 +65,8 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The keep-warm GPU pool](#the-keep-warm-gpu-pool)
   - [Log groups earlier upgrades left behind](#log-groups-earlier-upgrades-left-behind)
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
+  - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
+  - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [Errors the CLI's Python modules raise](#errors-the-clis-python-modules-raise)
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
