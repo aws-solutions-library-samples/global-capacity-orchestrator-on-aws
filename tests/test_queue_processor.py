@@ -488,6 +488,32 @@ class TestProcessOneMessage:
         qp.apply_manifest = MagicMock(return_value=self._result(qp, apply_status))
         return qp, mock_sqs
 
+    def test_each_pass_bounds_its_sqs_client_above_the_long_poll(self):
+        """A pass builds its client with a bounded ``Config`` of its own.
+
+        3-second connect and 15-second read timeouts and four attempts in
+        standard mode (``job_queue_consumer_config``), not botocore's 60-second
+        timeouts and five legacy attempts, which outlasted the Job's 300-second
+        deadline on an unreachable SQS. The read timeout stays above the
+        receive's long poll, so an empty poll is answered before it.
+        """
+        qp, sqs = self._setup([_job()])
+        assert qp.process_one_message() is True
+        assert qp.process_one_message() is True
+
+        calls = qp.boto3.client.call_args_list
+        assert [call.args for call in calls] == [("sqs",), ("sqs",)]
+        assert [call.kwargs["region_name"] for call in calls] == ["us-east-1"] * 2
+        first, second = (call.kwargs["config"] for call in calls)
+        assert (first.connect_timeout, first.read_timeout, first.retries) == (
+            3,
+            15,
+            {"max_attempts": 3, "mode": "standard"},
+        )
+        assert first.read_timeout > sqs.receive_message.call_args.kwargs["WaitTimeSeconds"]
+        assert second is not first
+        assert second.retries is not first.retries
+
     def test_success(self):
         qp, sqs = self._setup([_job()])
         assert qp.process_one_message() is True
@@ -762,6 +788,26 @@ class TestDrainAfterConfigFailure:
         qp.JobStore = MagicMock()
         qp.JobStore.return_value.record_job_failure.return_value = True
         return qp, qp.boto3.client.return_value
+
+    def test_each_drain_bounds_its_sqs_client_above_the_long_poll(self, monkeypatch):
+        """The drain's client gets the same bounded ``Config`` as a normal pass, its own each time."""
+        qp, sqs = self._qp(monkeypatch)
+        sqs.receive_message.return_value = _sqs_resp([_job()], receive_count=1)
+
+        assert qp.drain_one_message_after_config_failure("boom")
+        assert qp.drain_one_message_after_config_failure("boom")
+
+        calls = qp.boto3.client.call_args_list
+        assert [call.args for call in calls] == [("sqs",), ("sqs",)]
+        first, second = (call.kwargs["config"] for call in calls)
+        assert (first.connect_timeout, first.read_timeout, first.retries) == (
+            3,
+            15,
+            {"max_attempts": 3, "mode": "standard"},
+        )
+        assert first.read_timeout > sqs.receive_message.call_args.kwargs["WaitTimeSeconds"]
+        assert second is not first
+        assert second.retries is not first.retries
 
     def test_drains_one_message_with_record(self, monkeypatch):
         qp, sqs = self._qp(monkeypatch)

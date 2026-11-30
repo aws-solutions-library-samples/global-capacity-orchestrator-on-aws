@@ -51,6 +51,7 @@ __all__ = [
     "cost_report_bucket_config",
     "in_cluster_lookup_config",
     "in_cluster_store_config",
+    "job_queue_consumer_config",
     "live_validation_retry_config",
     "synth_availability_zone_lookup_config",
     "teardown_price_lookup_config",
@@ -198,6 +199,31 @@ def in_cluster_store_config() -> Config:
     return Config(
         connect_timeout=3,
         read_timeout=10,
+        retries={"max_attempts": 3, "mode": "standard"},
+    )
+
+
+def job_queue_consumer_config() -> Config:
+    """The queue processor's SQS calls on its Region's job queue.
+
+    ``process_one_message`` and ``drain_one_message_after_config_failure``
+    (``gco/services/queue_processor.py``) run in a pod of the KEDA ScaledJob,
+    whose Job has 300 seconds for all its pods (``activeDeadlineSeconds`` in
+    ``lambda/kubectl-applier-simple/manifests/post-helm-sqs-consumer.yaml``):
+    one ``ReceiveMessage`` that long-polls for up to 5 seconds
+    (``WaitTimeSeconds``), then a ``DeleteMessage`` once the job is applied or
+    recorded. With botocore's defaults (five attempts with 60-second timeouts)
+    one call to an unreachable endpoint outlasted the Job. The read timeout is
+    the long poll plus the 10 seconds the other in-cluster calls get, so an
+    empty poll is answered well before it: a receive that stops waiting before
+    SQS answers leaves any message SQS returned invisible until the visibility
+    timeout ends, and counts that receive toward the dead-letter limit. The
+    3-second connect timeout and four attempts in standard mode let a pod that
+    cannot reach SQS fail in under 20 seconds, and the Job start another.
+    """
+    return Config(
+        connect_timeout=3,
+        read_timeout=15,
         retries={"max_attempts": 3, "mode": "standard"},
     )
 
