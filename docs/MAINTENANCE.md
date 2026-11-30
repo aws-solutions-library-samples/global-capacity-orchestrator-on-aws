@@ -488,7 +488,11 @@ To act on the report:
    emulator) moves both halves: the new tag and that tag's manifest-list
    digest (`skopeo inspect --raw docker://<image>:<tag> | sha256sum`). A
    **committed digest does not match the tag** row means upstream re-pushed
-   the tag; find out what changed before refreshing the digest. A default
+   the tag; find out what changed before refreshing the digest. The TLS
+   sidecar's Python image (`ENDPOINT_TLS_PROXY_IMAGE` in
+   `gco/services/inference_monitor_tls.py`) and the Slurm smoke Job's copy of
+   it move together, tag and digest: `lint:pins:consistency` fails while they
+   differ. A default
    image (the vLLM, SGLang and Triton serving images, the Python, BusyBox,
    CUDA and Neuron monitor images of the example Jobs, and the PyTorch, Ray
    and MariaDB images) is one edit of `gco/stacks/default_images.json`

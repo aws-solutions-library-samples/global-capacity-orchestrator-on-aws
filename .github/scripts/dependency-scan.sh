@@ -2399,8 +2399,9 @@ CI_TOOLING_COUNT="$(wc -l < "$CI_TOOLING_RESULTS" 2>/dev/null | tr -d ' ')"
 # ruff and the other pre-commit hooks against their package pins, the Python
 # series and the Node.js major, npm, the CDK CLI, workflow env pins, Helm and
 # kubectl, the kind steps, the kubernetes client against cdk.json, exact
-# [build-system] requires, per-Lambda requirements and image digests (its
-# docstring names every source). lint:pins:consistency runs the same script
+# [build-system] requires, per-Lambda requirements, the TLS sidecar's image
+# against its smoke-manifest copy, and image digests (its docstring names
+# every source). lint:pins:consistency runs the same script
 # on every pull request, so a row here is a standing reminder (the client
 # one minor behind the cluster) or drift that reached the branch without
 # that job. --format rows prints what|pinned values and exits 0 whenever it

@@ -966,6 +966,9 @@ LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"
 PY
     printf '# the stack reads its pins from constants.py\n' > "$root/gco/stacks/regional_stack.py"
     printf 'AWS_CLI_IMAGE = "public.ecr.aws/aws-cli/aws-cli:2.36.41@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
+    # The TLS sidecar's image, split across two literals as the real constant
+    # is; the Slurm smoke Job below carries its Docker Hub copy.
+    printf 'ENDPOINT_TLS_PROXY_IMAGE = (\n    "public.ecr.aws/docker/library/python:3.14.9-slim@"\n    "sha256:%s"\n)\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_tls.py"
     printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\n' > "$root/gco/slurm_config.py"
     # The AWS PCS pins the scan reads without importing: the lifecycle
     # scripts beside CDK code, the annotated tuple and nested default, and
@@ -1137,6 +1140,7 @@ YAML
     printf 'kind: Function\nspec:\n  package:\n    xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5@sha256:%s\n' "$DIGEST_B" > "$root/lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml"
     printf 'kind: Job\nspec:\n  containers:\n    - image: rayproject/ray:2.58.0\n    - image: busybox:latest\n' > "$root/examples/ray-job.yaml"
     printf 'kind: Pod\nspec:\n  containers:\n    - image: public.ecr.aws/docker/library/busybox:1.38.0@sha256:%s\n' "$DIGEST_B" > "$root/scripts/live_release_validation/manifests/smoke.yaml"
+    printf 'kind: Job\nspec:\n  containers:\n    - image: docker.io/library/python:3.14.9-slim@sha256:%s\n' "$DIGEST_A" > "$root/scripts/live_release_validation/manifests/slurm-smoke.yaml"
     cat > "$root/.pre-commit-config.yaml" <<'YAML'
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -1739,6 +1743,7 @@ YAML
     # installer; KUBECTL_VERSION disagreeing between Dockerfile.dev and installer;
     # CALICO_VERSION pinned twice; a non-exact build-system pin; a Lambda
     # requirements copy behind pyproject; the same digest tag pinned twice;
+    # the Slurm smoke Job's Python image refreshed without the TLS sidecar's;
     # a kubernetes Python client one minor behind cdk.json (in the lock too,
     # so only the skew row fires, not lockfile freshness).
     sed -i.bak 's/rev: v0.16.5/rev: v0.17.0/' "$root/.pre-commit-config.yaml"
@@ -1758,7 +1763,8 @@ YAML
     printf 'boto3==1.40.0\nkubernetes==36.0.3\nruff==0.16.5\n' > "$root/requirements-lock.txt"
     printf 'boto3==1.39.0\n' > "$root/lambda/helm-installer/requirements.txt"
     printf 'kind: Pod\nspec:\n  containers:\n    - image: public.ecr.aws/docker/library/busybox:1.38.0@sha256:%s\n' "$DIGEST_A" > "$root/scripts/live_release_validation/manifests/second.yaml"
-    rm -f "$root"/*.bak "$root"/.pre-commit-config.yaml.bak
+    sed -i.bak "s/@sha256:${DIGEST_A}/@sha256:${DIGEST_B}/" "$root/scripts/live_release_validation/manifests/slurm-smoke.yaml"
+    rm -f "$root"/*.bak "$root"/.pre-commit-config.yaml.bak "$root"/scripts/live_release_validation/manifests/*.bak
     build_catalog "$root"
     run_scan "$root"
 
@@ -1779,13 +1785,14 @@ YAML
     grep -qF -- "| kubernetes Python client (pyproject.toml / cdk.json) | kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI |" "$(report_path)"
     [[ "$output" == *"  - Lambda runtime pins: lambda/helm-installer/requirements.txt: boto3==1.39.0 must match pyproject.toml 1.40.0"* ]]
     [[ "$output" == *"  - Image digest copies: public.ecr.aws/docker/library/busybox: tag 1.38.0 has 2 digests: 11111111… in scripts/live_release_validation/manifests/second.yaml, 22222222… in scripts/live_release_validation/manifests/smoke.yaml"* ]]
+    [[ "$output" == *"  - ENDPOINT_TLS_PROXY_IMAGE (TLS sidecar / smoke manifests): python:3.14.9-slim@sha256:${DIGEST_A} in gco/services/inference_monitor_tls.py ENDPOINT_TLS_PROXY_IMAGE; python:3.14.9-slim@sha256:${DIGEST_B} in scripts/live_release_validation/manifests/slurm-smoke.yaml"* ]]
     grep -qx 'has_drift=true' "$GITHUB_OUTPUT"
     grep -qF -- "## Version Consistency" "$(report_path)"
     grep -qF -- "| Lambda runtime pins | lambda/helm-installer/requirements.txt: boto3==1.39.0 must match pyproject.toml 1.40.0 |" "$(report_path)"
-    [[ "$output" == *"Version consistency:      12"* ]]
+    [[ "$output" == *"Version consistency:      13"* ]]
     local findings
     findings="$(findings_path)"
-    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "12" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "13" ]
     [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / dev container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.dev ARG NPM_VERSION" ]
 }
 
