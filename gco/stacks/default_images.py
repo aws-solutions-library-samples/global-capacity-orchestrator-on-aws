@@ -1,18 +1,23 @@
 """The default container images that GCO's code, examples and docs name.
 
 ``default_images.json`` beside this module pins each image that is repeated
-across the tree: the vLLM, SGLang and Triton serving images, and the Python,
-BusyBox, CUDA and Neuron monitor images of the example Jobs. Code reads a pin
-through :func:`default_image`. The copies that cannot import it (the YAML
-examples, the Markdown, the demo and client scripts, and the docstrings and
-help text that show an image) are kept on the pinned tags by
+across the tree: the vLLM, SGLang and Triton serving images; the Python,
+BusyBox, CUDA and Neuron monitor images of the example Jobs; the PyTorch image
+of the shipped Kubeflow Trainer runtime and the training examples; the Ray
+image of the RayCluster example; and the MariaDB image of the Slurm
+accounting database and its backup. Code reads a pin through
+:func:`default_image`. The copies that cannot import it (the YAML examples and
+kubectl-applier manifests, the Markdown, the demo and client scripts, and the
+docstrings and help text that show an image) are kept on the pinned tags by
 ``scripts/sync_image_refs.py``, and ``tests/test_default_images.py`` fails
 while one differs. The monthly dependency scan reads the file to report a
 newer upstream tag (``extract_default_images`` in
 ``.github/scripts/lib_dependency_scan.sh``).
 
 Bumping an image is one edit of the JSON file followed by
-``python scripts/sync_image_refs.py --write``.
+``python scripts/sync_image_refs.py --write``; CONTRIBUTING.md ("Bumping a
+default container image") lists the PyTorch, Ray and MariaDB pins, which
+need a step more.
 
 The pins live in ``gco/stacks/`` because the platform service images copy
 ``gco/`` without ``gco/stacks/``, so a bump does not rebuild them. The module

@@ -44,7 +44,7 @@ decisions.
 | When the scan flags an epoch older than 45 days (or [Trivy](https://trivy.dev/) finds an OS CVE) | Bump the base-image security epoch | `deps-scan` **Base-image Security Epochs** row |
 | ~30 days before a suppression `exp:` date | Renew or drop the CVE suppression | `deps-scan` **Suppression Expiries** row |
 | When the scan flags a newer same-family model | Bump the Bedrock default model pin | `deps-scan` **Bedrock default model** row |
-| When the scan flags a newer default image (vLLM, SGLang, Triton, or an example Job's Python, BusyBox, CUDA or Neuron monitor image) | Bump its pin in `gco/stacks/default_images.json`, then run `python scripts/sync_image_refs.py --write` ([Routine dependency bumps](#routine-dependency-bumps)) | `deps-scan` **Docker Images** row |
+| When the scan flags a newer default image (vLLM, SGLang, Triton, PyTorch, Ray, MariaDB, or an example Job's Python, BusyBox, CUDA or Neuron monitor image) | Bump its pin in `gco/stacks/default_images.json`, then run `python scripts/sync_image_refs.py --write` ([Routine dependency bumps](#routine-dependency-bumps)) | `deps-scan` **Docker Images** row |
 | When the scan flags an NVIDIA Run:ai API version | Update the reader and `gco/config/runai_api_contract.json` for a missing or deprecated route or field, or record a version that holds in `reviewed_versions` ([RUNAI.md](RUNAI.md#keeping-it-working)) | `deps-scan` **NVIDIA Run:ai API** row |
 | When the scan flags a PCS Slurm version nearing EOL, retired, or newly supported | Move the managed default / edit `PCS_SUPPORTED_SLURM_VERSIONS` in `gco/pcs_config.py`, then re-run the live release validation | `deps-scan` **PCS Slurm Versions** row |
 | When the scan flags a newer PCS lifecycle script or AMI family | Bump the pin in `gco/stacks/pcs_cluster.py` / `lambda/pcs-lookup/handler.py`, then re-run the live release validation | `deps-scan` **PCS Lifecycle Scripts and AMIs** row |
@@ -489,14 +489,16 @@ To act on the report:
    digest (`skopeo inspect --raw docker://<image>:<tag> | sha256sum`). A
    **committed digest does not match the tag** row means upstream re-pushed
    the tag; find out what changed before refreshing the digest. A default
-   image (the vLLM, SGLang and Triton serving images, and the Python,
-   BusyBox, CUDA and Neuron monitor images of the example Jobs) is one edit of
-   `gco/stacks/default_images.json` followed by
-   `python scripts/sync_image_refs.py --write`, which moves every copy in the
-   examples, docs, demo and docstrings to the new tag;
+   image (the vLLM, SGLang and Triton serving images, the Python, BusyBox,
+   CUDA and Neuron monitor images of the example Jobs, and the PyTorch, Ray
+   and MariaDB images) is one edit of `gco/stacks/default_images.json`
+   followed by `python scripts/sync_image_refs.py --write`, which moves every
+   copy in the examples, manifests, docs, demo and docstrings to the new tag;
    `tests/test_default_images.py` fails while one is left behind. For vLLM,
    the `mooncake-image` workflow then runs the image contract tests against
-   the new tag.
+   the new tag. PyTorch moves with the Kubeflow Trainer chart, Ray also needs
+   its `spec.rayVersion`, and MariaDB upgrades the deployed accounting
+   database ([CONTRIBUTING.md](../CONTRIBUTING.md#bumping-a-default-container-image)).
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.

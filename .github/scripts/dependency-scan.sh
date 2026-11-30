@@ -492,7 +492,8 @@ else
 fi
 
 # Default images — the vLLM (also the Mooncake default), SGLang and Triton
-# serving images and the example Jobs' base images, pinned once in
+# serving images, the example Jobs' base images and the PyTorch, Ray and
+# MariaDB images, pinned once in
 # gco/stacks/default_images.json. That file is invisible to Dependabot (docker
 # ecosystem) and to the manifest/workflow sweeps above, and the examples only
 # hold copies of it, so read the pins here: a newer upstream release shows up

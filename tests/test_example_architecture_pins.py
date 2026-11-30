@@ -28,8 +28,9 @@ MANIFESTS_DIR = REPO_ROOT / "lambda" / "kubectl-applier-simple" / "manifests"
 ARCH_LABEL = "kubernetes.io/arch"
 
 #: Image repositories published for linux/amd64 only. Docker Hub lists a
-#: single linux/amd64 image for the pytorch/pytorch CUDA runtime tags the
-#: examples use (2.13.0-cuda13.0-cudnn9-runtime, 2.14.1-cuda12.6-cudnn9-runtime).
+#: single linux/amd64 image for the pytorch/pytorch CUDA runtime tags, the
+#: one the examples run among them (the pytorch pin in
+#: gco/stacks/default_images.json).
 AMD64_ONLY_IMAGE_REPOSITORIES = frozenset({"pytorch/pytorch"})
 
 

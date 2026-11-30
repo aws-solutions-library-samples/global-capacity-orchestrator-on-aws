@@ -35,6 +35,21 @@
       "repository": "public.ecr.aws/g4h4h0b5/neuron-monitor",
       "tag": "1.0.0",
       "description": "The AWS Neuron monitor sidecar of the Trainium and Inferentia examples."
+    },
+    "pytorch": {
+      "repository": "pytorch/pytorch",
+      "tag": "2.13.0-cuda13.0-cudnn9-runtime",
+      "description": "PyTorch: the trainer image of the torch-distributed Kubeflow Trainer runtime GCO ships, and of the TrainJob and multi-GPU training examples. The runtime is extracted from the pinned kubeflow-trainer chart, and .github/scripts/validate_helm_charts.py holds its image to the chart's, so this pin moves with a chart bump."
+    },
+    "ray": {
+      "repository": "rayproject/ray",
+      "tag": "2.59.0",
+      "description": "Ray: the head and worker image of the RayCluster example and of the KubeRay docs, whose spec.rayVersion names the same release."
+    },
+    "mariadb": {
+      "repository": "public.ecr.aws/docker/library/mariadb",
+      "tag": "11.8.9",
+      "description": "MariaDB: the in-cluster Slurm accounting database and the dump container of its nightly backup, which must run the same server version."
     }
   }
 }

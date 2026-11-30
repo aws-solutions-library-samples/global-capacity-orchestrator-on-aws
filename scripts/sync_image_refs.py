@@ -18,9 +18,10 @@ lists, outside the paths in ``ALLOWED``, where:
 
 * the repository is a pinned one in any spelling that names the same image. A
   Docker Hub repository is also ``docker.io/<repository>``, and an official
-  image such as ``python`` is also ``library/python``,
+  image such as ``python`` is also ``library/python``, ``docker.io/python``,
   ``docker.io/library/python`` and ``public.ecr.aws/docker/library/python``
-  (Amazon ECR Public's mirror, which publishes the same tags);
+  (Amazon ECR Public's mirror, which publishes the same tags), whichever of
+  them the pin spells;
 * the tag is the pin's variant: after the release number, the rest of the tag
   must match the pin's with digits ignored. ``3.13.4-slim`` is a copy of a
   ``3.14.9-slim`` pin and ``13.4.2-base-ubuntu22.04`` one of
@@ -100,6 +101,9 @@ _TAG = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
 #: What may come right before a repository: anything that cannot continue a
 #: longer repository name, or a ``docker://`` transport or ``${VAR:-`` default.
 _BEFORE = r"(?:(?<=://)|(?<=:-)|(?<![A-Za-z0-9_./-]))"
+#: Amazon ECR Public's mirror of the Docker Official Images, which publishes
+#: the same tags under ``public.ecr.aws/docker/library/<name>``.
+_ECR_PUBLIC_LIBRARY = "public.ecr.aws/docker/library/"
 
 
 def tag_shape(tag: str) -> tuple[int, str]:
@@ -124,6 +128,9 @@ def is_copy(tag: str, pinned: str) -> bool:
 
 def spellings(repository: str) -> tuple[str, ...]:
     """Every spelling of ``repository`` that names the same image, itself first."""
+    official = repository.removeprefix(_ECR_PUBLIC_LIBRARY)
+    if official != repository and "/" not in official:
+        return (repository, *(other for other in spellings(official) if other != repository))
     first, slash, _ = repository.partition("/")
     if slash and ("." in first or ":" in first or first == "localhost"):
         return (repository,)
@@ -134,7 +141,7 @@ def spellings(repository: str) -> tuple[str, ...]:
         f"library/{repository}",
         f"docker.io/{repository}",
         f"docker.io/library/{repository}",
-        f"public.ecr.aws/docker/library/{repository}",
+        f"{_ECR_PUBLIC_LIBRARY}{repository}",
     )
 
 

@@ -5,13 +5,15 @@ covers the loader in ``gco/stacks/default_images.py`` (what it accepts and
 each error it raises), ``scripts/sync_image_refs.py`` (which references are
 copies of a pin, the paths it leaves alone, ``--check`` and ``--write``) and
 the repository itself: every copy outside the allowed paths is on its pinned
-tag, every pin and every allowed path is still in use, the code defaults read
-the pins, and the pins ship in the wheel.
+tag, every pin and every allowed path is still in use, every RayCluster's
+``spec.rayVersion`` names the Ray pin's release, the code defaults read the
+pins, and the pins ship in the wheel.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -74,9 +76,9 @@ def _entry(**changes: Any) -> dict[str, Any]:
 
 
 def test_the_shipped_pins_load_with_their_references() -> None:
-    # The names code and the dashboard tests read; every other pin is held to a
-    # copy in the tree by test_every_pin_has_a_copy_and_every_allowed_path_exists.
-    assert {"vllm", "sglang", "triton", "busybox"} <= set(DEFAULT_IMAGES)
+    # The names code and tests read; every other pin is held to a copy in the
+    # tree by test_every_pin_has_a_copy_and_every_allowed_path_exists.
+    assert {"vllm", "sglang", "triton", "busybox", "pytorch", "ray"} <= set(DEFAULT_IMAGES)
     for name, image in DEFAULT_IMAGES.items():
         assert image.name == name
         assert image.reference == f"{image.repository}:{image.tag}"
@@ -209,10 +211,33 @@ def test_is_copy(tag: str, pinned: str, copy: bool) -> None:
         ("nvcr.io/nvidia/tritonserver", ("nvcr.io/nvidia/tritonserver",)),
         ("registry:5000/team/app", ("registry:5000/team/app",)),
         ("localhost/team/app", ("localhost/team/app",)),
+        (
+            "public.ecr.aws/docker/library/mariadb",
+            (
+                "public.ecr.aws/docker/library/mariadb",
+                "mariadb",
+                "library/mariadb",
+                "docker.io/mariadb",
+                "docker.io/library/mariadb",
+            ),
+        ),
+        ("public.ecr.aws/docker/library/team/app", ("public.ecr.aws/docker/library/team/app",)),
+        ("public.ecr.aws/g4h4h0b5/neuron-monitor", ("public.ecr.aws/g4h4h0b5/neuron-monitor",)),
     ],
 )
 def test_spellings(repository: str, expected: tuple[str, ...]) -> None:
     assert spellings(repository) == expected
+
+
+def test_a_pin_on_the_ecr_public_mirror_finds_the_docker_hub_spellings() -> None:
+    pins = {"mariadb": _pin("mariadb", "public.ecr.aws/docker/library/mariadb", "11.8.9")}
+    text = "image: mariadb:11.8.8\nimage: docker.io/library/mariadb:11.8.9\n"
+    copies = ReferenceFinder(pins).copies("f", text)
+    assert [(copy.repository, copy.stale) for copy in copies] == [
+        ("mariadb", True),
+        ("docker.io/library/mariadb", False),
+    ]
+    assert ReferenceFinder(pins).fix(text) == text.replace("11.8.8", "11.8.9")
 
 
 def test_a_repository_pinned_twice_is_an_error() -> None:
@@ -487,6 +512,34 @@ def test_every_pin_has_a_copy_and_every_allowed_path_exists() -> None:
     tracked = tracked_files(REPO_ROOT)
     for entry in ALLOWED:
         assert any(PurePosixPath(path).full_match(entry.glob) for path in tracked), entry.glob
+
+
+#: A RayCluster's ``spec.rayVersion``, quoted or not.
+_RAY_VERSION_RE = re.compile(r"""\brayVersion:\s*['"]?(?P<version>[^'"\s]+)""")
+
+
+def test_every_ray_version_names_the_ray_pin_release() -> None:
+    # KubeRay needs spec.rayVersion to name the release the head and worker
+    # images run. The sync script moves only the image references, so this
+    # catches a rayVersion a Ray bump leaves behind.
+    release = re.match(r"[0-9]+(?:\.[0-9]+)*", DEFAULT_IMAGES["ray"].tag)
+    assert release is not None, DEFAULT_IMAGES["ray"].tag
+    versions = {}
+    for path in tracked_files(REPO_ROOT):
+        if not path.endswith((".yaml", ".yml", ".md")) or "ray" in allowed_images(
+            path, DEFAULT_IMAGES
+        ):
+            continue
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        for match in _RAY_VERSION_RE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            versions[f"{path}:{line}"] = match["version"]
+    assert versions, "no spec.rayVersion left to check; drop this test"
+    stale = {where: version for where, version in versions.items() if version != release[0]}
+    assert not stale, (
+        f"spec.rayVersion must name the release of the ray pin ({release[0]}, "
+        f"gco/stacks/default_images.json): {stale}"
+    )
 
 
 def test_the_code_defaults_read_the_pins() -> None:

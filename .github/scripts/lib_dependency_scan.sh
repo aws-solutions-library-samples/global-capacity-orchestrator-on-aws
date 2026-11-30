@@ -1763,8 +1763,9 @@ if candidates:
 # Prints one ``repository:tag`` line per default container image pinned in
 # ``gco/stacks/default_images.json``: the vLLM, SGLang and Triton serving
 # images (the vLLM one is also what disaggregated and Mooncake deploys pull
-# when the operator passes no ``--image``), and the Python, BusyBox, CUDA and
-# Neuron monitor images of the example Jobs.
+# when the operator passes no ``--image``), the Python, BusyBox, CUDA and
+# Neuron monitor images of the example Jobs, and the PyTorch, Ray and MariaDB
+# images.
 #
 # The file is data, not a Dockerfile ``FROM`` or a manifest ``image:`` line,
 # so neither Dependabot (docker ecosystem) nor the manifest/workflow image

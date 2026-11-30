@@ -1198,19 +1198,38 @@ Dependency drift is tracked through three layers:
 
 #### Bumping a default container image
 
-The images that code, examples, docs and the demo repeat are pinned once in
-`gco/stacks/default_images.json`: the vLLM, SGLang and Triton serving images
-(the vLLM one is also the Mooncake default), and the Python, BusyBox, CUDA and
-Neuron monitor images of the example Jobs. Code reads the pins through
-`gco/stacks/default_images.py`. To bump one:
+The images that code, examples, manifests, docs and the demo repeat are pinned
+once in `gco/stacks/default_images.json`: the vLLM, SGLang and Triton serving
+images (the vLLM one is also the Mooncake default); the Python, BusyBox, CUDA
+and Neuron monitor images of the example Jobs; the PyTorch image of the shipped
+Kubeflow Trainer runtime and the training examples; the Ray image of the
+RayCluster example; and the MariaDB image of the Slurm accounting database and
+its backup. Code reads the pins through `gco/stacks/default_images.py`. To bump
+one:
 
 1. Change its `tag` in `gco/stacks/default_images.json`.
 2. Run `python scripts/sync_image_refs.py --write`. It moves every copy in the
-   YAML examples, the Markdown, the demo and client scripts, and the docstrings
-   and help text to the new tag.
+   YAML examples and kubectl-applier manifests, the Markdown, the demo and
+   client scripts, and the docstrings and help text to the new tag.
 3. Commit both. `tests/test_default_images.py` runs
    `python scripts/sync_image_refs.py --check` and fails while a copy is on
    another tag, and the dashboard presets and the demo tests read the pins.
+
+Three pins need a step more:
+
+- `pytorch` is the image of the `torch-distributed` runtime that
+  `post-helm-kubeflow-trainer-runtimes.yaml` extracts from the pinned
+  `kubeflow-trainer` chart, and `.github/scripts/validate_helm_charts.py`
+  fails while the two differ. Move it with a chart bump: re-extract the
+  runtime, then set the pin to its image.
+- `ray` also names its release in `spec.rayVersion`, in
+  `examples/ray-cluster.yaml` and `docs/KUBERAY.md`. Set those by hand;
+  `tests/test_default_images.py` fails while one names another release.
+- `mariadb` is the server of the deployed Slurm accounting database
+  (`29-slurm-accounting-db.yaml`) and the dump client of its backup
+  (`post-helm-slurm-accounting-backup.yaml`). A bump upgrades the database of
+  every cluster that runs one, so test the upgrade before moving to a new
+  release line.
 
 Dockerfile `FROM` lines are not copies: Dependabot bumps them. Neither are
 references pinned by digest (`<tag>@sha256:...`), tests (fixtures, where any tag
