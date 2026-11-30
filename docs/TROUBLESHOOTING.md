@@ -144,7 +144,8 @@ gco stacks deploy-all -y
 
 A script that ran `gco` from a subdirectory needs the same `cd`, and paths it passes to `gco` are then relative to the checkout's root.
 Help answers anywhere in an installed `gco`: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
-Outside any checkout `gco` runs with the defaults, as before.
+Outside any checkout `gco` runs with the defaults, or with the working directory's own `cdk.json`.
+Up to v9.4.0 the stack and config-editing commands there walked up to the nearest parent directory's `cdk.json` when the working directory had none, such as another project's.
 The dev-container function answers nothing outside a checkout's root; outside any checkout it prints `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`, so change to your checkout's root there too.
 See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
 

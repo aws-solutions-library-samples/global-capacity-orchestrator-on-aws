@@ -1812,7 +1812,8 @@ Since the release after v9.4.0.
   The CLI configuration (project name, Regions, tags), the PCS and HyperPod preflights and the status commands read only the working directory, so they used the defaults or skipped their checks.
   Run such scripts from the checkout's root, with the paths they pass to `gco` relative to it.
   Help still answers there: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
-  Outside any checkout nothing changes.
+  Outside any checkout, the stack commands and the `cdk.json` edits now read only the working directory's `cdk.json` too.
+  Up to v9.4.0 they walked up to the nearest parent directory's `cdk.json` there as well, so below another project's `cdk.json` they read that project's file, and the commands that edit `cdk.json` wrote to it; the rest of the CLI already read only the working directory.
 - **The dev-container `gco` function runs only from a checkout's root, and says so anywhere else.**
   It mounts the working directory over the checkout the `gco-dev` image installed the CLI from, so mounted from anywhere else the container cannot import the CLI: there a function installed earlier fails with `ModuleNotFoundError: No module named 'cli'`, for `gco --help` and `gco --version` too.
   The function now refuses there before it starts the container and exits 1: below a checkout's root with `gco`'s line naming the root, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
