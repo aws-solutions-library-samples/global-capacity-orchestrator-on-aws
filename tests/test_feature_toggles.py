@@ -94,6 +94,34 @@ class TestGenericFeatureConfig:
                 assert result["size"] == 20
                 assert result["is_region_specific"] is True
 
+    def test_a_region_override_keeps_the_defaults_the_global_block_leaves_out(
+        self, tmp_path: Path
+    ) -> None:
+        """``gco stacks fsx status -r`` used to show only the keys the two blocks write."""
+        from cli.stacks import get_fsx_config
+
+        cdk_path = tmp_path / "cdk.json"
+        cdk_path.write_text(
+            json.dumps(
+                {
+                    "context": {
+                        "fsx_lustre": {"enabled": True},
+                        "fsx_lustre_regions": {"us-west-2": {"storage_capacity_gib": 2400}},
+                    }
+                }
+            )
+        )
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
+            in_the_region = get_fsx_config("us-west-2")
+            everywhere_else = get_fsx_config()
+        assert in_the_region == {
+            **everywhere_else,
+            "storage_capacity_gib": 2400,
+            "region": "us-west-2",
+            "is_region_specific": True,
+        }
+        assert in_the_region["deployment_type"] == "SCRATCH_2"
+
     def test_get_feature_config_no_region_override_falls_back(self):
         from cli.stacks import _get_feature_config
 

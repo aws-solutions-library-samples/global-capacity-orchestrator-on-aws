@@ -179,7 +179,8 @@ def _get_feature_config(
         region_key = f"{feature_key}_regions"
         region_overrides = cdk_config.get("context", {}).get(region_key, {})
         if region in region_overrides:
-            merged = {**global_config, **region_overrides[region]}
+            # The overlay patches the global block, which keeps its defaults.
+            merged = {**default_config, **global_config, **region_overrides[region]}
             merged["region"] = region
             merged["is_region_specific"] = True
             return merged
