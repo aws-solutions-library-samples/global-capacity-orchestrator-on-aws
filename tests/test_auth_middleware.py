@@ -395,6 +395,71 @@ class TestAuthenticatedPaths:
             assert replay.status_code == 403
 
 
+class TestReplayNonceCache:
+    """``_accept_nonce``: each nonce lives for its envelope's whole window."""
+
+    def test_a_nonce_signed_ahead_of_this_clock_is_kept_until_its_window_closes(self):
+        import gco.services.auth_middleware as auth_module
+
+        window = auth_module.SIGNATURE_MAX_AGE_SECONDS
+        now = 1_000_000.0
+        signed_at = now + window  # the latest timestamp the freshness check accepts
+        nonce = "a" * 32
+        assert auth_module._accept_nonce(nonce, now, signed_at) is True
+        # Past now + window, the envelope is still fresh (within the window of
+        # its timestamp), so a replay must still find its nonce.
+        replayed_at = now + window + 1
+        assert abs(replayed_at - signed_at) <= window
+        assert auth_module._accept_nonce(nonce, replayed_at, signed_at) is False
+        # Once the timestamp's window has closed, the entry goes.
+        assert auth_module._accept_nonce("b" * 32, signed_at + window + 1, signed_at + window + 1)
+        assert nonce not in auth_module._seen_nonces
+
+    def test_a_nonce_signed_behind_this_clock_is_kept_for_the_window_from_now(self):
+        import gco.services.auth_middleware as auth_module
+
+        window = auth_module.SIGNATURE_MAX_AGE_SECONDS
+        now = 1_000_000.0
+        assert auth_module._accept_nonce("a" * 32, now, now - window) is True
+        assert auth_module._seen_nonces == {"a" * 32: now + window}
+
+    def test_expired_entries_are_dropped_from_the_front_up_to_the_first_live_one(self):
+        import gco.services.auth_middleware as auth_module
+
+        auth_module._seen_nonces.update({"first": 5.0, "live": 50.0, "behind": 6.0})
+        assert auth_module._accept_nonce("new", 10.0, 10.0) is True
+        # "behind" expired too, but waits behind the live entry; it can only
+        # refuse a reuse of its own nonce until it reaches the front.
+        assert list(auth_module._seen_nonces) == ["live", "behind", "new"]
+        assert auth_module._accept_nonce("behind", 10.0, 10.0) is False
+
+    def test_a_full_cache_evicts_the_entry_added_first(self, monkeypatch):
+        import gco.services.auth_middleware as auth_module
+
+        monkeypatch.setattr(auth_module, "_MAX_TRACKED_NONCES", 2)
+        auth_module._seen_nonces.update({"older": 100.0, "newer": 90.0})
+        assert auth_module._accept_nonce("new", 10.0, 10.0) is True
+        assert list(auth_module._seen_nonces) == ["newer", "new"]
+
+    def test_the_signature_check_passes_the_envelope_timestamp(self, app_with_middleware):
+        import gco.services.auth_middleware as auth_module
+
+        headers = _signed_headers("valid-key", "POST", "/api/v1/manifests")
+        with (
+            patch(
+                "gco.services.auth_middleware.get_valid_tokens_async",
+                return_value={"valid-key"},
+            ),
+            patch.object(auth_module, "_accept_nonce", return_value=True) as accept,
+        ):
+            client = TestClient(app_with_middleware, raise_server_exceptions=False)
+            assert client.post("/api/v1/manifests", headers=headers).status_code == 200
+        nonce, now, signed_at = accept.call_args.args
+        assert nonce == headers["x-gco-nonce"]
+        assert signed_at == int(headers["x-gco-timestamp"])
+        assert abs(now - signed_at) <= auth_module.SIGNATURE_MAX_AGE_SECONDS
+
+
 class TestDevelopmentMode:
     """Tests for development mode (explicit GCO_DEV_MODE flag required)."""
 

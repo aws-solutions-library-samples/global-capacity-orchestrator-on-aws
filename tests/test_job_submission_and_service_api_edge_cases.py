@@ -2081,7 +2081,7 @@ async def test_auth_configuration_cache_nonce_and_signature_rejections(
 
     auth._seen_nonces = {"expired": 1.0, "old": 50.0}
     monkeypatch.setattr(auth, "_MAX_TRACKED_NONCES", 1)
-    assert auth._accept_nonce("new", 10.0) is True
+    assert auth._accept_nonce("new", 10.0, 10.0) is True
     assert auth._seen_nonces == {"new": 10.0 + auth.SIGNATURE_MAX_AGE_SECONDS}
 
     base = {
