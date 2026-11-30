@@ -2094,7 +2094,7 @@ gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cud
     }
   },
   "parameters": {
-    "image": "pytorch/pytorch:latest",
+    "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime",
     "gpu_count": "1"
   }
 }

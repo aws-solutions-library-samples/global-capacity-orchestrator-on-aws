@@ -76,7 +76,7 @@ spec:
       spec:
         containers:
         - name: master
-          image: python:3.14-slim
+          image: python:3.14.9-slim
           resources:
             requests:
               cpu: "2"
@@ -90,7 +90,7 @@ spec:
       spec:
         containers:
         - name: worker
-          image: python:3.14-slim
+          image: python:3.14.9-slim
           resources:
             requests:
               cpu: "2"
@@ -196,7 +196,7 @@ tasks:
     spec:
       containers:
       - name: trainer
-        image: python:3.14-slim
+        image: python:3.14.9-slim
         resources:
           requests:
             cpu: "4"

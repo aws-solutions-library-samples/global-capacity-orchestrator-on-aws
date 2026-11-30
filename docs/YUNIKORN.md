@@ -225,7 +225,7 @@ spec:
       schedulerName: yunikorn
       containers:
       - name: worker
-        image: python:3.14-slim
+        image: python:3.14.9-slim
         command: ["python", "-c", "print('Hello from YuniKorn!')"]
         resources:
           requests:
@@ -277,7 +277,7 @@ spec:
   schedulerName: yunikorn
   containers:
   - name: trainer
-    image: python:3.14-slim
+    image: python:3.14.9-slim
     resources:
       requests:
         cpu: "4"
