@@ -753,7 +753,7 @@ gco jobs get training-job -r us-west-2 -n ml-jobs
     "parallelism": 1,
     "completions": 1,
     "backoffLimit": 6,
-    "template": {"spec": {"containers": [{"name": "main", "image": "pytorch:latest"}], "initContainers": []}}
+    "template": {"spec": {"containers": [{"name": "main", "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"}], "initContainers": []}}
   },
   "status": {
     "active": 1,
@@ -1159,7 +1159,7 @@ gco jobs pods training-job -n ml-jobs -r us-west-2
       },
       "spec": {
         "nodeName": "ip-10-0-1-100.ec2.internal",
-        "containers": [{"name": "main", "image": "pytorch:latest"}],
+        "containers": [{"name": "main", "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"}],
         "initContainers": []
       },
       "status": {
@@ -1172,7 +1172,7 @@ gco jobs pods training-job -n ml-jobs -r us-west-2
             "name": "main",
             "ready": true,
             "restartCount": 0,
-            "image": "pytorch:latest",
+            "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime",
             "state": "running",
             "startedAt": "2024-01-15T10:00:10+00:00",
             "lastState": null
@@ -1260,7 +1260,7 @@ container reports neither `startedAt` nor `finishedAt`.
   "name": "main",
   "ready": false,
   "restartCount": 0,
-  "image": "pytorch:latest",
+  "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime",
   "state": "terminated",
   "exitCode": 1,
   "reason": "Error",
@@ -1487,7 +1487,7 @@ gco queue submit job.yaml -r us-east-1 --max-spot-price 0.50 --spot-instance-typ
     "spec": {
       "template": {
         "spec": {
-          "containers": [{"name": "train", "image": "pytorch:latest"}],
+          "containers": [{"name": "train", "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"}],
           "restartPolicy": "Never"
         }
       }

@@ -8,7 +8,8 @@ leaves alone, ``--check`` and ``--write``) and the repository itself: every
 copy outside the allowed paths is on its pinned tag, every other reference
 to a pinned image is in an ``OTHER_TAGS`` path, every pin and every allowed
 path is still in use, every RayCluster's ``spec.rayVersion`` names the Ray
-pin's release, the code defaults read the pins, and the pins ship in the
+pin's release, no reference names an official ``pytorch`` image (Docker Hub
+publishes none), the code defaults read the pins, and the pins ship in the
 wheel.
 """
 
@@ -733,6 +734,49 @@ def test_every_ray_version_names_the_ray_pin_release() -> None:
         f"spec.rayVersion must name the release of the ray pin ({release[0]}, "
         f"gco/stacks/default_images.json): {stale}"
     )
+
+
+#: Docker Hub's official ``pytorch`` image, in any of its spellings.
+_OFFICIAL_PYTORCH_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])(?:docker\.io/)?(?:library/)?pytorch:\w[\w.-]*"
+)
+
+
+def test_no_reference_names_an_official_pytorch_image() -> None:
+    # Docker Hub publishes no official pytorch image (library/pytorch is a
+    # 404), so the API guide's Jobs on pytorch:latest named an image no node
+    # can pull. PyTorch's images are pytorch/pytorch, whose pin the copies
+    # follow; a reference without the namespace is not one of them.
+    offenders = []
+    for path in tracked_files(REPO_ROOT):
+        if "pytorch" in allowed_images(path, DEFAULT_IMAGES):
+            continue
+        try:
+            text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        offenders += [
+            f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {match[0]}"
+            for match in _OFFICIAL_PYTORCH_RE.finditer(text)
+        ]
+    assert not offenders, (
+        f"Docker Hub has no official pytorch image; name {default_image('pytorch')}: {offenders}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "official"),
+    [
+        ('"image": "pytorch:latest"', True),
+        ("image: docker.io/library/pytorch:2.13.0", True),
+        ("library/pytorch:2.13.0", True),
+        ("image: pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime", False),
+        ("docker.io/pytorch/pytorch:latest", False),
+        ("torch-distributed runtime on pytorch: the trainer", False),
+    ],
+)
+def test_the_official_pytorch_pattern(text: str, official: bool) -> None:
+    assert bool(_OFFICIAL_PYTORCH_RE.search(text)) is official
 
 
 def test_the_code_defaults_read_the_pins() -> None:
