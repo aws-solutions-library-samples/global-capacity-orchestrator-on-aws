@@ -3,8 +3,10 @@ gco/stacks/global_stack.GCOGlobalStack (present when `mission_memory.enabled`,
 absent otherwise) — table shape (PAY_PER_REQUEST, PITR, TTL, AWS-managed
 encryption), the `AwsCustomResource` vector-index Create payload (index name,
 embedding attribute, filter/projection schema resolved through nested
-`Fn::Join`s), the pre-created index role's exact-ARN scoping, SSM parameter
-names, backup-plan selection, and the disabled state contributing zero
+`Fn::Join`s), the pre-created index role's exact-ARN scoping, the SSM
+parameters (table and index names, and the `top_k` / `retention_days` settings
+under the names `MissionMemoryStore` reads), backup-plan selection, and the
+disabled state contributing zero
 `MissionMemory` resources. Three live-deploy regression guards:
 `InstallLatestAwsSdk: true` is pinned (the Lambda runtime's bundled JS SDK
 predates vector indexes and silently drops `VectorIndexUpdates`, failing the
@@ -33,9 +35,11 @@ the compatibility contract.
 import json
 
 import aws_cdk as cdk
+import pytest
 from aws_cdk import assertions
 
 from gco.stacks.global_stack import GCOGlobalStack
+from gco_mcp.mission import memory
 from tests.test_regional_stack import MockConfigLoader
 
 
@@ -282,6 +286,30 @@ class TestMissionMemoryEnabled:
             value for name, value in names.items() if name.endswith("/mission-memory-index-name")
         ]
         assert index_values == ["directive-embedding-index"]
+
+    @pytest.mark.parametrize(
+        ("top_k", "retention_days"), [(3, 365), (7, 30)], ids=["defaults", "configured"]
+    )
+    def test_ssm_parameters_publish_the_settings_mission_reads(self, top_k, retention_days):
+        class _Configured(_EnabledConfig):
+            def get_mission_memory_config(self):
+                return {
+                    **super().get_mission_memory_config(),
+                    "top_k": top_k,
+                    "retention_days": retention_days,
+                }
+
+        template = _synth(_Configured())
+        params = template.find_resources("AWS::SSM::Parameter")
+        values = {
+            res["Properties"]["Name"]: res["Properties"]["Value"]
+            for res in params.values()
+            if isinstance(res["Properties"].get("Name"), str)
+        }
+        project = _Configured().get_project_name()
+        # The names MissionMemoryStore reads, so the two cannot drift apart.
+        assert values[f"/{project}/{memory._TOP_K_PARAM_SUFFIX}"] == str(top_k)
+        assert values[f"/{project}/{memory._RETENTION_DAYS_PARAM_SUFFIX}"] == str(retention_days)
 
     def test_table_joins_the_backup_plan_selection(self):
         template = _synth(_EnabledConfig())

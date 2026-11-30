@@ -6026,7 +6026,7 @@ gco mission memory search [OPTIONS] DIRECTIVE
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--top-k` |  | Number of similar past missions to return. Default: `3`. |
+| `--top-k` |  | Number of similar past missions to return (default: mission_memory.top_k of the deployed global stack, or 3 when that stack does not publish it). |
 | `--verdict` |  | Only return missions that ended with this terminal verdict. One of: `complete`, `terminate`. |
 | `--output` |  | Output format. One of: `json`, `table`. Default: `json`. |
 

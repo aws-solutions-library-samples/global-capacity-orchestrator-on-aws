@@ -201,6 +201,7 @@ def test_memory_write_search_and_list_error_translation(
         index_name="index",
         embedding_model_id="embed",
         dimensions=1,
+        retention_days=365,
     )
     monkeypatch.setattr(write_store, "_embed", lambda _text: [0.5])
     monkeypatch.setattr(write_store, "_get_client", lambda: WriteClient())
@@ -216,6 +217,7 @@ def test_memory_write_search_and_list_error_translation(
         index_name="index",
         embedding_model_id="embed",
         dimensions=1,
+        top_k=3,
     )
     monkeypatch.setattr(search_store, "_embed", lambda _text: [0.5])
     monkeypatch.setattr(search_store, "_get_client", lambda: SearchDenied())
@@ -362,6 +364,7 @@ def test_memory_recursive_plain_and_remaining_error_translations(
         index_name="index",
         embedding_model_id="embed",
         dimensions=1,
+        top_k=3,
     )
     monkeypatch.setattr(search_store, "_embed", lambda _text: [0.5])
     monkeypatch.setattr(search_store, "_get_client", lambda: SearchTransportFailure())

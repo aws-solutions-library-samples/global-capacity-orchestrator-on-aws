@@ -773,6 +773,9 @@ class GCOGlobalStack(Stack):
         runtime consumers tolerate a not-yet-ready index as part of their
         best-effort posture. Index parameters (dimensions, distance function,
         the INCLUDE projection) are one-way doors: immutable after creation.
+
+        SSM parameters publish the table and index names and the two
+        settings Mission reads at run time, ``top_k`` and ``retention_days``.
         """
         from aws_cdk import custom_resources as cr
 
@@ -924,6 +927,24 @@ class GCOGlobalStack(Stack):
             parameter_name=f"/{project_name}/mission-memory-index-name",
             string_value=index_name,
             description="Vector index name over embedded mission directives",
+        )
+        # The two settings Mission reads at run time are published the same
+        # way. A global stack deployed by an earlier release has neither
+        # parameter; MissionMemoryStore then uses 3 and 365, the values
+        # Mission used before it read them.
+        ssm.StringParameter(
+            self,
+            "MissionMemoryTopKParam",
+            parameter_name=f"/{project_name}/mission-memory-top-k",
+            string_value=str(int(memory_config["top_k"])),
+            description="Past missions a mission memory search returns unless it asks for a count",
+        )
+        ssm.StringParameter(
+            self,
+            "MissionMemoryRetentionDaysParam",
+            parameter_name=f"/{project_name}/mission-memory-retention-days",
+            string_value=str(int(memory_config["retention_days"])),
+            description="Days until DynamoDB expires a newly written mission memory item",
         )
         CfnOutput(
             self,

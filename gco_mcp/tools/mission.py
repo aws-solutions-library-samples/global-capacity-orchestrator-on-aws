@@ -605,7 +605,7 @@ if is_enabled(FLAG_MISSION):
     @audit_logged
     async def mission_memory_search(
         directive: str,
-        top_k: int = 3,
+        top_k: int | None = None,
         final_verdict: str | None = None,
     ) -> str:
         """[gated by GCO_ENABLE_MISSION] Search mission memory for similar past missions.
@@ -618,8 +618,9 @@ if is_enabled(FLAG_MISSION):
 
         Args:
             directive: Natural-language mission goal to search by.
-            top_k: Number of similar missions to return (default 3,
-                mirroring the ``mission_memory.top_k`` config default).
+            top_k: Number of similar missions to return. Omitted, the
+                deployment's ``mission_memory.top_k`` applies (3 when its
+                global stack does not publish the setting).
             final_verdict: Optional inline filter on the stored
                 terminal verdict — ``"complete"`` or ``"terminate"``.
 

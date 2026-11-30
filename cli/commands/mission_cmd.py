@@ -1672,9 +1672,11 @@ def mission_memory_cmd() -> None:
 @click.option(
     "--top-k",
     type=int,
-    default=3,
-    show_default=True,
-    help="Number of similar past missions to return.",
+    default=None,
+    help=(
+        "Number of similar past missions to return (default: mission_memory.top_k "
+        "of the deployed global stack, or 3 when that stack does not publish it)."
+    ),
 )
 @click.option(
     "--verdict",
@@ -1689,7 +1691,9 @@ def mission_memory_cmd() -> None:
     show_default=True,
     help="Output format.",
 )
-def mission_memory_search_cmd(directive: str, top_k: int, verdict: str | None, output: str) -> None:
+def mission_memory_search_cmd(
+    directive: str, top_k: int | None, verdict: str | None, output: str
+) -> None:
     """Search mission memory for missions similar to DIRECTIVE."""
     from gco_mcp.mission.memory import MissionMemoryUnavailableError
 

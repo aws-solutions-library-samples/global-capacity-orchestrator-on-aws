@@ -1085,7 +1085,7 @@ class TestMissionMemorySearchTool:
                 instances.append(self)
                 self.calls: list = []
 
-            def search_similar(self, directive, top_k=3, final_verdict=None):
+            def search_similar(self, directive, top_k=None, final_verdict=None):
                 self.calls.append((directive, top_k, final_verdict))
                 return [
                     {
@@ -1109,6 +1109,29 @@ class TestMissionMemorySearchTool:
         assert payload["results"][0]["score"] == 0.91
         (store,) = instances
         assert store.calls == [("reduce loss", 5, "complete")]
+
+    @pytest.mark.asyncio
+    @patch.dict(os.environ, {"GCO_ENABLE_MISSION": "true"})
+    async def test_an_omitted_count_is_left_to_the_deployment(self):
+        _reload_run_mcp_fresh()
+        from fastmcp import Client
+
+        calls: list = []
+
+        class _StubStore:
+            def search_similar(self, directive, top_k=None, final_verdict=None):
+                calls.append((directive, top_k, final_verdict))
+                return []
+
+        with patch("gco_mcp.mission.memory.MissionMemoryStore", _StubStore):
+            async with Client(run_mcp.mcp) as client:
+                result = await client.call_tool(
+                    "mission_memory_search", {"directive": "reduce loss"}
+                )
+
+        assert json.loads(result.content[0].text) == {"results": []}
+        # None: the store applies the mission_memory.top_k the global stack publishes.
+        assert calls == [("reduce loss", None, None)]
 
     @pytest.mark.asyncio
     @patch.dict(os.environ, {"GCO_ENABLE_MISSION": "true"})

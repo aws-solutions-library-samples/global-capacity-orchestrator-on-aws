@@ -47,7 +47,7 @@ from gco_mcp.mission.memory import (
 class _StubStore:
     """Duck-typed MissionMemoryStore; class-level recording across instances."""
 
-    search_calls: list[tuple[str, int, str | None]] = []
+    search_calls: list[tuple[str, int | None, str | None]] = []
     list_calls: list[int] = []
     write_calls: list[dict[str, Any]] = []
     search_results: list[dict[str, Any]] = []
@@ -70,7 +70,7 @@ class _StubStore:
         cls.raise_on_write_for = None
 
     def search_similar(
-        self, directive: str, top_k: int = 3, final_verdict: str | None = None
+        self, directive: str, top_k: int | None = None, final_verdict: str | None = None
     ) -> list[dict[str, Any]]:
         type(self).search_calls.append((directive, top_k, final_verdict))
         if type(self).raise_on_search is not None:
@@ -178,9 +178,10 @@ class TestSearch:
         assert _StubStore.search_calls == [("reduce loss", 5, "complete")]
 
     def test_defaults(self) -> None:
+        # No --top-k: the store applies the deployment's mission_memory.top_k.
         result = _invoke("search", "reduce loss")
         assert result.exit_code == 0, result.output
-        assert _StubStore.search_calls == [("reduce loss", 3, None)]
+        assert _StubStore.search_calls == [("reduce loss", None, None)]
 
     def test_table_output(self) -> None:
         _StubStore.search_results = [

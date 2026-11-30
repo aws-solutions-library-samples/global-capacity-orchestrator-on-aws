@@ -4018,14 +4018,17 @@ class ConfigLoader:
         Keys:
             - enabled: provision the mission-memory table + vector index and
               activate best-effort write/retrieval in the engine (default True)
-            - retention_days: DynamoDB TTL window for memory items (default 365)
+            - retention_days: DynamoDB TTL window for memory items (default
+              365). The global stack publishes it to SSM, and Mission gives
+              each item it writes that TTL.
             - dimensions: embedding vector width (default 1024). ONE-WAY DOOR:
               immutable after index creation and must match the configured
               ``bedrock.embedding_model_id`` output width.
             - distance_function: vector distance metric (default COSINE);
               immutable after index creation.
-            - top_k: similar past missions retrieved into the sampling prompt
-              (default 3)
+            - top_k: similar past missions a search returns when it does not
+              ask for a count, such as the retrieval into the sampling prompt
+              (default 3). Published to SSM like ``retention_days``.
         """
         default_config: dict[str, Any] = {
             "enabled": True,
