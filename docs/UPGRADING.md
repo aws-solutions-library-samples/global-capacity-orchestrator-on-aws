@@ -1784,6 +1784,14 @@ Prompts, namespaces, Regions and permissions:
   the next upgrade on, and stops when the check cannot run
   ([step 4](#how-an-upgrade-works)).
 
+### `gco stacks synth --no-quiet`
+
+Since the release after v9.4.0.
+
+`gco stacks synth` always ran `cdk synth --quiet`: its `--quiet` (`-q`) was on by default and had no off switch, so passing it changed nothing.
+It is now the flag pair `--quiet/--no-quiet`, still on by default, and `-q` keeps working.
+`--no-quiet` runs `cdk synth` without `--quiet` and prints what cdk writes, such as the named stack's template.
+
 ### Errors the CLI's Python modules raise
 
 Since v9.4.0.

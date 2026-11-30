@@ -8860,7 +8860,7 @@ gco stacks synth [OPTIONS] [STACK_NAME]
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--quiet` | `-q` | Quiet output. Default: on. |
+| `--quiet` / `--no-quiet` | `-q` | Run cdk synth with --quiet, which prints no template; --no-quiet shows cdk's full output. Default: `--quiet`. |
 
 <!-- END CLI REFERENCE: gco stacks synth -->
 
@@ -8873,7 +8873,7 @@ gco stacks synth [OPTIONS] [STACK_NAME]
 ```bash
 gco stacks synth                           # synthesize all
 gco stacks synth gco-us-east-1
-gco stacks synth -q                        # quiet mode
+gco stacks synth gco-us-east-1 --no-quiet  # also print cdk's output: the stack's template
 ```
 
 #### `gco stacks diff`

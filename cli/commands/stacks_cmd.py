@@ -101,7 +101,12 @@ def list_stacks(config: Any, refresh: Any) -> None:
 
 @stacks.command("synth")
 @click.argument("stack_name", required=False)
-@click.option("--quiet", "-q", is_flag=True, default=True, help="Quiet output")
+@click.option(
+    "--quiet/--no-quiet",
+    "-q",
+    default=True,
+    help="Run cdk synth with --quiet, which prints no template; --no-quiet shows cdk's full output",
+)
 @pass_config
 def synth_stack(config: Any, stack_name: Any, quiet: Any) -> None:
     """Synthesize CloudFormation templates."""

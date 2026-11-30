@@ -590,6 +590,31 @@ def test_stacks_synth_accepts_empty_tool_output_as_success(runner: CliRunner) ->
     manager.synth.assert_called_once_with("test-gco-global", quiet=True)
 
 
+@pytest.mark.parametrize(
+    ("flags", "quiet"),
+    [
+        ([], True),
+        (["-q"], True),
+        (["--quiet"], True),
+        (["--no-quiet"], False),
+        (["--no-quiet", "-q"], True),
+    ],
+)
+def test_stacks_synth_quiet_is_a_flag_pair_that_defaults_to_quiet(
+    runner: CliRunner, flags: list[str], quiet: bool
+) -> None:
+    """--no-quiet runs cdk synth without --quiet; -q, --quiet and no flag keep it, the last wins."""
+    manager = MagicMock()
+    manager.synth.return_value = "Resources: {}"
+
+    with patch("cli.stacks.get_stack_manager", return_value=manager):
+        result = _invoke(runner, stacks, ["synth", "test-gco-global", *flags])
+
+    assert result.exit_code == 0, result.output
+    manager.synth.assert_called_once_with("test-gco-global", quiet=quiet)
+    assert "Resources: {}" in result.output
+
+
 def test_stacks_diff_reports_no_changes_for_empty_output(runner: CliRunner) -> None:
     manager = MagicMock()
     manager.diff.return_value = None
