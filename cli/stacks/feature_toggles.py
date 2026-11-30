@@ -323,11 +323,12 @@ def get_analytics_config() -> dict[str, Any]:
 def update_analytics_config(settings: dict[str, Any]) -> None:
     """Update the analytics environment configuration in cdk.json.
 
-    Mirrors ``update_valkey_config`` / ``update_aurora_config``. Nested
-    keys under ``analytics_environment`` (``hyperpod``, ``canvas``,
-    ``cognito``, ``efs``) are merged one level deep rather
-    than replaced wholesale — ``enable --hyperpod`` must not clobber
-    ``cognito.removal_policy``.
+    Mirrors ``update_valkey_config`` / ``update_aurora_config``: only the
+    top-level keys in ``settings`` are written, and a sub-block among them
+    (``hyperpod``, ``canvas``, ``cognito``, ``efs``) replaces the one in
+    cdk.json whole. So ``gco analytics enable`` passes ``hyperpod`` and
+    ``canvas`` rebuilt from the current ones and leaves ``cognito`` and
+    ``efs`` out, which keeps ``cognito.removal_policy`` as it is.
     """
     _update_feature_config("analytics_environment", settings, _ANALYTICS_DEFAULTS)
 
