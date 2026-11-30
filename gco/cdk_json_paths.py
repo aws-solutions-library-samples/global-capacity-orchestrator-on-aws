@@ -16,7 +16,9 @@ root to run from. The rule is here:
   ``gco upgrade`` (``cli.upgrade.find_checkout_root``) and the release
   harnesses (``scripts/live_release_validation/cli_args.py``) apply it;
   ``gco release`` and ``gco examples`` (``cli/commands/release_cmd.py``)
-  validate the working directory's checkout.
+  validate the working directory's checkout. The ``gco`` function
+  ``scripts/setup-dev-alias.sh`` writes repeats the rule in shell before it
+  starts the dev container, which sees only the working directory.
 
 Two lookups are shared here:
 

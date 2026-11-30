@@ -83,6 +83,7 @@ Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco
 Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it).
 Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file).
 This is the onboarding path recommended in the [main README](../README.md).
+The container sees only the current directory, so the function applies `gco`'s own rule on the host first: in a directory below a GCO checkout's root that has no `cdk.json` of its own, it refuses with `gco`'s message and names the root to run from.
 
 The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build.
 It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.

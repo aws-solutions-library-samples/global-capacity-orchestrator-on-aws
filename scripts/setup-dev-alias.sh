@@ -149,6 +149,13 @@ shell has them set. So `AWS_PROFILE=prod gco status`, an exported SSO or
 assume-role session, static keys, and a plain ~/.aws/config all work the same
 way inside the container as they do on the host.
 
+Working directory: the function mounts the current directory at /workspace,
+and gco reads the cdk.json there. Run it from a GCO checkout's root, or
+outside any checkout for the defaults. In a directory below a checkout's root
+that has no cdk.json of its own, it refuses before starting a container, as
+gco does, and names the root to run from; gco --help and gco --version still
+run.
+
 Autopilot controls are also forwarded by name: GCO_AUTOPILOT_ENGINE,
 GCO_AUTOPILOT_MODEL, GCO_AUTOPILOT_CODEX_MODEL, GCO_AUTOPILOT_OPENCODE_MODEL,
 GCO_AUTOPILOT_SMALL_FAST_MODEL, and GCO_AUTOPILOT_CONFIG_DIR. Config-directory
@@ -470,9 +477,14 @@ $MARKER_BEGIN
 # --config, --region and --output (-c, -r, -o, alone or after -v as in
 # \`-vo json\`) take the next word as their value, and every other word that
 # starts with - is a flag or carries its own value (--output=json, -ojson).
+# gco reads the cdk.json in its working directory and refuses to run in a
+# directory below a GCO checkout's root (cdk.json beside app.py and the gco
+# package) that has none of its own. The container sees only \$PWD, so the
+# function applies that rule here first, with gco's message and exit status,
+# for every command; --help or --version before the command still runs.
 gco() {
-    mkdir -p "\$HOME/.aws" "\$HOME/.claude" "\$HOME/.gco"
-    local _gco_publish="" _gco_word _gco_value="" _gco_dashboard=""
+    local _gco_publish="" _gco_word _gco_value="" _gco_dashboard="" _gco_command="" _gco_eager=""
+    local _gco_here _gco_root
     for _gco_word in "\$@"; do
         if [ -n "\$_gco_value" ]; then
             _gco_value=""
@@ -482,14 +494,28 @@ gco() {
         else
             case "\$_gco_word" in
                 --config|--region|--output) _gco_value=1 ;;
+                --help|--version) _gco_eager=1 ;;
                 --*) ;;
                 -*[cro]) case "\${_gco_word%?}" in *[!v-]*) ;; *) _gco_value=1 ;; esac ;;
                 -*) ;;
-                dashboard) _gco_dashboard=1 ;;
-                *) break ;;
+                dashboard) _gco_dashboard=1; _gco_command=1 ;;
+                *) _gco_command=1; break ;;
             esac
         fi
     done
+    if [ -n "\$_gco_command" ] && [ -z "\$_gco_eager" ] && [ ! -e "\$PWD/cdk.json" ]; then
+        _gco_here="\$(pwd -P)"
+        _gco_root="\$_gco_here"
+        while [ "\$_gco_root" != / ]; do
+            _gco_root="\${_gco_root%/*}"
+            _gco_root="\${_gco_root:-/}"
+            if [ -f "\$_gco_root/cdk.json" ] && [ -f "\$_gco_root/app.py" ] && [ -f "\$_gco_root/gco/__init__.py" ]; then
+                printf '✗ %s is inside the GCO checkout at %s; run gco from %s, where its cdk.json is.\n' "\$_gco_here" "\$_gco_root" "\$_gco_root" >&2
+                return 1
+            fi
+        done
+    fi
+    mkdir -p "\$HOME/.aws" "\$HOME/.claude" "\$HOME/.gco"
     if [ -t 0 ] && [ -t 1 ]; then
         $rt_word run --rm -it -v "\$HOME/.aws:/root/.aws:${mount_opts}" -v "\$HOME/.claude:/root/.claude" -v "\$HOME/.gco:/root/.gco" -v gco-dev-tools:/root/.npm-global -v gco-dev-opencode:/root/.local/share/opencode -e CLAUDE_CONFIG_DIR=/root/.claude ${forwarded_env}\${_gco_publish:+-p} \${_gco_publish:+"\$_gco_publish"} -v "\$PWD:/workspace" ${socket}-w /workspace $image_word gco "\$@"
     else

@@ -8,11 +8,13 @@ such a directory with one line naming the root, for every command and before
 any of them does any work, while ``gco --help`` and ``gco --version`` still
 answer; outside any checkout, beside an unrelated project's ``cdk.json``, and
 in a directory the MCP server names with ``set_project_root``, nothing is
-refused. The last tests pin which lookup each command family uses: the CLI
-configuration, the status commands, the preflights, the offline policy
-check, the stack manager and the config edits all read the working
-directory's ``cdk.json`` (an explicit ``--config-path`` as given), and only
-the MCP server's project root walks up to the nearest one.
+refused. The ``gco`` function ``scripts/setup-dev-alias.sh`` writes repeats
+the rule in shell, and its files and message are pinned to these. The last
+tests pin which lookup each command family uses: the CLI configuration, the
+status commands, the preflights, the offline policy check, the stack manager
+and the config edits all read the working directory's ``cdk.json`` (an
+explicit ``--config-path`` as given), and only the MCP server's project root
+walks up to the nearest one.
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ from gco.cdk_json_paths import (
     working_directory_cdk_json,
 )
 from gco_mcp import cli_runner
+
+ROOT = Path(__file__).resolve().parent.parent
 
 _CONTEXT = {
     "project_name": "research",
@@ -184,6 +188,20 @@ class TestEnclosingCheckoutRoot:
 
     def test_outside_any_checkout_there_is_none(self, tmp_path: Path) -> None:
         assert enclosing_checkout_root(tmp_path) is None
+
+
+def test_the_dev_container_function_applies_the_same_rule() -> None:
+    """``scripts/setup-dev-alias.sh`` repeats the rule in shell; tests/BATS runs that function.
+
+    Its container sees only the working directory, so the function refuses on
+    the host: when the directory has no cdk.json and a parent holds every
+    file of ``CHECKOUT_ROOT_FILES``, with the line gco prints.
+    """
+    script = (ROOT / "scripts" / "setup-dev-alias.sh").read_text(encoding="utf-8")
+    assert '[ ! -e "\\$PWD/cdk.json" ]' in script
+    assert " && ".join(f'[ -f "\\$_gco_root/{name}" ]' for name in CHECKOUT_ROOT_FILES) in script
+    line = f"✗ {run_from_checkout_root(Path('%s'), Path('%s'))}\\n"
+    assert f'printf \'{line}\' "\\$_gco_here" "\\$_gco_root" "\\$_gco_root" >&2' in script
 
 
 def test_the_refusal_is_one_line_naming_the_root() -> None:

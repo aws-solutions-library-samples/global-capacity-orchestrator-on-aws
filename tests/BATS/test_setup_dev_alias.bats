@@ -600,6 +600,121 @@ assert_publishes() {
     done
 }
 
+# -- Run below a GCO checkout's root ---------------------------------------------
+#
+# gco reads the cdk.json in its working directory and refuses to run in a
+# directory below a GCO checkout's root (cdk.json beside app.py and the gco
+# package, gco/cdk_json_paths.py) that has none of its own. The container sees
+# only $PWD, mounted at /workspace, so it would find no parent and use the
+# defaults: the function applies the rule on the host before it starts the
+# container, with gco's message and exit status. tests/test_cdk_json_paths.py
+# pins the files and the message to the Python rule.
+
+# Source the printed function as source_dashboard_block does, and make
+# CHECKOUT (a physical path, as `pwd -P` prints it) a checkout's root with an
+# empty docs/deep below it.
+source_checkout_block() {
+    source_dashboard_block
+    : > "$SHIMDIR/calls.log"
+    CHECKOUT="$(cd "$SHIMDIR" && pwd -P)/checkout"
+    make_checkout "$CHECKOUT"
+}
+
+# make_checkout DIR: cdk.json beside app.py and the gco package, and docs/deep.
+make_checkout() {
+    mkdir -p "$1/gco" "$1/docs/deep"
+    : > "$1/cdk.json"
+    : > "$1/app.py"
+    : > "$1/gco/__init__.py"
+}
+
+# refusal DIR ROOT: the line gco prints in DIR below the checkout at ROOT.
+refusal() {
+    printf '✗ %s is inside the GCO checkout at %s; run gco from %s, where its cdk.json is.' \
+        "$1" "$2" "$2"
+}
+
+@test "below a checkout's root the function refuses as gco does, before starting a container" {
+    source_checkout_block
+    cd "$CHECKOUT/docs/deep"
+    local command
+    for command in "status" "stacks deploy-all -y" "-o json jobs list" "stacks --help" \
+        "dashboard start" "--config --help status"; do
+        : > "$SHIMDIR/calls.log"
+        # shellcheck disable=SC2086  # each entry is a gco command line
+        run gco $command
+        [ "$status" -eq 1 ]
+        [ "$output" = "$(refusal "$CHECKOUT/docs/deep" "$CHECKOUT")" ]
+        [ ! -s "$SHIMDIR/calls.log" ]
+    done
+    # Nothing was created on the host either.
+    [ ! -e "$HOME/.aws" ]
+    [ ! -e "$HOME/.gco" ]
+    [ ! -e "$HOME/.claude" ]
+}
+
+@test "the refusal names the nearest checkout, past another project's cdk.json" {
+    source_checkout_block
+    : > "$CHECKOUT/docs/cdk.json"
+    cd "$CHECKOUT/docs/deep"
+    run gco status
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(refusal "$CHECKOUT/docs/deep" "$CHECKOUT")" ]
+    make_checkout "$CHECKOUT/docs/deep/worktree"
+    cd "$CHECKOUT/docs/deep/worktree/docs"
+    run gco status
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(refusal "$CHECKOUT/docs/deep/worktree/docs" "$CHECKOUT/docs/deep/worktree")" ]
+}
+
+@test "the refusal uses the physical path, as gco's own does" {
+    source_checkout_block
+    ln -s "$CHECKOUT/docs" "$SHIMDIR/link"
+    cd "$SHIMDIR/link/deep"
+    run gco status
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(refusal "$CHECKOUT/docs/deep" "$CHECKOUT")" ]
+}
+
+@test "at the root, beside a cdk.json of its own and outside any checkout, the container runs" {
+    source_checkout_block
+    mkdir -p "$CHECKOUT/.github/oidc_provider" "$SHIMDIR/project/src"
+    : > "$CHECKOUT/.github/oidc_provider/cdk.json"
+    # An unrelated project's cdk.json (and app.py) above is not a checkout's root.
+    : > "$SHIMDIR/project/cdk.json"
+    : > "$SHIMDIR/project/app.py"
+    local dir
+    for dir in "$CHECKOUT" "$CHECKOUT/.github/oidc_provider" "$SHIMDIR/project/src" "$HOME"; do
+        : > "$SHIMDIR/calls.log"
+        cd "$dir"
+        run gco status
+        [ "$status" -eq 0 ]
+        grep -q -- '-w /workspace gco-dev gco status$' "$SHIMDIR/calls.log"
+    done
+}
+
+@test "gco --help, gco --version and a bare gco still reach the container below the root" {
+    source_checkout_block
+    cd "$CHECKOUT/docs/deep"
+    local command
+    for command in "--help" "--version" "" "-v --help" "-o json --version" "--help stacks"; do
+        : > "$SHIMDIR/calls.log"
+        # shellcheck disable=SC2086  # each entry is a gco command line
+        run gco $command
+        [ "$status" -eq 0 ]
+        grep -q -- "-w /workspace gco-dev gco${command:+ $command}\$" "$SHIMDIR/calls.log"
+    done
+}
+
+@test "the emitted function passes shellcheck" {
+    command -v shellcheck >/dev/null 2>&1 || skip "shellcheck not installed"
+    {
+        printf '# shellcheck shell=bash\n'
+        bash "$SCRIPT" --print --runtime docker --no-socket
+    } > "$SHIMDIR/block.sh"
+    shellcheck --severity=style "$SHIMDIR/block.sh"
+}
+
 # -- Autopilot persistence mounts ----------------------------------------------
 #
 # `gco autopilot` lazily installs the selected Claude Code, Codex, or OpenCode
