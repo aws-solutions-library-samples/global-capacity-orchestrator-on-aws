@@ -20,7 +20,9 @@ here:
   ``gco release`` and ``gco examples`` (``cli/commands/release_cmd.py``)
   validate the working directory's checkout. The ``gco`` function
   ``scripts/setup-dev-alias.sh`` writes repeats the rule in shell before it
-  starts the dev container, which sees only the working directory.
+  starts the dev container, which sees only the working directory. The MCP
+  server (``gco_mcp/cli_runner.py``) takes a ``GCO_PROJECT_ROOT`` below a
+  checkout's root to mean that root, so its ``gco`` children run there.
 
 Two lookups are shared here:
 

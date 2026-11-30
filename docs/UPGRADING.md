@@ -1822,6 +1822,11 @@ Since the release after v9.4.0.
   A copy of the checkout inside another git repository now scans itself, where `gco deps scan` used to look for the scanner in the other repository and fail.
 - **`--config-path` defaults to the working directory's `cdk.json`** for `gco stacks regions` and `gco stacks bedrock`.
   An explicit path is used as given, and the "not found" message no longer says "or any parent".
+- **The MCP server runs `gco` from the checkout's root when `GCO_PROJECT_ROOT` names a directory below it.**
+  A `GCO_PROJECT_ROOT` that names a directory below a GCO checkout's root with no `cdk.json` of its own, such as the checkout's `gco_mcp/`, means the checkout's root, and the server prints a warning at startup that names both directories.
+  Up to v9.4.0 the server used that directory as given: its `gco` children ran there, where only the stack commands and the `cdk.json` edits found the root's `cdk.json`, and its resources (`docs://`, `source://` and the others) and in-process tools read that directory instead of the checkout.
+  Path arguments are now confined to the checkout's root, and a relative one resolves against it, as with `GCO_PROJECT_ROOT` set to the root.
+  Any other value is used as given.
 
 ### `gco stacks synth --no-quiet`
 

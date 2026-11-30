@@ -16,12 +16,18 @@ these. The last tests pin which lookup each command family uses: the CLI
 configuration, the status commands, the preflights, the offline policy
 check, the stack manager and the config edits all read the working
 directory's ``cdk.json`` (an explicit ``--config-path`` as given), and only
-the MCP server's project root walks up to the nearest one.
+the MCP server's project root walks up to the nearest one. The server's
+``GCO_PROJECT_ROOT`` follows the rule: a directory below a checkout's root
+with no ``cdk.json`` of its own (the checkout's ``gco_mcp/``, a relative
+path, a symlink) means the checkout's root, with one warning naming both, so
+a ``gco`` child, this checkout's CLI, runs there instead of refusing; any
+other directory is used as given.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -540,6 +546,121 @@ def test_the_mcp_server_roots_its_children_at_the_nearest_cdk_json(
     nearest = nearest_cdk_json()
     expected = nearest.parent if nearest is not None else Path.cwd()
     assert cli_runner._resolve_project_root() == expected
+
+
+def _moved_up_warning(directory: Path, root: Path) -> str:
+    """What the MCP server prints when ``GCO_PROJECT_ROOT`` names ``directory`` below ``root``."""
+    return (
+        f"gco-mcp: GCO_PROJECT_ROOT names {directory}, which is inside the GCO checkout at "
+        f"{root} and has no cdk.json, so gco would refuse to run there; using {root}.\n"
+    )
+
+
+class TestTheMcpServersProjectRootSetting:
+    """``GCO_PROJECT_ROOT`` follows the rule ``gco`` applies to its working directory.
+
+    Every ``gco`` child runs from the server's project root, so a directory
+    below a checkout's root with no cdk.json of its own, where each child
+    would refuse to run, means that checkout's root, with one warning that
+    names both. Any other directory is used as given.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _installed_server(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A server outside any checkout, so the setting alone decides."""
+        monkeypatch.setattr(cli_runner, "__file__", str(tmp_path / "site" / "gco_mcp" / "x.py"))
+
+    @pytest.mark.parametrize("below", ["gco_mcp", "sub", "sub/dir"])
+    def test_a_directory_below_a_checkouts_root_means_the_root(
+        self,
+        below: str,
+        checkout: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A checkout's gco_mcp/ is the natural value for an MCP client's configuration."""
+        directory = checkout / below
+        directory.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("GCO_PROJECT_ROOT", str(directory))
+        root = checkout.resolve()
+        assert cli_runner._resolve_project_root() == root
+        assert capsys.readouterr().err == _moved_up_warning(directory.resolve(), root)
+
+    def test_a_relative_path_or_a_symlink_is_resolved_first(
+        self,
+        checkout: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The rule applies to the directory the children would run in."""
+        root = checkout.resolve()
+        link = tmp_path / "link-to-sub"
+        link.symlink_to(checkout / "sub", target_is_directory=True)
+        monkeypatch.setenv("GCO_PROJECT_ROOT", str(link))
+        assert cli_runner._resolve_project_root() == root
+        monkeypatch.chdir(checkout)
+        monkeypatch.setenv("GCO_PROJECT_ROOT", "sub/dir")
+        assert cli_runner._resolve_project_root() == root
+        assert capsys.readouterr().err == (
+            _moved_up_warning(root / "sub", root) + _moved_up_warning(root / "sub" / "dir", root)
+        )
+
+    @pytest.mark.parametrize(
+        "where", ["the root", "own cdk.json", "outside any checkout", "unrelated project"]
+    )
+    def test_any_other_directory_is_used_as_given(
+        self,
+        where: str,
+        checkout: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        if where == "the root":
+            directory = checkout
+        elif where == "own cdk.json":
+            directory = checkout / "sub"
+            _write_cdk_json(directory, {"project_name": "own"})
+        elif where == "outside any checkout":
+            directory = tmp_path / "elsewhere"
+            directory.mkdir()
+        else:  # an unrelated CDK app's subdirectory: no gco package beside its cdk.json
+            (tmp_path / "project" / "src").mkdir(parents=True)
+            _write_cdk_json(tmp_path / "project", {})
+            directory = tmp_path / "project" / "src"
+        monkeypatch.setenv("GCO_PROJECT_ROOT", str(directory))
+        assert cli_runner._resolve_project_root() == directory.resolve()
+        assert capsys.readouterr().err == ""
+
+    def test_the_gco_children_run_from_the_checkouts_root(
+        self,
+        checkout: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        clean_environment: None,
+    ) -> None:
+        """End to end, with this checkout's CLI: the child answers instead of refusing."""
+        gco = tmp_path / "bin" / "gco"
+        gco.parent.mkdir()
+        gco.write_text(
+            f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {str(ROOT)!r})\n"
+            "from cli.main import main\nmain()\n",
+            encoding="utf-8",
+        )
+        gco.chmod(0o755)
+        monkeypatch.setattr(cli_runner, "_gco_executable", lambda: str(gco))
+        monkeypatch.setenv("GCO_PROJECT_ROOT", str(checkout / "sub"))
+        monkeypatch.setattr(cli_runner, "PROJECT_ROOT", cli_runner._resolve_project_root())
+
+        answer = cli_runner._run_cli("config-cmd", "get", "project_name")
+        assert json.loads(answer) == {"project_name": "research"}
+
+        # Run from the subdirectory as given, as before, every child refused.
+        monkeypatch.setattr(cli_runner, "PROJECT_ROOT", checkout / "sub")
+        refused = json.loads(cli_runner._run_cli("config-cmd", "get", "project_name"))
+        refusal = run_from_checkout_root((checkout / "sub").resolve(), checkout.resolve())
+        assert refused == {"error": f"✗ {refusal}", "exit_code": 1}
 
 
 class TestWhichLookupEachCallerUses:
