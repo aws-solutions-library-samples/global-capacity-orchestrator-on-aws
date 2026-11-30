@@ -332,8 +332,7 @@ def users_add(
         existing = find_user_ignoring_case(pool_id, region, username)
     except ClientError as exc:
         error_code = exc.response.get("Error", {}).get("Code", "Unknown")
-        formatter.print_error(f"Failed to check the existing users: {error_code}")
-        sys.exit(1)
+        raise GCOError(f"Failed to check the existing users: {error_code}") from exc
     if existing == username:
         raise GCOError(f"Cognito user {username} already exists")
     if existing is not None:
@@ -361,8 +360,7 @@ def users_add(
         )
     except ClientError as exc:
         error_code = exc.response.get("Error", {}).get("Code", "Unknown")
-        formatter.print_error(f"Failed to create user {username}: {error_code}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create user {username}: {error_code}") from exc
 
     if config.output_format == "table":
         formatter.print_success(f"Created Cognito user: {username}")
@@ -382,12 +380,11 @@ def users_add(
             )
         except ClientError as exc:
             error_code = exc.response.get("Error", {}).get("Code", "Unknown")
-            formatter.print_error(
+            raise GCOError(
                 f"User {username} created, but setting the password "
                 f"failed: {error_code}. Retry with "
                 "`aws cognito-idp admin-set-user-password --permanent`."
-            )
-            sys.exit(1)
+            ) from exc
 
         if config.output_format == "table":
             if generate_password:
@@ -452,8 +449,7 @@ def users_list(config: Any, as_json: bool) -> None:
         users = _list_users(pool_id, region)
     except ClientError as exc:
         error_code = exc.response.get("Error", {}).get("Code", "Unknown")
-        formatter.print_error(f"Failed to list users: {error_code}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list users: {error_code}") from exc
 
     if as_json:
         emit_structured_document(
@@ -547,8 +543,7 @@ def users_remove(config: Any, username: str, keep_studio_profile: bool, yes: boo
         admin_delete_user(pool_id, region, username)
     except ClientError as exc:
         error_code = exc.response.get("Error", {}).get("Code", "Unknown")
-        formatter.print_error(f"Failed to delete user {username}: {error_code}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete user {username}: {error_code}") from exc
 
     if config.output_format != "table":
         formatter.print(
@@ -648,8 +643,7 @@ def users_set_password(
         )
     except ClientError as exc:
         error_code = exc.response.get("Error", {}).get("Code", "Unknown")
-        formatter.print_error(f"Failed to set password for {username}: {error_code}")
-        sys.exit(1)
+        raise GCOError(f"Failed to set password for {username}: {error_code}") from exc
 
     qualifier = "temporary" if temporary else "permanent"
     if config.output_format == "table":
@@ -734,13 +728,23 @@ def _studio_tokens(
     except ClientError as exc:
         # Cognito's message names the unmet password rule; it holds no secret.
         message = exc.response.get("Error", {}).get("Message")
-        formatter.print_error(
+        raise GCOError(
             f"Cognito refused the new password: {_error_code(exc)}"
             + (f" ({message})" if message else "")
-        )
-        sys.exit(1)
+        ) from exc
     except ValueError as exc:
         raise GCOError(f"Cognito authentication failed: {exc}") from exc
+
+
+class StudioLoginError(GCOError):
+    """``studio login`` got no Studio URL from ``/studio/login``: exit status 2.
+
+    The call failed, or the user profile it provisions did not become ready
+    in time. Cognito has signed the user in by then; a refusal from Cognito
+    itself exits 1 (docs/ANALYTICS.md).
+    """
+
+    exit_code = 2
 
 
 @studio_cmd.command("login")
@@ -864,10 +868,9 @@ def studio_login(
             click.echo(" ready", err=True)
         elif not url:
             click.echo("", err=True)
-            formatter.print_error(
+            raise StudioLoginError(
                 f"User profile did not become ready within {max_wait}s. Try again in a minute."
             )
-            sys.exit(2)
     except urllib.error.HTTPError as exc:
         from ..analytics_user_mgmt import studio_login_error_token
 
@@ -885,11 +888,9 @@ def studio_login(
             formatter.print_error(_STUDIO_LOGIN_UNAUTHORIZED_HINT.format(project=project_name))
         sys.exit(2)
     except urllib.error.URLError as exc:
-        formatter.print_error(f"login failed: network error: {exc.reason!r}")
-        sys.exit(2)
+        raise StudioLoginError(f"login failed: network error: {exc.reason!r}") from exc
     except ValueError as exc:
-        formatter.print_error(f"login failed: {exc}")
-        sys.exit(2)
+        raise StudioLoginError(f"login failed: {exc}") from exc
 
     # Print the URL on its own line for pipe-friendliness.
     click.echo(url)

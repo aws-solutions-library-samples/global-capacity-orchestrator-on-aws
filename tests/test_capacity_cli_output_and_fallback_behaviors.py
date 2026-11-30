@@ -268,7 +268,7 @@ def test_history_show_generic_failure_is_an_error() -> None:
         )
 
     assert result.exit_code == 1
-    assert "query failed" in formatter.print_error.call_args.args[0]
+    assert "query failed" in error_messages(result, formatter)[-1]
 
 
 def test_history_stats_machine_output_forwards_statistics() -> None:

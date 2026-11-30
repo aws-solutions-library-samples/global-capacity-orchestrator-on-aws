@@ -666,8 +666,7 @@ def _read_pcs_output(
             return None
         return pcs_login.read_file(node, reader)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        raise SystemExit(1) from exc
+        raise GCOError(str(exc)) from exc
 
 
 @slurm.command("shell")

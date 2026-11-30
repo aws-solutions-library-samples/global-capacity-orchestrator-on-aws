@@ -112,7 +112,7 @@ class TestSubmitWaitExitStatus:
         )
 
         assert result.exit_code == 3, result.output
-        formatter.print_error.assert_called_once_with("Job trainer finished with status: failed")
+        assert error_messages(result, formatter) == ["Job trainer finished with status: failed"]
         assert call("Job completed with status: failed") not in formatter.print_success.mock_calls
 
     @pytest.mark.parametrize(("subcommand", "extra", "submit_method"), _WAIT_SUBMITTERS)
@@ -128,7 +128,7 @@ class TestSubmitWaitExitStatus:
 
         assert result.exit_code == 0, result.output
         formatter.print_success.assert_called_with("Job completed with status: succeeded")
-        formatter.print_error.assert_not_called()
+        assert error_messages(result, formatter) == []
 
     @pytest.mark.parametrize(("subcommand", "extra", "submit_method"), _WAIT_SUBMITTERS)
     def test_wait_timeout_exits_4_without_claiming_the_submit_failed(
@@ -142,7 +142,7 @@ class TestSubmitWaitExitStatus:
         )
 
         assert result.exit_code == 4, result.output
-        message = formatter.print_error.call_args.args[0]
+        [message] = error_messages(result, formatter)
         assert message.startswith("Job trainer was submitted but is not finished")
         assert "Failed to submit" not in message
 
@@ -290,7 +290,7 @@ class TestSubmissionContracts:
         manager.wait_for_job.assert_called_once_with(
             job_name="fine-tune", namespace="ml-jobs", region="us-east-1", timeout_seconds=9
         )
-        formatter.print_error.assert_called_once_with("Job fine-tune finished with status: failed")
+        assert error_messages(result, formatter) == ["Job fine-tune finished with status: failed"]
 
     @pytest.mark.parametrize(
         ("metadata", "envelope_namespace", "expected_namespace"),

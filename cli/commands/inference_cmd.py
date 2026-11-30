@@ -973,9 +973,10 @@ def inference_delete(
             _print_record(config, formatter, result)
         else:
             suffix = " or ownership/lifecycle condition failed" if owner_condition else ""
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found{suffix}")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found{suffix}")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to delete endpoint: {e}") from e
 

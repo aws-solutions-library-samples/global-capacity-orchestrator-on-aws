@@ -9,6 +9,14 @@ at the top of the call stack, which covers ``gco`` run as the console script,
 way :meth:`cli.output.OutputFormatter.print_error` does (``✗ <message>`` on
 stderr, the same in table, JSON and YAML output) and exits with status 1.
 
+A failure that exits with another status raises a subclass named for the
+reason. It prints the same line and exits with the subclass's ``exit_code``:
+
+* :class:`GCOUsageError` exits 2: the command cannot run as it was invoked.
+* A status that one command documents has its own subclass, defined beside
+  the command. ``gco jobs submit --wait`` raises ``JobFailedError`` (3) and
+  ``JobWaitTimeoutError`` (4) from :mod:`cli.commands.jobs_cmd`, for example.
+
 Only expected failures belong here. An unexpected exception still ends in a
 traceback, so a bug is reported as one.
 
@@ -36,9 +44,23 @@ class GCOError(click.ClickException):
 
     The exit status is the class's ``exit_code``, 1 as for every
     ``ClickException``. A failure that needs another status is a subclass
-    that sets its own ``exit_code``, the way Click's ``UsageError`` sets 2.
+    named for the reason that sets its own ``exit_code``, as
+    :class:`GCOUsageError` sets 2.
     """
 
     def show(self, file: IO[Any] | None = None) -> None:
         """Print the message the way ``OutputFormatter.print_error`` does."""
         print_error_line(self.format_message(), file)
+
+
+class GCOUsageError(GCOError):
+    """The command cannot run as it was invoked: ``✗ <message>`` and exit status 2.
+
+    Options that conflict, a setting in the environment that the command
+    cannot use, or a command group that is switched off: the user has to
+    change how they run the command. 2 is the status Click gives its own
+    usage errors, but unlike :class:`click.UsageError` this prints the message
+    alone, with no usage line and no ``--help`` hint.
+    """
+
+    exit_code = 2

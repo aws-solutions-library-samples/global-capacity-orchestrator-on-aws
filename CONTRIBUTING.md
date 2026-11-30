@@ -384,8 +384,7 @@ test refuses a value above 25.
 
 ### CLI Errors
 
-A command that cannot do what it was asked, for a reason the user can act on,
-raises `GCOError` from `cli/errors.py` with the message for the user:
+A command that cannot do what it was asked, for a reason the user can act on, raises `GCOError` from `cli/errors.py` with the message for the user:
 
 ```python
 from ..errors import GCOError
@@ -394,17 +393,27 @@ if not endpoint:
     raise GCOError(f"Endpoint '{endpoint_name}' not found")
 ```
 
-Click catches it at the top of the call stack, prints `✗ <message>` to stderr
-(the line `OutputFormatter.print_error` prints) and exits with status 1, in
-table, JSON and YAML output alike. Raise it from the command or from any
-helper the command calls, and inside an `except` block chain it with
-`raise GCOError(...) from exc`. A failure that needs another exit status is a
-subclass that sets its own `exit_code`. Keep `GCOError` for expected
-failures: an unexpected exception should still end in a traceback.
+Click catches it at the top of the call stack, prints `✗ <message>` to stderr (the line `OutputFormatter.print_error` prints) and exits with status 1, in table, JSON and YAML output alike.
+Raise it from the command or from any helper the command calls, and inside an `except` block chain it with `raise GCOError(...) from exc`.
+Keep `GCOError` for expected failures: an unexpected exception should still end in a traceback.
 
-A `GCOError` is an `Exception`, so an `except Exception` between the `raise`
-and Click catches it and prints its own message instead. Let it through
-first:
+A failure that exits with another status raises a subclass named for the reason.
+It prints the same line and exits with the subclass's `exit_code`:
+
+- `GCOUsageError`, also in `cli/errors.py`, exits 2 when the command cannot run as it was invoked: options that conflict, an environment setting the command cannot use, a command group whose feature flag is off.
+  Click's own usage errors exit 2 as well, but print the usage line and a `--help` hint; `GCOUsageError` prints the message alone.
+- A status that one command documents gets its own subclass, defined beside the command.
+  `gco jobs submit --wait` exits 3 for a failed job and 4 for a timeout by raising `JobFailedError` and `JobWaitTimeoutError` from `cli/commands/jobs_cmd.py`, and `gco analytics studio login` exits 2 for a failed `/studio/login` call by raising `StudioLoginError`:
+
+```python
+class JobFailedError(GCOError):
+    """``--wait``: the job ran and finished with status ``failed``; exits ``EXIT_JOB_FAILED``."""
+
+    exit_code = EXIT_JOB_FAILED
+```
+
+A `GCOError` is an `Exception`, so an `except Exception` between the `raise` and Click catches it and prints its own message instead.
+Let it through first:
 
 ```python
 try:

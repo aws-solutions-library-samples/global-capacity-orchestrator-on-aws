@@ -1110,16 +1110,17 @@ def setup_access(config: Any, cluster: Any, region: Any) -> None:
             formatter.print_error(
                 f"kubectl get nodes failed: {stderr or f'exit status {result.returncode}'}"
             )
-            formatter.print_error(
+            raise GCOError(
                 "The access entry and the admin policy association were applied, but "
                 "kubectl cannot use them yet. A new access entry can take a minute to "
                 "reach the cluster: rerun 'gco stacks access', and run 'gco cluster "
                 "doctor' if it still fails."
             )
-            sys.exit(1)
         if not table:
             formatter.print(document)
 
+    except GCOError:
+        raise
     except subprocess.CalledProcessError as e:
         raise GCOError(f"Command failed: {e.stderr or e.stdout or str(e)}") from e
     except FileNotFoundError as e:
@@ -1929,11 +1930,10 @@ def fsx_enable(
             throughput = default_throughput
         elif throughput not in allowed:
             accepted = ", ".join(str(value) for value in allowed[:-1])
-            formatter.print_error(
+            raise GCOError(
                 f"{deployment_type} accepts {accepted} or {allowed[-1]} MB/s per TiB, "
                 f"not {throughput}"
             )
-            sys.exit(1)
 
     scope = f"region {region}" if region else "all regions (global)"
 

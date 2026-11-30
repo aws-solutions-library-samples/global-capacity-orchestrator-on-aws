@@ -90,6 +90,18 @@ EXIT_JOB_FAILED = 3
 EXIT_WAIT_TIMEOUT = 4
 
 
+class JobFailedError(GCOError):
+    """``--wait``: the job ran and finished with status ``failed``; exits ``EXIT_JOB_FAILED``."""
+
+    exit_code = EXIT_JOB_FAILED
+
+
+class JobWaitTimeoutError(GCOError):
+    """``--wait``: the job had not finished by ``--timeout``; exits ``EXIT_WAIT_TIMEOUT``."""
+
+    exit_code = EXIT_WAIT_TIMEOUT
+
+
 def _wait_for_submitted_job(
     formatter: Any,
     job_manager: Any,
@@ -115,14 +127,12 @@ def _wait_for_submitted_job(
             timeout_seconds=timeout,
         )
     except TimeoutError as e:
-        formatter.print_error(f"Job {job_name} was submitted but is not finished: {e}")
-        sys.exit(EXIT_WAIT_TIMEOUT)
+        raise JobWaitTimeoutError(f"Job {job_name} was submitted but is not finished: {e}") from e
     except Exception as e:
         raise GCOError(f"Job {job_name} was submitted, but waiting for it failed: {e}") from e
 
     if str(final_job.status).lower() == "failed":
-        formatter.print_error(f"Job {job_name} finished with status: {final_job.status}")
-        sys.exit(EXIT_JOB_FAILED)
+        raise JobFailedError(f"Job {job_name} finished with status: {final_job.status}")
     formatter.print_success(f"Job completed with status: {final_job.status}")
 
 

@@ -33,7 +33,7 @@ from ..dashboard.server import (
     require_streamlit,
     serve,
 )
-from ..errors import GCOError
+from ..errors import GCOError, GCOUsageError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -176,20 +176,16 @@ def _published_port(config: Any) -> int:
     except ValueError:
         port = 0
     if not 1 <= port <= 65535:
-        get_output_formatter(config).print_error(
-            f"{HOST_PORT_ENV}={raw!r} is not a port number (1-65535)."
-        )
-        sys.exit(2)
+        raise GCOUsageError(f"{HOST_PORT_ENV}={raw!r} is not a port number (1-65535).")
     return port
 
 
 def _refuse_tokenless_beyond_loopback(config: Any, address: str, no_token: bool) -> None:
     """``--no-token`` only where the server listens on loopback alone."""
     if no_token and address not in (LOOPBACK, "localhost", "::1"):
-        get_output_formatter(config).print_error(
+        raise GCOUsageError(
             "A dashboard listening beyond loopback needs its access token: drop --no-token."
         )
-        sys.exit(2)
 
 
 @click.group()

@@ -290,12 +290,11 @@ def instance_info(config: Any, instance_type: Any, region: Any) -> None:
         info = checker.get_instance_info(instance_type, region=region)
         if not info:
             target = region or config.default_region
-            formatter.print_error(
+            raise GCOError(
                 f"Could not describe instance type '{instance_type}' in {target}. "
                 "It may not exist, or may not be offered in that region — try "
                 "--region, or 'gco capacity recommend-region'."
             )
-            sys.exit(1)
 
         if config.output_format != "table":
             formatter.print(info)
@@ -369,6 +368,8 @@ def instance_info(config: Any, instance_type: Any, region: Any) -> None:
         print(f"    Current gen:      {'yes' if info.current_generation else 'no'}")
         print()
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to get instance info: {e}") from e
 
@@ -1006,8 +1007,7 @@ def ai_recommend(
             raise GCOError(BEDROCK_FTU_REMEDIATION) from e
         # Advisor errors are already fully worded (and may carry their own
         # remediation); re-prefixing here used to print the same phrase twice.
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
 
 def _print_reservation_errors(errors: list[dict[str, Any]]) -> None:
@@ -2382,8 +2382,7 @@ def history_show(config: Any, instance_type: Any, region: Any, hours: Any) -> No
                 config, formatter, _history_disabled_hint(), _history_disabled_document()
             )
             return
-        formatter.print_error(f"Failed to load capacity history: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to load capacity history: {e}") from e
 
 
 @history.command("stats")
@@ -2438,8 +2437,7 @@ def history_stats(config: Any, instance_type: Any, region: Any, hours: Any) -> N
                 config, formatter, _history_disabled_hint(), _history_disabled_document()
             )
             return
-        formatter.print_error(f"Failed to compute capacity statistics: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to compute capacity statistics: {e}") from e
 
 
 @history.command("patterns")
@@ -2491,8 +2489,7 @@ def history_patterns(config: Any, instance_type: Any, region: Any, hours: Any, m
                 config, formatter, _history_disabled_hint(), _history_disabled_document()
             )
             return
-        formatter.print_error(f"Failed to compute capacity patterns: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to compute capacity patterns: {e}") from e
 
 
 def _prediction_to_dict(prediction: Any) -> dict[str, Any]:
@@ -2622,8 +2619,7 @@ def predict_capacity(
             return
         if is_bedrock_ftu_form_error(e):
             raise GCOError(BEDROCK_FTU_REMEDIATION) from e
-        formatter.print_error(f"Failed to predict capacity window: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to predict capacity window: {e}") from e
 
     if not predictions:
         _print_no_result(
