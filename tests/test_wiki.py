@@ -1,4 +1,26 @@
-"""Guard tests for the orientation wiki (wiki/ + zensical.toml).
+"""Guard tests for the orientation wiki (`wiki/` + `zensical.toml`, published
+to GitHub Pages). Enforces nav ↔ `wiki/*.md` 1:1 symmetry by reading the nav
+with the stdlib `tomllib` (no Zensical import — which also pins `zensical.toml`
+to plain TOML); pins the configuration to the staged tree (`docs_dir` equals
+the directory `scripts/build_wiki.py` writes, `watch` names `wiki`, `images`
+and `diagrams/api_specs`, `strict = true`, `font = false`, and none of the
+MkDocs-only settings Zensical ignores — `hooks`, `exclude_docs`, `draft_docs`,
+`not_in_nav`); resolves every GitHub `blob`/`tree` deep link to an existing
+path in the checkout; requires relative links to be sibling wiki pages or
+`assets/images/*` references satisfying the staging mapping back to `images/`;
+bans externally hosted images and relative `docs/` links (which would 404 on
+the built site); and pins the nav's external entries to the canonical Pages
+`/swagger/`, `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`
+URLs where pages.yml merges the consoles and reports (and checks that pages.yml
+places a tree at each). The directory's own `wiki/README.md` is documentation,
+not a page: the page-level guards skip it, and three README-level guards pin
+that the staging step leaves it out of the tree Zensical builds (there is no
+`exclude_docs`; Zensical would otherwise treat it as a competing index page and
+validate its `../` links against the site) and keeps it out of the nav, that it
+carries a table row linking every published page and no ghost page, and that it
+still links every moving part of the build and publish pipeline (zensical.toml,
+the staging script, pages.yml, lint.yml, the badge renderer and the four guard
+test modules).
 
 The wiki is a routing layer over the repository's documentation, so its most
 likely rot is referential: a renamed file breaking a GitHub deep link, a page

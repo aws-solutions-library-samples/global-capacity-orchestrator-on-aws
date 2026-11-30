@@ -17,12 +17,11 @@ from __future__ import annotations
 
 import json
 
-import cli_runner
-from audit import audit_logged
-from feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled
-from server import mcp
-
-from tools._task_status import get_task, list_tasks, tail_log
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled
+from ..server import mcp
+from ._task_status import get_task, list_tasks, tail_log
 
 
 @mcp.tool(tags={"safe", "observability"})

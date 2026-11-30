@@ -17,11 +17,6 @@ from cli.commands.examples_cmd import examples
 from cli.commands.release_cmd import CONSENT_FLAG
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 def test_static_validation_forwards_selection_and_propagates_harness_exit(
     runner: CliRunner,
     monkeypatch: pytest.MonkeyPatch,

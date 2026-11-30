@@ -1,4 +1,19 @@
-"""Covers ``app.py``, the CDK application entry point.
+"""Covers ``app.py``, the CDK application entry point. `app.py`, the CDK entry
+point `cdk synth`/`cdk deploy` execute — runs `main()` for real (a full
+in-process synth into `tmp_path`, the repository `cdk.json` context supplied
+the way the CDK CLI does, Docker image assets stubbed) and pins the stack graph
+it builds: global → API Gateway → one regional stack plus one regional API
+bridge per configured region → monitoring, with the optional analytics stack
+constructed only when `analytics_environment.enabled` is set and the API
+Gateway stack then depending on it; the `tags` context applied to every stack;
+only the global stack carrying the `SO9707` solution identifier;
+`CDK_DEFAULT_ACCOUNT` unset leaving stacks environment-agnostic and set making
+them account-specific; the X-Ray `LambdaTracingAspect` and the five cdk-nag
+rule packs registered at the app scope; and a second synth into the same output
+directory, which reuses copies the first left owner-only, publishing every
+staged copy with git's directory modes and removing the zips cached from them.
+Also unit-tests the aspect itself (every `AWS::Lambda::Function` gains
+`TracingConfig: Active`; other constructs are untouched).
 
 ``app.py::main`` is what ``cdk synth`` / ``cdk deploy`` execute: it builds the
 global, API Gateway, per-region regional and bridge, monitoring and (optional)
@@ -115,7 +130,7 @@ def _run_main(
         raise AssertionError(f"synthesis must not construct an AWS client: {args} {kwargs}")
 
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(GCORegionalStack, "_resolve_unsupported_az_names", return_value=[]),
         patch("boto3.client", _no_aws),
     ):

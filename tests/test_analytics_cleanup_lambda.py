@@ -1,4 +1,9 @@
-"""Tests for the analytics-cleanup Lambda (lambda/analytics-cleanup/handler.py).
+"""Tests for the analytics-cleanup Lambda
+(lambda/analytics-cleanup/handler.py), including the teardown order: apps,
+spaces and user profiles drained (a failure there fails the custom resource),
+then the EFS resource policy, then every access point on the Studio EFS but the
+stack's own `/home` access point (CloudFormation deletes it), then the
+SageMaker-managed EFS.
 
 Covers:
 - Create/Update events are no-ops (return SUCCESS immediately)
@@ -27,7 +32,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from botocore.exceptions import ClientError
+
+from tests._aws import client_error
 
 # ---------------------------------------------------------------------------
 # Import the handler module from lambda/analytics-cleanup/
@@ -59,11 +65,6 @@ _ENV = {
     "REGION": "us-east-2",
     "VPC_ID": "vpc-test123",
 }
-
-
-def _client_error(code: str, message: str, operation: str) -> ClientError:
-    """Build a botocore ``ClientError`` shaped like a real AWS API failure."""
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
 
 
 @pytest.fixture(autouse=True)
@@ -360,8 +361,8 @@ class TestDeleteApps:
             [{"Apps": []}],
         ]
         mock_sm.get_paginator.return_value = mock_paginator
-        mock_sm.delete_app.side_effect = _client_error(
-            "ResourceNotFound", "App default does not exist", "DeleteApp"
+        mock_sm.delete_app.side_effect = client_error(
+            "ResourceNotFound", message="App default does not exist", operation="DeleteApp"
         )
 
         with patch("boto3.client", return_value=mock_sm):
@@ -391,8 +392,8 @@ class TestDeleteApps:
             [{"Apps": []}],
         ]
         mock_sm.get_paginator.return_value = mock_paginator
-        mock_sm.delete_app.side_effect = _client_error(
-            "ValidationException", "App is in Pending status", "DeleteApp"
+        mock_sm.delete_app.side_effect = client_error(
+            "ValidationException", message="App is in Pending status", operation="DeleteApp"
         )
 
         with patch("boto3.client", return_value=mock_sm):
@@ -405,8 +406,8 @@ class TestDeleteApps:
     def test_list_failure_is_captured(self):
         mock_sm = MagicMock()
         mock_paginator = MagicMock()
-        mock_paginator.paginate.side_effect = _client_error(
-            "AccessDeniedException", "denied", "ListApps"
+        mock_paginator.paginate.side_effect = client_error(
+            "AccessDeniedException", message="denied", operation="ListApps"
         )
         mock_sm.get_paginator.return_value = mock_paginator
 
@@ -523,8 +524,8 @@ class TestDeleteSpaces:
             [{"Spaces": []}],
         ]
         mock_sm.get_paginator.return_value = mock_paginator
-        mock_sm.delete_space.side_effect = _client_error(
-            "ResourceNotFound", "Space team-a does not exist", "DeleteSpace"
+        mock_sm.delete_space.side_effect = client_error(
+            "ResourceNotFound", message="Space team-a does not exist", operation="DeleteSpace"
         )
 
         with patch("boto3.client", return_value=mock_sm):
@@ -540,8 +541,8 @@ class TestDeleteSpaces:
             [{"Spaces": []}],
         ]
         mock_sm.get_paginator.return_value = mock_paginator
-        mock_sm.delete_space.side_effect = _client_error(
-            "ValidationException", "Space has running apps", "DeleteSpace"
+        mock_sm.delete_space.side_effect = client_error(
+            "ValidationException", message="Space has running apps", operation="DeleteSpace"
         )
 
         with patch("boto3.client", return_value=mock_sm):
@@ -577,8 +578,8 @@ class TestDeleteSpaces:
     def test_list_failure_is_captured(self):
         mock_sm = MagicMock()
         mock_paginator = MagicMock()
-        mock_paginator.paginate.side_effect = _client_error(
-            "AccessDeniedException", "denied", "ListSpaces"
+        mock_paginator.paginate.side_effect = client_error(
+            "AccessDeniedException", message="denied", operation="ListSpaces"
         )
         mock_sm.get_paginator.return_value = mock_paginator
 
@@ -781,8 +782,8 @@ class TestDeleteAccessPoints:
     def test_list_failure_is_captured(self):
         mock_efs = MagicMock()
         mock_paginator = MagicMock()
-        mock_paginator.paginate.side_effect = _client_error(
-            "AccessDeniedException", "denied", "DescribeAccessPoints"
+        mock_paginator.paginate.side_effect = client_error(
+            "AccessDeniedException", message="denied", operation="DescribeAccessPoints"
         )
         mock_efs.get_paginator.return_value = mock_paginator
 
@@ -876,8 +877,8 @@ class TestDeleteSagemakerManagedEfs:
         mock_sm.describe_domain.return_value = {"HomeEfsFileSystemId": "fs-target"}
         # No mount targets at all — the wait loop exits on its first poll.
         mock_efs.describe_mount_targets.return_value = {"MountTargets": []}
-        mock_efs.delete_file_system.side_effect = _client_error(
-            "FileSystemInUse", "mount targets still attached", "DeleteFileSystem"
+        mock_efs.delete_file_system.side_effect = client_error(
+            "FileSystemInUse", message="mount targets still attached", operation="DeleteFileSystem"
         )
 
         def client_factory(service, **kwargs):
@@ -899,8 +900,8 @@ class TestDeleteSagemakerManagedEfs:
         the failure is reported and no EFS API is touched."""
         mock_sm = MagicMock()
         mock_efs = MagicMock()
-        mock_sm.describe_domain.side_effect = _client_error(
-            "ResourceNotFound", "Domain d-test123 not found", "DescribeDomain"
+        mock_sm.describe_domain.side_effect = client_error(
+            "ResourceNotFound", message="Domain d-test123 not found", operation="DescribeDomain"
         )
 
         def client_factory(service, **kwargs):
@@ -1114,10 +1115,10 @@ class TestDeleteSagemakerSecurityGroups:
                 ),
             ]
         }
-        mock_ec2.revoke_security_group_ingress.side_effect = _client_error(
+        mock_ec2.revoke_security_group_ingress.side_effect = client_error(
             "InvalidPermission.NotFound",
-            "The specified rule does not exist in this security group.",
-            "RevokeSecurityGroupIngress",
+            message="The specified rule does not exist in this security group.",
+            operation="RevokeSecurityGroupIngress",
         )
 
         with (
@@ -1132,8 +1133,8 @@ class TestDeleteSagemakerSecurityGroups:
 
     def test_list_failure_is_captured(self):
         mock_ec2 = MagicMock()
-        mock_ec2.describe_security_groups.side_effect = _client_error(
-            "UnauthorizedOperation", "denied", "DescribeSecurityGroups"
+        mock_ec2.describe_security_groups.side_effect = client_error(
+            "UnauthorizedOperation", message="denied", operation="DescribeSecurityGroups"
         )
 
         with patch("boto3.client", return_value=mock_ec2):
@@ -1178,8 +1179,8 @@ class TestGetSagemakerHomeEfsId:
         """Lookup is best-effort: a failed DescribeDomain yields "" (so the
         caller skips the policy delete) and a warning, never an exception."""
         mock_sm = MagicMock()
-        mock_sm.describe_domain.side_effect = _client_error(
-            "ResourceNotFound", "Domain d-test123 not found", "DescribeDomain"
+        mock_sm.describe_domain.side_effect = client_error(
+            "ResourceNotFound", message="Domain d-test123 not found", operation="DescribeDomain"
         )
 
         with (
@@ -1213,8 +1214,8 @@ class TestDeleteEfsResourcePolicy:
         """``PolicyNotFound`` means there was nothing to remove — that is
         the desired end state, so nothing is logged."""
         mock_efs = MagicMock()
-        mock_efs.delete_file_system_policy.side_effect = _client_error(
-            "PolicyNotFound", "No policy on fs-abc123", "DeleteFileSystemPolicy"
+        mock_efs.delete_file_system_policy.side_effect = client_error(
+            "PolicyNotFound", message="No policy on fs-abc123", operation="DeleteFileSystemPolicy"
         )
 
         with (
@@ -1227,8 +1228,8 @@ class TestDeleteEfsResourcePolicy:
 
     def test_other_failure_is_logged_not_raised(self, caplog):
         mock_efs = MagicMock()
-        mock_efs.delete_file_system_policy.side_effect = _client_error(
-            "AccessDeniedException", "denied", "DeleteFileSystemPolicy"
+        mock_efs.delete_file_system_policy.side_effect = client_error(
+            "AccessDeniedException", message="denied", operation="DeleteFileSystemPolicy"
         )
 
         with (

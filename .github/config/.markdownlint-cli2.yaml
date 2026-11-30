@@ -41,16 +41,42 @@ ignores:
 # Also honor top-level .gitignore so anything the repo already excludes
 # from source control is excluded from linting too.
 gitignore: true
+# Files a generator writes in full. Their prose comes from OpenAPI
+# descriptions and Python sources, one paragraph per line, and the next
+# regeneration would undo any hand edit, so the line-length rule is off for
+# them; every other rule still applies. Generated blocks inside hand-written
+# files (between BEGIN/END markers) stay under MD013, so a long line there is
+# fixed in the generator's source. The exception is README.md's MCP install
+# table, whose HTML deep links cannot be wrapped: the README turns the rule
+# off around its markers.
+overrides:
+  - filter:
+      - "diagrams/api_specs/*.md"
+      - "diagrams/code_diagrams/README.md"
+    config:
+      MD013: false
+    combine: merge
 
 # Rule configuration. Starts from the markdownlint defaults; every override
 # below is commented with the reason so future maintainers can audit it.
 config:
   default: true
 
-  # MD013 (line-length) — disabled. Prose wrapping is enforced by reviewers,
-  # not a hard column limit. Tables, badge rows, and long URLs would force
-  # artificial line breaks that hurt readability.
-  MD013: false
+  # MD013 (line-length) — prose is written one sentence per line (see
+  # "Documentation Style" in CONTRIBUTING.md), so a diff and a review comment
+  # point at the sentence that changed instead of a whole paragraph. The
+  # limit is a backstop for a paragraph written on one line. 400 characters is
+  # about 60 words: longer than nearly every sentence in these docs, so it
+  # rarely forces a break inside a sentence (the few longer ones break after a
+  # clause), and still far shorter than a paragraph. Tables, code blocks and
+  # headings are exempt: a table row, a command or a heading cannot be split
+  # without changing what it renders. In the default (non-strict) mode the
+  # last word of a line may run past the limit, so a long URL never fails.
+  MD013:
+    line_length: 400
+    tables: false
+    code_blocks: false
+    headings: false
 
   # MD033 (no-inline-html) — allowed. The README uses <p align="center"> for
   # the badge row and <details>/<summary> for collapsible sections; both

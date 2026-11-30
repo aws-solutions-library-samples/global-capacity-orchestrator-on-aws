@@ -3,8 +3,9 @@
 # =============================================================================
 #
 # Runs integration-style tests against the *actual* upstream image GCO
-# defaults Mooncake (disaggregated/store/both) deploys to — pinned in
-# cli/images.py::_DISAGGREGATED_DEFAULT_IMAGE. These catch the class of
+# defaults Mooncake (disaggregated/store/both) deploys to — the vllm pin in
+# gco/stacks/default_images.json, which cli/images.py reads as
+# _DISAGGREGATED_DEFAULT_IMAGE. These catch the class of
 # regressions that only surface against the real image and bit us during live
 # testing, so an image-version bump is validated by CI rather than discovered
 # in production:
@@ -64,11 +65,42 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here the image contract job skips
+  # a documentation-only pull request. Pushes and dispatched runs get every
+  # category "true" and run everything. The gate accepts a filtered job's skip
+  # only while its category is "false". .github/CI.md ("Path filters") lists
+  # what each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   mooncake-image-contract:
     name: "integration:docker:mooncake-image"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Opt the suite in (it is skipped everywhere else, e.g. the unit job).
       GCO_MOONCAKE_IMAGE_TEST: "1"
@@ -77,8 +109,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # The ~9GB vLLM image needs headroom on the runner's ~14GB root volume.
+      # The vLLM image is 9.2 GiB compressed on amd64; the pull holds the
+      # compressed layers and the unpacked ones (about 30 GiB at the peak),
+      # so the job asks for 45. Runners start with about 86 GiB free.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 45
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -102,7 +138,7 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[image-inference-monitor,test]"
       - name: Resolve the Mooncake image (single source of truth)
         # The version is read from cli.images so this job always validates the
-        # exact image GCO defaults to — bump the constant and CI re-validates.
+        # exact image GCO defaults to — bump the pin and CI re-validates.
         id: mooncake-image
         run: |
           set -euo pipefail
@@ -146,6 +182,7 @@ jobs:
   gate-mooncake-image:
     name: "gate:mooncake-image"
     needs:
+      - changes
       - mooncake-image-contract
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-26.04
@@ -160,4 +197,7 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped mooncake-image-contract=changes.code=false

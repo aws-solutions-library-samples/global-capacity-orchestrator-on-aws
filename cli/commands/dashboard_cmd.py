@@ -33,6 +33,7 @@ from ..dashboard.server import (
     require_streamlit,
     serve,
 )
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -66,7 +67,10 @@ def _token_option(function: Any) -> Any:
     return click.option(
         "--no-token",
         is_flag=True,
-        help="Admit any browser session without the link's access token (not recommended)",
+        help=(
+            "Admit any browser session without the link's access token (not recommended; "
+            "refused when the dashboard listens beyond loopback, as in the dev container)"
+        ),
     )(function)
 
 
@@ -110,8 +114,7 @@ def _serve_here(
     try:
         require_streamlit()
     except DashboardUnavailableError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     state = container.DashboardState(
         mode="serve",
         port=host_port,
@@ -259,8 +262,7 @@ def dashboard_start(
     try:
         status = container.container_status(runtime)
     except container.ContainerError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if status == "running" and current is not None and current.mode == "container":
         formatter.print_info(f"The dashboard is already running: {current.url}")
         if not no_open:
@@ -269,11 +271,10 @@ def dashboard_start(
 
     context = container.find_build_context(*container.default_build_contexts())
     if context is None:
-        formatter.print_error(
+        raise GCOError(
             f"{container.DOCKERFILE} was not found: run this from a GCO checkout, or run "
             "the dashboard in this process with 'gco dashboard serve'."
         )
-        sys.exit(1)
     try:
         fingerprint = container.source_fingerprint(context)
         if rebuild or container.image_fingerprint(runtime) != fingerprint:
@@ -285,13 +286,11 @@ def dashboard_start(
             runtime, port=port, token=token, project_dir=project, aws_dir=Path.home() / ".aws"
         )
     except container.ContainerError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if not container.wait_until_healthy(port):
-        formatter.print_error(
+        raise GCOError(
             "The dashboard container started but does not answer; see 'gco dashboard logs'."
         )
-        sys.exit(1)
     state = container.DashboardState(
         mode="container",
         port=port,
@@ -417,8 +416,7 @@ def dashboard_stop(config: Any) -> None:
     try:
         removed = runtime is not None and container.remove_container(runtime)
     except container.ContainerError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     container.clear_state()
     if removed:
         formatter.print_success("Dashboard stopped.")
@@ -441,8 +439,7 @@ def dashboard_status(config: Any) -> None:
     try:
         status = container.container_status(runtime) if runtime else None
     except container.ContainerError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     document = {
         "running": None if unknown else answering,
         "mode": state.mode if state is not None else None,
@@ -474,7 +471,14 @@ def dashboard_status(config: Any) -> None:
 
 @dashboard.command("logs")
 @click.option("--follow", "-f", is_flag=True, help="Keep printing new lines")
-@click.option("--tail", "-n", type=click.IntRange(min=0), default=200, show_default=True)
+@click.option(
+    "--tail",
+    "-n",
+    type=click.IntRange(min=0),
+    default=200,
+    show_default=True,
+    help="Lines to print from the end of the log",
+)
 @pass_config
 def dashboard_logs(config: Any, follow: bool, tail: int) -> None:
     """Print the dashboard container's logs."""
@@ -487,8 +491,7 @@ def dashboard_logs(config: Any, follow: bool, tail: int) -> None:
     try:
         status = container.container_status(runtime) if runtime else None
     except container.ContainerError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if runtime is None or status is None:
         formatter.print_info("No dashboard container exists.")
         return
@@ -506,7 +509,6 @@ def dashboard_open(config: Any) -> None:
         formatter.print_info(f"Open it in a browser on this machine. {_IN_ITS_TERMINAL}.")
         return
     if state is None or not healthy(state.port):
-        formatter.print_error("The dashboard is not running. Start it with 'gco dashboard start'.")
-        sys.exit(1)
+        raise GCOError("The dashboard is not running. Start it with 'gco dashboard start'.")
     formatter.print_info(state.url)
     webbrowser.open(state.url)

@@ -1,5 +1,7 @@
 """
-Tests for ``lambda/image-lookup/handler.py``.
+The lookup-or-create custom resource Lambda (`lambda/image-lookup/handler.py`)
+— adopt-existing-repo path, create-on-missing path, and the `gco:retain=true`
+tag suppressing the Delete event even when `removal_policy: "destroy"` is set.
 
 Mocks the boto3 ECR client to validate the adopt-or-create behaviour on
 ``Create``/``Update`` events and the retain-tag-aware behaviour on

@@ -1,4 +1,20 @@
-"""``scripts/generate_cluster_gateway_openapi.py`` — the cluster gateway OpenAPI document.
+"""`scripts/generate_cluster_gateway_openapi.py`, the cluster gateway OpenAPI
+document composed from the HTTPRoute manifest and the FastAPI service
+documents: manifest reading (Gateway, GatewayClass, LoadBalancerConfiguration,
+TargetGroupConfiguration, the ordered `PathPrefix` rules) and every shape it
+refuses (a second HTTPRoute, two listeners, a rule with zero or two backends, a
+non-Service or cross-namespace backend, an `Exact` match, header matches,
+filters, a dangling configuration reference), whole-segment longest-prefix
+resolution, the schema merge (identical definitions kept once, conflicting
+names prefixed with their service and their `$ref`s rewritten), and the
+composition on a synthetic checkout — only operations the winning rule delivers
+to their own Service are kept, tagged with it and annotated with `x-gco-route`;
+unauthenticated paths carry an empty security requirement; the unreachable
+list, the internal-only front (`INTERNAL_CONSUMERS`, which fails when the
+Service becomes an ALB backend or its front lacks the prefix) and downstream
+targets. The CLI (write, unchanged, `--check` missing/stale, exit 2) and the
+committed document against a fresh composition, every operation resolving to
+the Service it is tagged with.
 
 The document is a composition: the ``HTTPRoute`` rules of
 ``post-helm-gateway.yaml`` resolved against the paths of the committed FastAPI

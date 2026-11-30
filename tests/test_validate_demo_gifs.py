@@ -1,4 +1,29 @@
-"""Tests for the demo GIF allowlist validator (``.github/scripts/validate_demo_gifs.py``).
+"""Tests for `.github/scripts/validate_demo_gifs.py`, which treats every
+tracked demo GIF as untrusted binary input and parses the block structure
+itself — before Pillow ever sees the file — so a disguised or malformed asset
+is rejected by a bounded hand-written parser rather than by whatever the
+decoder does with it. That parser is tested exhaustively, one byte-level
+malformation per test, on real Pillow-written GIFs mutated at known offsets:
+foreign or missing signature (a PNG with a `.gif` name fails at byte six),
+zero-size canvas, truncated global or local colour table, missing trailer,
+bytes appended after the trailer (where a payload would hide), a trailer before
+any frame, an unknown block marker, a truncated image descriptor, an empty or
+canvas-overflowing frame rectangle (a classic decoder crasher), a missing or
+out-of-range LZW code size, a truncated extension label, and data sub-blocks
+that overrun the file or never terminate. Fixtures are RGB rather than palette
+mode, because Pillow silently collapses look-alike palette frames into one and
+produced single-frame fixtures until that was caught. The allowlist is
+exercised against a throwaway git repository (missing, unlisted, and both), and
+per-file validation against the real decoder covers each policy ceiling, the
+symlink refusal, the autopilot-only blank-first-frame rule (scoped so a
+non-autopilot GIF may start blank), and every parser/decoder disagreement —
+format, canvas, frame count — as a rejection. `main()` maps a validation error,
+a git failure, and Pillow's decompression-bomb warning each to exit 1. One
+assertion reads the repository, and only via `git ls-files`: the committed
+allowlist must match the tracked GIFs. The decoded-pixel-budget branch carries
+a justified `pragma: no cover` — once each factor is bounded by its own ceiling
+the product cannot exceed the product of the ceilings, so it exists purely as
+defence in depth against loosening one check later.
 
 The validator treats every tracked GIF as untrusted binary input. It parses the
 block structure itself — before handing the file to Pillow — so that a disguised

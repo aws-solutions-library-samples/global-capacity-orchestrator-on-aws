@@ -25,19 +25,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+import gco_mcp.run_mcp as run_mcp  # import for path/registration side effects
 from cli.inference import InferenceManager
-
-# Ensure gco_mcp/ is importable, then load the server so every tool is registered.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # import for path/registration side effects
-from tools.inference import (
+from gco_mcp.tools.inference import (
     deploy_disaggregated_inference,
     mooncake_topology_status,
     set_mooncake_topology,
@@ -363,7 +357,7 @@ class TestDeployDisaggregatedInferenceTool:
     def test_success_shell_out_is_audited(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(
                 returncode=0, stdout='{"endpoint_name":"pd"}', stderr=""
@@ -388,7 +382,7 @@ class TestDeployDisaggregatedInferenceTool:
         produces an audit-log entry."""
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="boom: no regions")
             result = deploy_disaggregated_inference("pd")
@@ -402,7 +396,7 @@ class TestDeployDisaggregatedInferenceTool:
         assert entries[0]["tool"] == "deploy_disaggregated_inference"
 
     def test_image_passed_through_when_supplied(self, caplog):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             deploy_disaggregated_inference("pd", image="my/img:v2")
         cmd = mock_run.call_args[0][0]
@@ -414,7 +408,7 @@ class TestSetMooncakeTopologyTool:
     def test_success_shell_out_is_audited(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             result = set_mooncake_topology("pd", prefill=3, decode=4)
@@ -435,7 +429,7 @@ class TestSetMooncakeTopologyTool:
     def test_non_zero_exit_is_recorded(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=2, stdout="", stderr="count out of range")
             result = set_mooncake_topology("pd", prefill=1, decode=99999)
@@ -453,7 +447,7 @@ class TestMooncakeTopologyStatusTool:
     def test_success_shell_out_is_audited(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(
                 returncode=0, stdout='{"region_status":{}}', stderr=""
@@ -473,7 +467,7 @@ class TestMooncakeTopologyStatusTool:
     def test_non_zero_exit_is_recorded(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="endpoint not found")
             result = mooncake_topology_status("ghost")

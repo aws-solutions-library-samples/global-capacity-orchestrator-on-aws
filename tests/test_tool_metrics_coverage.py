@@ -1,4 +1,10 @@
-"""Coverage-focused tests for the metric-reader MCP tool wrappers.
+"""Coverage-focused tests for the metric-reader MCP tool wrappers. Validation
+and error-envelope coverage for the metric-reader MCP tools
+(`gco_mcp/tools/metrics.py`): invalid extraction and aggregation modes, bad
+regex, and the CloudWatch, job-log, and shared-storage failure paths; the
+job-log reader extracts from the log inside the CLI's JSON envelope (all three
+matches, `last` is the newest), treats `{"status": "ok"}` as an empty log, and
+reads other payload shapes as log text.
 
 These tests target the validation guards, error envelopes, and read-helper
 branches of ``gco_mcp/tools/metrics.py`` that the success-path suite in
@@ -9,9 +15,8 @@ shared-storage read helper, the local-file read helper, and the flag-gated
 local-file reader tool (exercised by re-importing the module with the gate on).
 
 They *add to* — never replace — the sibling success-path suite, and follow the
-same import convention: ``gco_mcp/`` is placed on ``sys.path`` and ``run_mcp``
-is imported first so its tool-registration side effect runs before
-``tools.metrics`` is used.
+same import convention: ``gco_mcp.run_mcp`` is imported first so its
+tool-registration side effect runs before ``gco_mcp.tools.metrics`` is used.
 """
 
 from __future__ import annotations
@@ -27,12 +32,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so ``tools.metrics`` (and the pure ``metric_readers`` package beside it)
-# import the same way they do in production, matching the sibling tool tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.shape import ErrorCode, MetricReaderError
+from gco_mcp.metric_readers.shape import ErrorCode, MetricReaderError
 
 _LOCAL_FILE_TOOL = "metrics_from_local_file"
 
@@ -46,8 +46,8 @@ def _import_metrics_tool_module():
     ``run_mcp`` is imported first for its tool-registration side effect.
     """
     try:
-        import run_mcp  # noqa: F401 - import-time side effect registers the tools
-        import tools.metrics as metrics_module
+        import gco_mcp.run_mcp as run_mcp  # noqa: F401 - import-time side effect registers the tools
+        import gco_mcp.tools.metrics as metrics_module
     except Exception as exc:  # any import-surface failure -> skip
         pytest.skip(f"tools.metrics not importable in this environment: {exc}")
     return metrics_module
@@ -449,20 +449,20 @@ def _local_metrics_enabled(monkeypatch: pytest.MonkeyPatch, root: Path):
     """
     monkeypatch.setenv("GCO_ENABLE_LOCAL_METRICS", "true")
     monkeypatch.setenv("GCO_METRICS_LOCAL_ROOT", str(root))
-    original = sys.modules.get("tools.metrics")
-    sys.modules.pop("tools.metrics", None)
+    original = sys.modules.get("gco_mcp.tools.metrics")
+    sys.modules.pop("gco_mcp.tools.metrics", None)
     try:
-        module = importlib.import_module("tools.metrics")
+        module = importlib.import_module("gco_mcp.tools.metrics")
         yield module
     finally:
         with contextlib.suppress(Exception):
-            import server
+            from gco_mcp import server
 
             server.mcp.local_provider.remove_tool(_LOCAL_FILE_TOOL)
         if original is not None:
-            sys.modules["tools.metrics"] = original
+            sys.modules["gco_mcp.tools.metrics"] = original
         else:
-            sys.modules.pop("tools.metrics", None)
+            sys.modules.pop("gco_mcp.tools.metrics", None)
 
 
 def test_local_file_tool_reads_field_when_gate_enabled(

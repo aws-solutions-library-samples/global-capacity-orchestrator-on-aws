@@ -1,4 +1,14 @@
-"""Tests for gco/stacks/control_plane_alarms.py and where the control plane's alarms live.
+"""Tests for gco/stacks/control_plane_alarms.py and where the control plane's
+alarms live. `gco/stacks/control_plane_alarms.py`: the API Gateway, proxy and
+rotation Lambda alarms and the jobs table's alarms keep the monitoring stack's
+thresholds, the composite's two inputs carry no action, a metric names its
+Region so CDK refuses the alarm in another Region, and the alert topic is
+TLS-only and exported. Four full-app topologies (no workload Region) pin where
+the alarms live: in the monitoring stack while `deployment_regions.global` /
+`api_gateway` is the monitoring Region (one topic in the default topology),
+otherwise once in the global / API Gateway stack with its own
+`GlobalAlertTopicArn` / `ApiGatewayAlertTopicArn` topic, each alarm notifying a
+topic of its own stack, and the synthesis matrix's alarm Region check passes.
 
 CloudWatch evaluates an alarm only against metrics of its own Region, and an
 alarm's SNS action must be a topic of that Region. The jobs table's alarms read

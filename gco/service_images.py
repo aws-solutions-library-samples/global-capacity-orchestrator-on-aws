@@ -1,23 +1,27 @@
 """Discovery of the container images this repository builds.
 
 There is deliberately no hand-kept list of service images anywhere in the
-tree. Every in-cluster platform service is built from
-``dockerfiles/Dockerfile.<service>`` and that filename *is* the catalog: the
-regional stack (image assets and asset-hash excludes), the CLI's maintained
-image inventory, the CI build/scan matrix and the inventory guard test all
-read this module, so adding a service is a matter of adding its Dockerfile.
+tree. Every in-cluster platform service is a stage of the one service
+Dockerfile, ``dockerfiles/Dockerfile.service``, built ``FROM`` its shared
+``runtime`` stage and named after the image, and those stages *are* the
+catalog: the regional stack (image assets), the CLI's maintained image
+inventory, the CI build/scan matrix and the inventory guard test all read this
+module, so adding a service is a matter of adding its stage.
 
 Three image families are discovered, each from the tree rather than listed:
 
-* **platform services** — ``dockerfiles/Dockerfile.<service>``, built with
-  the repository root as context (they ``COPY`` shared ``gco/`` code);
+* **platform services** — the ``FROM runtime AS <service>`` stages of
+  ``dockerfiles/Dockerfile.service``, each built with ``--target <service>``
+  and ``--build-arg SERVICE=<service>`` (the stage and the
+  ``image-<service>`` dependency group the shared builder installs) and the
+  repository root as context (they ``COPY`` shared ``gco/`` code);
 * **container Lambdas** — ``lambda/<name>/Dockerfile``, built with the
   Lambda's own directory as context, or with the repository root when the
   Dockerfile copies repository paths (``COPY lambda/<name>/...``), as the TLS
   certificate manager's does to read ``requirements-lock.txt``
   (``*-build`` staging dirs are skipped);
 * **root images** — ``Dockerfile.<name>`` at the repository root (today the
-  contributor dev container), built from the root.
+  contributor dev container and the dashboard), built from the root.
 
 Run as a module to print the GitHub Actions matrix the container-scan job
 consumes::
@@ -40,8 +44,19 @@ from pathlib import Path
 #: Repository root (``gco/`` lives one level below it).
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-#: Directory holding one Dockerfile per in-cluster platform service.
+#: Directory holding the service Dockerfile and its build scripts.
 SERVICE_DOCKERFILE_DIR = "dockerfiles"
+
+#: The one Dockerfile every in-cluster platform service image builds from.
+SERVICE_DOCKERFILE = f"{SERVICE_DOCKERFILE_DIR}/Dockerfile.service"
+
+#: The stage every service stage is built ``FROM``. A stage built from it is a
+#: service image named after the stage; the builder and this stage are not.
+SERVICE_BASE_STAGE = "runtime"
+
+#: Build arg naming the service whose ``image-<service>`` dependency group the
+#: shared builder stage installs. It always equals the target stage.
+SERVICE_BUILD_ARG = "SERVICE"
 
 _DOCKERFILE_PREFIX = "Dockerfile."
 
@@ -53,36 +68,52 @@ _DOCKERFILE_PREFIX = "Dockerfile."
 #: names of user images.
 IMAGE_NAME_RE = re.compile(r"^(?=.{1,63}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
+#: A ``FROM`` instruction: its base and optional stage name, after any
+#: ``--flag`` options. Keywords are case-insensitive, as in Docker.
+_FROM_INSTRUCTION_RE = re.compile(
+    r"FROM\s+(?:--\S+\s+)*(?P<base>\S+)(?:\s+AS\s+(?P<stage>\S+))?", re.IGNORECASE
+)
+
 
 @dataclass(frozen=True)
 class ImageBuild:
-    """One buildable image: its short name, Dockerfile and build context."""
+    """One buildable image: its short name, Dockerfile, build context and stage.
+
+    ``target`` is the stage to build, empty for a Dockerfile's last stage.
+    ``build_args`` holds newline-separated ``KEY=VALUE`` lines, the form the
+    ``build-args`` input of docker/build-push-action takes, and is empty when
+    the image needs none.
+    """
 
     image: str
     dockerfile: str
     context: str
+    target: str = ""
+    build_args: str = ""
 
 
-def service_dockerfile(service: str) -> str:
-    """Return the repo-relative Dockerfile path for ``service``.
+def service_build_args(service: str) -> dict[str, str]:
+    """The build args that select ``service``'s dependency group in the builder stage.
 
-    The naming convention lives here and nowhere else:
-    ``dockerfiles/Dockerfile.<service>``.
+    Pass them together with ``--target <service>``: the target picks the
+    service's final stage, and these pick what the shared builder installs.
     """
-    return f"{SERVICE_DOCKERFILE_DIR}/{_DOCKERFILE_PREFIX}{service}"
+    return {SERVICE_BUILD_ARG: service}
 
 
 def _validated_name(name: str, source: Path) -> str:
     """Return ``name`` if it is a usable image name, else raise ``ValueError``.
 
-    Discovery turns filenames into ECR repository suffixes, image tags and CI
-    cache scopes, so a name that is not a short DNS-style label has to fail
-    here rather than downstream in a registry or a workflow expression.
+    Discovery turns stage names, filenames and directory names into ECR
+    repository suffixes, image tags and CI cache scopes, so a name that is not
+    a short DNS-style label has to fail here rather than downstream in a
+    registry or a workflow expression.
     """
     if not IMAGE_NAME_RE.fullmatch(name):
         raise ValueError(
-            f"{source}: '{name}' is not a valid image name. Service Dockerfiles must be "
-            f"named {_DOCKERFILE_PREFIX}<name> and container Lambdas must live in "
+            f"{source}: '{name}' is not a valid image name. Service stages must be "
+            f"declared as FROM {SERVICE_BASE_STAGE} AS <name>, root images named "
+            f"{_DOCKERFILE_PREFIX}<name> and container Lambdas must live in "
             f"lambda/<name>/, where <name> matches {IMAGE_NAME_RE.pattern} (it becomes the "
             "ECR repository suffix, the image tag and the CI cache scope)."
         )
@@ -116,34 +147,67 @@ def _image_name(dockerfile: Path) -> str:
     return _validated_name(dockerfile.name[len(_DOCKERFILE_PREFIX) :], dockerfile)
 
 
-def discover_service_dockerfiles(repo_root: Path = REPO_ROOT) -> dict[str, str]:
-    """Return ``{service: repo-relative Dockerfile path}`` for every shipped service image.
+def discover_services(repo_root: Path = REPO_ROOT) -> list[str]:
+    """Return every service image name: the service stages of the service Dockerfile.
 
-    Sorted by service name so every consumer sees the same order. Raises
-    ``ValueError`` for a ``Dockerfile.*`` whose suffix is not a valid image
-    name — a stray editor backup in ``dockerfiles/`` should fail loudly, not
-    silently become (or hide) a service.
+    A service stage is one declared ``FROM runtime AS <service>``. Sorted by
+    name so every consumer sees the same order; empty when the tree has no
+    service Dockerfile. Raises ``ValueError`` for a stage name that is not a
+    valid image name, for a name declared twice, for a service Dockerfile
+    without any service stage, and for any other ``Dockerfile*`` file in
+    ``dockerfiles/``: one written the way services used to be added
+    (``Dockerfile.<service>``) would otherwise never be built or scanned.
     """
     directory = repo_root / SERVICE_DOCKERFILE_DIR
-    found = sorted(directory.glob(f"{_DOCKERFILE_PREFIX}*"))
-    return {
-        _image_name(path): f"{SERVICE_DOCKERFILE_DIR}/{path.name}"
-        for path in found
-        if path.is_file()
-    }
+    dockerfile = repo_root / SERVICE_DOCKERFILE
+    for path in sorted(directory.glob("Dockerfile*")):
+        if path.is_file() and path != dockerfile:
+            raise ValueError(
+                f"{path}: {SERVICE_DOCKERFILE_DIR}/ holds a single Dockerfile, "
+                f"{dockerfile.name}. Add a service as a stage of it "
+                f"(FROM {SERVICE_BASE_STAGE} AS <service>), not as a file of its own."
+            )
+    if not dockerfile.is_file():
+        return []
+    services: list[str] = []
+    for line in dockerfile.read_text(encoding="utf-8").splitlines():
+        match = _FROM_INSTRUCTION_RE.fullmatch(line.strip())
+        if match is None or match["stage"] is None:
+            continue
+        if match["base"].lower() != SERVICE_BASE_STAGE:
+            continue
+        service = _validated_name(match["stage"], dockerfile)
+        if service in services:
+            raise ValueError(f"{dockerfile}: stage '{service}' is declared more than once")
+        services.append(service)
+    if not services:
+        raise ValueError(
+            f"{dockerfile}: no service stage found; each service is declared as "
+            f"FROM {SERVICE_BASE_STAGE} AS <service>"
+        )
+    return sorted(services)
 
 
 def discover_image_builds(repo_root: Path = REPO_ROOT) -> list[ImageBuild]:
     """Return every image the repository builds, services first.
 
-    Platform services come from :func:`discover_service_dockerfiles`;
-    container Lambdas are every ``lambda/<name>/Dockerfile`` (skipping the
-    generated ``*-build`` staging directories); root images are every
-    ``Dockerfile.<name>`` at the repository root.
+    Platform services come from :func:`discover_services`, each built as its
+    stage of the service Dockerfile; container Lambdas are every
+    ``lambda/<name>/Dockerfile`` (skipping the generated ``*-build`` staging
+    directories); root images are every ``Dockerfile.<name>`` at the
+    repository root.
     """
     builds = [
-        ImageBuild(image=name, dockerfile=dockerfile, context=".")
-        for name, dockerfile in discover_service_dockerfiles(repo_root).items()
+        ImageBuild(
+            image=service,
+            dockerfile=SERVICE_DOCKERFILE,
+            context=".",
+            target=service,
+            build_args="\n".join(
+                f"{key}={value}" for key, value in service_build_args(service).items()
+            ),
+        )
+        for service in discover_services(repo_root)
     ]
     for dockerfile in sorted((repo_root / "lambda").glob("*/Dockerfile")):
         lambda_dir = dockerfile.parent
@@ -168,8 +232,9 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point: print discovered images as JSON.
 
     ``--github-matrix`` emits the ``include`` list for a GitHub Actions job
-    matrix (one object per image with ``image``/``dockerfile``/``context``
-    keys); without it the same list is pretty-printed for humans.
+    matrix (one object per image with ``image``/``dockerfile``/``context``/
+    ``target``/``build_args`` keys); without it the same list is
+    pretty-printed for humans.
     """
     parser = argparse.ArgumentParser(description="List the container images this repo builds.")
     parser.add_argument(

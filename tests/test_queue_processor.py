@@ -1,5 +1,7 @@
 """
-Tests for the GCO queue processor (gco/services/queue_processor.py).
+Tests for the GCO queue processor (gco/services/queue_processor.py). SQS queue
+processor — manifest validation, security policy toggles (parity with
+`manifest_processor`), SA-token auto-mount injection, structural parity checks
 
 Covers manifest validation (namespace allowlist, security policy toggles,
 image registry allowlist, resource caps), SA-token auto-mount injection,
@@ -1907,7 +1909,7 @@ class TestSecurityPolicyParityWithManifestProcessor:
         assert default == dict(MANIFEST_SECURITY_POLICY_DEFAULTS)
         assert set(default) == {name.lower() for name in self.EXPECTED_TOGGLES}, (
             "queue_processor.job_validation_policy_from_environment must read every "
-            "security-policy toggle; wire a new one in regional_stack.py and "
+            "security-policy toggle; wire a new one in gco/stacks/regional/manifests.py and "
             "post-helm-sqs-consumer.yaml too."
         )
         for name in sorted(self.EXPECTED_TOGGLES):
@@ -1948,7 +1950,7 @@ class TestSecurityPolicyParityWithManifestProcessor:
             f"manifest_processor toggles {mp_toggles} differ from "
             f"EXPECTED_TOGGLES {self.EXPECTED_TOGGLES}. If a new toggle was "
             "added to manifest_processor, add it to queue_processor.py, "
-            "regional_stack.py, post-helm-sqs-consumer.yaml, and this test."
+            "gco/stacks/regional/manifests.py, post-helm-sqs-consumer.yaml, and this test."
         )
 
 

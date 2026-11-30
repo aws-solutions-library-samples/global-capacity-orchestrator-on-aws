@@ -1,4 +1,43 @@
-"""Security invariants for the GitHub Actions surface.
+"""Structural security invariants for the GitHub Actions surface, written after
+a red-team pass found it clean so the next workflow edit cannot quietly
+reintroduce a known Actions vulnerability class. Parses every workflow (and
+composite action) rather than grepping: no attacker-controlled expression
+(`github.event.*`, `github.head_ref`, `inputs.*`) may be interpolated into a
+`run:` script — the script-injection sink — while whole-line comments are
+exempt so a workflow can still *document* the footgun it avoids; no
+`pull_request_target`, which hands fork code a writable token and secrets;
+every workflow declares explicit `permissions` (or every one of its jobs does)
+and never `write-all`, so a change to the org-wide default can't silently widen
+a job; `persist-credentials: true` appears only in the two release stages that
+actually push a ref; every `runs-on` resolves — through `matrix.include` when
+expression-driven — to a known GitHub-hosted label, since a self-hosted runner
+would execute untrusted PR code on a persistent host; and `pages.yml`'s
+privileged `workflow_run` trigger keeps all four of its guards (success, `push`
+event, same repository, default branch). Four further invariants enforce
+supply-chain pinning across both workflows and composite actions. A tag is a
+mutable pointer its publisher can move onto secret-reading code with no diff
+here, so every third-party `uses:` must name a commit SHA; local
+`./.github/actions/*` refs are exempt because they resolve inside the commit
+under review. The pinning rules themselves live in
+`.github/scripts/verify_action_pins.py` so this PR-time contract and the
+`lint:actions:pinning` CI job cannot disagree about what "pinned" means: every
+third-party `uses:` names a 40-character commit SHA followed by an exact `#
+vX.Y.Z` comment, and every reference to one action agrees on one commit and one
+version (keyed per repository, so `github/codeql-action/init` and `…/analyze`
+must share a commit). A separate check compares the line parser's ref count
+against the structural walk, because the comment can only be read from raw
+lines and a ref its regex missed would skip every other check. The last closes
+the loop on maintenance: `.github/dependabot.yml` must keep both its `/` entry
+(which for this ecosystem scans only `.github/workflows` plus a repository-root
+`action.yml`) and a `directories` glob reaching every composite action that
+names a third-party action, because a SHA nothing bumps is a pin that rots.
+Each invariant was mutation-tested: injecting a PR-title interpolation, a
+self-hosted label, a stray `persist-credentials`, a `pull_request_target`
+trigger, a reverted tag ref, a stripped version comment, a bare `# v7` and a
+two-part `# v7.0` comment, two commits for one action, split `codeql-action`
+subpaths, a flow-style `{uses: ...}` step, a deleted composite-action
+Dependabot block, a narrowed glob, and a moved `/` entry each fails the
+matching test.
 
 A red-team pass over ``.github/workflows`` and ``.github/actions`` found no
 exploitable weakness. These tests encode *why* it was clean, so the next

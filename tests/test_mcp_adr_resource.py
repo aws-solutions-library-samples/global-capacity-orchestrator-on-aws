@@ -1,4 +1,11 @@
 """Tests for the directory-driven ADR resources on the GCO MCP server.
+Directory-driven Architecture Decision Record resources — the
+`docs://gco/adr/index` listing and the `docs://gco/adr/{id}` per-record
+resource (resolution by four-digit id / filename stem / the `README` and
+`template` guides, the not-found message, and path-traversal rejection),
+`_parse_adr` title-and-status extraction, the directory-driven invariant that
+any `NNNN-*.md` record appears in the index with no per-file registration, and
+the advertisement of the ADR resources from the top-level `docs://gco/index`.
 
 Covers the ``docs://gco/adr/index`` listing and the ``docs://gco/adr/{id}``
 per-record resource: numeric-id / filename-stem / guide resolution, the
@@ -9,14 +16,9 @@ resources are advertised from the top-level ``docs://gco/index``.
 """
 
 import asyncio
-import sys
-from pathlib import Path
 
-# Ensure gco_mcp/ is importable, mirroring the other MCP test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # side effect: registers tools and resources
-from resources import docs as docs_mod
+import gco_mcp.run_mcp as run_mcp  # side effect: registers tools and resources
+from gco_mcp.resources import docs as docs_mod
 
 mcp = run_mcp.mcp
 

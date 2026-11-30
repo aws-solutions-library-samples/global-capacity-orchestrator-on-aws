@@ -54,4 +54,5 @@ specific call sites and rationale.
 - To scan additional directories: add them to the `paths:` list (directories only — single files crash the Python autobuilder)
 - To exclude a new rule: add an entry to `query-filters:` with `exclude: id:` and document which call sites are covered and why
 - To add a query pack: add it to the `queries:` list
-- To swap these jobs for GitHub's Default Setup: remove the two `security:codeql:*` jobs from `workflows/security.yml` and re-enable Default Setup in repo Settings → Code security → CodeQL. The config file has no effect under Default Setup.
+- To swap these jobs for GitHub's Default Setup: remove the two `security:codeql:*` jobs from `workflows/security.yml` and re-enable Default Setup in repo Settings → Code security → CodeQL.
+  The config file has no effect under Default Setup.

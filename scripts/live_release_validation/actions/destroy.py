@@ -21,15 +21,15 @@ from ..ownership.ecr import (
     _record_ecr_repository_creation,
 )
 from ..ownership.kms import (
-    _checkpoint_retained_kms_keys,
+    checkpoint_retained_kms_keys,
 )
 from ..ownership.stacks import (
     _authorize_owned_stack,
-    _owned_stack_record,
     _prepared_change_set_authority,
-    _reconcile_stack_ownership,
     _record_prepared_stack_identity,
     _verify_target_stack_absence,
+    owned_stack_record,
+    reconcile_stack_ownership,
 )
 
 
@@ -207,7 +207,7 @@ def destroy_deployment(ctx: RunContext) -> dict[str, Any]:
             initial_absence,
             source="destroy-already-destroyed-initial-absence",
         )
-        _checkpoint_retained_kms_keys(ctx)
+        checkpoint_retained_kms_keys(ctx)
         sweeps = _post_absence_sweeps(ctx, source="destroy-already-destroyed")
         retained_cleanup = _retained_resource_cleanup(ctx)
         final_absence = _verify_target_stack_absence(ctx)
@@ -254,7 +254,7 @@ def destroy_deployment(ctx: RunContext) -> dict[str, Any]:
         )
         _checkpoint_new_ecr_repositories(ctx)
         _checkpoint_new_ecr_images(ctx)
-        _checkpoint_retained_kms_keys(ctx)
+        checkpoint_retained_kms_keys(ctx)
         sweeps = _post_absence_sweeps(ctx, source="destroy-resume")
         retained_cleanup = _retained_resource_cleanup(ctx)
         final_absence = _verify_target_stack_absence(ctx)
@@ -298,10 +298,10 @@ def destroy_deployment(ctx: RunContext) -> dict[str, Any]:
             )
         )
     workload_cleanup_barrier = _record_workload_cleanup_barrier(ctx, workload_cleanup)
-    _reconcile_stack_ownership(ctx)
+    reconcile_stack_ownership(ctx)
     _checkpoint_new_ecr_repositories(ctx)
     _checkpoint_new_ecr_images(ctx)
-    _checkpoint_retained_kms_keys(ctx)
+    checkpoint_retained_kms_keys(ctx)
 
     attempts = ctx.checkpoint.state.setdefault("destroy_attempts", [])
     for invocation_attempt in range(1, ctx.settings.destroy_attempts + 1):
@@ -327,11 +327,11 @@ def destroy_deployment(ctx: RunContext) -> dict[str, Any]:
 
         try:
             helper_authority = _ensure_log_cleanup_helper(ctx)
-            _reconcile_stack_ownership(ctx)
+            reconcile_stack_ownership(ctx)
             expected_stack_ids = {
                 name: (
                     str(record["stack_id"])
-                    if (record := _owned_stack_record(ctx, str(region), name)) is not None
+                    if (record := owned_stack_record(ctx, str(region), name)) is not None
                     else None
                 )
                 for name, region in ctx.checkpoint.state["target_stack_regions"].items()

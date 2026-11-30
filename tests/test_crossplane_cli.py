@@ -1,4 +1,10 @@
-"""Tests for ``gco crossplane`` — cli/crossplane.py and cli/commands/crossplane_cmd.py.
+"""`gco crossplane` (`cli/crossplane.py`, `cli/commands/crossplane_cmd.py`):
+the `helm.crossplane` toggle (absent means off, malformed blocks refused), the
+status document over the shipped charts and post-Helm manifest (Crossplane +
+Crossview pins, the go-templating function, the dashboard route), and the
+`status` / `open` / `screenshot` commands through `CliRunner` with the tunnel,
+kubeconfig, port-forward and capture faked — exact port-forward argv, default
+and custom ports, headed captures, exit 1 on failure.
 
 The status document is pure (cdk.json, charts.yaml and the shipped
 post-Helm manifest), so it is checked against temporary files and the real
@@ -133,11 +139,6 @@ def test_port_forward_target() -> None:
 
 
 # ─── gco crossplane (CliRunner) ──────────────────────────────────────────────
-
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
 
 
 def _forward_into(forwarded: list[list[str]]) -> Any:

@@ -1,5 +1,16 @@
 """
-Tests for Kubeflow Trainer chart wiring, the runtime manifest, and gating.
+Kubeflow Trainer chart wiring and TrainJob gating — the pinned charts.yaml
+entry (OCI source, chart version + controller image tag in lockstep,
+chart-shipped runtimes disabled, own namespace, bounded wait, before-kueue
+ordering), regional enablement in both directions plus the
+`helm_enabled_overrides` force-on path, the `{{KUBEFLOW_TRAINER_ENABLED}}` gate
+replacements, the extracted torch-distributed runtime manifest and its
+exact-GVK prune inventory, CRUD acceptance of the pinned TrainJob GVK only, the
+CRD shapes the example and the GPU variant documented in its header and in
+`docs/DISTRIBUTED_TRAINING.md` must honor (integer `numProcPerNode`, a unique
+`manager` on every `runtimePatches` entry, a GPU request with the amd64 pin),
+helm-installer `handle_task` convergence both ways, and the deliberate absence
+of a finalizer pre-purge (verified against upstream v2.3.0).
 
 Mirrors tests/test_cost_opencost_charts.py for the training pipeline: the
 static kubeflow-trainer entry in charts.yaml (OCI source, version + image
@@ -32,6 +43,7 @@ from gco.stacks.regional_stack import (
     _compute_kubectl_scheduler_replacements,
 )
 from gco.stacks.regional_stack import GCORegionalStack as RS
+from tests._config_fakes import ContextApp
 from tests._lambda_imports import load_lambda_module
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -79,19 +91,6 @@ def _node_pod_patches(spec: dict[str, Any]) -> list[dict[str, Any]]:
         for job in patch["trainingRuntimeSpec"]["template"]["spec"]["replicatedJobs"]
         if job["name"] == "node"
     ]
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
 
 
 @pytest.fixture
@@ -164,7 +163,7 @@ def _stub(
         ctx["helm"] = helm
     if helm_enabled_overrides is not None:
         ctx["helm_enabled_overrides"] = helm_enabled_overrides
-    app = _MockApp(ctx)
+    app = ContextApp(ctx)
     config = ConfigLoader(app)
     stub = SimpleNamespace(config=config, node=app.node)
     stub._cost_monitoring_active = lambda: RS._cost_monitoring_active(stub)

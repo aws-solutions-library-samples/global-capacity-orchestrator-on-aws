@@ -99,10 +99,11 @@ def parse_example(repo_root: Path, name: str) -> ParsedExample:
 def _catalog_metadata(repo_root: Path) -> dict[str, dict[str, Any]]:
     """Read ``gco_mcp``'s EXAMPLE_METADATA literal without executing the module.
 
-    ``gco_mcp/resources/docs.py`` imports flat sibling modules (the MCP server
-    puts ``gco_mcp/`` itself on ``sys.path``), so importing it from here would
-    require path surgery. The catalog is a pure literal dict, so an AST read
-    is sufficient — and side-effect free.
+    ``gco_mcp/resources/docs.py`` imports the FastMCP server
+    (``from ..server import mcp``), so importing it from here would build the
+    server, need the ``mcp`` extra, and read the copy on ``sys.path`` instead
+    of the one under ``repo_root``. The catalog is a pure literal dict, so an
+    AST read is sufficient — and side-effect free.
     """
     import ast
 
@@ -485,7 +486,8 @@ def _governance_findings(
     parsed: ParsedExample, documents: list[dict[str, Any]]
 ) -> list[StaticFinding]:
     """Per-container ceiling / ResourceQuota (and front-door cap) fit for ``documents``."""
-    from gco.stacks.constants import DEFAULT_RESOURCE_QUOTA, parse_k8s_quantity
+    from gco.resource_governance import parse_k8s_quantity
+    from gco.stacks.constants import DEFAULT_RESOURCE_QUOTA
 
     findings: list[StaticFinding] = []
     for doc in documents:
@@ -578,7 +580,8 @@ def _manifest_cap_findings(
     total; an example the front door rejects while kubectl admits it (or
     vice versa) means the layers contradict each other.
     """
-    from gco.stacks.constants import DEFAULT_MANIFEST_RESOURCE_CAPS, parse_k8s_quantity
+    from gco.resource_governance import parse_k8s_quantity
+    from gco.stacks.constants import DEFAULT_MANIFEST_RESOURCE_CAPS
 
     findings: list[StaticFinding] = []
     for dimension, cap_key in _MANIFEST_CAP_DIMENSIONS.items():

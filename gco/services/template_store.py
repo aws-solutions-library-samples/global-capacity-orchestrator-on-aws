@@ -37,18 +37,17 @@ from enum import StrEnum
 from typing import Any
 
 import boto3
-from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from gco.aws_client_config import in_cluster_store_config
+
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-18T16:59:04Z
-# Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f
 # Flowchart(s) generated from this file:
 #   * ``JobStore.claim_job`` -> ``diagrams/code_diagrams/gco/services/template_store.JobStore_claim_job.html``
 #     (PNG: ``diagrams/code_diagrams/gco/services/template_store.JobStore_claim_job.png``)
 #   * ``JobStore.transition_job`` -> ``diagrams/code_diagrams/gco/services/template_store.JobStore_transition_job.html``
 #     (PNG: ``diagrams/code_diagrams/gco/services/template_store.JobStore_transition_job.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -67,12 +66,9 @@ _REGION_STATUS_WORK_INDEX = "region-status-work-index"
 _TERMINAL_JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 # Every store's DynamoDB calls run inside an API request or a queue worker
 # pass, where botocore's defaults (60 s connect and read timeouts, legacy
-# retries) would hold the caller for minutes on an unreachable endpoint.
-_DYNAMODB_CONFIG = Config(
-    connect_timeout=3,
-    read_timeout=10,
-    retries={"max_attempts": 3, "mode": "standard"},
-)
+# retries) would hold the caller for minutes on an unreachable endpoint. The
+# three stores share this one object.
+_DYNAMODB_CONFIG = in_cluster_store_config()
 
 
 def _iso_utc(moment: datetime) -> str:

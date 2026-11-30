@@ -15,7 +15,10 @@ Counts are tools registered per module; tools gated behind a feature flag only
 appear when that flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set. At
 default registration the server exposes 155 tools; with every flag enabled the
 ceiling is 216. See [Feature Flags](../README.md#feature-flags) for the
-flag-to-tool mapping.
+flag-to-tool mapping. These numbers, the Tools column below and the counts the
+top-level README, the quick start and the server README quote are written by
+`python scripts/generate_doc_indexes.py --write mcp-counts`; the rest of the
+table is hand-written.
 
 | File | Tools | Description |
 |------|-------|-------------|
@@ -51,7 +54,9 @@ flag-to-tool mapping.
 
 ## Tool Reference
 
-Every registered MCP tool, grouped by module, with a one-line description from the tool docstring. Tools marked `(gated)` in the [Files](#files) table register only when their feature flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set; this reference lists the full set. `tests/test_docs_coverage.py` fails if a registered tool is missing from this section.
+Every registered MCP tool, grouped by module, with a one-line description from the tool docstring.
+Tools marked `(gated)` in the [Files](#files) table register only when their feature flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set; this reference lists the full set.
+`tests/test_docs_coverage.py` fails if a registered tool is missing from this section.
 
 ### `analytics.py`
 

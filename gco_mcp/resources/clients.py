@@ -1,7 +1,7 @@
 """API client example resources (clients:// scheme) for the GCO MCP server."""
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 CLIENT_EXAMPLES_DIR = PROJECT_ROOT / "docs" / "client-examples"
 _CLIENT_EXTENSIONS = {".py", ".sh", ".md"}

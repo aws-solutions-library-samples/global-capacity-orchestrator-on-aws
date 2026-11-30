@@ -1,5 +1,7 @@
 """
-Preservation tests for manifest validation and auth middleware.
+Preservation tests for manifest validation and auth middleware. Validation
+preservation/regression tests — ensures existing behavior is not broken by
+security changes
 
 Encodes baseline behavior that must remain unchanged as security
 validation grows — if a security toggle or auth rule is tightened

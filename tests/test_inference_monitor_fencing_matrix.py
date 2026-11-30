@@ -1,4 +1,9 @@
-"""Lease, provenance, and deletion-quorum tests for the inference monitor."""
+"""Lease, provenance, and deletion-quorum tests for the inference monitor.
+`InferenceMonitor` lease, provenance, and deletion fencing — persisted epoch
+adoption and renewal, current-leadership checks, endpoint and Kubernetes-object
+authority claims, legacy lifecycle normalization and delete races,
+generation-matched cleanup quorum, and UID-exact delete confirmation failures.
+"""
 
 from __future__ import annotations
 
@@ -210,11 +215,14 @@ class TestWedgedPassReleasesLeadership:
 
     def test_every_namespaced_kubernetes_call_names_a_timeout(self) -> None:
         """No call in the monitor may block forever: the client sets no default timeout."""
-        source = Path(inference_monitor.__file__).read_text(encoding="utf-8")
+        # Every module of the monitor; tests/test_inference_monitor_layout.py
+        # holds this glob to the modules the entry module imports.
+        sources = sorted(Path(inference_monitor.__file__).parent.glob("inference_monitor*.py"))
         verbs = ("read_", "create_", "replace_", "patch_", "delete_", "list_", "get_namespaced")
         unbounded = [
-            f"{node.lineno}:{node.func.attr}"
-            for node in ast.walk(ast.parse(source))
+            f"{path.name}:{node.lineno}:{node.func.attr}"
+            for path in sources
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr.startswith(verbs)
@@ -414,7 +422,7 @@ class TestLeaseEpochFencing:
                 "gco.services.inference_monitor.client.CoordinationV1Api",
                 return_value=coordination,
             ),
-            patch("gco.services.inference_monitor.secrets.token_hex") as token,
+            patch("gco.services.inference_monitor_leadership.secrets.token_hex") as token,
         ):
             assert monitor._try_acquire_lease("leader", "pod-a") is True
         assert monitor._leader_epoch == "persisted"
@@ -453,7 +461,7 @@ class TestLeaseEpochFencing:
                 "gco.services.inference_monitor.client.CoordinationV1Api",
                 return_value=coordination,
             ),
-            patch("gco.services.inference_monitor.secrets.token_hex") as token,
+            patch("gco.services.inference_monitor_leadership.secrets.token_hex") as token,
         ):
             assert monitor._try_acquire_lease("leader", "pod-a") is True
         assert monitor._leader_epoch == "persisted"
@@ -473,7 +481,9 @@ class TestLeaseEpochFencing:
                 "gco.services.inference_monitor.client.CoordinationV1Api",
                 return_value=coordination,
             ),
-            patch("gco.services.inference_monitor.secrets.token_hex", return_value="fresh"),
+            patch(
+                "gco.services.inference_monitor_leadership.secrets.token_hex", return_value="fresh"
+            ),
         ):
             assert monitor._try_acquire_lease("leader", "pod-a") is False
             clock.now += LEASE_SECONDS
@@ -669,7 +679,10 @@ class TestLeaseHoldsAreTimedOnTheMonotonicClock:
                 "gco.services.inference_monitor.client.CoordinationV1Api",
                 return_value=coordination,
             ),
-            patch("gco.services.inference_monitor.secrets.token_hex", return_value="epoch-next"),
+            patch(
+                "gco.services.inference_monitor_leadership.secrets.token_hex",
+                return_value="epoch-next",
+            ),
         ):
             assert monitor._try_acquire_lease("leader", "pod-a") is True
 
@@ -709,7 +722,10 @@ class TestLeaseHoldsAreTimedOnTheMonotonicClock:
                 "gco.services.inference_monitor.client.CoordinationV1Api",
                 return_value=coordination,
             ),
-            patch("gco.services.inference_monitor.secrets.token_hex", return_value="epoch-new"),
+            patch(
+                "gco.services.inference_monitor_leadership.secrets.token_hex",
+                return_value="epoch-new",
+            ),
         ):
             assert standby._try_acquire_lease("leader", "pod-a") is False
             clock.now += 29

@@ -1,5 +1,12 @@
 """
-Tests for the GCO MCP server's FastMCP transforms (gco_mcp/server.py).
+Tests for the GCO MCP server's FastMCP transforms (gco_mcp/server.py). FastMCP
+transform behaviour — `ResourcesAsTools` round-trip, BM25 / Regex / Code Mode /
+`off` selection via `GCO_MCP_TOOL_SEARCH` (default + unknown-value fallback),
+always-visible entry-point set survives catalog replacement, Code Mode
+discovery-tool order (`[GetTags, Search, GetSchemas]`), `MontySandboxProvider`
+limits via the duration / memory env knobs (defaults + overrides +
+invalid-value fallback), and startup audit log carries `code_mode_experimental:
+true` under Code Mode.
 
 Covers the always-on Resources As Tools transform — the tool-only
 clients (Cursor, etc.) reach resources through synthetic
@@ -18,15 +25,11 @@ import asyncio
 import importlib
 import os
 import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from fastmcp import FastMCP
 from fastmcp.server.transforms import ResourcesAsTools
-
-# Ensure gco_mcp/ is importable, mirroring tests/test_mcp_feature_flags.py.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
 
 
 @pytest.mark.asyncio
@@ -79,7 +82,7 @@ async def test_resources_as_tools_round_trip() -> None:
 
 
 def _reload_mcp_with_env(env: dict[str, str]) -> object:
-    """Reload ``mcp.server`` and every ``mcp.tools.*`` / ``mcp.resources.*`` module.
+    """Reload ``gco_mcp.server`` and every ``gco_mcp.tools.*`` / ``gco_mcp.resources.*`` module.
 
     Reloading ``server`` is what re-runs the transform-wiring block (which
     reads ``GCO_MCP_TOOL_SEARCH`` from env at module-import time). Reloading
@@ -92,15 +95,16 @@ def _reload_mcp_with_env(env: dict[str, str]) -> object:
     after the reload. Caller is responsible for restoring the env via the
     surrounding ``patch.dict`` context manager.
     """
-    import run_mcp
-    import server
+    import gco_mcp.run_mcp as run_mcp
+    from gco_mcp import server
 
-    # Drop cached tools.* and resources.* modules so the freshly reloaded
-    # ``server`` builds a clean FastMCP and every decorator re-fires.
+    # Drop the cached tool and resource packages and modules so the freshly
+    # reloaded ``server`` builds a clean FastMCP and every decorator re-fires.
     cached_submodules = [
         name
         for name in list(sys.modules)
-        if name.startswith(("tools.", "resources.")) or name in ("tools", "resources")
+        if name.startswith(("gco_mcp.tools.", "gco_mcp.resources."))
+        or name in ("gco_mcp.tools", "gco_mcp.resources")
     ]
     for name in cached_submodules:
         sys.modules.pop(name, None)
@@ -221,7 +225,7 @@ def test_every_registered_tool_is_reexported_on_run_mcp() -> None:
     flag-free reload so the asserted set is the deterministic default-on
     surface; gated families have their own per-flag gating suites.
     """
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     clean_env = {
         "GCO_MCP_TOOL_SEARCH": "off",
@@ -393,7 +397,7 @@ def test_code_mode_audit_log_marks_experimental(caplog: pytest.LogCaptureFixture
     import json
     import logging as _logging
 
-    import audit
+    from gco_mcp import audit
 
     env = {"GCO_MCP_TOOL_SEARCH": "code_mode"}
     with (
@@ -428,8 +432,9 @@ def test_code_mode_audit_log_marks_experimental(caplog: pytest.LogCaptureFixture
 
 def _get_attached_code_mode() -> object:
     """Find the CodeMode transform on the live mcp instance (after a reload)."""
-    import run_mcp
     from fastmcp.experimental.transforms.code_mode import CodeMode
+
+    import gco_mcp.run_mcp as run_mcp
 
     attached = [t for t in run_mcp.mcp.transforms if isinstance(t, CodeMode)]
     assert len(attached) == 1, (

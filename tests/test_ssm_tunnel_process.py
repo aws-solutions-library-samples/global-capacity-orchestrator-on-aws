@@ -1,4 +1,12 @@
-"""The SSM tunnel against a real stand-in ``aws`` process (cli/ssm_tunnel.py).
+"""The SSM tunnel (`cli/ssm_tunnel.py`) against a real stand-in `aws` script on
+`PATH` that binds the requested port as the Session Manager plugin does: the
+tunnel is ready only after the plugin reports its own listener ("Port N opened
+for sessionId"), a port another process already listens on is refused before
+anything starts, a listener taken between that check and the plugin's listen
+fails the start instead of passing for the tunnel, a listener the plugin never
+reports times out with the process reaped, and 4 MiB written to each output
+stream never blocks the session because both pipes are drained for its whole
+life. POSIX only.
 
 The stand-in is an executable script named ``aws`` first on ``PATH``. It reads
 the local port from the ``--parameters`` JSON exactly as the Session Manager

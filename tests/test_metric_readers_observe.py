@@ -32,24 +32,17 @@ engine as-is.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; pytest mirrors
-# that before any ``mission.*`` / ``metric_readers.*`` import resolves. Same
-# idiom used by every other ``test_mission_*`` and ``test_metric_readers_*``
-# module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.shape import error_envelope, metrics_result
-from mission import SCHEMA_VERSION
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
-from mission.types import ToolCallRecord
+from gco_mcp.metric_readers.shape import error_envelope, metrics_result
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import ToolCallRecord
 
 # The metric key the reader emits and the criterion reads back by dot-path.
 _METRIC_KEY = "loss"

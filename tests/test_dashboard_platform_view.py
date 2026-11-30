@@ -1,4 +1,13 @@
-"""The Platform page (``cli.dashboard.views.platform``) rendered through the dashboard's entrypoint.
+"""The Platform page (`views/platform.py`), one lazy tab at a time: the stacks
+(one that could not be read counts as neither deployed nor absent), each
+Region's services and health-monitor thresholds, the job policy each Region
+enforces (agreement, drift, unreadable Regions, a single-Region deployment,
+each Region's per-container GPU cap read from its admission policy), job
+templates (create, run with parameters, a confirmed delete), webhooks (register
+with events, a namespace and a secret; a confirmed delete) and the request path
+drawn as Graphviz DOT. Each write is checked by the call the page made, its
+toast and the error card a refusal draws. Also: each Region's add-on
+convergence rows from the same status document, failures first.
 
 Each test starts the real ``app.py`` under Streamlit's AppTest, switches to the
 Platform page and opens one of its lazy tabs by putting the tab's label in

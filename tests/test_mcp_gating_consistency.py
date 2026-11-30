@@ -1,4 +1,16 @@
 """Registry / re-export / gating-table consistency under the umbrella flag.
+Umbrella-flag drift guard for the hand-maintained tool rosters. Snapshots the
+registry twice — flag-free and under `GCO_ENABLE_ALL_TOOLS` — each in a fresh
+**subprocess** (importing `run_mcp` cold and shipping JSON back), so the test
+process's FastMCP singleton is never touched and no resource/tool pollution can
+reach neighbouring files regardless of ordering or xdist scheduling. Holds four
+invariants: every umbrella-registered tool is reachable as `run_mcp.<name>`,
+every one appears in `__all__`, every flag-only tool is mapped in
+`resources/self.py`'s `_TOOL_GATING_TABLE`, and every table entry names a real
+registered tool under a known flag, and the `GCO_ENABLE_MISSION` README row
+exactly lists the ten tools mapped to that flag. Closes the flag-off blind spot
+in `test_mcp_transforms.py` that let `mission_memory_search` and the nine
+config-management tools ship half-wired.
 
 ``tests/test_mcp_transforms.py`` proves every *default-registered* tool is
 reachable as ``run_mcp.<name>`` and listed in ``__all__`` — but it runs
@@ -52,14 +64,9 @@ from pathlib import Path
 
 import pytest
 
+from gco_mcp import feature_flags
+
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
-_GCO_MCP_DIR = _PROJECT_ROOT / "gco_mcp"
-
-# Ensure gco_mcp/ is importable in THIS process only for feature_flags —
-# a plain constants module whose import has no registration side effects.
-sys.path.insert(0, str(_GCO_MCP_DIR))
-
-import feature_flags  # noqa: E402
 
 # Sentinel separating the snapshot JSON from anything the server import
 # writes to stdout (audit records target logging handlers, but the guard
@@ -72,12 +79,9 @@ _SNAPSHOT_SCRIPT = textwrap.dedent(
     """
     import asyncio
     import json
-    import sys
 
-    sys.path.insert(0, {gco_mcp_dir!r})
-
-    import run_mcp
-    from resources.self import _TOOL_GATING_TABLE
+    import gco_mcp.run_mcp as run_mcp
+    from gco_mcp.resources.self import _TOOL_GATING_TABLE
 
     synthetic = {{"search_tools", "call_tool", "list_resources", "read_resource"}}
     registered = sorted(
@@ -105,9 +109,10 @@ def _clean_env() -> dict[str, str]:
 def _snapshot(flag_overrides: dict[str, str]) -> dict[str, object]:
     """Import run_mcp in a subprocess under ``flag_overrides``; return its report."""
     env = {**os.environ, **_clean_env(), **flag_overrides}
-    script = _SNAPSHOT_SCRIPT.format(gco_mcp_dir=str(_GCO_MCP_DIR), marker=_MARKER)
+    script = _SNAPSHOT_SCRIPT.format(marker=_MARKER)
     result = subprocess.run(  # fixed interpreter, generated script
         [sys.executable, "-c", script],
+        cwd=_PROJECT_ROOT,
         env=env,
         capture_output=True,
         text=True,

@@ -1,4 +1,11 @@
-"""The helm_enabled_overrides context: parsing, resolution, and applier gates.
+"""The `helm_enabled_overrides` CDK context: parsing/validation of the
+comma-separated override value
+(`gco.stacks.regional_stack._parse_helm_enabled_overrides`), the single
+enablement resolver shared by the chart map and the applier gates
+(`_helm_chart_enabled`: mandatory charts ignore toggles, overrides force on,
+missing keys default enabled), and the `{{KUEUE_ENABLED}}`/`{{SLURM_ENABLED}}`
+gate replacements that make the Kueue default queues and Slurm NetworkPolicies
+apply exactly when their scheduler does.
 
 `--context helm_enabled_overrides=yunikorn,slurm` force-enables optional Helm
 charts for one deploy without editing cdk.json. The live release validation

@@ -22,7 +22,7 @@ from ..checks.jobs import (
 from ..constants import (
     _CENTRAL_QUEUE_IDEMPOTENCY_NAMESPACE,
     _PATH_JOB_LABEL,
-    _TERMINAL_QUEUE_STATUSES,
+    TERMINAL_QUEUE_STATUSES,
 )
 from ..models import RunContext
 
@@ -269,7 +269,7 @@ def _reconcile_central_cleanup_workload(
     """Reconcile workload authority from terminal DynamoDB cleanup evidence."""
     _validate_central_job_identity(central_record, persisted_job)
     terminal_status = str(persisted_job.get("status") or "unknown")
-    if terminal_status not in _TERMINAL_QUEUE_STATUSES:
+    if terminal_status not in TERMINAL_QUEUE_STATUSES:
         raise RuntimeError("Central cleanup evidence is not terminal")
 
     worker_proved_not_created = persisted_job.get("workload_not_created") is True
@@ -402,7 +402,7 @@ def _wait_for_central_queue_terminal(
             )
         status = str(job.get("status") or "unknown")
         history.append({"status": status, "at": time.time()})
-        if status in _TERMINAL_QUEUE_STATUSES:
+        if status in TERMINAL_QUEUE_STATUSES:
             return job, history
         if time.monotonic() >= deadline:
             raise TimeoutError(

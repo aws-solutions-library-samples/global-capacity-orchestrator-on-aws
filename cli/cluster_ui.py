@@ -34,6 +34,8 @@ from typing import IO, Any, cast
 import click
 import yaml
 
+from gco.cdk_json_paths import working_directory_cdk_json
+
 from .kubectl_helpers import kubectl_context_flags
 
 #: Viewport for UI captures (matches the monitoring screenshots).
@@ -101,7 +103,7 @@ def load_cdk_context(cdk_json_path: Path | None = None) -> dict[str, Any]:
     Raises ``RuntimeError`` when cdk.json is missing or is not JSON; a
     document without a ``context`` object reads as ``{}``.
     """
-    path = cdk_json_path or Path.cwd() / "cdk.json"
+    path = working_directory_cdk_json(cdk_json_path)
     if not path.exists():
         raise RuntimeError(f"cdk.json not found at {path}")
     try:
@@ -374,7 +376,8 @@ def tunnel_options(func: Any) -> Any:
         "via_ssm",
         metavar="INSTANCE_ID|auto",
         help=(
-            "Tunnel to the private API endpoint through an SSM-managed instance. "
+            "Tunnel to the private API endpoint through an SSM-managed instance "
+            "(requires the Session Manager plugin). "
             "Pass an instance id to use an existing one, or 'auto' to provision a "
             "self-terminating ephemeral bastion and tear it down afterwards. Used "
             "whenever private endpoint access is on, PUBLIC_AND_PRIVATE included."

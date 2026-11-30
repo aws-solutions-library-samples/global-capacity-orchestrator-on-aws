@@ -66,5 +66,9 @@ registered groups; this table only says what each module owns.
 3. Import the group in `__init__.py` and register it with `cli.add_command()` in `cli/main.py`
 4. Document it: a `### My Commands` section plus a TOC entry in `docs/CLI.md`, a row in
    `cli/README.md` under `### commands/`, and a row in the table above
-   (`tests/test_documentation_consistency.py` fails the build until the first two match the registered groups)
+   (`tests/test_documentation_consistency.py` fails the build until the first two match the registered groups).
+   Each command's usage line and options table in `docs/CLI.md` are generated: add an empty
+   `CLI REFERENCE` marker pair under its heading and run
+   `python scripts/generate_cli_reference.py --write` (see
+   [CONTRIBUTING.md](../../CONTRIBUTING.md#new-cli-command-or-option))
 5. Add tests in `tests/test_cli_*.py`

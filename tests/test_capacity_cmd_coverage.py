@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
+from tests._cli_results import error_messages
 from tests._scaffold_replay import DEFAULT_FIXTURE, DEFAULT_MODEL_ID
 
 
@@ -709,6 +710,6 @@ class TestCapacityCheckError:
 
         assert result.exit_code == 1
         # The detailed underlying cause is surfaced to the user.
-        (msg,), _ = formatter.print_error.call_args
+        msg = error_messages(result, formatter)[-1]
         assert "eu-west-1" in msg
         assert "RequestLimitExceeded" in msg

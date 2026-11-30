@@ -15,9 +15,7 @@ belong to the datapoint with the maximum ``Timestamp``.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -26,13 +24,8 @@ from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionEr
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``metric_readers`` package imports the same way it does
-# in production, matching the convention used by the sibling Mission tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from metric_readers.cloudwatch import get_datapoint, select_most_recent
-from metric_readers.shape import ErrorCode, MetricReaderError
+from gco_mcp.metric_readers.cloudwatch import get_datapoint, select_most_recent
+from gco_mcp.metric_readers.shape import ErrorCode, MetricReaderError
 
 # ---------------------------------------------------------------------------
 # Strategies

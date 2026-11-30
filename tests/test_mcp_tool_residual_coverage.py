@@ -4,35 +4,29 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-
-from tools import docs as docs_tool  # noqa: E402
-from tools import examples as examples_tool  # noqa: E402
-
-from tests.test_mcp_tool_wrapper_gap_coverage import (  # noqa: E402
+from gco_mcp.tools import docs as docs_tool
+from gco_mcp.tools import examples as examples_tool
+from tests.test_mcp_tool_wrapper_gap_coverage import (
     CLI_RESULT,
     FLAG_DESTRUCTIVE_OPERATIONS,
     FLAG_MODEL_UPLOAD,
     _assert_cli_call,
     _isolated_tool_module,
 )
-from tests.test_semantic_progress_tool import (  # noqa: E402
+from tests.test_semantic_progress_tool import (
     call_judge,
     force_unregister_judge,
     import_judge_module,
 )
-from tests.test_storage_mcp import _load_storage_tool  # noqa: E402
+from tests.test_storage_mcp import _load_storage_tool
 
 
 @pytest.mark.parametrize(

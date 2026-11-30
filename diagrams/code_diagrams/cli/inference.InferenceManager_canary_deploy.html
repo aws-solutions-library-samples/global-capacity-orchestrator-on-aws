@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T14:17:34Z">
-        <meta name="gco-source-commit" content="d0db0066b3e8f603134a252ab3753efd40d90493">
-        <meta name="gco-flow-digest" content="23987a4fec8953b2">
+        <meta name="gco-source-digest" content="ebb9c6d4454cd175f7f59c3ee7e99b20b0a282a117daff9db82dd140c76734e5">
         <title>gco inference canary — weighted canary rollout</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,46 +206,46 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op512=>operation: 'Start a canary deployment for an existing classic endpoint.\n\n        Creates a canary variant with the new image receiving ``weight``%\n        of traffic. Mooncake endpoints are excluded because their split-role\n        topology cannot be represented by the classic canary Deployment.\n\n        Args:\n            endpoint_name: Existing endpoint to canary\n            image: New container image for the canary\n            weight: Percentage of traffic to route to canary (1-99)\n            replicas: Positive number of canary replicas\n\n        Returns:\n            Updated endpoint record, or None if endpoint not found\n        '
-cond515=>operation: raise ValueError('Canary image must be a non-empty string') if  not isinstance(image, str) or not image.strip()
-cond526=>operation: raise ValueError('Canary weight must be an integer between 1 and 99') if  not _is_plain_int(weight) or not 1 <= weight <= 99
-cond537=>operation: raise ValueError('Canary replicas must be a positive integer') if  not _is_plain_int(replicas) or replicas < 1
-op547=>operation: store = self._get_store()
-op549=>operation: loaded = self._load_mutable_endpoint(store, endpoint_name, 'updated')
-cond552=>condition: if loaded is None
-io559=>inputoutput: output: None
-e557=>end: end function return
-op565=>operation: endpoint, lifecycle_id, updated_at = loaded
-cond568=>operation: raise ValueError(f"Cannot canary an endpoint in '{endpoint.get('desired_state')}' state. Endpoint must be running or deploying.") if  endpoint.get('desired_state') not in ('running', 'deploying')
-op578=>operation: raw_spec = endpoint.get('spec')
-cond581=>operation: raise ValueError(f"Endpoint '{endpoint_name}' has an invalid spec") if  not isinstance(raw_spec, dict)
-cond592=>operation: raise ValueError('Canary deployments are not supported for Mooncake endpoints') if  'mooncake' in raw_spec
-op602=>operation: spec = deepcopy(raw_spec)
-op604=>operation: spec['canary'] = {'image': image.strip(), 'weight': weight, 'replicas': replicas}
-op606=>operation: result: dict[str, Any] | None = store.update_spec(endpoint_name, spec, expected_lifecycle_id=lifecycle_id, expected_updated_at=updated_at)
-cond609=>operation: self._raise_write_conflict(endpoint_name, 'updated') if  result is None
-io622=>inputoutput: output: result
-e620=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Start a canary deployment for an existing classic endpoint.\n\n        Creates a canary variant with the new image receiving ``weight``%\n        of traffic. Mooncake endpoints are excluded because their split-role\n        topology cannot be represented by the classic canary Deployment.\n\n        Args:\n            endpoint_name: Existing endpoint to canary\n            image: New container image for the canary\n            weight: Percentage of traffic to route to canary (1-99)\n            replicas: Positive number of canary replicas\n\n        Returns:\n            Updated endpoint record, or None if endpoint not found\n        '
+cond5=>operation: raise ValueError('Canary image must be a non-empty string') if  not isinstance(image, str) or not image.strip()
+cond16=>operation: raise ValueError('Canary weight must be an integer between 1 and 99') if  not _is_plain_int(weight) or not 1 <= weight <= 99
+cond27=>operation: raise ValueError('Canary replicas must be a positive integer') if  not _is_plain_int(replicas) or replicas < 1
+op37=>operation: store = self._get_store()
+op39=>operation: loaded = self._load_mutable_endpoint(store, endpoint_name, 'updated')
+cond42=>condition: if loaded is None
+io49=>inputoutput: output: None
+e47=>end: end function return
+op55=>operation: endpoint, lifecycle_id, updated_at = loaded
+cond58=>operation: raise ValueError(f"Cannot canary an endpoint in '{endpoint.get('desired_state')}' state. Endpoint must be running or deploying.") if  endpoint.get('desired_state') not in ('running', 'deploying')
+op68=>operation: raw_spec = endpoint.get('spec')
+cond71=>operation: raise ValueError(f"Endpoint '{endpoint_name}' has an invalid spec") if  not isinstance(raw_spec, dict)
+cond82=>operation: raise ValueError('Canary deployments are not supported for Mooncake endpoints') if  'mooncake' in raw_spec
+op92=>operation: spec = deepcopy(raw_spec)
+op94=>operation: spec['canary'] = {'image': image.strip(), 'weight': weight, 'replicas': replicas}
+op96=>operation: result: dict[str, Any] | None = store.update_spec(endpoint_name, spec, expected_lifecycle_id=lifecycle_id, expected_updated_at=updated_at)
+cond99=>operation: self._raise_write_conflict(endpoint_name, 'updated') if  result is None
+io112=>inputoutput: output: result
+e110=>end: end function return
 
-op512->cond515
-cond515->cond526
-cond526->cond537
-cond537->op547
-op547->op549
-op549->cond552
-cond552(yes)->io559
-io559->e557
-cond552(no)->op565
-op565->cond568
-cond568->op578
-op578->cond581
-cond581->cond592
-cond592->op602
-op602->op604
-op604->op606
-op606->cond609
-cond609->io622
-io622->e620
+op2->cond5
+cond5->cond16
+cond16->cond27
+cond27->op37
+op37->op39
+op39->cond42
+cond42(yes)->io49
+io49->e47
+cond42(no)->op55
+op55->cond58
+cond58->op68
+op68->cond71
+cond71->cond82
+cond82->op92
+op92->op94
+op94->op96
+op96->cond99
+cond99->io112
+io112->e110
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -257,18 +255,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T14:17:34Z -->
-        <!-- Generated from Git commit: d0db0066b3e8f603134a252ab3753efd40d90493 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T14:17:34Z">2026-11-19T14:17:34Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>d0db0066b3e8f603134a252ab3753efd40d90493</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>23987a4fec8953b2</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

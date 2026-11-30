@@ -60,12 +60,10 @@ import boto3
 from botocore.exceptions import ClientError
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-19T16:50:06Z
-# Generated from Git commit: 682ef1b5797ef18690cfc2a021264ed06b70f252
 # Flowchart(s) generated from this file:
 #   * ``on_event`` -> ``diagrams/code_diagrams/lambda/helm-orchestrator/handler.on_event.html``
 #     (PNG: ``diagrams/code_diagrams/lambda/helm-orchestrator/handler.on_event.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -209,7 +207,7 @@ def _delete_replay_input_parts(ssm_client: Any, names: list[str]) -> None:
 
     A part left behind is never read, and teardown removes it with the rest of
     the add-on bookkeeping: ``gco stacks destroy-all``
-    (``StackManager._cleanup_addon_parameters`` in cli/stacks.py, called by
+    (``StackManager._cleanup_addon_parameters`` in cli/stacks/cleanup_parameters.py, called by
     ``destroy_orchestrated``) and the live-validation teardown
     (``_post_absence_sweeps`` in scripts/live_release_validation/actions/
     destroy.py) delete every parameter under ``/<project>/addons/<region>``

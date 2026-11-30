@@ -1,5 +1,17 @@
 """
 Tests for the live-validation internal PKI check (``checks/internal_pki.py``).
+`scripts/live_release_validation/checks/internal_pki.py`: The internal PKI
+check `platform-workloads` runs: the configuration-derived leaf set
+(cost-monitor and OpenCost leaves only with cost monitoring, the Grafana leaf
+and monitoring trust bundle only with cluster observability, the MLflow leaf
+and the trust-manager bundle source only with MLflow, whose toggle needs
+observability too), the snapshot read through a scripted kubectl (the
+`gco-internal-ca` ClusterIssuer, the CA Certificate and its bootstrap issuer,
+every leaf's `spec.issuerRef` and `Ready` condition, the retired
+`gco-api-selfsigned` Issuer), breaches that fail on the first look versus
+issuance polled to a deadline, the fully qualified `*.cert-manager.io` resource
+names, and a cross-check of the requested names against the shipped certificate
+manifests.
 
 Covers the configuration-derived leaf set (cost-monitor and OpenCost leaves
 only with cost monitoring, the Grafana leaf and the monitoring trust bundle

@@ -12,23 +12,7 @@ import pytest
 
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
 from gco.stacks.constants import cloudformation_region_partitions
-
-
-class MockNode:
-    """Mock CDK Node for testing."""
-
-    def __init__(self, context: dict):
-        self._context = context
-
-    def try_get_context(self, key: str):
-        return self._context.get(key)
-
-
-class MockApp:
-    """Mock CDK App for testing."""
-
-    def __init__(self, context: dict):
-        self.node = MockNode(context)
+from tests._config_fakes import ContextApp
 
 
 @pytest.fixture
@@ -80,7 +64,7 @@ class TestDeploymentRegionsRequired:
 
     def test_missing_deployment_regions_raises_error(self, base_context):
         """Test that missing deployment_regions raises ConfigValidationError."""
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         with pytest.raises(
             ConfigValidationError,
             match="Required configuration field 'deployment_regions' must be a non-empty object",
@@ -94,7 +78,7 @@ class TestDeploymentRegionsDefaults:
     def test_omitted_deployment_region_keys_use_defaults(self, base_context):
         """Keys left out of deployment_regions take their default values."""
         base_context["deployment_regions"] = {"global": "us-east-2"}
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         regions = config.get_deployment_regions()
@@ -106,7 +90,7 @@ class TestDeploymentRegionsDefaults:
     def test_partial_deployment_regions_fills_defaults(self, base_context):
         """Test that partial deployment_regions fills in defaults."""
         base_context["deployment_regions"] = {"regional": ["us-east-1"]}
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         # Manually set partial config
@@ -126,7 +110,7 @@ class TestDeploymentRegionsGetters:
             "global": "eu-west-1",
             "regional": ["us-east-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         assert config.get_global_region() == "eu-west-1"
@@ -137,7 +121,7 @@ class TestDeploymentRegionsGetters:
             "api_gateway": "ap-southeast-1",
             "regional": ["us-east-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         assert config.get_api_gateway_region() == "ap-southeast-1"
@@ -148,7 +132,7 @@ class TestDeploymentRegionsGetters:
             "monitoring": "ca-central-1",
             "regional": ["us-east-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         assert config.get_monitoring_region() == "ca-central-1"
@@ -158,7 +142,7 @@ class TestDeploymentRegionsGetters:
         base_context["deployment_regions"] = {
             "regional": ["us-east-1", "us-west-2", "eu-west-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         assert config.get_regions() == ["us-east-1", "us-west-2", "eu-west-1"]
@@ -174,7 +158,7 @@ class TestDeploymentRegionsValidation:
             field: "invalid-region",
             "regional": ["us-east-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         with pytest.raises(
             ConfigValidationError,
             match=rf"deployment_regions\.{field} is not a valid region: 'invalid-region'",
@@ -186,7 +170,7 @@ class TestDeploymentRegionsValidation:
         base_context["deployment_regions"] = {
             "regional": ["us-east-1", "invalid-region"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         with pytest.raises(ConfigValidationError, match="Invalid region 'invalid-region'"):
             ConfigLoader(app)
 
@@ -195,7 +179,7 @@ class TestDeploymentRegionsValidation:
         base_context["deployment_regions"] = {
             "regional": ["us-east-1", "us-east-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         with pytest.raises(ConfigValidationError, match="Duplicate regions"):
             ConfigLoader(app)
 
@@ -208,7 +192,7 @@ class TestDeploymentRegionsValidation:
         )[:11]
         assert len(regions) == 11
         base_context["deployment_regions"] = {"regional": regions}
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
         assert config.get_regions() == regions
 
@@ -220,7 +204,7 @@ class TestDeploymentRegionsValidation:
             "monitoring": "us-west-2",
             "regional": ["us-east-2"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         with pytest.raises(ConfigValidationError, match="single AWS partition"):
             ConfigLoader(app)
 
@@ -231,7 +215,7 @@ class TestDeploymentRegionsValidation:
             "monitoring": "us-west-2",
             "regional": ["eu-west-1"],
         }
-        config = ConfigLoader(MockApp(base_context))
+        config = ConfigLoader(ContextApp(base_context))
         assert config.get_deployment_partition() == "aws"
         assert config.supports_global_accelerator() is True
 
@@ -240,7 +224,7 @@ class TestDeploymentRegionsValidation:
         base_context["deployment_regions"] = {
             "regional": [],
         }
-        config = ConfigLoader(MockApp(base_context))
+        config = ConfigLoader(ContextApp(base_context))
         assert config.get_regions() == []
         assert config.get_deployment_partition() == "aws"
         assert config.supports_global_accelerator() is True
@@ -251,7 +235,7 @@ class TestDeploymentRegionsValidation:
         """The run-scoped flag empties the workload list without editing cdk.json."""
         base_context["deployment_regions"] = {"regional": ["us-east-1", "us-west-2"]}
         base_context["gco:control-plane-only"] = value
-        config = ConfigLoader(MockApp(base_context))
+        config = ConfigLoader(ContextApp(base_context))
         assert config.is_control_plane_only() is True
         assert config.get_regions() == []
         assert config.get_deployment_regions()["global"] == "us-east-2"
@@ -262,7 +246,7 @@ class TestDeploymentRegionsValidation:
         base_context["deployment_regions"] = {"regional": ["us-east-1"]}
         if value is not None:
             base_context["gco:control-plane-only"] = value
-        config = ConfigLoader(MockApp(base_context))
+        config = ConfigLoader(ContextApp(base_context))
         assert config.is_control_plane_only() is False
         assert config.get_regions() == ["us-east-1"]
 
@@ -284,7 +268,7 @@ class TestDeploymentRegionsMultiRegion:
             "monitoring": "eu-west-1",
             "regional": ["ap-southeast-1", "ap-northeast-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         assert config.get_global_region() == "us-east-2"
@@ -300,7 +284,7 @@ class TestDeploymentRegionsMultiRegion:
             "monitoring": "us-east-1",
             "regional": ["us-east-1"],
         }
-        app = MockApp(base_context)
+        app = ContextApp(base_context)
         config = ConfigLoader(app)
 
         assert config.get_global_region() == "us-east-1"

@@ -29,8 +29,9 @@ from datetime import datetime
 from typing import Any
 
 import boto3
-from botocore.config import Config
 from botocore.exceptions import ClientError
+
+from gco.aws_client_config import in_cluster_store_config
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -55,11 +56,7 @@ class MetricsPublisher:
             self.cloudwatch = boto3.client(
                 "cloudwatch",
                 region_name=region,
-                config=Config(
-                    connect_timeout=3,
-                    read_timeout=10,
-                    retries={"max_attempts": 3, "mode": "standard"},
-                ),
+                config=in_cluster_store_config(),
             )
         except Exception as e:
             logger.error(f"Failed to initialize CloudWatch client: {e}")

@@ -46,6 +46,8 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
+from gco.cdk_json_paths import working_directory_cdk_json
+from gco.config_blocks import deep_merge
 from gco.pcs_config import (
     CAPACITY_RESERVATION_TYPES,
     PCS_FEATURE_KEY,
@@ -125,18 +127,8 @@ class PreflightReport:
 # ---------------------------------------------------------------------------
 
 
-def _deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in overlay.items():
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
 def _cdk_context(cdk_json_path: Path | None) -> dict[str, Any]:
-    path = cdk_json_path or Path.cwd() / "cdk.json"
+    path = working_directory_cdk_json(cdk_json_path)
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -163,7 +155,7 @@ def raw_pcs_config(context: Mapping[str, Any], region: str) -> dict[str, Any]:
     raw: dict[str, Any] = dict(block) if isinstance(block, Mapping) else {}
     overlays = context.get(PCS_REGIONS_KEY)
     if isinstance(overlays, Mapping) and isinstance(overlays.get(region), Mapping):
-        raw = _deep_merge(raw, overlays[region])
+        raw = deep_merge(raw, overlays[region], none_keeps_mapping=False)
     return raw
 
 
@@ -507,7 +499,7 @@ def _covers_any(cidr: str, vpc_cidrs: Sequence[str]) -> bool:
     return False
 
 
-def _managed_mode_checks(checker: _Checker, config: Mapping[str, Any], *, project: str) -> None:
+def _managed_mode_checks(checker: _Checker, config: Mapping[str, Any], *, project: str) -> None:  # noqa: C901 - predates the complexity limit
     managed = config["managed"]
     cluster_name = managed_cluster_name(config, project)
 

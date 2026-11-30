@@ -1,4 +1,36 @@
-"""Unit tests for the distroless image build scripts under ``dockerfiles/``.
+"""Hermetic unit tests for the distroless image build scripts under
+`dockerfiles/` (loaded by file path — they are deliberately not a package).
+Covers `runtime_smoke.py` end to end via doctored manifests: usage errors, the
+all-green path, missing stdlib extensions and entry modules, wrong runtime
+user, the empty-manifest hard failure (a gutted manifest must never pass
+vacuously), failure aggregation, and monkeypatched zero-CA / broken-trust-store
+/ missing-tzdata reporting. Covers `build_scratch_rootfs.py`'s pure path
+canonicalization (merged-/usr aliasing, rootfs staging), the stdlib import
+probe (importable/broken split against a fake `lib-dynload` tree,
+critical-floor enforcement, empty-enumeration abort, and that every floor
+anchor is a real importable extension), manifest content/placement, and the
+`ldd`/`dpkg -S` output parsers faked at the `subprocess.run` seam (per-seed
+attribution, builder-broken `_tkinter`-style skips whose resolvable libraries
+must not ride along, unresolved-dependency aborts, diversion-line and
+`/usr/local` tolerance). Per-Dockerfile drift guards assert each smoke `RUN`'s
+entry module matches its `CMD` and resolves to a real `gco/services` module,
+and that both build scripts are COPY'd together. `runtime_smoke.py --tracing`:
+the deferred imports it derives from `gco/services/tracing.py`'s source (every
+statement shape: plain, attribute and submodule from-imports, relative imports,
+nested and async functions; module-level, `TYPE_CHECKING` and class-body
+imports left out) all succeed in the locked environment, a missing module or
+name is reported with its statement, an unfindable, unparseable or empty
+derivation fails the build, and httpx2's default truststore context must load
+CA anchors (stubbed, plus a Linux-only real check); drift guards pass
+`--tracing` in exactly the images whose entry module calls `configure_tracing`
+and require traced `image-*` groups to declare every distribution those imports
+come from while untraced groups declare no OpenTelemetry. The application trees
+`build_scratch_rootfs.py` stages: `/app/gco` without arguments, else the trees
+it is given, in order (each directly under `/app`, present in the builder and
+named once, all checked before anything is staged; symlinks kept), and a drift
+guard requires every Dockerfile that assembles a scratch rootfs (the six
+services and `Dockerfile.dashboard`) to stage exactly the trees its builder
+copies.
 
 ``build_scratch_rootfs.py`` assembles the scratch rootfs in the builder stage
 and derives the runtime verification manifest; ``runtime_smoke.py`` enforces
@@ -11,10 +43,11 @@ Everything here is hermetic: filesystem work happens under ``tmp_path``,
 and the one real subprocess (the stdlib import probe) only imports stdlib
 modules by name in an isolated interpreter. No Docker, no network, no root.
 
-The drift guards at the end tie each Dockerfile's smoke ``RUN`` to its
-``CMD``, the application trees each distroless Dockerfile stages to the ones
-its builder copies, and the Dockerfiles that pass the smoke's ``--tracing``
-flag and the ``image-*`` dependency groups to what ``gco/services/tracing.py``
+The drift guards at the end tie each service stage's smoke ``RUN`` to its
+``CMD`` and to the builder directory only its own ``SERVICE`` creates, the
+application trees each distroless Dockerfile stages to the ones its builder
+copies, and the service stages that pass the smoke's ``--tracing`` flag and
+the ``image-*`` dependency groups to what ``gco/services/tracing.py``
 actually imports. The smoke itself derives that import list from the
 module's source.
 """
@@ -46,14 +79,38 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from gco.service_images import discover_service_dockerfiles
+from gco.service_images import SERVICE_BASE_STAGE, SERVICE_DOCKERFILE, discover_services
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILES = REPO_ROOT / "dockerfiles"
+SERVICE_DOCKERFILE_PATH = REPO_ROOT / SERVICE_DOCKERFILE
 
-SERVICE_DOCKERFILES = [
-    REPO_ROOT / path for path in discover_service_dockerfiles(REPO_ROOT).values()
-]
+_STAGE_START = re.compile(r"^FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$", re.IGNORECASE)
+
+
+def _stages(text: str) -> dict[str, tuple[str, str]]:
+    """``{stage name: (base, text from its FROM line to the next)}`` of a Dockerfile."""
+    stages: dict[str, tuple[str, str]] = {}
+    name = base = ""
+    lines: list[str] = []
+    for line in [*text.splitlines(keepends=True), "FROM end-of-file AS end-of-file\n"]:
+        match = _STAGE_START.match(line)
+        if match:
+            if name:
+                stages[name] = (base, "".join(lines))
+            base, name, lines = match[1], match[2] or "", []
+        lines.append(line)
+    return stages
+
+
+#: The service Dockerfile's stages: the shared builder and runtime stages and
+#: one per service image.
+_SERVICE_DOCKERFILE_STAGES = _stages(SERVICE_DOCKERFILE_PATH.read_text(encoding="utf-8"))
+
+#: ``{service: its stage's text}`` for every discovered service image.
+SERVICE_STAGES = {
+    service: _SERVICE_DOCKERFILE_STAGES[service][1] for service in discover_services(REPO_ROOT)
+}
 
 
 def _load_script(name: str) -> ModuleType:
@@ -1630,63 +1687,112 @@ class TestApplicationTrees:
 
 
 # ---------------------------------------------------------------------------
-# Dockerfile drift guards: the smoke's one per-service datum must stay true
+# Dockerfile drift guards: each service stage's per-service data must stay true
 # ---------------------------------------------------------------------------
 
+#: A service stage's smoke RUN. The mount source is the stage's own builder
+#: directory, which only a builder run with that SERVICE creates.
 _SMOKE_RUN = re.compile(
-    r"^RUN --mount=type=bind,from=builder,source=/opt/build,target=/opt/build \\\n"
+    r"^RUN --mount=type=bind,from=builder,source=/opt/build/(?P<service>[a-z0-9-]+),"
+    r"target=/opt/build \\\n"
     r'    \["python", "/opt/build/runtime_smoke\.py", "(gco\.services\.[a-z_]+)"'
     r'(, "--tracing")?\]$',
     re.MULTILINE,
 )
 _CMD = re.compile(r'^CMD \["python", "-m", "(gco\.services\.[a-z_]+)"\]$', re.MULTILINE)
-_COPY_BUILD_SCRIPTS = (
-    "COPY dockerfiles/build_scratch_rootfs.py dockerfiles/runtime_smoke.py /opt/build/"
+#: The builder's COPY of both build scripts: into ``/opt/build/${SERVICE}/``
+#: in the service Dockerfile, into ``/opt/build/`` in a single-image one.
+_COPY_BUILD_SCRIPTS = re.compile(
+    r"^COPY dockerfiles/build_scratch_rootfs\.py dockerfiles/runtime_smoke\.py "
+    r"/opt/build/(?P<service>\$\{SERVICE\}/)?$",
+    re.MULTILINE,
 )
 
 
 class TestDockerfileSmokeWiring:
-    def test_service_dockerfiles_discovered(self) -> None:
-        assert len(SERVICE_DOCKERFILES) >= 5, "dockerfile discovery broke"
+    def test_service_stages_discovered(self) -> None:
+        assert len(SERVICE_STAGES) >= 5, "service stage discovery broke"
 
-    @pytest.mark.parametrize("dockerfile", SERVICE_DOCKERFILES, ids=lambda p: p.name)
-    def test_smoke_entry_module_matches_cmd_and_exists(self, dockerfile: Path) -> None:
-        text = dockerfile.read_text(encoding="utf-8")
+    def test_the_service_dockerfile_is_builder_runtime_and_the_service_stages(self) -> None:
+        """No stage beyond the two shared ones and the services: each would go unbuilt."""
+        bases = {name: base for name, (base, _) in _SERVICE_DOCKERFILE_STAGES.items()}
+        assert bases.pop("builder").startswith("python:")
+        assert bases.pop(SERVICE_BASE_STAGE) == "scratch"
+        assert bases == dict.fromkeys(SERVICE_STAGES, SERVICE_BASE_STAGE)
+
+    @pytest.mark.parametrize("service", sorted(SERVICE_STAGES))
+    def test_smoke_entry_module_matches_cmd_and_exists(self, service: str) -> None:
+        text = SERVICE_STAGES[service]
         smoke = _SMOKE_RUN.search(text)
-        assert smoke, f"{dockerfile.name}: bind-mounted runtime smoke RUN not found"
+        assert smoke, f"{service}: bind-mounted runtime smoke RUN not found"
         cmd = _CMD.search(text)
-        assert cmd, f"{dockerfile.name}: exec-form CMD not found"
-        assert smoke.group(1) == cmd.group(1), (
-            f"{dockerfile.name}: smoke verifies {smoke.group(1)} but CMD runs {cmd.group(1)}"
+        assert cmd, f"{service}: exec-form CMD not found"
+        assert smoke.group(2) == cmd.group(1), (
+            f"{service}: smoke verifies {smoke.group(2)} but CMD runs {cmd.group(1)}"
         )
-        module_path = REPO_ROOT / (smoke.group(1).replace(".", "/") + ".py")
-        assert module_path.is_file(), f"{dockerfile.name}: {module_path} does not exist"
+        module_path = REPO_ROOT / (smoke.group(2).replace(".", "/") + ".py")
+        assert module_path.is_file(), f"{service}: {module_path} does not exist"
 
-    @pytest.mark.parametrize("dockerfile", SERVICE_DOCKERFILES, ids=lambda p: p.name)
-    def test_builder_copies_both_build_scripts(self, dockerfile: Path) -> None:
-        assert _COPY_BUILD_SCRIPTS in dockerfile.read_text(encoding="utf-8"), (
-            f"{dockerfile.name}: builder must COPY build_scratch_rootfs.py and "
-            "runtime_smoke.py together into /opt/build/"
+    @pytest.mark.parametrize("service", sorted(SERVICE_STAGES))
+    def test_the_smoke_mounts_the_builder_directory_of_its_own_service(self, service: str) -> None:
+        """A stage built with another service's SERVICE then finds no tooling and fails."""
+        smoke = _SMOKE_RUN.search(SERVICE_STAGES[service])
+        assert smoke, f"{service}: bind-mounted runtime smoke RUN not found"
+        assert smoke["service"] == service
+
+    @pytest.mark.parametrize("service", sorted(SERVICE_STAGES))
+    def test_a_service_stage_only_smokes_and_describes_the_image(self, service: str) -> None:
+        """Files belong to the shared stages; a service stage adds metadata and its smoke."""
+        instructions = [
+            line.split()[0]
+            for line in SERVICE_STAGES[service].splitlines()
+            if line and not line.startswith(("#", " "))
+        ]
+        assert instructions[0] == "FROM"
+        assert instructions.count("RUN") == 1
+        assert instructions[-1] == "CMD"
+        assert set(instructions) <= {"FROM", "ENV", "RUN", "EXPOSE", "CMD"}, instructions
+
+    def test_the_builder_copies_both_build_scripts_into_the_services_directory(self) -> None:
+        builder = _SERVICE_DOCKERFILE_STAGES["builder"][1]
+        copy = _COPY_BUILD_SCRIPTS.search(builder)
+        assert copy and copy["service"], (
+            "the builder must COPY build_scratch_rootfs.py and runtime_smoke.py together "
+            "into /opt/build/${SERVICE}/"
         )
+        assert 'RUN python "/opt/build/${SERVICE}/build_scratch_rootfs.py"' in builder
+
+    def test_service_is_declared_after_the_layers_every_service_shares(self) -> None:
+        """The security patch and the lock copy stay one cache entry for every image."""
+        builder = _SERVICE_DOCKERFILE_STAGES["builder"][1]
+        assert builder.count("ARG SERVICE\n") == 1
+        shared, _, per_service = builder.partition("ARG SERVICE\n")
+        assert "apt-get upgrade -y" in shared
+        assert "COPY pyproject.toml requirements-lock.txt ./" in shared
+        instructions = [line for line in shared.splitlines() if not line.startswith("#")]
+        assert not [line for line in instructions if "SERVICE" in line], instructions
+        assert per_service.startswith("RUN python -c ")
 
 
 _ROOTFS_RUN = re.compile(
-    r"^RUN python /opt/build/build_scratch_rootfs\.py(?P<trees>(?: /app/[a-z_]+)*)$", re.MULTILINE
+    r'^RUN python "?/opt/build/(?:\$\{SERVICE\}/)?build_scratch_rootfs\.py"?'
+    r"(?P<trees>(?: /app/[a-z_]+)*)$",
+    re.MULTILINE,
 )
 _COPY_APP_TREE = re.compile(r"^COPY (?P<tree>[a-z_]+)/ \./(?P=tree)/$", re.MULTILINE)
-#: Every Dockerfile that assembles a scratch rootfs: the services and the root
-#: images that reuse the build (the dashboard).
+#: Every Dockerfile that assembles a scratch rootfs: the service Dockerfile and
+#: the root images that reuse the build (the dashboard).
 _ROOTFS_DOCKERFILES = [
     path
-    for path in [*SERVICE_DOCKERFILES, *sorted(REPO_ROOT.glob("Dockerfile.*"))]
-    if _COPY_BUILD_SCRIPTS in path.read_text(encoding="utf-8")
+    for path in [SERVICE_DOCKERFILE_PATH, *sorted(REPO_ROOT.glob("Dockerfile.*"))]
+    if _COPY_BUILD_SCRIPTS.search(path.read_text(encoding="utf-8"))
 ]
 
 
 class TestRootfsApplicationTreeWiring:
     def test_the_dashboard_image_assembles_a_rootfs_like_the_services(self) -> None:
         names = {path.name for path in _ROOTFS_DOCKERFILES}
-        assert names == {path.name for path in SERVICE_DOCKERFILES} | {"Dockerfile.dashboard"}
+        assert names == {SERVICE_DOCKERFILE_PATH.name, "Dockerfile.dashboard"}
 
     @pytest.mark.parametrize("dockerfile", _ROOTFS_DOCKERFILES, ids=lambda p: p.name)
     def test_the_staged_trees_are_the_trees_the_builder_copies(
@@ -1770,9 +1876,9 @@ def _configures_tracing(entry_module: str) -> bool:
 
 def _smoke_runs() -> dict[str, re.Match[str]]:
     runs: dict[str, re.Match[str]] = {}
-    for service, dockerfile in discover_service_dockerfiles(REPO_ROOT).items():
-        smoke = _SMOKE_RUN.search((REPO_ROOT / dockerfile).read_text(encoding="utf-8"))
-        assert smoke, f"{dockerfile}: bind-mounted runtime smoke RUN not found"
+    for service, text in SERVICE_STAGES.items():
+        smoke = _SMOKE_RUN.search(text)
+        assert smoke, f"{service}: bind-mounted runtime smoke RUN not found"
         runs[service] = smoke
     return runs
 
@@ -1780,9 +1886,9 @@ def _smoke_runs() -> dict[str, re.Match[str]]:
 class TestTracingSmokeContract:
     def test_smoke_traces_exactly_the_services_that_configure_tracing(self) -> None:
         runs = _smoke_runs()
-        traced = {service for service, smoke in runs.items() if smoke.group(2)}
+        traced = {service for service, smoke in runs.items() if smoke.group(3)}
         configured = {
-            service for service, smoke in runs.items() if _configures_tracing(smoke.group(1))
+            service for service, smoke in runs.items() if _configures_tracing(smoke.group(2))
         }
         assert traced == configured, (
             "runtime_smoke.py --tracing must be passed by exactly the images whose entry "
@@ -1805,7 +1911,7 @@ class TestTracingSmokeContract:
             declared = {
                 canonicalize_name(Requirement(spec).name) for spec in groups[f"image-{service}"]
             }
-            if smoke.group(2):
+            if smoke.group(3):
                 missing = sorted(required - declared)
                 assert not missing, (
                     f"image-{service} traces but does not declare what "
@@ -1832,7 +1938,7 @@ class TestServiceEntryModulesShipWithoutStacks:
     defaults briefly lived under ``gco.stacks.constants`` (run
     ex241-85d0ae2f). This walk is the offline mirror of that build gate:
     statically follow every gco-internal import reachable from each
-    dockerfile's declared entry module and reject the walk if it reaches
+    service stage's declared entry module and reject the walk if it reaches
     ``gco.stacks``. Runtime-shared values belong in top-level modules such
     as ``gco.resource_governance``.
     """
@@ -1908,29 +2014,29 @@ class TestServiceEntryModulesShipWithoutStacks:
 
     def _entry_modules(self) -> dict[str, str]:
         entries: dict[str, str] = {}
-        for dockerfile in SERVICE_DOCKERFILES:
-            match = self._SMOKE_ENTRY.search(dockerfile.read_text(encoding="utf-8"))
+        for service, text in SERVICE_STAGES.items():
+            match = self._SMOKE_ENTRY.search(text)
             if match:
-                entries[dockerfile.name] = match.group(1)
+                entries[service] = match.group(1)
         return entries
 
-    def test_every_service_dockerfile_declares_a_smoke_entry(self) -> None:
+    def test_every_service_stage_declares_a_smoke_entry(self) -> None:
         entries = self._entry_modules()
-        assert sorted(entries) == [path.name for path in SERVICE_DOCKERFILES]
-        for dockerfile, entry in entries.items():
+        assert sorted(entries) == sorted(SERVICE_STAGES)
+        for service, entry in entries.items():
             assert self._module_file(entry) is not None, (
-                f"{dockerfile} smoke-tests {entry}, which does not exist"
+                f"{service} smoke-tests {entry}, which does not exist"
             )
 
     def test_no_entry_module_reaches_gco_stacks(self) -> None:
         violations: dict[str, list[str]] = {}
-        for dockerfile, entry in self._entry_modules().items():
+        for service, entry in self._entry_modules().items():
             reached = self._reachable_gco_modules(entry)
             stacks = sorted(
                 name for name in reached if name == "gco.stacks" or name.startswith("gco.stacks.")
             )
             if stacks:
-                violations[f"{dockerfile} ({entry})"] = stacks
+                violations[f"{service} ({entry})"] = stacks
         assert not violations, (
             "service entry modules transitively import synth-only gco.stacks "
             f"(excluded from their image build context): {violations}"

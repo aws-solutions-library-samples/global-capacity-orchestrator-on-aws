@@ -3,8 +3,8 @@
 import re
 from pathlib import Path
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 DOCS_DIR = PROJECT_ROOT / "docs"
 EXAMPLES_DIR = PROJECT_ROOT / "examples"

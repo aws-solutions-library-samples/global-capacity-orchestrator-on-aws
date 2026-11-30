@@ -1,4 +1,11 @@
-"""Repository-wide contracts for root JSON/YAML output normalization."""
+"""Repository-wide contracts for root JSON/YAML output normalization.
+Repository-wide JSON/YAML output transaction contract — native schema
+preservation, empty/scalar/raw envelopes, strict JSON constants, machine-safe
+prompts and eager options, table/nonzero compatibility, inherited-FD capture,
+concurrency and nested restoration, CRLF/non-UTF-8 handling, mission/swarm
+native documents, and static ownership/interaction guards across all registered
+CLI subsystems.
+"""
 
 from __future__ import annotations
 
@@ -381,7 +388,10 @@ def test_every_registered_cli_subsystem_is_owned_by_the_structured_root() -> Non
     from cli.main import cli
 
     assert isinstance(cli, StructuredOutputGroup)
-    assert len(cli.commands) == 32
+    command_modules = list(
+        (Path(__file__).resolve().parents[1] / "cli" / "commands").glob("*_cmd.py")
+    )
+    assert len(cli.commands) == len(command_modules)
     assert {
         "analytics",
         "capacity",

@@ -19,7 +19,6 @@ endpoint — there is no public Argo CD ingress.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +26,7 @@ import click
 
 from .. import cluster_ui
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -61,8 +61,7 @@ def gitops_status(config: Any, region: str | None) -> None:
         )
         status = _gitops_status(regions=regions, project_name=config.project_name)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to read helm.argocd from cdk.json: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read helm.argocd from cdk.json: {exc}") from exc
     formatter.print(status)
     if not status["enabled"]:
         formatter.print_info(
@@ -137,8 +136,7 @@ def gitops_open(
             except KeyboardInterrupt:  # pragma: no cover - interactive Ctrl-C
                 return
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
 
 @gitops.command("password")
@@ -180,8 +178,7 @@ def gitops_password(
                 server=session.server, tls_server_name=session.tls_server_name, context=context
             )
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     formatter.print({"region": target_region, "username": "admin", "password": password})
 
 
@@ -275,7 +272,6 @@ def gitops_screenshot(
                     base_url, output, token=token, headless=not headed
                 )
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     formatter.print_success(f"Saved the Argo CD Applications view to {written}")
     formatter.print({"region": target_region, "output": str(written)})

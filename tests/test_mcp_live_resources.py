@@ -1,5 +1,11 @@
 """
-Tests for the live-state resources under gco_mcp/resources/.
+Tests for the live-state resources under gco_mcp/resources/. Live-state
+resource paths — explicit-region `gco://jobs/{region}/{job_name}` and
+`gco://k8s/{region}/{namespace}/{kind}/{name}` kubectl reads, account-qualified
+EKS context resolution, `gco://inference/{endpoint_name}`,
+`gco://cluster/{region}/topology`, `costs://gco/summary/{days_window}`, and
+`tasks://gco/{task_id}`. Regionless kubectl URIs fail closed instead of using
+the ambient context.
 
 Covers the six live-state resource paths:
 
@@ -20,16 +26,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring the other test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 _EKS_CONTEXT = "arn:aws:eks:us-east-1:123456789012:cluster/gco-us-east-1"
 
@@ -61,11 +62,11 @@ class TestEksContextResolution:
         config = MagicMock(project_name="foo-regional-api-bar")
 
         with (
-            patch("resources._eks.get_config", return_value=config) as get_config,
-            patch("resources._eks.boto3.client", return_value=sts) as client,
-            patch("resources._eks.boto3.session.Session", return_value=session),
+            patch("gco_mcp.resources._eks.get_config", return_value=config) as get_config,
+            patch("gco_mcp.resources._eks.boto3.client", return_value=sts) as client,
+            patch("gco_mcp.resources._eks.boto3.session.Session", return_value=session),
         ):
-            from resources._eks import eks_context_for_region
+            from gco_mcp.resources._eks import eks_context_for_region
 
             arn = eks_context_for_region(region)
 
@@ -79,19 +80,19 @@ class TestEksContextResolution:
     def test_rejects_invalid_sts_account(self):
         sts = MagicMock()
         sts.get_caller_identity.return_value = {"Account": "not-an-account"}
-        from resources._eks import eks_context_for_region
+        from gco_mcp.resources._eks import eks_context_for_region
 
         with (
-            patch("resources._eks.boto3.client", return_value=sts),
+            patch("gco_mcp.resources._eks.boto3.client", return_value=sts),
             pytest.raises(ValueError, match="account ID"),
         ):
             eks_context_for_region("us-east-1", project_name="gco")
 
     def test_rejects_invalid_project_before_aws_calls(self):
-        from resources._eks import eks_context_for_region
+        from gco_mcp.resources._eks import eks_context_for_region
 
         with (
-            patch("resources._eks.boto3.client") as client,
+            patch("gco_mcp.resources._eks.boto3.client") as client,
             pytest.raises(ValueError, match="project name"),
         ):
             eks_context_for_region("us-east-1", project_name="../other")
@@ -108,8 +109,8 @@ class TestJobsLiveResource:
     def test_jobs_resource_returns_kubectl_yaml(self):
         fake = MagicMock(returncode=0, stdout="apiVersion: batch/v1\nkind: Job\n", stderr="")
         with (
-            patch("resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
-            patch("cli_runner.subprocess.run", return_value=fake) as mock,
+            patch("gco_mcp.resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
+            patch("gco_mcp.cli_runner.subprocess.run", return_value=fake) as mock,
         ):
             content = _read_resource("gco://jobs/us-east-1/my-job")
         assert "kind: Job" in content
@@ -121,14 +122,14 @@ class TestJobsLiveResource:
         assert argv[-2:] == ["--context", _EKS_CONTEXT]
 
     def test_jobs_legacy_uri_requires_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://jobs/my-job")
         mock.assert_not_called()
         parsed = json.loads(content)
         assert parsed["code"] == "eks_region_required"
 
     def test_jobs_resource_rejects_invalid_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://jobs/not_a_region/my-job")
         mock.assert_not_called()
         parsed = json.loads(content)
@@ -136,7 +137,7 @@ class TestJobsLiveResource:
         assert parsed["value"] == "not_a_region"
 
     def test_jobs_resource_rejects_invalid_name(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://jobs/us-east-1/Bad_Name")
         mock.assert_not_called()
         parsed = json.loads(content)
@@ -146,8 +147,10 @@ class TestJobsLiveResource:
     def test_jobs_resource_reports_unresolvable_eks_context(self):
         """A credential/session failure while resolving the context is a structured error."""
         with (
-            patch("resources.jobs.eks_context_for_region", side_effect=ValueError("no creds")),
-            patch("cli_runner.subprocess.run") as mock,
+            patch(
+                "gco_mcp.resources.jobs.eks_context_for_region", side_effect=ValueError("no creds")
+            ),
+            patch("gco_mcp.cli_runner.subprocess.run") as mock,
         ):
             content = _read_resource("gco://jobs/us-east-1/my-job")
         mock.assert_not_called()
@@ -158,8 +161,8 @@ class TestJobsLiveResource:
     def test_jobs_resource_reports_kubectl_failure(self):
         fake = MagicMock(returncode=1, stdout="", stderr="not found\n")
         with (
-            patch("resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
-            patch("cli_runner.subprocess.run", return_value=fake),
+            patch("gco_mcp.resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
+            patch("gco_mcp.cli_runner.subprocess.run", return_value=fake),
         ):
             content = _read_resource("gco://jobs/us-east-1/missing-job")
         parsed = json.loads(content)
@@ -169,8 +172,8 @@ class TestJobsLiveResource:
     def test_jobs_resource_reports_kubectl_not_found(self):
         """When ``kubectl`` is missing from PATH, return a structured error."""
         with (
-            patch("resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
-            patch("cli_runner.subprocess.run", side_effect=FileNotFoundError),
+            patch("gco_mcp.resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
+            patch("gco_mcp.cli_runner.subprocess.run", side_effect=FileNotFoundError),
         ):
             content = _read_resource("gco://jobs/us-east-1/some-job")
         parsed = json.loads(content)
@@ -181,9 +184,9 @@ class TestJobsLiveResource:
         import subprocess as _subprocess
 
         with (
-            patch("resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
+            patch("gco_mcp.resources.jobs.eks_context_for_region", return_value=_EKS_CONTEXT),
             patch(
-                "cli_runner.subprocess.run",
+                "gco_mcp.cli_runner.subprocess.run",
                 side_effect=_subprocess.TimeoutExpired(cmd="kubectl", timeout=30),
             ),
         ):
@@ -230,7 +233,7 @@ class TestInferenceLiveResource:
 
     def test_inference_resource_rejects_a_trailing_newline(self):
         # The name check is a fullmatch: ``$`` alone also matches before a final newline.
-        from resources.inference import _inference_resource
+        from gco_mcp.resources.inference import _inference_resource
 
         with patch("cli.inference.InferenceManager") as mock:
             content = _inference_resource("my-llm\n")
@@ -265,8 +268,8 @@ class TestK8sLiveResource:
     def test_k8s_resource_returns_kubectl_yaml(self):
         fake = MagicMock(returncode=0, stdout="apiVersion: apps/v1\nkind: Deployment\n", stderr="")
         with (
-            patch("resources.k8s.eks_context_for_region", return_value=_EKS_CONTEXT),
-            patch("cli_runner.subprocess.run", return_value=fake) as mock,
+            patch("gco_mcp.resources.k8s.eks_context_for_region", return_value=_EKS_CONTEXT),
+            patch("gco_mcp.cli_runner.subprocess.run", return_value=fake) as mock,
         ):
             content = _read_resource("gco://k8s/us-east-1/gco-jobs/deployment/my-app")
         assert "kind: Deployment" in content
@@ -279,28 +282,28 @@ class TestK8sLiveResource:
         assert argv[-2:] == ["--context", _EKS_CONTEXT]
 
     def test_k8s_legacy_uri_requires_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://k8s/gco-jobs/deployment/my-app")
         mock.assert_not_called()
         parsed = json.loads(content)
         assert parsed["code"] == "eks_region_required"
 
     def test_k8s_resource_rejects_invalid_kind(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://k8s/us-east-1/gco-jobs/bad;kind/my-app")
         mock.assert_not_called()
         parsed = json.loads(content)
         assert parsed["error"] == "invalid kind"
 
     def test_k8s_resource_rejects_invalid_namespace(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://k8s/us-east-1/Bad_NS/pod/my-pod")
         mock.assert_not_called()
         parsed = json.loads(content)
         assert parsed["error"] == "invalid namespace"
 
     def test_k8s_resource_rejects_invalid_name(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             content = _read_resource("gco://k8s/us-east-1/gco-jobs/pod/Bad_Pod")
         mock.assert_not_called()
         parsed = json.loads(content)
@@ -320,9 +323,9 @@ class TestClusterTopologyResource:
         pending_pods_payload = json.dumps({"items": [{"metadata": {"name": "stuck-pod"}}]})
         kubectl_result = MagicMock(returncode=0, stdout=pending_pods_payload, stderr="")
         with (
-            patch("resources.cluster.eks_context_for_region", return_value=_EKS_CONTEXT),
-            patch("cli_runner._run_cli", return_value=nodepools_payload) as mock_cli,
-            patch("cli_runner.subprocess.run", return_value=kubectl_result) as mock_run,
+            patch("gco_mcp.resources.cluster.eks_context_for_region", return_value=_EKS_CONTEXT),
+            patch("gco_mcp.cli_runner._run_cli", return_value=nodepools_payload) as mock_cli,
+            patch("gco_mcp.cli_runner.subprocess.run", return_value=kubectl_result) as mock_run,
         ):
             content = _read_resource("gco://cluster/us-east-1/topology")
         parsed = json.loads(content)
@@ -340,8 +343,8 @@ class TestClusterTopologyResource:
 
     def test_topology_rejects_invalid_region(self):
         with (
-            patch("cli_runner._run_cli") as mock_cli,
-            patch("cli_runner.subprocess.run") as mock_run,
+            patch("gco_mcp.cli_runner._run_cli") as mock_cli,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock_run,
         ):
             content = _read_resource("gco://cluster/not_a_region/topology")
         mock_cli.assert_not_called()
@@ -357,21 +360,21 @@ class TestClusterTopologyResource:
 
 class TestCostsSummaryResource:
     def test_costs_summary_resource_invokes_cli(self):
-        with patch("cli_runner._run_cli", return_value='{"total": 123.45}') as mock:
+        with patch("gco_mcp.cli_runner._run_cli", return_value='{"total": 123.45}') as mock:
             content = _read_resource("costs://gco/summary/30")
         assert content == '{"total": 123.45}'
         argv = mock.call_args[0]
         assert argv == ("costs", "summary", "--days", "30")
 
     def test_costs_summary_rejects_non_integer_window(self):
-        with patch("cli_runner._run_cli") as mock:
+        with patch("gco_mcp.cli_runner._run_cli") as mock:
             content = _read_resource("costs://gco/summary/notanumber")
         mock.assert_not_called()
         parsed = json.loads(content)
         assert "positive integer" in parsed["error"]
 
     def test_costs_summary_rejects_zero_window(self):
-        with patch("cli_runner._run_cli") as mock:
+        with patch("gco_mcp.cli_runner._run_cli") as mock:
             content = _read_resource("costs://gco/summary/0")
         mock.assert_not_called()
         parsed = json.loads(content)
@@ -417,7 +420,7 @@ class TestTaskStatusResource:
 
     def test_tasks_resource_rejects_a_trailing_newline(self):
         # The id check is a fullmatch: ``$`` alone also matches before a final newline.
-        from resources.tasks import _task_resource
+        from gco_mcp.resources.tasks import _task_resource
 
         tasks_get = AsyncMock()
         with patch("fastmcp_tasks.handlers.tasks_get", new=tasks_get):

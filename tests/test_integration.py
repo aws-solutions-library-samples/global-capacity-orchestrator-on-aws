@@ -1,5 +1,16 @@
 """
-Cross-cutting integration tests for the GCO repo.
+Cross-cutting integration tests for the GCO repo. Cross-cutting
+static-analysis-style checks — every Kubernetes manifest under
+`lambda/kubectl-applier-simple/` has the required shape for its kind, every
+example job under `examples/` pulls images only from trusted registries, every
+Lambda handler imports cleanly with a `handler(event, context)` signature, and
+CDK synthesis produces well-formed CloudFormation. Also the pin-consistency
+contracts: every package a `lambda/*/requirements.txt` pins that
+`pyproject.toml` also pins must match exactly (the generated `*-build` staging
+bundles are excluded so the check behaves identically locally and in CI), both
+kubectl binaries agree and stay within the EKS ±1 minor skew, and the
+`kubernetes` Python client tracks the EKS version. Belt-and-braces smoke test
+for schema drift across manifests, examples, and stacks.
 
 Runs static-analysis-style checks that don't need a live cluster or AWS
 account: every Kubernetes manifest under lambda/kubectl-applier-simple/

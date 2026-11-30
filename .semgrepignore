@@ -73,6 +73,16 @@ htmlcov/
 demo/*.cast
 
 # =============================================================================
+# CDK logical-ID snapshot - logical IDs and resource types only
+# =============================================================================
+# tests/snapshots/cdk_logical_ids.json records every stack's logical IDs and
+# resource types (see tests/test_cdk_logical_ids.py). The same generic secret
+# detector flags the hashed suffix CDK gives a Lambda permission's logical ID
+# (SecretRotationFunctionInvokeN0a2GK...), as it does in the casts above. The
+# file holds no values, only names and types.
+tests/snapshots/cdk_logical_ids.json
+
+# =============================================================================
 # Auto-generated code flowchart HTML
 # =============================================================================
 # ``diagrams/code_diagrams/**/*.html`` is produced by pyflowchart's
@@ -84,5 +94,5 @@ demo/*.cast
 # documentation artifacts users open in a checkout — so the
 # ``missing-integrity`` (no SRI hash on CDN scripts) and
 # ``plaintext-http-link`` findings have no runtime impact here.
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# Regenerate with ``python diagrams/generate.py --code-only``.
 diagrams/code_diagrams/**/*.html

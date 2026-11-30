@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T12:23:38Z">
-        <meta name="gco-source-commit" content="e192bb01bb7807a52e11e262c0cb44173133f894">
-        <meta name="gco-flow-digest" content="f002f27ee7d7ce85">
+        <meta name="gco-source-digest" content="e43d23a2dc50616b060c77b9f6ad89cf7e93c71f558face45244265caa8315fa">
         <title>Volcano image-mirror config read (project-scoped ECR namespace default, #139)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,14 +206,14 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op824=>operation: "Return ``{enabled, ecr_namespace}`` from cdk.json ``volcano_image_mirror``.\n\n    Defaults to disabled / ``<project_name>/dockerhub`` (``gco/dockerhub`` for\n    the stock project) when the block is absent, so a second deployment mirrors\n    into its own ECR namespace (#139). ``enabled`` is read with the regional\n    stack's rules (:func:`_mirror_enabled`), so a value the synth rejects raises\n    here, before the deploy path mirrors anything.\n    Used by the deploy path to decide whether to auto-mirror. (The cdk.json key\n    is still named ``volcano_image_mirror`` — Volcano is the only consumer today\n    — but the mirror itself is general; see :func:`collect_source_refs`.)\n    "
-op826=>operation: block, namespace = _mirror_settings(cdk_json_path)
-io831=>inputoutput: output: {'enabled': _mirror_enabled(block), 'ecr_namespace': namespace}
-e829=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Return ``{enabled, ecr_namespace}`` from cdk.json ``volcano_image_mirror``.\n\n    Defaults to disabled / ``<project_name>/dockerhub`` (``gco/dockerhub`` for\n    the stock project) when the block is absent, so a second deployment mirrors\n    into its own ECR namespace (#139). ``enabled`` is read with the regional\n    stack's rules (:func:`_mirror_enabled`), so a value the synth rejects raises\n    here, before the deploy path mirrors anything.\n    Used by the deploy path to decide whether to auto-mirror. (The cdk.json key\n    is still named ``volcano_image_mirror`` — Volcano is the only consumer today\n    — but the mirror itself is general; see :func:`collect_source_refs`.)\n    "
+op4=>operation: block, namespace = _mirror_settings(cdk_json_path)
+io9=>inputoutput: output: {'enabled': _mirror_enabled(block), 'ecr_namespace': namespace}
+e7=>end: end function return
 
-op824->op826
-op826->io831
-io831->e829
+op2->op4
+op4->io9
+io9->e7
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -225,18 +223,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T12:23:38Z -->
-        <!-- Generated from Git commit: e192bb01bb7807a52e11e262c0cb44173133f894 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T12:23:38Z">2026-11-19T12:23:38Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>e192bb01bb7807a52e11e262c0cb44173133f894</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>f002f27ee7d7ce85</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

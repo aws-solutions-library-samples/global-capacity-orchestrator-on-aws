@@ -1,4 +1,28 @@
-"""Tests for fleet status document assembly (``cli/status.py``).
+"""Fleet status document assembly in `cli/status.py` — region resolution from
+`cdk.json` (configured, flag-narrowed, missing → `unavailable` naming both
+remedies, and never the all-region stack scan), each section gatherer against
+its mocked manager factory using real
+`StackInfo`/`RegionCapacity`/`CostSummary` payloads (success, empty, partial,
+the specific `unavailable` classifications, unexpected-exception escape), the
+queue/capacity gates that keep discovery-based managers unreachable when no
+regional stack exists, opt-in costs/nodepools behavior including the
+private-endpoint branch asserting the NodePool list is never attempted, the
+section-boundary and per-section timeout (a stuck gatherer degrades without
+holding the document; with `--with-policy` the budget outlasts the per-region
+policy timeout, so a hung region is reported unreadable while the others still
+compare), the seven findings rules one test per rule, and the
+`overall`/`degraded` derivation table. A stack whose read fails is listed with
+health `unknown`, never as absent: the stacks section is `partial` (`error`
+when no stack could be read), only that Region's queue and capacity gathers are
+skipped, and the expected-stack finding says the stack could not be read,
+keeping "is not deployed" for a stack CloudFormation says does not exist. The
+jobs section retries an answer the API client would retry (a throttle, a
+502/503/504) once when the first attempt left room in the section budget, and
+never retries any other; a Region the capacity gather cannot reach names every
+signal the checker reads as unavailable. Also: the `addons` section (the SSM
+records `gco stacks addons status` reads, per Region and fail-soft; a failed
+phase or chart is an error finding, a teardown or unknown record a warning, a
+finished gateway teardown healthy).
 
 Covers region topology resolution, each section gatherer against its mocked
 manager, the boundary that converts an escaping exception into a degraded
@@ -70,6 +94,7 @@ from cli.status import (
     one_line,
     resolve_regions,
 )
+from tests._aws import client_error
 
 _CDK_REGIONS = {
     "global": "us-east-2",
@@ -374,10 +399,6 @@ def test_stacks_section_classifies_absent_and_in_progress_stacks() -> None:
     assert expected["test-gco-global"]["updated_time"] is None
 
 
-def _client_error(code: str, message: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, "DescribeStacks")
-
-
 def test_stacks_section_reports_an_unreadable_stack_instead_of_an_absent_one() -> None:
     config = _config()
     present = {
@@ -389,9 +410,9 @@ def test_stacks_section_reports_an_unreadable_stack_instead_of_an_absent_one() -
 
     def describe(name: str, region: str) -> StackInfo | None:
         if name == "test-gco-us-west-2":
-            raise _client_error("AccessDenied", "not authorized to DescribeStacks")
+            raise client_error("AccessDenied", message="not authorized to DescribeStacks")
         if name == "test-gco-analytics":
-            raise _client_error("Throttling", "Rate exceeded")
+            raise client_error("Throttling", message="Rate exceeded")
         return _stack_info(name, region) if name in present else None
 
     manager = MagicMock()
@@ -624,7 +645,7 @@ def test_addons_section_with_records_in_only_some_regions_is_ok() -> None:
 def test_addons_section_an_unreadable_region_costs_only_itself() -> None:
     def read(project: str, region: str) -> list[AddonRecord]:
         if region == "us-west-2":
-            raise _client_error("AccessDeniedException", "not authorized")
+            raise client_error("AccessDeniedException", message="not authorized")
         return _base_pass_failed(project, region)
 
     with patch("cli.stacks.read_addon_status", side_effect=read):
@@ -1195,7 +1216,7 @@ def test_gather_never_calls_the_all_region_stack_scan() -> None:
 def test_gather_an_unreadable_regional_stack_gates_only_its_own_region() -> None:
     def describe(name: str, region: str) -> StackInfo:
         if name == "test-gco-us-west-2":
-            raise _client_error("Throttling", "Rate exceeded")
+            raise client_error("Throttling", message="Rate exceeded")
         return _stack_info(name, region)
 
     with _fleet_boundaries(_CDK_REGIONS) as boundaries:

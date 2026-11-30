@@ -1,4 +1,13 @@
-"""One complete cluster reading per health refresh, and what a failed read means.
+"""One complete cluster reading per health refresh
+(`gco/services/health_monitor.py`), driven with `V1Node` / `V1Pod` objects
+built from wire JSON: a refresh reads metrics-server once and lists nodes and
+pods once each, concurrent callers share one refresh (and a cancelled caller
+does not cancel it), a failed read is never healthy — the last complete reading
+stands in for up to 60 seconds with a message naming the failed read and its
+age, then the status is unhealthy naming the read — utilization above 100%
+(over-commit) is judged against the thresholds instead of failing validation,
+and `active_jobs` counts distinct Jobs with a pending or running pod in the job
+namespaces (`ALLOWED_NAMESPACES`).
 
 Drives ``HealthMonitor.get_health_status`` with typed node and pod objects
 (``V1Node.from_dict`` / ``V1Pod.from_dict`` from wire JSON) behind mocked API

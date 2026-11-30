@@ -1,4 +1,12 @@
-"""The platform ALB health check: cdk.json gateway_health_check and alb_config.
+"""The platform ALB target-group health check
+(`gco/gateway_health_check_config.py`): cdk.json `gateway_health_check`
+defaults to the 15 / 5 / 2 / 2 probe `post-helm-gateway.yaml` always shipped
+(and `docs/openapi/cluster-gateway.json` documents), partial blocks keep the
+other defaults, every value is an integer inside the Elastic Load Balancing
+range with the timeout below the interval, unknown keys are named with their
+path, and the replacements render bare integers. The deprecated `alb_config`
+block validates with one warning and changes nothing; the regional stack's
+accessor answers through the loader or, for config doubles, its own context.
 
 ``gateway_health_check`` sets the target-group health check of the internal
 platform ALB (the default ``TargetGroupConfiguration`` in
@@ -29,25 +37,13 @@ from gco.gateway_health_check_config import (
     render_gateway_health_check_defaults,
     validate_gateway_health_check_config,
 )
+from tests._config_fakes import ContextApp, ContextNode
 
 ROOT = Path(__file__).resolve().parent.parent
 GATEWAY_MANIFEST = (
     ROOT / "lambda" / "kubectl-applier-simple" / "manifests" / "post-helm-gateway.yaml"
 )
 SHIPPED_CDK_JSON = ROOT / "cdk.json"
-
-
-class _Node:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _App:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self.node = _Node(context)
 
 
 def _context(**overrides: Any) -> dict[str, Any]:
@@ -191,13 +187,15 @@ class TestRendering:
 
 class TestConfigLoader:
     def test_the_shipped_cdk_json_resolves_the_defaults_without_warnings(self) -> None:
-        config = ConfigLoader(_App(_context()))
+        config = ConfigLoader(ContextApp(_context()))
         assert config.get_gateway_health_check_config() == GATEWAY_HEALTH_CHECK_DEFAULTS
         assert config.warnings == []
 
     def test_configured_values_are_returned(self) -> None:
         config = ConfigLoader(
-            _App(_context(gateway_health_check={"interval_seconds": 60, "timeout_seconds": 20}))
+            ContextApp(
+                _context(gateway_health_check={"interval_seconds": 60, "timeout_seconds": 20})
+            )
         )
         assert config.get_gateway_health_check_config() == {
             **GATEWAY_HEALTH_CHECK_DEFAULTS,
@@ -207,7 +205,7 @@ class TestConfigLoader:
 
     def test_an_invalid_block_fails_validation(self) -> None:
         with pytest.raises(ConfigValidationError, match=r"gateway_health_check\.healthy_threshold"):
-            ConfigLoader(_App(_context(gateway_health_check={"healthy_threshold": 1})))
+            ConfigLoader(ContextApp(_context(gateway_health_check={"healthy_threshold": 1})))
 
     @pytest.mark.parametrize(
         "alb_config",
@@ -225,7 +223,7 @@ class TestConfigLoader:
         ],
     )
     def test_alb_config_is_deprecated_and_ignored(self, alb_config: dict[str, Any]) -> None:
-        config = ConfigLoader(_App(_context(alb_config=alb_config)))
+        config = ConfigLoader(ContextApp(_context(alb_config=alb_config)))
         assert config.get_gateway_health_check_config() == GATEWAY_HEALTH_CHECK_DEFAULTS
         (warning,) = config.warnings
         assert warning.startswith("alb_config is deprecated and ignored:")
@@ -234,10 +232,10 @@ class TestConfigLoader:
     def test_alb_config_is_no_longer_required(self) -> None:
         context = _context()
         context.pop("alb_config", None)
-        assert ConfigLoader(_App(context)).warnings == []
+        assert ConfigLoader(ContextApp(context)).warnings == []
 
     def test_each_warning_is_recorded_and_logged_once(self, caplog) -> None:
-        config = ConfigLoader(_App(_context(alb_config={})))
+        config = ConfigLoader(ContextApp(_context(alb_config={})))
         config._warn_deprecated_blocks()
         assert len(config.warnings) == 1
         assert [record.getMessage() for record in caplog.records].count(config.warnings[0]) == 1
@@ -250,11 +248,11 @@ class TestRegionalStackAccessor:
     def _resolve(config: object, context: dict[str, Any]) -> dict[str, int]:
         from gco.stacks.regional_stack import GCORegionalStack
 
-        stub = types.SimpleNamespace(config=config, node=_Node(context))
+        stub = types.SimpleNamespace(config=config, node=ContextNode(context))
         return GCORegionalStack._gateway_health_check_config(stub)  # type: ignore[arg-type]
 
     def test_a_loader_answers_through_its_getter(self) -> None:
-        config = ConfigLoader(_App(_context(gateway_health_check={"interval_seconds": 45})))
+        config = ConfigLoader(ContextApp(_context(gateway_health_check={"interval_seconds": 45})))
         assert self._resolve(config, {})["interval_seconds"] == 45
 
     def test_a_double_without_the_getter_reads_the_stack_context(self) -> None:

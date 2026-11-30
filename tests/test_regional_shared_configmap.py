@@ -1,4 +1,9 @@
-"""The ``gco-regional-shared-bucket`` ConfigMap is always applied.
+"""The `gco-regional-shared-bucket` ConfigMap's three
+`{{REGIONAL_SHARED_BUCKET*}}` replacements are always present in the
+convergence pipeline's `ImageReplacements` (an absent one would make the
+applier silently skip the ConfigMap), resolve to this stack's own bucket and
+its own region, and stay disjoint from the cluster-shared keys so a pod can
+`envFrom` both.
 
 The regional stack provisions ``gco-regional-shared-<account>-<region>``
 unconditionally and grants the in-region pod role read/write on it. For a pod

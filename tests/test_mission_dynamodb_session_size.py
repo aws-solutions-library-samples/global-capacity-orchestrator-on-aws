@@ -1,4 +1,10 @@
-"""The DynamoDB Mission backend keeps a long session under the 400 KB item limit.
+"""The DynamoDB Mission backend keeps long sessions under the 400 KB item limit
+(moto): 30 iterations of two 8 KB tool results all save, older iterations lose
+their tool output (with a `compacted` count) while the newest keeps it and the
+in-memory session is untouched, small sessions are written unchanged, records
+are cut down to their verdict fields once tool output is gone (newest last),
+script results and sampling text are dropped too, and a session that cannot fit
+raises `SessionTooLargeError` before writing.
 
 A whole session, every iteration's tool results included, is one DynamoDB
 item. Past 400 KB ``put_item`` fails, and because the engine saves after an
@@ -13,19 +19,15 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import boto3
 import pytest
 from moto import mock_aws
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.state import (
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.state import (
     DYNAMODB_SESSION_BUDGET_BYTES,
     DynamoDBBackend,
     SessionTooLargeError,

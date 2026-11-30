@@ -1,6 +1,12 @@
 """
 Tests for the ``_parse_images_config`` helper in
-``gco/stacks/global_stack.py``.
+``gco/stacks/global_stack.py``. `GCOGlobalStack`'s `_parse_images_config`
+accepts the documented `cdk.json` schema with default values, the ECR
+replication rule materialises every deployment region as a destination, and the
+`gco/*` repo prefix is enforced. The deprecated `removal_policy`,
+`empty_on_delete` and `lifecycle` keys are not read, and `replication.enabled`
+is read strictly (`"true"` enables; `"false"`, other strings, numbers and
+`null` fail instead of reading by truthiness).
 
 Covers the defaults, explicit pass-through, and validation rules for
 the ``images`` cdk.json block, whose only live setting is

@@ -1,6 +1,7 @@
 # Backend TLS Certificate Manager
 
-Creates and rotates the deployment-local private certificate authority (CA) and the regional AWS Certificate Manager (ACM) certificates used by GCO's HTTPS-only backend path. The function runs as a container-image [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) and is invoked both by a [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resource and an [EventBridge](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-what-is.html) schedule.
+Creates and rotates the deployment-local private certificate authority (CA) and the regional AWS Certificate Manager (ACM) certificates used by GCO's HTTPS-only backend path.
+The function runs as a container-image [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) and is invoked both by a [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resource and an [EventBridge](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-what-is.html) schedule.
 
 ## Table of Contents
 
@@ -44,13 +45,19 @@ The manager:
 
 ### Create and Update
 
-The [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) provider invokes `lambda_handler` with a CloudFormation `Create` or `Update` event. The handler validates every region, namespace, lifetime, and certificate identity before it mutates state. It then creates or loads the root, publishes the trust bundle, and ensures every regional ACM certificate exists and is current.
+The [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) provider invokes `lambda_handler` with a CloudFormation `Create` or `Update` event.
+The handler validates every region, namespace, lifetime, and certificate identity before it mutates state.
+It then creates or loads the root, publishes the trust bundle, and ensures every regional ACM certificate exists and is current.
 
-The custom resource uses a stable physical ID. Updating lifecycle policy therefore reconciles the existing PKI rather than replacing it. When `Regions` removes a workload region, the manager records that retirement in the encrypted root state before cleanup. If ACM reports that an ALB listener still uses the leaf, the public ARN parameter remains intact and scheduled reconciliation retries after listener teardown.
+The custom resource uses a stable physical ID.
+Updating lifecycle policy therefore reconciles the existing PKI rather than replacing it.
+When `Regions` removes a workload region, the manager records that retirement in the encrypted root state before cleanup.
+If ACM reports that an ALB listener still uses the leaf, the public ARN parameter remains intact and scheduled reconciliation retries after listener teardown.
 
 ### Scheduled Reconciliation
 
-EventBridge invokes the handler with `{"Action": "Rotate"}` on the configured schedule. Reconciliation renews leaves inside their rotate-before window, advances any staged root transition, retries persisted retired-region cleanup, republishes expiry metrics, and otherwise remains idempotent.
+EventBridge invokes the handler with `{"Action": "Rotate"}` on the configured schedule.
+Reconciliation renews leaves inside their rotate-before window, advances any staged root transition, retries persisted retired-region cleanup, republishes expiry metrics, and otherwise remains idempotent.
 
 ### Root Rollover
 
@@ -67,7 +74,10 @@ This prevents a leaf/root cutover from outrunning cached client trust. The overl
 
 ### Delete
 
-On a CloudFormation `Delete`, the manager deletes certificates and SSM ARN parameters for both the current `Regions` property and every persisted retired region, then deletes the public trust parameter. Regional stacks depend on the owning API stack, so their ALB listeners are removed before certificate cleanup. An unexpected `ResourceInUseException` fails Delete rather than abandoning an ARN with no future scheduler. The root secret and [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) key follow the removal policies defined by the CDK stack rather than being deleted directly by this handler.
+On a CloudFormation `Delete`, the manager deletes certificates and SSM ARN parameters for both the current `Regions` property and every persisted retired region, then deletes the public trust parameter.
+Regional stacks depend on the owning API stack, so their ALB listeners are removed before certificate cleanup.
+An unexpected `ResourceInUseException` fails Delete rather than abandoning an ARN with no future scheduler.
+The root secret and [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) key follow the removal policies defined by the CDK stack rather than being deleted directly by this handler.
 
 ## Security Model
 
@@ -91,11 +101,13 @@ Every regional leaf represents one stable private identity:
 backend.<project>.gco.internal
 ```
 
-Clients connect to dynamic [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or internal-ALB DNS names but explicitly send and verify this identity through TLS SNI and hostname assertion. No public domain registration or public CA is required.
+Clients connect to dynamic [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or internal-ALB DNS names but explicitly send and verify this identity through TLS SNI and hostname assertion.
+No public domain registration or public CA is required.
 
 ## Configuration
 
-Defaults and cross-field validation are defined in `cdk.json` and `gco/config/config_loader.py`. The handler accepts the same policy through environment variables and custom-resource properties so scheduled and lifecycle invocations use one validation path.
+Defaults and cross-field validation are defined in `cdk.json` and `gco/config/config_loader.py`.
+The handler accepts the same policy through environment variables and custom-resource properties so scheduled and lifecycle invocations use one validation path.
 
 ### Environment Variables
 
@@ -153,11 +165,13 @@ The SSM trust bundle may contain multiple public roots during staged rollover. I
 
 The function publishes to the `GCO/BackendTLS` [CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) namespace:
 
-- `ReconciliationSuccess`, dimensioned by project, only when every region reconciled. A missing heartbeat for two schedule intervals alarms even when EventBridge is disabled or no Lambda error metric is emitted.
+- `ReconciliationSuccess`, dimensioned by project, only when every region reconciled.
+  A missing heartbeat for two schedule intervals alarms even when EventBridge is disabled or no Lambda error metric is emitted.
 - `RootCertificateDaysToExpiry`, dimensioned by project.
 - `LeafCertificateDaysToExpiry`, dimensioned by project and region, for every region that reconciled, even when another region failed.
 
-The owning CDK stack also alarms on a missing reconciliation heartbeat, root/leaf expiry thresholds, manager errors, and dead-letter queue messages. Metric publication is best effort; certificate reconciliation still fails on any state, Secrets Manager, SSM, or ACM error.
+The owning CDK stack also alarms on a missing reconciliation heartbeat, root/leaf expiry thresholds, manager errors, and dead-letter queue messages.
+Metric publication is best effort; certificate reconciliation still fails on any state, Secrets Manager, SSM, or ACM error.
 
 ## IAM Permissions
 
@@ -170,17 +184,25 @@ The execution role is scoped for:
 - Publishing `GCO/BackendTLS` CloudWatch metrics.
 - Writing Lambda logs and [X-Ray](https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html) traces.
 
-Proxy roles cannot read the root secret or use its KMS key; they can read only the public trust parameter. The aggregator cannot read either root state or public private-root trust because its regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) hop uses the AWS-managed TLS chain.
+Proxy roles cannot read the root secret or use its KMS key; they can read only the public trust parameter.
+The aggregator cannot read either root state or public private-root trust because its regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) hop uses the AWS-managed TLS chain.
 
 ## Packaging
 
-`Dockerfile` builds from the AWS Lambda Python 3.14 base image, applies current Amazon Linux security updates, and installs the direct dependencies pinned in `requirements.txt` (`boto3` and `cryptography`), constrained by the repository's `requirements-lock.txt` so every indirect dependency is at its locked version too. The build context is the repository root, as for the service images: the image asset in `gco/stacks/api_gateway_global_stack.py` keeps only this directory's `Dockerfile`, `handler.py` and `requirements.txt` and the lock, so an edit anywhere else leaves the asset hash unchanged.
+`Dockerfile` builds from the AWS Lambda Python 3.14 base image, applies current Amazon Linux security updates, and installs the direct dependencies pinned in `requirements.txt` (`boto3` and `cryptography`), constrained by the repository's `requirements-lock.txt` so every indirect dependency is at its locked version too.
+The build context is the repository root, as for the service images: the image asset in `gco/stacks/api_gateway_global_stack.py` keeps only this directory's `Dockerfile`, `handler.py` and `requirements.txt` and the lock, so an edit anywhere else leaves the asset hash unchanged.
 
 The container entry point is `handler.lambda_handler`. A container image is required because the Lambda managed runtime does not provide the pinned `cryptography` package.
 
 ## Failure Behavior
 
-Configuration, malformed secret state, unsafe lifetime relationships, invalid ACM ARN ownership, certificate-signature mismatch, and issuance/import failures are fatal. Each region's leaf is reconciled on its own: when one region fails, the error is logged, the remaining regions are still renewed and their `LeafCertificateDaysToExpiry` and the root's expiry are published, and the run then fails with one error naming every failed region. Such a run publishes no `ReconciliationSuccess` heartbeat and skips the retired-region cleanup, which waits for a run (or a CloudFormation rollback) that succeeds. A pending root's activation delay starts only after SSM successfully publishes a trust bundle containing it, so an SSM outage cannot silently consume the proxy propagation window. A retired certificate that is still attached is the deliberate exception: its ARN parameter and encrypted retirement record remain until a scheduled retry can safely remove both. CloudFormation or EventBridge retry behavior, the encrypted dead-letter queue, heartbeat/expiry metrics, and CloudWatch alarms surface failures. Expiry and heartbeat metric publication is the only best-effort operation because an observability outage must not interrupt an otherwise safe certificate rotation.
+Configuration, malformed secret state, unsafe lifetime relationships, invalid ACM ARN ownership, certificate-signature mismatch, and issuance/import failures are fatal.
+Each region's leaf is reconciled on its own: when one region fails, the error is logged, the remaining regions are still renewed and their `LeafCertificateDaysToExpiry` and the root's expiry are published, and the run then fails with one error naming every failed region.
+Such a run publishes no `ReconciliationSuccess` heartbeat and skips the retired-region cleanup, which waits for a run (or a CloudFormation rollback) that succeeds.
+A pending root's activation delay starts only after SSM successfully publishes a trust bundle containing it, so an SSM outage cannot silently consume the proxy propagation window.
+A retired certificate that is still attached is the deliberate exception: its ARN parameter and encrypted retirement record remain until a scheduled retry can safely remove both.
+CloudFormation or EventBridge retry behavior, the encrypted dead-letter queue, heartbeat/expiry metrics, and CloudWatch alarms surface failures.
+Expiry and heartbeat metric publication is the only best-effort operation because an observability outage must not interrupt an otherwise safe certificate rotation.
 
 ## Recovery Runbook
 

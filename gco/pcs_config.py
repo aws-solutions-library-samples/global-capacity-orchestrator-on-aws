@@ -48,8 +48,10 @@ import copy
 import ipaddress
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
+
+from gco.config_blocks import BlockChecks, deep_merge
 
 # ---------------------------------------------------------------------------
 # Fixed names shared by the stack, the manifests, the API and the CLI
@@ -349,67 +351,24 @@ class PcsConfigError(ValueError):
     """Raised when the ``pcs`` block is malformed."""
 
 
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(PcsConfigError)
+_reject_unknown_keys = _checks.reject_unknown_keys
+_require_object = _checks.require_object
+_require_bool = _checks.require_bool
+_require_int = _checks.require_int
+_require_choice = _checks.require_choice
+_require_nonempty_string = _checks.require_nonempty_string
+
+
 # ---------------------------------------------------------------------------
 # Validation helpers
 # ---------------------------------------------------------------------------
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    """Deep-merge mappings; lists and scalars replace. ``None`` over a mapping keeps it."""
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if value is None and isinstance(merged.get(key), Mapping):
-            continue
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-
-
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
-    allowed_set = set(allowed)
-    unknown = sorted(str(key) for key in block if key not in allowed_set)
-    if unknown:
-        raise PcsConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed_set))}"
-        )
-
-
-def _require_object(value: object, path: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise PcsConfigError(f"{path} must be an object, got {value!r}")
-    return value
-
-
-def _require_bool(value: object, path: str) -> bool:
-    if type(value) is not bool:
-        raise PcsConfigError(f"{path} must be a boolean, got {value!r}")
-    return value
-
-
-def _require_int(value: object, bounds: tuple[int, int], path: str) -> int:
-    """An exact integer (``bool`` rejected) inside the inclusive ``bounds``."""
-    low, high = bounds
-    if type(value) is not int or not low <= value <= high:
-        raise PcsConfigError(f"{path} must be an integer between {low} and {high}, got {value!r}")
-    return value
-
-
-def _require_choice(value: object, choices: Iterable[str], path: str) -> str:
-    options = tuple(choices)
-    if not isinstance(value, str) or value not in options:
-        raise PcsConfigError(f"{path} must be one of {', '.join(options)}, got {value!r}")
-    return value
-
-
-def _require_nonempty_string(value: object, path: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise PcsConfigError(f"{path} must be a non-empty string, got {value!r}")
-    return value.strip()
-
-
+# Not eks_capabilities_config's: one message for any bad entry, entries
+# are stripped, and a repeated entry is allowed.
 def _require_string_list(value: object, path: str) -> list[str]:
     if not isinstance(value, list) or not all(
         isinstance(item, str) and item.strip() for item in value
@@ -542,7 +501,11 @@ def _validate_node_group(raw: object, index: int) -> dict[str, Any]:
             f"{path}.name {name!r} is not a PCS compute node group name: 3-25 characters, a "
             "letter followed by letters, digits and hyphens"
         )
-    group = _deep_merge(NODE_GROUP_DEFAULTS, {k: v for k, v in block.items() if k != "name"})
+    group = deep_merge(
+        NODE_GROUP_DEFAULTS,
+        {k: v for k, v in block.items() if k != "name"},
+        none_keeps_mapping=True,
+    )
     group["name"] = name
     path = f"pcs.managed.node_groups.{name}"
 
@@ -661,7 +624,9 @@ def _validate_queue(raw: object, index: int, node_group_names: set[str]) -> dict
             f"{path}.name {name!r} is not a PCS queue name: 3-25 characters, a letter followed "
             "by letters, digits and hyphens"
         )
-    queue = _deep_merge(QUEUE_DEFAULTS, {k: v for k, v in block.items() if k != "name"})
+    queue = deep_merge(
+        QUEUE_DEFAULTS, {k: v for k, v in block.items() if k != "name"}, none_keeps_mapping=True
+    )
     queue["name"] = name
     path = f"pcs.managed.queues.{name}"
     groups = _require_string_list(queue["node_groups"], f"{path}.node_groups")
@@ -711,7 +676,7 @@ def _validate_identity(
     path = "pcs.identity"
     block = _require_object(raw, path)
     _reject_unknown_keys(block, PCS_DEFAULTS["identity"].keys(), path)
-    identity = _deep_merge(PCS_DEFAULTS["identity"], block)
+    identity = deep_merge(PCS_DEFAULTS["identity"], block, none_keeps_mapping=True)
     name = _require_nonempty_string(identity["name"], f"{path}.name")
     if not POSIX_NAME_PATTERN.fullmatch(name):
         raise PcsConfigError(f"{path}.name must be a POSIX user name, got {name!r}")
@@ -771,7 +736,7 @@ def _validate_managed(raw: object, *, fsx_enabled: bool) -> dict[str, Any]:
     for key in ("accounting", "storage", "login", "metrics", "lifecycle_logs"):
         sub_block = _require_object(block[key], f"{path}.{key}")
         _reject_unknown_keys(sub_block, PCS_DEFAULTS["managed"][key].keys(), f"{path}.{key}")
-    managed = _deep_merge(PCS_DEFAULTS["managed"], block)
+    managed = deep_merge(PCS_DEFAULTS["managed"], block, none_keeps_mapping=True)
 
     if managed["cluster_name"] is not None:
         cluster_name = _require_nonempty_string(managed["cluster_name"], f"{path}.cluster_name")
@@ -915,7 +880,7 @@ def validate_pcs_config(raw: object, *, fsx_enabled: bool = False) -> dict[str, 
         raw = {}
     block = _require_object(raw, "pcs")
     _reject_unknown_keys(block, PCS_DEFAULTS.keys(), "pcs")
-    config = _deep_merge(PCS_DEFAULTS, block)
+    config = deep_merge(PCS_DEFAULTS, block, none_keeps_mapping=True)
 
     _require_bool(config["enabled"], "pcs.enabled")
     _require_choice(config["mode"], PCS_MODES, "pcs.mode")
@@ -998,7 +963,7 @@ def apply_pcs_overrides(raw: object, overrides: object) -> object:
     parsed = parse_pcs_overrides(overrides)
     if not parsed or (raw is not None and not isinstance(raw, dict)):
         return raw
-    return _deep_merge(raw or {}, parsed)
+    return deep_merge(raw or {}, parsed, none_keeps_mapping=True)
 
 
 def pcs_enabled(config: Mapping[str, Any]) -> bool:

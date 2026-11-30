@@ -1,9 +1,27 @@
-"""Structural contracts for committed code and infrastructure diagrams."""
+"""The committed diagram catalogues and `python diagrams/generate.py --check`:
+every code flowchart current against the digest of the code it draws (recorded
+in `provenance.json` and embedded in each chart's HTML and PNG, never resolved
+through Git, and with no commit or time recorded anywhere), exact artifact,
+README index and source-marker symmetry, the required high-value flow subset,
+Pillow verification and nonzero dimensions for every PNG, the fixed
+six-stack/two-aggregate infrastructure catalogue, and, over synthetic
+catalogues, one precise diagnostic per broken invariant followed by the one
+regeneration command. Edits outside a charted function, such as a comment, a
+reformat or another function, keep the contract green. Also drives the CLI:
+`--check` touches nothing and needs no CDK, site packages or environment
+variables, and generation runs the code, infrastructure and API generators and
+then re-checks.
+"""
+
+from __future__ import annotations
 
 import functools
+import io
 import json
+import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -11,11 +29,28 @@ from PIL import Image
 
 import diagrams.generate as diagrams_generate
 from diagrams.api_specs import generate as api_specs
-from diagrams.code_diagrams import generate as generate_mod
-from diagrams.code_diagrams._source_marker import SENTINEL
-from diagrams.code_diagrams._targets import TARGETS
+from diagrams.code_diagrams._provenance import (
+    RENDERER_VERSION,
+    Manifest,
+    chart_key,
+    current_digests,
+    embed_png_digest,
+    html_digest_meta,
+    manifest_path,
+    write_manifest,
+)
+from diagrams.code_diagrams._readme import render_readme
+from diagrams.code_diagrams._renderer import artifact_paths
+from diagrams.code_diagrams._source_marker import (
+    MARKER_BEGIN,
+    MARKER_END,
+    SENTINEL,
+    existing_marker_block,
+    marker_block_lines,
+)
+from diagrams.code_diagrams._targets import TARGETS, Target
 from diagrams.generate import (
-    _marker_pointer_issues,
+    _marker_issues,
     _shared_source_copy_issues,
     check_diagram_contract,
 )
@@ -23,6 +58,7 @@ from diagrams.infra_diagrams._catalog import INFRA_DIAGRAM_NAMES
 from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS
 
 ROOT = Path(__file__).resolve().parents[1]
+REGENERATE = "regenerate with `python diagrams/generate.py --code-only`"
 
 _REQUIRED_HIGH_VALUE_TARGETS = {
     ("lambda/capacity-poller/handler.py", "lambda_handler"),
@@ -43,7 +79,7 @@ _REQUIRED_HIGH_VALUE_TARGETS = {
         "InferenceMonitor._reconcile_endpoint_authorized",
     ),
     ("cli/upgrade.py", "run_stack_cycle"),
-    ("cli/stacks.py", "StackManager._execute_prepared_change_set"),
+    ("cli/stacks/change_sets.py", "ChangeSetMixin._execute_prepared_change_set"),
     ("lambda/proxy-shared/proxy_utils.py", "forward_request"),
     ("gco_mcp/local_data.py", "resolve_local_path"),
     (
@@ -54,11 +90,16 @@ _REQUIRED_HIGH_VALUE_TARGETS = {
 }
 
 
-def test_committed_diagram_catalogues_are_structurally_current() -> None:
-    """Targets, artifacts, indexes, per-source stamps, and markers agree.
+# ---------------------------------------------------------------------------
+# The committed repository
+# ---------------------------------------------------------------------------
 
-    Every issue string names the offending file and how to fix it, so a CI
-    reader never has to open the generator to know what to regenerate.
+
+def test_committed_diagram_catalogues_are_structurally_current() -> None:
+    """Every chart current; targets, artifacts, index and markers agree.
+
+    Every issue string names the offending file and the last one the command
+    that fixes it, so a CI reader never has to open the generator.
     """
     issues = check_diagram_contract(ROOT)
     assert not issues, "committed diagram catalogue is stale:\n  - " + "\n  - ".join(issues)
@@ -76,67 +117,29 @@ def test_code_only_check_has_no_cdk_or_site_package_dependency() -> None:
     assert result.stdout.strip() == "Diagram artifact contract is current"
 
 
-def test_source_marker_contract_rejects_wrong_or_missing_artifact_pointers() -> None:
-    source = """# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-08-30T12:00:00Z
-# Generated from Git commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-# Flowchart(s) generated from this file:
-#   * ``Thing.run`` -> ``diagrams/code_diagrams/thing.Thing_run.html``
-#     (PNG: ``diagrams/code_diagrams/thing.Thing_run.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
-# <pyflowchart-code-diagram> END
-"""
-    expected = {
-        (
-            "Thing.run",
-            "diagrams/code_diagrams/thing.Thing_run.html",
-            "diagrams/code_diagrams/thing.Thing_run.png",
-        )
-    }
-    assert _marker_pointer_issues(source, expected, "thing.py") == []
-    assert _marker_pointer_issues(
-        source.replace("thing.Thing_run.html", "thing.stale.html"),
-        expected,
-        "thing.py",
+def test_the_committed_catalogue_records_no_commit_or_time() -> None:
+    """Content-keyed provenance only: a stamp would need a second commit again."""
+    stamp = re.compile(
+        r"Generated at \(UTC\)|Generated from Git commit|gco-generated-at|gco-source-commit"
     )
-    assert _marker_pointer_issues(
-        source.replace(
-            "#     (PNG: ``diagrams/code_diagrams/thing.Thing_run.png``)\n",
-            "",
-        ),
-        expected,
-        "thing.py",
+    sha = re.compile(r"\b[0-9a-f]{40}\b")
+    output_dir = ROOT / "diagrams" / "code_diagrams"
+    offenders: list[str] = []
+    for source in diagrams_generate.marker_allowed_sources(TARGETS):
+        block = existing_marker_block((ROOT / source).read_text(encoding="utf-8"))
+        assert block is not None, source
+        if any(stamp.search(line) or sha.search(line) for line in block):
+            offenders.append(source)
+    for document in (output_dir / "README.md", manifest_path(ROOT)):
+        text = document.read_text(encoding="utf-8")
+        if stamp.search(text) or sha.search(text):
+            offenders.append(document.relative_to(ROOT).as_posix())
+    offenders.extend(
+        html.relative_to(ROOT).as_posix()
+        for html in sorted(output_dir.rglob("*.html"))
+        if stamp.search(html.read_text(encoding="utf-8"))
     )
-    begin = "# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit\n"
-    end = "# <pyflowchart-code-diagram> END\n"
-    assert _marker_pointer_issues(source.replace(begin, begin + begin, 1), expected, "thing.py")
-    assert _marker_pointer_issues(source + end, expected, "thing.py")
-    assert _marker_pointer_issues(
-        source.replace(
-            "# Flowchart(s) generated from this file:\n",
-            "# Flowchart(s) generated from this file:\n# unexpected marker content\n",
-        ),
-        expected,
-        "thing.py",
-    )
-
-
-def test_shared_copy_provenance_is_part_of_standalone_contract(tmp_path: Path) -> None:
-    source = "lambda/proxy-shared/proxy_utils.py"
-    copies = LAMBDA_SHARED_SOURCE_TARGETS[source]
-    canonical = tmp_path / source
-    canonical.parent.mkdir(parents=True)
-    canonical.write_bytes(b"canonical marker and source\n")
-    for copy in copies:
-        copy_path = tmp_path / copy
-        copy_path.parent.mkdir(parents=True, exist_ok=True)
-        copy_path.write_bytes(canonical.read_bytes())
-
-    assert _shared_source_copy_issues(tmp_path, {source}) == []
-    (tmp_path / copies[0]).write_bytes(b"drifted provenance\n")
-    assert _shared_source_copy_issues(tmp_path, {source}) == [
-        f"shared source copy drifted: {copies[0]} != {source}"
-    ]
+    assert not offenders, f"generation stamps are back in: {offenders}"
 
 
 def test_required_high_value_code_flows_remain_catalogued() -> None:
@@ -181,211 +184,51 @@ def test_infrastructure_catalog_has_six_stack_and_two_aggregate_views() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Per-source provenance: a mixed-vintage catalogue is valid
+# Synthetic catalogues: one broken invariant per test
 # ---------------------------------------------------------------------------
-#
-# Incremental regeneration restamps only the sources that changed, so the
-# committed catalogue legitimately carries several vintages at once. These
-# tests build a minimal two-source catalogue against a temp project root
-# (``TARGETS`` monkeypatched) and pin the invariant that replaced the old
-# "one timestamp and one commit for everything" rule: each source's marker
-# and artifacts must match *that source's* recorded stamp, and the index
-# header must match the newest one.
 
-_STAMP_A = ("2026-09-01T12:00:00Z", "a" * 40)
-_STAMP_B = ("2026-09-02T12:00:00Z", "b" * 40)
+_BODY = (
+    '"""Example."""\n\n{marker}\n\n\ndef f(flag):\n    if flag:\n        return 1\n    return 2\n'
+)
 
 
-def _write_catalogue(
-    root: Path,
-    entries: dict[str, tuple[str, str]],
-    *,
-    index_stamp: tuple[str, str] | None = None,
-) -> list[object]:
-    """Build a contract-valid code catalogue for ``{source: (at, commit)}``.
+def _tiny_png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (2, 2), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
 
-    Returns the target list the caller should monkeypatch over ``TARGETS``.
+
+def _write_catalogue(root: Path, sources: list[str]) -> list[Target]:
+    """Lay out a contract-valid catalogue charting ``f`` in each of ``sources``.
+
+    Built with the generator's own helpers (marker block, digests, manifest,
+    index), so only the rendering itself is faked.
     """
-    from diagrams.code_diagrams._targets import Target
-
     output_dir = root / "diagrams" / "code_diagrams"
     output_dir.mkdir(parents=True, exist_ok=True)
-    targets: list[object] = []
-    manifest_sources: dict[str, dict[str, str]] = {}
-    index_links: list[str] = []
-
-    for source, (generated_at, commit) in entries.items():
-        function = "f"
-        target = Target(source=source, function=function)
-        targets.append(target)
-        stem = output_dir / Path(source).parent / f"{Path(source).stem}.{target.slug()}"
-        stem.parent.mkdir(parents=True, exist_ok=True)
-        html = stem.with_name(f"{stem.name}.html")
-        png = stem.with_name(f"{stem.name}.png")
-        html_rel = html.relative_to(root).as_posix()
-        png_rel = png.relative_to(root).as_posix()
-        flow_digest = "0" * 16
-
-        html.write_text(
-            "<html><head>"
-            f'<meta name="gco-source-commit" content="{commit}">'
-            f'<meta name="gco-flow-digest" content="{flow_digest}">'
-            "</head><body>"
-            f"<p>Generated at (UTC): {generated_at}</p>"
-            f"<p><code>{commit}</code></p><p><code>{flow_digest}</code></p>"
-            "</body></html>",
+    targets = [Target(source=source, function="f") for source in sources]
+    for target in targets:
+        block = marker_block_lines([target], project_root=root, output_dir=output_dir)
+        path = root / target.source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_BODY.format(marker="\n".join(block)), encoding="utf-8")
+    digests, problems = current_digests(root, targets)
+    assert problems == {}
+    for target in targets:
+        digest = digests[chart_key(target)]
+        html_path, png_path = artifact_paths(target, output_dir=output_dir)
+        html_path.parent.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(
+            f"<html><head>{html_digest_meta(digest)}<title>{target.page_title()}</title></head>"
+            "</html>\n",
             encoding="utf-8",
         )
-        png.write_bytes(b"\x89PNG\r\n\x1a\n")
-
-        # Mirror real placement: the marker sits after the module docstring
-        # and is followed by a blank line, which is what lets the generator's
-        # strip regex remove it cleanly when computing the content digest.
-        body = (
-            '"""Example."""\n\n'
-            f"# <{SENTINEL}> BEGIN - auto-inserted, do not edit\n"
-            f"# Generated at (UTC): {generated_at}\n"
-            f"# Generated from Git commit: {commit}\n"
-            "# Flowchart(s) generated from this file:\n"
-            f"#   * ``{function}`` -> ``{html_rel}``\n"
-            f"#     (PNG: ``{png_rel}``)\n"
-            "# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> "
-            "GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> "
-            "python diagrams/generate.py --code-only``.\n"
-            f"# <{SENTINEL}> END\n"
-            "\n"
-            f"def {function}():\n    return True\n"
-        )
-        source_path = root / source
-        source_path.parent.mkdir(parents=True, exist_ok=True)
-        source_path.write_text(body, encoding="utf-8")
-
-        manifest_sources[source] = {
-            "digest": generate_mod.source_content_digest(source_path.read_bytes()),
-            "generated_at": generated_at,
-            "source_commit": commit,
-        }
-        index_links += [
-            f"./{html.relative_to(output_dir).as_posix()}",
-            f"./{png.relative_to(output_dir).as_posix()}",
-        ]
-
-    (output_dir / "provenance.json").write_text(
-        json.dumps({"schema_version": 2, "sources": manifest_sources}, indent=2, sort_keys=True)
-        + "\n",
-        encoding="utf-8",
+        png_path.write_bytes(embed_png_digest(_tiny_png(), digest))
+    write_manifest(root, Manifest(renderer_version=RENDERER_VERSION, charts=digests))
+    (output_dir / "README.md").write_text(
+        render_readme(targets, output_dir=output_dir), encoding="utf-8"
     )
-
-    newest_at, newest_commit = index_stamp or max(entries.values(), key=lambda pair: pair[0])
-    readme_lines = [
-        "# GCO Code Flowcharts",
-        f"Generated at (UTC): `{newest_at}`.",
-        f"Generated from Git commit: `{newest_commit}`.",
-    ]
-    readme_lines += [f"- [chart]({link})" for link in index_links]
-    (output_dir / "README.md").write_text("\n".join(readme_lines) + "\n", encoding="utf-8")
     return targets
-
-
-class TestMixedVintageCatalogue:
-    """Per-source stamps replace the old catalogue-wide uniformity rule."""
-
-    def test_two_vintages_are_accepted(self, tmp_path, monkeypatch) -> None:
-        targets = _write_catalogue(tmp_path, {"alpha.py": _STAMP_A, "beta.py": _STAMP_B})
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        assert diagrams_generate.check_diagram_contract(tmp_path, infra=False, api=False) == []
-
-    def test_marker_stamp_drift_is_reported_with_the_file_and_remedy(
-        self, tmp_path, monkeypatch
-    ) -> None:
-        targets = _write_catalogue(tmp_path, {"alpha.py": _STAMP_A, "beta.py": _STAMP_B})
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        # Restamp only beta's marker, leaving its manifest entry behind.
-        source = tmp_path / "beta.py"
-        source.write_text(
-            source.read_text(encoding="utf-8").replace(_STAMP_B[0], "2026-09-03T12:00:00Z"),
-            encoding="utf-8",
-        )
-        issues = diagrams_generate.check_diagram_contract(tmp_path, infra=False, api=False)
-        assert any("beta.py" in issue and "marker block's stamp" in issue for issue in issues)
-        assert any("python diagrams/generate.py --code-only" in issue for issue in issues)
-
-    def test_artifact_stamp_drift_names_the_owning_source(self, tmp_path, monkeypatch) -> None:
-        targets = _write_catalogue(tmp_path, {"alpha.py": _STAMP_A, "beta.py": _STAMP_B})
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        html = tmp_path / "diagrams" / "code_diagrams" / "alpha.f.html"
-        html.write_text(
-            html.read_text(encoding="utf-8").replace(_STAMP_A[0], "2026-09-04T12:00:00Z"),
-            encoding="utf-8",
-        )
-        issues = diagrams_generate.check_diagram_contract(tmp_path, infra=False, api=False)
-        assert any(
-            "alpha.f.html" in issue and "alpha.py" in issue and "stamp disagrees" in issue
-            for issue in issues
-        )
-
-    def test_index_header_must_track_the_newest_entry(self, tmp_path, monkeypatch) -> None:
-        targets = _write_catalogue(
-            tmp_path,
-            {"alpha.py": _STAMP_A, "beta.py": _STAMP_B},
-            index_stamp=_STAMP_A,  # stale: alpha is older than beta
-        )
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        issues = diagrams_generate.check_diagram_contract(tmp_path, infra=False, api=False)
-        assert any("README.md" in issue and "newest provenance entry" in issue for issue in issues)
-
-    def test_substantive_source_change_is_reported_with_remedy(self, tmp_path, monkeypatch) -> None:
-        targets = _write_catalogue(tmp_path, {"alpha.py": _STAMP_A, "beta.py": _STAMP_B})
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        source = tmp_path / "alpha.py"
-        source.write_text(
-            source.read_text(encoding="utf-8").replace("return True", "return False"),
-            encoding="utf-8",
-        )
-        issues = diagrams_generate.check_diagram_contract(tmp_path, infra=False, api=False)
-        assert any("alpha.py" in issue and "no longer describe them" in issue for issue in issues)
-        assert any("--target alpha.py:<function>" in issue for issue in issues)
-
-    def test_missing_manifest_is_reported_once_with_remedy(self, tmp_path, monkeypatch) -> None:
-        targets = _write_catalogue(tmp_path, {"alpha.py": _STAMP_A})
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        (tmp_path / "diagrams" / "code_diagrams" / "provenance.json").unlink()
-        issues = diagrams_generate.check_diagram_contract(tmp_path, infra=False, api=False)
-        assert any("provenance.json" in issue and "To fix:" in issue for issue in issues)
-
-
-# ---------------------------------------------------------------------------
-# One broken invariant per test: every violation names the file and the cause
-# ---------------------------------------------------------------------------
-#
-# The checker is a CI gate, so the *exact* issue text is the contract a reader
-# relies on. Each test below starts from a contract-valid fake repository under
-# ``tmp_path``, breaks precisely one invariant, and pins the resulting message.
-
-_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-
-_MARKER_SOURCE = """# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-08-30T12:00:00Z
-# Generated from Git commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-# Flowchart(s) generated from this file:
-#   * ``Thing.run`` -> ``diagrams/code_diagrams/thing.Thing_run.html``
-#     (PNG: ``diagrams/code_diagrams/thing.Thing_run.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
-# <pyflowchart-code-diagram> END
-"""
-_MARKER_EXPECTED = {
-    (
-        "Thing.run",
-        "diagrams/code_diagrams/thing.Thing_run.html",
-        "diagrams/code_diagrams/thing.Thing_run.png",
-    )
-}
-_MARKER_BEGIN_LINE = "# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit\n"
-_MARKER_END_LINE = "# <pyflowchart-code-diagram> END\n"
-_MARKER_ENTRY = (
-    "#   * ``Thing.run`` -> ``diagrams/code_diagrams/thing.Thing_run.html``\n"
-    "#     (PNG: ``diagrams/code_diagrams/thing.Thing_run.png``)\n"
-)
 
 
 def _edit(path: Path, old: str, new: str) -> None:
@@ -395,272 +238,142 @@ def _edit(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
-def _append(path: Path, text: str) -> None:
-    path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
-
-
-def _refresh_manifest_digest(root: Path, source: str) -> None:
-    """Re-record ``source``'s digest so a source edit breaks only the invariant under test."""
-    manifest_path = root / "diagrams" / "code_diagrams" / "provenance.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["sources"][source]["digest"] = generate_mod.source_content_digest(
-        (root / source).read_bytes()
-    )
-    manifest_path.write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-
-
-def _add_sibling_target(root: Path, source: str, function: str) -> object:
-    """Chart a second ``function`` of an already-catalogued ``source``.
-
-    Writes the artifacts, index links, and marker pointer the contract expects,
-    reusing the stamp recorded for ``source``. The marker is excluded from the
-    provenance digest, so adding a pointer keeps the manifest valid.
-    """
-    from diagrams.code_diagrams._targets import Target
-
-    output_dir = root / "diagrams" / "code_diagrams"
-    manifest = json.loads((output_dir / "provenance.json").read_text(encoding="utf-8"))
-    generated_at = manifest["sources"][source]["generated_at"]
-    commit = manifest["sources"][source]["source_commit"]
-    target = Target(source=source, function=function)
-    stem = output_dir / Path(source).parent / f"{Path(source).stem}.{target.slug()}"
-    html = stem.with_name(f"{stem.name}.html")
-    png = stem.with_name(f"{stem.name}.png")
-    flow_digest = "1" * 16
-    html.write_text(
-        "<html><head>"
-        f'<meta name="gco-source-commit" content="{commit}">'
-        f'<meta name="gco-flow-digest" content="{flow_digest}">'
-        "</head><body>"
-        f"<p>Generated at (UTC): {generated_at}</p>"
-        f"<p><code>{commit}</code></p><p><code>{flow_digest}</code></p>"
-        "</body></html>",
-        encoding="utf-8",
-    )
-    png.write_bytes(_PNG_SIGNATURE)
-    pointer = (
-        f"#   * ``{function}`` -> ``{html.relative_to(root).as_posix()}``\n"
-        f"#     (PNG: ``{png.relative_to(root).as_posix()}``)\n"
-    )
-    _edit(root / source, "# Regenerate with", pointer + "# Regenerate with")
-    _append(
-        output_dir / "README.md",
-        f"- [chart](./{html.relative_to(output_dir).as_posix()})\n"
-        f"- [chart](./{png.relative_to(output_dir).as_posix()})\n",
-    )
-    return target
-
-
-def _write_infra_catalogue(root: Path) -> Path:
-    """Lay out one PNG per catalogued infrastructure diagram under ``root``."""
-    output_dir = root / "diagrams" / "infra_diagrams"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    for name in INFRA_DIAGRAM_NAMES:
-        (output_dir / f"{name}.png").write_bytes(_PNG_SIGNATURE)
-    return output_dir
-
-
-class TestSharedSourceCopies:
-    """Charted shared Lambda sources need byte-identical checked-in copies."""
-
-    def test_missing_canonical_source_is_reported_once(self, tmp_path: Path) -> None:
-        """Without the canonical file the copies are not inspected at all."""
-        source = "lambda/proxy-shared/proxy_utils.py"
-        assert _shared_source_copy_issues(tmp_path, {source}) == [
-            f"missing canonical shared source: {source}"
-        ]
-
-    def test_every_missing_copy_is_named(self, tmp_path: Path) -> None:
-        """Each absent copy of a present canonical source is its own issue."""
-        source = "lambda/proxy-shared/proxy_utils.py"
-        canonical = tmp_path / source
-        canonical.parent.mkdir(parents=True)
-        canonical.write_bytes(b"canonical\n")
-        assert _shared_source_copy_issues(tmp_path, {source}) == [
-            f"missing shared source copy: {copy}" for copy in LAMBDA_SHARED_SOURCE_TARGETS[source]
-        ]
-
-    def test_uncharted_shared_sources_are_ignored(self, tmp_path: Path) -> None:
-        """Only shared sources that are charted targets take part in the contract."""
-        assert _shared_source_copy_issues(tmp_path, set()) == []
-        assert _shared_source_copy_issues(tmp_path, {"gco/unrelated.py"}) == []
-
-
-class TestMarkerPointerIssues:
-    """Exact grammar and pointer diagnostics for one source marker block."""
-
-    def test_valid_marker_has_no_issues(self) -> None:
-        assert _marker_pointer_issues(_MARKER_SOURCE, _MARKER_EXPECTED, "thing.py") == []
-
-    def test_third_sentinel_mention_is_a_delimiter_count_error(self) -> None:
-        """Any extra mention of the sentinel short-circuits to one delimiter issue."""
-        source = _MARKER_SOURCE + "# see pyflowchart-code-diagram above\n"
-        assert _marker_pointer_issues(source, _MARKER_EXPECTED, "thing.py") == [
-            "source marker delimiter count invalid: thing.py"
-        ]
-
-    def test_end_before_begin_is_a_block_count_error(self) -> None:
-        """Balanced delimiters in the wrong order never form a block."""
-        body = _MARKER_SOURCE.replace(_MARKER_BEGIN_LINE, "").replace(_MARKER_END_LINE, "")
-        source = _MARKER_END_LINE + body + _MARKER_BEGIN_LINE
-        assert _marker_pointer_issues(source, _MARKER_EXPECTED, "thing.py") == [
-            "source marker block count invalid: thing.py"
-        ]
-
-    def test_duplicate_pointer_lines_are_reported(self) -> None:
-        """A pointer listed twice is flagged even though the pointer set is right."""
-        source = _MARKER_SOURCE.replace(_MARKER_ENTRY, _MARKER_ENTRY * 2)
-        assert _marker_pointer_issues(source, _MARKER_EXPECTED, "thing.py") == [
-            "source marker contains duplicate pointers: thing.py"
-        ]
-
-    def test_drift_lists_missing_and_stale_pointers(self) -> None:
-        """The drift message spells out both the expected and the stale pointer."""
-        source = _MARKER_SOURCE.replace("thing.Thing_run.html", "thing.stale.html")
-        assert _marker_pointer_issues(source, _MARKER_EXPECTED, "thing.py") == [
-            "source marker pointers drifted: thing.py: "
-            "missing=[('Thing.run', 'diagrams/code_diagrams/thing.Thing_run.html', "
-            "'diagrams/code_diagrams/thing.Thing_run.png')], "
-            "stale=[('Thing.run', 'diagrams/code_diagrams/thing.stale.html', "
-            "'diagrams/code_diagrams/thing.Thing_run.png')]"
-        ]
-
-    def test_grammar_violation_is_reported_alongside_pointer_drift(self) -> None:
-        """Dropping the PNG line breaks the grammar and turns the pointer PNG-less."""
-        source = _MARKER_SOURCE.replace(
-            "#     (PNG: ``diagrams/code_diagrams/thing.Thing_run.png``)\n", ""
-        )
-        issues = _marker_pointer_issues(source, _MARKER_EXPECTED, "thing.py")
-        assert issues[0] == "source marker grammar invalid: thing.py"
-        assert issues[1].startswith("source marker pointers drifted: thing.py: ")
-        assert "('Thing.run', 'diagrams/code_diagrams/thing.Thing_run.html', None)" in issues[1]
-        assert len(issues) == 2
-
-
-class TestCodeCatalogueViolations:
-    """Each broken code-catalogue invariant yields exactly one precise issue."""
+class TestCodeCatalogue:
+    """Each broken code-catalogue invariant yields one precise issue, then the remedy."""
 
     @pytest.fixture
     def root(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        targets = _write_catalogue(tmp_path, {"alpha.py": _STAMP_A})
-        monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        assert check_diagram_contract(tmp_path, infra=False, api=False) == []
+        self.targets = _write_catalogue(tmp_path, ["alpha.py", "cli/beta.py"])
+        monkeypatch.setattr(diagrams_generate, "TARGETS", self.targets)
+        assert self._issues(tmp_path) == []
         return tmp_path
 
     @staticmethod
     def _issues(root: Path) -> list[str]:
         return check_diagram_contract(root, infra=False, api=False)
 
-    def test_missing_and_orphan_artifacts_are_named_by_repository_path(self, root: Path) -> None:
-        """A deleted PNG and a stray HTML are reported relative to the project root."""
-        (root / "diagrams" / "code_diagrams" / "alpha.f.png").unlink()
-        (root / "diagrams" / "code_diagrams" / "stray.html").write_text("<html></html>")
-        assert self._issues(root) == [
-            "missing code artifact: diagrams/code_diagrams/alpha.f.png",
-            "orphan code artifact: diagrams/code_diagrams/stray.html",
-        ]
-
-    def test_index_with_two_timestamps_is_invalid(self, root: Path) -> None:
-        """The index header must carry exactly one generation timestamp."""
-        readme = root / "diagrams" / "code_diagrams" / "README.md"
-        _append(readme, "Generated at (UTC): `2026-09-05T00:00:00Z`.\n")
-        assert self._issues(root) == [
-            "code index timestamp invalid: ['2026-09-01T12:00:00Z', '2026-09-05T00:00:00Z']"
-        ]
-
-    def test_index_without_source_commit_is_invalid(self, root: Path) -> None:
-        """The index header must carry exactly one source commit."""
-        readme = root / "diagrams" / "code_diagrams" / "README.md"
-        _edit(readme, f"Generated from Git commit: `{_STAMP_A[1]}`.\n", "")
-        assert self._issues(root) == ["code index source commit invalid: []"]
-
-    def test_index_must_link_every_artifact(self, root: Path) -> None:
-        """An artifact absent from the index is reported by its index-relative path."""
-        readme = root / "diagrams" / "code_diagrams" / "README.md"
-        _edit(readme, "- [chart](./alpha.f.png)\n", "")
-        assert self._issues(root) == ["code index omitted: alpha.f.png"]
-
-    def test_index_must_not_link_unknown_artifacts(self, root: Path) -> None:
-        """A link to an artifact no target produces is an orphan index entry."""
-        readme = root / "diagrams" / "code_diagrams" / "README.md"
-        _append(readme, "- [chart](./zeta.g.html)\n")
-        assert self._issues(root) == ["orphan code index entry: zeta.g.html"]
-
-    def test_source_may_mention_one_generation_timestamp_only(self, root: Path) -> None:
-        """A second timestamp anywhere in the source makes its marker stamp ambiguous."""
-        _append(root / "alpha.py", "# Generated at (UTC): 2026-09-05T00:00:00Z\n")
-        _refresh_manifest_digest(root, "alpha.py")
-        assert self._issues(root) == [
-            "source marker timestamp invalid: alpha.py: "
-            "['2026-09-01T12:00:00Z', '2026-09-05T00:00:00Z']"
-        ]
-
-    def test_source_may_mention_one_source_commit_only(self, root: Path) -> None:
-        """A second commit anywhere in the source makes its marker stamp ambiguous."""
-        _append(root / "alpha.py", f"# Generated from Git commit: {'c' * 40}\n")
-        _refresh_manifest_digest(root, "alpha.py")
-        assert self._issues(root) == [
-            f"source marker commit invalid: alpha.py: ['{'a' * 40}', '{'c' * 40}']"
-        ]
-
-    def test_every_function_of_a_source_needs_its_own_pointer(self, root: Path) -> None:
-        """A second target of one source is checked only for its own pointer."""
-        diagrams_generate.TARGETS.append(_add_sibling_target(root, "alpha.py", "g"))
+    def test_edits_outside_the_charted_function_keep_the_catalogue_current(
+        self, root: Path
+    ) -> None:
+        """Comments, formatting, imports and other functions are not what a chart draws."""
+        _edit(root / "alpha.py", "    if flag:\n", "    # Say why.\n\n    if (flag):  # here\n")
+        _edit(root / "alpha.py", '"""Example."""\n', '"""Example."""\n\nimport os\n')
+        _edit(root / "cli" / "beta.py", "def f(", "def helper():\n    return 0\n\n\ndef f(")
         assert self._issues(root) == []
-        _edit(root / "alpha.py", "``g``", "``h``")
+
+    def test_a_change_to_what_a_chart_draws_makes_it_stale(self, root: Path) -> None:
+        _edit(root / "alpha.py", "return 2", "return 3")
         assert self._issues(root) == [
-            "source marker pointers drifted: alpha.py: "
-            "missing=[('g', 'diagrams/code_diagrams/alpha.g.html', "
-            "'diagrams/code_diagrams/alpha.g.png')], "
-            "stale=[('h', 'diagrams/code_diagrams/alpha.g.html', "
-            "'diagrams/code_diagrams/alpha.g.png')]",
-            "source marker omitted: alpha.py:g",
+            "stale code flowchart: alpha.py::f (the code it draws changed)",
+            REGENERATE,
         ]
 
-    def test_artifact_without_timestamp_is_invalid(self, root: Path) -> None:
-        html = root / "diagrams" / "code_diagrams" / "alpha.f.html"
-        _edit(html, f"<p>Generated at (UTC): {_STAMP_A[0]}</p>", "")
+    @pytest.mark.parametrize(
+        ("break_artifact", "reason"),
+        [
+            (lambda html, png: png.unlink(), "its PNG is missing"),
+            (
+                lambda html, png: png.write_bytes(embed_png_digest(_tiny_png(), "0" * 64)),
+                "its PNG was rendered from other code",
+            ),
+            (lambda html, png: html.unlink(), "its HTML is missing"),
+            (
+                lambda html, png: html.write_text(f"<html>{html_digest_meta('0' * 64)}</html>"),
+                "its HTML was rendered from other code",
+            ),
+            (
+                lambda html, png: _edit(html, "<title>alpha.py::f", "<title>Old"),
+                "its HTML carries another title",
+            ),
+        ],
+        ids=["png-missing", "png-digest", "html-missing", "html-digest", "html-title"],
+    )
+    def test_an_artifact_that_does_not_match_its_source_is_stale(
+        self, root: Path, break_artifact: Callable[[Path, Path], object], reason: str
+    ) -> None:
+        html_path, png_path = artifact_paths(
+            self.targets[0], output_dir=root / "diagrams" / "code_diagrams"
+        )
+        break_artifact(html_path, png_path)
+        assert self._issues(root) == [f"stale code flowchart: alpha.py::f ({reason})", REGENERATE]
+
+    def test_orphan_artifacts_are_named_by_repository_path(self, root: Path) -> None:
+        (root / "diagrams" / "code_diagrams" / "stray.html").write_text("<html></html>")
+        (root / "diagrams" / "code_diagrams" / "cli" / "old.g.png").write_bytes(_tiny_png())
         assert self._issues(root) == [
-            "code artifact timestamp invalid: diagrams/code_diagrams/alpha.f.html: []"
+            "orphan code artifact: diagrams/code_diagrams/cli/old.g.png",
+            "orphan code artifact: diagrams/code_diagrams/stray.html",
+            REGENERATE,
         ]
 
-    def test_artifact_with_two_source_commit_metas_is_invalid(self, root: Path) -> None:
-        html = root / "diagrams" / "code_diagrams" / "alpha.f.html"
-        _edit(html, "</head>", f'<meta name="gco-source-commit" content="{"c" * 40}"></head>')
+    def test_the_index_must_be_exactly_as_generated(self, root: Path) -> None:
+        readme = root / "diagrams" / "code_diagrams" / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + "hand edit\n", encoding="utf-8")
         assert self._issues(root) == [
-            "code artifact source commit invalid: diagrams/code_diagrams/alpha.f.html: "
-            f"['{'a' * 40}', '{'c' * 40}']"
+            "stale code flowchart index: diagrams/code_diagrams/README.md",
+            REGENERATE,
+        ]
+        readme.unlink()
+        assert self._issues(root) == [
+            "stale code flowchart index: diagrams/code_diagrams/README.md",
+            REGENERATE,
         ]
 
-    def test_artifact_must_show_its_source_commit_visibly(self, root: Path) -> None:
-        """The meta commit alone is not enough; the page must render it as text."""
-        html = root / "diagrams" / "code_diagrams" / "alpha.f.html"
-        _edit(html, f"<p><code>{_STAMP_A[1]}</code></p>", "")
+    def test_a_missing_marker_is_named(self, root: Path) -> None:
+        (root / "alpha.py").write_text(
+            "def f(flag):\n    if flag:\n        return 1\n    return 2\n"
+        )
+        assert self._issues(root) == ["source marker missing: alpha.py", REGENERATE]
+
+    def test_an_old_stamped_marker_is_out_of_date(self, root: Path) -> None:
+        _edit(
+            root / "alpha.py",
+            f"{MARKER_BEGIN}\n",
+            f"{MARKER_BEGIN}\n# Generated at (UTC): 2026-09-01T12:00:00Z\n",
+        )
         assert self._issues(root) == [
-            "code artifact visible source commit omitted: diagrams/code_diagrams/alpha.f.html"
+            "source marker out of date: alpha.py: expected "
+            "'# Flowchart(s) generated from this file:', "
+            "found '# Generated at (UTC): 2026-09-01T12:00:00Z'",
+            REGENERATE,
         ]
 
-    def test_artifact_without_flow_digest_is_invalid(self, root: Path) -> None:
-        html = root / "diagrams" / "code_diagrams" / "alpha.f.html"
-        _edit(html, f'<meta name="gco-flow-digest" content="{"0" * 16}">', "")
-        assert self._issues(root) == [
-            "code artifact flow digest invalid: diagrams/code_diagrams/alpha.f.html: []"
+    def test_a_truncated_marker_is_out_of_date(self, root: Path) -> None:
+        _edit(root / "alpha.py", "# After changing one of these functions", "# After")
+        issues = self._issues(root)
+        assert issues[0].startswith(
+            "source marker out of date: alpha.py: expected '# After changing"
+        )
+        assert issues[1:] == [REGENERATE]
+
+    def test_a_marker_that_lost_its_end_line_is_reported_once(self, root: Path) -> None:
+        text = (root / "alpha.py").read_text(encoding="utf-8")
+        (root / "alpha.py").write_text(text.replace(f"{MARKER_END}\n", "# trailing\n"))
+        issues = self._issues(root)
+        assert issues == [
+            "source marker delimiters invalid: alpha.py "
+            "(expected one BEGIN line, then one END line, and no other mention)",
+            REGENERATE,
         ]
 
-    def test_artifact_must_show_its_flow_digest_visibly(self, root: Path) -> None:
-        html = root / "diagrams" / "code_diagrams" / "alpha.f.html"
-        _edit(html, f"<p><code>{'0' * 16}</code></p>", "")
-        assert self._issues(root) == [
-            "code artifact visible flow digest omitted: diagrams/code_diagrams/alpha.f.html"
-        ]
+    @pytest.mark.parametrize(
+        "mutate",
+        [
+            lambda text: text + f"# see {SENTINEL} above\n",
+            lambda text: text.replace(f"{MARKER_END}\n", f"{MARKER_END}\n{MARKER_END}\n"),
+        ],
+        ids=["third-mention", "two-ends"],
+    )
+    def test_extra_delimiters_are_invalid(self, root: Path, mutate: Callable[[str], str]) -> None:
+        path = root / "alpha.py"
+        path.write_text(mutate(path.read_text(encoding="utf-8")))
+        assert self._issues(root)[0].startswith("source marker delimiters invalid: alpha.py")
 
     def test_retired_markers_are_reported_only_for_eligible_files(self, root: Path) -> None:
-        """Markers in uncharted sources are retired; build output and dirs are skipped."""
-        marker = f"# <{SENTINEL}> BEGIN\n# <{SENTINEL}> END\n"
+        """Markers in uncharted sources are retired; build output and other paths are skipped."""
+        marker = f"{MARKER_BEGIN}\n{MARKER_END}\n"
         (root / "app.py").write_text(marker, encoding="utf-8")
-        (root / "cli").mkdir()
+        (root / "cli").mkdir(exist_ok=True)
         (root / "cli" / "retired.py").write_text(marker, encoding="utf-8")
         (root / "cli" / "clean.py").write_text("x = 1\n", encoding="utf-8")
         (root / "gco" / "odd.py").mkdir(parents=True)
@@ -674,50 +387,158 @@ class TestCodeCatalogueViolations:
             "retired source marker: app.py",
             "retired source marker: cli/retired.py",
             "retired source marker: scripts/harness/retired.py",
+            REGENERATE,
+        ]
+
+    def test_a_missing_manifest_is_one_issue_not_one_per_chart(self, root: Path) -> None:
+        manifest_path(root).unlink()
+        assert self._issues(root) == [
+            "missing diagrams/code_diagrams/provenance.json",
+            REGENERATE,
+        ]
+
+    def test_a_renderer_version_bump_is_one_issue(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "diagrams.code_diagrams.generate.RENDERER_VERSION", RENDERER_VERSION + 1
+        )
+        assert self._issues(root) == [
+            f"provenance.json records renderer version {RENDERER_VERSION} but the generator is "
+            f"version {RENDERER_VERSION + 1}, so every chart must be re-rendered",
+            REGENERATE,
+        ]
+
+    def test_a_retired_chart_left_in_the_manifest_is_named(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(diagrams_generate, "TARGETS", self.targets[:1])
+        for path in artifact_paths(self.targets[1], output_dir=root / "diagrams" / "code_diagrams"):
+            path.unlink()
+        (root / "diagrams" / "code_diagrams" / "README.md").write_text(
+            render_readme(self.targets[:1], output_dir=root / "diagrams" / "code_diagrams")
+        )
+        assert self._issues(root) == [
+            "provenance.json records a chart that is no longer in _targets.py: cli/beta.py::f",
+            "retired source marker: cli/beta.py",
+            REGENERATE,
+        ]
+
+    def test_a_chart_that_cannot_be_drawn_names_its_cause(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gone = Target(source="gone.py", function="f")
+        monkeypatch.setattr(diagrams_generate, "TARGETS", [*self.targets, gone])
+        issues = self._issues(root)
+        assert issues[0].startswith("chart cannot be drawn: gone.py::f: cannot read gone.py: ")
+        assert "stale code flowchart index: diagrams/code_diagrams/README.md" in issues
+        assert issues[-1] == REGENERATE
+
+    def test_a_cannot_be_drawn_chart_alone_offers_no_regeneration(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Regenerating cannot fix a selector that names nothing, so no remedy line."""
+        _edit(root / "alpha.py", "def f(flag):", "def renamed(flag):")
+        assert self._issues(root) == [
+            "chart cannot be drawn: alpha.py::f: alpha.py: 'f' does not name a function or method"
         ]
 
     def test_a_checkout_under_a_build_directory_is_still_checked(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Only a "-build" directory inside the project is skipped, never the checkout's path.
-
-        Tested against the absolute path, a CI workspace or worktree named like
-        ``gco-build`` skipped every file, so a retired marker passed the contract.
-        """
+        """Only a "-build" directory inside the project is skipped, never the checkout's path."""
         root = tmp_path / "workspace" / "gco-build"
-        targets = _write_catalogue(root, {"alpha.py": _STAMP_A})
+        targets = _write_catalogue(root, ["alpha.py"])
         monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
-        marker = f"# <{SENTINEL}> BEGIN\n# <{SENTINEL}> END\n"
-        (root / "cli").mkdir()
+        marker = f"{MARKER_BEGIN}\n{MARKER_END}\n"
+        (root / "cli").mkdir(exist_ok=True)
         (root / "cli" / "retired.py").write_text(marker, encoding="utf-8")
         (root / "lambda" / "x-build").mkdir(parents=True)
         (root / "lambda" / "x-build" / "handler.py").write_text(marker, encoding="utf-8")
-        assert self._issues(root) == ["retired source marker: cli/retired.py"]
+        assert self._issues(root) == ["retired source marker: cli/retired.py", REGENERATE]
 
     def test_shared_source_copies_carry_the_canonical_marker(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Byte-identical copies of a charted shared source are neither retired nor drifted."""
         source = "lambda/proxy-shared/proxy_utils.py"
-        targets = _write_catalogue(tmp_path, {source: _STAMP_A})
+        targets = _write_catalogue(tmp_path, [source])
         monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
         canonical = (tmp_path / source).read_bytes()
         for copy in LAMBDA_SHARED_SOURCE_TARGETS[source]:
             copy_path = tmp_path / copy
             copy_path.parent.mkdir(parents=True, exist_ok=True)
             copy_path.write_bytes(canonical)
-        assert self._issues(tmp_path) == []
+        assert check_diagram_contract(tmp_path, infra=False, api=False) == []
 
         drifted = LAMBDA_SHARED_SOURCE_TARGETS[source][0]
         (tmp_path / drifted).write_bytes(canonical + b"# local tweak\n")
-        assert self._issues(tmp_path) == [f"shared source copy drifted: {drifted} != {source}"]
+        assert check_diagram_contract(tmp_path, infra=False, api=False) == [
+            f"shared source copy drifted: {drifted} != {source}",
+            REGENERATE,
+        ]
+
+
+class TestSharedSourceCopies:
+    """Charted shared Lambda sources need byte-identical checked-in copies."""
+
+    def test_missing_canonical_source_is_reported_once(self, tmp_path: Path) -> None:
+        source = "lambda/proxy-shared/proxy_utils.py"
+        assert _shared_source_copy_issues(tmp_path, {source}) == [
+            f"missing canonical shared source: {source}"
+        ]
+
+    def test_every_missing_copy_is_named(self, tmp_path: Path) -> None:
+        source = "lambda/proxy-shared/proxy_utils.py"
+        canonical = tmp_path / source
+        canonical.parent.mkdir(parents=True)
+        canonical.write_bytes(b"canonical\n")
+        assert _shared_source_copy_issues(tmp_path, {source}) == [
+            f"missing shared source copy: {copy}" for copy in LAMBDA_SHARED_SOURCE_TARGETS[source]
+        ]
+
+    def test_uncharted_shared_sources_are_ignored(self, tmp_path: Path) -> None:
+        assert _shared_source_copy_issues(tmp_path, set()) == []
+        assert _shared_source_copy_issues(tmp_path, {"gco/unrelated.py"}) == []
+
+
+class TestMarkerIssues:
+    """``_marker_issues`` compares one block line by line with the expected block."""
+
+    _EXPECTED = [MARKER_BEGIN, "# Flowchart(s) generated from this file:", MARKER_END]
+
+    def test_a_matching_block_has_no_issues(self) -> None:
+        source = "import os\n\n" + "\n".join(self._EXPECTED) + "\n"
+        assert _marker_issues(source, self._EXPECTED, "thing.py") == []
+
+    def test_a_longer_block_names_the_first_extra_line(self) -> None:
+        source = "\n".join([*self._EXPECTED[:2], "# extra", self._EXPECTED[2]]) + "\n"
+        assert _marker_issues(source, self._EXPECTED, "thing.py") == [
+            f"source marker out of date: thing.py: expected {MARKER_END!r}, found '# extra'"
+        ]
+
+    def test_a_shorter_block_names_the_missing_line(self) -> None:
+        source = "\n".join([self._EXPECTED[0], self._EXPECTED[2]]) + "\n"
+        assert _marker_issues(source, self._EXPECTED, "thing.py") == [
+            "source marker out of date: thing.py: expected "
+            f"'# Flowchart(s) generated from this file:', found {MARKER_END!r}"
+        ]
 
 
 class TestInfrastructureCatalogue:
     """``code=False`` checks only the infrastructure PNG catalogue."""
 
+    _PNG = b"\x89PNG\r\n\x1a\n"
+
+    def _write(self, root: Path) -> Path:
+        output_dir = root / "diagrams" / "infra_diagrams"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for name in INFRA_DIAGRAM_NAMES:
+            (output_dir / f"{name}.png").write_bytes(self._PNG)
+        return output_dir
+
     def test_complete_catalogue_is_clean(self, tmp_path: Path) -> None:
-        _write_infra_catalogue(tmp_path)
+        self._write(tmp_path)
         assert check_diagram_contract(tmp_path, code=False, api=False) == []
 
     def test_absent_catalogue_reports_every_expected_png(self, tmp_path: Path) -> None:
@@ -727,9 +548,8 @@ class TestInfrastructureCatalogue:
         ]
 
     def test_orphans_and_graphviz_sidecars_are_reported(self, tmp_path: Path) -> None:
-        """Stray PNGs and leftover ``.dot`` files are both structural drift."""
-        output_dir = _write_infra_catalogue(tmp_path)
-        (output_dir / "stray.png").write_bytes(_PNG_SIGNATURE)
+        output_dir = self._write(tmp_path)
+        (output_dir / "stray.png").write_bytes(self._PNG)
         (output_dir / "global-stack.dot").write_text("digraph {}\n", encoding="utf-8")
         assert check_diagram_contract(tmp_path, code=False, api=False) == [
             "orphan infrastructure artifact: stray.png",
@@ -797,18 +617,18 @@ class _CliHarness:
         diagrams_generate.main()
 
     def with_code_catalogue(self) -> None:
-        targets = _write_catalogue(self.root, {"alpha.py": _STAMP_A})
+        targets = _write_catalogue(self.root, ["alpha.py"])
         self._monkeypatch.setattr(diagrams_generate, "TARGETS", targets)
 
     def with_infra_catalogue(self) -> Path:
-        return _write_infra_catalogue(self.root)
+        output_dir = self.root / "diagrams" / "infra_diagrams"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for name in INFRA_DIAGRAM_NAMES:
+            (output_dir / f"{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        return output_dir
 
     def with_api_catalogue(self) -> Path:
         return _write_api_catalogue(self.root)
-
-    def with_generation_env(self) -> None:
-        self._monkeypatch.setenv("SOURCE_DATE_EPOCH", "1767225600")
-        self._monkeypatch.setenv("GCO_DIAGRAM_SOURCE_COMMIT", "a" * 40)
 
 
 @pytest.fixture
@@ -827,11 +647,13 @@ class TestCliCheck:
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
         cli.with_api_catalogue()
+        before = {path: path.read_bytes() for path in cli.root.rglob("*") if path.is_file()}
         cli.main("--check")
         out, err = capsys.readouterr()
         assert out == "Diagram artifact contract is current\n"
         assert err == ""
         assert cli.calls == []
+        assert {path: path.read_bytes() for path in cli.root.rglob("*") if path.is_file()} == before
 
     def test_each_issue_is_printed_to_stderr_before_exit_one(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
@@ -839,6 +661,7 @@ class TestCliCheck:
         cli.with_code_catalogue()
         infra = cli.with_infra_catalogue()
         api = cli.with_api_catalogue()
+        _edit(cli.root / "alpha.py", "return 2", "return 3")
         (infra / "global-stack.png").unlink()
         (infra / "regional-stack.dot").write_text("digraph {}\n", encoding="utf-8")
         (api / "fake-service.md").write_text("# edited by hand\n", encoding="utf-8")
@@ -848,6 +671,8 @@ class TestCliCheck:
         out, err = capsys.readouterr()
         assert out == ""
         assert err == (
+            "ERROR: stale code flowchart: alpha.py::f (the code it draws changed)\n"
+            f"ERROR: {REGENERATE}\n"
             "ERROR: missing infrastructure artifact: global-stack.png\n"
             "ERROR: transient Graphviz sidecar: regional-stack.dot\n"
             "ERROR: stale API spec sheet: diagrams/api_specs/fake-service.md\n"
@@ -858,7 +683,6 @@ class TestCliCheck:
     def test_code_only_ignores_the_infrastructure_catalogue(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """No infrastructure PNGs exist, yet ``--code-only`` passes."""
         cli.with_code_catalogue()
         cli.main("--check", "--code-only")
         assert capsys.readouterr().out == "Diagram artifact contract is current\n"
@@ -866,7 +690,6 @@ class TestCliCheck:
     def test_infra_only_ignores_the_code_catalogue(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """No code catalogue exists at all, yet ``--infra-only`` passes."""
         cli.with_infra_catalogue()
         cli.main("--check", "--infra-only")
         assert capsys.readouterr().out == "Diagram artifact contract is current\n"
@@ -874,7 +697,6 @@ class TestCliCheck:
     def test_api_only_ignores_the_other_catalogues(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Neither a code nor an infrastructure catalogue exists, yet ``--api-only`` passes."""
         cli.with_api_catalogue()
         cli.main("--check", "--api-only")
         assert capsys.readouterr().out == "Diagram artifact contract is current\n"
@@ -882,7 +704,6 @@ class TestCliCheck:
     def test_an_unrenderable_api_catalogue_is_one_issue_not_a_traceback(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """A root with no OpenAPI documents reports why, alongside the other catalogues."""
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
         with pytest.raises(SystemExit) as exc:
@@ -891,16 +712,6 @@ class TestCliCheck:
         err = capsys.readouterr().err
         assert err.startswith("ERROR: API spec sheets cannot be rendered: ")
         assert err.count("ERROR:") == 1
-
-    def test_check_needs_no_provenance_environment(
-        self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        """Verification must work in any clone without generation-time variables."""
-        cli.with_code_catalogue()
-        cli.with_infra_catalogue()
-        cli.with_api_catalogue()
-        cli.main("--check")
-        assert capsys.readouterr().out == "Diagram artifact contract is current\n"
 
     def test_selecting_both_families_is_a_usage_error(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
@@ -913,44 +724,15 @@ class TestCliCheck:
 
 
 class TestCliGeneration:
-    """Without ``--check`` the CLI delegates to both generators, then re-verifies."""
+    """Without ``--check`` the CLI delegates to the generators, then re-verifies."""
 
-    def test_code_generation_requires_source_date_epoch(
+    def test_default_runs_code_then_infra_then_api_generator_from_root(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        cli.with_code_catalogue()
-        with pytest.raises(SystemExit) as exc:
-            cli.main("--code-only")
-        assert exc.value.code == 2
-        assert "canonical code generation requires integer SOURCE_DATE_EPOCH" in (
-            capsys.readouterr().err
-        )
-        assert cli.calls == []
-
-    def test_code_generation_requires_source_commit(
-        self,
-        cli: _CliHarness,
-        capsys: pytest.CaptureFixture[str],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        cli.with_code_catalogue()
-        monkeypatch.setenv("SOURCE_DATE_EPOCH", "1767225600")
-        with pytest.raises(SystemExit) as exc:
-            cli.main()
-        assert exc.value.code == 2
-        assert "canonical code generation requires 40-character GCO_DIAGRAM_SOURCE_COMMIT" in (
-            capsys.readouterr().err
-        )
-        assert cli.calls == []
-
-    def test_default_runs_code_then_infra_generator_from_root(
-        self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        """Both children run from the project root with ``check=True``; a clean tree returns."""
+        """No SOURCE_DATE_EPOCH or commit is needed; a clean tree returns quietly."""
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
         cli.with_api_catalogue()
-        cli.with_generation_env()
         assert cli.main() is None
         assert cli.calls == [
             (_CODE_GENERATOR_ARGV, {"cwd": cli.root, "check": True}),
@@ -961,28 +743,24 @@ class TestCliGeneration:
 
     def test_code_only_runs_just_the_code_generator(self, cli: _CliHarness) -> None:
         cli.with_code_catalogue()
-        cli.with_generation_env()
         cli.main("--code-only")
         assert cli.calls == [(_CODE_GENERATOR_ARGV, {"cwd": cli.root, "check": True})]
 
-    def test_infra_only_needs_no_provenance_environment(self, cli: _CliHarness) -> None:
-        """Infrastructure rendering is not stamped, so the env guards do not apply."""
+    def test_infra_only_runs_just_the_infrastructure_generator(self, cli: _CliHarness) -> None:
         cli.with_infra_catalogue()
         cli.main("--infra-only")
         assert cli.calls == [(_INFRA_GENERATOR_ARGV, {"cwd": cli.root, "check": True})]
 
-    def test_api_only_needs_no_provenance_environment(self, cli: _CliHarness) -> None:
-        """The spec sheets are a deterministic render of committed documents: nothing to stamp."""
+    def test_api_only_runs_just_the_api_generator(self, cli: _CliHarness) -> None:
         cli.with_api_catalogue()
         cli.main("--api-only")
         assert cli.calls == [(_API_GENERATOR_ARGV, {"cwd": cli.root, "check": True})]
 
     def test_failing_generator_surfaces_as_called_process_error(self, cli: _CliHarness) -> None:
-        """A non-zero child aborts before the infra generator or the re-check run."""
+        """A non-zero child aborts before the next generator or the re-check run."""
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
         cli.with_api_catalogue()
-        cli.with_generation_env()
         cli.child_returncode = 3
         with pytest.raises(subprocess.CalledProcessError) as exc:
             cli.main()
@@ -997,7 +775,6 @@ class TestCliGeneration:
         cli.with_api_catalogue()
         (infra / "global-stack.png").unlink()
         (infra / "global-stack.dot").write_text("digraph {}\n", encoding="utf-8")
-        cli.with_generation_env()
         with pytest.raises(RuntimeError) as exc:
             cli.main()
         assert str(exc.value) == (

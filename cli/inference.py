@@ -26,14 +26,12 @@ from .aws_client import get_aws_client
 from .config import GCOConfig, get_config
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-19T14:17:34Z
-# Generated from Git commit: d0db0066b3e8f603134a252ab3753efd40d90493
 # Flowchart(s) generated from this file:
 #   * ``InferenceManager.deploy`` -> ``diagrams/code_diagrams/cli/inference.InferenceManager_deploy.html``
 #     (PNG: ``diagrams/code_diagrams/cli/inference.InferenceManager_deploy.png``)
 #   * ``InferenceManager.canary_deploy`` -> ``diagrams/code_diagrams/cli/inference.InferenceManager_canary_deploy.html``
 #     (PNG: ``diagrams/code_diagrams/cli/inference.InferenceManager_canary_deploy.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -485,7 +483,7 @@ class InferenceManager:
         validate_mooncake_spec(block)
         return block
 
-    def deploy(
+    def deploy(  # noqa: C901 - predates the complexity limit
         self,
         endpoint_name: str,
         image: str | None = None,
@@ -524,7 +522,7 @@ class InferenceManager:
 
         Args:
             endpoint_name: Unique name for the endpoint
-            image: Container image (e.g. vllm/vllm-openai:v0.32.0). Optional
+            image: Container image (e.g. ``vllm/vllm-openai:<tag>``). Optional
                 when ``mooncake_mode`` is set: a disaggregated/store deploy
                 with no image falls back to the default upstream
                 Mooncake-enabled vLLM image. A plain deploy still requires an

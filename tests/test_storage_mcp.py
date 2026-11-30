@@ -1,4 +1,8 @@
-"""MCP confinement and cancellation tests for local S3 storage sync."""
+"""S3 storage MCP wrappers and shared local-path confinement — model-upload
+versus sync gating, short-path resolution beneath `GCO_STORAGE_LOCAL_ROOT`,
+identity-bound sync contracts, traversal/symlink rejection, `--` argv
+boundaries, and async CLI cancellation handling.
+"""
 
 from __future__ import annotations
 
@@ -15,12 +19,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-MCP_ROOT = Path(__file__).resolve().parents[1] / "gco_mcp"
-if str(MCP_ROOT) not in sys.path:
-    sys.path.insert(0, str(MCP_ROOT))
+from gco_mcp import (
+    cli_runner,
+    local_data,
+)
 
-import cli_runner  # noqa: E402
-import local_data  # noqa: E402
+MCP_ROOT = Path(__file__).resolve().parents[1] / "gco_mcp"
 
 
 class _FakeMCP:
@@ -85,15 +89,25 @@ def _load_storage_tool(
     )
     server = ModuleType("server")
     server.mcp = _FakeMCP()  # type: ignore[attr-defined]
-    name = f"_gco_mcp_storage_test_{id(runner)}"
+    # A stand-in for the ``gco_mcp`` package: storage.py's relative imports
+    # resolve inside it, to the stubs above and the real local_data.
+    package = f"_gco_mcp_storage_test_{id(runner)}"
+    root = ModuleType(package)
+    root.__path__ = []  # type: ignore[attr-defined]
+    tools = ModuleType(f"{package}.tools")
+    tools.__path__ = []  # type: ignore[attr-defined]
+    name = f"{package}.tools.storage"
     spec = importlib.util.spec_from_file_location(name, MCP_ROOT / "tools" / "storage.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     replacements = {
-        "cli_runner": runner,
-        "audit": audit,
-        "feature_flags": flags,
-        "server": server,
+        package: root,
+        f"{package}.tools": tools,
+        f"{package}.cli_runner": runner,
+        f"{package}.audit": audit,
+        f"{package}.feature_flags": flags,
+        f"{package}.local_data": local_data,
+        f"{package}.server": server,
         name: module,
     }
     with patch.dict(sys.modules, replacements):
@@ -359,12 +373,12 @@ class TestAsyncCliRunner:
         gco.unlink()
         with (
             patch.object(cli_runner.sys, "executable", str(executable)),
-            patch("cli_runner.shutil.which", return_value="/usr/local/bin/gco"),
+            patch("gco_mcp.cli_runner.shutil.which", return_value="/usr/local/bin/gco"),
         ):
             assert cli_runner._gco_executable() == "/usr/local/bin/gco"
         with (
             patch.object(cli_runner.sys, "executable", str(executable)),
-            patch("cli_runner.shutil.which", return_value=None),
+            patch("gco_mcp.cli_runner.shutil.which", return_value=None),
         ):
             assert cli_runner._gco_executable() == "gco"
 
@@ -372,7 +386,7 @@ class TestAsyncCliRunner:
         # Path checks live in the tools (local_data confinement for storage);
         # the runner hands every argument to the CLI unchanged.
         completed = subprocess.CompletedProcess([], 0, stdout='{"ok": true}', stderr="")
-        with patch("cli_runner.subprocess.run", return_value=completed) as run:
+        with patch("gco_mcp.cli_runner.subprocess.run", return_value=completed) as run:
             result = cli_runner._run_cli("storage", "sync", "../outside")
         assert json.loads(result) == {"ok": True}
         assert run.call_args.args[0][-1] == "../outside"
@@ -405,7 +419,7 @@ class TestAsyncCliRunner:
     ) -> None:
         async def run() -> str:
             with patch(
-                "cli_runner.asyncio.create_subprocess_exec", AsyncMock(return_value=process)
+                "gco_mcp.cli_runner.asyncio.create_subprocess_exec", AsyncMock(return_value=process)
             ):
                 return await cli_runner._run_cli_async("storage", "list")
 
@@ -416,7 +430,7 @@ class TestAsyncCliRunner:
         async def run() -> str:
             process = _FakeProcess(stdout=constant)
             with patch(
-                "cli_runner.asyncio.create_subprocess_exec",
+                "gco_mcp.cli_runner.asyncio.create_subprocess_exec",
                 AsyncMock(return_value=process),
             ):
                 return await cli_runner._run_cli_async("storage", "list")
@@ -428,7 +442,7 @@ class TestAsyncCliRunner:
     def test_async_runner_passes_dot_segments_through_and_reports_missing_cli(self) -> None:
         async def passthrough() -> tuple[str, AsyncMock]:
             spawn = AsyncMock(return_value=_FakeProcess(stdout=b'{"ok": true}'))
-            with patch("cli_runner.asyncio.create_subprocess_exec", spawn):
+            with patch("gco_mcp.cli_runner.asyncio.create_subprocess_exec", spawn):
                 return await cli_runner._run_cli_async("storage", "../outside"), spawn
 
         result, spawn = asyncio.run(passthrough())
@@ -437,7 +451,7 @@ class TestAsyncCliRunner:
 
         async def missing() -> str:
             with patch(
-                "cli_runner.asyncio.create_subprocess_exec",
+                "gco_mcp.cli_runner.asyncio.create_subprocess_exec",
                 AsyncMock(side_effect=FileNotFoundError),
             ):
                 return await cli_runner._run_cli_async("storage", "list")
@@ -449,7 +463,7 @@ class TestAsyncCliRunner:
 
         async def run() -> str:
             with patch(
-                "cli_runner.asyncio.create_subprocess_exec", AsyncMock(return_value=process)
+                "gco_mcp.cli_runner.asyncio.create_subprocess_exec", AsyncMock(return_value=process)
             ):
                 return await cli_runner._run_cli_async(
                     "storage",
@@ -468,7 +482,7 @@ class TestAsyncCliRunner:
 
         async def run() -> None:
             with patch(
-                "cli_runner.asyncio.create_subprocess_exec", AsyncMock(return_value=process)
+                "gco_mcp.cli_runner.asyncio.create_subprocess_exec", AsyncMock(return_value=process)
             ):
                 task = asyncio.create_task(cli_runner._run_cli_async("storage", "list"))
                 await asyncio.sleep(0)

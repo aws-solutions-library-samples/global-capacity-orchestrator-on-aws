@@ -1,4 +1,16 @@
-"""The enabled flags the regional stack reads from the raw cdk.json context.
+"""The enabled flags the stacks read from the raw context (`queue_processor`,
+`drift_detection`, `mcp_server`, `volcano_image_mirror`, the optional `helm`
+charts, `images.replication`), which earlier releases read by truthiness:
+`read_block_flag` (absent block or key reads as the default, JSON booleans as
+they are, `"true"` as true with a deprecation warning, any other string fails
+saying the setting has been on, or off for `""`, and what `false` deletes;
+numbers, `null` and scalar blocks fail; `helm.argocd` / `helm.slurm` make no
+claim about the past), `ConfigLoader` validating every flag the same way
+(mandatory charts' toggles unread, Argo CD left to its own validator), the
+top-level `_explicit_context_bool` delegating to `parse_bool_flag` with a
+`ValueError`, and each stack site (`_helm_chart_enabled`, the queue processor,
+the Volcano mirror, drift detection, the MCP role) failing on `"false"` and
+enabling on `"true"`.
 
 ``queue_processor.enabled``, ``drift_detection.enabled``,
 ``mcp_server.enabled``, ``volcano_image_mirror.enabled`` and the optional
@@ -34,7 +46,8 @@ from gco.enablement_overrides import HELM_CHART_CONFIG_KEYS
 from gco.stacks import regional_stack as rs
 from gco.stacks.regional_stack import GCORegionalStack
 from tests._minimal_cdk_context import minimal_context
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 #: Every flag ConfigLoader validates itself (helm.argocd and helm.slurm are
 #: left to their blocks' own validators).
@@ -239,7 +252,7 @@ class TestStackSites:
         with pytest.raises(ConfigValidationError, match=r"^drift_detection\.enabled must"):
             create(_stub_stack({"drift_detection": {"enabled": "false"}}))
         with (
-            patch("gco.stacks.regional_stack.kms.Key", side_effect=_Stop) as key,
+            patch("gco.stacks.regional.monitoring.kms.Key", side_effect=_Stop) as key,
             pytest.raises(_Stop),
         ):
             create(_stub_stack({"drift_detection": {"enabled": "true"}}))
@@ -269,7 +282,7 @@ class TestStackSites:
             patch.object(
                 GCORegionalStack,
                 "_create_helm_installer_lambda",
-                TestRegionalStackSynthesis._mock_helm_installer,
+                _RegionalStackSynthesisFixtures._mock_helm_installer,
             ),
         ):
             GCORegionalStack(

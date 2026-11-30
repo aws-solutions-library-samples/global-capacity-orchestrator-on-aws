@@ -1,4 +1,20 @@
-"""Tests for the semantic-progress judge tool wrapper.
+"""Tests for the semantic-progress judge tool wrapper. The tool-wrapper surface
+in `gco_mcp/tools/semantic_progress.py`, exercised against a stub sampling
+backend (no live LLM). Covers the success path (canonical shape with finite
+`progress_score`, provenance outside `metrics`, exactly-once `sample()`,
+`"<backend>:<model>"` source identifier preserving embedded colons, MCP vs
+Bedrock backend provenance, out-of-range clamp keeping the pre-clamp
+`raw_score`), one failure-class assertion per stable code
+(`invalid_output_name`, `missing_directive`, `no_sampling_backend`,
+`sampling_transport_error`, `invalid_model_score` — each returns an envelope
+and nothing escapes the tool), flag-gated registration (absent default-off,
+present under the per-tool flag or the `GCO_ENABLE_ALL_TOOLS` umbrella,
+gating-prefixed description and `{"safe","metrics"}` tags), and Hypothesis
+property tests for the determinism boundary (fixed inputs + fixed `sample()` →
+identical result) and tool-registry determinism (repeated `_list_tools()` is
+stable and gates the judge exactly). Module-scope helpers force-unregister the
+gated tool on teardown so registration never leaks into sibling tool-count
+snapshots.
 
 The pure ``mission_judge`` package is exercised in isolation by its sibling
 test modules; this file pins down the *tool* surface in
@@ -30,7 +46,6 @@ import importlib
 import json
 import os
 import sys
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 from unittest.mock import patch
@@ -39,13 +54,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that here
-# so the tool wrapper and the pure ``mission_judge`` package import the same way
-# they do in production, matching the convention used by the sibling tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.sampling import SamplingTransportError
-from mission_judge.shape import ErrorCode, is_finite_float
+from gco_mcp.mission.sampling import SamplingTransportError
+from gco_mcp.mission_judge.shape import ErrorCode, is_finite_float
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -58,7 +68,7 @@ _FLAG = "GCO_ENABLE_SEMANTIC_PROGRESS"
 _UMBRELLA = "GCO_ENABLE_ALL_TOOLS"
 
 # The dotted import path and registered name of the tool under test.
-_TOOL_IMPORT = "tools.semantic_progress"
+_TOOL_IMPORT = "gco_mcp.tools.semantic_progress"
 _TOOL_NAME = "metrics_semantic_progress"
 
 # The literal prefix the registered tool's description must begin with, and the
@@ -181,7 +191,7 @@ def force_unregister_judge() -> None:
     snapshot. Failures are suppressed so teardown is best-effort.
     """
     with contextlib.suppress(Exception):
-        import server
+        from gco_mcp import server
 
         server.mcp.local_provider.remove_tool(_TOOL_NAME)
 
@@ -194,7 +204,7 @@ def registered_tools() -> dict[str, Any]:
     expose the handful of synthetic entry-point tools regardless of what is
     registered. The underlying registry is what these tests assert against.
     """
-    import server
+    from gco_mcp import server
 
     tools = asyncio.run(server.mcp._list_tools())
     return {t.name: t for t in tools}

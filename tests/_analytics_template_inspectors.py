@@ -1,4 +1,8 @@
-"""Template inspectors for the analytics-environment property tests.
+"""Template inspectors for the analytics-environment property tests. Small
+library of template-walk helpers (`find_sagemaker_role`, `find_studio_bucket`,
+`collect_role_statements`, `extract_cluster_shared_grant`) used across the
+analytics stack assertions; consolidates the boilerplate that earlier
+iterations inlined into every test class
 
 Four pure helpers over a synthesized CloudFormation template dict:
 

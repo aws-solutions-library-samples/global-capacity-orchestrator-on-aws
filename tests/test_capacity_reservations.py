@@ -18,6 +18,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from cli.config import GCOConfig
+from tests._aws import client_error
 
 
 class TestListCapacityReservations:
@@ -1255,9 +1256,7 @@ def test_reservation_check_table_lists_each_region_when_several_are_checked():
 
 
 def _denied(code: str = "UnauthorizedOperation") -> ClientError:
-    return ClientError(
-        {"Error": {"Code": code, "Message": "not authorized"}}, "DescribeCapacityReservations"
-    )
+    return client_error(code, message="not authorized", operation="DescribeCapacityReservations")
 
 
 def _checker_with_reservations(by_region: dict):

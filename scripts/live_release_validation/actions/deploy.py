@@ -8,7 +8,7 @@ from typing import Any
 
 from ..cleanup.local_images import prune_local_cdk_asset_images_safely
 from ..constants import (
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
 )
 from ..inventory import (
     describe_stack,
@@ -20,15 +20,15 @@ from ..ownership.ecr import (
     _record_ecr_repository_creation,
 )
 from ..ownership.kms import (
-    _checkpoint_retained_kms_keys,
+    checkpoint_retained_kms_keys,
 )
 from ..ownership.stacks import (
     _authorize_owned_stack,
-    _owned_stack_record,
     _prepared_change_set_authority,
-    _reconcile_stack_ownership,
     _record_prepared_stack_identity,
     _record_stack_identity,
+    owned_stack_record,
+    reconcile_stack_ownership,
 )
 
 
@@ -95,7 +95,7 @@ def action_deploy(ctx: RunContext) -> dict[str, Any]:
     expected_stack_ids = {
         name: (
             str(record["stack_id"])
-            if (record := _owned_stack_record(ctx, str(region), name)) is not None
+            if (record := owned_stack_record(ctx, str(region), name)) is not None
             else None
         )
         for name, region in ctx.checkpoint.state["target_stack_regions"].items()
@@ -105,7 +105,7 @@ def action_deploy(ctx: RunContext) -> dict[str, Any]:
     try:
         overall, successful, failed = ctx.stack_manager.deploy_orchestrated(
             require_approval=False,
-            tags={_RUN_STACK_TAG: ctx.settings.run_id},
+            tags={RUN_STACK_TAG: ctx.settings.run_id},
             progress="events",
             on_stack_start=on_start,
             on_stack_complete=on_complete,
@@ -126,10 +126,10 @@ def action_deploy(ctx: RunContext) -> dict[str, Any]:
             on_ecr_repository_created=on_repository_created,
         )
     finally:
-        _reconcile_stack_ownership(ctx)
+        reconcile_stack_ownership(ctx)
         _checkpoint_new_ecr_repositories(ctx)
         _checkpoint_new_ecr_images(ctx)
-        _checkpoint_retained_kms_keys(ctx)
+        checkpoint_retained_kms_keys(ctx)
         # Published asset images have no further local use; reclaim the disk
         # they occupy so successive runs cannot fill the host (which fails an
         # image build mid-deploy and then the checkpoint write cleanup needs).

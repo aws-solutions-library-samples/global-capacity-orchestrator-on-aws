@@ -1,5 +1,8 @@
 """
-Tests for the GitHub OIDC provider CDK stack (.github/oidc_provider/).
+Tests for the GitHub OIDC provider CDK stack (.github/oidc_provider/). GitHub
+OIDC provider CDK stack — synthesis, provider config, mutable and immutable
+repository subject prefixes, branch/wildcard trust, prefix/name validation, IAM
+policy actions, role properties, and `policy.json` validation
 
 Verifies that the standalone stack synthesizes correctly and produces
 the expected IAM resources with proper trust policies and permissions.

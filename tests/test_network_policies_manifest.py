@@ -1,5 +1,22 @@
 """
-The network posture GCO ships, pinned to the manifests that implement it.
+The network posture pinned to `03-network-policies.yaml`: default-deny ingress
+in `gco-system`/`gco-jobs`/`gco-inference`, every platform Deployment admitted
+on exactly the TLS port its sidecar serves by a source-less rule (8443 API
+sidecars, 9443 for the inference monitor's metrics sidecar matching the
+PodMonitor, with the plaintext listeners on pod loopback), DNS on 53 to any
+resolver in all three namespaces (Auto Mode node-local DNS), `gco-jobs`
+same-namespace allow + HTTPS-anywhere + in-VPC `vpc_endpoint_cidrs` egress with
+no other all-pods Egress isolator, the retired VPC-endpoint-only and Ray-only
+rules gone and in the applier's legacy sweep, the `gco-inference` proxy-only
+isolation on the model pods' TLS sidecar port 8443 (no cross-namespace rule
+reaches any other model port), a NetworkPolicy evaluator over every shipped
+policy (and the inference monitor's copies of its four rules) proving each
+Service the monitor renders (classic, canary, prefill, decode, PD proxy, store,
+Mooncake master) admits exactly its documented clients, the model servers' own
+ports only other model pods, and any other `gco-inference` pod nobody, the
+`06-network-policy-controller.yaml` enforcement ConfigMap (both documented
+keys, rendered by the regional stack, applied by kind CI), and the
+`{{VPC_ENDPOINT_CIDR_BLOCKS}}` substitution replay.
 
 ``lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`` is the
 single source of truth for three namespaces:
@@ -36,11 +53,13 @@ import pytest
 import yaml
 from kubernetes import client
 
+from tests._regional_stack_sources import regional_stack_source
+
 MANIFESTS_DIR = Path("lambda/kubectl-applier-simple/manifests")
 NETPOL_MANIFEST_PATH = MANIFESTS_DIR / "03-network-policies.yaml"
 CONTROLLER_MANIFEST_PATH = MANIFESTS_DIR / "06-network-policy-controller.yaml"
 
-# Placeholder as used by kubectl-applier Lambda substitution (see regional_stack.py).
+# Placeholder as used by kubectl-applier Lambda substitution (see gco/stacks/regional/manifests.py).
 CIDR_PLACEHOLDER = "{{VPC_ENDPOINT_CIDR_BLOCKS}}"
 
 #: gco-system Deployments and the ports the kubelet probes / other pods call.
@@ -55,7 +74,7 @@ PLATFORM_INGRESS_PORTS = {
 
 def _render_cidr_block_substitution(cidrs: list[str]) -> str:
     """
-    Replicates the substitution logic from gco/stacks/regional_stack.py so the
+    Replicates the substitution logic from gco/stacks/regional/manifests.py so the
     test exercises the same string transformation performed at deploy time.
 
     The placeholder sits at 8-space indentation in the manifest, so the first
@@ -1081,7 +1100,7 @@ class TestEnforcementSwitch:
         }
 
     def test_regional_stack_renders_the_switch_from_config(self):
-        source = (Path("gco/stacks/regional_stack.py")).read_text(encoding="utf-8")
+        source = regional_stack_source()
         assert '"{{NETWORK_POLICY_ENFORCEMENT}}"' in source
         # Read like every other eks_cluster key: with the loader's default, so a
         # partial block (test fakes, hand-written context) still renders "true".
@@ -1100,7 +1119,7 @@ class TestEnforcementSwitch:
 class TestCdkSubstitutionLogic:
     """
     Verify the `{{VPC_ENDPOINT_CIDR_BLOCKS}}` substitution logic from
-    regional_stack.py produces valid YAML when applied to the placeholder.
+    gco/stacks/regional/manifests.py produces valid YAML when applied to the placeholder.
     """
 
     def test_raw_manifest_contains_placeholder(self, raw_manifest):
@@ -1169,7 +1188,7 @@ class TestCdkSubstitutionLogic:
 
     def test_substitution_single_cidr_matches_default(self, raw_manifest):
         """
-        The default fallback in regional_stack.py is ["10.0.0.0/16"]. Verify
+        The default fallback in gco/stacks/regional/manifests.py is ["10.0.0.0/16"]. Verify
         that specific substitution renders exactly one ipBlock.
         """
         docs = _substitute_and_load(raw_manifest, ["10.0.0.0/16"])

@@ -1,4 +1,12 @@
 """``gco.k8s_objects`` narrows the Optional fields of kubernetes-client models.
+`gco/k8s_objects.py`, the narrowing the services apply to kubernetes client
+37's Optional-typed models: `present` returns a `metadata` / `spec` / `status`
+field that is set and raises `ObjectShapeError` naming the field when it is
+`None` (a `None` check, so an empty map or a zero count passes), `json_object`
+returns the `dict` a custom-objects answer is and names the answer and the
+offending type when it is anything else, the error stays a `ValueError` so the
+services' generic `except Exception` handlers keep catching it, and the module
+stays standard-library only (every service image copies `gco/` wholesale).
 
 kubernetes client 37 types ``metadata``, ``spec`` and ``status`` as Optional
 on every model. On an object the API server returns they are never absent, so

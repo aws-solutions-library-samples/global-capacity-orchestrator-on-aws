@@ -1,6 +1,5 @@
 """NodePool commands."""
 
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -9,6 +8,7 @@ import click
 
 from ..config import GCOConfig
 from ..ephemeral_bastion import DEFAULT_TTL_MINUTES
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -20,7 +20,10 @@ def nodepools(config: Any) -> None:
     """Manage Karpenter NodePools with ODCR/Capacity Reservation support."""
 
 
-_CLUSTER_HELP = "EKS cluster name (defaults to <project_name>-<region>)"
+_CLUSTER_HELP = (
+    "EKS cluster whose node role, subnets and security group the NodeClass uses "
+    "(defaults to <project_name>-<region>)"
+)
 _OUTPUT_FILE_HELP = "Write the manifest to this file instead of printing it"
 
 
@@ -57,7 +60,7 @@ def _write_or_print_manifest(
     "--instance-type",
     "-i",
     multiple=True,
-    help="Instance types (can specify multiple)",
+    help="Instance types (can specify multiple; without one, any amd64 type the reservation offers)",
 )
 @click.option("--max-nodes", default=100, help="Maximum nodes in pool")
 @click.option("--fallback-on-demand", is_flag=True, help="Fall back to on-demand if ODCR exhausted")
@@ -125,8 +128,7 @@ def create_odcr_nodepool(
         _write_or_print_manifest(config, formatter, manifest, output_file)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create ODCR NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create ODCR NodePool: {e}") from e
 
 
 @nodepools.command("create-capacity-block")
@@ -142,7 +144,7 @@ def create_odcr_nodepool(
     "--instance-type",
     "-i",
     multiple=True,
-    help="Instance types (can specify multiple)",
+    help="Instance types (can specify multiple; without one, any amd64 type the reservation offers)",
 )
 @click.option("--max-nodes", default=100, help="Maximum nodes in pool")
 @click.option(
@@ -213,8 +215,7 @@ def create_capacity_block_nodepool(
         _write_or_print_manifest(config, formatter, manifest, output_file)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create Capacity Block NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create Capacity Block NodePool: {e}") from e
 
 
 def _api_server_options(func: Any) -> Any:
@@ -238,7 +239,8 @@ def _api_server_options(func: Any) -> Any:
         help=(
             "Reach the private API endpoint through an SSM-managed instance: an instance "
             "id, or 'auto' to provision a self-terminating ephemeral bastion and tear it "
-            "down afterwards. Used whenever private endpoint access is on."
+            "down afterwards (requires the Session Manager plugin). Used whenever private "
+            "endpoint access is on."
         ),
     )(func)
     return func
@@ -311,8 +313,7 @@ def delete_nodepool(
         if deleted.get("nodeclass"):
             formatter.print_info(f"Deleted NodeClass {deleted['nodeclass']}")
     except Exception as e:
-        formatter.print_error(f"Failed to delete NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete NodePool: {e}") from e
 
 
 @nodepools.command("list")
@@ -341,8 +342,7 @@ def list_nodepools(
 
     try:
         if not region and not cluster:
-            formatter.print_error("Either --region or --cluster is required")
-            sys.exit(1)
+            raise GCOError("Either --region or --cluster is required")
 
         cluster_name = cluster or f"{config.project_name}-{region}"
         target_region = region or config.default_region
@@ -358,9 +358,10 @@ def list_nodepools(
 
         formatter.print(nodepools_list)
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to list NodePools: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list NodePools: {e}") from e
 
 
 @nodepools.command("describe")
@@ -401,11 +402,11 @@ def describe_nodepool(
             nodepool = describe_cluster_nodepool(cluster_name, region, nodepool_name, **route)
 
         if not nodepool:
-            formatter.print_error(f"NodePool {nodepool_name} not found")
-            sys.exit(1)
+            raise GCOError(f"NodePool {nodepool_name} not found")
 
         formatter.print(nodepool)
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to describe NodePool: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to describe NodePool: {e}") from e

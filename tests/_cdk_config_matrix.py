@@ -1,4 +1,9 @@
-"""Shared ``cdk.json`` configuration matrix.
+"""Shared ``cdk.json`` configuration matrix. The canonical list of `cdk.json`
+configuration overlays (default, multi-region, single-region and split
+control-plane topologies, feature toggles, thresholds, helm matrix, analytics
+fixtures). Imported by both `tests/test_cdk_synthesis_matrix.py` and
+`tests/test_nag_compliance.py` so the two iterate over the same set. See the
+[CDK Configuration Matrix](#cdk-configuration-matrix) section.
 
 Single source of truth for ``tests/test_nag_compliance.py`` and
 ``tests/test_cdk_synthesis_matrix.py``. Both need to iterate over

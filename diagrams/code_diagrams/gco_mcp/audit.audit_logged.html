@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T00:26:15Z">
-        <meta name="gco-source-commit" content="b6581899649d40769798e294f2ea42237f493c03">
-        <meta name="gco-flow-digest" content="7699a9c18c039aad">
+        <meta name="gco-source-digest" content="a2dc29d5ec4256097e9527a6c4fd8cb9cd372a354fa2b34709c85c0065e8d4f8">
         <title>MCP audit_logged decorator (sync + async dispatch, Context capture)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,86 +206,86 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op1497=>operation: 'Decorator that emits structured JSON audit entries for tool invocations.\n\n    Dispatches on ``inspect.iscoroutinefunction(func)``: async tools get an\n    async wrapper that ``await``s the call, sync tools keep the existing\n    sync path. Both wrappers share ``_build_audit_entry``. A call that is\n    cancelled or interrupted is recorded with status ``cancelled`` before\n    the exception propagates.\n    '
-cond1500=>condition: if inspect.iscoroutinefunction(func)
-st1505=>start: start async_wrapper
-io1507=>inputoutput: input:
-op1510=>operation: start = time.time()
-op1512=>operation: sanitized_args = _sanitize_arguments(kwargs)
-op1515=>operation: result = await func(*args, **kwargs)
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Decorator that emits structured JSON audit entries for tool invocations.\n\n    Dispatches on ``inspect.iscoroutinefunction(func)``: async tools get an\n    async wrapper that ``await``s the call, sync tools keep the existing\n    sync path. Both wrappers share ``_build_audit_entry``. A call that is\n    cancelled or interrupted is recorded with status ``cancelled`` before\n    the exception propagates.\n    '
+cond5=>condition: if inspect.iscoroutinefunction(func)
+st10=>start: start async_wrapper
+io12=>inputoutput: input:
+op15=>operation: start = time.time()
+op17=>operation: sanitized_args = _sanitize_arguments(kwargs)
+op20=>operation: result = await func(*args, **kwargs)
 duration_ms = (time.time() - start) * 1000
 audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, 'success', duration_ms, None, result)))
 return result
-cond1514=>condition: exception raised?
-cond1517=>condition: except Exception as e
-op1521=>operation: duration_ms = (time.time() - start) * 1000
-sub1523=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, 'error', duration_ms, str(e), None)))
-sub1525=>subroutine: raise
-cond1527=>condition: except BaseException as e
-op1531=>operation: duration_ms = (time.time() - start) * 1000
-sub1533=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, _interrupted_status(e), duration_ms, str(e) or type(e).__name__, None)))
-sub1535=>subroutine: raise
-e1540=>end: end async_wrapper
-io1546=>inputoutput: output: async_wrapper
-e1544=>end: end function return
-st1553=>start: start sync_wrapper
-io1555=>inputoutput: input:
-op1558=>operation: start = time.time()
-op1560=>operation: sanitized_args = _sanitize_arguments(kwargs)
-op1563=>operation: result = func(*args, **kwargs)
+cond19=>condition: exception raised?
+cond22=>condition: except Exception as e
+op26=>operation: duration_ms = (time.time() - start) * 1000
+sub28=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, 'error', duration_ms, str(e), None)))
+sub30=>subroutine: raise
+cond32=>condition: except BaseException as e
+op36=>operation: duration_ms = (time.time() - start) * 1000
+sub38=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, _interrupted_status(e), duration_ms, str(e) or type(e).__name__, None)))
+sub40=>subroutine: raise
+e45=>end: end async_wrapper
+io51=>inputoutput: output: async_wrapper
+e49=>end: end function return
+st58=>start: start sync_wrapper
+io60=>inputoutput: input:
+op63=>operation: start = time.time()
+op65=>operation: sanitized_args = _sanitize_arguments(kwargs)
+op68=>operation: result = func(*args, **kwargs)
 duration_ms = (time.time() - start) * 1000
 audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, 'success', duration_ms, None, result)))
 return result
-cond1562=>condition: exception raised?
-cond1565=>condition: except Exception as e
-op1569=>operation: duration_ms = (time.time() - start) * 1000
-sub1571=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, 'error', duration_ms, str(e), None)))
-sub1573=>subroutine: raise
-cond1575=>condition: except BaseException as e
-op1579=>operation: duration_ms = (time.time() - start) * 1000
-sub1581=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, _interrupted_status(e), duration_ms, str(e) or type(e).__name__, None)))
-sub1583=>subroutine: raise
-e1588=>end: end sync_wrapper
-io1594=>inputoutput: output: sync_wrapper
-e1592=>end: end function return
+cond67=>condition: exception raised?
+cond70=>condition: except Exception as e
+op74=>operation: duration_ms = (time.time() - start) * 1000
+sub76=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, 'error', duration_ms, str(e), None)))
+sub78=>subroutine: raise
+cond80=>condition: except BaseException as e
+op84=>operation: duration_ms = (time.time() - start) * 1000
+sub86=>subroutine: audit_logger.info(json.dumps(_build_audit_entry(func.__name__, sanitized_args, _interrupted_status(e), duration_ms, str(e) or type(e).__name__, None)))
+sub88=>subroutine: raise
+e93=>end: end sync_wrapper
+io99=>inputoutput: output: sync_wrapper
+e97=>end: end function return
 
-op1497->cond1500
-cond1500(yes)->st1505
-st1505->io1507
-io1507->op1510
-op1510->op1512
-op1512->op1515
-op1515->cond1514
-cond1514(yes)->cond1517
-cond1517(yes)->op1521
-op1521->sub1523
-sub1523->sub1525
-cond1517(no)->cond1527
-cond1527(yes)->op1531
-op1531->sub1533
-sub1533->sub1535
-cond1527(no)->e1540
-e1540->io1546
-io1546->e1544
-cond1514(no)->e1540
-cond1500(no)->st1553
-st1553->io1555
-io1555->op1558
-op1558->op1560
-op1560->op1563
-op1563->cond1562
-cond1562(yes)->cond1565
-cond1565(yes)->op1569
-op1569->sub1571
-sub1571->sub1573
-cond1565(no)->cond1575
-cond1575(yes)->op1579
-op1579->sub1581
-sub1581->sub1583
-cond1575(no)->e1588
-e1588->io1594
-io1594->e1592
-cond1562(no)->e1588
+op2->cond5
+cond5(yes)->st10
+st10->io12
+io12->op15
+op15->op17
+op17->op20
+op20->cond19
+cond19(yes)->cond22
+cond22(yes)->op26
+op26->sub28
+sub28->sub30
+cond22(no)->cond32
+cond32(yes)->op36
+op36->sub38
+sub38->sub40
+cond32(no)->e45
+e45->io51
+io51->e49
+cond19(no)->e45
+cond5(no)->st58
+st58->io60
+io60->op63
+op63->op65
+op65->op68
+op68->cond67
+cond67(yes)->cond70
+cond70(yes)->op74
+op74->sub76
+sub76->sub78
+cond70(no)->cond80
+cond80(yes)->op84
+op84->sub86
+sub86->sub88
+cond80(no)->e93
+e93->io99
+io99->e97
+cond67(no)->e93
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -297,18 +295,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T00:26:15Z -->
-        <!-- Generated from Git commit: b6581899649d40769798e294f2ea42237f493c03 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T00:26:15Z">2026-11-19T00:26:15Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>b6581899649d40769798e294f2ea42237f493c03</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>7699a9c18c039aad</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

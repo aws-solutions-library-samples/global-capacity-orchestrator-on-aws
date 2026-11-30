@@ -1,4 +1,6 @@
-"""Unit tests for :mod:`tests._lambda_imports`.
+"""Contract tests for the `tests/_lambda_imports.py` helper — unique module
+naming, fresh-load semantics, collateral module cleanup when `shared_dirs` is
+used, input validation against path traversal
 
 The helper is infrastructure that several other test files lean on.
 Breaking it silently would break fixture isolation across Lambda
@@ -10,8 +12,13 @@ Covered:
 - Every call produces a freshly-exec'd module (no session-wide cache).
 - ``shared_dirs`` resolves cross-module imports (handler.py importing
   ``proxy_utils`` from a sibling lambda dir).
+- A module imports the files beside it, as it does from Lambda's task
+  root (a handler's ``eks_bearer_token.py``), even when another load
+  cached a module of that name, and ``shared_dirs`` still take
+  precedence over those checked-in copies.
 - Collateral modules imported via ``shared_dirs`` are removed from
-  ``sys.modules`` after the load so they don't leak into later loads.
+  ``sys.modules`` after the load so they don't leak into later loads,
+  and so are a standalone handler's sibling modules.
 - Standalone loads (no ``shared_dirs``) don't touch unrelated
   ``sys.modules`` entries — third-party globals like ``boto3`` stay
   where they are.
@@ -21,12 +28,17 @@ Covered:
 
 from __future__ import annotations
 
+import inspect
 import re
 import sys
+import types
+from pathlib import Path
 
 import pytest
 
 from tests._lambda_imports import load_lambda_module
+
+_LAMBDA_ROOT = Path(__file__).resolve().parent.parent / "lambda"
 
 
 class TestUniqueModuleNaming:
@@ -77,6 +89,43 @@ class TestSharedDirsResolution:
         b = load_lambda_module("api-gateway-proxy", shared_dirs=["proxy-shared"])
         assert hasattr(a, "lambda_handler")
         assert hasattr(b, "lambda_handler")
+
+
+class TestOwnDirectoryResolution:
+    """A module imports the files packaged beside it, as from Lambda's task root."""
+
+    @pytest.mark.parametrize("lambda_dir", ["ga-registration", "helm-installer"])
+    def test_a_handler_imports_its_own_copy_of_a_shared_module(self, lambda_dir):
+        sys.modules.pop("eks_bearer_token", None)
+        path_before = list(sys.path)
+
+        handler = load_lambda_module(lambda_dir)
+
+        source = Path(inspect.getsourcefile(handler.eks_bearer_token) or "")
+        assert source == _LAMBDA_ROOT / lambda_dir / "eks_bearer_token.py"
+        assert "eks_bearer_token" not in sys.modules, (
+            "a standalone load leaked its sibling module into sys.modules"
+        )
+        assert sys.path == path_before
+
+    def test_shared_dirs_take_precedence_over_a_lambdas_own_copies(self):
+        handler = load_lambda_module("api-gateway-proxy", shared_dirs=["proxy-shared"])
+
+        source = Path(inspect.getsourcefile(handler.build_target_url) or "")
+        assert source == _LAMBDA_ROOT / "proxy-shared" / "proxy_utils.py"
+
+    def test_a_cached_sibling_does_not_stand_in_for_the_handlers_own_copy(self):
+        """A test that imported another Lambda's copy by its bare name leaves it cached."""
+        stand_in = types.ModuleType("eks_bearer_token")
+        sys.modules["eks_bearer_token"] = stand_in
+        try:
+            handler = load_lambda_module("ga-registration")
+
+            source = Path(inspect.getsourcefile(handler.eks_bearer_token) or "")
+            assert source == _LAMBDA_ROOT / "ga-registration" / "eks_bearer_token.py"
+            assert sys.modules["eks_bearer_token"] is stand_in
+        finally:
+            sys.modules.pop("eks_bearer_token", None)
 
 
 class TestCollateralCleanup:

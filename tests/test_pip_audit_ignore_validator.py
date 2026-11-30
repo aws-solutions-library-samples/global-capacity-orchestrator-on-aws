@@ -1,4 +1,12 @@
-"""Tests for ``.github/scripts/check_pip_audit_ignore.py``.
+"""Pins the contract of `.github/scripts/check_pip_audit_ignore.py`, which
+gates the pip-audit job in `.github/workflows/security.yml`. Every entry in
+`.pip-audit-ignore` must carry an `exp:YYYY-MM-DD` marker; the validator fails
+the workflow when any entry is on-or-before today (inclusive — no bonus day) or
+is missing the marker entirely. Tests cover happy paths (single, multi,
+blank-line / comment skipping, missing-file-is-clean), expired-date detection
+(past dates, equal-to-today, ±1 day boundary), missing or malformed markers,
+`main()` exit codes / stdout, and a live-file check that runs the committed
+suppression file through the validator with today's date.
 
 The validator gates the pip-audit job in ``.github/workflows/security.yml``.
 These tests pin its behavior so refactors don't quietly relax the rules.

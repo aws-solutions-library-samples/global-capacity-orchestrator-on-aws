@@ -1,5 +1,10 @@
 """
-Extended tests for gco/services/health_monitor.HealthMonitor.
+Extended tests for gco/services/health_monitor.HealthMonitor. Internals the
+base suite doesn't reach — `_get_pod_counts` (active Jobs vs pending pods
+across namespaces) and `_calculate_pending_requested_resources` summing CPU /
+memory / GPU requests from pending pods, and that a failed node or pod list
+fails the whole reading (`ClusterReadError`) instead of reading as zero. Plus
+CPU / memory / GPU edge cases and node metrics caching.
 
 Covers the internals that test_health_monitor.py doesn't reach:
 _get_pod_counts (active Jobs vs pending pods across namespaces),

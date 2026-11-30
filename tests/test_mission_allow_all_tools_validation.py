@@ -19,19 +19,11 @@ dropped on account of its tag — only control membership decides exclusion.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-# Mirror the import pattern the other Mission tests use: ``gco_mcp/run_mcp.py``
-# adds ``gco_mcp/`` to ``sys.path`` at runtime, but pytest has to do it itself
-# before the import below resolves.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import validation
+from gco_mcp.mission import validation
 
 # The full tag vocabulary applied to MCP tools. Every generated registry
 # carries one tool of each tag so the expansion is exercised against the

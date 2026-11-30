@@ -1,4 +1,14 @@
-"""Floci-backed integration tests for the vector-ingest Lambda.
+"""Floci-backed integration tests for the vector-ingest Lambda. Floci emulator
+layer: the production `lambda/vector-ingest/handler.py` (loaded as Lambda loads
+it, only Bedrock stubbed) against real S3 `GetObject` and DynamoDB `PutItem`
+over the wire — markdown round-trip with typed L-of-N embedding (including a
+scientific-notation component), at-least-once redelivery overwriting via
+deterministic `doc_id`s, `.jsonl` multi-item ingestion, and a real `NoSuchKey`
+driving the per-object failure path. Since Floci 2.2.0 the stack's exact
+`UpdateTable` + `VectorIndexUpdates` call builds a real index: its declared
+fields, an ingested chunk returned by `SearchVectors` through the `INCLUDE`
+projection, the inline `source` filter, and the `ValidationException` a
+still-backfilling index answers.
 
 The handler under test is the production module from
 ``lambda/vector-ingest/handler.py``, loaded exactly as Lambda would load

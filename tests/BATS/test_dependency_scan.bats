@@ -1581,230 +1581,6 @@ EOF
     rm -f "$tmpfile"
 }
 
-# ── check_lambda_requirements_pins ──────────────────────────────────────────
-
-# Builds a synthetic repository whose central pins are boto3 1.43.85 /
-# urllib3 2.7.0 (base), kubernetes 36.0.3 (optional group), and cryptography
-# 50.0.0 (lock-only transitive), so each resolution tier can be exercised.
-_write_pin_fixture() {
-    local dir="$1"
-    mkdir -p "$dir"
-    cat > "$dir/pyproject.toml" <<'EOF'
-[project]
-name = "fixture"
-dependencies = ["boto3==1.43.85", "urllib3==2.7.0"]
-
-[project.optional-dependencies]
-runtime = ["kubernetes==36.0.3"]
-EOF
-    printf 'boto3==1.43.85\ncryptography==50.0.0\n    # via a-transitive\n' \
-        > "$dir/requirements-lock.txt"
-}
-
-@test "check_lambda_requirements_pins: the committed repository is in lockstep" {
-    # Policy lock: every Lambda copy of a centrally pinned package must equal
-    # the central version. This is the check whose absence let a boto3 bump
-    # land in pyproject and the lock while six Lambda copies stayed behind.
-    run check_lambda_requirements_pins . pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "check_lambda_requirements_pins: reports a stale pin against pyproject" {
-    tmpdir="$(mktemp -d)"
-    _write_pin_fixture "$tmpdir"
-    mkdir -p "$tmpdir/lambda/secret-rotation"
-    printf 'boto3==1.43.74\n' > "$tmpdir/lambda/secret-rotation/requirements.txt"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ "$output" = "lambda/secret-rotation/requirements.txt|boto3==1.43.74 must match pyproject.toml 1.43.85" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_lambda_requirements_pins: resolves optional groups and lock-only transitives" {
-    # A Lambda may pin a package that pyproject only names inside an optional
-    # group, or one that no pyproject entry names at all but the lock resolves
-    # exactly (cryptography). Both must still be held to the central version.
-    tmpdir="$(mktemp -d)"
-    _write_pin_fixture "$tmpdir"
-    mkdir -p "$tmpdir/lambda/tls-certificate-manager"
-    printf 'kubernetes==35.0.0\ncryptography==49.0.0\n' \
-        > "$tmpdir/lambda/tls-certificate-manager/requirements.txt"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"kubernetes==35.0.0 must match pyproject.toml optional groups 36.0.3"* ]]
-    [[ "$output" == *"cryptography==49.0.0 must match requirements-lock.txt 50.0.0"* ]]
-    [ "$(printf '%s\n' "$output" | grep -c .)" -eq 2 ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_lambda_requirements_pins: agreeing, undeclared, and comment-only files are silent" {
-    # Three tracked requirements files only document that the Lambda runtime
-    # supplies boto3, and some Lambdas pin their own dependencies that have no
-    # central copy — neither may become a permanent finding.
-    tmpdir="$(mktemp -d)"
-    _write_pin_fixture "$tmpdir"
-    mkdir -p "$tmpdir/lambda/agrees" "$tmpdir/lambda/runtime-only" "$tmpdir/lambda/own-dep"
-    printf 'boto3==1.43.85\nurllib3==2.7.0\n' > "$tmpdir/lambda/agrees/requirements.txt"
-    printf '# boto3 and botocore are provided by the Lambda runtime.\n' \
-        > "$tmpdir/lambda/runtime-only/requirements.txt"
-    printf 'some-lambda-only-package==9.9.9\n' > "$tmpdir/lambda/own-dep/requirements.txt"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_lambda_requirements_pins: skips the generated -build staging bundles" {
-    # The packaged bundles copy requirements.txt from the source directory, so
-    # including them would double-report every finding when they happen to
-    # exist locally and report nothing in CI, where they do not.
-    tmpdir="$(mktemp -d)"
-    _write_pin_fixture "$tmpdir"
-    mkdir -p "$tmpdir/lambda/helm-installer-build"
-    printf 'boto3==1.43.74\n' > "$tmpdir/lambda/helm-installer-build/requirements.txt"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_lambda_requirements_pins: an unreadable pyproject is a finding, not a pass" {
-    # pyproject.toml always exists here, so nothing coming back must surface
-    # rather than silently downgrading the check to a pass.
-    tmpdir="$(mktemp -d)"
-    mkdir -p "$tmpdir/lambda/secret-rotation"
-    printf 'boto3==1.43.74\n' > "$tmpdir/lambda/secret-rotation/requirements.txt"
-    printf '[[[not toml\n' > "$tmpdir/pyproject.toml"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ "$output" = "pyproject.toml|missing or unparseable, cannot verify Lambda pins" ]
-
-    rm -f "$tmpdir/pyproject.toml"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ "$output" = "pyproject.toml|missing or unparseable, cannot verify Lambda pins" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_lambda_requirements_pins: a missing lockfile still checks pyproject pins" {
-    # The lock is the last resolution tier; losing it must narrow coverage to
-    # the pyproject tiers rather than abandoning the check.
-    tmpdir="$(mktemp -d)"
-    _write_pin_fixture "$tmpdir"
-    rm -f "$tmpdir/requirements-lock.txt"
-    mkdir -p "$tmpdir/lambda/secret-rotation"
-    printf 'boto3==1.43.74\ncryptography==49.0.0\n' \
-        > "$tmpdir/lambda/secret-rotation/requirements.txt"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ "$output" = "lambda/secret-rotation/requirements.txt|boto3==1.43.74 must match pyproject.toml 1.43.85" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_lambda_requirements_pins: normalises names and ignores inline comments" {
-    # ``PyYAML`` and ``pyyaml`` are the same distribution under PEP 503, and a
-    # trailing comment must not become part of the version.
-    tmpdir="$(mktemp -d)"
-    _write_pin_fixture "$tmpdir"
-    mkdir -p "$tmpdir/lambda/kubectl-applier-simple"
-    printf 'Kubernetes==35.0.0  # pinned for the applier\n' \
-        > "$tmpdir/lambda/kubectl-applier-simple/requirements.txt"
-    run check_lambda_requirements_pins "$tmpdir" pyproject.toml requirements-lock.txt
-    [ "$status" -eq 0 ]
-    [ "$output" = "lambda/kubectl-applier-simple/requirements.txt|kubernetes==35.0.0 must match pyproject.toml optional groups 36.0.3" ]
-    rm -rf "$tmpdir"
-}
-
-# ── check_image_digest_consistency ──────────────────────────────────────────
-
-@test "check_image_digest_consistency: the committed tree pins every digest once" {
-    # Policy lock: an upstream tag re-push must be applied to every copy. The
-    # python-slim digest moved in a smoke manifest while a test kept the old
-    # one, and only the CI shard holding that test noticed.
-    run check_image_digest_consistency .
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "check_image_digest_consistency: two digests under one tag are reported with both files" {
-    tmpdir="$(mktemp -d)"
-    mkdir -p "$tmpdir/manifests" "$tmpdir/tests"
-    printf 'image: docker.io/library/python:3.14.7-slim@sha256:%s\n' "$(printf 'a%.0s' {1..64})" \
-        > "$tmpdir/manifests/job.yaml"
-    printf 'PINNED = "docker.io/library/python:3.14.7-slim@sha256:%s"\n' "$(printf 'b%.0s' {1..64})" \
-        > "$tmpdir/tests/test_pins.py"
-    run check_image_digest_consistency "$tmpdir"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"docker.io/library/python|tag 3.14.7-slim has 2 digests"* ]]
-    # Both sides must be named, or the reader cannot tell which to change.
-    [[ "$output" == *"manifests/job.yaml"* ]]
-    [[ "$output" == *"tests/test_pins.py"* ]]
-    rm -rf "$tmpdir"
-}
-
-@test "check_image_digest_consistency: a reference split across string literals still counts" {
-    # The stale copy that caused the incident was written as two adjacent Python
-    # literals, so a line-at-a-time matcher saw no pin at all and passed.
-    tmpdir="$(mktemp -d)"
-    mkdir -p "$tmpdir/tests"
-    printf 'image: docker.io/library/python:3.14.7-slim@sha256:%s\n' "$(printf 'a%.0s' {1..64})" \
-        > "$tmpdir/job.yaml"
-    cat > "$tmpdir/tests/test_pins.py" <<EOF
-_PINNED = (
-    "docker.io/library/python:3.14.7-slim@"
-    "sha256:$(printf 'b%.0s' {1..64})",
-)
-EOF
-    run check_image_digest_consistency "$tmpdir"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"has 2 digests"* ]]
-    rm -rf "$tmpdir"
-}
-
-@test "check_image_digest_consistency: agreeing copies and distinct tags stay silent" {
-    tmpdir="$(mktemp -d)"
-    same="$(printf 'c%.0s' {1..64})"
-    printf 'image: repo/app:1.0.0@sha256:%s\n' "$same" > "$tmpdir/a.yaml"
-    printf 'image: repo/app:1.0.0@sha256:%s\n' "$same" > "$tmpdir/b.yaml"
-    # A different tag legitimately has a different digest.
-    printf 'image: repo/app:2.0.0@sha256:%s\n' "$(printf 'd%.0s' {1..64})" > "$tmpdir/c.yaml"
-    # Bare tags are not compared at all — fixtures and prose use them freely.
-    printf 'image: repo/app:9.9.9\n' > "$tmpdir/d.yaml"
-    run check_image_digest_consistency "$tmpdir"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_image_digest_consistency: generated trees and worktrees are excluded" {
-    # Sibling git worktrees and build output hold whole copies of the tree at
-    # older commits; treating those as pins would report every image forever.
-    tmpdir="$(mktemp -d)"
-    mkdir -p "$tmpdir/.worktrees/other" "$tmpdir/cdk.out" "$tmpdir/lambda/thing-build"
-    printf 'image: repo/app:1.0.0@sha256:%s\n' "$(printf 'a%.0s' {1..64})" > "$tmpdir/a.yaml"
-    for stale in .worktrees/other/a.yaml cdk.out/a.yaml lambda/thing-build/a.yaml; do
-        printf 'image: repo/app:1.0.0@sha256:%s\n' "$(printf 'b%.0s' {1..64})" \
-            > "$tmpdir/$stale"
-    done
-    run check_image_digest_consistency "$tmpdir"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -rf "$tmpdir"
-}
-
-@test "check_image_digest_consistency: URLs and host:port pairs are not images" {
-    tmpdir="$(mktemp -d)"
-    cat > "$tmpdir/notes.md" <<'EOF'
-Reach the emulator at http://127.0.0.1:4566 and the dashboard at
-https://grafana.example.com/d/abc:1.2 — neither is an image reference.
-EOF
-    run check_image_digest_consistency "$tmpdir"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -rf "$tmpdir"
-}
-
 # ── extract_constant_value ──────────────────────────────────────────────────
 
 @test "extract_constant_value: reads LAMBDA_PYTHON_RUNTIME from real constants.py" {
@@ -1865,7 +1641,7 @@ EOF
 }
 
 @test "extract_python_string_constant: reads the immutable AWS CLI image" {
-    run extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py
+    run extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^public\.ecr\.aws/aws-cli/aws-cli:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
 }
@@ -1873,7 +1649,7 @@ EOF
 @test "extract_python_string_constant: tolerates source grammar newer than system Python" {
     [ -x /usr/bin/python3 ] || skip "/usr/bin/python3 is unavailable"
     run env PATH="/usr/bin:/bin" /bin/bash -c \
-        'source .github/scripts/lib_dependency_scan.sh; extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py'
+        'source .github/scripts/lib_dependency_scan.sh; extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py'
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^public\.ecr\.aws/aws-cli/aws-cli:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
 }
@@ -2190,44 +1966,53 @@ EOF
     rm -rf "$tmpdir"
 }
 
-# ── extract_mooncake_default_image ───────────────────────────────────────────
+# ── extract_default_images ───────────────────────────────────────────────────
 
-@test "extract_mooncake_default_image: reads the pin from cli/images.py" {
-    run extract_mooncake_default_image "cli/images.py"
+@test "extract_default_images: reads every pin from gco/stacks/default_images.json" {
+    local pins="$REPO_ROOT/gco/stacks/default_images.json"
+    run extract_default_images "$pins"
     [ "$status" -eq 0 ]
-    # A single concrete repo:tag reference (e.g. vllm/vllm-openai:vX.Y.Z).
-    [[ "$output" =~ ^[^[:space:]:]+:[^[:space:]:]+$ ]]
+    # One concrete repository:tag per pinned image, the vLLM one among them.
+    [ "${#lines[@]}" -eq "$(jq '.images | length' "$pins")" ]
+    for line in "${lines[@]}"; do
+        [[ "$line" =~ ^[^[:space:]:]+:[^[:space:]:]+$ ]]
+    done
+    [[ "$output" == *"vllm/vllm-openai:"* ]]
 }
 
-@test "extract_mooncake_default_image: parses the constant from a fixture" {
-    run bash -c '
-        source .github/scripts/lib_dependency_scan.sh
-        tmpfile="$(mktemp)"
-        cat > "$tmpfile" <<EOF
-# comment line
-_DISAGGREGATED_DEFAULT_IMAGE = "vllm/vllm-openai:v9.9.9"
+@test "extract_default_images: prints repository:tag per image, in file order" {
+    local pins="$BATS_TEST_TMPDIR/default_images.json"
+    cat > "$pins" <<'EOF'
+{"_comment": "ignored", "images": {
+  "vllm": {"repository": "vllm/vllm-openai", "tag": "v9.9.9", "description": "d"},
+  "triton": {"repository": "nvcr.io/nvidia/tritonserver", "tag": "99.01-py3", "description": "d"}
+}}
 EOF
-        extract_mooncake_default_image "$tmpfile"
-        rm -f "$tmpfile"
-    '
+    run extract_default_images "$pins"
     [ "$status" -eq 0 ]
-    [ "$output" = "vllm/vllm-openai:v9.9.9" ]
+    [ "$output" = "$(printf 'vllm/vllm-openai:v9.9.9\nnvcr.io/nvidia/tritonserver:99.01-py3')" ]
 }
 
-@test "extract_mooncake_default_image: empty when constant absent" {
-    run bash -c '
-        source .github/scripts/lib_dependency_scan.sh
-        tmpfile="$(mktemp)"
-        echo "no image constant here" > "$tmpfile"
-        extract_mooncake_default_image "$tmpfile"
-        rm -f "$tmpfile"
-    '
+@test "extract_default_images: skips an entry without a string repository and tag" {
+    local pins="$BATS_TEST_TMPDIR/default_images.json"
+    printf '%s\n' '{"images": {"a": {"repository": "busybox", "tag": "1.0.0"}, "b": {"repository": "x"}, "c": {"repository": "y", "tag": 1}}}' > "$pins"
+    run extract_default_images "$pins"
     [ "$status" -eq 0 ]
-    [ -z "$output" ]
+    [ "$output" = "busybox:1.0.0" ]
 }
 
-@test "extract_mooncake_default_image: empty when file is missing" {
-    run extract_mooncake_default_image "/nonexistent/cli/images.py"
+@test "extract_default_images: empty for a file that is not the expected JSON" {
+    local pins="$BATS_TEST_TMPDIR/default_images.json" text
+    for text in 'not json' '{}' '{"images": null}' '{"images": {}}' '{"images": {"a": "busybox:1.0.0"}}'; do
+        printf '%s\n' "$text" > "$pins"
+        run extract_default_images "$pins"
+        [ "$status" -eq 0 ]
+        [ -z "$output" ]
+    done
+}
+
+@test "extract_default_images: empty when file is missing" {
+    run extract_default_images "$BATS_TEST_TMPDIR/absent.json"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }
@@ -3156,92 +2941,7 @@ EOF
     rm -f "$tmpfile"
 }
 
-# ── extract_kubernetes_client_pin / check_kubernetes_client_skew ─────────────
-#
-# The PR-time guard lets the kubernetes Python client trail cdk.json's minor
-# by one; the Version Consistency row built from these two is what keeps that
-# lag from being forgotten.
-
-@test "extract_kubernetes_client_pin: the committed pin is an exact X.Y.Z whose major is at or one behind the cluster minor" {
-    run extract_kubernetes_client_pin pyproject.toml
-    [ "$status" -eq 0 ]
-    [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-    minor="$(extract_k8s_version cdk.json)"; minor="${minor#*.}"
-    major="${output%%.*}"
-    [ "$major" -eq "$minor" ] || [ "$major" -eq $((minor - 1)) ]
-}
-
-@test "extract_kubernetes_client_pin: reads only the exact pin from [project.dependencies]" {
-    tmpfile="$(mktemp)"
-    cat > "$tmpfile" <<'EOF'
-[project]
-name = "x"
-dependencies = ["boto3==1.40.0", "kubernetes==36.0.3", "pyyaml==6.0.3"]
-
-[project.optional-dependencies]
-dev = ["kubernetes==99.0.0"]
-EOF
-    run extract_kubernetes_client_pin "$tmpfile"
-    [ "$status" -eq 0 ]
-    [ "$output" = "36.0.3" ]
-    rm -f "$tmpfile"
-}
-
-@test "extract_kubernetes_client_pin: a range, a missing pin, a missing file or bad TOML prints nothing" {
-    tmpfile="$(mktemp)"
-    printf '[project]\nname = "x"\ndependencies = ["kubernetes>=36,<37"]\n' > "$tmpfile"
-    run extract_kubernetes_client_pin "$tmpfile"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    printf '[project]\nname = "x"\ndependencies = ["boto3==1.40.0"]\n' > "$tmpfile"
-    run extract_kubernetes_client_pin "$tmpfile"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    printf '[project\nname = \n' > "$tmpfile"
-    run extract_kubernetes_client_pin "$tmpfile"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    run extract_kubernetes_client_pin /nonexistent/pyproject.toml
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -f "$tmpfile"
-}
-
-@test "check_kubernetes_client_skew: silent when the client major equals the cluster minor" {
-    run check_kubernetes_client_skew 37.0.0 1.37
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "check_kubernetes_client_skew: names the one allowed minor of lag and the bump that clears it" {
-    run check_kubernetes_client_skew 36.0.3 1.37
-    [ "$status" -eq 0 ]
-    [ "$output" = "kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI" ]
-}
-
-@test "check_kubernetes_client_skew: a client ahead of the cluster, or two or more minors behind, is reported too" {
-    run check_kubernetes_client_skew 38.0.0 1.37
-    [ "$status" -eq 0 ]
-    [ "$output" = "kubernetes==38.0.0 is ahead of EKS 1.37; the client must not lead the cluster" ]
-    run check_kubernetes_client_skew 35.0.0 1.37
-    [ "$status" -eq 0 ]
-    [ "$output" = "kubernetes==35.0.0 is 2 minors behind EKS 1.37; outside the one-minor skew the guard test allows" ]
-}
-
-@test "check_kubernetes_client_skew: empty or non-numeric input prints nothing" {
-    run check_kubernetes_client_skew "" 1.37
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    run check_kubernetes_client_skew 36.0.3 ""
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    run check_kubernetes_client_skew latest 1.37
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    run check_kubernetes_client_skew 36.0.3 1.x
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
+# ── extract_workflow_env_pin ──────────────────────────────────────────────────
 
 @test "extract_workflow_env_pin: HELM_VERSION and KUBECTL_VERSION carry no workflow copies" {
     # Both pins live only in lambda/helm-installer/Dockerfile; workflows
@@ -3624,100 +3324,6 @@ EOF
     [ "$(printf '%s\n' "$output" | grep -c '^kind-node|')" -eq 1 ]
 }
 
-# ── extract_ruff_pins ───────────────────────────────────────────────────────
-
-@test "extract_ruff_pins: reports all three sources from the real repo" {
-    run extract_ruff_pins
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"pyproject|"* ]]
-    [[ "$output" == *"precommit|"* ]]
-    [[ "$output" == *"lint-action|"* ]]
-    # Every value is normalised (no leading v, digit-dotted).
-    while IFS= read -r line; do
-        [ -z "$line" ] && continue
-        val="${line#*|}"
-        [[ "$val" =~ ^[0-9]+\.[0-9]+ ]]
-    done <<< "$output"
-}
-
-@test "extract_ruff_pins: normalises a v-prefixed pre-commit rev and reads the action version" {
-    # Synthetic files keep the assertion stable across ruff bumps and prove
-    # the lint-action value comes from the ruff-action step (not a nearby
-    # python-version).
-    tmpdir="$(mktemp -d)"
-    printf '[project.optional-dependencies]\nlint = ["ruff==9.9.9"]\n' > "$tmpdir/pyproject.toml"
-    cat > "$tmpdir/pre-commit.yaml" <<'EOF'
-repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v9.9.10
-    hooks:
-      - id: ruff
-EOF
-    cat > "$tmpdir/lint.yml" <<'EOF'
-jobs:
-  lint:
-    steps:
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-      - uses: astral-sh/ruff-action@v4.0.0
-        with:
-          version: "9.9.9"
-EOF
-    run extract_ruff_pins "$tmpdir/pyproject.toml" "$tmpdir/pre-commit.yaml" "$tmpdir/lint.yml"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"pyproject|9.9.9"* ]]
-    [[ "$output" == *"precommit|9.9.10"* ]]
-    [[ "$output" == *"lint-action|9.9.9"* ]]
-    rm -rf "$tmpdir"
-}
-
-# ── extract_python_version_pins ─────────────────────────────────────────────
-
-@test "extract_python_version_pins: reads the single .python-version source" {
-    # CI Python is single-sourced: every setup-python step uses
-    # python-version-file, so the extractor emits the .python-version pin
-    # (plus any stray literal reintroduced in a workflow, for the
-    # consistency check to surface).
-    run extract_python_version_pins
-    [ "$status" -eq 0 ]
-    [ -n "$output" ]
-    while IFS= read -r line; do
-        [ -z "$line" ] && continue
-        [[ "$line" =~ ^[0-9]+\.[0-9]+$ ]]
-    done <<< "$output"
-    [ "$output" = "$(grep -oE '^[0-9]+\.[0-9]+' .python-version)" ]
-}
-
-@test "extract_python_version_pins: empty for a missing directory" {
-    run extract_python_version_pins /nonexistent/dir
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "extract_python_version_pins: emits one line per occurrence for uniq counting" {
-    tmpdir="$(mktemp -d)"
-    printf 'jobs:\n  a:\n    steps:\n      - with:\n          python-version: "3.14"\n' > "$tmpdir/a.yml"
-    printf 'jobs:\n  b:\n    steps:\n      - with:\n          python-version: "3.14"\n' > "$tmpdir/b.yml"
-    run extract_python_version_pins "$tmpdir" "$tmpdir/.python-version"
-    [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | grep -c '^3\.14$')" -eq 2 ]
-    rm -rf "$tmpdir"
-}
-
-@test "extract_python_version_pins: a drifted stray literal joins the version-file pin" {
-    # A workflow that reintroduces a literal python-version DIFFERENT from
-    # .python-version must surface as two distinct values for the
-    # consistency check to report.
-    tmpdir="$(mktemp -d)"
-    printf '3.14\n' > "$tmpdir/.python-version"
-    printf 'jobs:\n  a:\n    steps:\n      - with:\n          python-version: "3.12"\n' > "$tmpdir/a.yml"
-    run extract_python_version_pins "$tmpdir" "$tmpdir/.python-version"
-    [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | sort -u | grep -c .)" -eq 2 ]
-    rm -rf "$tmpdir"
-}
-
 # ── parse_suppression_expiries ──────────────────────────────────────────────
 
 @test "parse_suppression_expiries: parses ID|date pairs from the real .trivyignore" {
@@ -3975,6 +3581,82 @@ EOF
     [ "$status" -ne 0 ]
     rm -r "$tmpdir"
 }
+@test "check_lockfile_freshness: accepts a bare name that another entry pins" {
+    # pyproject.toml writes each version once: the image groups name boto3
+    # bare and the base dependencies carry its pin.
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["boto3==1.0.0", "fastmcp[tasks]==2.0.0"]
+[project.optional-dependencies]
+image-demo = ["boto3", "fastmcp[tasks]"]
+EOF
+    printf 'boto3==1.0.0\nfastmcp==2.0.0\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: a bare name still reports its pin's stale lock entry" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = []
+[project.optional-dependencies]
+image-a = ["botocore==2.0.0"]
+image-b = ["botocore"]
+EOF
+    printf 'botocore==1.0.0\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -eq 0 ]
+    [ "$output" = "botocore|2.0.0|1.0.0" ]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: fails closed for a bare name nothing pins" {
+    # Bare everywhere, the package would float the next time the lock is
+    # compiled, so the scan refuses it rather than report the lock fresh.
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["boto3==1.0.0"]
+[project.optional-dependencies]
+image-demo = ["boto3", "starlette"]
+EOF
+    printf 'boto3==1.0.0\nstarlette==1.0.0\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"names starlette without a version and nothing pins it"* ]]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: a bare name pinned only under another marker is refused" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["uvloop==1.0.0; sys_platform != 'win32'"]
+[project.optional-dependencies]
+image-demo = ["uvloop"]
+EOF
+    printf "uvloop==1.0.0; sys_platform != 'win32'\n" > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -ne 0 ]
+    rm -r "$tmpdir"
+}
+@test "check_lockfile_freshness: a bare lock record is malformed" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/pyproject.toml" <<'EOF'
+[project]
+name = "demo"
+dependencies = ["boto3==1.0.0"]
+EOF
+    printf 'boto3\n' > "$tmpdir/lock.txt"
+    run check_lockfile_freshness "$tmpdir/pyproject.toml" "$tmpdir/lock.txt"
+    [ "$status" -ne 0 ]
+    rm -r "$tmpdir"
+}
 
 # ── extract_npm_direct_pins ──────────────────────────────────────────────────
 
@@ -4069,8 +3751,8 @@ EOF
 
 # ── extract_security_epochs ─────────────────────────────────────────────────
 
-@test "extract_security_epochs: reads APT_SECURITY_EPOCH from a service Dockerfile" {
-    run extract_security_epochs "dockerfiles/Dockerfile.health-monitor"
+@test "extract_security_epochs: reads APT_SECURITY_EPOCH from the service Dockerfile" {
+    run extract_security_epochs "dockerfiles/Dockerfile.service"
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^APT_SECURITY_EPOCH\|[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
 }
@@ -5288,7 +4970,7 @@ make_npm_fixture() {
     # make_npm_fixture <root> — a repository with one managed npm graph at the
     # root and one unmanaged graph under lambda/.
     local root="$1"
-    mkdir -p "$root/.github" "$root/lambda/proxy" "$root/node_modules/dep" "$root/lambda/proxy-build" "$root/gco/stacks"
+    mkdir -p "$root/.github" "$root/lambda/proxy" "$root/node_modules/dep" "$root/lambda/proxy-build"
     cat > "$root/package.json" <<'JSON'
 {"name": "tooling", "packageManager": "npm@11.6.2", "engines": {"node": ">=24"},
  "devDependencies": {"aws-cdk": "2.1100.0", "markdownlint-cli2": "0.20.0"}}
@@ -5312,9 +4994,6 @@ updates:
     schedule:
       interval: monthly
 YAML
-    printf 'LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"\n' > "$root/gco/stacks/constants.py"
-    printf 'v24.20.0\n' > "$root/.nvmrc"
-    printf 'ARG NODE_VERSION=v24.20.0\nARG NPM_VERSION=11.6.2\nARG CDK_VERSION=2.1100.0\n' > "$root/Dockerfile.dev"
 }
 
 @test "check_npm_package_management: reports every way an owned npm graph is unmanaged" {
@@ -5343,62 +5022,4 @@ YAML
     run check_npm_package_management "$REPO_ROOT"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
-}
-
-@test "extract_node_major_pins: one line per source that mirrors the Node major" {
-    local root
-    root="$(mktemp -d)"
-    make_npm_fixture "$root"
-    run extract_node_major_pins "$root"
-    [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | sort)" = "$(printf '%s\n' \
-        '.nvmrc|24' 'Dockerfile.dev|24' 'gco/stacks/constants.py|24' \
-        'lambda/proxy/package.json|22' 'package.json|24' | sort)" ]
-
-    # Missing sources are simply absent, never an error.
-    rm -f "$root/.nvmrc" "$root/Dockerfile.dev" "$root/gco/stacks/constants.py"
-    run extract_node_major_pins "$root"
-    [ "$status" -eq 0 ]
-    [[ "$output" != *".nvmrc"* ]]
-    [[ "$output" == *"package.json|24"* ]]
-    rm -rf "$root"
-}
-
-@test "extract_node_major_pins: every committed source agrees on one Node major" {
-    run extract_node_major_pins "$REPO_ROOT"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"gco/stacks/constants.py|"* ]]
-    [[ "$output" == *".nvmrc|"* ]]
-    [[ "$output" == *"Dockerfile.dev|"* ]]
-    [ "$(printf '%s\n' "$output" | cut -d'|' -f2 | sort -u | wc -l | tr -d ' ')" -eq 1 ]
-}
-
-@test "extract_npm_version_pins: every exact packageManager pin plus Dockerfile.dev" {
-    local root
-    root="$(mktemp -d)"
-    make_npm_fixture "$root"
-    run extract_npm_version_pins "$root"
-    [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | sort)" = "$(printf '%s\n' 'Dockerfile.dev|11.6.2' 'package.json|11.6.2' | sort)" ]
-
-    rm -f "$root/Dockerfile.dev"
-    run extract_npm_version_pins "$root"
-    [ "$output" = "package.json|11.6.2" ]
-    rm -rf "$root"
-}
-
-@test "extract_cdk_cli_pins: the tooling graph and Dockerfile.dev name the same CDK CLI" {
-    local root
-    root="$(mktemp -d)"
-    make_npm_fixture "$root"
-    run extract_cdk_cli_pins "$root"
-    [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | sort)" = "$(printf '%s\n' 'Dockerfile.dev|2.1100.0' 'package.json|2.1100.0' | sort)" ]
-
-    printf '{not json' > "$root/package.json"
-    rm -f "$root/Dockerfile.dev"
-    run extract_cdk_cli_pins "$root"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    rm -rf "$root"
 }

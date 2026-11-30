@@ -269,32 +269,22 @@ class PcsBackend:
     def _pcs_client(self) -> Any:
         if self._pcs is None:
             import boto3
-            from botocore.config import Config
+
+            from gco.aws_client_config import in_cluster_lookup_config
 
             self._pcs = boto3.client(
-                "pcs",
-                region_name=self.region,
-                config=Config(
-                    connect_timeout=3,
-                    read_timeout=10,
-                    retries={"max_attempts": 2, "mode": "standard"},
-                ),
+                "pcs", region_name=self.region, config=in_cluster_lookup_config()
             )
         return self._pcs
 
     def _secrets_client(self) -> Any:
         if self._secrets is None:
             import boto3
-            from botocore.config import Config
+
+            from gco.aws_client_config import in_cluster_lookup_config
 
             self._secrets = boto3.client(
-                "secretsmanager",
-                region_name=self.region,
-                config=Config(
-                    connect_timeout=3,
-                    read_timeout=10,
-                    retries={"max_attempts": 2, "mode": "standard"},
-                ),
+                "secretsmanager", region_name=self.region, config=in_cluster_lookup_config()
             )
         return self._secrets
 

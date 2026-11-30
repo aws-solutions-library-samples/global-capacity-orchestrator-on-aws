@@ -1,4 +1,11 @@
-"""Tests for lambda/tls-shared/backend_tls.py — the strict private-root TLS transport.
+"""The strict private-root TLS transport shared by the proxy Lambdas
+(`lambda/tls-shared/backend_tls.py`): settings validation that fails closed on
+a missing server identity or trust parameter, bounded tuning values,
+trust-bundle sanity checks (no private keys, real PEM, TLS 1.2+ with hostname
+verification), the SSM-backed pool cache (TTL, bounded stale grace, retry
+throttling, double-checked locking under a simulated concurrent refresh) and
+the cold-start reset hook. Uses a self-signed root generated at import time, so
+no fixture certificate is committed.
 
 The proxy Lambdas reach dynamic Global Accelerator / internal-ALB hostnames
 while verifying one stable deployment identity against a public trust bundle

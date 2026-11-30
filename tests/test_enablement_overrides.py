@@ -1,4 +1,21 @@
 """The run-scoped enablement-override contract shared by the CLI and recorders.
+The user-facing `--enable` surface (`gco/enablement_overrides.py` + `gco stacks
+deploy/deploy-all/destroy/destroy-all`) that routes one operator request into
+the two run-scoped CDK context keys. Load-bearing cases are the lockstep
+guards: the module re-declares both canonical name sets so the CLI can validate
+a name without importing `aws_cdk`, so these assert set equality against
+`config_loader.FEATURE_OVERRIDE_KEYS` and
+`regional_stack._HELM_CHART_CONFIG_KEYS`, that every routed name is accepted by
+its own real parser, and that the two namespaces stay disjoint (what makes a
+single flag route unambiguously). Also covers splitting of repeated vs
+comma-joined values, whitespace and empty segments, byte-stable sorted output
+regardless of input order, unknown names reporting every offender with the
+combined valid list, and — through `CliRunner` — that all four lifecycle
+commands reach `set_extra_cdk_context`, that `destroy-all` carries the
+overrides too (omitting them would synthesize a graph without the forced-on
+resources and leave them billing), that the applied context is disclosed in
+output so a recording shows it, that omitting the flag registers no context at
+all, and that an unknown name exits 2 before any AWS call.
 
 ``gco/enablement_overrides.py`` lets one run force optional add-ons on without
 rewriting ``cdk.json``, which is what makes a full-topology demo recording

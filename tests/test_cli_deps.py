@@ -1,4 +1,12 @@
-"""Tests for ``gco deps scan`` (cli/commands/deps_cmd.py).
+"""Tests for ``gco deps scan`` (cli/commands/deps_cmd.py). `gco deps scan` —
+the wrapper around the repository dependency scanner. Every subprocess is
+faked: the full-scan path pins the `$GITHUB_OUTPUT` plumbing (private temp
+file, `GITHUB_STEP_SUMMARY` stripped, `has_drift`/`scan_complete`/`report_path`
+parsing), drift/clean/incomplete report handling, the `-o json` envelope the
+MCP tool passes through, `--report` file output, missing-tool warnings, and
+scanner-failure surfacing; the `--nodepools-only` path covers offline
+pass/findings counting, the credential-gated online check (current, drift, and
+STS-skip), and operational-error mapping; plus the outside-a-checkout guard.
 
 The scanner itself is a shell script exercised by CI and BATS; these tests
 pin the *wrapper* contract: GITHUB_OUTPUT plumbing and parsing, report

@@ -1,4 +1,14 @@
 """Tests for the regional wiring of the in-cluster observability chart.
+Regional-stack wiring for kube-prometheus-stack — chart-enable membership,
+value overrides, the gp3 StorageClass manifest, the pure
+`_compute_kubectl_observability_replacements` gate helper, and Grafana's
+`grafana-tls-proxy` sidecar (a templated `extraContainers` string that renders
+inside the chart's container list, an optional read-only `grafana-tls` volume,
+the amd64 pin the sidecar image needs, and the `Recreate` rollout its
+ReadWriteOnce volume requires), and the DCGM exporter's placement derived from
+the NodePool manifests (every NVIDIA GPU pool selected and its taints
+tolerated, including `gco nodepools` NVIDIA EFA reservations; no other pool, no
+blanket toleration).
 
 Exercises the regional-stack seams that decide whether kube-prometheus-stack is
 installed and how it is configured, without synthesizing a full CDK stack
@@ -35,6 +45,7 @@ from gco.stacks.regional_stack import (
 from gco.stacks.regional_stack import (
     GCORegionalStack as RS,
 )
+from tests._config_fakes import ContextApp
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CHARTS_YAML = _REPO_ROOT / "lambda" / "helm-installer" / "charts.yaml"
@@ -45,19 +56,6 @@ _GP3_MANIFEST = (
     / "manifests"
     / "25-storage-observability-gp3.yaml"
 )
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
 
 
 def _stub(context: dict[str, Any], *, enabled: bool, observability: dict[str, Any] | None = None):
@@ -73,7 +71,7 @@ def _stub(context: dict[str, Any], *, enabled: bool, observability: dict[str, An
     if observability:
         obs.update(observability)
     ctx["cluster_observability"] = obs
-    app = _MockApp(ctx)
+    app = ContextApp(ctx)
     config = ConfigLoader(app)
     stub = SimpleNamespace(
         config=config,

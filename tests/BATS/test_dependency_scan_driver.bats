@@ -641,6 +641,14 @@ case "${1:-}" in
         esac
         exit 0
         ;;
+    *check_version_pins.py)
+        # The real checker runs against the tree under scan; FAKE_VERSION_PINS=fail
+        # is the checker itself failing, which must leave the scan incomplete.
+        if [ "${FAKE_VERSION_PINS:-real}" = "fail" ]; then
+            echo "Traceback (most recent call last): yaml not importable" >&2
+            exit 1
+        fi
+        ;;
     *accelerator_catalog.py)
         out="" summary=0
         while [ "$#" -gt 0 ]; do
@@ -768,8 +776,8 @@ PY
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+" lambda/kubectl-applier-simple/manifests/ examples/ scripts/live_release_validation/manifests/ 2>/dev/null \
                     | grep -v '{{' | sed 's/image: //'
                 extract_chart_value_images lambda/helm-installer/charts.yaml
-                extract_mooncake_default_image cli/images.py
-                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py | sed 's/@sha256:.*//'
+                extract_default_images gco/stacks/default_images.json
+                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py | sed 's/@sha256:.*//'
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null \
                     | sed 's/^image: //; s/@sha256:.*//'
                 grep -rhoE "[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" .github/workflows 2>/dev/null \
@@ -780,7 +788,7 @@ PY
                 echo "image|${parsed%%|*}/${parsed#*|}|${img#*:}"
             done
             {
-                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor.py
+                extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null | sed 's/^image: //'
                 extract_crossplane_function_packages lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml function-go-templating
                 extract_kind_pins .github/workflows/integration-tests.yml | awk -F'|' '$1=="kind-node"{print $2}'
@@ -957,7 +965,7 @@ LAMBDA_PYTHON_RUNTIME = "PYTHON_3_14"
 LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"
 PY
     printf '# the stack reads its pins from constants.py\n' > "$root/gco/stacks/regional_stack.py"
-    printf 'AWS_CLI_IMAGE = "public.ecr.aws/aws-cli/aws-cli:2.36.41@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor.py"
+    printf 'AWS_CLI_IMAGE = "public.ecr.aws/aws-cli/aws-cli:2.36.41@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
     printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\n' > "$root/gco/slurm_config.py"
     # The AWS PCS pins the scan reads without importing: the lifecycle
     # scripts beside CDK code, the annotated tuple and nested default, and
@@ -987,7 +995,15 @@ SAMPLE_NAME_PATTERN = "aws-pcs-sample_ami-al2023-{architecture}*"
 DLAMI_NAME_PATTERN = "aws-pcs-ready-dlami-base-ubuntu2404-{architecture}-*"
 DLAMI_SSM_PARAMETER = "/aws/service/pcs/ami/dlami-base-ubuntu2404/{architecture}/latest/ami-id"
 PY
-    printf '_DISAGGREGATED_DEFAULT_IMAGE = "vllm/vllm-openai:v0.28.0"\n' > "$root/cli/images.py"
+    # The default serving images, which the scan reads from their pin file
+    # rather than from the examples' copies.
+    cat > "$root/gco/stacks/default_images.json" <<'JSON'
+{"images": {
+  "vllm": {"repository": "vllm/vllm-openai", "tag": "v0.28.0", "description": "d"},
+  "sglang": {"repository": "lmsysorg/sglang", "tag": "v0.5.21", "description": "d"},
+  "triton": {"repository": "nvcr.io/nvidia/tritonserver", "tag": "26.01-py3", "description": "d"}
+}}
+JSON
     # The HyperPod health-monitoring agent copy: the two DaemonSets with the
     # capacity-provider expression first (an inline list the scan must step
     # over) and short instance-type lists, plus the tag and Region pins.
@@ -1135,7 +1151,7 @@ YAML
     printf '3.14\n' > "$root/.python-version"
     printf '4.0.1\n' > "$root/.ruby-version"
     printf 'v24.21.0\n' > "$root/.nvmrc"
-    printf 'FROM python:3.14.7-slim\nARG APT_SECURITY_EPOCH=%s\n' "$today" > "$root/dockerfiles/Dockerfile.api"
+    printf 'FROM python:3.14.7-slim\nARG APT_SECURITY_EPOCH=%s\n' "$today" > "$root/dockerfiles/Dockerfile.service"
 }
 
 # run_scan <root> [VAR=value ...] — the driver from <root>, faked PATH, the
@@ -1266,6 +1282,10 @@ findings_path() {
     [[ "$output" == *"  - AWSCLI_VERSION: 2.36.41 -> 2.36.42"* ]]
     [[ "$output" == *"  - .: aws-cdk 2.1140.0 -> 3.1140.0"* ]]
     [[ "$output" == *"  - busybox:1.38.0 -> 2.38.0"* ]]
+    # The serving defaults drift from gco/stacks/default_images.json alone.
+    [[ "$output" == *"  - vllm/vllm-openai:v0.28.0 -> v1.28.0"* ]]
+    [[ "$output" == *"  - lmsysorg/sglang:v0.5.21 -> v1.5.21"* ]]
+    [[ "$output" == *"  - nvcr.io/nvidia/tritonserver:26.01-py3 -> 27.01-py3"* ]]
     [[ "$output" == *"  - public.ecr.aws/aws-cli/aws-cli:2.36.41: committed digest does not match the tag"* ]]
     [[ "$output" == *"  - xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5: committed digest does not match the tag (lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml)"* ]]
     [[ "$output" == *"  - kindest/node:v1.37.0: committed digest does not match the tag (.github/workflows/integration-tests.yml KIND_NODE_IMAGE)"* ]]
@@ -1743,22 +1763,30 @@ YAML
     run_scan "$root"
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"  - ruff pins disagree: pyproject=0.16.5 precommit=0.17.0 lint-action=0.16.5"* ]]
-    [[ "$output" == *"  - Node.js major pins disagree or are missing: Dockerfile.dev=22 gco/stacks/constants.py=24 package.json=24; missing=.nvmrc"* ]]
-    [[ "$output" == *"  - npm pins disagree or are missing: Dockerfile.dev=12.0.2 package.json=11.0.0"* ]]
-    [[ "$output" == *"  - AWS CDK CLI pins disagree or are missing: Dockerfile.dev=2.1140.0; missing=package.json"* ]]
+    # Every row but the npm-management one comes from check_version_pins.py,
+    # whose own tests cover each rule; here they must reach the log, the
+    # report table and the findings document unchanged.
+    [[ "$output" == *"  - ruff (pyproject / pre-commit / lint action): 0.16.5 in pyproject.toml [dev], .github/workflows/lint.yml (job ruff, step 2); 0.17.0 in .pre-commit-config.yaml (astral-sh/ruff-pre-commit rev)"* ]]
+    [[ "$output" == *"  - Node.js major (runtime / packages / dev container): 24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node; 22 in Dockerfile.dev ARG NODE_VERSION; missing from .nvmrc"* ]]
+    [[ "$output" == *"  - npm (packageManager / dev container): 11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.dev ARG NPM_VERSION"* ]]
+    [[ "$output" == *"  - AWS CDK CLI (package / dev container): 2.1140.0 in Dockerfile.dev ARG CDK_VERSION; missing from package.json devDependencies.aws-cdk"* ]]
     [[ "$output" == *"  - npm dependency management: package.json: devDependencies.aws-cdk must use an exact version pin"* ]]
-    [[ "$output" == *"  - CALICO_VERSION disagrees across workflows: v3.29.0,v3.30.0"* ]]
-    [[ "$output" == *"  - HELM_VERSION is declared literally in a workflow again (should derive from the installer Dockerfile): v4.0.0"* ]]
-    [[ "$output" == *"  - HELM_VERSION disagrees between helm-installer Dockerfile, workflows, and Dockerfile.dev: v4.0.0,v4.2.4"* ]]
-    [[ "$output" == *"  - KUBECTL_VERSION disagrees between helm-installer Dockerfile, workflows, and Dockerfile.dev: v1.37.1,v1.37.9"* ]]
-    [[ "$output" == *"  - build-system requires entry is not an exact ==X.Y.Z pin: setuptools>=84"* ]]
-    [[ "$output" == *"  - kubernetes client vs cluster: kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI"* ]]
+    [[ "$output" == *"  - CALICO_VERSION (across workflows): v3.30.0 in .github/workflows/integration-tests.yml; v3.29.0 in .github/workflows/lint.yml (job stray)"* ]]
+    [[ "$output" == *"  - HELM_VERSION (literal workflow copy reintroduced): v4.0.0 in .github/workflows/lint.yml (job stray); derive it from lambda/helm-installer/Dockerfile pins v4.2.4"* ]]
+    [[ "$output" == *"  - KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.dev): v1.37.1 in lambda/helm-installer/Dockerfile; v1.37.9 in Dockerfile.dev ARG KUBECTL_VERSION"* ]]
+    [[ "$output" == *"  - build-system requires (pyproject.toml): 'setuptools>=84' must be an exact ==X.Y.Z pin"* ]]
+    [[ "$output" == *"  - kubernetes Python client (pyproject.toml / cdk.json): kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI"* ]]
     grep -qF -- "| kubernetes Python client (pyproject.toml / cdk.json) | kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI |" "$(report_path)"
-    [[ "$output" == *"  - Lambda runtime pin: lambda/helm-installer/requirements.txt:"*"boto3"* ]]
-    [[ "$output" == *"  - image digest: public.ecr.aws/docker/library/busybox:"* ]]
+    [[ "$output" == *"  - Lambda runtime pins: lambda/helm-installer/requirements.txt: boto3==1.39.0 must match pyproject.toml 1.40.0"* ]]
+    [[ "$output" == *"  - Image digest copies: public.ecr.aws/docker/library/busybox: tag 1.38.0 has 2 digests: 11111111… in scripts/live_release_validation/manifests/second.yaml, 22222222… in scripts/live_release_validation/manifests/smoke.yaml"* ]]
     grep -qx 'has_drift=true' "$GITHUB_OUTPUT"
     grep -qF -- "## Version Consistency" "$(report_path)"
+    grep -qF -- "| Lambda runtime pins | lambda/helm-installer/requirements.txt: boto3==1.39.0 must match pyproject.toml 1.40.0 |" "$(report_path)"
+    [[ "$output" == *"Version consistency:      12"* ]]
+    local findings
+    findings="$(findings_path)"
+    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "12" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / dev container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.dev ARG NPM_VERSION" ]
 }
 
 @test "a kind node image pinned by tag alone is a consistency finding, and its tag is still checked" {
@@ -1829,8 +1857,8 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not parse [build-system] requirements from pyproject.toml."* ]]
     [[ "$output" == *"INCOMPLETE: Could not enumerate repository-owned npm package manifests."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart value images."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse the Mooncake default image from cli/images.py."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not read the default images from gco/stacks/default_images.json."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor_deployments.py."* ]]
     [[ "$output" == *"INCOMPLETE: No digest-pinned smoke images found under scripts/live_release_validation/manifests/."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse the Crossplane function-go-templating package from post-helm-crossplane.yaml."* ]]
     [[ "$output" == *"INCOMPLETE: lambda/helm-installer/charts.yaml is missing."* ]]
@@ -1858,8 +1886,8 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not parse the kind node-image pin from integration-tests.yml."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse CRD_CATALOG_COMMIT from .github/scripts/validate_k8s_manifests.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse the committed version pin for pip-audit (PIP_AUDIT_VERSION)."* ]]
-    [[ "$output" == *"  - pyproject.toml [build-system] requires is missing or unparseable"* ]]
-    [[ "$output" == *"  - Lambda runtime pin: pyproject.toml: missing or unparseable, cannot verify Lambda pins"* ]]
+    [[ "$output" == *"  - build-system requires (pyproject.toml): missing or unparseable"* ]]
+    [[ "$output" == *"  - Lambda runtime pins: pyproject.toml: missing or unparseable, cannot verify Lambda pins"* ]]
     [[ "$output" == *"INCOMPLETE: Lockfile freshness validation failed; inspect its error above."* ]]
     grep -qx 'has_drift=true' "$GITHUB_OUTPUT"
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
@@ -1911,6 +1939,13 @@ YAML
     [ "$status" -eq 0 ]
     grep -qx 'has_drift=true' "$GITHUB_OUTPUT"
     [[ "$output" == *"Found "*" outdated Python package(s)"* ]]
+    # A newer vLLM, SGLang or Triton release reaches the report from the pins.
+    local name ref
+    for name in vllm sglang triton; do
+        ref="$(jq -r --arg name "$name" '.images[$name] | "\(.repository):\(.tag)"' \
+            "$REPO_ROOT/gco/stacks/default_images.json")"
+        [[ "$output" == *"  - ${ref} -> "* ]]
+    done
     local report
     report="$(report_path)"
     grep -qF -- "## Docker Images" "$report"
@@ -1956,14 +1991,14 @@ YAML
     printf 'not_charts: {}\n' > "$root/lambda/helm-installer/charts.yaml"
     printf 'COMPANION_MCP_SERVERS = ()\n' > "$root/cli/autopilot.py"
     # A digest-pinned reference the tag/digest splitter cannot take apart.
-    printf 'AWS_CLI_IMAGE = ":x:2.0@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor.py"
+    printf 'AWS_CLI_IMAGE = ":x:2.0@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
     build_catalog "$root"
     run_scan "$root" FAKE_SKOPEO=unlisted FAKE_PIP_FILTER=fail
 
     [ "$status" -eq 0 ]
     [[ "$output" == *"INCOMPLETE: Could not parse or filter pip's outdated-package response."* ]]
     [[ "$output" == *"INCOMPLETE: Pinned tag 1.38.0 is no longer listed by docker.io/library/busybox."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor_deployments.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart pins from lambda/helm-installer/charts.yaml."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse tooling pins from Dockerfile.dev."* ]]
     [[ "$output" == *"CLAUDE_CODE_VERSION not found in cli/autopilot.py."* ]]
@@ -2330,9 +2365,23 @@ YAML
     run_scan "$root"
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"  - kind pins disagree across kind-action steps: v0.33.0,v0.32.0"* ]]
-    [[ "$output" == *"  - kind-node pins disagree across kind-action steps: kindest/node:v1.37.0@sha256:6666666666666666666666666666666666666666666666666666666666666666,kindest/node:v1.35.0"* ]]
-    [[ "$output" == *"  - python-version pins: 3.13,3.14 (project runtime: 3.14)"* ]]
-    grep -qF -- "| kind (across kind-action steps) | v0.33.0,v0.32.0 |" "$(report_path)"
-    grep -qF -- "| python-version (CI vs runtime) | CI: 3.13,3.14; runtime: 3.14 |" "$(report_path)"
+    [[ "$output" == *"  - kind (across kind-action steps): v0.33.0 in .github/workflows/integration-tests.yml (job e2e); v0.32.0 in .github/workflows/integration-tests.yml (job smoke)"* ]]
+    [[ "$output" == *"  - kind-node (across kind-action steps): kindest/node:v1.37.0@sha256:6666666666666666666666666666666666666666666666666666666666666666 in .github/workflows/integration-tests.yml (job e2e); kindest/node:v1.35.0 in .github/workflows/integration-tests.yml (job smoke)"* ]]
+    [[ "$output" == *"  - kind node image (integration-tests.yml): kindest/node:v1.35.0 is not pinned by digest"* ]]
+    [[ "$output" == *"  - python-version (CI vs runtime): 3.14 in .python-version, .github/workflows/integration-tests.yml python-version, .github/workflows/lint.yml python-version, gco/stacks/constants.py LAMBDA_PYTHON_RUNTIME; 3.13 in .github/workflows/integration-tests.yml python-version"* ]]
+    grep -qF -- "| kind (across kind-action steps) | v0.33.0 in .github/workflows/integration-tests.yml (job e2e); v0.32.0 in .github/workflows/integration-tests.yml (job smoke) |" "$(report_path)"
+    grep -qF -- "| python-version (CI vs runtime) | 3.14 in .python-version, .github/workflows/integration-tests.yml python-version, .github/workflows/lint.yml python-version, gco/stacks/constants.py LAMBDA_PYTHON_RUNTIME; 3.13 in .github/workflows/integration-tests.yml python-version |" "$(report_path)"
+}
+
+@test "a version-pin check that cannot run leaves the scan incomplete instead of clean" {
+    local root="$BATS_TEST_TMPDIR/checkout"
+    make_consistent_checkout "$root"
+    build_catalog "$root"
+    run_scan "$root" FAKE_VERSION_PINS=fail
+
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"    Traceback (most recent call last): yaml not importable"* ]]
+    [[ "$output" == *"INCOMPLETE: The version-pin consistency check (check_version_pins.py) failed; inspect its error above."* ]]
+    [[ "$output" == *"Version consistency:      0"* ]]
+    grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
 }

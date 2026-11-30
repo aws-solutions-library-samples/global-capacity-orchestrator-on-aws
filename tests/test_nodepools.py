@@ -1,5 +1,18 @@
 """
 Tests for cli/nodepools.py — Karpenter NodePool management utilities.
+`cli/nodepools.py` Karpenter NodePool utilities — `NodePoolInfo` dataclass,
+[ODCR](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html)
+and Capacity Block manifest generation (the EKS Auto Mode `NodeClass` bound
+through `capacityReservationSelectorTerms`, instance types, the per-type vCPU
+and accelerator facts one
+[EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html)
+`DescribeInstanceTypes` call provides, the reviewed
+`gco/config/accelerator_catalog.json` and `DEFAULT_VCPUS_PER_NODE` fallbacks
+when that call fails, and the GPU/Neuron taints that follow — including that
+every shipped NodePool family resolves to its pool's taint), CPU limit
+calculation, EKS token generation for kubectl auth, Kubernetes client
+configuration, and list / describe operations. EC2 is the record table in
+`tests/_ec2_instance_types.py` behind a fake boto3 client; no real AWS.
 
 Covers the NodePoolInfo dataclass, ODCR NodePool manifest generation
 (instance types, capacity reservation wiring, the per-type vCPU and
@@ -646,37 +659,18 @@ class TestAcceleratorTaintsFollowTheInstanceTypes:
 
 
 class TestGetEksToken:
-    """Tests for get_eks_token function."""
+    """get_eks_token signs through gco.eks_bearer_token (tests/test_eks_bearer_token.py)."""
 
-    def test_signs_get_caller_identity_on_the_sts_clients_own_endpoint(self) -> None:
-        """The token is k8s-aws-v1. + unpadded urlsafe base64 of the URL the STS
-        client's own signer presigned for its resolved endpoint."""
-        presigned = (
-            "https://sts.us-east-1.amazonaws.com/?Action=GetCallerIdentity&X-Amz-Signature=beef"
-        )
-        sts_client = MagicMock()
-        sts_client.meta.endpoint_url = "https://sts.us-east-1.amazonaws.com/"
-        sts_client._request_signer.generate_presigned_url.return_value = presigned
+    def test_signs_with_an_sts_client_for_the_region_from_a_fresh_session(self) -> None:
         session = MagicMock()
-        session.client.return_value = sts_client
-        with patch("cli.nodepools.boto3.Session", return_value=session):
-            token = get_eks_token("test-cluster", "us-east-1")
-        prefix, _, encoded = token.partition(".")
-        assert prefix == "k8s-aws-v1"
-        assert "=" not in encoded
-        assert base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode() == presigned
+        with (
+            patch("cli.nodepools.boto3.Session", return_value=session) as session_class,
+            patch("cli.nodepools.eks_bearer_token", return_value="k8s-aws-v1.tok") as sign,
+        ):
+            assert get_eks_token("test-cluster", "us-east-1") == "k8s-aws-v1.tok"
+        session_class.assert_called_once_with()
         session.client.assert_called_once_with("sts", region_name="us-east-1")
-        sts_client._request_signer.generate_presigned_url.assert_called_once_with(
-            request_dict={
-                "method": "GET",
-                "url": "https://sts.us-east-1.amazonaws.com/?Action=GetCallerIdentity&Version=2011-06-15",
-                "body": {},
-                "headers": {"x-k8s-aws-id": "test-cluster"},
-                "context": {},
-            },
-            operation_name="GetCallerIdentity",
-            expires_in=60,
-        )
+        sign.assert_called_once_with(session.client.return_value, "test-cluster")
 
     def test_aws_cn_token_is_signed_for_the_china_sts_host(self) -> None:
         """Real botocore, offline: the host was hard-coded to
@@ -691,12 +685,8 @@ class TestGetEksToken:
             token = get_eks_token("gco-cn-north-1", "cn-north-1")
         encoded = token.removeprefix("k8s-aws-v1.")
         url = urlsplit(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode())
-        query = parse_qs(url.query)
         assert url.netloc == "sts.cn-north-1.amazonaws.com.cn"
-        assert query["Action"] == ["GetCallerIdentity"]
-        assert query["X-Amz-Credential"][0].endswith("/cn-north-1/sts/aws4_request")
-        assert query["X-Amz-SignedHeaders"] == ["host;x-k8s-aws-id"]
-        assert query["X-Amz-Expires"] == ["60"]
+        assert parse_qs(url.query)["X-Amz-Credential"][0].endswith("/cn-north-1/sts/aws4_request")
 
 
 class TestGetK8sClient:

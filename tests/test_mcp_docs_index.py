@@ -1,5 +1,11 @@
 """
-Tests for the GCO MCP server's docs-discovery surface.
+Tests for the GCO MCP server's docs-discovery surface. Documentation discovery
+across all three catalogs: `DOC_METADATA` for `docs/*.md`, `ROOT_DOC_METADATA`
+for registered project-root guidance such as `TENETS.md`, and
+`PACKAGE_DOC_METADATA` for package READMEs. Enforces file/catalog symmetry
+where applicable, pairwise-disjoint keys, related-reference closure,
+`find_docs` recall and exact resource URIs, root-document content/TOC
+registration, and topic/related resource paths.
 
 Covers the three searchable catalogs: ``DOC_METADATA`` for ``docs/*.md``,
 ``ROOT_DOC_METADATA`` for normative project-root documents, and
@@ -9,24 +15,19 @@ symmetry where applicable, pairwise-disjoint keys, related-reference closure,
 """
 
 import asyncio
-import sys
-from pathlib import Path
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # side effect: registers tools and resources
-from resources.docs import (
+import gco_mcp.run_mcp as run_mcp  # side effect: registers tools and resources
+from gco_mcp.resources.docs import (
     DOC_METADATA,
     DOCS_DIR,
     PACKAGE_DOC_METADATA,
     PROJECT_ROOT,
     ROOT_DOC_METADATA,
 )
-from tools.docs import find_docs
+from gco_mcp.tools.docs import find_docs
 
 # Pull the shared FastMCP instance with everything registered from
 # ``run_mcp`` rather than ``server`` because importing ``server`` alone

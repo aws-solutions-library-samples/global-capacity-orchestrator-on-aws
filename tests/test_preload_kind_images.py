@@ -1,4 +1,33 @@
-"""Tests for the kind image preload (``.github/scripts/preload_kind_images.py``).
+"""The kind image preload (`.github/scripts/preload_kind_images.py`) that
+`integration:kind:platform-addons` runs before each chart install, so Amazon
+ECR Public's one-request-a-second anonymous quota can no longer leave Argo CD's
+Redis in ImagePullBackOff, and that `integration:kind:examples-smoke` uses to
+stage the MLflow TLS sidecar's pinned interpreter under a local tag. Covers
+which images a render runs (init, regular and ephemeral containers wherever a
+pod template sits, including `kind: List` items; Helm test hooks skipped;
+first-seen order across files), reference normalization the way Docker reads it
+(default registry and `library/`, ports, `localhost`, tags, digests, and
+malformed references refused), the paced ECR Public digest lookup (one token
+request and one `HEAD`, growing waits on 429 and transport errors with
+`Retry-After` honored, any other status an immediate answer, running out of
+attempts reported as unreachable), and every pull path: other registries pulled
+as written, a Docker Official Image fetched from Docker Hub by the ECR Public
+digest and tagged back to the chart's name, ECR Public by digest when Docker
+Hub lacks it, Docker Hub's copy of the tag only when ECR Public never answered,
+and a digest-pinned image left to the kubelet. The `--pinned IMAGE=LOCAL` mode:
+a pinned Docker Official Image pulled from Docker Hub by its digest and tagged
+`LOCAL`, ECR Public by digest when Docker Hub lacks it, any other registry by
+its own digest, an unpinned image or a digest-shaped local name refused. The
+`--image NAME` mode loads an image a previous step built or pulled without
+pulling it. The load itself: every rendered, pinned and local image, in that
+order, is saved one at a time with `docker save --platform` for the platform
+`docker version` reports and loaded with `kind load image-archive` (the
+single-platform archive Docker 29's containerd image store needs,
+kubernetes-sigs/kind#4224), each archive written under `TMPDIR` and removed
+before the next, a failed save or load named after its image, and an unusable
+platform report failing before any save; malformed `--pinned` or `--image`
+values and a run with nothing to stage are usage errors. Uses recorded commands
+and a fake opener only; it never contacts a registry or needs Docker or kind.
 
 ``integration:kind:platform-addons`` kept failing on one image: Argo CD's
 Redis, which the chart runs from Amazon ECR Public. ECR Public allows anonymous

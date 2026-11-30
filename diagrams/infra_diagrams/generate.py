@@ -121,7 +121,7 @@ def _mocked_regional_assets() -> Iterator[None]:
     Docker image publication is the only boundary the offline renderer does
     not need to model.
     """
-    with patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker:
+    with patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker:
         mock_docker.return_value.image_uri = (
             "123456789012.dkr.ecr.us-east-1.amazonaws.com/test:latest"
         )

@@ -1,5 +1,14 @@
 """
 Tests for the container image registry MCP tools (gco_mcp/tools/images.py).
+Image-publish gating (`images_build` / `images_push` under
+`GCO_ENABLE_IMAGE_PUBLISH`), destructive image tools (`images_cleanup` /
+`images_prune` / `images_delete_tag` / `images_delete_repo` under
+`GCO_ENABLE_DESTRUCTIVE_OPERATIONS`), `task=TaskConfig(mode="optional")` on
+`images_build`, `ctx.warning` capture on every destructive image tool via the
+audit middleware, and the image-mirror tools — `images_mirror_plan` /
+`images_mirror_status` (read-only, default-on) and `images_mirror` (gated by
+`GCO_ENABLE_IMAGE_PUBLISH`) — invoked through a FastMCP `Client` with
+`cli._image_mirror` patched.
 
 Covers four behaviours:
 
@@ -22,16 +31,11 @@ import importlib
 import json
 import logging
 import os
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring the other test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 
 def _list_tool_names() -> set[str]:
@@ -303,6 +307,34 @@ class TestImageMirrorReadOnlyTools:
         assert payload["images"][0]["dest_repo"] == "gco/dockerhub/volcanosh/vc-scheduler"
         # Region forwarded; ecr_namespace defaulted (None passed through to the core).
         mock_plan.assert_called_once_with("us-east-1", None)
+
+    @pytest.mark.asyncio
+    async def test_images_mirror_plan_reports_the_project_roots_toggle(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Regression: the toggle came from the cdk.json next to ``cli/``, not the
+        GCO_PROJECT_ROOT checkout the server's in-process tools read."""
+        from fastmcp import Client
+
+        from cli import config as cli_config
+
+        (tmp_path / "cdk.json").write_text(
+            json.dumps(
+                {
+                    "context": {
+                        "project_name": "research",
+                        "volcano_image_mirror": {"enabled": False},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        # What the server's start-up set_project_root(PROJECT_ROOT) does.
+        monkeypatch.setattr(cli_config, "_project_root", tmp_path)
+        with patch("cli._image_mirror.plan_mirror", return_value={"images": []}):
+            async with Client(run_mcp.mcp) as client:
+                result = await client.call_tool("images_mirror_plan", {"region": "us-east-1"})
+        assert json.loads(result.content[0].text)["enabled"] is False
 
     @pytest.mark.asyncio
     async def test_images_mirror_plan_forwards_namespace(self):

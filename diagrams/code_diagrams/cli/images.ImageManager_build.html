@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-27T20:35:51Z">
-        <meta name="gco-source-commit" content="6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef">
-        <meta name="gco-flow-digest" content="b1dbe1f6d0d2c7ff">
+        <meta name="gco-source-digest" content="30bc7cb1f0382d4a7ec020b6eff8cc1a0d293804ff3f4fa283c38b93f2fc3b06">
         <title>gco images build — context validation, login, build, push</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,56 +206,56 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op1599=>operation: 'Build a container image and push it to the project\'s ECR repo.\n\n        Args:\n            context: Build context directory.\n            name: Image name (validated; lowercase letters, digits, dashes).\n            tag: Image tag (defaults to git short SHA, else ``latest``).\n            dockerfile: Path to the Dockerfile, relative to ``context``.\n            build_args: Optional ``KEY=value`` build args.\n            platform: ``--platform`` argument for the build (default\n                ``linux/amd64``).\n            retain: When True, tag the repository ``gco:retain=true`` (a\n                marker; see :meth:`_apply_retain_tag`).\n            quiet: Capture container build output instead of writing it to the\n                command\'s output stream. Used for machine-readable CLI output.\n\n        Returns:\n            ``{"image_uri", "digest", "size_bytes", ...}``.\n        '
-op1601=>operation: ctx = self._validate_context(context)
-op1603=>operation: validated_name = self._validate_name(name)
-op1605=>operation: validated_tag = self._validate_tag(tag if tag is not None else self._default_tag())
-op1607=>operation: df_path = (ctx / dockerfile).resolve()
-cond1610=>operation: raise FileNotFoundError(f'Dockerfile not found: {df_path} (relative to {ctx})') if  not df_path.exists() or not df_path.is_file()
-cond1621=>operation: raise ValueError(f'Dockerfile must live inside the build context: {df_path}') if  not df_path.is_relative_to(ctx)
-op1631=>operation: runtime = self._runtime_or_error()
-sub1633=>subroutine: self.init(name, retain=retain)
-sub1635=>subroutine: self._check_tag_immutable_collision(validated_name, validated_tag)
-sub1637=>subroutine: self._ecr_login(runtime)
-op1639=>operation: full_uri = f'{self._registry_host()}/{self._repo_prefix}/{validated_name}:{validated_tag}'
-op1641=>operation: build_cmd: list[str] = [runtime, 'build', '-t', full_uri, '--platform', platform, '-f', str(df_path)]
-cond1644=>operation: build_cmd.extend(['--build-arg', f'{key}={value}']) while  key, value in (build_args or {}).items()
-sub1653=>subroutine: build_cmd.append(str(ctx))
-sub1655=>subroutine: logger.info('Building image: %s', ' '.join(build_cmd))
-op1657=>operation: build_run_kwargs: dict[str, Any] = {'cwd': str(ctx), 'stdin': subprocess.DEVNULL}
-cond1660=>operation: build_run_kwargs.update(capture_output=True, text=True) if  quiet
-sub1670=>subroutine: subprocess.run(build_cmd, check=True, **build_run_kwargs)
-op1672=>operation: push_result = subprocess.run([runtime, 'push', full_uri], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, cwd=str(ctx))
-op1674=>operation: digest = self._extract_digest((push_result.stdout or '') + (push_result.stderr or ''))
-cond1677=>operation: self._apply_retain_tag(validated_name) if  retain
-op1687=>operation: size_bytes = self._image_size_bytes(validated_name, validated_tag)
-io1692=>inputoutput: output: {'image_uri': full_uri, 'digest': digest, 'size_bytes': size_bytes, 'runtime': runtime, 'repository': f'{self._repo_prefix}/{validated_name}', 'tag': validated_tag, 'region': self.region, 'retain': retain}
-e1690=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Build a container image and push it to the project\'s ECR repo.\n\n        Args:\n            context: Build context directory.\n            name: Image name (validated; lowercase letters, digits, dashes).\n            tag: Image tag (defaults to git short SHA, else ``latest``).\n            dockerfile: Path to the Dockerfile, relative to ``context``.\n            build_args: Optional ``KEY=value`` build args.\n            platform: ``--platform`` argument for the build (default\n                ``linux/amd64``).\n            retain: When True, tag the repository ``gco:retain=true`` (a\n                marker; see :meth:`_apply_retain_tag`).\n            quiet: Capture container build output instead of writing it to the\n                command\'s output stream. Used for machine-readable CLI output.\n\n        Returns:\n            ``{"image_uri", "digest", "size_bytes", ...}``.\n        '
+op4=>operation: ctx = self._validate_context(context)
+op6=>operation: validated_name = self._validate_name(name)
+op8=>operation: validated_tag = self._validate_tag(tag if tag is not None else self._default_tag())
+op10=>operation: df_path = (ctx / dockerfile).resolve()
+cond13=>operation: raise FileNotFoundError(f'Dockerfile not found: {df_path} (relative to {ctx})') if  not df_path.exists() or not df_path.is_file()
+cond24=>operation: raise ValueError(f'Dockerfile must live inside the build context: {df_path}') if  not df_path.is_relative_to(ctx)
+op34=>operation: runtime = self._runtime_or_error()
+sub36=>subroutine: self.init(name, retain=retain)
+sub38=>subroutine: self._check_tag_immutable_collision(validated_name, validated_tag)
+sub40=>subroutine: self._ecr_login(runtime)
+op42=>operation: full_uri = f'{self._registry_host()}/{self._repo_prefix}/{validated_name}:{validated_tag}'
+op44=>operation: build_cmd: list[str] = [runtime, 'build', '-t', full_uri, '--platform', platform, '-f', str(df_path)]
+cond47=>operation: build_cmd.extend(['--build-arg', f'{key}={value}']) while  key, value in (build_args or {}).items()
+sub56=>subroutine: build_cmd.append(str(ctx))
+sub58=>subroutine: logger.info('Building image: %s', ' '.join(build_cmd))
+op60=>operation: build_run_kwargs: dict[str, Any] = {'cwd': str(ctx), 'stdin': subprocess.DEVNULL}
+cond63=>operation: build_run_kwargs.update(capture_output=True, text=True) if  quiet
+sub73=>subroutine: subprocess.run(build_cmd, check=True, **build_run_kwargs)
+op75=>operation: push_result = subprocess.run([runtime, 'push', full_uri], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, cwd=str(ctx))
+op77=>operation: digest = self._extract_digest((push_result.stdout or '') + (push_result.stderr or ''))
+cond80=>operation: self._apply_retain_tag(validated_name) if  retain
+op90=>operation: size_bytes = self._image_size_bytes(validated_name, validated_tag)
+io95=>inputoutput: output: {'image_uri': full_uri, 'digest': digest, 'size_bytes': size_bytes, 'runtime': runtime, 'repository': f'{self._repo_prefix}/{validated_name}', 'tag': validated_tag, 'region': self.region, 'retain': retain}
+e93=>end: end function return
 
-op1599->op1601
-op1601->op1603
-op1603->op1605
-op1605->op1607
-op1607->cond1610
-cond1610->cond1621
-cond1621->op1631
-op1631->sub1633
-sub1633->sub1635
-sub1635->sub1637
-sub1637->op1639
-op1639->op1641
-op1641->cond1644
-cond1644->sub1653
-sub1653->sub1655
-sub1655->op1657
-op1657->cond1660
-cond1660->sub1670
-sub1670->op1672
-op1672->op1674
-op1674->cond1677
-cond1677->op1687
-op1687->io1692
-io1692->e1690
+op2->op4
+op4->op6
+op6->op8
+op8->op10
+op10->cond13
+cond13->cond24
+cond24->op34
+op34->sub36
+sub36->sub38
+sub38->sub40
+sub40->op42
+op42->op44
+op44->cond47
+cond47->sub56
+sub56->sub58
+sub58->op60
+op60->cond63
+cond63->sub73
+sub73->op75
+op75->op77
+op77->cond80
+cond80->op90
+op90->io95
+io95->e93
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -267,18 +265,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-27T20:35:51Z -->
-        <!-- Generated from Git commit: 6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-27T20:35:51Z">2026-11-27T20:35:51Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>6749b1664ca1bc124f3bebe6b36dfb3cd00ba0ef</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>b1dbe1f6d0d2c7ff</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

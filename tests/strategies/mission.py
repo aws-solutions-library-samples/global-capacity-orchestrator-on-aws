@@ -36,19 +36,12 @@ ISO 8601 strings on the dict to match the on-disk session format.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from hypothesis import strategies as st
 
-# Mirror the import pattern used by every other Mission test:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, but
-# pytest has to do it itself before the import below resolves.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gco_mcp"))
-
-from mission.types import SCHEMA_VERSION
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 # ---------------------------------------------------------------------------
 # Constants — narrow range chosen so datetime arithmetic never overflows.

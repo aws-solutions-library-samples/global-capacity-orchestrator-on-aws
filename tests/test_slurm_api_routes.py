@@ -1,5 +1,14 @@
 """
-Tests for gco/services/api_routes/slurm.py — the /api/v1/slurm/* router.
+Tests for gco/services/api_routes/slurm.py — the /api/v1/slurm/* router. The
+`/api/v1/slurm/*` router on the manifest API against a stub `SlurmRestClient`
+answering canned slurmrestd payloads — the disabled-feature 404 with its remedy
+on every route, the `status` roll-up, partition/node/job/accounting summaries
+including slurmrestd's `{set, infinite, number}` wrappers and sparse payloads,
+the queue filters, the `sbatch` body (caller attribution in `comment`, GPU
+`tres_per_node`, time-limit conversion, exclusive), the cancel signal
+passthrough, the `sacct` window parameters, the request validators, the
+400/404/503/500 translations (5xx logged with the cause, 4xx not), and the
+router's registration on the manifest app.
 
 The router is the authenticated front for slurmrestd. These tests mount it
 alone (no auth middleware; the proxy logic is transport-independent) with a

@@ -1,4 +1,20 @@
-"""Runtime SSM path scoping (issue #139).
+"""Runtime SSM path scoping (issue #139). Issue #139 runtime + CLI
+project-scoping (no CDK synth). Asserts every runtime service/Lambda builds
+project-scoped discovery or storage names, and that the inference monitor's
+locally duplicated regional-shared-bucket namespace stays in lockstep with
+`gco.stacks.constants`: `inference_monitor` prefix, `ga-registration`
+`/<project>/alb-hostname-<region>` store/delete, cross-region aggregator
+discovery of `<project>-regional-api-<region>` and its `RegionalApiEndpoint`
+CloudFormation output, and kubectl-applier / helm-installer
+`/<project>/addons/<region>/…` status writers. Also asserts the ECR image
+namespace is project-scoped: `cli.images.ImageManager` repositories live under
+`<project>/`, and `cli._image_mirror.read_mirror_config` defaults to
+`<project>/dockerhub`. With moto, `gco inference list/status/scale` and the
+`gco images orphans` endpoint scan read and write
+`<project>-inference-endpoints` in cdk.json's global Region (not the `gco`
+deployment's table in the same account), honour
+`GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION`, and keep
+`INFERENCE_ENDPOINTS_TABLE_NAME` as an override.
 
 The CDK stacks scope every resource name to ``project_name``. The runtime
 services and Lambdas that read/write SSM Parameter Store at run time must build

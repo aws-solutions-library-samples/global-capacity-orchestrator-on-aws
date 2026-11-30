@@ -20,6 +20,7 @@ from click.testing import CliRunner
 
 from cli.config import GCOConfig
 from cli.costs import CostSummary, CostTracker, ResourceCost, WorkloadCost, get_cost_tracker
+from tests._aws import client_error
 
 # =============================================================================
 # Unit Tests - CostTracker
@@ -457,12 +458,6 @@ class TestGetForecast:
             tracker.get_forecast()
 
 
-def _ce_client_error(code: str, message: str, operation: str = "GetCostForecast"):
-    from botocore.exceptions import ClientError
-
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
-
-
 class TestForecastFailures:
     """`gco costs forecast` printed the error, a "needs 14+ days" hint for any
     failure, and exited 0; in JSON mode stdout was {"status": "ok"}. A
@@ -474,8 +469,8 @@ class TestForecastFailures:
         from cli.costs import CostDataUnavailableError
 
         mock_ce = mock_session_cls.return_value.client.return_value
-        mock_ce.get_cost_forecast.side_effect = _ce_client_error(
-            "AccessDeniedException", "not authorized to perform ce:GetCostForecast"
+        mock_ce.get_cost_forecast.side_effect = client_error(
+            "AccessDeniedException", message="not authorized to perform ce:GetCostForecast"
         )
 
         with pytest.raises(RuntimeError, match="AccessDeniedException") as raised:
@@ -487,8 +482,8 @@ class TestForecastFailures:
         from cli.costs import CostDataUnavailableError
 
         mock_ce = mock_session_cls.return_value.client.return_value
-        mock_ce.get_cost_forecast.side_effect = _ce_client_error(
-            "DataUnavailableException", "Insufficient amount of historical data"
+        mock_ce.get_cost_forecast.side_effect = client_error(
+            "DataUnavailableException", message="Insufficient amount of historical data"
         )
 
         with pytest.raises(CostDataUnavailableError, match="Insufficient amount"):
@@ -500,8 +495,8 @@ class TestForecastFailures:
         from cli.main import cli
 
         mock_ce = mock_session_cls.return_value.client.return_value
-        mock_ce.get_cost_forecast.side_effect = _ce_client_error(
-            "AccessDeniedException", "not authorized to perform ce:GetCostForecast"
+        mock_ce.get_cost_forecast.side_effect = client_error(
+            "AccessDeniedException", message="not authorized to perform ce:GetCostForecast"
         )
 
         result = CliRunner().invoke(cli, ["--output", output_format, "costs", "forecast"])
@@ -517,8 +512,8 @@ class TestForecastFailures:
         from cli.main import cli
 
         mock_ce = mock_session_cls.return_value.client.return_value
-        mock_ce.get_cost_forecast.side_effect = _ce_client_error(
-            "DataUnavailableException", "Insufficient amount of historical data"
+        mock_ce.get_cost_forecast.side_effect = client_error(
+            "DataUnavailableException", message="Insufficient amount of historical data"
         )
 
         result = CliRunner().invoke(cli, ["costs", "forecast"])
@@ -1495,7 +1490,9 @@ class TestCostExplorerPagination:
         self._pages(
             mock_session_cls,
             {"ResultsByTime": [{"Groups": [_group("EC2", "1.00")]}], "NextPageToken": "t"},
-            _ce_client_error("InvalidNextTokenException", "token expired", "GetCostAndUsage"),
+            client_error(
+                "InvalidNextTokenException", message="token expired", operation="GetCostAndUsage"
+            ),
         )
 
         with pytest.raises(RuntimeError, match="InvalidNextTokenException"):

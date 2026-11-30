@@ -10,8 +10,8 @@ from botocore.exceptions import ClientError
 
 from ..constants import (
     _EKS_KEY_LOGICAL_ID,
-    _HEALTHY_STACK_STATUSES,
-    _RUN_STACK_TAG,
+    HEALTHY_STACK_STATUSES,
+    RUN_STACK_TAG,
 )
 from ..inventory import (
     describe_stack,
@@ -22,8 +22,8 @@ from ..ownership.log_groups import (
 )
 from ..ownership.stacks import (
     _owned_stack_ids,
-    _owned_stack_record,
     _owned_stacks,
+    owned_stack_record,
 )
 
 
@@ -69,7 +69,7 @@ def _validated_owned_kms_identity(
         f"arn:{partition}:cloudformation:{region}:{ctx.settings.expected_account}:"
         f"stack/{stack_name}/"
     )
-    owned_stack_record = _owned_stack_record(ctx, region, stack_name)
+    stack_record = owned_stack_record(ctx, region, stack_name)
     # The key's stack may be the current generation or, after an adopted
     # in-place upgrade, one it replaced (the retained EKS key outlives it).
     owned_stack_ids = _owned_stack_ids(ctx, region, stack_name)
@@ -79,7 +79,7 @@ def _validated_owned_kms_identity(
         not stack_name
         or not stack_id.startswith(expected_stack_prefix)
         or stack_id not in owned_stack_ids
-        or (owned_stack_record or {}).get("run_tag") != ctx.settings.run_id
+        or (stack_record or {}).get("run_tag") != ctx.settings.run_id
     ):
         raise RuntimeError(f"KMS checkpoint stack identity is invalid for {arn}")
     if (
@@ -117,7 +117,7 @@ def _validated_retained_kms_identity(
     return region, key_id, arn
 
 
-def _checkpoint_retained_kms_keys(ctx: RunContext) -> list[dict[str, Any]]:
+def checkpoint_retained_kms_keys(ctx: RunContext) -> list[dict[str, Any]]:
     """Capture every exact stack-owned KMS key plus teardown log-group candidates."""
     _checkpoint_owned_log_groups(ctx)
     owned_stacks = _owned_stacks(ctx)
@@ -140,7 +140,7 @@ def _checkpoint_retained_kms_keys(ctx: RunContext) -> list[dict[str, Any]]:
                 live_stack is not None
                 and not str(live_stack.get("status") or "").startswith("DELETE")
                 and live_stack.get("stack_id") == stack_record["stack_id"]
-                and (live_stack.get("tags") or {}).get(_RUN_STACK_TAG) == ctx.settings.run_id
+                and (live_stack.get("tags") or {}).get(RUN_STACK_TAG) == ctx.settings.run_id
             )
             cfn = ctx.session.client("cloudformation", region_name=region)
             try:
@@ -170,7 +170,7 @@ def _checkpoint_retained_kms_keys(ctx: RunContext) -> list[dict[str, Any]]:
             ]
             if (
                 live_stack is not None
-                and live_stack.get("status") in _HEALTHY_STACK_STATUSES
+                and live_stack.get("status") in HEALTHY_STACK_STATUSES
                 and str(stack_name) == f"{ctx.config.project_name}-{region}"
                 and len(retained_resources) != 1
             ):
@@ -205,7 +205,7 @@ def _checkpoint_retained_kms_keys(ctx: RunContext) -> list[dict[str, Any]]:
                     continue
                 arn = str(metadata.get("Arn") or "")
                 tags = _kms_tags(kms, key_id)
-                if tags.get(_RUN_STACK_TAG) != ctx.settings.run_id:
+                if tags.get(RUN_STACK_TAG) != ctx.settings.run_id:
                     raise RuntimeError(
                         f"KMS key {arn or key_id} lacks the exact live-validation run tag"
                     )
@@ -260,7 +260,7 @@ def _checkpoint_retained_kms_keys(ctx: RunContext) -> list[dict[str, Any]]:
                     refreshed_stack is not None
                     and not str(refreshed_stack.get("status") or "").startswith("DELETE")
                     and refreshed_stack.get("stack_id") == stack_record["stack_id"]
-                    and (refreshed_stack.get("tags") or {}).get(_RUN_STACK_TAG)
+                    and (refreshed_stack.get("tags") or {}).get(RUN_STACK_TAG)
                     == ctx.settings.run_id
                 ):
                     continue
@@ -313,7 +313,7 @@ def _strip_expected_pending_kms(
                     f"Expected {cleanup_policy} KMS key {arn} to be PendingDeletion; found {state}"
                 )
             tags = _kms_tags(kms, key_id)
-            if tags.get(_RUN_STACK_TAG) != record["run_tag"]:
+            if tags.get(RUN_STACK_TAG) != record["run_tag"]:
                 raise RuntimeError(f"KMS run ownership changed for {arn}")
             deletion_date = metadata.get("DeletionDate")
             observed_deletion_date = (

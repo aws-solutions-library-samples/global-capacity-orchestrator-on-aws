@@ -25,11 +25,6 @@ from cli.commands.webhooks_cmd import webhooks
 from cli.config import GCOConfig
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 def _config(
     *,
     output_format: str = "table",

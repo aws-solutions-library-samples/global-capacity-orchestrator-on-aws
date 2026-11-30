@@ -1,4 +1,10 @@
-"""Tests for Swarm_Plan generation: deterministic fallback and sampled path.
+"""Tests for Swarm_Plan generation: the deterministic single-worker fallback
+(pool-bounded budgets, spawn re-admission, JSON safety), whole-plan validation
+(pool and mutating-tool overlap enforced across entries), the sampled path with
+retry-and-feedback against a stub backend (rejection feedback, junk-JSON
+recovery, retry exhaustion, transport errors not retried, byte-identical
+prompts), and the advisory respawn directive reviser (validated first line,
+lessons in the prompt, degrade-to-None).
 
 The sampled path uses a stub backend (canned ``sample`` responses), the
 same duck-typing seam the shipped backends satisfy — no transport, no
@@ -7,18 +13,14 @@ AWS, no MCP host.
 
 from __future__ import annotations
 
-import sys
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import json
-
-from mission.swarm import validate_spawn, validate_swarm_config
-from mission.swarm_scaffold import (
+from gco_mcp.mission.swarm import validate_spawn, validate_swarm_config
+from gco_mcp.mission.swarm_scaffold import (
     SwarmScaffoldError,
     build_plan_prompt,
     generate_deterministic_plan,
@@ -26,7 +28,7 @@ from mission.swarm_scaffold import (
     sample_revised_directive,
     validate_plan,
 )
-from mission.validation import MissionValidationError
+from gco_mcp.mission.validation import MissionValidationError
 
 REGISTERED_TOOLS: dict[str, Any] = {
     "find_docs": object(),

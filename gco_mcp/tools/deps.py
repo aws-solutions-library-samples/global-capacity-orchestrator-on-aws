@@ -2,9 +2,9 @@
 
 import json
 
-import cli_runner
-from audit import audit_logged
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..server import mcp
 
 
 # low-risk, not safe: the full scan pip-installs into the server's own

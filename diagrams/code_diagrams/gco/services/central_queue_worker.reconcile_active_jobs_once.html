@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-16T20:28:30Z">
-        <meta name="gco-source-commit" content="3c21b4eec4ebed24c6ca9e80a33302966592d8db">
-        <meta name="gco-flow-digest" content="488fda721a79fae0">
+        <meta name="gco-source-digest" content="20a76ebae222e0ed141c3727ec9b6fb09b150272fe33a8ec5c3b3d0afbd1b148">
         <title>Central queue status reconciliation (Kubernetes UID fencing + terminal transitions)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,82 +206,82 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op225=>operation: 'Reconcile pending/running queue records with their exact Kubernetes Jobs.'
-op227=>operation: jobs = await asyncio.to_thread(store.get_active_jobs_for_region, processor.region, limit)
-op229=>operation: transitions = 0
-cond232=>condition: for queued_job in jobs
-cond237=>operation: break if  stop_event is not None and stop_event.is_set()
-op247=>operation: job_id = str(queued_job.get('job_id', ''))
-op249=>operation: job_name = queued_job.get('k8s_job_name')
-op251=>operation: namespace = queued_job.get('k8s_job_namespace')
-op253=>operation: expected_uid = str(queued_job.get('k8s_job_uid') or '')
-op255=>operation: current = str(queued_job.get('status') or '')
-cond258=>condition: if not job_id or not isinstance(job_name, str) or (not isinstance(namespace, str)) or (not expected_uid) or (current not in {JobStatus.PENDING.value, JobStatus.RUNNING.value})
-sub262=>subroutine: logger.error('Ignoring active queue record %s with incomplete Kubernetes identity', job_id)
-sub264=>subroutine: continue
-op269=>operation: observed: str
-op271=>operation: error: str | None
-op276=>operation: k8s_job = await asyncio.to_thread(processor.read_queued_job, job_name, namespace)
-cond273=>condition: exception raised?
-cond278=>condition: except ApiException as exc
-cond283=>condition: if exc.status == 404
-op287=>operation: observed, error = (JobStatus.FAILED.value, 'Kubernetes Job no longer exists')
-cond323=>operation: continue if  observed == current
-cond334=>operation: continue if  observed not in {status.value for status in (JobStatus.RUNNING, JobStatus.SUCCEEDED, JobStatus.FAILED)}
-op344=>operation: message = {JobStatus.RUNNING.value: 'Kubernetes Job is running', JobStatus.SUCCEEDED.value: 'Kubernetes Job completed successfully', JobStatus.FAILED.value: 'Kubernetes Job failed'}[observed]
-op346=>operation: updated = await asyncio.to_thread(store.transition_job, job_id, target_region=processor.region, expected_status=current, status=observed, message=message, error=error, expected_k8s_uid=expected_uid)
-cond349=>operation: transitions += 1 if  updated
-sub291=>subroutine: logger.warning('Unable to reconcile central queue job %s: %s', sanitize_log_value(job_id), exc)
-sub293=>subroutine: continue
-cond296=>condition: except Exception as exc
-sub300=>subroutine: logger.warning('Unable to reconcile central queue job %s: %s', sanitize_log_value(job_id), exc)
-sub302=>subroutine: continue
-op307=>operation: actual_uid = str(getattr(k8s_job.metadata, 'uid', '') or '')
-cond310=>condition: if actual_uid != expected_uid
-op314=>operation: observed, error = (JobStatus.FAILED.value, 'Kubernetes Job identity changed')
-op318=>operation: observed, error = _observed_job_state(k8s_job)
-io364=>inputoutput: output: transitions
-e362=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Reconcile pending/running queue records with their exact Kubernetes Jobs.'
+op4=>operation: jobs = await asyncio.to_thread(store.get_active_jobs_for_region, processor.region, limit)
+op6=>operation: transitions = 0
+cond9=>condition: for queued_job in jobs
+cond14=>operation: break if  stop_event is not None and stop_event.is_set()
+op24=>operation: job_id = str(queued_job.get('job_id', ''))
+op26=>operation: job_name = queued_job.get('k8s_job_name')
+op28=>operation: namespace = queued_job.get('k8s_job_namespace')
+op30=>operation: expected_uid = str(queued_job.get('k8s_job_uid') or '')
+op32=>operation: current = str(queued_job.get('status') or '')
+cond35=>condition: if not job_id or not isinstance(job_name, str) or (not isinstance(namespace, str)) or (not expected_uid) or (current not in {JobStatus.PENDING.value, JobStatus.RUNNING.value})
+sub39=>subroutine: logger.error('Ignoring active queue record %s with incomplete Kubernetes identity', job_id)
+sub41=>subroutine: continue
+op46=>operation: observed: str
+op48=>operation: error: str | None
+op53=>operation: k8s_job = await asyncio.to_thread(processor.read_queued_job, job_name, namespace)
+cond50=>condition: exception raised?
+cond55=>condition: except ApiException as exc
+cond60=>condition: if exc.status == 404
+op64=>operation: observed, error = (JobStatus.FAILED.value, 'Kubernetes Job no longer exists')
+cond100=>operation: continue if  observed == current
+cond111=>operation: continue if  observed not in {status.value for status in (JobStatus.RUNNING, JobStatus.SUCCEEDED, JobStatus.FAILED)}
+op121=>operation: message = {JobStatus.RUNNING.value: 'Kubernetes Job is running', JobStatus.SUCCEEDED.value: 'Kubernetes Job completed successfully', JobStatus.FAILED.value: 'Kubernetes Job failed'}[observed]
+op123=>operation: updated = await asyncio.to_thread(store.transition_job, job_id, target_region=processor.region, expected_status=current, status=observed, message=message, error=error, expected_k8s_uid=expected_uid)
+cond126=>operation: transitions += 1 if  updated
+sub68=>subroutine: logger.warning('Unable to reconcile central queue job %s: %s', sanitize_log_value(job_id), exc)
+sub70=>subroutine: continue
+cond73=>condition: except Exception as exc
+sub77=>subroutine: logger.warning('Unable to reconcile central queue job %s: %s', sanitize_log_value(job_id), exc)
+sub79=>subroutine: continue
+op84=>operation: actual_uid = str(getattr(k8s_job.metadata, 'uid', '') or '')
+cond87=>condition: if actual_uid != expected_uid
+op91=>operation: observed, error = (JobStatus.FAILED.value, 'Kubernetes Job identity changed')
+op95=>operation: observed, error = _observed_job_state(k8s_job)
+io141=>inputoutput: output: transitions
+e139=>end: end function return
 
-op225->op227
-op227->op229
-op229->cond232
-cond232(yes)->cond237
-cond237->op247
-op247->op249
-op249->op251
-op251->op253
-op253->op255
-op255->cond258
-cond258(yes)->sub262
-sub262->sub264
-cond258(no)->op269
-op269->op271
-op271->op276
-op276->cond273
-cond273(yes)->cond278
-cond278(yes)->cond283
-cond283(yes)->op287
-op287->cond323
-cond323->cond334
-cond334->op344
-op344->op346
-op346->cond349
-cond349->cond232
-cond283(no)->sub291
-sub291->sub293
-cond278(no)->cond296
-cond296(yes)->sub300
-sub300->sub302
-cond296(no)->cond323
-cond273(no)->op307
-op307->cond310
-cond310(yes)->op314
-op314->cond323
-cond310(no)->op318
-op318->cond323
-cond232(no)->io364
-io364->e362
+op2->op4
+op4->op6
+op6->cond9
+cond9(yes)->cond14
+cond14->op24
+op24->op26
+op26->op28
+op28->op30
+op30->op32
+op32->cond35
+cond35(yes)->sub39
+sub39->sub41
+cond35(no)->op46
+op46->op48
+op48->op53
+op53->cond50
+cond50(yes)->cond55
+cond55(yes)->cond60
+cond60(yes)->op64
+op64->cond100
+cond100->cond111
+cond111->op121
+op121->op123
+op123->cond126
+cond126->cond9
+cond60(no)->sub68
+sub68->sub70
+cond55(no)->cond73
+cond73(yes)->sub77
+sub77->sub79
+cond73(no)->cond100
+cond50(no)->op84
+op84->cond87
+cond87(yes)->op91
+op91->cond100
+cond87(no)->op95
+op95->cond100
+cond9(no)->io141
+io141->e139
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -293,18 +291,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-16T20:28:30Z -->
-        <!-- Generated from Git commit: 3c21b4eec4ebed24c6ca9e80a33302966592d8db -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-16T20:28:30Z">2026-11-16T20:28:30Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3c21b4eec4ebed24c6ca9e80a33302966592d8db</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>488fda721a79fae0</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

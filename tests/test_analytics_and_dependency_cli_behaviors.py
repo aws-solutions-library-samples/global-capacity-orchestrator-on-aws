@@ -10,18 +10,13 @@ from unittest.mock import Mock, patch
 import click
 import pytest
 import yaml
-from botocore.exceptions import ClientError
 from click.testing import CliRunner
 
 from cli.commands import analytics_cmd, deps_cmd
 from cli.commands.analytics_cmd import analytics
 from cli.commands.deps_cmd import deps
 from cli.config import GCOConfig
-
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
+from tests._aws import client_error
 
 
 @pytest.fixture(autouse=True)
@@ -55,10 +50,6 @@ def _invoke_analytics(
     return runner.invoke(analytics, args, **kwargs)
 
 
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, "Operation")
-
-
 def test_analytics_enable_canvas_confirmation_describes_only_selected_toggle(
     runner: CliRunner,
 ) -> None:
@@ -90,7 +81,7 @@ def test_analytics_user_creation_reports_permanent_password_failure(runner: CliR
         patch("cli.analytics_user_mgmt.admin_create_user", return_value=("user", "Temporary!1")),
         patch(
             "cli.analytics_user_mgmt.admin_set_user_password",
-            side_effect=_client_error("InvalidPasswordException"),
+            side_effect=client_error("InvalidPasswordException"),
         ),
     ):
         result = _invoke_analytics(
@@ -521,7 +512,7 @@ def test_set_password_reports_cognito_failure(runner: CliRunner) -> None:
         patch.object(analytics_cmd, "_require_cognito_pool_id", return_value=("pool", "us-east-1")),
         patch(
             "cli.analytics_user_mgmt.admin_set_user_password",
-            side_effect=_client_error("InvalidPasswordException"),
+            side_effect=client_error("InvalidPasswordException"),
         ),
     ):
         result = _invoke_analytics(

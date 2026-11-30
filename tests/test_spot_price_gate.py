@@ -1,5 +1,10 @@
 """
 Tests for gco/services/spot_price_gate.py and its central-queue integration.
+The central-queue spot price gate (`gco/services/spot_price_gate.py`) —
+submission-time field validation, TTL-cached minimum-across-AZ price lookups,
+gate decisions (open/closed/unknown-price/malformed), observation-write
+throttling, the JobStore spot fields, and `process_queued_jobs_once` deferring
+gated jobs without consuming the apply budget or starving dispatchable work.
 
 Covers submission-time field validation, the TTL price cache, minimum-across-
 AZ price resolution, gate decisions (open, closed, unknown price, malformed

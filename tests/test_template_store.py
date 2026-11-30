@@ -1,5 +1,12 @@
 """
-Tests for the DynamoDB-backed stores in gco/services/template_store.py.
+DynamoDB-backed stores in `gco/services/template_store.py` — `TemplateStore`
+(list / get / create / update / delete with pagination and duplicate-name
+guard), `WebhookStore` (namespace-scoped queries, event-filtered fanout, HMAC
+secret round-trip), and `JobStore` (submit, conditional claim,
+`update_job_status` with history append, priority-sorted queue retrieval,
+`ConditionalCheckFailedException` on cancel). All three build their DynamoDB
+resource with one bounded botocore config (3 s connect, 10 s read, 3 attempts
+in standard retry mode).
 
 Covers TemplateStore (list/get/create/update/delete with pagination
 and duplicate-name guard), WebhookStore (namespace-scoped queries,

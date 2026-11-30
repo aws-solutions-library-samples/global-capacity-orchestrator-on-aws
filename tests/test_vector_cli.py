@@ -1,9 +1,27 @@
-# Tests for the gco vector CLI: the VectorStoreClient core
-# (cli/vector_store.py) with stubbed AWS clients, the click veneer
-# (cli/commands/vector_cmd.py) via CliRunner, the defaults-vs-cdk.json
-# agreement, and the cross-implementation Titan embedding contract that
-# keeps query vectors and corpus vectors from ever diverging in request
-# shape.
+"""Tests for the `gco vector` CLI: the `VectorStoreClient` core
+(`cli/vector_store.py`) with stubbed clients — SearchVectors request shape
+(plain N-attr `SearchVector`, `--source` inline condition) and response parse,
+the building-index/absent-table → unavailable taxonomy, status describe walk
+(defensive vector-index key scan), ingest
+upload/suffix-refusal/duplicate-file-name refusal (case-sensitive
+keys)/`--wait` polling with real pagination cursors, cached SSM resolution with
+the ParameterNotFound hint; the deployment target against moto (a non-`gco`
+cdk.json project found in its global Region while `AWS_REGION` names another,
+`--region` retargeting only the data client,
+`GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION` and the
+`DYNAMODB_REGION`/`GLOBAL_REGION` precedence, the hint naming the project's
+global stack, the library's environment-only fallback); the click veneer via
+CliRunner (option forwarding, envelopes, exit codes); the
+client-defaults-vs-`cdk.json` `vector_store` block agreement; and the
+cross-implementation Titan embedding contract pinning the CLI, the ingest
+Lambda, and mission memory's embedder to one request shape.
+
+Tests for the gco vector CLI: the VectorStoreClient core (cli/vector_store.py)
+with stubbed AWS clients, the click veneer (cli/commands/vector_cmd.py) via
+CliRunner, the defaults-vs-cdk.json agreement, and the cross-implementation
+Titan embedding contract that keeps query vectors and corpus vectors from ever
+diverging in request shape.
+"""
 
 import functools
 import hashlib
@@ -16,7 +34,7 @@ from types import ModuleType
 
 import boto3
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import EndpointConnectionError
 from click.testing import CliRunner
 from hypothesis import given
 from hypothesis import strategies as st
@@ -34,6 +52,7 @@ from cli.vector_store import (
     VectorStoreUnavailableError,
     demo_corpus_paths,
 )
+from tests._aws import client_error
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -102,10 +121,6 @@ def _client(**kwargs):
     return client
 
 
-def _client_error(code):
-    return ClientError({"Error": {"Code": code, "Message": code}}, "op")
-
-
 class TestSearch:
     def test_request_shape_and_response_parse(self):
         store = _client()
@@ -167,14 +182,14 @@ class TestSearch:
         # after first deploy while the index builds (spike finding); that
         # must read as "not there yet", not a hard failure.
         store = _client()
-        store._dynamodb_client = _FakeDynamo(error=_client_error(code))
+        store._dynamodb_client = _FakeDynamo(error=client_error(code))
 
         with pytest.raises(VectorStoreUnavailableError, match=code):
             store.search("q")
 
     def test_other_client_errors_stay_hard_failures(self):
         store = _client()
-        store._dynamodb_client = _FakeDynamo(error=_client_error("AccessDeniedException"))
+        store._dynamodb_client = _FakeDynamo(error=client_error("AccessDeniedException"))
 
         with pytest.raises(VectorStoreError, match="search failed") as exc_info:
             store.search("q")
@@ -244,7 +259,7 @@ class TestStatus:
 
     def test_missing_table_maps_to_unavailable(self):
         store = _client()
-        store._dynamodb_client = _FakeDynamo(error=_client_error("ResourceNotFoundException"))
+        store._dynamodb_client = _FakeDynamo(error=client_error("ResourceNotFoundException"))
 
         with pytest.raises(VectorStoreUnavailableError, match="not found"):
             store.status()
@@ -444,7 +459,7 @@ class TestIngestLimits:
 class TestSsmResolution:
     def test_parameter_not_found_maps_to_unavailable_with_hint(self, monkeypatch):
         def _missing(name, *, region=None):
-            raise _client_error("ParameterNotFound")
+            raise client_error("ParameterNotFound")
 
         monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _missing)
         store = VectorStoreClient()
@@ -762,10 +777,8 @@ class TestTitanContractAcrossImplementations:
         assert json.loads(cli_body) == json.loads(lambda_body)
 
     def test_mission_memory_embedder_sends_the_same_v2_body(self, monkeypatch):
-        import sys
 
-        sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-        from mission import embeddings as embeddings_module
+        from gco_mcp.mission import embeddings as embeddings_module
 
         captured = {}
 

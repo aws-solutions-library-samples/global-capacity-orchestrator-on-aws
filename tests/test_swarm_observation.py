@@ -1,4 +1,8 @@
-"""Tests for the engine's observation-augmenter seam.
+"""Tests for the engine's observation-augmenter seam: a contribution's
+`children` list lands on the Observation verbatim and its `metrics` merge like
+tool results; no augmenters is byte-identical to the pre-seam engine; a raising
+augmenter degrades to a structured Observation error instead of failing the
+phase; later augmenters win and junk contributions are skipped.
 
 The seam is the one engine change swarm makes: an optional sequence of
 callables applied at the end of every Observe phase. A contribution's
@@ -11,16 +15,13 @@ byte-identical to the pre-seam engine.
 from __future__ import annotations
 
 import json
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
-from mission.types import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 # ---------------------------------------------------------------------------
 # Harness

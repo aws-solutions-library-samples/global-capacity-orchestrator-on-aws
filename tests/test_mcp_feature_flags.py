@@ -1,5 +1,10 @@
 """
-Tests for the GCO MCP server's feature-flag evaluation (gco_mcp/feature_flags.py).
+Tests for the GCO MCP server's feature-flag evaluation
+(gco_mcp/feature_flags.py). Hypothesis truth-table tests for
+`gco_mcp/feature_flags.py::is_enabled` — every flag obeys the `"true"`
+(case-insensitive, stripped) rule, the umbrella `GCO_ENABLE_ALL_TOOLS`
+overrides per-flag values, `ALL_FLAGS` enumerates only per-tool flags (umbrella
+stays out so iterating doesn't accidentally re-enable everything).
 
 Covers the truth-table strictness of `is_enabled` against arbitrary
 environment-variable values: the function must return True if and only
@@ -10,18 +15,13 @@ in sibling test classes.
 """
 
 import os
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import feature_flags
+from gco_mcp import feature_flags
 
 
 class TestFeatureFlags:

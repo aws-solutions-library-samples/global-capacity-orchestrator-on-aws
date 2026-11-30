@@ -7,9 +7,9 @@ generated Argo CD admin password never leaves the operator's terminal.
 
 import asyncio
 
-import cli_runner
-from audit import audit_logged
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..server import mcp
 
 
 @mcp.tool(tags={"safe", "gitops"})

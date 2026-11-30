@@ -137,19 +137,28 @@ def load_lambda_module(
     # under its own mocks — otherwise the stale module with
     # first-test-fixture state leaks forward.
     #
-    # We intentionally do NOT clean up collateral modules when
-    # shared_dirs is empty: plain ``import boto3`` / ``import urllib3``
-    # calls inside a standalone handler shouldn't be disturbed, since
-    # those are well-known third-party modules loaded globally by the
-    # pytest process. Aggressively popping them breaks unrelated tests
-    # that rely on their module state.
+    # When shared_dirs is empty only the collateral modules loaded from
+    # lambda/ (a handler's sibling files, such as its copy of
+    # ``eks_bearer_token``) are removed: plain ``import boto3`` /
+    # ``import urllib3`` calls inside a standalone handler shouldn't be
+    # disturbed, since those are well-known third-party modules loaded
+    # globally by the pytest process. Aggressively popping them breaks
+    # unrelated tests that rely on their module state.
     pushed: list[str] = []
     use_collateral_cleanup = bool(tuple(shared_dirs))
     # Re-materialize shared_dirs since the bool() check above may have
     # consumed a one-shot iterable.
     shared_dirs = tuple(shared_dirs) if not isinstance(shared_dirs, (list, tuple)) else shared_dirs
-    sys_modules_snapshot = set(sys.modules) if use_collateral_cleanup else set()
+    sys_modules_snapshot = set(sys.modules)
+    set_aside: dict[str, ModuleType] = {}
     try:
+        # The Lambda runtime puts the task root on sys.path, so a handler
+        # imports the files packaged beside it (``from eks_bearer_token
+        # import ...``). Its directory goes on first, so the shared_dirs
+        # pushed below take precedence over its checked-in copies.
+        own_path = str(_LAMBDA_ROOT / lambda_dir)
+        sys.path.insert(0, own_path)
+        pushed.append(own_path)
         for shared in shared_dirs:
             if "/" in shared or "\\" in shared or ".." in shared.split("/"):
                 raise ValueError(
@@ -159,6 +168,13 @@ def load_lambda_module(
             shared_path = str(_LAMBDA_ROOT / shared)
             sys.path.insert(0, shared_path)
             pushed.append(shared_path)
+        # A sibling module an earlier load or test cached under its bare
+        # name would be reused instead of the file this load's path finds,
+        # so it is set aside for the load and put back afterwards.
+        for directory in pushed:
+            for sibling in Path(directory).glob("*.py"):
+                if sibling.stem in sys.modules:
+                    set_aside[sibling.stem] = sys.modules.pop(sibling.stem)
 
         spec = importlib.util.spec_from_file_location(unique_name, module_path)
         if spec is None or spec.loader is None:
@@ -177,12 +193,21 @@ def load_lambda_module(
             with contextlib.suppress(ValueError):
                 # Already removed by something else — harmless.
                 sys.path.remove(shared_path)
-        # Remove any collateral modules imported during the load. Only
-        # runs when shared_dirs is non-empty so we don't disturb
-        # third-party globals for standalone handler loads.
-        if use_collateral_cleanup:
-            for name in list(sys.modules):
-                if name != unique_name and name not in sys_modules_snapshot:
-                    del sys.modules[name]
+        # Remove the collateral modules imported during the load: all of
+        # them when shared_dirs is non-empty, and otherwise only the ones
+        # loaded from lambda/ (a handler's sibling files), so standalone
+        # loads leave third-party globals alone.
+        for name in list(sys.modules):
+            if name == unique_name or name in sys_modules_snapshot:
+                continue
+            if use_collateral_cleanup or _loaded_from_lambda_root(sys.modules[name]):
+                del sys.modules[name]
+        sys.modules.update(set_aside)
 
     return module
+
+
+def _loaded_from_lambda_root(module: ModuleType | None) -> bool:
+    """Whether ``module`` was loaded from a file under ``lambda/``."""
+    location = getattr(module, "__file__", None)
+    return location is not None and Path(location).resolve().is_relative_to(_LAMBDA_ROOT)

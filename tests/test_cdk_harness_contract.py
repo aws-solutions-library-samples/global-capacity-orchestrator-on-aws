@@ -1,4 +1,18 @@
-"""Contracts that keep the full-app CDK test harness honest.
+"""Contracts that keep the full-app CDK test harness honest. Structural guards
+(AST and workflow YAML, no synth) on the full-app CDK harness. Each registered
+full-app builder (`tests/_cdk_app_builder.py::build_all_stacks` and the infra
+diagrams' `_build_full`) must construct every `GCO*Stack` class `app.py`'s
+`main()` constructs, with the same keyword arguments (`description` excepted),
+and make the same calls on them (dependency edges, `set_analytics_config`), so
+nothing checks a stack set, a default or a call production never has; these
+caught builders skipping `GCORegionalApiGatewayStack`, building the API Gateway
+stack without `registry_region`, and calling the dead `add_regional_endpoint`.
+Any other function constructing four or more stack classes fails until it uses
+the shared builder or is registered. `synthesize_app` must build and synthesize
+inside both the Lambda build-directory lock and the Docker image stand-in. And
+every test in `test_nag_compliance.py` must be named in the
+`unit:cdk:nag-compliance` job's `pytest` invocation, because the core shards
+skip that module and the job selects by node ID.
 
 The cdk-nag gate, the synthesis matrix, and the project-name scoping and
 analytics property suites only ever check the stacks
@@ -12,7 +26,7 @@ actually selects. Both properties drifted without anyone noticing:
   stack without app.py's ``registry_region`` and certificate arguments.
 * Two copies called ``GCOGlobalStack.add_regional_endpoint``, which app.py had
   stopped calling and which did nothing.
-* ``unit:cdk:nag-compliance`` selects tests by node ID, and
+* ``unit:cdk:nag-compliance`` selected tests by node ID, and
   ``scripts/split_tests.py`` keeps the module out of the core shards, so
   ``test_no_unsuppressed_findings_with_concrete_account`` ran nowhere.
 
@@ -25,6 +39,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import re
+import shlex
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -278,31 +293,63 @@ def _nag_compliance_test_names() -> list[str]:
     return names
 
 
-def _nag_job_run_scripts() -> str:
+#: The nag module's path as CI names it on the pytest command line.
+_NAG_MODULE = "tests/test_nag_compliance.py"
+
+#: pytest options that would run less than the module, or stop at the first
+#: failing configuration and hide the rest.
+_NARROWING_OPTIONS = ("-k", "-m", "--deselect", "--lf", "--last-failed", "--sw", "--stepwise")
+_STOPPING_OPTIONS = ("-x", "--exitfirst", "--maxfail")
+
+
+def _nag_job_pytest_invocations() -> list[list[str]]:
+    """The arguments of every ``pytest`` command the cdk-nag job runs."""
     workflow = yaml.safe_load(UNIT_TESTS_WORKFLOW.read_text(encoding="utf-8"))
-    for job in workflow["jobs"].values():
-        if str(job.get("name", "")).startswith("unit:cdk:nag-compliance ("):
-            return "\n".join(str(step.get("run", "")) for step in job.get("steps", []))
-    raise AssertionError("unit-tests.yml no longer has a unit:cdk:nag-compliance matrix job")
+    job = workflow["jobs"].get("unit-cdk-nag-compliance")
+    assert job is not None, "unit-tests.yml no longer has a unit-cdk-nag-compliance job"
+    assert job.get("name") == "unit:cdk:nag-compliance"
+    assert "strategy" not in job, "one job runs every configuration; it is not a matrix"
+    invocations: list[list[str]] = []
+    for step in job.get("steps", []):
+        script = re.sub(r"\\\n\s*", " ", str(step.get("run", "")))
+        for line in script.splitlines():
+            argv = shlex.split(line, comments=True)
+            # Keep the arguments pytest receives, not the interpreter's own.
+            if argv[:1] == ["pytest"]:
+                invocations.append(argv[1:])
+            elif argv[:3] == ["python", "-m", "pytest"]:
+                invocations.append(argv[3:])
+    assert invocations, "unit:cdk:nag-compliance no longer runs pytest"
+    return invocations
 
 
 def test_every_nag_compliance_test_is_selected_by_ci() -> None:
-    """Each test in ``tests/test_nag_compliance.py`` must be named by the CI job.
+    """Each test in ``tests/test_nag_compliance.py`` must run in the CI job.
 
-    The job selects node IDs explicitly, and the core shards ignore the
-    module, so a test nobody adds to the job's ``pytest`` invocation never runs.
+    The core shards ignore the module, so a test the job's ``pytest``
+    invocation leaves out runs nowhere. The job may name the whole module or
+    individual node IDs, but nothing may narrow the selection, and nothing may
+    stop the session at the first failing configuration.
     """
     names = _nag_compliance_test_names()
     assert len(names) >= 2, f"sanity floor: only discovered {names}"
 
-    scripts = _nag_job_run_scripts()
-    # The name must end at a non-identifier character, so selecting
-    # ``test_no_unsuppressed_findings_with_concrete_account`` does not also
-    # count as selecting ``test_no_unsuppressed_findings``.
-    unselected = [
-        name for name in names if not re.search(rf"::{re.escape(name)}(?![A-Za-z0-9_])", scripts)
-    ]
+    selected: set[str] = set()
+    for argv in _nag_job_pytest_invocations():
+        for arg in argv:
+            assert not arg.startswith(_NARROWING_OPTIONS), (
+                f"{arg!r} narrows the cdk-nag selection: {argv}"
+            )
+            assert arg not in _STOPPING_OPTIONS and not arg.startswith("--maxfail"), (
+                f"{arg!r} would stop the cdk-nag run at its first failing configuration"
+            )
+            if arg == _NAG_MODULE:
+                selected.update(names)
+            elif arg.startswith(f"{_NAG_MODULE}::"):
+                # ``...::TestCdkNagCompliance::test_x[config]`` selects ``test_x``.
+                selected.add(re.split(r"\[", arg.rsplit("::", 1)[1])[0])
+    unselected = sorted(set(names) - selected)
     assert not unselected, (
         "unit:cdk:nag-compliance never runs these tests from tests/test_nag_compliance.py; "
-        f"add their node IDs to the job's pytest invocation: {unselected}"
+        f"run the whole module or add their node IDs: {unselected}"
     )

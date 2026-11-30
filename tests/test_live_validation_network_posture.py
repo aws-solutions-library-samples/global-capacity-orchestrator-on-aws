@@ -1,5 +1,32 @@
 """
 Tests for the live-validation network-posture action and its probe matrix.
+`scripts/live_release_validation/actions/network_posture.py` +
+`checks/network_posture.py` + `manifests/netpol-*-job.yaml`: The live
+NetworkPolicy verdict action: the twelve-probe socket matrix across three
+listeners (the `gco-system` and `gco-jobs` targets and a stand-in model pod in
+`gco-inference`) and which shipped rule each verdict rests on — including the
+TLS sidecar ports that replaced the plaintext ones (inference-monitor `:9443`
+reachable, cost-monitor `:8443` only from manifest-processor, model pods'
+`:8443` only from inference-proxy) and the loopback binds behind them (`:9090`,
+`:8080` closed) — plus the cost-monitor leg proved over the service path (`GET
+/api/v1/cost/status`), the Job lifecycle around every probe (clean-slate
+foreground delete, apply from the real checked-in manifest with the run token
+and `PROBE_URL` substituted, bounded waits for a Ready listener or a terminal
+probe, background delete of every recorded Job), verdict classification from
+phase plus exit code (`0` reachable, `42` blocked, `43` unsettled, anything
+else a probe error), disruptions (a probe whose pod was evicted and deleted is
+read at once and re-run once from a fresh Job under the same record, a second
+disruption is named in the mismatch, a verdict exit code stands on a pod marked
+`DisruptionTarget`, and a listener or inference-monitor pod that is gone,
+terminating, replaced, failed, or marked for disruption after the matrix fails
+the action by name), the enforcement-off skip of the deny probes with its
+configuration source and the cost-monitoring-off skip of the cost-monitor
+probes, every fail-closed path (a listener that fails or never turns Ready, no
+ready inference-monitor or cost-monitor to probe, a failed clean-slate delete
+or apply, a probe that never finishes, a kubectl read failure, cleanup problems
+— including a cleanup exception that must never mask the verdict), the
+checkpoint record that authorizes cleanup and survives a resume, and the
+per-Region tunnel session.
 
 Covers the matrix itself (which client dials which target with which verdict
 promised by which shipped policy, including the TLS-sidecar ports that

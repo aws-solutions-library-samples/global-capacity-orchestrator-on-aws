@@ -7,6 +7,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -60,7 +61,11 @@ def dag(config: Any) -> None:
 @click.option(
     "--timeout", "-t", default=3600, type=int, help="Timeout per step in seconds (default: 3600)"
 )
-@click.option("--dry-run", is_flag=True, help="Validate the DAG without running it")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Validate the DAG and show its execution order without running it",
+)
 @pass_config
 def dag_run(config: Any, dag_file: Any, region: Any, timeout: Any, dry_run: Any) -> None:
     """Run a DAG pipeline from a YAML definition.
@@ -141,8 +146,7 @@ def dag_run(config: Any, dag_file: Any, region: Any, timeout: Any, dry_run: Any)
             sys.exit(1)
 
     except Exception as e:
-        formatter.print_error(f"DAG execution failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"DAG execution failed: {e}") from e
 
 
 @dag.command("validate")
@@ -187,5 +191,4 @@ def dag_validate(config: Any, dag_file: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to load DAG: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to load DAG: {e}") from e

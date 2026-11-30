@@ -1,4 +1,12 @@
-"""Feature-gap coverage for the regional CDK stack.
+"""Feature-gap coverage for optional regional services and Helm workflows. It
+synthesizes real CDK constructs while mocking Docker assets and AWS lookups,
+then inspects their security,
+[IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html)
+scoping, convergence, and teardown lifecycle properties — including both Helm
+custom resources carrying `Charts` as one JSON string that decodes to exactly
+the stack's overrides with their types (the TLS sidecars' Secret volumes and
+OpenCost's sidecar container), because CloudFormation stringifies every number
+and boolean in an object property.
 
 These tests intentionally execute the real optional-service and Helm workflow
 builders. Docker image assets and AWS lookups are replaced with deterministic
@@ -19,7 +27,11 @@ from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_lambda as lambda_
 
 from gco.stacks import regional_stack as rs
-from gco.stacks.constants import VALKEY_MAJOR_ENGINE_VERSION
+from gco.stacks.aws_load_balancer_controller_policy import (
+    aws_load_balancer_controller_policy_document,
+)
+from gco.stacks.constants import EKS_UNSUPPORTED_AZ_IDS, VALKEY_MAJOR_ENGINE_VERSION
+from gco.stacks.regional import helm_installer, manifests
 from tests._cfn_json import decode_cfn_json
 from tests._lambda_imports import load_lambda_module
 from tests.test_regional_stack import MockConfigLoader
@@ -190,14 +202,14 @@ def _synthesize(
     )
 
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as docker_asset,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as docker_asset,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
             _create_real_helm_resources_without_docker,
         ),
         patch.object(rs.GCORegionalStack, "_resolve_unsupported_az_names", return_value=[]),
-        patch.object(rs, "_deployment_timestamp", return_value="2026-01-02T03:04:05Z"),
+        patch.object(manifests, "_deployment_timestamp", return_value="2026-01-02T03:04:05Z"),
         patch("boto3.client", side_effect=AssertionError("synthesis must not call AWS")),
     ):
         docker_asset.return_value.image_uri = _IMAGE_URI
@@ -337,7 +349,7 @@ def test_chart_order_loader_preserves_safety_order_and_fails_closed():
         rs._load_helm_chart_order()
 
     with (
-        patch.object(rs.yaml, "safe_load", return_value={"charts": ["not-a-mapping"]}),
+        patch.object(helm_installer.yaml, "safe_load", return_value={"charts": ["not-a-mapping"]}),
         pytest.raises(RuntimeError, match="non-empty charts object"),
     ):
         rs._load_helm_chart_order()
@@ -373,7 +385,7 @@ def test_lbc_is_mandatory_and_uses_dedicated_oidc_only_irsa(feature_stack):
     )
     assert controller_policy["Properties"]["Roles"] == [{"Ref": role_id}]
     actual_statements = controller_policy["Properties"]["PolicyDocument"]["Statement"]
-    expected_statements = rs.aws_load_balancer_controller_policy_document("aws")["Statement"]
+    expected_statements = aws_load_balancer_controller_policy_document("aws")["Statement"]
     assert len(actual_statements) == len(expected_statements)
     assert {action for statement in actual_statements for action in _actions(statement)} == {
         action for statement in expected_statements for action in _actions(statement)
@@ -422,7 +434,7 @@ def test_unsupported_az_lookup_maps_ids_and_fails_closed(monkeypatch):
         Filters=[
             {
                 "Name": "zone-id",
-                "Values": list(rs.EKS_UNSUPPORTED_AZ_IDS[_REGION]),
+                "Values": list(EKS_UNSUPPORTED_AZ_IDS[_REGION]),
             }
         ]
     )

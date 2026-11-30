@@ -1,4 +1,19 @@
-"""Contract for the PR type-label sync (``.github/scripts/apply_pr_type_labels.py``).
+"""Contract for `.github/scripts/apply_pr_type_labels.py`, which turns the
+"Type of change" checkbox an author ticks into the label `.github/release.yml`
+groups the notes by. Three things have to hold and each gets a test:
+`TYPE_LABELS` stays in lockstep with the template's checkbox list (so adding a
+type to one without the other fails rather than silently never being labelled)
+and in the same order; every type it can apply is a label `release.yml` either
+categorizes or leaves to the `*` catch-all (a label with neither would vanish
+from the notes, worse than the "Other changes" bucket it replaced); and the
+blast radius stays narrow — only the nine type labels are ever added or
+removed, so `dependencies`, `automated`, `ignore-for-release` and triage labels
+survive a sync untouched. Parsing is exercised against bodies directly rather
+than through `gh`, because the subprocess boundary is a thin wrapper and every
+interesting failure is in reading a form a human filled in: `[X]` counts the
+same as `[x]`, multiple ticks are honored (#297 was legitimately both `feat:`
+and `docs:`), unrecognized ticked tokens and the template's other checklists
+produce nothing, and a body with no box ticked is a no-op rather than a strip.
 
 The script turns the "Type of change" checkbox an author already ticks into the
 label ``.github/release.yml`` groups release notes by. Three things have to hold

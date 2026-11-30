@@ -1,4 +1,9 @@
-"""Tests for ``.github/scripts/cve_scan_report.py``.
+"""`.github/scripts/cve_scan_report.py`, the weekly CVE scan's verdict: any
+vulnerability is `findings`, a failed job, missing or unreadable report (one
+expected per discovered image) is `incomplete` even with no findings, only a
+complete empty run is `clean`; the expected-report list from the discovery
+job's outputs, the deduplicated, sorted and escaped findings table, the
+incomplete-evidence section, and `main()`'s outputs and usage errors.
 
 The script decides whether the weekly cve-scan opens, refreshes or closes its
 rolling issue. The verdicts it must never get wrong: a run with any finding is

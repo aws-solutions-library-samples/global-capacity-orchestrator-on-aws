@@ -8,13 +8,14 @@ makes it easy to unit-test the path math without importing Playwright.
 from __future__ import annotations
 
 import contextlib
-import hashlib
+import itertools
 import math
 import sys
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
+from diagrams.code_diagrams._provenance import chart_key, embed_png_digest, html_digest_meta
 from diagrams.code_diagrams._targets import Target
 
 
@@ -30,10 +31,8 @@ class RenderedTarget:
     html_path: Path
     png_path: Path | None
     """``None`` if PNG rendering was skipped or failed."""
-    generated_at: str
-    """Invocation-wide ISO-8601 UTC generation timestamp."""
-    source_commit: str
-    """Exact Git commit containing the marker-stripped charted source."""
+    digest: str
+    """Digest of the drawn code the artifacts were rendered from."""
 
 
 def render_all(
@@ -42,10 +41,13 @@ def render_all(
     project_root: Path,
     output_dir: Path,
     render_png: bool,
-    generated_at: str,
-    source_commit: str,
+    digests: dict[str, str],
 ) -> list[RenderedTarget]:
-    """Render every target, returning where each output landed."""
+    """Render every target, returning where each output landed.
+
+    ``digests`` maps each target's ``source::function`` to the digest of the
+    code it draws; it is embedded in the artifacts.
+    """
     _require_pyflowchart()
     renderer = _make_png_renderer() if render_png else None
     try:
@@ -56,8 +58,7 @@ def render_all(
                 project_root=project_root,
                 output_dir=output_dir,
                 renderer=renderer,
-                generated_at=generated_at,
-                source_commit=source_commit,
+                digest=digests[chart_key(target)],
             )
             results.append(result)
         return results
@@ -72,16 +73,20 @@ def _render_one(
     project_root: Path,
     output_dir: Path,
     renderer: _PlaywrightRenderer | None,
-    generated_at: str,
-    source_commit: str,
+    digest: str,
 ) -> RenderedTarget:
     """Render a single target and return its output paths."""
     from pyflowchart import Flowchart, output_html  # local import: optional dep
+    from pyflowchart.node import Node
 
     source_path = (project_root / target.source).resolve()
     source = source_path.read_text(encoding="utf-8")
     print(f"\n🧭 {target.source}::{target.function}")
 
+    # pyflowchart names every node from one process-wide counter, so a chart's
+    # DSL depended on how many charts the same run drew before it. Restarting
+    # the counter makes each chart a function of its own source only.
+    Node._node_id = itertools.count(0)
     # ``Flowchart.from_code`` handles simplification and the field selector
     # in one call; ``inner=True`` gives a control-flow chart of the body.
     flowchart = Flowchart.from_code(source, field=target.function, inner=target.inner)
@@ -92,101 +97,57 @@ def _render_one(
     png_path = stem.parent / f"{stem.name}.png"
     html_path.parent.mkdir(parents=True, exist_ok=True)
 
-    title = target.title or f"{target.source}::{target.function}"
-    output_html(str(html_path), title, dsl)
+    output_html(str(html_path), target.page_title(), dsl)
     # pyflowchart's HTML template includes trailing spaces on some generated
     # lines. Normalize every artifact here so regeneration remains compatible
     # with ``git diff --check`` across pyflowchart releases.
-    html = _annotate_generated_html(
-        html_path.read_text(encoding="utf-8"),
-        generated_at=generated_at,
-        source_commit=source_commit,
-    )
+    html = _annotate_generated_html(html_path.read_text(encoding="utf-8"), digest=digest)
     html_path.write_text(
         "\n".join(line.rstrip() for line in html.splitlines()) + "\n",
         encoding="utf-8",
     )
     print(f"   ✓ HTML  {html_path.relative_to(project_root)}")
 
-    # Never retain a PNG generated under an older invocation timestamp. Delete
-    # it before either attempting a fresh render or returning HTML-only output;
-    # a failed/skip-PNG run must not leave a mixed-age artifact set behind.
+    # Never keep a PNG drawn from older code next to fresh HTML. Delete it
+    # before either attempting a fresh render or returning HTML-only output, so
+    # a failed or skipped PNG shows up as missing rather than as stale.
     if png_path.is_file():
         png_path.unlink()
         print(f"   🧹 PNG   removed stale {png_path.relative_to(project_root)}")
 
-    if renderer is not None:
-        ok = renderer.render(html_path=html_path, png_path=png_path)
-        if ok:
-            print(f"   ✓ PNG   {png_path.relative_to(project_root)}")
-            return RenderedTarget(
-                target=target,
-                html_path=html_path,
-                png_path=png_path,
-                generated_at=generated_at,
-                source_commit=source_commit,
-            )
-        return RenderedTarget(
-            target=target,
-            html_path=html_path,
-            png_path=None,
-            generated_at=generated_at,
-            source_commit=source_commit,
-        )
+    if renderer is not None and renderer.render(html_path=html_path, png_path=png_path):
+        png_path.write_bytes(embed_png_digest(png_path.read_bytes(), digest))
+        print(f"   ✓ PNG   {png_path.relative_to(project_root)}")
+        return RenderedTarget(target=target, html_path=html_path, png_path=png_path, digest=digest)
 
-    # ``--skip-png`` or Playwright unavailable. The stale artifact was removed
-    # above, so README/source markers accurately describe this as HTML-only.
-    return RenderedTarget(
-        target=target,
-        html_path=html_path,
-        png_path=None,
-        generated_at=generated_at,
-        source_commit=source_commit,
-    )
+    # ``--skip-png``, Playwright unavailable, or a failed capture. The stale
+    # artifact was removed above, so the contract reports the PNG as missing.
+    return RenderedTarget(target=target, html_path=html_path, png_path=None, digest=digest)
 
 
-def _annotate_generated_html(html: str, *, generated_at: str, source_commit: str) -> str:
-    """Add visible timestamp and deterministic flow-content metadata.
+def _annotate_generated_html(html: str, *, digest: str) -> str:
+    """Record the drawn-code digest and wrap the canvas for the screenshot.
 
-    The visible wrapper intentionally contains the flowchart canvas so the
-    Playwright screenshot includes both the timestamp and a digest of the
-    pre-annotation pyflowchart HTML. Even when flowchart.js collapses changed
-    source into an otherwise identical SVG node, the paired PNG visibly changes
-    with the source-derived digest. The digest is a freshness marker, not a
-    cross-platform PNG byte-reproducibility claim.
+    The ``<meta>`` tag lets the read-only contract match the page to the
+    source it was drawn from. The wrapper gives the PNG a white, padded
+    background; it holds nothing but the chart, so the PNG changes only when
+    the drawing does.
     """
     charset = '        <meta charset="utf-8">'
     canvas = '        <div id="canvas"></div>'
     if charset not in html or canvas not in html:
         raise RuntimeError("pyflowchart HTML template no longer matches the annotator")
 
-    flow_digest = hashlib.sha256(html.encode("utf-8")).hexdigest()[:16]
-    meta = "\n".join(
-        [
-            f'        <meta name="gco-generated-at" content="{generated_at}">',
-            f'        <meta name="gco-source-commit" content="{source_commit}">',
-            f'        <meta name="gco-flow-digest" content="{flow_digest}">',
-        ]
-    )
     artifact = "\n".join(
         [
-            f"        <!-- Generated at (UTC): {generated_at} -->",
-            f"        <!-- Generated from Git commit: {source_commit} -->",
             '        <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">',
-            '          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">',
-            f'            Generated at (UTC): <time datetime="{generated_at}">{generated_at}</time>',
-            "          </p>",
-            '          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">',
-            f"            Source commit: <code>{source_commit}</code>",
-            "          </p>",
-            '          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">',
-            f"            Flow content SHA-256: <code>{flow_digest}</code>",
-            "          </p>",
             '          <div id="canvas"></div>',
             "        </div>",
         ],
     )
-    return html.replace(charset, f"{charset}\n{meta}", 1).replace(canvas, artifact, 1)
+    return html.replace(charset, f"{charset}\n        {html_digest_meta(digest)}", 1).replace(
+        canvas, artifact, 1
+    )
 
 
 def _output_stem_for(target: Target, *, output_dir: Path) -> Path:
@@ -204,6 +165,12 @@ def _output_stem_for(target: Target, *, output_dir: Path) -> Path:
     return output_dir / src.parent / f"{src.stem}.{target.slug()}"
 
 
+def artifact_paths(target: Target, *, output_dir: Path) -> tuple[Path, Path]:
+    """Return the ``(html, png)`` paths of ``target``'s chart."""
+    stem = _output_stem_for(target, output_dir=output_dir)
+    return stem.parent / f"{stem.name}.html", stem.parent / f"{stem.name}.png"
+
+
 def prune_orphaned_artifacts(*, targets: list[Target], output_dir: Path) -> list[Path]:
     """Delete generated HTML/PNG files that no longer have a target.
 
@@ -214,8 +181,7 @@ def prune_orphaned_artifacts(*, targets: list[Target], output_dir: Path) -> list
     """
     expected: set[Path] = set()
     for target in targets:
-        stem = _output_stem_for(target, output_dir=output_dir)
-        expected.update({stem.parent / f"{stem.name}.html", stem.parent / f"{stem.name}.png"})
+        expected.update(artifact_paths(target, output_dir=output_dir))
 
     removed: list[Path] = []
     for artifact in sorted(
@@ -242,14 +208,17 @@ def prune_orphaned_artifacts(*, targets: list[Target], output_dir: Path) -> list
     return removed
 
 
-def write_readme(results: list[RenderedTarget], *, output_dir: Path) -> None:
-    """(Re)generate ``code_diagrams/README.md`` with a grouped index."""
+def write_readme(targets: list[Target], *, output_dir: Path) -> bool:
+    """(Re)generate ``code_diagrams/README.md``; return whether it changed."""
     from diagrams.code_diagrams._readme import render_readme
 
     readme_path = output_dir / "README.md"
-    content = render_readme(results, output_dir=output_dir)
+    content = render_readme(targets, output_dir=output_dir)
+    if readme_path.is_file() and readme_path.read_text(encoding="utf-8") == content:
+        return False
     readme_path.write_text(content, encoding="utf-8")
     print(f"\n📝 Wrote {readme_path}")
+    return True
 
 
 def _require_pyflowchart() -> None:

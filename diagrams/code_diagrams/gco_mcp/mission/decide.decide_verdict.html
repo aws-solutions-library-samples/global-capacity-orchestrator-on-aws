@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="dd8240f7d89b6edb">
+        <meta name="gco-source-digest" content="99d1bfd4f7fbccce1bc9476452b5dd1d9f7dfc2d231c2310fa48769b7a8c0b70">
         <title>Mission verdict cascade (budget caps, completion, cadence-skip, heuristic)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,73 +206,73 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op4007=>operation: 'Return the deterministic Verdict for the in-progress iteration.\n\n    The cascade order is fixed (see module docstring). The first matching\n    branch wins: a session that has both run out of iterations and has\n    every Criterion met returns ``("terminate", "max_iterations")``, not\n    ``("complete", "criteria_met")`` — budget caps are evaluated before\n    completion so the operator can tell the loop ended because it ran\n    out of budget rather than because the goal was reached on the\n    closing iteration.\n    Note: When the prior Execute_Phase ran a scripted Strategy and the\n    sandbox stopped it, ``_execute_script`` writes\n    ``iteration["sandbox_terminated_reason"]`` (``script_time_limit``,\n    ``script_memory_limit`` or ``script_error``) and the cascade returns\n    that reason verbatim before anything else is consulted, as a\n    ``terminate`` verdict.\n    '
-op4009=>operation: sandbox_reason = iteration.get('sandbox_terminated_reason')
-cond4012=>condition: if sandbox_reason is not None
-io4019=>inputoutput: output: ('terminate', sandbox_reason)
-e4017=>end: end function return
-op4025=>operation: max_iter = session['budget']['max_iterations']
-cond4028=>condition: if max_iter != -1 and len(session['iterations']) + 1 >= max_iter
-io4035=>inputoutput: output: ('terminate', 'max_iterations')
-e4033=>end: end function return
-cond4042=>condition: if _wall_clock_exceeded(session, now)
-io4049=>inputoutput: output: ('terminate', 'max_wall_clock')
-e4047=>end: end function return
-cond4056=>condition: if session['no_progress_counter'] >= session['stagnation_threshold']
-cond4061=>condition: if not session.get('use_sampling')
-io4068=>inputoutput: output: ('terminate', 'no_progress')
-e4066=>end: end function return
-op4074=>operation: _stagnation_pending = True
-cond4082=>condition: if _completion_satisfied(session, iteration)
-io4089=>inputoutput: output: ('complete', 'criteria_met')
-e4087=>end: end function return
-cond4096=>condition: if not should_evaluate_now(session, len(session['iterations']), now)
-io4103=>inputoutput: output: ('continue', 'cadence_skip')
-e4101=>end: end function return
-op4109=>operation: unproductive, _heuristic_reason = _strategy_unproductive(session, iteration)
-cond4112=>condition: if unproductive
-io4119=>inputoutput: output: ('adjust', 'heuristic_unproductive')
-e4117=>end: end function return
-cond4126=>condition: if _stagnation_pending
-io4133=>inputoutput: output: ('terminate', 'no_progress')
-e4131=>end: end function return
-io4142=>inputoutput: output: ('continue', 'in_progress')
-e4140=>end: end function return
-op4078=>operation: _stagnation_pending = False
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Return the deterministic Verdict for the in-progress iteration.\n\n    The cascade order is fixed (see module docstring). The first matching\n    branch wins: a session that has both run out of iterations and has\n    every Criterion met returns ``("terminate", "max_iterations")``, not\n    ``("complete", "criteria_met")`` — budget caps are evaluated before\n    completion so the operator can tell the loop ended because it ran\n    out of budget rather than because the goal was reached on the\n    closing iteration.\n    Note: When the prior Execute_Phase ran a scripted Strategy and the\n    sandbox stopped it, ``_execute_script`` writes\n    ``iteration["sandbox_terminated_reason"]`` (``script_time_limit``,\n    ``script_memory_limit`` or ``script_error``) and the cascade returns\n    that reason verbatim before anything else is consulted, as a\n    ``terminate`` verdict.\n    '
+op4=>operation: sandbox_reason = iteration.get('sandbox_terminated_reason')
+cond7=>condition: if sandbox_reason is not None
+io14=>inputoutput: output: ('terminate', sandbox_reason)
+e12=>end: end function return
+op20=>operation: max_iter = session['budget']['max_iterations']
+cond23=>condition: if max_iter != -1 and len(session['iterations']) + 1 >= max_iter
+io30=>inputoutput: output: ('terminate', 'max_iterations')
+e28=>end: end function return
+cond37=>condition: if _wall_clock_exceeded(session, now)
+io44=>inputoutput: output: ('terminate', 'max_wall_clock')
+e42=>end: end function return
+cond51=>condition: if session['no_progress_counter'] >= session['stagnation_threshold']
+cond56=>condition: if not session.get('use_sampling')
+io63=>inputoutput: output: ('terminate', 'no_progress')
+e61=>end: end function return
+op69=>operation: _stagnation_pending = True
+cond77=>condition: if _completion_satisfied(session, iteration)
+io84=>inputoutput: output: ('complete', 'criteria_met')
+e82=>end: end function return
+cond91=>condition: if not should_evaluate_now(session, len(session['iterations']), now)
+io98=>inputoutput: output: ('continue', 'cadence_skip')
+e96=>end: end function return
+op104=>operation: unproductive, _heuristic_reason = _strategy_unproductive(session, iteration)
+cond107=>condition: if unproductive
+io114=>inputoutput: output: ('adjust', 'heuristic_unproductive')
+e112=>end: end function return
+cond121=>condition: if _stagnation_pending
+io128=>inputoutput: output: ('terminate', 'no_progress')
+e126=>end: end function return
+io137=>inputoutput: output: ('continue', 'in_progress')
+e135=>end: end function return
+op73=>operation: _stagnation_pending = False
 
-op4007->op4009
-op4009->cond4012
-cond4012(yes)->io4019
-io4019->e4017
-cond4012(no)->op4025
-op4025->cond4028
-cond4028(yes)->io4035
-io4035->e4033
-cond4028(no)->cond4042
-cond4042(yes)->io4049
-io4049->e4047
-cond4042(no)->cond4056
-cond4056(yes)->cond4061
-cond4061(yes)->io4068
-io4068->e4066
-cond4061(no)->op4074
-op4074->cond4082
-cond4082(yes)->io4089
-io4089->e4087
-cond4082(no)->cond4096
-cond4096(yes)->io4103
-io4103->e4101
-cond4096(no)->op4109
-op4109->cond4112
-cond4112(yes)->io4119
-io4119->e4117
-cond4112(no)->cond4126
-cond4126(yes)->io4133
-io4133->e4131
-cond4126(no)->io4142
-io4142->e4140
-cond4056(no)->op4078
-op4078->cond4082
+op2->op4
+op4->cond7
+cond7(yes)->io14
+io14->e12
+cond7(no)->op20
+op20->cond23
+cond23(yes)->io30
+io30->e28
+cond23(no)->cond37
+cond37(yes)->io44
+io44->e42
+cond37(no)->cond51
+cond51(yes)->cond56
+cond56(yes)->io63
+io63->e61
+cond56(no)->op69
+op69->cond77
+cond77(yes)->io84
+io84->e82
+cond77(no)->cond91
+cond91(yes)->io98
+io98->e96
+cond91(no)->op104
+op104->cond107
+cond107(yes)->io114
+io114->e112
+cond107(no)->cond121
+cond121(yes)->io128
+io128->e126
+cond121(no)->io137
+io137->e135
+cond51(no)->op73
+op73->cond77
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -284,18 +282,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>dd8240f7d89b6edb</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

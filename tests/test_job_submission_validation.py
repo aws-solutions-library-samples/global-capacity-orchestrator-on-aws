@@ -1,5 +1,8 @@
 """
-Job submission validation on both submission paths.
+Job submission validation on both submission paths. Accelerator-toleration
+requirement (GPU/Neuron/EFA jobs must carry a matching toleration) — exercised
+against BOTH the REST `manifest_processor` and the SQS `queue_processor` so the
+SQS path is proven not to be a validation bypass
 
 The REST ``ManifestProcessor`` (``gco/services/manifest_processor.py``) and
 the SQS ``queue_processor`` (``gco/services/queue_processor.py``) both return

@@ -23,9 +23,9 @@ from ..constants import (
     _LOG_GROUP_OBSERVATION_POLL_SECONDS,
     _LOG_GROUP_RETRYABLE_OBSERVATION_CODES,
     _LOG_GROUP_SOURCE_TYPES,
-    _RUN_STACK_TAG,
     _STACK_ROLLBACK_SETTLE_POLL_ATTEMPTS,
     _STACK_ROLLBACK_SETTLE_POLL_SECONDS,
+    RUN_STACK_TAG,
 )
 from ..inventory import (
     describe_stack,
@@ -33,7 +33,7 @@ from ..inventory import (
 from ..models import RunContext, utc_now
 from ..ownership.stacks import (
     _owned_stack_ids,
-    _owned_stack_record,
+    owned_stack_record,
 )
 
 # Stack statuses in which CloudFormation is still deleting resources after a
@@ -302,7 +302,7 @@ def _validated_owned_log_group_identity(
         f"arn:{partition}:cloudformation:{region}:{ctx.settings.expected_account}:"
         f"stack/{stack_name}/"
     )
-    owned_stack_record = _owned_stack_record(ctx, region, stack_name)
+    stack_record = owned_stack_record(ctx, region, stack_name)
     # The source stack may be the current generation or, after an adopted
     # in-place upgrade, one it replaced (its retained log groups outlive it).
     owned_stack_ids = _owned_stack_ids(ctx, region, stack_name)
@@ -357,7 +357,7 @@ def _validated_owned_log_group_identity(
     if (
         not stack_id.startswith(expected_stack_prefix)
         or stack_id not in owned_stack_ids
-        or (owned_stack_record or {}).get("run_tag") != ctx.settings.run_id
+        or (stack_record or {}).get("run_tag") != ctx.settings.run_id
         or record.get("run_tag") != ctx.settings.run_id
         or record.get("ownership_authority") != "cloudformation-stack-resource-derived"
         or record.get("authority_phase") != "pre-destroy"
@@ -785,7 +785,7 @@ def _carry_log_group_across_generations(
     return False
 
 
-def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:
+def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:  # noqa: C901 - predates the complexity limit
     """Fence, tag, and checkpoint exact generations while source stacks are live."""
     target_regions = ctx.checkpoint.state.get("target_stack_regions")
     if not isinstance(target_regions, dict):
@@ -811,12 +811,12 @@ def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:
             if isinstance(item, dict)
         }
         authority_tags = {
-            _RUN_STACK_TAG: ctx.settings.run_id,
+            RUN_STACK_TAG: ctx.settings.run_id,
             _LOG_CLEANUP_TOKEN_TAG: cleanup_token,
         }
         for stack_name, raw_region in sorted(target_regions.items()):
             region = str(raw_region)
-            stack_record = _owned_stack_record(ctx, region, str(stack_name))
+            stack_record = owned_stack_record(ctx, region, str(stack_name))
             if stack_record is None:
                 continue
             live_stack = describe_stack(ctx.session, region, stack_record["stack_id"])
@@ -826,7 +826,7 @@ def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:
             if (
                 live_stack is None
                 or str(live_stack.get("status") or "").startswith("DELETE")
-                or (live_stack.get("tags") or {}).get(_RUN_STACK_TAG) != ctx.settings.run_id
+                or (live_stack.get("tags") or {}).get(RUN_STACK_TAG) != ctx.settings.run_id
             ):
                 # Destructive authority is never created or completed from a
                 # deleted-stack tombstone. Existing pre-destroy records remain usable.

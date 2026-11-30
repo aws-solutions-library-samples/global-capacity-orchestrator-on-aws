@@ -1,5 +1,12 @@
 """
-Tests for cli/jobs.py — the JobManager surface.
+Tests for cli/jobs.py — the JobManager surface. `cli/jobs.JobManager` —
+`JobInfo` dataclass (`is_complete` derivation across running / succeeded /
+failed / pending states, `duration_seconds` math with / without `start_time`
+and `completion_time`), manifest loading from files and directories, submission
+with namespace fallback and label injection, list / get / logs / delete (an
+all-Regions list that cannot read a Region raises `JobsReadError` with the jobs
+it did read), `wait_for_job`, and `_extract_image_refs` extraction from the
+parsed Job spec.
 
 Covers the JobInfo dataclass (is_complete derivation across
 running/succeeded/failed/pending states and duration_seconds math

@@ -1,4 +1,15 @@
-"""Unit tests for ``cli.dashboard.frames``: API payloads in, pandas frames out.
+"""`cli/dashboard/frames.py`, API payloads in and pandas frames out, fed the
+canned fleet and hand-built edge cases (empty answers, missing keys, nulls,
+malformed timestamps, statuses with no colour): the timestamp and UTC helpers;
+the Jobs frame (a running Job's runtime counts up to now, a failed Job's ends
+at its `Failed` condition, never now), its filters and status counts; queue
+records, stats, history and claims; Job detail frames; Region health and the
+Regions frame (a regional stack that could not be read is unknown, not absent);
+the status document's stacks, findings, SQS and capacity frames; time series,
+capacity, inference and cost frames; the policy frame (the per-container GPU
+cap from the admission policy, or a LimitRange GPU max on a Region not yet
+redeployed); and the console's records table. Also: `addons_frame` (health
+colours, failures first).
 
 Every builder is fed the canned fleet from ``tests/_dashboard_fakes.py`` (the
 shapes the GCO API and AWS return) and hand-built edge cases: empty answers,

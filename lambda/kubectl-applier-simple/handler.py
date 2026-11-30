@@ -44,17 +44,16 @@ from typing import Any
 import boto3
 import urllib3
 import yaml
+from eks_bearer_token import eks_bearer_token
 from kubernetes import client, dynamic
 from kubernetes.client.exceptions import ApiException
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-26T07:28:09Z
-# Generated from Git commit: 30e51b52aa66343af9e39715ecf06f6ef43d9100
 # Flowchart(s) generated from this file:
 #   * ``lambda_handler`` -> ``diagrams/code_diagrams/lambda/kubectl-applier-simple/handler.lambda_handler.html``
 #     (PNG: ``diagrams/code_diagrams/lambda/kubectl-applier-simple/handler.lambda_handler.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -1402,34 +1401,12 @@ def send_response(
 
 
 def get_eks_token(cluster_name: str, region: str) -> str:
-    """Generate EKS authentication token using STS presigned URL.
+    """Return an EKS bearer token for ``cluster_name`` in ``region``.
 
-    The URL is the STS client's resolved endpoint, signed by that client's own
-    signer, so host and signing region always match the partition: in aws-cn
-    the host is ``sts.<region>.amazonaws.com.cn``, and a hand-built
-    ``.amazonaws.com`` host there yields a token EKS rejects.
+    ``eks_bearer_token.py`` (a copy of ``gco/eks_bearer_token.py``) signs it
+    with an STS client for the Region, created from a fresh session.
     """
-    session = boto3.Session()
-    sts_client = session.client("sts", region_name=region)
-    sts_endpoint = str(sts_client.meta.endpoint_url).rstrip("/")
-
-    # Presigned GetCallerIdentity, valid for 60 seconds, with the cluster name
-    # in the signed x-k8s-aws-id header.
-    url = sts_client._request_signer.generate_presigned_url(
-        request_dict={
-            "method": "GET",
-            "url": f"{sts_endpoint}/?Action=GetCallerIdentity&Version=2011-06-15",
-            "body": {},
-            "headers": {"x-k8s-aws-id": cluster_name},
-            "context": {},
-        },
-        operation_name="GetCallerIdentity",
-        expires_in=60,
-    )
-
-    # Encode as base64 and create the k8s-aws-v1 token
-    token_b64 = base64.urlsafe_b64encode(url.encode("utf-8")).decode("utf-8").rstrip("=")
-    return f"k8s-aws-v1.{token_b64}"
+    return eks_bearer_token(boto3.Session().client("sts", region_name=region), cluster_name)
 
 
 #: (connect, read) seconds for every Kubernetes API call that does not set its

@@ -1,4 +1,12 @@
-"""The keep-warm GPU pool's settings and idle-record format (gco.keep_warm).
+"""The keep-warm GPU pool's settings and idle-record format
+(`gco/keep_warm.py`): `gpu_keep_warm.window` parsing (hours, minutes and
+seconds only, 30 seconds to 24 hours, string only, unknown keys and non-objects
+refused, `_comment` keys skipped), the `{{GPU_KEEP_WARM_WINDOW}}` /
+`{{GPU_KEEP_WARM_WINDOW_SECONDS}}` replacements and their default rendering,
+`ConfigLoader.get_gpu_keep_warm_config` against the shipped `cdk.json`, UTC
+time formatting and parsing, and the `gco.aws/keep-warm-idle` annotation: round
+trip, unreadable or malformed entries dropped, the oldest closed records
+trimmed first while open ones stay, and the summary Get Job reports.
 
 ``gpu_keep_warm.window`` is how long Karpenter keeps an empty node of
 ``gpu-keep-warm-pool`` after its last pod. It renders into the NodePool's

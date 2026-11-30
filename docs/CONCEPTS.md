@@ -37,7 +37,10 @@ GCO is a **multi-region Kubernetes platform** built on AWS EKS Auto Mode, design
 - Slurm through [Slinky](SLURM_OPERATOR.md) on the cluster or a managed [AWS PCS](PCS.md) cluster, and [SageMaker HyperPod](HYPERPOD.md) instance groups as self-healing GPU nodes, all behind the same API
 - Production-ready security with IAM authentication
 
-Think of it as a GPU workload platform: you submit a Kubernetes manifest, and GCO validates it, provisions matching nodes, runs it, and can persist outputs when the workload mounts shared storage. Capacity-aware CLI/queue workflows can choose a Region. In commercial `aws`, the global workload API routes by network health and latency rather than inspecting GPU inventory; other partitions use explicitly selected regional workload APIs. For inference, GCO reconciles long-running endpoints across selected Regions and, in `aws`, provides health-based global failover.
+Think of it as a GPU workload platform: you submit a Kubernetes manifest, and GCO validates it, provisions matching nodes, runs it, and can persist outputs when the workload mounts shared storage.
+Capacity-aware CLI/queue workflows can choose a Region.
+In commercial `aws`, the global workload API routes by network health and latency rather than inspecting GPU inventory; other partitions use explicitly selected regional workload APIs.
+For inference, GCO reconciles long-running endpoints across selected Regions and, in `aws`, provides health-based global failover.
 
 ## The Problem It Solves
 
@@ -74,7 +77,8 @@ GCO deploys identical infrastructure to multiple AWS Regions in one AWS partitio
     └─────────────┘     └─────────────┘     └─────────────┘
 ```
 
-Other AWS partitions omit Global Accelerator and its workload proxy routes. Their global API remains available for aggregate operations, while callers use each selected Region's IAM-authenticated API bridge for control-plane and inference traffic.
+Other AWS partitions omit Global Accelerator and its workload proxy routes.
+Their global API remains available for aggregate operations, while callers use each selected Region's IAM-authenticated API bridge for control-plane and inference traffic.
 
 Each Region is independent. In `aws`, Global Accelerator routes new requests away from unhealthy registered Regions; elsewhere, clients select another healthy regional endpoint.
 
@@ -146,11 +150,16 @@ spec:
 3. Global Accelerator evaluates registered internal ALBs using health, endpoint weights, and network proximity
 4. If an endpoint is unhealthy, it routes new requests to another healthy registered region
 
-This routing is transparent to the client, but it is not a GPU-capacity scheduler. Use `gco capacity` and auto-region queue/CLI workflows when placement must consider available accelerator capacity: `gco jobs submit-sqs --auto-region` places a manifest routed to [SageMaker HyperPod](HYPERPOD.md#how-work-reaches-hyperpod-nodes) only in a Region running HyperPod, ranked on that cluster's health and GPU pool, and `gco slurm submit --auto-region` picks among the Regions running [AWS PCS](PCS.md#using-the-cluster) on node-group headroom and the Slurm queue (`gco capacity recommend-region --backend hyperpod|pcs` shows either ranking). The Global Accelerator path itself knows nothing of either backend. Outside `aws`, these accelerator resources and workload routes are omitted; clients call an authorized regional bridge and choose failover explicitly.
+This routing is transparent to the client, but it is not a GPU-capacity scheduler.
+Use `gco capacity` and auto-region queue/CLI workflows when placement must consider available accelerator capacity: `gco jobs submit-sqs --auto-region` places a manifest routed to [SageMaker HyperPod](HYPERPOD.md#how-work-reaches-hyperpod-nodes) only in a Region running HyperPod,
+ranked on that cluster's health and GPU pool, and `gco slurm submit --auto-region` picks among the Regions running [AWS PCS](PCS.md#using-the-cluster) on node-group headroom and the Slurm queue (`gco capacity recommend-region --backend hyperpod|pcs` shows either ranking).
+The Global Accelerator path itself knows nothing of either backend.
+Outside `aws`, these accelerator resources and workload routes are omitted; clients call an authorized regional bridge and choose failover explicitly.
 
 ## Inference Serving
 
-Beyond batch GPU jobs, GCO supports long-running inference endpoints — deploy a model once and serve it globally across regions. The platform handles reconciliation, model weight syncing, routing, and scaling.
+Beyond batch GPU jobs, GCO supports long-running inference endpoints — deploy a model once and serve it globally across regions.
+The platform handles reconciliation, model weight syncing, routing, and scaling.
 
 ### How Inference Works
 
@@ -184,7 +193,8 @@ Request path in other partitions:
   Client → Regional API Gateway → streaming VPC Lambda → Internal ALB
 ```
 
-All inference endpoints share the same ALB as the main GCO services—one ALB per Region and cost-efficient. In `aws`, that ALB is registered with Global Accelerator; in other partitions it is reached by the regional VPC proxies.
+All inference endpoints share the same ALB as the main GCO services—one ALB per Region and cost-efficient.
+In `aws`, that ALB is registered with Global Accelerator; in other partitions it is reached by the regional VPC proxies.
 
 Key capabilities:
 
@@ -262,11 +272,14 @@ volumes:
 | Distributed training | FSx for Lustre |
 | Cost-sensitive workloads | EFS |
 
-Beyond the two file systems, every deployment also has two always-on S3 buckets — the per-region [Regional Shared Bucket](REGIONAL_SHARED_BUCKET.md) and the cross-region [Cluster Shared Bucket](CLUSTER_SHARED_BUCKET.md) — a per-region [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md) that `gco upgrade` leaves in place (on in the shipped `cdk.json`), and three optional data services: a [Valkey](CUSTOMIZATION.md#configure-valkey-cache) cache, an [Aurora Serverless v2 pgvector](CUSTOMIZATION.md#configure-aurora-pgvector) database, and the globally replicated [vector store](CUSTOMIZATION.md#configure-the-vector-store) (`gco vector`). The [Customization Guide](CUSTOMIZATION.md) covers enabling and sizing each.
+Beyond the two file systems, every deployment also has two always-on S3 buckets — the per-region [Regional Shared Bucket](REGIONAL_SHARED_BUCKET.md) and the cross-region [Cluster Shared Bucket](CLUSTER_SHARED_BUCKET.md) — a per-region [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md) that `gco upgrade` leaves in place (on in the shipped `cdk.json`), and three optional data services:
+a [Valkey](CUSTOMIZATION.md#configure-valkey-cache) cache, an [Aurora Serverless v2 pgvector](CUSTOMIZATION.md#configure-aurora-pgvector) database, and the globally replicated [vector store](CUSTOMIZATION.md#configure-the-vector-store) (`gco vector`).
+The [Customization Guide](CUSTOMIZATION.md) covers enabling and sizing each.
 
 ## Security Model
 
-GCO uses multiple security layers. This diagram follows a request from the caller to the pod; the README's [Security Model](../README.md#security-model) enumerates the same design as six controls, adding the two that sit outside the request path — [IRSA / EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html) for workload credentials and the backend middleware's freshness and integrity validation:
+GCO uses multiple security layers.
+This diagram follows a request from the caller to the pod; the README's [Security Model](../README.md#security-model) enumerates the same design as six controls, adding the two that sit outside the request path — [IRSA / EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html) for workload credentials and the backend middleware's freshness and integrity validation:
 
 ```text
 ┌─────────────────────────────────────────────────────────┐

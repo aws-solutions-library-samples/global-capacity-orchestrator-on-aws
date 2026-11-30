@@ -8,15 +8,10 @@ surface stays in lockstep with the CLI) with the CLI subprocess mocked.
 from __future__ import annotations
 
 import asyncio
-import sys
-from pathlib import Path
 
 import pytest
 
-# Ensure gco_mcp/ is importable (mirrors tests/test_mcp_server.py).
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from tools import cluster as cluster_tool
+from gco_mcp.tools import cluster as cluster_tool
 
 
 def test_tool_builds_print_argv_with_region_and_instance(monkeypatch: pytest.MonkeyPatch) -> None:

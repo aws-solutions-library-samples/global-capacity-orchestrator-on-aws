@@ -1,6 +1,11 @@
-# Tests for cli/capacity/advisor.py historical enrichment.
-# Covers _build_prompt interpretation bands plus the Historical Context block, and
-# _gather_historical_context (store-backed build path and graceful empty-on-error).
+"""Tests for the Bedrock capacity-advisor historical-context enrichment in
+cli/capacity/advisor.py.
+
+Tests for cli/capacity/advisor.py historical enrichment. Covers _build_prompt
+interpretation bands plus the Historical Context block, and
+_gather_historical_context (store-backed build path and graceful
+empty-on-error).
+"""
 
 from unittest.mock import MagicMock, patch
 

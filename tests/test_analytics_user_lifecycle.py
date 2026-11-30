@@ -1,4 +1,17 @@
-"""A Studio user's first sign-in with a temporary password, and their removal with the Studio profile.
+"""A Studio user's first sign-in and removal. `gco analytics studio login`
+answers Cognito's `NEW_PASSWORD_REQUIRED` challenge with `--new-password`,
+`$GCO_STUDIO_NEW_PASSWORD` or a prompt on a terminal (stdout keeps only the
+URL), says what to do without either, and names a refused new password. `gco
+analytics users remove` deletes the user's Studio profile before the Cognito
+user, against a fake domain whose deletions finish as time passes: apps (each
+once, an app already deleting left to finish), then the spaces the profile
+owns, then the profile, a missing or untagged profile, one tagged for another
+user left in place, refused calls raised, resources already gone tolerated, a
+failed space deletion and a deletion that does not finish in time; the CLI
+keeps the Cognito user whenever the profile is not deleted,
+`--keep-studio-profile` deletes only the Cognito user, and JSON output is one
+document. Also the Cognito `sub` lookup and the Studio domain id from the stack
+output or, for an older stack, its domain name.
 
 ``gco analytics studio login`` answers Cognito's ``NEW_PASSWORD_REQUIRED``
 challenge (``--new-password``, ``$GCO_STUDIO_NEW_PASSWORD`` or a prompt on a
@@ -24,11 +37,7 @@ from cli import analytics_user_mgmt as aum
 from cli.commands import analytics_cmd
 from cli.commands.analytics_cmd import analytics
 from cli.config import GCOConfig
-
-
-def _client_error(code: str, message: str = "", operation: str = "Operation") -> ClientError:
-    error = {"Code": code, "Message": message} if message else {"Code": code}
-    return ClientError({"Error": error}, operation)  # type: ignore[arg-type]
+from tests._aws import client_error
 
 
 def _invoke(args: list[str], *, output_format: str = "table", **kwargs: Any) -> Any:
@@ -98,7 +107,7 @@ class _Studio:
     def describe_user_profile(self, **kwargs: Any) -> dict[str, Any]:
         self._call("describe_user_profile", **kwargs)
         if self.profile is None:
-            raise _client_error("ResourceNotFound")
+            raise client_error("ResourceNotFound", message=None)
         return dict(self.profile)
 
     def get_paginator(self, operation: str) -> _Paginator:
@@ -158,7 +167,7 @@ class _Studio:
         self._call("describe_space", **kwargs)
         space = self.spaces.get(kwargs["SpaceName"])
         if space is None:
-            raise _client_error("ResourceNotFound")
+            raise client_error("ResourceNotFound", message=None)
         return {"Status": space["Status"], "FailureReason": space.get("FailureReason")}
 
     def delete_user_profile(self, **kwargs: Any) -> None:
@@ -302,14 +311,14 @@ class TestDeleteStudioUserProfile:
     )
     def test_a_refused_call_is_raised(self, operation: str) -> None:
         studio = _populated()
-        studio.errors[operation] = _client_error("AccessDeniedException")
+        studio.errors[operation] = client_error("AccessDeniedException", message=None)
         with pytest.raises(ClientError, match="AccessDeniedException"):
             studio.remove()
 
     @pytest.mark.parametrize("operation", ["delete_app", "delete_space", "delete_user_profile"])
     def test_something_already_gone_is_not_an_error(self, operation: str) -> None:
         studio = _populated()
-        studio.errors[operation] = _client_error("ResourceNotFound")
+        studio.errors[operation] = client_error("ResourceNotFound", message=None)
         assert studio.remove()["profile"] == "deleted"
 
     def test_a_space_sagemaker_cannot_delete_stops_the_removal(self) -> None:
@@ -498,14 +507,14 @@ class TestUsersRemove:
     def test_a_cognito_delete_that_fails_after_the_profile_went_is_an_error(
         self, remove_doubles
     ) -> None:
-        remove_doubles.delete.side_effect = _client_error("InternalErrorException")
+        remove_doubles.delete.side_effect = client_error("InternalErrorException", message=None)
         result = _invoke(["users", "remove", "--username", "alice", "--yes"])
         assert result.exit_code == 1
         assert "Failed to delete user alice: InternalErrorException" in result.output
         remove_doubles.profile.assert_called_once()
 
     def test_a_user_cognito_does_not_have_is_an_error(self, remove_doubles) -> None:
-        remove_doubles.sub.side_effect = _client_error("UserNotFoundException")
+        remove_doubles.sub.side_effect = client_error("UserNotFoundException", message=None)
         result = _invoke(["users", "remove", "--username", "alice", "--yes"])
         assert result.exit_code == 1
         assert "Failed to delete user alice: UserNotFoundException" in result.output
@@ -523,7 +532,7 @@ class TestUsersRemove:
         ("error", "message"),
         [
             (
-                _client_error("AccessDeniedException"),
+                client_error("AccessDeniedException", message=None),
                 "Failed to delete the Studio profile alice: AccessDeniedException. The Cognito "
                 "user was kept",
             ),
@@ -614,12 +623,12 @@ class TestFirstSignIn:
         ("error", "message"),
         [
             (
-                _client_error("InvalidPasswordException", "Password not long enough"),
+                client_error("InvalidPasswordException", message="Password not long enough"),
                 "Cognito refused the new password: InvalidPasswordException "
                 "(Password not long enough)",
             ),
             (
-                _client_error("CodeMismatchException"),
+                client_error("CodeMismatchException", message=None),
                 "Cognito refused the new password: CodeMismatchException",
             ),
             (ValueError("Cognito asked for the MFA_SETUP challenge"), "MFA_SETUP challenge"),

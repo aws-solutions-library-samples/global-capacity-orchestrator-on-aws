@@ -11,6 +11,7 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
+#   - changes                                     — path filter: skips the jobs documentation cannot affect
 #   - gate:integration-tests                      — the single required check: needs every job here
 #   - integration:autopilot:claude-code-boot      — `gco autopilot` self-installs the pin + boots MCP/Bedrock to the cred boundary
 #   - integration:autopilot:codex-boot            — `gco autopilot --engine codex` self-installs the pin + boots MCP/Bedrock to the cred boundary
@@ -85,6 +86,37 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here that is every job but the
+  # three that read documentation, which run on every pull request:
+  # integration:helm:charts-valid (docs/API.md and
+  # docs/DISTRIBUTED_TRAINING.md), integration:mcp:server (the docs://
+  # resources) and integration:pytest:cross-module (README.md). Pushes and
+  # dispatched runs get every category "true" and run everything. The gate
+  # accepts a filtered job's skip only while its category is "false".
+  # .github/CI.md ("Path filters") lists what each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   integration-helm-charts-valid:
     name: "integration:helm:charts-valid"
     # Proves every (chart, version) pinned in lambda/helm-installer/charts.yaml
@@ -155,7 +187,10 @@ jobs:
     name: "integration:k8s:manifest-schema"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Scoped to this job: kubeconform is a lint-time-only tool, used
       # exclusively by the schema-validation step below, so it's installed
@@ -325,7 +360,10 @@ jobs:
     # stages for kubectl-applier-simple) run natively.
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     # Each zipped handler is imported inside the Lambda Python base image the
     # image Lambdas' Dockerfiles build FROM (pulled once by the script), one
     # container per handler, with no network and only what it deploys with:
@@ -467,7 +505,10 @@ jobs:
     name: "integration:autopilot:claude-code-boot"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -526,7 +567,10 @@ jobs:
     name: "integration:autopilot:codex-boot"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -588,7 +632,10 @@ jobs:
     name: "integration:autopilot:opencode-boot"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -629,7 +676,7 @@ jobs:
           retention-days: 7
 
   # --------------------------------------------------------------------------
-  # Per-Dockerfile build + healthcheck integration tests.
+  # Per-image build + healthcheck integration tests.
   # One job per image. Each job builds from scratch, runs the container,
   # probes the health endpoint (or exec equivalent), then tears down.
   # --------------------------------------------------------------------------
@@ -638,7 +685,10 @@ jobs:
     name: "integration:docker:cost-monitor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -649,7 +699,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.cost-monitor
+          file: dockerfiles/Dockerfile.service
+          target: cost-monitor
+          build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
           load: true
           cache-from: type=gha,scope=cost-monitor
@@ -698,7 +750,10 @@ jobs:
     name: "integration:docker:health-monitor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -709,11 +764,13 @@ jobs:
         # Shared GHA layer cache (scope: health-monitor). Populated and
         # reused by this job, integration:kind:cluster-e2e, and
         # security:trivy:container-scan — all three build the same image
-        # from the same Dockerfile + context.
+        # from the same Dockerfile, target and context.
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.health-monitor
+          file: dockerfiles/Dockerfile.service
+          target: health-monitor
+          build-args: SERVICE=health-monitor
           tags: health-monitor:ci
           load: true
           cache-from: type=gha,scope=health-monitor
@@ -801,7 +858,10 @@ jobs:
     name: "integration:docker:manifest-processor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -812,7 +872,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.manifest-processor
+          file: dockerfiles/Dockerfile.service
+          target: manifest-processor
+          build-args: SERVICE=manifest-processor
           tags: manifest-processor:ci
           load: true
           cache-from: type=gha,scope=manifest-processor
@@ -883,7 +945,10 @@ jobs:
     name: "integration:docker:inference-monitor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -894,7 +959,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-monitor
+          file: dockerfiles/Dockerfile.service
+          target: inference-monitor
+          build-args: SERVICE=inference-monitor
           tags: inference-monitor:ci
           load: true
           cache-from: type=gha,scope=inference-monitor
@@ -954,7 +1021,10 @@ jobs:
     name: "integration:docker:inference-proxy"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -965,7 +1035,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-proxy
+          file: dockerfiles/Dockerfile.service
+          target: inference-proxy
+          build-args: SERVICE=inference-proxy
           tags: inference-proxy:ci
           load: true
           cache-from: type=gha,scope=inference-proxy
@@ -1011,7 +1083,10 @@ jobs:
     name: "integration:docker:queue-processor"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     services:
       # A real SQS wire API for the container under test. This is the same
       # digest-pinned emulator floci-tests.yml runs, reused rather than
@@ -1043,7 +1118,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.queue-processor
+          file: dockerfiles/Dockerfile.service
+          target: queue-processor
+          build-args: SERVICE=queue-processor
           tags: queue-processor:ci
           load: true
           cache-from: type=gha,scope=queue-processor
@@ -1229,7 +1306,10 @@ jobs:
     name: "integration:docker:helm-installer"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1238,8 +1318,8 @@ jobs:
       - uses: ./.github/actions/setup-buildx-with-retry
       - name: Stage the lock file in the build context
         # The Dockerfile constrains its pip install with requirements-lock.txt,
-        # which the deployed image gets from cli/stacks.py's copy of this
-        # directory (lambda/helm-installer-build).
+        # which the deployed image gets from the copy cli/stacks/asset_builds.py
+        # makes of this directory (lambda/helm-installer-build).
         run: cp requirements-lock.txt lambda/helm-installer/requirements-lock.txt
       - name: Build image
         uses: ./.github/actions/build-image-with-retry
@@ -1313,7 +1393,10 @@ jobs:
     name: "integration:docker:tls-certificate-manager"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1378,7 +1461,10 @@ jobs:
     # step through binfmt.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1649,7 +1735,10 @@ jobs:
     name: "integration:kind:cluster-e2e"
     runs-on: ubuntu-26.04
     timeout-minutes: 40
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # kind does not provide the EKS managed add-on used in production. Pin
       # upstream test-cluster components, authenticate their manifests, and
@@ -1687,7 +1776,12 @@ jobs:
         # dependencies to this job.
         run: pip install -c requirements-lock.txt -e .
       - name: Reclaim runner disk space before Kind image builds
+        # The kind node, Calico and the service images it builds, each held
+        # by the runner's Docker and again inside the node, come to well
+        # under the 30 GiB asked for here.
         uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 30
       - name: Pre-pull Kind bootstrap images with retry
         # kind-action otherwise pulls the node image implicitly with no retry,
         # and the NetworkPolicy probes would leave BusyBox to kubelet backoff.
@@ -1747,11 +1841,14 @@ jobs:
       - name: Build health-monitor image
         # Shares the same GHA cache scope as integration:docker:health-monitor
         # and security:trivy:container-scan. All three build the same image
-        # from the same Dockerfile + context, so layer reuse is automatic.
+        # from the same Dockerfile, target and context, so layer reuse is
+        # automatic.
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.health-monitor
+          file: dockerfiles/Dockerfile.service
+          target: health-monitor
+          build-args: SERVICE=health-monitor
           tags: health-monitor:ci
           load: true
           cache-from: type=gha,scope=health-monitor
@@ -1760,7 +1857,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.cost-monitor
+          file: dockerfiles/Dockerfile.service
+          target: cost-monitor
+          build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
           load: true
           cache-from: type=gha,scope=cost-monitor
@@ -1769,7 +1868,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.manifest-processor
+          file: dockerfiles/Dockerfile.service
+          target: manifest-processor
+          build-args: SERVICE=manifest-processor
           tags: manifest-processor:ci
           load: true
           cache-from: type=gha,scope=manifest-processor
@@ -1778,7 +1879,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-monitor
+          file: dockerfiles/Dockerfile.service
+          target: inference-monitor
+          build-args: SERVICE=inference-monitor
           tags: inference-monitor:ci
           load: true
           cache-from: type=gha,scope=inference-monitor
@@ -1787,7 +1890,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.inference-proxy
+          file: dockerfiles/Dockerfile.service
+          target: inference-proxy
+          build-args: SERVICE=inference-proxy
           tags: inference-proxy:ci
           load: true
           cache-from: type=gha,scope=inference-proxy
@@ -1799,7 +1904,9 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.queue-processor
+          file: dockerfiles/Dockerfile.service
+          target: queue-processor
+          build-args: SERVICE=queue-processor
           tags: queue-processor:ci
           load: true
           cache-from: type=gha,scope=queue-processor
@@ -3140,8 +3247,18 @@ jobs:
           # envelope and the consumer's validation.
           assert labels["gco.io/submission-method"] == "sqs", labels
           assert labels["app"] == "ml-training", labels
+          # So must its image, read from the example rather than repeated
+          # here, so that a bump of the pinned image needs no edit here.
+          (example,) = [
+              doc
+              for doc in yaml.safe_load_all(
+                  Path("examples/sqs-job-submission.yaml").read_text(encoding="utf-8")
+              )
+              if doc and doc.get("metadata", {}).get("name") == "sqs-submitted-job"
+          ]
           image = job["spec"]["template"]["spec"]["containers"][0]["image"]
-          assert image == "python:3.14.9-slim", image
+          expected = example["spec"]["template"]["spec"]["containers"][0]["image"]
+          assert image == expected, (image, expected)
           print(f"applied {job['metadata']['namespace']}/{job['metadata']['name']} from SQS")
           PY
           kubectl -n gco-ci-sqs port-forward svc/sqs 4566:4566 >/dev/null 2>&1 &
@@ -3468,7 +3585,10 @@ jobs:
     # for Prometheus, and its rollouts are the ones that must not flake.
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Same digest-pinned emulator floci-tests.yml and cluster-e2e run;
       # tests/test_pinned_floci_version.py holds every occurrence to the
@@ -3493,7 +3613,12 @@ jobs:
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Reclaim runner disk space before Kind image builds
+        # The kind node, the kube-prometheus-stack and OpenCost images and
+        # the cost-monitor image, each held by the runner's Docker and again
+        # inside the node, come to well under the 30 GiB asked for here.
         uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 30
       - name: Pre-pull Kind bootstrap images with retry
         # kind-action otherwise pulls the node image implicitly with no
         # retry; the emulator is loaded into the node right after creation so
@@ -3633,11 +3758,13 @@ jobs:
       - name: Build cost-monitor image
         # Same GHA cache scope as integration:docker:cost-monitor,
         # integration:kind:cluster-e2e and security:trivy:container-scan —
-        # one Dockerfile + context, so layer reuse is automatic.
+        # one Dockerfile, target and context, so layer reuse is automatic.
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.cost-monitor
+          file: dockerfiles/Dockerfile.service
+          target: cost-monitor
+          build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
           load: true
           cache-from: type=gha,scope=cost-monitor
@@ -3863,10 +3990,11 @@ jobs:
         # Exactly what the installer Lambda does for this chart, with the
         # values the regional stack injects at deploy time. They are not
         # restated here: GCORegionalStack._opencost_chart_values and the
-        # _chart_tls_proxy_sidecar it calls are executed from the stack source
-        # (importing the module would need the [cdk] extra and a node runtime
-        # for jsii, for two plain functions), with cost-monitor:ci as the
-        # cost-monitor image URI. That is the cluster id OpenCost stamps on
+        # _chart_tls_proxy_sidecar it calls are executed from their source,
+        # gco/stacks/regional/helm_values.py (importing the module would need
+        # the [cdk] extra and a node runtime for jsii, for two plain
+        # functions), with cost-monitor:ci as the cost-monitor image URI.
+        # That is the cluster id OpenCost stamps on
         # every allocation, the amd64 nodeSelector, and the opencost-tls-proxy
         # sidecar: verified TLS on 9443 in front of the exporter's
         # 127.0.0.1:9003, with the opencost-tls leaf mounted from an optional
@@ -3913,11 +4041,11 @@ jobs:
               return True
 
 
-          source = Path("gco/stacks/regional_stack.py")
+          source = Path("gco/stacks/regional/helm_values.py")
           tree = ast.parse(source.read_text(encoding="utf-8"))
-          (stack_class,) = [
+          (values_class,) = [
               node for node in tree.body
-              if isinstance(node, ast.ClassDef) and node.name == "GCORegionalStack"
+              if isinstance(node, ast.ClassDef) and node.name == "HelmValuesMixin"
           ]
           lifted = [
               # The module's literal constants (the sidecar's uid, wait budget
@@ -3933,7 +4061,7 @@ jobs:
                   if isinstance(node, ast.FunctionDef) and node.name == "_chart_tls_proxy_sidecar"
               ),
               *(
-                  node for node in stack_class.body
+                  node for node in values_class.body
                   if isinstance(node, ast.FunctionDef) and node.name == "_opencost_chart_values"
               ),
           ]
@@ -4647,7 +4775,10 @@ jobs:
     # their own bounded gate.
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # Helm pin (version + checksum) is derived at runtime from
       # lambda/helm-installer/Dockerfile by the derive step below — the same
@@ -4669,7 +4800,13 @@ jobs:
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Reclaim runner disk space before large image pulls
+        # Measured on the v9.4.0 push: 15 GiB in use once the PyTorch image
+        # was inside the node and its runner-side copy removed. The peak adds
+        # that copy (3 GiB compressed) and its load archive, about 30 GiB in
+        # all, so the job asks for 45.
         uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 45
       - name: Pre-pull Kind node image with retry
         # kind-action's implicit pull has no retry or attributed diagnostics.
         # A warm local image makes cluster creation independent of a single
@@ -5448,8 +5585,9 @@ jobs:
         #
         # The chart pod also gets the HTTPS front door the regional stack
         # injects: GCORegionalStack._mlflow_chart_values and the
-        # _chart_tls_proxy_sidecar it calls are executed from the stack source
-        # (as the cost-pipeline job does for OpenCost), and their TLS keys are
+        # _chart_tls_proxy_sidecar it calls are executed from their source,
+        # gco/stacks/regional/helm_values.py (as the cost-pipeline job does
+        # for OpenCost), and their TLS keys are
         # applied: the mlflow-tls-proxy sidecar (verified TLS on 5443 in front
         # of the server's 127.0.0.1:5000, the mlflow-tls leaf mounted from an
         # optional Secret volume that does not exist yet) and the amd64 node
@@ -5491,11 +5629,11 @@ jobs:
               return True
 
 
-          source = Path("gco/stacks/regional_stack.py")
+          source = Path("gco/stacks/regional/helm_values.py")
           tree = ast.parse(source.read_text(encoding="utf-8"))
-          (stack_class,) = [
+          (values_class,) = [
               node for node in tree.body
-              if isinstance(node, ast.ClassDef) and node.name == "GCORegionalStack"
+              if isinstance(node, ast.ClassDef) and node.name == "HelmValuesMixin"
           ]
           helpers = {"_chart_tls_proxy_sidecar", "_mlflow_allowed_hosts"}
           lifted = [
@@ -5512,7 +5650,7 @@ jobs:
                   if isinstance(node, ast.FunctionDef) and node.name in helpers
               ),
               *(
-                  node for node in stack_class.body
+                  node for node in values_class.body
                   if isinstance(node, ast.FunctionDef) and node.name == "_mlflow_chart_values"
               ),
           ]
@@ -6008,7 +6146,10 @@ jobs:
     name: "integration:kind:platform-addons"
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       # The commit Argo CD syncs from GitHub: the pull request head in its own
       # repository (forks included) or, on push and dispatch, the tested commit.
@@ -6864,7 +7005,10 @@ jobs:
     name: "integration:dev-alias:docker"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -6885,7 +7029,10 @@ jobs:
     name: "integration:dev-alias:docker-custom-socket"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -6921,7 +7068,10 @@ jobs:
     name: "integration:dev-alias:podman"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -7009,7 +7159,10 @@ jobs:
     name: "integration:dev-alias:finch"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -7100,7 +7253,10 @@ jobs:
     name: "integration:dev-alias:none"
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -7131,6 +7287,7 @@ jobs:
   gate-integration-tests:
     name: "gate:integration-tests"
     needs:
+      - changes
       - integration-autopilot-claude-code-boot
       - integration-autopilot-codex-boot
       - integration-autopilot-opencode-boot
@@ -7170,4 +7327,29 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped integration-autopilot-claude-code-boot=changes.code=false \
+            --allow-skipped integration-autopilot-codex-boot=changes.code=false \
+            --allow-skipped integration-autopilot-opencode-boot=changes.code=false \
+            --allow-skipped integration-dev-alias-docker-custom-socket=changes.code=false \
+            --allow-skipped integration-dev-alias-docker=changes.code=false \
+            --allow-skipped integration-dev-alias-finch=changes.code=false \
+            --allow-skipped integration-dev-alias-none=changes.code=false \
+            --allow-skipped integration-dev-alias-podman=changes.code=false \
+            --allow-skipped integration-docker-cost-monitor=changes.code=false \
+            --allow-skipped integration-docker-dev-container=changes.code=false \
+            --allow-skipped integration-docker-health-monitor=changes.code=false \
+            --allow-skipped integration-docker-helm-installer=changes.code=false \
+            --allow-skipped integration-docker-inference-monitor=changes.code=false \
+            --allow-skipped integration-docker-inference-proxy=changes.code=false \
+            --allow-skipped integration-docker-manifest-processor=changes.code=false \
+            --allow-skipped integration-docker-queue-processor=changes.code=false \
+            --allow-skipped integration-docker-tls-certificate-manager=changes.code=false \
+            --allow-skipped integration-k8s-manifest-schema=changes.code=false \
+            --allow-skipped integration-kind-cluster-e2e=changes.code=false \
+            --allow-skipped integration-kind-cost-pipeline=changes.code=false \
+            --allow-skipped integration-kind-examples-smoke=changes.code=false \
+            --allow-skipped integration-kind-platform-addons=changes.code=false \
+            --allow-skipped integration-lambda-imports=changes.code=false

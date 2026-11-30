@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="fa455de6642100a5">
+        <meta name="gco-source-digest" content="7990c6b429fecdb3d4325813e29d60cf3e67bb918d83741d88f5c5845b0a329b">
         <title>Traffic dial controller (health evidence, step limits, last-Region safety)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,147 +206,147 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op5700=>operation: "Evaluate every region's health and converge its traffic dial."
-op5702=>operation: listener_arn = os.environ.get('LISTENER_ARN')
-op5704=>operation: project_name = os.environ.get('PROJECT_NAME')
-cond5707=>operation: raise ValueError('LISTENER_ARN and PROJECT_NAME environment variables are required') if  not listener_arn or not project_name
-op5717=>operation: mode = os.environ.get('MODE', 'monitor').strip().lower()
-op5719=>operation: regions = sorted(_split_csv(os.environ.get('REGIONS')))
-op5721=>operation: lookback_minutes = int(os.environ.get('LOOKBACK_MINUTES', str(DEFAULT_LOOKBACK_MINUTES)))
-op5723=>operation: min_dial = int(os.environ.get('MIN_DIAL_PERCENTAGE', str(DEFAULT_MIN_DIAL_PERCENTAGE)))
-op5725=>operation: max_step = int(os.environ.get('MAX_STEP_PERCENTAGE', str(DEFAULT_MAX_STEP_PERCENTAGE)))
-op5727=>operation: full_health = int(os.environ.get('FULL_HEALTH_PERCENTAGE', str(DEFAULT_FULL_HEALTH_PERCENTAGE)))
-cond5730=>operation: logger.warning('REGIONS is empty; nothing to evaluate') if  not regions
-op5740=>operation: now = datetime.now(UTC)
-op5742=>operation: ga_client = boto3.client('globalaccelerator', region_name=GA_CONTROL_PLANE_REGION)
-op5744=>operation: ssm_client = boto3.client('ssm')
-op5746=>operation: accelerator_arn = _accelerator_arn_from_listener(listener_arn)
-op5748=>operation: accelerator = ga_client.describe_accelerator(AcceleratorArn=accelerator_arn)
-op5750=>operation: accelerator_status = str(accelerator.get('Accelerator', {}).get('Status', 'UNKNOWN'))
-cond5753=>condition: if accelerator_status != 'DEPLOYED'
-sub5757=>subroutine: logger.info('Accelerator status is %s; skipping this cycle entirely', accelerator_status)
-io5762=>inputoutput: output: {'mode': mode, 'timestamp': now.isoformat(), 'accelerator_status': accelerator_status, 'skipped': 'accelerator-not-deployed', 'decisions': [], 'updates_applied': 0, 'errors': 0}
-e5760=>end: end function return
-op5768=>operation: groups = list_endpoint_groups(ga_client, listener_arn)
-op5770=>operation: overrides = read_overrides(ssm_client, project_name)
-op5772=>operation: decisions: list[dict[str, Any]] = []
-cond5775=>condition: for region in regions
-op5779=>operation: group = groups.get(region)
-op5781=>operation: decision: dict[str, Any] = {'region': region, 'endpoint_group_arn': group['arn'] if group else None, 'current_dial': group['traffic_dial'] if group else None, 'healthy_percent': None, 'target_dial': None, 'new_dial': None, 'reason': 'no-endpoint-group', 'applied': False}
-cond5784=>condition: if group is None
-sub5788=>subroutine: logger.info('No endpoint group for %s yet; nothing to dial', region)
-sub5790=>subroutine: decisions.append(decision)
-sub5792=>subroutine: continue
-op5797=>operation: current = int(group['traffic_dial'])
-cond5800=>condition: if region in overrides
-sub5804=>subroutine: decision.update({'new_dial': current, 'target_dial': current, 'reason': 'override'})
-sub5806=>subroutine: decisions.append(decision)
-sub5808=>subroutine: continue
-op5813=>operation: health = healthy_percent(region, f'{project_name}-{region}', lookback_minutes)
-op5815=>operation: decision['healthy_percent'] = None if health is None else round(health, 2)
-cond5818=>condition: if health is None
-sub5822=>subroutine: decision.update({'new_dial': current, 'target_dial': current, 'reason': 'no-health-data'})
-sub5824=>subroutine: decisions.append(decision)
-sub5826=>subroutine: continue
-op5831=>operation: target = target_dial(health, min_dial, full_health)
-op5833=>operation: decision['target_dial'] = target
-op5835=>operation: decision['new_dial'] = step_limit(current, target, max_step)
-op5837=>operation: decision['reason'] = 'healthy' if target >= 100 else 'degraded'
-sub5839=>subroutine: decisions.append(decision)
-op5843=>operation: guarded_region = apply_last_healthy_region_guard(decisions)
-cond5846=>operation: logger.warning('Every computed dial fell below 100; holding %s at 100 as the last fully dialed region', guarded_region) if  guarded_region
-op5856=>operation: updates_applied = 0
-op5858=>operation: errors = 0
-cond5861=>condition: for decision in decisions
-cond5866=>operation: continue if  decision['new_dial'] is None or decision['reason'] == 'override'
-cond5877=>operation: continue if  decision['new_dial'] == decision['current_dial']
-cond5888=>operation: continue if  mode != 'enforce'
-op5899=>operation: ga_client.update_endpoint_group(EndpointGroupArn=decision['endpoint_group_arn'], TrafficDialPercentage=float(decision['new_dial']))
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "Evaluate every region's health and converge its traffic dial."
+op4=>operation: listener_arn = os.environ.get('LISTENER_ARN')
+op6=>operation: project_name = os.environ.get('PROJECT_NAME')
+cond9=>operation: raise ValueError('LISTENER_ARN and PROJECT_NAME environment variables are required') if  not listener_arn or not project_name
+op19=>operation: mode = os.environ.get('MODE', 'monitor').strip().lower()
+op21=>operation: regions = sorted(_split_csv(os.environ.get('REGIONS')))
+op23=>operation: lookback_minutes = int(os.environ.get('LOOKBACK_MINUTES', str(DEFAULT_LOOKBACK_MINUTES)))
+op25=>operation: min_dial = int(os.environ.get('MIN_DIAL_PERCENTAGE', str(DEFAULT_MIN_DIAL_PERCENTAGE)))
+op27=>operation: max_step = int(os.environ.get('MAX_STEP_PERCENTAGE', str(DEFAULT_MAX_STEP_PERCENTAGE)))
+op29=>operation: full_health = int(os.environ.get('FULL_HEALTH_PERCENTAGE', str(DEFAULT_FULL_HEALTH_PERCENTAGE)))
+cond32=>operation: logger.warning('REGIONS is empty; nothing to evaluate') if  not regions
+op42=>operation: now = datetime.now(UTC)
+op44=>operation: ga_client = boto3.client('globalaccelerator', region_name=GA_CONTROL_PLANE_REGION)
+op46=>operation: ssm_client = boto3.client('ssm')
+op48=>operation: accelerator_arn = _accelerator_arn_from_listener(listener_arn)
+op50=>operation: accelerator = ga_client.describe_accelerator(AcceleratorArn=accelerator_arn)
+op52=>operation: accelerator_status = str(accelerator.get('Accelerator', {}).get('Status', 'UNKNOWN'))
+cond55=>condition: if accelerator_status != 'DEPLOYED'
+sub59=>subroutine: logger.info('Accelerator status is %s; skipping this cycle entirely', accelerator_status)
+io64=>inputoutput: output: {'mode': mode, 'timestamp': now.isoformat(), 'accelerator_status': accelerator_status, 'skipped': 'accelerator-not-deployed', 'decisions': [], 'updates_applied': 0, 'errors': 0}
+e62=>end: end function return
+op70=>operation: groups = list_endpoint_groups(ga_client, listener_arn)
+op72=>operation: overrides = read_overrides(ssm_client, project_name)
+op74=>operation: decisions: list[dict[str, Any]] = []
+cond77=>condition: for region in regions
+op81=>operation: group = groups.get(region)
+op83=>operation: decision: dict[str, Any] = {'region': region, 'endpoint_group_arn': group['arn'] if group else None, 'current_dial': group['traffic_dial'] if group else None, 'healthy_percent': None, 'target_dial': None, 'new_dial': None, 'reason': 'no-endpoint-group', 'applied': False}
+cond86=>condition: if group is None
+sub90=>subroutine: logger.info('No endpoint group for %s yet; nothing to dial', region)
+sub92=>subroutine: decisions.append(decision)
+sub94=>subroutine: continue
+op99=>operation: current = int(group['traffic_dial'])
+cond102=>condition: if region in overrides
+sub106=>subroutine: decision.update({'new_dial': current, 'target_dial': current, 'reason': 'override'})
+sub108=>subroutine: decisions.append(decision)
+sub110=>subroutine: continue
+op115=>operation: health = healthy_percent(region, f'{project_name}-{region}', lookback_minutes)
+op117=>operation: decision['healthy_percent'] = None if health is None else round(health, 2)
+cond120=>condition: if health is None
+sub124=>subroutine: decision.update({'new_dial': current, 'target_dial': current, 'reason': 'no-health-data'})
+sub126=>subroutine: decisions.append(decision)
+sub128=>subroutine: continue
+op133=>operation: target = target_dial(health, min_dial, full_health)
+op135=>operation: decision['target_dial'] = target
+op137=>operation: decision['new_dial'] = step_limit(current, target, max_step)
+op139=>operation: decision['reason'] = 'healthy' if target >= 100 else 'degraded'
+sub141=>subroutine: decisions.append(decision)
+op145=>operation: guarded_region = apply_last_healthy_region_guard(decisions)
+cond148=>operation: logger.warning('Every computed dial fell below 100; holding %s at 100 as the last fully dialed region', guarded_region) if  guarded_region
+op158=>operation: updates_applied = 0
+op160=>operation: errors = 0
+cond163=>condition: for decision in decisions
+cond168=>operation: continue if  decision['new_dial'] is None or decision['reason'] == 'override'
+cond179=>operation: continue if  decision['new_dial'] == decision['current_dial']
+cond190=>operation: continue if  mode != 'enforce'
+op201=>operation: ga_client.update_endpoint_group(EndpointGroupArn=decision['endpoint_group_arn'], TrafficDialPercentage=float(decision['new_dial']))
 decision['applied'] = True
 updates_applied += 1
 logger.info('Dialed %s from %s to %s (%s)', decision['region'], decision['current_dial'], decision['new_dial'], decision['reason'])
-cond5898=>condition: exception raised?
-cond5901=>condition: except ClientError as exc
-op5905=>operation: errors += 1
-op5907=>operation: decision['error'] = str(exc)
-sub5909=>subroutine: logger.error('Failed to update traffic dial for %s: %s', decision['region'], exc)
-op5916=>operation: summary: dict[str, Any] = {'mode': mode, 'timestamp': now.isoformat(), 'accelerator_status': accelerator_status, 'decisions': decisions, 'updates_applied': updates_applied, 'errors': errors}
-sub5918=>subroutine: publish_metrics(boto3.client('cloudwatch'), decisions)
-sub5920=>subroutine: store_state(ssm_client, project_name, summary)
-sub5922=>subroutine: logger.info('traffic-dial cycle complete: mode=%s regions=%d updates_applied=%d errors=%d', mode, len(decisions), updates_applied, errors)
-io5927=>inputoutput: output: summary
-e5925=>end: end function return
+cond200=>condition: exception raised?
+cond203=>condition: except ClientError as exc
+op207=>operation: errors += 1
+op209=>operation: decision['error'] = str(exc)
+sub211=>subroutine: logger.error('Failed to update traffic dial for %s: %s', decision['region'], exc)
+op218=>operation: summary: dict[str, Any] = {'mode': mode, 'timestamp': now.isoformat(), 'accelerator_status': accelerator_status, 'decisions': decisions, 'updates_applied': updates_applied, 'errors': errors}
+sub220=>subroutine: publish_metrics(boto3.client('cloudwatch'), decisions)
+sub222=>subroutine: store_state(ssm_client, project_name, summary)
+sub224=>subroutine: logger.info('traffic-dial cycle complete: mode=%s regions=%d updates_applied=%d errors=%d', mode, len(decisions), updates_applied, errors)
+io229=>inputoutput: output: summary
+e227=>end: end function return
 
-op5700->op5702
-op5702->op5704
-op5704->cond5707
-cond5707->op5717
-op5717->op5719
-op5719->op5721
-op5721->op5723
-op5723->op5725
-op5725->op5727
-op5727->cond5730
-cond5730->op5740
-op5740->op5742
-op5742->op5744
-op5744->op5746
-op5746->op5748
-op5748->op5750
-op5750->cond5753
-cond5753(yes)->sub5757
-sub5757->io5762
-io5762->e5760
-cond5753(no)->op5768
-op5768->op5770
-op5770->op5772
-op5772->cond5775
-cond5775(yes)->op5779
-op5779->op5781
-op5781->cond5784
-cond5784(yes)->sub5788
-sub5788->sub5790
-sub5790->sub5792
-cond5784(no)->op5797
-op5797->cond5800
-cond5800(yes)->sub5804
-sub5804->sub5806
-sub5806->sub5808
-cond5800(no)->op5813
-op5813->op5815
-op5815->cond5818
-cond5818(yes)->sub5822
-sub5822->sub5824
-sub5824->sub5826
-cond5818(no)->op5831
-op5831->op5833
-op5833->op5835
-op5835->op5837
-op5837->sub5839
-sub5839(left)->cond5775
-cond5775(no)->op5843
-op5843->cond5846
-cond5846->op5856
-op5856->op5858
-op5858->cond5861
-cond5861(yes)->cond5866
-cond5866->cond5877
-cond5877->cond5888
-cond5888->op5899
-op5899->cond5898
-cond5898(yes)->cond5901
-cond5901(yes)->op5905
-op5905->op5907
-op5907->sub5909
-sub5909->cond5861
-cond5901(no)->cond5861
-cond5898(no)->cond5861
-cond5861(no)->op5916
-op5916->sub5918
-sub5918->sub5920
-sub5920->sub5922
-sub5922->io5927
-io5927->e5925
+op2->op4
+op4->op6
+op6->cond9
+cond9->op19
+op19->op21
+op21->op23
+op23->op25
+op25->op27
+op27->op29
+op29->cond32
+cond32->op42
+op42->op44
+op44->op46
+op46->op48
+op48->op50
+op50->op52
+op52->cond55
+cond55(yes)->sub59
+sub59->io64
+io64->e62
+cond55(no)->op70
+op70->op72
+op72->op74
+op74->cond77
+cond77(yes)->op81
+op81->op83
+op83->cond86
+cond86(yes)->sub90
+sub90->sub92
+sub92->sub94
+cond86(no)->op99
+op99->cond102
+cond102(yes)->sub106
+sub106->sub108
+sub108->sub110
+cond102(no)->op115
+op115->op117
+op117->cond120
+cond120(yes)->sub124
+sub124->sub126
+sub126->sub128
+cond120(no)->op133
+op133->op135
+op135->op137
+op137->op139
+op139->sub141
+sub141(left)->cond77
+cond77(no)->op145
+op145->cond148
+cond148->op158
+op158->op160
+op160->cond163
+cond163(yes)->cond168
+cond168->cond179
+cond179->cond190
+cond190->op201
+op201->cond200
+cond200(yes)->cond203
+cond203(yes)->op207
+op207->op209
+op209->sub211
+sub211->cond163
+cond203(no)->cond163
+cond200(no)->cond163
+cond163(no)->op218
+op218->sub220
+sub220->sub222
+sub222->sub224
+sub224->io229
+io229->e227
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -358,18 +356,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>fa455de6642100a5</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

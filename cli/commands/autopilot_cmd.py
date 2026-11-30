@@ -66,15 +66,14 @@ from ..autopilot import (
     write_opencode_config,
 )
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, emit_structured_document, get_output_formatter
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-09-22T01:41:35Z
-# Generated from Git commit: e43f6110f7bed86e6c879a3f03c1f1ca34674311
 # Flowchart(s) generated from this file:
 #   * ``_plan`` -> ``diagrams/code_diagrams/cli/commands/autopilot_cmd._plan.html``
 #     (PNG: ``diagrams/code_diagrams/cli/commands/autopilot_cmd._plan.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -709,7 +708,7 @@ def _print_dry_run(formatter: Any, plan: dict[str, Any]) -> None:
 @click.option("--yes", "-y", is_flag=True, help="Install the selected engine without prompting.")
 @click.argument("engine_args", nargs=-1, type=click.UNPROCESSED)
 @pass_config
-def autopilot(
+def autopilot(  # noqa: C901 - predates the complexity limit
     config: Any,
     engine: Any,
     model: Any,
@@ -788,8 +787,7 @@ def autopilot(
     formatter = get_output_formatter(config)
 
     if continue_session and resume is not None:
-        formatter.print_error("Pass either --continue or --resume, not both.")
-        sys.exit(1)
+        raise GCOError("Pass either --continue or --resume, not both.")
 
     if config.output_format != "table" and not (dry_run or print_config):
         formatter.print_error(
@@ -822,11 +820,9 @@ def autopilot(
             engine=resolved_engine,
         )
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
-        formatter.print_error(f"Failed to resolve the autopilot launch plan: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to resolve the autopilot launch plan: {e}") from e
 
     for warning in warnings:
         formatter.print_warning(warning)
@@ -867,33 +863,28 @@ def autopilot(
         if opencode_binary is None:
             formatter.print_info(f"OpenCode is not installed (pinned: {plan['opencode_pin']}).")
             if not yes and not confirm(f"Install it now with `{plan['install_command']}`?"):
-                formatter.print_error(
+                raise GCOError(
                     "OpenCode is required for this engine. Install it manually with "
                     f"`{plan['install_command']}` and re-run `gco autopilot --engine opencode`."
                 )
-                sys.exit(1)
             rc = install_opencode()
             if rc == 127:
-                formatter.print_error(
+                raise GCOError(
                     "npm was not found on PATH. The GCO dev container ships the required "
                     "Node.js/npm toolchain; rebuild it or install npm and re-run."
                 )
-                sys.exit(1)
             if rc != 0:
-                formatter.print_error(f"`{plan['install_command']}` failed with exit code {rc}.")
-                sys.exit(1)
+                raise GCOError(f"`{plan['install_command']}` failed with exit code {rc}.")
             opencode_binary = find_opencode_binary()
             if opencode_binary is None:
-                formatter.print_error(
+                raise GCOError(
                     "OpenCode installed but the `opencode` binary is not on PATH. Open a "
                     "new shell (or fix your npm global bin path) and re-run."
                 )
-                sys.exit(1)
         try:
             write_opencode_config(plan["opencode_config"])
         except (OSError, ValueError) as e:
-            formatter.print_error(f"Failed to prepare the OpenCode session: {e}")
-            sys.exit(1)
+            raise GCOError(f"Failed to prepare the OpenCode session: {e}") from e
         resume_args = _resolve_opencode_resume_args(continue_session, resume)
         env = build_opencode_env(plan["region"])
         argv = build_opencode_launch_argv(
@@ -909,12 +900,11 @@ def autopilot(
         try:
             rc = exec_opencode(argv, env)
         except OSError as e:
-            formatter.print_error(
+            raise GCOError(
                 f"Failed to launch OpenCode at {argv[0]}: {e}. The install may be "
                 "incomplete — reinstall with "
                 f"`{' '.join(opencode_install_command())}` and re-run."
-            )
-            sys.exit(1)
+            ) from e
         sys.exit(rc)
 
     if plan["engine"] == AutopilotEngine.CODEX.value:
@@ -922,34 +912,29 @@ def autopilot(
         if codex_binary is None:
             formatter.print_info(f"Codex is not installed (pinned: {plan['codex_pin']}).")
             if not yes and not confirm(f"Install it now with `{plan['install_command']}`?"):
-                formatter.print_error(
+                raise GCOError(
                     "Codex is required for this engine. Install it manually with "
                     f"`{plan['install_command']}` and re-run `gco autopilot --engine codex`."
                 )
-                sys.exit(1)
             rc = install_codex()
             if rc == 127:
-                formatter.print_error(
+                raise GCOError(
                     "npm was not found on PATH. The GCO dev container ships the required "
                     "Node.js/npm toolchain; rebuild it or install npm and re-run."
                 )
-                sys.exit(1)
             if rc != 0:
-                formatter.print_error(f"`{plan['install_command']}` failed with exit code {rc}.")
-                sys.exit(1)
+                raise GCOError(f"`{plan['install_command']}` failed with exit code {rc}.")
             codex_binary = find_codex_binary()
             if codex_binary is None:
-                formatter.print_error(
+                raise GCOError(
                     "Codex installed but the `codex` binary is not on PATH. Open a new "
                     "shell (or fix your npm global bin path) and re-run."
                 )
-                sys.exit(1)
         try:
             write_codex_config(str(plan["codex_config"]))
             stage_codex_skills(tuple(skills))
         except (OSError, ValueError) as e:
-            formatter.print_error(f"Failed to prepare the Codex session: {e}")
-            sys.exit(1)
+            raise GCOError(f"Failed to prepare the Codex session: {e}") from e
         resume_args = _resolve_codex_resume_args(continue_session, resume)
         env = build_codex_env(plan["region"])
         owned_args = build_codex_owned_args(
@@ -971,47 +956,41 @@ def autopilot(
         try:
             rc = exec_codex(argv, env)
         except OSError as e:
-            formatter.print_error(
+            raise GCOError(
                 f"Failed to launch Codex at {argv[0]}: {e}. Reinstall with "
                 f"`{' '.join(codex_install_command())}` and re-run."
-            )
-            sys.exit(1)
+            ) from e
         sys.exit(rc)
 
     claude_binary = plan["claude_binary"]
     if claude_binary is None:
         formatter.print_info(f"Claude Code is not installed (pinned: {plan['claude_code_pin']}).")
         if not yes and not confirm(f"Install it now with `{plan['install_command']}`?"):
-            formatter.print_error(
+            raise GCOError(
                 "Claude Code is required. Install it manually with "
                 f"`{plan['install_command']}` and re-run `gco autopilot`."
             )
-            sys.exit(1)
         rc = install_claude_code()
         if rc == 127:
-            formatter.print_error(
+            raise GCOError(
                 "npm was not found on PATH. Install Node.js/npm (the GCO dev "
                 "container ships both), or install Claude Code another way, "
                 "then re-run `gco autopilot`."
             )
-            sys.exit(1)
         if rc != 0:
-            formatter.print_error(f"`{plan['install_command']}` failed with exit code {rc}.")
-            sys.exit(1)
+            raise GCOError(f"`{plan['install_command']}` failed with exit code {rc}.")
         claude_binary = find_claude_binary()
         if claude_binary is None:
-            formatter.print_error(
+            raise GCOError(
                 "Claude Code installed but the `claude` binary is not on PATH. "
                 "Open a new shell (or fix your npm global bin path) and re-run."
             )
-            sys.exit(1)
 
     try:
         written = write_mcp_config(plan["mcp_config"])
         staged_plugin = stage_imports(tuple(skills), tuple(agents))
     except (OSError, ValueError) as e:
-        formatter.print_error(f"Failed to prepare the session: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to prepare the session: {e}") from e
 
     plugin_paths = [Path(path) for path in plan["plugins"]]
     if staged_plugin is not None:
@@ -1030,10 +1009,9 @@ def autopilot(
         # A claude on PATH that cannot exec (for example a shim whose
         # blocked postinstall never fetched the native binary) must fail
         # with a remediation, not a traceback.
-        formatter.print_error(
+        raise GCOError(
             f"Failed to launch Claude Code at {argv[0]}: {e}. "
             "The install may be incomplete — reinstall with "
             f"`{' '.join(claude_install_command())}` and re-run `gco autopilot`."
-        )
-        sys.exit(1)
+        ) from e
     sys.exit(rc)

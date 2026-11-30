@@ -21,7 +21,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from ..constants import _RUN_STACK_TAG
+from ..constants import RUN_STACK_TAG
 from ..inventory._shared import _mapping_tags, _name_or_path_is_project_owned
 from ..json_utils import loads_without_duplicate_keys
 from ..models import RunContext
@@ -160,7 +160,7 @@ def _accepted_recovery_point(
         return None
 
     tags = _mapping_tags(backup.list_tags(ResourceArn=recovery_point_arn).get("Tags"))
-    validation_run = str(tags.get(_RUN_STACK_TAG) or "")
+    validation_run = str(tags.get(RUN_STACK_TAG) or "")
     if validation_run and _VALIDATION_RUN_TAG.fullmatch(validation_run) is None:
         return None
 

@@ -1,4 +1,17 @@
-"""Floci layer: control-plane Lambda handlers against real emulated services.
+"""Floci emulator layer: control-plane Lambda handlers run unmodified against
+real emulated services — the `secret-rotation` four-step Secrets Manager
+protocol (AWSPENDING staging, per-token idempotency, promotion to AWSCURRENT,
+invalid-step rejection); the `helm-orchestrator` fire-and-forget provider (real
+Step Functions execution start, zlib+base64 SSM replay-input round trip with
+raw `{{PLACEHOLDER}}` tokens, execution-identity persistence with raw-JSON
+digest, retry adoption via `ExecutionAlreadyExists`, non-identical-input
+refusal, teardown-fence blocking and Create-time clearing); the
+`helm-installer` teardown provider (fence write, stop of running install
+executions, deterministic `helm-delete-*` execution reuse on provider retry,
+`is_complete` mapping of RUNNING/SUCCEEDED/FAILED with Fail-state cause, drain
+task); and `cross-region-aggregator` bridge discovery against real
+CloudFormation stacks (output validation, fail-closed missing/invalid bridges,
+bounded-stale cache surviving a discovery outage, 404/503 routing shields).
 
 Production handler modules run unmodified — loaded via
 ``tests._lambda_imports.load_lambda_module`` with the session environment

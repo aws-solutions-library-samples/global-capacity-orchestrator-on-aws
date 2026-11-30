@@ -1,4 +1,18 @@
-"""Tests for the widened job events read (gco.services.api_shared._collect_job_events).
+"""The widened `GET /api/v1/jobs/.../events` read
+(`gco.services.api_shared._collect_job_events`), modeled on a live Spot
+reclamation: the evicted pod's events are still returned after the pod is
+deleted (recovered from the Job's `Created pod:` records and the Job
+controller's pod-name shape, Indexed or plain), the Node and NodeClaim events
+behind it (`SpotInterrupted`, `TerminatingOnInterruption`) are read from the
+`default` namespace with exact field selectors, nodes are resolved from
+`spec.nodeName`, the scheduler's `Scheduled` record, the kubelet's
+`source.host` and Karpenter's `Nominated` record, NodeClaims from
+`status.nodeName` and `Nominated`, and every best-effort lookup that fails (Job
+read, NodeClaim listing, a refused Node / NodeClaim event read) lands in
+`scope.errors` as the HTTP status with its standard phrase, or the exception's
+class name, never exception text (the CodeQL py/stack-trace-exposure shape),
+while the required reads still raise. Also the route wiring and a foreign pod
+in the same namespace staying out.
 
 The gap this closes, observed live on a Spot reclamation: the Job's own events
 and its live pods' events never say why a node went away. Karpenter / EKS Auto

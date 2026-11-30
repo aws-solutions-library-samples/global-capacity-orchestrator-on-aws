@@ -1,4 +1,16 @@
-"""Unit tests for ``cli/commands/dashboard_cmd.py``, the ``gco dashboard`` command group.
+"""`gco dashboard` (`cli/commands/dashboard_cmd.py`) through the root group
+with `CliRunner`, the container runtime, server, health probe, browser and
+opener thread faked and the state file real under `tmp_path`: `start` (a stale
+image rebuilt, a running dashboard or an image built from the same sources
+reused, `--rebuild`, the runtime it detects, no runtime or no checkout pointing
+at `serve`, a container that never answers pointing at its logs), `serve` (a
+fresh token, `--no-token` refused beyond loopback, the extra named before any
+link is printed, the state cleared when the server stops), `stop`, `status`
+(with `-o json`), `logs` and `open`, each also as the dev container sees them
+(`GCO_DEV_CONTAINER=1`: serve in the foreground on the published port, and say
+where a dashboard served by another container runs). A few cases run the real
+container module against a fake runtime that keeps images and containers, or
+hangs, and the last group loads `gco` and renders its help without Streamlit.
 
 Every subcommand runs through the root ``gco`` group with ``CliRunner``. The
 runtime-facing half of ``cli.dashboard.container`` (container status, build,

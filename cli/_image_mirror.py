@@ -14,7 +14,8 @@ This module is the reusable, **general** mirror core — it copies an arbitrary
 list of images, not just Volcano's. It is shared by two callers:
 
 - ``gco images mirror`` (in ``cli/commands/images_cmd.py``) — the operator CLI.
-- ``cli/stacks.py`` (``StackManager.deploy``) — the auto-mirror that runs before
+- ``cli/stacks/ecr.py`` (``StackManager._mirror_images_if_enabled``, which
+  ``StackManager.deploy`` calls) — the auto-mirror that runs before
   a regional stack's Helm install, so a fresh ``gco stacks deploy`` with
   ``volcano_image_mirror.enabled`` just works (no separate manual step).
 
@@ -36,7 +37,7 @@ returns a flat list of fully-qualified upstream refs
 
 Then wire up the **consumer** so the cluster actually pulls the mirrored copy
 instead of the upstream — typically a Helm ``image_registry``/``image`` override
-in ``gco/stacks/regional_stack.py`` (see ``_helm_chart_value_overrides`` /
+in ``gco/stacks/regional/helm_values.py`` (see ``_helm_chart_value_overrides`` /
 ``_configure_volcano_image_mirror`` for the Volcano example) or a manifest image
 reference. The mirror copies ``<registry>/<repo>:<tag>`` to
 ``<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>/<repo>:<tag>``, so the
@@ -76,14 +77,12 @@ import yaml
 from ._image_uri import ecr_registry_host
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-19T12:23:38Z
-# Generated from Git commit: e192bb01bb7807a52e11e262c0cb44173133f894
 # Flowchart(s) generated from this file:
 #   * ``read_mirror_config`` -> ``diagrams/code_diagrams/cli/_image_mirror.read_mirror_config.html``
 #     (PNG: ``diagrams/code_diagrams/cli/_image_mirror.read_mirror_config.png``)
 #   * ``mirror_images`` -> ``diagrams/code_diagrams/cli/_image_mirror.mirror_images.html``
 #     (PNG: ``diagrams/code_diagrams/cli/_image_mirror.mirror_images.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -248,13 +247,33 @@ def plan_from_sources(
     return items
 
 
-def _mirror_settings(cdk_json_path: Path) -> tuple[object, str]:
+def _project_cdk_json() -> Path:
+    """The cdk.json the mirror reads when its caller names none.
+
+    The one the CLI's configuration reads (:func:`cli.config.project_cdk_json`:
+    the directory the MCP server runs its ``gco`` children from, else the
+    working directory), so the toggle and the namespace come from the same
+    file as the project name and the Regions. When that directory has none,
+    as a subdirectory of a checkout does, the cdk.json next to this code.
+    """
+    # During `gco upgrade` the previous release's CLI imports this module from
+    # the new checkout while its own cli.config stays loaded, so this may only
+    # use names every release's cli.config has: _project_dir, not the newer
+    # project_cdk_json.
+    from .config import _project_dir
+
+    candidate = _project_dir() / "cdk.json"
+    return candidate if candidate.is_file() else _CDK_JSON
+
+
+def _mirror_settings(cdk_json_path: Path | None) -> tuple[object, str]:
     """Return cdk.json's raw ``volcano_image_mirror`` block and its ECR namespace.
 
-    The block is ``None`` when it, or a readable cdk.json, is absent.
+    ``None`` reads :func:`_project_cdk_json`. The block is ``None`` when it, or
+    a readable cdk.json, is absent.
     """
     try:
-        with open(cdk_json_path, encoding="utf-8") as f:
+        with open(cdk_json_path or _project_cdk_json(), encoding="utf-8") as f:
             ctx = json.load(f).get("context", {}) or {}
     except OSError, json.JSONDecodeError:
         return None, _DEFAULT_NAMESPACE
@@ -274,8 +293,8 @@ def _mirror_enabled(block: object) -> bool:
     That is :func:`gco.config.config_loader.read_block_flag`: a JSON boolean,
     or the string ``"true"``; any other value is a ``ConfigValidationError``
     (a string such as ``"false"`` is not read by truthiness). An absent key and
-    a JSON boolean need no parsing, so the loader, which imports aws_cdk (the
-    ``cdk`` extra), is imported only for the other values.
+    a JSON boolean need no parsing, so the loader module, a heavy import, is
+    imported only for the other values.
     """
     if block is None:
         return False
@@ -286,7 +305,7 @@ def _mirror_enabled(block: object) -> bool:
     return read_block_flag(block, "volcano_image_mirror.enabled", default=False)
 
 
-def read_mirror_config(cdk_json_path: Path = _CDK_JSON) -> dict[str, Any]:
+def read_mirror_config(cdk_json_path: Path | None = None) -> dict[str, Any]:
     """Return ``{enabled, ecr_namespace}`` from cdk.json ``volcano_image_mirror``.
 
     Defaults to disabled / ``<project_name>/dockerhub`` (``gco/dockerhub`` for
@@ -302,7 +321,7 @@ def read_mirror_config(cdk_json_path: Path = _CDK_JSON) -> dict[str, Any]:
     return {"enabled": _mirror_enabled(block), "ecr_namespace": namespace}
 
 
-def cdk_default_namespace(cdk_json_path: Path = _CDK_JSON) -> str:
+def cdk_default_namespace(cdk_json_path: Path | None = None) -> str:
     """Return ``volcano_image_mirror.ecr_namespace`` from cdk.json (default gco/dockerhub)."""
     return _mirror_settings(cdk_json_path)[1]
 

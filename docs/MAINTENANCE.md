@@ -44,6 +44,7 @@ decisions.
 | When the scan flags an epoch older than 45 days (or [Trivy](https://trivy.dev/) finds an OS CVE) | Bump the base-image security epoch | `deps-scan` **Base-image Security Epochs** row |
 | ~30 days before a suppression `exp:` date | Renew or drop the CVE suppression | `deps-scan` **Suppression Expiries** row |
 | When the scan flags a newer same-family model | Bump the Bedrock default model pin | `deps-scan` **Bedrock default model** row |
+| When the scan flags a newer default image (vLLM, SGLang, Triton, or an example Job's Python, BusyBox, CUDA or Neuron monitor image) | Bump its pin in `gco/stacks/default_images.json`, then run `python scripts/sync_image_refs.py --write` ([Routine dependency bumps](#routine-dependency-bumps)) | `deps-scan` **Docker Images** row |
 | When the scan flags an NVIDIA Run:ai API version | Update the reader and `gco/config/runai_api_contract.json` for a missing or deprecated route or field, or record a version that holds in `reviewed_versions` ([RUNAI.md](RUNAI.md#keeping-it-working)) | `deps-scan` **NVIDIA Run:ai API** row |
 | When the scan flags a PCS Slurm version nearing EOL, retired, or newly supported | Move the managed default / edit `PCS_SUPPORTED_SLURM_VERSIONS` in `gco/pcs_config.py`, then re-run the live release validation | `deps-scan` **PCS Slurm Versions** row |
 | When the scan flags a newer PCS lifecycle script or AMI family | Bump the pin in `gco/stacks/pcs_cluster.py` / `lambda/pcs-lookup/handler.py`, then re-run the live release validation | `deps-scan` **PCS Lifecycle Scripts and AMIs** row |
@@ -89,7 +90,7 @@ expected, not a mistake; do not remove one for that reason alone (see
 | Karpenter scheduling | `lambda/kubectl-applier-simple/manifests/40-*.yaml` through `46-*.yaml` | Explicit `eks.amazonaws.com/instance-family` policy per workload class |
 | Reservation NodePool taints | `cli/nodepools.py` (`describe_instance_type`) | No list to maintain: `gco nodepools create-odcr` / `create-capacity-block` read each instance type's accelerator class from EC2 `DescribeInstanceTypes` (`GpuInfo` manufacturer, `NeuronInfo`) and, when that lookup fails, from the catalog's `families`, which ships inside the wheel. `tests/test_nodepools.py` checks that every shipped NodePool family resolves to its pool's taint |
 | Rich CLI hardware/pricing metadata | `cli/capacity/models.py` and the curated defaults in `cli/capacity/advisor.py` | Add only when the CLI needs local vCPU, memory, accelerator, or advisor metadata |
-| Pinned examples and prose | `examples/*.yaml`, `gco/stacks/regional_stack.py`, `README.md`, `docs/CUSTOMIZATION.md` | Keep selectors and human guidance aligned with reviewed scheduling support |
+| Pinned examples and prose | `examples/*.yaml`, `gco/stacks/regional_stack.py`, `gco/stacks/regional/eks.py`, `README.md`, `docs/CUSTOMIZATION.md` | Keep selectors and human guidance aligned with reviewed scheduling support |
 
 `45-nodepool-cpu-general.yaml` selects by category and generation, so accelerator
 catalog maintenance does not require per-type CPU edits.
@@ -281,9 +282,9 @@ shipping a skew.
    (`extract_helm_installer_pins` into `GITHUB_ENV`), and
    `test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile`
    (`tests/test_supply_chain_integrity.py`) fails if a literal workflow pin is
-   reintroduced. The `deps-scan` **Version Consistency** check cross-checks the
-   `Dockerfile.dev` ARG against the installer pin, so a half-done bump is
-   reported rather than shipped.
+   reintroduced. `lint:pins:consistency` cross-checks the `Dockerfile.dev` ARG
+   against the installer pin on every pull request, so a half-done bump fails
+   before it merges.
 6. Helm pin — if a new Helm is needed for the minor, bump the `get.helm.sh`
    URL and its `sha256sum -c` line in `lambda/helm-installer/Dockerfile` (the
    checksum is published alongside the tarball as `<url>.sha256sum`). That
@@ -300,7 +301,8 @@ shipping a skew.
    `test_kind_examples_smoke_issues_the_shipped_internal_pki` requires the digest form;
    the monthly scan checks the digest still matches the tag (**Docker
    Images**), the tag for a newer patch in the same minor (**CI tooling**),
-   and reports a pin that lost its digest (**Version consistency**). Move
+   and `lint:pins:consistency` fails a pin that lost its digest (the scan's
+   **Version consistency** row). Move
    `CALICO_VERSION` and
    `CALICO_SHA256` alongside it to a Calico release whose requirements page
    lists the new minor as tested; the checksum is `sha256sum` over
@@ -438,8 +440,9 @@ hand-bumped epoch ARG that busts the CI layer cache. Bump the date to force a
 rebuild that pulls the latest fixes. The dependency scan flags an epoch older
 than 45 days; Trivy's container scan is the backstop.
 
-- `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev` and the six
-  `dockerfiles/Dockerfile.*` service images.
+- `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev`, `Dockerfile.dashboard`
+  and `dockerfiles/Dockerfile.service`, whose one builder stage serves all six
+  service images.
 - `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`.
 
 Set the ARG default to today's date (`YYYY-MM-DD`), rebuild, and re-run the
@@ -485,7 +488,15 @@ To act on the report:
    emulator) moves both halves: the new tag and that tag's manifest-list
    digest (`skopeo inspect --raw docker://<image>:<tag> | sha256sum`). A
    **committed digest does not match the tag** row means upstream re-pushed
-   the tag; find out what changed before refreshing the digest.
+   the tag; find out what changed before refreshing the digest. A default
+   image (the vLLM, SGLang and Triton serving images, and the Python,
+   BusyBox, CUDA and Neuron monitor images of the example Jobs) is one edit of
+   `gco/stacks/default_images.json` followed by
+   `python scripts/sync_image_refs.py --write`, which moves every copy in the
+   examples, docs, demo and docstrings to the new tag;
+   `tests/test_default_images.py` fails while one is left behind. For vLLM,
+   the `mooncake-image` workflow then runs the image contract tests against
+   the new tag.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.
@@ -493,7 +504,9 @@ To act on the report:
      `npm install --save-dev --save-exact --ignore-scripts --no-audit --no-fund <package>@<version>`.
    - Streaming Lambda: run
      `npm --prefix lambda/inference-streaming-proxy install --save-exact --ignore-scripts --no-audit --no-fund <package>@<version>`.
-4. Reconcile any **Version Consistency** rows so every copy of a pin agrees.
+4. Reconcile any **Version Consistency** rows so every copy of a pin agrees:
+   `python3 .github/scripts/check_version_pins.py` lists them, and
+   `lint:pins:consistency` fails the PR until they agree.
 5. Run the affected checks and open a PR; CI independently audits both npm
    graphs and rejects lock, runtime, or dependency-management drift.
 
@@ -694,7 +707,10 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
 - Direct Python deps and their extras (`cdk`, `dashboard`, `diagrams`,
   `docs`, `mcp`, `metrics-parquet`, `metrics-tfevents`, `lint`, `typecheck`,
   `test`, `security`, the `metrics` and `dev` umbrellas, and the six
-  production `image-*` groups) — exact `==` pins in `pyproject.toml`.
+  production `image-*` groups) — exact `==` pins in `pyproject.toml`, each
+  written once for each way the project is installed. The `image-*` groups
+  name their packages without versions and take them from the lock; see
+  [One pin per package](../CONTRIBUTING.md#one-pin-per-package).
 - The Python build backend — an exact `==` pin in `pyproject.toml`
   `[build-system] requires` (setuptools). pip resolves it inside build
   isolation, so it never appears in the runtime environment or the lock;
@@ -707,9 +723,11 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
   exact `==` pins of their direct dependencies in each Lambda's
   `requirements.txt`, installed with `requirements-lock.txt` as a constraints
   file, as the service images are, so the lock also fixes their indirect
-  dependencies. Each of those pins must be in the lock at the same version
-  (`tests/test_dependency_pin_consistency.py`), and a lock change rebuilds all
-  three (see [lambda/README.md](../lambda/README.md#build)).
+  dependencies. Each pin in every `lambda/*/requirements.txt` must be in the
+  lock at the same version (`tests/test_dependency_pin_consistency.py`;
+  `python scripts/sync_lambda_requirements.py --write` copies them), and a
+  lock change rebuilds all three (see
+  [lambda/README.md](../lambda/README.md#build)).
 - Repository development tooling — exact `devDependencies` in the root
   `package.json` with the full graph in the adjacent `package-lock.json`.
 - The deployable response-streaming Lambda — exact `dependencies` in
@@ -730,8 +748,8 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
   asserts the pins stay exact.
 - Versions that live outside `pyproject.toml` — workflow `*_VERSION` env pins,
   Dockerfile `ARG`s, `lambda/helm-installer/charts.yaml`,
-  `gco/stacks/constants.py`, the Python-constant Mooncake default image in
-  `cli/images.py`, and the Bedrock models at `cdk.json`
+  `gco/stacks/constants.py`, the default container images in
+  `gco/stacks/default_images.json`, and the Bedrock models at `cdk.json`
   `context.bedrock.mission_default_model_id`,
   `context.bedrock.capacity_advisor_default_model_id`,
   `context.bedrock.claude_code_default_model_id`,
@@ -924,7 +942,7 @@ There is no auto-retry wrapper — a flake is treated as a bug, not hidden.
 
 ### CI pipeline maintenance
 
-- The four badged gates and the satellites are documented in
+- The primary and satellite workflows are documented in
   [`.github/CI.md`](../.github/CI.md) — that file is the single source of truth
   for what each workflow covers.
 - **Caches:** `actions/setup-python` keys the pip cache on
@@ -1128,7 +1146,7 @@ length 100, target `py314`, rules `E,W,F,I,B,C4,UP,ARG,SIM`). mypy runs in a
   [Pre-Pull-Request Verification](../CONTRIBUTING.md#pre-pull-request-verification).
 
 Keep the Ruff pin identical in `pyproject.toml`, `.pre-commit-config.yaml`, and
-`lint.yml`; the scan's **Version consistency** row fails if they drift.
+`lint.yml`; `lint:pins:consistency` fails a pull request that leaves them apart.
 
 ### Dead code
 
@@ -1153,31 +1171,28 @@ the documents first — `python scripts/generate_openapi.py`,
 `python scripts/generate_api_gateway_openapi.py`,
 `python scripts/generate_cluster_gateway_openapi.py` — then
 `python diagrams/generate.py --api-only`, which also redraws the interaction
-diagram; no timestamp or commit is needed for that catalogue), then run the
-read-only contract:
+diagram), then run the read-only contract:
 
 ```bash
-SOURCE_DATE_EPOCH=1788091200 \
-GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> \
 python diagrams/generate.py
 python diagrams/generate.py --check
 ```
 
-Commit substantive source changes first and use that clean commit SHA for
-`GCO_DIAGRAM_SOURCE_COMMIT`; commit generated artifacts separately so the
-provenance is not self-referential. The generator compares marker-stripped
-charted source with the supplied commit before rendering. Use `--code-only` or
-`--infra-only` only when the other catalogue is known to be unchanged.
-Canonical code generation records one fixed UTC timestamp and source commit
-across HTML metadata and visible content, PNG pixels, the generated README, and
-source markers. A visible digest of the pre-annotation flow HTML makes
-source-flow changes appear in the paired PNG even when flowchart.js renders the
-same SVG shape. The fixed epoch prevents timestamp-only churn; it does not guarantee
-byte-identical Graphviz/Chromium output across platforms. The structural check
-requires exact artifact/index/marker symmetry, and
+Neither command needs a commit SHA or a timestamp, so a change and its
+regenerated diagrams go in one commit. Use `--code-only` or `--infra-only`
+only when the other catalogue is known to be unchanged. A code flowchart is
+stale only when the code it draws changes: the charted function's body as
+`ast.unparse` prints it, docstring included. `code_diagrams/provenance.json`
+records each chart's digest of that code and every chart's HTML and PNG carry
+the same digest, so the check verifies them with the standard library and
+renders nothing. After a generator change that alters the artifacts of
+unchanged code (the HTML template, the screenshot settings, a pyflowchart
+upgrade), bump `RENDERER_VERSION` in `diagrams/code_diagrams/_provenance.py`
+and regenerate. Rendering is not byte-identical across Graphviz or Chromium
+versions and platforms, so the contract never compares pixels;
 `tests/test_diagram_artifact_contract.py` verifies every committed PNG with
 Pillow. Never hand-edit generated marker blocks, indexes, artifacts, or
-timestamps.
+`provenance.json`.
 
 ## Onboarding for maintainers
 

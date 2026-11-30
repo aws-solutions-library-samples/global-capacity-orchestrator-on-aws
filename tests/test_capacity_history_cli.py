@@ -1,14 +1,16 @@
-# Tests for the gco capacity history CLI commands in cli/commands/capacity_cmd.py.
-# Drives capacity history show/stats/patterns and capacity check --enrich-historical
-# with CliRunner, patching the history store (and checker) so no AWS is touched.
+"""Tests for the gco capacity history CLI commands in
+cli/commands/capacity_cmd.py. Drives capacity history show/stats/patterns and
+capacity check --enrich-historical with CliRunner, patching the history store
+(and checker) so no AWS is touched.
+"""
 
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
 from click.testing import CliRunner
 
 from cli.capacity.advisor import CapacityPredictionResult
 from cli.main import cli
+from tests._aws import client_error
 from tests._scaffold_replay import DEFAULT_FIXTURE, DEFAULT_MODEL_ID
 
 
@@ -207,7 +209,7 @@ class TestCheckEnrichHistorical:
 
 
 def _rnf(op="GetItem"):
-    return ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "no table"}}, op)
+    return client_error("ResourceNotFoundException", message="no table", operation=op)
 
 
 class TestPredict:

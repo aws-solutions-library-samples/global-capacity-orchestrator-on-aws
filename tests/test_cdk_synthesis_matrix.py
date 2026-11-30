@@ -1,4 +1,21 @@
-"""CDK configuration-matrix synthesis test.
+"""CDK configuration-matrix synthesis test. `tests/_cdk_config_matrix.CONFIGS`:
+Full-app `app.synth()` validation parameterised over every entry in the shared
+matrix, run serially to avoid shared CDK asset-staging races. Pairs with
+`test_nag_compliance.py` which fans the IAM-relevant subset across CI runners
+for cdk-nag; both build through `tests/_cdk_app_builder.py`. Each synthesized
+config is also checked for one thing cdk-nag cannot see: every Secrets Manager
+grant names exactly one secret (an exact reference, or an ARN ending in the
+six-character suffix or `-??????`, never `*`), and every grant on the API
+Gateway auth secret targets the API Gateway Region; and every CloudWatch alarm
+reads metrics of, and notifies a topic in, its own Region (a dimension's
+`Ref`/`Fn::GetAtt`/`Fn::ImportValue` or literal resource name places the
+metric, CDK's cross-Region reader is another Region, and a metric naming no
+resource must come from a namespace with a known publisher Region); and every
+bucket that receives S3 server access logs is SSE-S3, as S3 requires of a log
+destination. Also holds the knob-coverage guard: every `try_get_context` key
+the `ConfigLoader` reads (AST-extracted) must be varied by at least one matrix
+entry or carry a justification in `MATRIX_COVERAGE_ALLOWLIST` — with staleness
+checks in both directions.
 
 Parameterized over every entry in ``tests/_cdk_config_matrix.CONFIGS``
 (the full set a user can pick from cdk.json — multi-region, FSx
@@ -32,6 +49,11 @@ every Secrets Manager grant names exactly one secret, and the API Gateway
 auth secret's grants target the Region that secret lives in; every
 CloudWatch alarm reads metrics of, and notifies a topic in, its own Region;
 and every bucket that receives S3 server access logs uses SSE-S3.
+
+The same synthesis guards logical IDs (``tests/_cdk_logical_ids.py``): a
+configuration in ``SNAPSHOT_CONFIGS`` must synthesize exactly the logical IDs
+``tests/snapshots/cdk_logical_ids.json`` records, and any other configuration
+may synthesize only stateful resources some recorded configuration has.
 """
 
 from __future__ import annotations
@@ -48,6 +70,12 @@ import pytest
 
 from tests._cdk_app_builder import load_context, synthesize_app
 from tests._cdk_config_matrix import CONFIGS
+from tests._cdk_logical_ids import (
+    SNAPSHOT_CONFIGS,
+    assert_matches_snapshot,
+    assert_stateful_resources_recorded,
+    logical_ids,
+)
 
 #: One ARN field as ``_render`` prints it: a literal, or a pseudo parameter such
 #: as ``<AWS::AccountId>``, whose own colons a plain ``[^:]+`` would stop at.
@@ -704,7 +732,10 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     that secret lives in (see ``_secret_grant_problems``); and every alarm must
     read metrics of, and notify a topic in, its own Region
     (see ``_alarm_region_problems``); and every server access log destination
-    must be SSE-S3 (see ``_access_log_destination_problems``)."""
+    must be SSE-S3 (see ``_access_log_destination_problems``). Its logical IDs
+    must match the snapshot when the snapshot records the config, and its
+    stateful resources must be recorded under another config otherwise
+    (``tests/_cdk_logical_ids.py``)."""
     from gco.config.config_loader import ConfigLoader
     from gco.stacks.constants import api_gateway_auth_secret_name
 
@@ -732,6 +763,11 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     assert not log_problems, "Access-log destinations S3 cannot deliver to:\n" + "\n".join(
         log_problems
     )
+    ids = logical_ids(assembly)
+    if config_name in SNAPSHOT_CONFIGS:
+        assert_matches_snapshot(config_name, ids)
+    else:
+        assert_stateful_resources_recorded(config_name, ids)
 
 
 def test_every_config_knob_is_matrix_covered() -> None:

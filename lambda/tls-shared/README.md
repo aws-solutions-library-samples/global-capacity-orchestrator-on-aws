@@ -1,6 +1,7 @@
 # Backend TLS Shared Transport
 
-Canonical strict-TLS transport used by GCO [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) callers that connect to [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or regional internal Application Load Balancers. This directory is a shared source library, not a standalone Lambda deployment package.
+Canonical strict-TLS transport used by GCO [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) callers that connect to [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or regional internal Application Load Balancers.
+This directory is a shared source library, not a standalone Lambda deployment package.
 
 ## Table of Contents
 
@@ -39,7 +40,9 @@ Backend leaves use a stable private identity such as:
 backend.gco.gco.internal
 ```
 
-The network connection still targets a Global Accelerator DNS name or an internal [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) DNS name. `urllib3` receives the private identity through both `server_hostname` and `assert_hostname`, causing the TLS ClientHello to carry the expected SNI name and certificate verification to assert the same name. This allows authenticated TLS without registering a public domain or coupling certificates to dynamic ALB hostnames.
+The network connection still targets a Global Accelerator DNS name or an internal [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) DNS name.
+`urllib3` receives the private identity through both `server_hostname` and `assert_hostname`, causing the TLS ClientHello to carry the expected SNI name and certificate verification to assert the same name.
+This allows authenticated TLS without registering a public domain or coupling certificates to dynamic ALB hostnames.
 
 `get_backend_http_pool()` performs these steps:
 
@@ -51,9 +54,11 @@ The network connection still targets a Global Accelerator DNS name or an interna
 
 ## Trust Refresh and Caching
 
-The pool is refreshed after `BACKEND_TLS_CA_CACHE_TTL_SECONDS`. If SSM is temporarily unavailable, a previously verified pool may be reused only until `BACKEND_TLS_CA_MAX_STALE_SECONDS`; refresh attempts are throttled by `BACKEND_TLS_CA_RETRY_SECONDS`.
+The pool is refreshed after `BACKEND_TLS_CA_CACHE_TTL_SECONDS`.
+If SSM is temporarily unavailable, a previously verified pool may be reused only until `BACKEND_TLS_CA_MAX_STALE_SECONDS`; refresh attempts are throttled by `BACKEND_TLS_CA_RETRY_SECONDS`.
 
-This bounded stale window maintains availability during short SSM disruptions without allowing trust to remain stale indefinitely. The certificate manager publishes pending roots before promotion and retains previous public roots during overlap, so routine refresh timing does not create a cutover gap.
+This bounded stale window maintains availability during short SSM disruptions without allowing trust to remain stale indefinitely.
+The certificate manager publishes pending roots before promotion and retains previous public roots during overlap, so routine refresh timing does not create a cutover gap.
 
 `reset_backend_tls_cache()` clears process-local state for deterministic CI checks and cold-start simulation.
 
@@ -70,13 +75,15 @@ This bounded stale window maintains availability during short SSM disruptions wi
 
 ## Consumers and Packaging
 
-`cli/stacks.py::_sync_lambda_sources` copies this canonical module into:
+`cli/stacks/asset_builds.py::_sync_lambda_sources` copies this canonical module into:
 
 - `lambda/proxy-shared/backend_tls.py`
 - `lambda/api-gateway-proxy/backend_tls.py`
 - `lambda/regional-api-proxy/backend_tls.py`
 
-Checked-in copies keep direct `cdk synth` deterministic, while deploy-time synchronization prevents stale assets. The two API proxy packages also receive the canonical `proxy_utils.py` implementation from `lambda/proxy-shared/`. The aggregator intentionally does not receive this module because it calls regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) over the AWS-managed TLS chain rather than connecting to an ALB.
+Checked-in copies keep direct `cdk synth` deterministic, while deploy-time synchronization prevents stale assets.
+The two API proxy packages also receive the canonical `proxy_utils.py` implementation from `lambda/proxy-shared/`.
+The aggregator intentionally does not receive this module because it calls regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) over the AWS-managed TLS chain rather than connecting to an ALB.
 
 ## IAM Permissions
 
@@ -91,4 +98,5 @@ Application HMAC-signing roles retain their separate read grant to the HMAC secr
 
 ## Failure Behavior
 
-Missing configuration, invalid server names, unavailable trust beyond the bounded stale window, private-key content, malformed PEM, certificate-chain failure, or hostname mismatch all fail closed. Proxy callers convert trust unavailability to a bounded HTTP 503 and certificate verification failures to a bounded HTTP 502 without exposing certificate or SSM details to clients.
+Missing configuration, invalid server names, unavailable trust beyond the bounded stale window, private-key content, malformed PEM, certificate-chain failure, or hostname mismatch all fail closed.
+Proxy callers convert trust unavailability to a bounded HTTP 503 and certificate verification failures to a bounded HTTP 502 without exposing certificate or SSM details to clients.

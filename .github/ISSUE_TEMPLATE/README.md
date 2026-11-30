@@ -20,10 +20,13 @@ The pull request template lives one level up at `.github/pull_request_template.m
 
 ## How It Works
 
-When a user clicks "New Issue" on GitHub, they see the templates defined here. The `config.yml` file controls whether blank issues are allowed and adds external links (e.g. to discussions or documentation).
+When a user clicks "New Issue" on GitHub, they see the templates defined here.
+The `config.yml` file controls whether blank issues are allowed and adds external links (e.g. to discussions or documentation).
 
 Pull request descriptions are pre-filled with `.github/pull_request_template.md` automatically.
 
 ## Modifying Templates
 
-Edit the Markdown files directly. GitHub renders them as forms when creating new issues. The `config.yml` uses GitHub's [issue template chooser](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository) format.
+Edit the Markdown files directly.
+GitHub renders them as forms when creating new issues.
+The `config.yml` uses GitHub's [issue template chooser](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository) format.

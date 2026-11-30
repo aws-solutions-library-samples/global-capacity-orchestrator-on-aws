@@ -1,4 +1,21 @@
-"""Tests for the analytics presigned-URL Lambda handler.
+"""Tests for `lambda/analytics-presigned-url/handler.py` — happy path
+(`CreatePresignedDomainUrl` success), error-token mapping (auth,
+profile-missing, quota, throttle, an empty `STUDIO_DOMAIN_ID` as a 404 with no
+SageMaker call), the profile states (`Pending`/`Updating`/`Deleting` poll with
+202; `Update_Failed`, `Delete_Failed` and a `Failed` profile whose delete is
+refused are a 409 `UserProfileFailed` with no create; a `Failed` profile
+already gone is recreated), profile ownership (a new profile is tagged with the
+caller's Cognito `sub`; a profile tagged for another `sub` is a 403
+`UserProfileOwnedByAnotherUser` in every state, with no delete, recreate,
+access point or URL; an untagged profile is claimed once `InService`; a
+concurrent create by another user is refused on the next poll), the SageMaker
+username rule (a 400 `UnsupportedUsername` before any AWS call), a missing
+`sub` claim as a 401, the user's Studio EFS directories (`/home/<username>` and
+`/home/sagemaker-user`, mode 0700, owned by SageMaker's custom-file-system
+POSIX identity 200001:1001) created before the URL is minted, an existing one
+left alone, a failure logged without withholding the URL, none for a refused
+caller or without the mount, and Hypothesis properties for the response-shape
+invariants and the unsupported-username answer
 
 Test strategy:
 

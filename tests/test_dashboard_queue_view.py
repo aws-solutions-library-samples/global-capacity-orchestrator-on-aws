@@ -1,4 +1,10 @@
-"""The Queue page (``cli.dashboard.views.queue``) rendered through the dashboard's entrypoint.
+"""The Queue page (`views/queue.py`): the record counts (every stage after a
+claim counts as in progress), the central queue's Region-by-status heatmap,
+each Region's SQS depth and dead letters, the records table with its status
+filter and paging note, and a record's detail: its facts, its journey through
+the queue, its manifest, the Region that claimed it, a failed record's error
+and Spot price gate, and the confirmed cancel. Unreadable stats, status
+document or listing each degrade on their own.
 
 Each test starts the real ``app.py`` under Streamlit's AppTest, switches to the
 Queue page and checks the board an operator sees: the record counts, the

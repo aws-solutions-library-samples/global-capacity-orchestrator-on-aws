@@ -1,4 +1,16 @@
-"""Behaviour of ``FleetData``'s reads: what every dashboard page shows, from status to the console.
+"""Behaviour of ``FleetData``'s reads: what every dashboard page shows, from
+status to the console. `FleetData`'s reads, driven through autospecs of the
+signed API client and the CLI's managers and through real CloudWatch and EC2
+clients behind `botocore.stub.Stubber`: the status document, utilization
+history (every page of every Region; a failing Region named beside the others),
+Jobs in global and regional API mode, queue reads (an ID that would climb the
+path refused), Spot price history and placement scores (the daily query limit
+as an error with a hint), instance reports and recommendations, endpoint health
+probes and the served model, the streamed chat (server-sent events, an early
+stop, the stream closed), Cost Explorer and Athena allocation costs (a failing
+query keeps its hint; an expired session is not blamed on a missing feature),
+and the console's `api_get` (only listed routes; a global route never pinned to
+a Region).
 
 Each read is driven through the boundary ``cli.dashboard.data`` itself uses:
 the signed API client (an autospec of ``SharedDiscoveryClient``, so a call
@@ -44,12 +56,12 @@ from cli.dashboard.data import (
 from cli.inference import InferenceManager
 from cli.jobs import JobManager
 from cli.status import Finding, FleetStatus, Section
+from tests._aws import client_error
 from tests.test_dashboard_data import (
     NOW,
     api_fixture,  # noqa: F401
     by_region,
     caused_by,
-    client_error,
     fleet_fixture,  # noqa: F401
     freeze_now,
     http_response,
@@ -600,8 +612,8 @@ def test_instance_report_describes_the_type_in_every_region(
         if region == "ap-south-1":
             raise client_error(
                 "UnauthorizedOperation",
-                "You are not authorized to perform: ec2:DescribeInstanceTypeOfferings",
-                "DescribeInstanceTypeOfferings",
+                message="You are not authorized to perform: ec2:DescribeInstanceTypeOfferings",
+                operation="DescribeInstanceTypeOfferings",
             )
         return offered[region]
 
@@ -948,7 +960,9 @@ class TestEndpointHealth:
                 "Regional API endpoint discovery could not run for stack "
                 "'gco-regional-api-us-west-2' in us-west-2."
             ),
-            client_error("ExpiredToken", "The security token included in the request is expired"),
+            client_error(
+                "ExpiredToken", message="The security token included in the request is expired"
+            ),
         )
 
         def resolve(region: str, force_refresh: bool = False) -> ApiEndpoint:
@@ -1253,8 +1267,8 @@ class TestCosts:
         )
         tracker.get_cost_allocation_tag_status.side_effect = client_error(
             "AccessDeniedException",
-            "User is not authorized to perform: ce:ListCostAllocationTags",
-            "ListCostAllocationTags",
+            message="User is not authorized to perform: ce:ListCostAllocationTags",
+            operation="ListCostAllocationTags",
         )
         report = fleet.costs()
         assert (report["forecast"], report["allocation_tags"]) == (None, [])
@@ -1269,7 +1283,7 @@ class TestCosts:
 
     def test_a_failed_forecast_keeps_its_hint(self, fleet: FleetData, tracker: Any) -> None:
         tracker.get_forecast.side_effect = client_error(
-            "ExpiredTokenException", "The security token included in the request is expired"
+            "ExpiredTokenException", message="The security token included in the request is expired"
         )
         assert fleet.costs()["errors"] == [
             f"forecast: AWS rejected the credentials (ExpiredTokenException). {EXPIRED}"
@@ -1277,7 +1291,7 @@ class TestCosts:
 
     def test_the_summary_is_required(self, fleet: FleetData, tracker: Any) -> None:
         tracker.get_cost_summary.side_effect = client_error(
-            "DataUnavailableException", "Data is not available", "GetCostAndUsage"
+            "DataUnavailableException", message="Data is not available", operation="GetCostAndUsage"
         )
         with pytest.raises(ClientError, match="DataUnavailableException"):
             fleet.costs()
@@ -1328,8 +1342,8 @@ class TestAllocationCosts:
     def test_a_failed_query_keeps_its_hint(self, fleet: FleetData, analytics: Any) -> None:
         analytics.cost_by_region.side_effect = client_error(
             "AccessDeniedException",
-            "User is not authorized to perform: athena:StartQueryExecution",
-            "StartQueryExecution",
+            message="User is not authorized to perform: athena:StartQueryExecution",
+            operation="StartQueryExecution",
         )
         assert fleet.allocation_costs()["errors"] == [
             "regions: AWS denied the request: "
@@ -1345,7 +1359,9 @@ class TestAllocationCosts:
             analytics.cost_over_time,
         ):
             query.side_effect = client_error(
-                "InvalidRequestException", "WorkGroup gco-cost is not found", "StartQueryExecution"
+                "InvalidRequestException",
+                message="WorkGroup gco-cost is not found",
+                operation="StartQueryExecution",
             )
         with pytest.raises(DashboardError) as raised:
             fleet.allocation_costs()
@@ -1367,8 +1383,8 @@ class TestAllocationCosts:
         ):
             query.side_effect = client_error(
                 "ExpiredToken",
-                "The security token included in the request is expired",
-                "StartQueryExecution",
+                message="The security token included in the request is expired",
+                operation="StartQueryExecution",
             )
         with pytest.raises(DashboardError) as raised:
             fleet.allocation_costs()
@@ -1382,7 +1398,7 @@ class TestAllocationCosts:
         self, fleet: FleetData, analytics: Any
     ) -> None:
         analytics.cost_by_namespace.side_effect = client_error(
-            "AccessDeniedException", "not authorized", "StartQueryExecution"
+            "AccessDeniedException", message="not authorized", operation="StartQueryExecution"
         )
         for query in (analytics.cost_by_region, analytics.cost_over_time):
             query.side_effect = AthenaQueryError("Table gco_cost.allocations does not exist")

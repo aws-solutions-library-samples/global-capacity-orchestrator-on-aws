@@ -1,4 +1,11 @@
-"""Tests for the ``feature_enabled_overrides`` CDK context.
+"""The `feature_enabled_overrides` CDK context (`gco/config/config_loader.py`):
+parsing/validation of the comma-or-list override value against the documented
+five feature keys (`aurora_pgvector`, `valkey`, `fsx_lustre`, `vector_store`,
+`pcs`), each getter's forced enablement under override (selective,
+non-clobbering of other settings, never weakening an explicit cdk.json
+enablement), defaults staying disabled without it, and unknown names failing at
+config read with the valid list. Uses the repository's real cdk.json context so
+required-field drift can't silently skip validation.
 
 The override force-enables optional infrastructure features (Aurora
 pgvector, Valkey, FSx for Lustre, the vector store, AWS PCS) for a single deploy

@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-26T07:28:09Z">
-        <meta name="gco-source-commit" content="30e51b52aa66343af9e39715ecf06f6ef43d9100">
-        <meta name="gco-flow-digest" content="5e0c8957f7f99c86">
+        <meta name="gco-source-digest" content="b9e9d39e924d1ba68b419a31a553a203e693fd45984cfb45d74fc2bbccbbd08b">
         <title>gco jobs submit-sqs — SQS-backed submission path</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,70 +206,70 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op192=>operation: "\n        Submit a job to a regional SQS queue for processing.\n\n        This is the recommended way to submit jobs as it:\n        - Decouples submission from processing\n        - Enables KEDA-based autoscaling\n        - Provides better fault tolerance\n\n        Args:\n            manifests: Path to manifest file/directory or list of manifest dicts\n            region: Target region for job submission (required)\n            namespace: Fallback namespace for manifests that don't declare\n                their own (default: ``config.default_namespace``). Each\n                manifest's ``metadata.namespace`` is filled in only if\n                missing — existing values are preserved so users who've\n                declared a target namespace in the manifest can rely on it\n                reaching the queue processor untouched. Server-side\n                validation enforces the allowlist.\n            labels: Additional labels to add to manifests\n            priority: Job priority (higher = more important)\n            sandbox: Run every pod in an AWS Nitro Sandbox of this mode\n                (``gco.job_admission.SANDBOX_MODES``)\n            keep_warm: Run on the keep-warm GPU pool\n                (``gco.job_admission.apply_keep_warm``)\n\n        Returns:\n            Submission result dictionary with message_id and queue info\n        "
-op194=>operation: import boto3
-op196=>operation: manifest_list = self.load_manifests(manifests) if isinstance(manifests, str) else manifests
-op198=>operation: effective_namespace = namespace or self.config.default_namespace
-cond201=>condition: for manifest in manifest_list
-cond206=>operation: manifest['metadata'] = {} if  'metadata' not in manifest
-sub216=>subroutine: manifest['metadata'].setdefault('namespace', effective_namespace)
-cond221=>condition: if labels
-cond226=>condition: for manifest in manifest_list
-cond231=>operation: manifest['metadata']['labels'] = {} if  'labels' not in manifest['metadata']
-sub241=>subroutine: manifest['metadata']['labels'].update(labels)
-cond249=>operation: apply_sandbox(manifest_list, sandbox) if  sandbox
-cond260=>operation: apply_keep_warm(manifest_list) if  keep_warm
-op270=>operation: stack = self._aws_client.get_regional_stack(region)
-cond273=>operation: raise ValueError(f'No GCO stack found in region {region}') if  not stack
-op283=>operation: cfn = boto3.client('cloudformation', region_name=region)
-op285=>operation: response = cfn.describe_stacks(StackName=stack.stack_name)
-op287=>operation: outputs = {o['OutputKey']: o['OutputValue'] for o in response['Stacks'][0].get('Outputs', [])}
-op289=>operation: queue_url = outputs.get('JobQueueUrl')
-cond292=>operation: raise ValueError(f'Job queue not found in stack {stack.stack_name}') if  not queue_url
-op302=>operation: message = build_job_message(manifest_list, priority=priority)
-op304=>operation: sqs = boto3.client('sqs', region_name=region)
-op306=>operation: response = sqs.send_message(QueueUrl=queue_url, MessageBody=message.json(), MessageAttributes=message.attributes)
-op308=>operation: job_name = None
-cond311=>condition: for manifest in manifest_list
-cond316=>condition: if manifest.get('kind') == 'Job'
-op320=>operation: job_name = manifest.get('metadata', {}).get('name')
-sub322=>subroutine: break
-io332=>inputoutput: output: {'status': 'queued', 'method': 'sqs', 'message_id': response['MessageId'], 'job_id': message.job_id, 'job_name': job_name, 'queue_url': queue_url, 'region': region, 'namespace': message.namespace, 'priority': priority}
-e330=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Submit a job to a regional SQS queue for processing.\n\n        This is the recommended way to submit jobs as it:\n        - Decouples submission from processing\n        - Enables KEDA-based autoscaling\n        - Provides better fault tolerance\n\n        Args:\n            manifests: Path to manifest file/directory or list of manifest dicts\n            region: Target region for job submission (required)\n            namespace: Fallback namespace for manifests that don't declare\n                their own (default: ``config.default_namespace``). Each\n                manifest's ``metadata.namespace`` is filled in only if\n                missing — existing values are preserved so users who've\n                declared a target namespace in the manifest can rely on it\n                reaching the queue processor untouched. Server-side\n                validation enforces the allowlist.\n            labels: Additional labels to add to manifests\n            priority: Job priority (higher = more important)\n            sandbox: Run every pod in an AWS Nitro Sandbox of this mode\n                (``gco.job_admission.SANDBOX_MODES``)\n            keep_warm: Run on the keep-warm GPU pool\n                (``gco.job_admission.apply_keep_warm``)\n\n        Returns:\n            Submission result dictionary with message_id and queue info\n        "
+op4=>operation: import boto3
+op6=>operation: manifest_list = self.load_manifests(manifests) if isinstance(manifests, str) else manifests
+op8=>operation: effective_namespace = namespace or self.config.default_namespace
+cond11=>condition: for manifest in manifest_list
+cond16=>operation: manifest['metadata'] = {} if  'metadata' not in manifest
+sub26=>subroutine: manifest['metadata'].setdefault('namespace', effective_namespace)
+cond31=>condition: if labels
+cond36=>condition: for manifest in manifest_list
+cond41=>operation: manifest['metadata']['labels'] = {} if  'labels' not in manifest['metadata']
+sub51=>subroutine: manifest['metadata']['labels'].update(labels)
+cond59=>operation: apply_sandbox(manifest_list, sandbox) if  sandbox
+cond70=>operation: apply_keep_warm(manifest_list) if  keep_warm
+op80=>operation: stack = self._aws_client.get_regional_stack(region)
+cond83=>operation: raise ValueError(f'No GCO stack found in region {region}') if  not stack
+op93=>operation: cfn = boto3.client('cloudformation', region_name=region)
+op95=>operation: response = cfn.describe_stacks(StackName=stack.stack_name)
+op97=>operation: outputs = {o['OutputKey']: o['OutputValue'] for o in response['Stacks'][0].get('Outputs', [])}
+op99=>operation: queue_url = outputs.get('JobQueueUrl')
+cond102=>operation: raise ValueError(f'Job queue not found in stack {stack.stack_name}') if  not queue_url
+op112=>operation: message = build_job_message(manifest_list, priority=priority)
+op114=>operation: sqs = boto3.client('sqs', region_name=region)
+op116=>operation: response = sqs.send_message(QueueUrl=queue_url, MessageBody=message.json(), MessageAttributes=message.attributes)
+op118=>operation: job_name = None
+cond121=>condition: for manifest in manifest_list
+cond126=>condition: if manifest.get('kind') == 'Job'
+op130=>operation: job_name = manifest.get('metadata', {}).get('name')
+sub132=>subroutine: break
+io142=>inputoutput: output: {'status': 'queued', 'method': 'sqs', 'message_id': response['MessageId'], 'job_id': message.job_id, 'job_name': job_name, 'queue_url': queue_url, 'region': region, 'namespace': message.namespace, 'priority': priority}
+e140=>end: end function return
 
-op192->op194
-op194->op196
-op196->op198
-op198->cond201
-cond201(yes)->cond206
-cond206->sub216
-sub216(left)->cond201
-cond201(no)->cond221
-cond221(yes)->cond226
-cond226(yes)->cond231
-cond231->sub241
-sub241(left)->cond226
-cond226(no)->cond249
-cond249->cond260
-cond260->op270
-op270->cond273
-cond273->op283
-op283->op285
-op285->op287
-op287->op289
-op289->cond292
-cond292->op302
-op302->op304
-op304->op306
-op306->op308
-op308->cond311
-cond311(yes)->cond316
-cond316(yes)->op320
-op320->sub322
-cond316(no)->cond311
-cond311(no)->io332
-io332->e330
-cond221(no)->cond249
+op2->op4
+op4->op6
+op6->op8
+op8->cond11
+cond11(yes)->cond16
+cond16->sub26
+sub26(left)->cond11
+cond11(no)->cond31
+cond31(yes)->cond36
+cond36(yes)->cond41
+cond41->sub51
+sub51(left)->cond36
+cond36(no)->cond59
+cond59->cond70
+cond70->op80
+op80->cond83
+cond83->op93
+op93->op95
+op95->op97
+op97->op99
+op99->cond102
+cond102->op112
+op112->op114
+op114->op116
+op116->op118
+op118->cond121
+cond121(yes)->cond126
+cond126(yes)->op130
+op130->sub132
+cond126(no)->cond121
+cond121(no)->io142
+io142->e140
+cond31(no)->cond59
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -281,18 +279,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-26T07:28:09Z -->
-        <!-- Generated from Git commit: 30e51b52aa66343af9e39715ecf06f6ef43d9100 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-26T07:28:09Z">2026-11-26T07:28:09Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>30e51b52aa66343af9e39715ecf06f6ef43d9100</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>5e0c8957f7f99c86</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

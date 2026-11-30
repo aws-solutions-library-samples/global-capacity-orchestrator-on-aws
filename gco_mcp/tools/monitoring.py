@@ -16,9 +16,9 @@ monitoring users ... --via-ssm auto`` launches a billable EC2 instance), so
 import asyncio
 import json
 
-import cli_runner
-from audit import audit_logged
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..server import mcp
 
 
 def _refuse_auto_bastion(via_ssm: str | None, command: str) -> str | None:
@@ -151,7 +151,7 @@ async def monitoring_user_add(
 
 import contextlib  # noqa: E402
 
-from feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled  # noqa: E402
+from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled  # noqa: E402
 
 
 async def _ctx_warning(message: str) -> None:

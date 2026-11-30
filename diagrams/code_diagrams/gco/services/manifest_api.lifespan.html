@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-26T07:28:09Z">
-        <meta name="gco-source-commit" content="30e51b52aa66343af9e39715ecf06f6ef43d9100">
-        <meta name="gco-flow-digest" content="8013f3427a8fbe14">
+        <meta name="gco-source-digest" content="728d9bc7455199f60b73f314aaa3217e7a933e5140006258866767d5858a2423">
         <title>Manifest API lifecycle (stores + optional central queue worker)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,12 +206,12 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op1414=>operation: 'Initialize API dependencies and the optional regional queue worker.'
-op1416=>operation: global manifest_processor, manifest_metrics, template_store, webhook_store, job_store
-op1418=>operation: queue_worker: CentralQueueWorker | None = None
-op1420=>operation: queue_worker_task: asyncio.Task[None] | None = None
-sub1422=>subroutine: logger.info('Starting Manifest API Service')
-op1425=>operation: manifest_processor = create_manifest_processor_from_env()
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Initialize API dependencies and the optional regional queue worker.'
+op4=>operation: global manifest_processor, manifest_metrics, template_store, webhook_store, job_store
+op6=>operation: queue_worker: CentralQueueWorker | None = None
+op8=>operation: queue_worker_task: asyncio.Task[None] | None = None
+sub10=>subroutine: logger.info('Starting Manifest API Service')
+op13=>operation: manifest_processor = create_manifest_processor_from_env()
 configure_structured_logging(service_name='manifest-api', cluster_id=manifest_processor.cluster_id, region=manifest_processor.region)
 manifest_metrics = ManifestProcessorMetrics(cluster_name=manifest_processor.cluster_id, region=manifest_processor.region)
 logger.info('Manifest processor initialized')
@@ -229,48 +227,48 @@ if _env_bool('CENTRAL_QUEUE_WORKER_ENABLED'):
 else:
     app.state.central_queue_worker = None
     app.state.central_queue_worker_task = None
-cond1424=>condition: exception raised?
-cond1427=>condition: except Exception as e
-sub1431=>subroutine: logger.error(f'Failed to initialize manifest processor: {e}')
-sub1433=>subroutine: raise
-io1441=>inputoutput: output: yield
-cond1438=>condition: exception raised?
-cond1448=>condition: if queue_worker is not None and queue_worker_task is not None
-sub1452=>subroutine: queue_worker.stop()
-op1457=>operation: await asyncio.wait_for(queue_worker_task, timeout=30)
-cond1454=>condition: exception raised?
-cond1459=>condition: except TimeoutError
-sub1463=>subroutine: queue_worker_task.cancel()
-op1465=>operation: with suppress(asyncio.CancelledError):
+cond12=>condition: exception raised?
+cond15=>condition: except Exception as e
+sub19=>subroutine: logger.error(f'Failed to initialize manifest processor: {e}')
+sub21=>subroutine: raise
+io29=>inputoutput: output: yield
+cond26=>condition: exception raised?
+cond36=>condition: if queue_worker is not None and queue_worker_task is not None
+sub40=>subroutine: queue_worker.stop()
+op45=>operation: await asyncio.wait_for(queue_worker_task, timeout=30)
+cond42=>condition: exception raised?
+cond47=>condition: except TimeoutError
+sub51=>subroutine: queue_worker_task.cancel()
+op53=>operation: with suppress(asyncio.CancelledError):
     await queue_worker_task
-sub1473=>subroutine: logger.info('Shutting down Manifest API Service')
-sub1475=>subroutine: tracing.shutdown_tracing()
+sub61=>subroutine: logger.info('Shutting down Manifest API Service')
+sub63=>subroutine: tracing.shutdown_tracing()
 
-op1414->op1416
-op1416->op1418
-op1418->op1420
-op1420->sub1422
-sub1422->op1425
-op1425->cond1424
-cond1424(yes)->cond1427
-cond1427(yes)->sub1431
-sub1431->sub1433
-cond1427(no)->io1441
-io1441->cond1438
-cond1438(yes)->cond1448
-cond1448(yes)->sub1452
-sub1452->op1457
-op1457->cond1454
-cond1454(yes)->cond1459
-cond1459(yes)->sub1463
-sub1463->op1465
-op1465->sub1473
-sub1473->sub1475
-cond1459(no)->sub1473
-cond1454(no)->sub1473
-cond1448(no)->sub1473
-cond1438(no)->cond1448
-cond1424(no)->io1441
+op2->op4
+op4->op6
+op6->op8
+op8->sub10
+sub10->op13
+op13->cond12
+cond12(yes)->cond15
+cond15(yes)->sub19
+sub19->sub21
+cond15(no)->io29
+io29->cond26
+cond26(yes)->cond36
+cond36(yes)->sub40
+sub40->op45
+op45->cond42
+cond42(yes)->cond47
+cond47(yes)->sub51
+sub51->op53
+op53->sub61
+sub61->sub63
+cond47(no)->sub61
+cond42(no)->sub61
+cond36(no)->sub61
+cond26(no)->cond36
+cond12(no)->io29
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -280,18 +278,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-26T07:28:09Z -->
-        <!-- Generated from Git commit: 30e51b52aa66343af9e39715ecf06f6ef43d9100 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-26T07:28:09Z">2026-11-26T07:28:09Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>30e51b52aa66343af9e39715ecf06f6ef43d9100</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>8013f3427a8fbe14</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

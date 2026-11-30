@@ -1,4 +1,21 @@
-"""EKS Capabilities (AWS-managed ACK / kro).
+"""The opt-in EKS Capabilities (AWS-managed ACK and kro, `cdk.json`
+`eks_capabilities`). Config module: every type off by default, per-type
+`regions` subsets checked against the regional deployment regions, ACK's
+permission inputs (`assume_role_arns`, `iam_policy_arns` of the right ARN
+shape), the kro Kubernetes user name, the run-scoped overrides merge, the
+loader wrapping errors as `ConfigValidationError`, and the shipped cdk.json
+block being all-off. `07-kro-tenant-access.yaml`: read-only cluster grant
+without Secrets, the tenant write allow-list in `gco-jobs`/`gco-inference`
+only, bindings to the capability session. Regional stack synthesis (three
+shared synths: all off, everything on, a per-region subset): no
+capability/role/output/token in the shipped default; one `AWS::EKS::Capability`
+per enabled type named `<project>-<type>` with `RETAIN` delete propagation and
+the ACK configuration; one capability role per type trusted by
+`capabilities.eks.amazonaws.com` with `sts:AssumeRole` + `sts:TagSession`,
+holding exactly the configured assumable roles and managed policies (AWS
+managed policies rebuilt for the partition, each acknowledged to cdk-nag by
+name) and nothing for kro; `IAM5` acknowledged only for operator-supplied ARN
+patterns; outputs; and the `{{KRO_CAPABILITY_USERNAME}}` token.
 
 Three layers, one contract:
 
@@ -496,7 +513,7 @@ def _synth(block: dict[str, Any]) -> tuple[GCORegionalStack, dict[str, Any]]:
         patch.object(
             MockConfigLoader, "get_eks_capabilities_config", lambda self: copy.deepcopy(block)
         ),
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",

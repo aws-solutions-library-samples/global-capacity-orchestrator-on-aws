@@ -1,4 +1,18 @@
-"""Offline tests for ``scripts/example_job_validation``.
+"""`scripts/example_job_validation/`: The example-manifest validation harness,
+offline half. Runs the harness's own static checks as CI tests — every file
+under `examples/` must parse, clear the exact transport gates its documented
+submission path enforces (kind/GVK allowlist, trusted image sources), target a
+provisioned workload namespace, and stay in three-way symmetry with the spec
+registry and the `gco_mcp` `EXAMPLE_METADATA` catalog — so a PR that breaks an
+example's documented contract fails in CI. Also pins the harness plumbing with
+no AWS access: spec enumerations, selection-derived helm/feature enablement in
+`ExampleRunSettings` (identity + extra CDK context), the action registry order,
+the runner's derived deploy-dependent guard (including the `opencost` gap the
+old hardcoded set missed), disclosed manifest mutations (gated-model
+substitution incl. `REMOVE_VALUE` semantics, results stay valid YAML), the
+`--static-only`/selection argument surface, and the `examples` action's session
+on the run's own report-dir kubeconfig, with every `gco` submission handed that
+file through `KUBECONFIG` over an exported one.
 
 Two jobs: (1) run the harness's static example checks as CI tests, so any
 change to ``examples/`` that breaks a documented contract (parse failure,

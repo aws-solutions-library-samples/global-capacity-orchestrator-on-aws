@@ -1,4 +1,8 @@
-"""Property-based test for the SageMaker-grant-toggle invariant.
+"""Property-based test for the SageMaker-grant-toggle invariant. Hypothesis
+property test for the biconditional between `analytics_environment.enabled` and
+the presence of the SageMaker execution role's RW grant on
+`Cluster_Shared_Bucket` — enabling the toggle must materialize the grant,
+disabling it must remove both the role and the grant
 
 *For any* ``analytics_environment.enabled ∈ {true, false}``, the
 biconditional holds:

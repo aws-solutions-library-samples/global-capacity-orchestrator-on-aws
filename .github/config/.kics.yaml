@@ -15,7 +15,7 @@ exclude-queries:
   # ============================================================================
   # FALSE POSITIVES - Features already implemented
   # ============================================================================
-  # VPC Flow Logs - Already enabled in regional_stack.py _create_vpc_flow_logs()
+  # VPC Flow Logs - Already enabled in gco/stacks/regional/network.py _create_vpc_flow_logs()
   - 4c4f5a5a-5f5a-4c4f-5a5a-5f5a4c4f5a5a  # VPC FlowLogs Disabled
   # ============================================================================
   # BY DESIGN - Required for functionality

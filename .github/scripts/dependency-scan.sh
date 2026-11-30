@@ -9,7 +9,8 @@
 #
 #   - Python packages pinned in pyproject.toml
 #   - Docker images referenced from workflows, K8s manifests, examples,
-#     local live-validation manifests, and Helm chart values
+#     local live-validation manifests, and Helm chart values, and the
+#     default images pinned in gco/stacks/default_images.json
 #   - Helm chart versions from charts.yaml
 #   - EKS add-on versions from gco/stacks/constants.py (AWS creds)
 #   - EKS Kubernetes minor from cdk.json (AWS creds)
@@ -36,8 +37,8 @@
 #     no AWS creds, no GitHub API quota)
 #   - Dockerfile.dev ARG pins (Node LTS major, npm, CDK CLI, kubectl,
 #     AWS CLI v2, Docker CLI, Docker Buildx, uv) and the immutable AWS CLI
-#     runtime image in gco/services/inference_monitor.py — public registries,
-#     no AWS creds needed
+#     runtime image in gco/services/inference_monitor_deployments.py — public
+#     registries, no AWS creds needed
 #   - GCO Autopilot pins from cli/autopilot.py: CLAUDE_CODE_VERSION,
 #     CODEX_VERSION and OPENCODE_VERSION install pins vs their npm latest
 #     dist-tags, plus companion MCP server liveness (missing/deprecated/yanked
@@ -61,12 +62,11 @@
 #     post-helm-crossplane.yaml installs, and the datreeio/CRDs-catalog
 #     commit validate_k8s_manifests.py reads CRD schemas at (against the
 #     catalog's main head) — public endpoints, no AWS creds
-#   - Version consistency: ruff (pyproject / pre-commit / lint workflow),
-#     Python and Node runtime pins, npm packageManager + CDK CLI pins, every
-#     owned npm graph's lockfile/Dependabot coverage, duplicated *_VERSION
-#     workflow environment pins, every per-Lambda requirements.txt pin
-#     against the version resolved centrally, and digest-pinned images
-#     carrying two digests under one tag
+#   - Version consistency: every copy of a pin agreeing with the others
+#     (.github/scripts/check_version_pins.py, which lint:pins:consistency
+#     also runs on every pull request), every owned npm graph's
+#     lockfile/Dependabot coverage, and the SageMaker HyperPod EKS minor
+#     against cdk.json (AWS creds)
 #   - Base-image security epochs (APT_SECURITY_EPOCH / DNF_SECURITY_EPOCH)
 #     older than SECURITY_EPOCH_STALE_DAYS
 #   - Suppression expiries: .trivyignore / .pip-audit-ignore /
@@ -305,13 +305,13 @@ fi
 # them inside build isolation, not in this venv (a Python 3.14 venv does
 # not even ship setuptools). Compare each exact pin against its PyPI
 # latest and report it through the same Python-packages surface as every
-# other pyproject pin. Non-exact entries are skipped here — the
-# version-consistency section flags those as a policy finding.
+# other pyproject pin. Non-exact entries are skipped here;
+# check_version_pins.py (Version Consistency) reports those.
 BUILD_SYSTEM_PINS="$(extract_build_system_pins pyproject.toml)"
 if [ -z "$BUILD_SYSTEM_PINS" ]; then
   mark_scan_incomplete "Could not parse [build-system] requirements from pyproject.toml."
 else
-  while IFS='|' read -r bs_name bs_version bs_raw; do
+  while IFS='|' read -r bs_name bs_version _; do
     # Only exact pins are compared; non-exact entries surface through
     # the version-consistency policy check instead.
     if [ -z "$bs_name" ] || [ -z "$bs_version" ]; then
@@ -491,25 +491,27 @@ else
   mark_scan_incomplete "Could not parse Helm chart value images."
 fi
 
-# Mooncake default image — pinned as a Python constant in cli/images.py
-# (_DISAGGREGATED_DEFAULT_IMAGE), so it is invisible to Dependabot (docker
-# ecosystem) and to the manifest/workflow sweeps above. Add it here so a newer
-# upstream vLLM release shows up in the monthly drift report — the cue to
-# validate and bump the pin.
-echo "Checking Mooncake default image (cli/images.py)..."
-MOONCAKE_IMAGE="$(extract_mooncake_default_image cli/images.py)"
-if [ -n "$MOONCAKE_IMAGE" ]; then
-  echo "$MOONCAKE_IMAGE" >> "$ALL_IMAGES"
+# Default images — the vLLM (also the Mooncake default), SGLang and Triton
+# serving images and the example Jobs' base images, pinned once in
+# gco/stacks/default_images.json. That file is invisible to Dependabot (docker
+# ecosystem) and to the manifest/workflow sweeps above, and the examples only
+# hold copies of it, so read the pins here: a newer upstream release shows up
+# in the monthly drift report, the cue to bump the pin and run
+# scripts/sync_image_refs.py --write.
+echo "Checking default images (gco/stacks/default_images.json)..."
+DEFAULT_IMAGE_REFS="$(extract_default_images gco/stacks/default_images.json)"
+if [ -n "$DEFAULT_IMAGE_REFS" ]; then
+  printf '%s\n' "$DEFAULT_IMAGE_REFS" >> "$ALL_IMAGES"
 else
-  mark_scan_incomplete "Could not parse the Mooncake default image from cli/images.py."
+  mark_scan_incomplete "Could not read the default images from gco/stacks/default_images.json."
 fi
 
 # The model-sync init container uses an official AWS CLI image pinned by both
 # version and manifest-list digest. Strip only the digest for the registry tag
 # lookup; the offline provenance contract separately requires the digest.
-echo "Checking AWS CLI runtime image (gco/services/inference_monitor.py)..."
+echo "Checking AWS CLI runtime image (gco/services/inference_monitor_deployments.py)..."
 AWS_CLI_RUNTIME_IMAGE="$(extract_python_string_constant \
-  AWS_CLI_IMAGE gco/services/inference_monitor.py)"
+  AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py)"
 # check_pinned_digest <repo:tag@sha256:digest> <origin label> [sweep]
 #
 # Shared digest-freshness check for every digest-pinned image the repository
@@ -544,9 +546,9 @@ check_pinned_digest() {
 }
 
 if [[ "$AWS_CLI_RUNTIME_IMAGE" =~ ^[^@]+:[^@]+@sha256:[0-9a-f]{64}$ ]]; then
-  check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE" "gco/services/inference_monitor.py"
+  check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE" "gco/services/inference_monitor_deployments.py"
 else
-  mark_scan_incomplete "Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor.py."
+  mark_scan_incomplete "Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor_deployments.py."
 fi
 
 # The live-validation smoke manifests pin every image by tag AND manifest-list
@@ -2224,10 +2226,6 @@ echo ""
 echo "=== Checking CI tooling pins ==="
 
 CI_TOOLING_RESULTS="$(mktemp)"
-# The kind-action lockstep check below files its finding under Version
-# Consistency, so that section's results file has to exist already; it is
-# created here, once, and the consistency section appends to it.
-CONSISTENCY_RESULTS="$(mktemp)"
 
 # check_github_tool <display-name> <current-pin> <owner/repo> <ref-url>
 # Records drift when the pinned semver is behind the latest GitHub Release.
@@ -2310,20 +2308,8 @@ check_github_tool "Crossplane function-go-templating (post-helm-crossplane.yaml)
   "$FUNCTION_GO_TEMPLATING_PIN" "crossplane-contrib/function-go-templating" \
   "https://github.com/crossplane-contrib/function-go-templating/releases"
 
-# kind (kubernetes-sigs/kind) — the kind binary on the kind-action step.
-# Both kind-action steps (cluster-e2e and examples-smoke) must pin the same
-# kind binary + node image; extract_kind_pins de-duplicates identical pins,
-# so >1 value per key means the two jobs drifted apart.
-for kind_key in kind kind-node; do
-  kind_vals="$(extract_kind_pins .github/workflows/integration-tests.yml \
-    | awk -F'|' -v k="$kind_key" '$1==k{print $2}')"
-  kind_distinct="$(printf '%s\n' "$kind_vals" | sed '/^$/d' | grep -c .)"
-  if [ "$kind_distinct" -gt 1 ]; then
-    kind_list="$(printf '%s\n' "$kind_vals" | sed '/^$/d' | paste -sd',' -)"
-    echo "  - ${kind_key} pins disagree across kind-action steps: ${kind_list}"
-    echo "${kind_key} (across kind-action steps)|${kind_list}" >> "$CONSISTENCY_RESULTS"
-  fi
-done
+# kind (kubernetes-sigs/kind) — the kind binary on the kind-action steps.
+# check_version_pins.py (Version Consistency) reports steps that disagree.
 KIND_PIN="$(extract_kind_pins .github/workflows/integration-tests.yml | awk -F'|' '$1=="kind"{print $2}' | head -1)"
 check_github_tool "kind" "$KIND_PIN" "kubernetes-sigs/kind" \
   "https://github.com/kubernetes-sigs/kind/releases"
@@ -2359,11 +2345,10 @@ if [ -n "$KIND_NODE_PIN" ]; then
   if kind_node_parts="$(split_pinned_image_ref "$KIND_NODE_PIN")"; then
     node_tag="$(echo "$kind_node_parts" | cut -d'|' -f2)"
   else
-    # Tag only: still check the tag for a newer patch, and say that the pin
+    # Tag only: still check the tag for a newer patch. check_version_pins.py
+    # reports the missing digest under Version Consistency, because the pin
     # names a different image after every kind release until a digest binds it.
     node_tag="${KIND_NODE_PIN##*:}"
-    echo "  - kind node image (integration-tests.yml): ${KIND_NODE_PIN} is not pinned by digest"
-    echo "kind node image (integration-tests.yml)|${KIND_NODE_PIN} is not pinned by digest; use the kindest/node:<tag>@sha256:<digest> reference from the kind release notes" >> "$CONSISTENCY_RESULTS"
   fi
   node_minor="$(echo "${node_tag#v}" | cut -d. -f1-2)"
   if ! node_latest="$(skopeo list-tags "${SCAN_SKOPEO_RETRY[@]}" "docker://docker.io/kindest/node" 2>/dev/null \
@@ -2401,123 +2386,48 @@ CI_TOOLING_COUNT="$(wc -l < "$CI_TOOLING_RESULTS" 2>/dev/null | tr -d ' ')"
 [ -z "$CI_TOOLING_COUNT" ] && CI_TOOLING_COUNT=0
 
 # ---------------------------------------------------------------------------
-# Version consistency (no network)
+# Version consistency (no network, except the HyperPod rows)
 #
 # Some versions are pinned in more than one place and must move together.
 # The other sections answer "is this pin behind upstream?"; this one answers
 # "do the copies of this pin agree with each other?" — a class of drift that
 # otherwise only surfaces when a formatter/linter behaves differently in CI
-# than it does locally.
+# than it does locally, or a Lambda ships a library CI never ran.
 #
-#   - ruff: pyproject (dev install) vs the pre-commit hook vs the prebuilt-
-#     binary ruff-action step in lint.yml.
-#   - python-version across the workflows vs the project's canonical Python
-#     (the LAMBDA_PYTHON_RUNTIME the Lambdas ship on).
-#   - Node major across LAMBDA_NODEJS_RUNTIME, .nvmrc, every package engine,
-#     and Dockerfile.dev; npm across every packageManager and Dockerfile.dev.
-#   - AWS CDK CLI across the locked root npm graph and Dockerfile.dev.
-#   - every repository-owned package.json has a lockfile, exact direct pins,
-#     and a matching npm entry in Dependabot.
-#   - the same tool env pin (HELM_VERSION/KUBECTL_VERSION/CALICO_*)
-#     resolving to different values in different workflow files.
-#   - every [build-system] requires entry in pyproject.toml is an exact
-#     ``==`` pin (the drift itself reports through the Python surface).
-#   - every per-Lambda requirements.txt pin agrees with the version the
-#     repository resolves centrally (pyproject, then the lock for
-#     transitives) — the copies that ship to production.
-#   - no digest-pinned image carries two different digests under one tag,
-#     which means an upstream re-push was only half applied.
+# .github/scripts/check_version_pins.py makes every file-only comparison:
+# ruff and the other pre-commit hooks against their package pins, the Python
+# series and the Node.js major, npm, the CDK CLI, workflow env pins, Helm and
+# kubectl, the kind steps, the kubernetes client against cdk.json, exact
+# [build-system] requires, per-Lambda requirements and image digests (its
+# docstring names every source). lint:pins:consistency runs the same script
+# on every pull request, so a row here is a standing reminder (the client
+# one minor behind the cluster) or drift that reached the branch without
+# that job. --format rows prints what|pinned values and exits 0 whenever it
+# ran, so a non-zero exit is the check failing, and the scan is incomplete.
+#
+# Two kinds of row stay here: check_npm_package_management (security.yml
+# runs it on every pull request too), and the SageMaker HyperPod rows, which
+# compare cdk.json with the minors the EKS Kubernetes version section looked
+# up with AWS credentials.
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Checking version consistency ==="
 
-RUFF_PINS="$(extract_ruff_pins pyproject.toml .pre-commit-config.yaml .github/workflows/lint.yml)"
-if [ -n "$RUFF_PINS" ]; then
-  ruff_distinct="$(echo "$RUFF_PINS" | cut -d'|' -f2 | sort -u | grep -c .)"
-  if [ "$ruff_distinct" -gt 1 ]; then
-    detail="$(echo "$RUFF_PINS" | awk -F'|' '{printf "%s=%s ", $1, $2}' | sed 's/ *$//')"
-    echo "  - ruff pins disagree: $detail"
-    echo "ruff (pyproject / pre-commit / lint action)|${detail}" >> "$CONSISTENCY_RESULTS"
-  fi
+CONSISTENCY_RESULTS="$(mktemp)"
+VERSION_PIN_ROWS="$(mktemp)"
+VERSION_PIN_ERRORS="$(mktemp)"
+if python3 "${SCAN_SCRIPT_DIR}/check_version_pins.py" --root . --format rows \
+    > "$VERSION_PIN_ROWS" 2> "$VERSION_PIN_ERRORS"; then
+  while IFS='|' read -r pin_what pin_detail; do
+    [ -n "$pin_what" ] || continue
+    echo "  - ${pin_what}: ${pin_detail}"
+    echo "${pin_what}|${pin_detail}" >> "$CONSISTENCY_RESULTS"
+  done < "$VERSION_PIN_ROWS"
+else
+  sed 's/^/    /' "$VERSION_PIN_ERRORS" >&2
+  mark_scan_incomplete "The version-pin consistency check (check_version_pins.py) failed; inspect its error above."
 fi
-
-CANON_PY="$(echo "${LAMBDA_RT_CURRENT:-}" | sed -E 's/^PYTHON_([0-9]+)_([0-9]+)$/\1.\2/')"
-[ -z "$CANON_PY" ] && CANON_PY="$(extract_constant_value LAMBDA_PYTHON_RUNTIME | sed -E 's/^PYTHON_([0-9]+)_([0-9]+)$/\1.\2/')"
-PY_PINS_UNIQUE="$(extract_python_version_pins "$WORKFLOWS_DIR" .python-version | sort -u)"
-if [ -n "$PY_PINS_UNIQUE" ]; then
-  py_distinct="$(echo "$PY_PINS_UNIQUE" | grep -c .)"
-  py_list="$(echo "$PY_PINS_UNIQUE" | paste -sd',' -)"
-  if [ "$py_distinct" -gt 1 ] || { [ -n "$CANON_PY" ] && [ "$py_list" != "$CANON_PY" ]; }; then
-    echo "  - python-version pins: ${py_list} (project runtime: ${CANON_PY:-unknown})"
-    echo "python-version (CI vs runtime)|CI: ${py_list}; runtime: ${CANON_PY:-unknown}" >> "$CONSISTENCY_RESULTS"
-  fi
-fi
-
-NPM_PACKAGE_SOURCES="$(
-  list_npm_package_dirs . | while IFS= read -r package_dir; do
-    [ -n "$package_dir" ] || continue
-    if [ "$package_dir" = "." ]; then
-      echo "package.json"
-    else
-      echo "${package_dir}/package.json"
-    fi
-  done
-)"
-
-NODE_PINS="$(extract_node_major_pins . gco/stacks/constants.py .nvmrc Dockerfile.dev | sort -u)"
-EXPECTED_NODE_SOURCES="$(
-  {
-    printf '%s\n' gco/stacks/constants.py .nvmrc Dockerfile.dev
-    printf '%s\n' "$NPM_PACKAGE_SOURCES"
-  } | sed '/^$/d' | sort -u
-)"
-NODE_PIN_SOURCES="$(printf '%s\n' "$NODE_PINS" | cut -d'|' -f1 | sed '/^$/d' | sort -u)"
-NODE_MISSING="$(comm -23 <(printf '%s\n' "$EXPECTED_NODE_SOURCES") <(printf '%s\n' "$NODE_PIN_SOURCES"))"
-node_distinct="$(printf '%s\n' "$NODE_PINS" | cut -d'|' -f2 | sed '/^$/d' | sort -u | grep -c .)"
-if [ -n "$NODE_MISSING" ] || [ "$node_distinct" -gt 1 ]; then
-  node_detail="$(printf '%s\n' "$NODE_PINS" | awk -F'|' '{printf "%s=%s ", $1, $2}' | sed 's/ *$//')"
-  if [ -n "$NODE_MISSING" ]; then
-    node_missing_list="$(printf '%s\n' "$NODE_MISSING" | paste -sd',' -)"
-    node_detail="${node_detail}; missing=${node_missing_list}"
-  fi
-  echo "  - Node.js major pins disagree or are missing: ${node_detail}"
-  echo "Node.js major (runtime / packages / dev container)|${node_detail}" >> "$CONSISTENCY_RESULTS"
-fi
-
-NPM_PINS="$(extract_npm_version_pins . Dockerfile.dev | sort -u)"
-EXPECTED_NPM_SOURCES="$(
-  {
-    printf '%s\n' Dockerfile.dev
-    printf '%s\n' "$NPM_PACKAGE_SOURCES"
-  } | sed '/^$/d' | sort -u
-)"
-NPM_PIN_SOURCES="$(printf '%s\n' "$NPM_PINS" | cut -d'|' -f1 | sed '/^$/d' | sort -u)"
-NPM_MISSING="$(comm -23 <(printf '%s\n' "$EXPECTED_NPM_SOURCES") <(printf '%s\n' "$NPM_PIN_SOURCES"))"
-npm_distinct="$(printf '%s\n' "$NPM_PINS" | cut -d'|' -f2 | sed '/^$/d' | sort -u | grep -c .)"
-if [ -n "$NPM_MISSING" ] || [ "$npm_distinct" -gt 1 ]; then
-  npm_detail="$(printf '%s\n' "$NPM_PINS" | awk -F'|' '{printf "%s=%s ", $1, $2}' | sed 's/ *$//')"
-  if [ -n "$NPM_MISSING" ]; then
-    npm_missing_list="$(printf '%s\n' "$NPM_MISSING" | paste -sd',' -)"
-    npm_detail="${npm_detail}; missing=${npm_missing_list}"
-  fi
-  echo "  - npm pins disagree or are missing: ${npm_detail}"
-  echo "npm (packageManager / dev container)|${npm_detail}" >> "$CONSISTENCY_RESULTS"
-fi
-
-CDK_CLI_PINS="$(extract_cdk_cli_pins . Dockerfile.dev | sort -u)"
-CDK_CLI_MISSING="$(comm -23 \
-  <(printf '%s\n' Dockerfile.dev package.json | sort -u) \
-  <(printf '%s\n' "$CDK_CLI_PINS" | cut -d'|' -f1 | sed '/^$/d' | sort -u))"
-cdk_cli_distinct="$(printf '%s\n' "$CDK_CLI_PINS" | cut -d'|' -f2 | sed '/^$/d' | sort -u | grep -c .)"
-if [ -n "$CDK_CLI_MISSING" ] || [ "$cdk_cli_distinct" -gt 1 ]; then
-  cdk_detail="$(printf '%s\n' "$CDK_CLI_PINS" | awk -F'|' '{printf "%s=%s ", $1, $2}' | sed 's/ *$//')"
-  if [ -n "$CDK_CLI_MISSING" ]; then
-    cdk_missing_list="$(printf '%s\n' "$CDK_CLI_MISSING" | paste -sd',' -)"
-    cdk_detail="${cdk_detail}; missing=${cdk_missing_list}"
-  fi
-  echo "  - AWS CDK CLI pins disagree or are missing: ${cdk_detail}"
-  echo "AWS CDK CLI (package / dev container)|${cdk_detail}" >> "$CONSISTENCY_RESULTS"
-fi
+rm -f "$VERSION_PIN_ROWS" "$VERSION_PIN_ERRORS"
 
 NPM_MANAGEMENT_PROBLEMS="$(check_npm_package_management . .github/dependabot.yml)"
 if [ -n "$NPM_MANAGEMENT_PROBLEMS" ]; then
@@ -2528,85 +2438,13 @@ if [ -n "$NPM_MANAGEMENT_PROBLEMS" ]; then
   done <<< "$NPM_MANAGEMENT_PROBLEMS"
 fi
 
-# Every tool pinned in more than one workflow (or more than one job) must
-# agree. CALICO_* and METRICS_SERVER_* are here because a job-level copy
-# would shadow the one declaration the kind jobs share (kind and Calico live
-# in integration-tests.yml's workflow-level env) — two jobs on different
-# Calico builds would enforce
-# NetworkPolicy with two different engines, and a version/checksum pair that
-# disagrees fails the download as what looks like a flake. The PR-time half of
-# this contract lives in
-# tests/test_supply_chain_integrity.py::test_repeated_workflow_pins_agree_across_jobs.
-# (Trivy is absent from this list on purpose: its pin is the install-trivy
-# composite action's input default, a single declaration that cannot
-# disagree with itself.)
-# (Helm and kubectl are absent from this list on purpose: their pins live
-# only in lambda/helm-installer/Dockerfile — workflows derive their env
-# copies from it at runtime, so a checked-in workflow declaration that
-# could disagree no longer exists. The guard below still catches a stray
-# reintroduced copy.)
-for consistency_var in \
-    CALICO_VERSION CALICO_SHA256 METRICS_SERVER_VERSION METRICS_SERVER_SHA256; do
-  cvals="$(extract_workflow_env_pin "$consistency_var")"
-  cnum="$(echo "$cvals" | grep -c .)"
-  if [ "$cnum" -gt 1 ]; then
-    clist="$(echo "$cvals" | paste -sd',' -)"
-    echo "  - ${consistency_var} disagrees across workflows: ${clist}"
-    echo "${consistency_var} (across workflows)|${clist}" >> "$CONSISTENCY_RESULTS"
-  fi
-done
-
-# helm / kubectl pins hardcoded in lambda/helm-installer/Dockerfile RUN-line
-# URLs must agree with the workflow env pins (and, for kubectl, with the
-# Dockerfile.dev ARG). These URL literals were previously invisible to every
-# check — the integration-tests workflow even carries a comment noting the
-# Lambda copy "isn't caught by the consistency check". Now it is.
-INSTALLER_PINS="$(extract_helm_installer_pins lambda/helm-installer/Dockerfile)"
-if [ -n "$INSTALLER_PINS" ]; then
-  for tool_var in HELM_VERSION KUBECTL_VERSION; do
-    installer_val="$(printf '%s\n' "$INSTALLER_PINS" | awk -F'|' -v v="$tool_var" '$1==v{print $2}')"
-    [ -n "$installer_val" ] || continue
-    all_vals="$installer_val"
-    # Workflows derive their copies from the installer Dockerfile at
-    # runtime, so a checked-in workflow declaration is itself a finding:
-    # it would shadow the derive step's GITHUB_ENV export and drift.
-    wf_vals="$(extract_workflow_env_pin "$tool_var")"
-    if [ -n "$wf_vals" ]; then
-      echo "  - ${tool_var} is declared literally in a workflow again (should derive from the installer Dockerfile): ${wf_vals}"
-      echo "${tool_var} (literal workflow copy reintroduced)|${wf_vals}" >> "$CONSISTENCY_RESULTS"
-      all_vals="$(printf '%s\n%s' "$all_vals" "$wf_vals")"
-    fi
-    if [ "$tool_var" = "KUBECTL_VERSION" ]; then
-      dev_val="$(extract_dockerfile_pins Dockerfile.dev | awk -F'|' '$1=="KUBECTL_VERSION"{print $2}')"
-      [ -n "$dev_val" ] && all_vals="$(printf '%s\n%s' "$all_vals" "$dev_val")"
-    fi
-    tool_distinct="$(printf '%s\n' "$all_vals" | sed '/^$/d' | sort -u | grep -c .)"
-    if [ "$tool_distinct" -gt 1 ]; then
-      tool_list="$(printf '%s\n' "$all_vals" | sed '/^$/d' | sort -u | paste -sd',' -)"
-      echo "  - ${tool_var} disagrees between helm-installer Dockerfile, workflows, and Dockerfile.dev: ${tool_list}"
-      echo "${tool_var} (helm-installer Dockerfile / workflows / Dockerfile.dev)|${tool_list}" >> "$CONSISTENCY_RESULTS"
-    fi
-  done
-fi
-
-# The kubernetes Python client is generated per Kubernetes minor, and the
-# PR-time guard lets it trail cdk.json's minor by one so the cluster can move
-# before upstream ships the matching client. Nothing else would remind anyone
-# to close that gap, so it is a consistency finding until the client catches
-# up (or, should the guard ever be bypassed, when it leads or lags further).
-K8S_CLIENT_PIN="$(extract_kubernetes_client_pin pyproject.toml)"
-K8S_CLIENT_PROBLEM="$(check_kubernetes_client_skew "$K8S_CLIENT_PIN" "$(extract_k8s_version cdk.json)")"
-if [ -n "$K8S_CLIENT_PROBLEM" ]; then
-  echo "  - kubernetes client vs cluster: ${K8S_CLIENT_PROBLEM}"
-  echo "kubernetes Python client (pyproject.toml / cdk.json)|${K8S_CLIENT_PROBLEM}" >> "$CONSISTENCY_RESULTS"
-fi
-
 # SageMaker HyperPod's node AMI trails new EKS minors by weeks, so a Region
 # with HyperPod on runs the newest minor HyperPod supports (the EKS version
 # check looked it up) rather than cdk.json's — via ``gco release validate
 # --kubernetes-version`` and the ``kubernetes_version`` CDK context. Like the
-# client lag above, the gap is a standing fact nobody would otherwise be
-# reminded of; it closes on its own when HyperPod catches up.
+# kubernetes client lag check_version_pins.py reports, the gap is a standing
+# fact nobody would otherwise be reminded of; it closes on its own when
+# HyperPod catches up.
 HYPERPOD_K8S_LAG_CURRENT="$(extract_k8s_version cdk.json)"
 if [ -n "$HYPERPOD_NEWEST_K8S" ] \
    && [ "$(compare_semver "$HYPERPOD_K8S_LAG_CURRENT" "$HYPERPOD_NEWEST_K8S")" = "older" ]; then
@@ -2626,56 +2464,6 @@ if [ -n "$HYPERPOD_AMI_NEWEST_K8S" ] && [ -n "$HYPERPOD_NEWEST_K8S" ] \
    && [ "$HYPERPOD_NEWEST_K8S" != "$HYPERPOD_AMI_NEWEST_K8S" ]; then
   echo "  - HyperPod CreateCluster pin vs node AMIs: HyperPod node AMIs reach ${HYPERPOD_AMI_NEWEST_K8S}, HYPERPOD_CREATE_CLUSTER_NEWEST_K8S is ${HYPERPOD_NEWEST_K8S}"
   echo "SageMaker HyperPod CreateCluster minor (cli/hyperpod_preflight.py / HyperPod node AMIs)|HyperPod node AMIs reach ${HYPERPOD_AMI_NEWEST_K8S}; HYPERPOD_CREATE_CLUSTER_NEWEST_K8S is ${HYPERPOD_NEWEST_K8S}. Raise the pin on a branch and run gco release validate --kubernetes-version ${HYPERPOD_AMI_NEWEST_K8S}: the run creates a HyperPod cluster, which is the only test of what CreateCluster accepts" >> "$CONSISTENCY_RESULTS"
-fi
-
-# Build-backend pins must use the same exact ``==`` shape as every other
-# Python dependency in pyproject.toml, or the version resolved inside
-# pip's build isolation floats with upstream releases. An empty result is
-# itself a finding — [build-system] always exists here, so nothing coming
-# back means the table was removed or the TOML no longer parses, and a
-# parse break must not silently drop the check.
-BUILD_SYSTEM_PINS="${BUILD_SYSTEM_PINS:-$(extract_build_system_pins pyproject.toml)}"
-if [ -z "$BUILD_SYSTEM_PINS" ]; then
-  echo "  - pyproject.toml [build-system] requires is missing or unparseable"
-  echo "build-system requires (pyproject.toml)|missing or unparseable" >> "$CONSISTENCY_RESULTS"
-else
-  while IFS='|' read -r bs_name bs_version bs_raw; do
-    [ -n "$bs_raw" ] || continue
-    if [ -z "$bs_version" ]; then
-      echo "  - build-system requires entry is not an exact ==X.Y.Z pin: ${bs_raw}"
-      echo "build-system requires (pyproject.toml)|'${bs_raw}' must be an exact ==X.Y.Z pin" >> "$CONSISTENCY_RESULTS"
-    fi
-  done <<< "$BUILD_SYSTEM_PINS"
-fi
-
-# Each Lambda is packaged independently and carries its own requirements.txt,
-# so a library like boto3 is pinned centrally *and* in up to six Lambda copies.
-# Nothing watched the copies: a bump applied to pyproject.toml and the lock left
-# them behind silently, and the handlers shipped a boto3 that nothing in CI ever
-# exercised. This is the one drift surface that reaches production directly, so
-# the report names the file and the version it must move to. The PR-time half of
-# this contract lives in
-# tests/test_integration.py::TestDependencyVersionConsistency::test_lambda_requirements_match_pyproject.
-LAMBDA_PIN_PROBLEMS="$(check_lambda_requirements_pins . pyproject.toml requirements-lock.txt)"
-if [ -n "$LAMBDA_PIN_PROBLEMS" ]; then
-  while IFS='|' read -r lambda_req lambda_problem; do
-    [ -n "$lambda_req" ] || continue
-    echo "  - Lambda runtime pin: ${lambda_req}: ${lambda_problem}"
-    echo "Lambda runtime pins|${lambda_req}: ${lambda_problem}" >> "$CONSISTENCY_RESULTS"
-  done <<< "$LAMBDA_PIN_PROBLEMS"
-fi
-
-# An immutable digest is only immutable where it is written down. When an
-# upstream tag is re-pushed and the pin is refreshed in one file but restated as
-# a literal in another, nothing reconciled the two until whichever test held the
-# stale copy happened to run. Two digests under one tag is unambiguous drift.
-IMAGE_DIGEST_PROBLEMS="$(check_image_digest_consistency .)"
-if [ -n "$IMAGE_DIGEST_PROBLEMS" ]; then
-  while IFS='|' read -r image_repo image_problem; do
-    [ -n "$image_repo" ] || continue
-    echo "  - image digest: ${image_repo}: ${image_problem}"
-    echo "Image digest copies|${image_repo}: ${image_problem}" >> "$CONSISTENCY_RESULTS"
-  done <<< "$IMAGE_DIGEST_PROBLEMS"
 fi
 
 CONSISTENCY_COUNT="$(wc -l < "$CONSISTENCY_RESULTS" 2>/dev/null | tr -d ' ')"
@@ -2747,10 +2535,11 @@ SUPPRESSION_COUNT="$(wc -l < "$SUPPRESSION_RESULTS" 2>/dev/null | tr -d ' ')"
 # Lockfile freshness (no network)
 #
 # ``requirements-lock.txt`` is compiled from ``pyproject.toml`` with
-# ``pip-compile --all-extras``. Every direct dependency must use an exact,
-# concrete pin and is matched to the lock by normalized name, canonical marker
-# identity, and version. Missing or mismatched records mean the lock is stale;
-# unrelated transitive pins are ignored.
+# ``pip-compile --all-extras``. Every direct pin must be exact and concrete
+# (a group may name a package bare when another entry pins it) and is matched
+# to the lock by normalized name, canonical marker identity, and version.
+# Missing or mismatched records mean the lock is stale; unrelated transitive
+# pins are ignored.
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Checking lockfile freshness ==="
@@ -3654,6 +3443,9 @@ rm -f "$FINDINGS_SURFACES"
     echo "These versions and dependency-management surfaces must move together."
     echo "The rows below identify missing coverage or disagreement across runtime,"
     echo "package, dev-container, pre-commit, and CI pins."
+    echo "\`python3 .github/scripts/check_version_pins.py\` reproduces every row but"
+    echo "the npm dependency-management and SageMaker HyperPod ones, and"
+    echo "\`lint:pins:consistency\` runs it on every pull request."
     echo ""
     emit_md_table "What|Pinned values" "$CONSISTENCY_RESULTS"
     echo ""

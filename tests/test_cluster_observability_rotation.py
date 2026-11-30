@@ -1,5 +1,12 @@
 """
-Tests for Grafana admin credential rotation (cluster observability).
+Tests for Grafana admin credential rotation (cluster observability). The
+Grafana admin-password rotation module (`gco/services/grafana_rotator.py`) with
+mocked k8s client + HTTP (including, against a stateful fake Secret and
+Grafana, that a failed staging write, a lost or failed reset, or a failed final
+write always leaves the Secret holding the password Grafana accepts and the
+next run settles it), plus the gated rotation CronJob (HTTPS `grafana-tls` URL,
+`ca.crt`-only CA mount from `gco-monitoring-trust`) + least-privilege RBAC
+manifest assertions.
 
 Covers two things:
 

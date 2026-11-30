@@ -1,5 +1,16 @@
 """
-Tests for the RBAC manifest at lambda/kubectl-applier-simple/manifests/02-rbac.yaml.
+Tests for the RBAC manifest at
+lambda/kubectl-applier-simple/manifests/02-rbac.yaml. RBAC manifest regression
+tests — verifies every runtime API path (pod logs, events, patch, metrics) has
+the Kubernetes RBAC grants the services need, that the inference monitor keeps
+only get/patch/delete on legacy Ingresses and no Gateway API grant, and that
+the health monitor's and the manifest processor's grants match the Kubernetes
+API calls their processes make, read from the source by AST over each entry
+point's import closure (the cluster-scoped roles exactly; the manifest
+processor's gco-jobs Role names only default submittable kinds and typed-call
+targets), and that the manifest processor's cluster-read role may `get` the
+`gco-jobs-container-gpu-limit` ValidatingAdmissionPolicy, which `GET
+/api/v1/policy` reads the GPU cap from, and no other policy
 
 Asserts least-privilege separation across the per-service service
 accounts: gco-health-monitor-role is cluster-wide but read-only (only
@@ -933,7 +944,7 @@ class TestDedicatedServiceAccounts:
 
 
 # SAs that the CDK stack declares as trusted for each IRSA role. Keep in
-# sync with gco/stacks/regional_stack.py::_create_service_account_role.
+# sync with gco/stacks/regional/service_roles.py::_create_service_account_role.
 CDK_TRUSTED_SAS_BY_ANNOTATION = {
     SHARED_ROLE_ANNOTATION_VALUE: frozenset({"gco-service-account"}),
     INFERENCE_MONITOR_ROLE_ANNOTATION_VALUE: frozenset({"gco-inference-monitor-sa"}),
@@ -988,22 +999,22 @@ class TestIRSATrustPolicyCoverage:
         missing = sorted(CDK_TRUSTED_SAS - declared)
         assert not missing, (
             "CDK trusts these SAs but no kubectl-applier manifest defines them: "
-            f"{missing}. Either remove them from regional_stack.py or add the "
+            f"{missing}. Either remove them from gco/stacks/regional/service_roles.py or add the "
             "ServiceAccount manifest."
         )
 
 
 class TestCdkStackTrustPolicyContract:
-    """Load regional_stack.py source and verify the list of trusted SAs
+    """Load the service-role source and verify the list of trusted SAs
     matches the constant above. This catches any drift introduced by
     editing one side without the other."""
 
     def test_cdk_source_lists_all_trusted_sas(self):
-        source = Path("gco/stacks/regional_stack.py").read_text()
+        source = Path("gco/stacks/regional/service_roles.py").read_text()
         for sa in CDK_TRUSTED_SAS:
             assert f'"{sa}"' in source, (
                 f"Expected {sa!r} to appear as a trusted SA string literal in "
-                "regional_stack.py. If you renamed or removed it, update "
+                "gco/stacks/regional/service_roles.py. If you renamed or removed it, update "
                 "CDK_TRUSTED_SAS in this test file as well."
             )
 
@@ -1034,10 +1045,17 @@ class TestNamespaceScopedServiceDoesNotUseClusterAPIs:
     )
 
     def test_inference_monitor_does_not_call_cluster_namespace_apis(self):
-        source = Path("gco/services/inference_monitor.py").read_text()
-        offenders = [call for call in self.FORBIDDEN_CALLS if call in source]
-        assert not offenders, (
-            "inference_monitor.py must not call cluster-scoped namespace APIs "
+        # Every module of the monitor; tests/test_inference_monitor_layout.py
+        # holds this glob to the modules the entry module imports.
+        sources = sorted(Path("gco/services").glob("inference_monitor*.py"))
+        offenders = [
+            f"{path.name}: {call}"
+            for path in sources
+            for call in self.FORBIDDEN_CALLS
+            if call in path.read_text()
+        ]
+        assert sources and not offenders, (
+            "the inference monitor must not call cluster-scoped namespace APIs "
             "because the gco-inference-monitor-role is a namespace-scoped Role "
             "(02-rbac.yaml). These calls will fail with HTTP 403 at runtime and "
             f"crash-loop the monitor: {offenders}"

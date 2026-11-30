@@ -25,18 +25,16 @@ import pytest
 from click.testing import CliRunner
 
 ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "gco_mcp"))
 
 mission_cmd_mod = importlib.import_module("cli.commands.mission_cmd")
 swarm_cmd_mod = importlib.import_module("cli.commands.swarm_cmd")
 
-from mission import state as mission_state  # noqa: E402
-from mission.engine import MissionEngineError  # noqa: E402
-from mission.state import FilesystemBackend  # noqa: E402
-from mission.types import SCHEMA_VERSION  # noqa: E402
-from mission.validation import MissionValidationError  # noqa: E402
-
 from gco.bedrock import BedrockFTUFormNotAcceptedError  # noqa: E402
+from gco_mcp.mission import state as mission_state  # noqa: E402
+from gco_mcp.mission.engine import MissionEngineError  # noqa: E402
+from gco_mcp.mission.state import FilesystemBackend  # noqa: E402
+from gco_mcp.mission.types import SCHEMA_VERSION  # noqa: E402
+from gco_mcp.mission.validation import MissionValidationError  # noqa: E402
 
 
 @pytest.fixture
@@ -141,7 +139,7 @@ def test_mission_helper_fallbacks_are_observable(
     assert json.loads(capsys.readouterr().err) == {"code": "plain_error"}
 
     sentinel = object()
-    factory = importlib.import_module("mission._engine_factory")
+    factory = importlib.import_module("gco_mcp.mission._engine_factory")
     monkeypatch.setattr(factory, "make_stub_dispatcher", lambda: sentinel)
     assert mission_cmd_mod._make_stub_dispatcher() is sentinel
 
@@ -154,7 +152,7 @@ def test_mission_registry_snapshot_derives_control_tools(
         SimpleNamespace(name="mission_status", tags={"mission", "safe"}),
         SimpleNamespace(name="untagged", tags=None),
     ]
-    server = importlib.import_module("server")
+    server = importlib.import_module("gco_mcp.server")
     ensure = MagicMock()
     monkeypatch.setattr(mission_cmd_mod, "_ensure_tool_registry", ensure)
     monkeypatch.setattr(server.mcp, "_list_tools", AsyncMock(return_value=tools))
@@ -180,7 +178,7 @@ def test_mission_start_persists_optional_cadence_fields_and_model(
     args: tuple[str, ...],
     expected: tuple[str, Any],
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
     monkeypatch.setattr(sampling, "resolve_sampling_state", lambda _value: (False, "none"))
 
     result = CliRunner().invoke(
@@ -282,7 +280,7 @@ def test_mission_iterate_maps_engine_error(
         async def run_iteration(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
             raise MissionEngineError("session_failed")
 
-    factory = importlib.import_module("mission._engine_factory")
+    factory = importlib.import_module("gco_mcp.mission._engine_factory")
     monkeypatch.setattr(factory, "build_mission_engine", AsyncMock(return_value=BrokenEngine()))
 
     result = CliRunner().invoke(
@@ -312,7 +310,7 @@ def test_run_to_completion_loops_then_falls_back_to_session_json(
         async def run_iteration(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
             return next(records)
 
-    factory = importlib.import_module("mission._engine_factory")
+    factory = importlib.import_module("gco_mcp.mission._engine_factory")
     monkeypatch.setattr(factory, "build_mission_engine", AsyncMock(return_value=Engine()))
     monkeypatch.setattr(mission_cmd_mod, "_ensure_tool_registry", MagicMock())
 
@@ -344,7 +342,7 @@ def test_run_to_completion_failure_envelopes(
                 raise MissionEngineError("session_failed")
             return {"iteration_index": 1, "verdict": "complete", "verdict_reason": "done"}
 
-    factory = importlib.import_module("mission._engine_factory")
+    factory = importlib.import_module("gco_mcp.mission._engine_factory")
     monkeypatch.setattr(factory, "build_mission_engine", AsyncMock(return_value=Engine()))
     monkeypatch.setattr(mission_cmd_mod, "_ensure_tool_registry", MagicMock())
 
@@ -383,8 +381,8 @@ def test_mission_scaffold_ftu_and_table_file_paths(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
-    scaffold = importlib.import_module("mission.criteria_scaffold")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
+    scaffold = importlib.import_module("gco_mcp.mission.criteria_scaffold")
     monkeypatch.setattr(sampling, "resolve_sampling_state", lambda _value: (True, "bedrock"))
     monkeypatch.setattr(sampling, "select_sampling_backend", lambda **_kwargs: object())
     monkeypatch.setattr(
@@ -436,8 +434,8 @@ def test_mission_run_sampling_fallback_persists_model(
     backend: FilesystemBackend,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
-    scaffold = importlib.import_module("mission.criteria_scaffold")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
+    scaffold = importlib.import_module("gco_mcp.mission.criteria_scaffold")
     monkeypatch.setattr(sampling, "resolve_sampling_state", lambda _value: (True, "bedrock"))
     monkeypatch.setattr(sampling, "select_sampling_backend", lambda **_kwargs: object())
     monkeypatch.setattr(
@@ -491,9 +489,9 @@ def test_mission_run_ftu_validation_and_threshold_failures(
     backend: FilesystemBackend,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
-    scaffold = importlib.import_module("mission.criteria_scaffold")
-    validation = importlib.import_module("mission.validation")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
+    scaffold = importlib.import_module("gco_mcp.mission.criteria_scaffold")
+    validation = importlib.import_module("gco_mcp.mission.validation")
     base = ["run", "--directive", "Find docs.", "--tool-allowlist", "find_docs"]
 
     monkeypatch.setattr(sampling, "resolve_sampling_state", lambda _value: (True, "bedrock"))
@@ -567,7 +565,7 @@ def test_mission_memory_list_maps_unexpected_store_failure(
 def test_swarm_registry_helpers_and_dependency_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    tools_package = importlib.import_module("tools")
+    tools_package = importlib.import_module("gco_mcp.tools")
     register = MagicMock()
     monkeypatch.setattr(tools_package, "register_all_tools", register)
     swarm_cmd_mod._ensure_tool_registry()
@@ -577,7 +575,7 @@ def test_swarm_registry_helpers_and_dependency_schema(
         SimpleNamespace(name="find_docs", tags={"safe"}, description="Find docs"),
         SimpleNamespace(name="plain", tags=None, description=None),
     ]
-    server = importlib.import_module("server")
+    server = importlib.import_module("gco_mcp.server")
     monkeypatch.setattr(swarm_cmd_mod, "_ensure_tool_registry", MagicMock())
     monkeypatch.setattr(server.mcp, "_list_tools", AsyncMock(return_value=tools))
     registered, tags = swarm_cmd_mod._resolve_registered_tools_for_cli()
@@ -588,7 +586,7 @@ def test_swarm_registry_helpers_and_dependency_schema(
         "plain": "",
     }
 
-    factory_module = importlib.import_module("mission._engine_factory")
+    factory_module = importlib.import_module("gco_mcp.mission._engine_factory")
     built = object()
     factory = AsyncMock(return_value=built)
     monkeypatch.setattr(factory_module, "build_engine_dependencies", factory)
@@ -614,7 +612,7 @@ def test_swarm_plain_error_and_persist_allowlist(
         "_resolve_registered_tools_for_cli",
         lambda: (registered, {"find_docs": {"safe"}}),
     )
-    sampling = importlib.import_module("mission.sampling")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
     monkeypatch.setattr(sampling, "resolve_sampling_state", lambda _value: (False, "none"))
 
     session = swarm_cmd_mod._persist_orchestrator(
@@ -648,8 +646,8 @@ def test_swarm_scaffold_plan_sampling_paths(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
-    scaffold = importlib.import_module("mission.swarm_scaffold")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
+    scaffold = importlib.import_module("gco_mcp.mission.swarm_scaffold")
     registered = {"find_docs": SimpleNamespace(description="Find docs")}
     tags = {"find_docs": {"safe"}}
     monkeypatch.setattr(
@@ -700,8 +698,8 @@ def test_swarm_scaffold_plan_maps_ftu_and_validation(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
-    scaffold = importlib.import_module("mission.swarm_scaffold")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
+    scaffold = importlib.import_module("gco_mcp.mission.swarm_scaffold")
     monkeypatch.setattr(
         swarm_cmd_mod,
         "_resolve_registered_tools_for_cli",
@@ -773,7 +771,7 @@ async def test_swarm_prime_rejects_partial_fleet() -> None:
 
 @pytest.mark.parametrize("failure", ["busy", "validation"])
 def test_swarm_drive_maps_runner_errors(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
-    runner_module = importlib.import_module("mission.swarm_runner")
+    runner_module = importlib.import_module("gco_mcp.mission.swarm_runner")
 
     class Runner:
         async def spawn(self, _request: dict[str, Any]) -> dict[str, Any]:
@@ -907,7 +905,7 @@ def test_swarm_report_start_iterate_load_and_status_paths(
         ],
         "findings": ["inspect worker-a"],
     }
-    runner_module = importlib.import_module("mission.swarm_runner")
+    runner_module = importlib.import_module("gco_mcp.mission.swarm_runner")
     monkeypatch.setattr(runner_module, "build_fleet_rollup", lambda *_args: rollup)
     table = CliRunner().invoke(
         swarm_cmd_mod.swarm_cmd, ["status", "mission-orch", "--output", "table"]
@@ -923,8 +921,8 @@ def test_swarm_report_start_iterate_load_and_status_paths(
 
 
 def test_swarm_plan_validation_and_deterministic_allow_all() -> None:
-    scaffold = importlib.import_module("mission.swarm_scaffold")
-    config = importlib.import_module("mission.swarm").validate_swarm_config(_swarm_config())
+    scaffold = importlib.import_module("gco_mcp.mission.swarm_scaffold")
+    config = importlib.import_module("gco_mcp.mission.swarm").validate_swarm_config(_swarm_config())
     kwargs = {
         "config": config,
         "registered_tools": {"find_docs": object()},
@@ -943,7 +941,7 @@ def test_swarm_plan_validation_and_deterministic_allow_all() -> None:
 
 
 async def test_swarm_scaffold_parsing_ftu_and_lessons() -> None:
-    scaffold = importlib.import_module("mission.swarm_scaffold")
+    scaffold = importlib.import_module("gco_mcp.mission.swarm_scaffold")
     assert scaffold._parse_json_array("```json\n[]\n```") == []
     with pytest.raises(ValueError, match="expected a JSON array"):
         scaffold._parse_json_array('{"slot": "worker"}')
@@ -952,7 +950,7 @@ async def test_swarm_scaffold_parsing_ftu_and_lessons() -> None:
         async def sample(self, _prompt: Any) -> str:
             raise BedrockFTUFormNotAcceptedError("FTU required")
 
-    config = importlib.import_module("mission.swarm").validate_swarm_config(_swarm_config())
+    config = importlib.import_module("gco_mcp.mission.swarm").validate_swarm_config(_swarm_config())
     with pytest.raises(BedrockFTUFormNotAcceptedError, match="FTU required"):
         await scaffold.generate_sampled_plan(
             FTUBackend(),
@@ -982,7 +980,7 @@ async def test_swarm_scaffold_parsing_ftu_and_lessons() -> None:
 
 
 def test_respawn_overlap_check_skips_only_the_replaced_slot() -> None:
-    swarm = importlib.import_module("mission.swarm")
+    swarm = importlib.import_module("gco_mcp.mission.swarm")
     config = swarm.validate_swarm_config(_swarm_config())
     child = {
         "slot": "worker-a",
@@ -1016,8 +1014,8 @@ def test_respawn_overlap_check_skips_only_the_replaced_slot() -> None:
 
 
 def test_judge_degenerate_truncation_and_non_string_name() -> None:
-    from mission_judge.prompt import truncate_context
-    from mission_judge.shape import ErrorCode, JudgeError, validate_output_name
+    from gco_mcp.mission_judge.prompt import truncate_context
+    from gco_mcp.mission_judge.shape import ErrorCode, JudgeError, validate_output_name
 
     assert truncate_context("abcdef", limit=3) == "def"
     assert truncate_context("abcdef", limit=0) == ""
@@ -1034,7 +1032,7 @@ def test_judge_degenerate_truncation_and_non_string_name() -> None:
 
 def test_resource_not_found_fallback_chain(monkeypatch: pytest.MonkeyPatch) -> None:
     exceptions = importlib.import_module("fastmcp.exceptions")
-    resource = importlib.import_module("resources.mission")
+    resource = importlib.import_module("gco_mcp.resources.mission")
 
     with monkeypatch.context() as patch:
         patch.delattr(exceptions, "NotFoundError")
@@ -1052,7 +1050,7 @@ def test_resource_not_found_fallback_chain(monkeypatch: pytest.MonkeyPatch) -> N
 def test_terminal_filesystem_resource_without_report_is_not_found(
     backend: FilesystemBackend,
 ) -> None:
-    resource = importlib.import_module("resources.mission")
+    resource = importlib.import_module("gco_mcp.resources.mission")
     session = _mission_session(backend, session_id="mission-no-report", status="completed")
 
     with pytest.raises(Exception, match=re.escape("terminal but report not found")) as exc_info:
@@ -1084,7 +1082,7 @@ def test_mission_resume_and_checkpoint_json_success(
         session_id="mission-checkpoint-json",
         iterations=[iteration],
     )
-    decide = importlib.import_module("mission.decide")
+    decide = importlib.import_module("gco_mcp.mission.decide")
     monkeypatch.setattr(decide, "decide_verdict", lambda *_args: ("continue", "more_work"))
     checkpoint = runner.invoke(
         mission_cmd_mod.mission_cmd, ["checkpoint", checkpointed["session_id"]]
@@ -1102,8 +1100,8 @@ def test_mission_sampling_enabled_without_backend_falls_back_deterministically(
     backend: FilesystemBackend,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sampling = importlib.import_module("mission.sampling")
-    scaffold = importlib.import_module("mission.criteria_scaffold")
+    sampling = importlib.import_module("gco_mcp.mission.sampling")
+    scaffold = importlib.import_module("gco_mcp.mission.criteria_scaffold")
     criteria = [
         {
             "criterion_id": "fallback",
@@ -1161,26 +1159,8 @@ def test_pre_rendered_invalid_json_falls_back_to_raw_text(
 
 
 # ---------------------------------------------------------------------------
-# gco_mcp/ joins sys.path only when a Mission or Swarm command needs it
+# Mission and Swarm import gco_mcp as a package; sys.path never changes
 # ---------------------------------------------------------------------------
-
-
-def test_mcp_package_helper_puts_gco_mcp_first_exactly_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    mcp_dir = mission_cmd_mod._GCO_MCP_DIR
-    assert Path(mcp_dir) == (ROOT / "gco_mcp").resolve()
-    # Swarm uses the Mission helper rather than a copy of it.
-    assert swarm_cmd_mod.ensure_mcp_package_importable is (
-        mission_cmd_mod.ensure_mcp_package_importable
-    )
-    without = [entry for entry in sys.path if entry != mcp_dir]
-    monkeypatch.setattr(sys, "path", list(without))
-
-    mission_cmd_mod.ensure_mcp_package_importable()
-    mission_cmd_mod.ensure_mcp_package_importable()
-
-    assert sys.path == [mcp_dir, *without]
 
 
 #: Run by a fresh interpreter: ``import cli.main``, then ``gco config-cmd show``,
@@ -1188,6 +1168,7 @@ def test_mcp_package_helper_puts_gco_mcp_first_exactly_once(
 _SYS_PATH_PROBE = textwrap.dedent(
     """
     import json
+    import os
     import sys
 
     from click.testing import CliRunner
@@ -1206,14 +1187,20 @@ _SYS_PATH_PROBE = textwrap.dedent(
             "output": result.output,
         }
         paths[name] = list(sys.path)
+    package_dir = os.path.dirname(sys.modules["gco_mcp"].__file__)
     print(
         json.dumps(
             {
                 "before": before,
                 "paths": paths,
                 "results": results,
-                "mcp_dir": sys.modules["cli.commands.mission_cmd"]._GCO_MCP_DIR,
-                "mission_path": list(getattr(sys.modules.get("mission"), "__path__", [])),
+                "loaded": sorted(name for name in sys.modules if name.startswith("gco_mcp.")),
+                "bare": sorted(
+                    name
+                    for name, module in list(sys.modules.items())
+                    if (getattr(module, "__file__", None) or "").startswith(package_dir + os.sep)
+                    and not name.startswith("gco_mcp")
+                ),
             }
         )
     )
@@ -1224,11 +1211,9 @@ _SYS_PATH_PROBE = textwrap.dedent(
 def _probe_sys_path(tmp_path: Path, group: str) -> dict[str, Any]:
     """Run the probe for ``gco GROUP list`` and check what both groups share.
 
-    The probe needs a fresh interpreter because this process already has
-    gco_mcp/ on sys.path (tests/conftest.py and this module put it there),
-    which would hide both an import-time insert and a lazy import that runs
-    without the helper. HOME points at ``tmp_path``, so the filesystem state
-    backend reads an empty directory.
+    The probe needs a fresh interpreter so the modules it reports were loaded
+    by the commands themselves, not by earlier tests. HOME points at
+    ``tmp_path``, so the filesystem state backend reads an empty directory.
     """
     # A developer's PYTHONPATH could put gco_mcp/ on the path up front, and
     # their GCO_* settings (GCO_OUTPUT_FORMAT, the state backend) would change
@@ -1257,26 +1242,26 @@ def _probe_sys_path(tmp_path: Path, group: str) -> dict[str, Any]:
     report: dict[str, Any] = json.loads(completed.stdout.splitlines()[-1])
     for name, result in report["results"].items():
         assert result["exit_code"] == 0, (name, result["output"])
-    # Neither importing the CLI nor running a command outside Mission and
-    # Swarm changes sys.path.
+    # Importing the CLI, running a command outside Mission and Swarm, and
+    # running the Mission or Swarm command all leave sys.path alone.
     assert report["paths"]["import"] == report["before"]
     assert report["paths"]["config"] == report["before"]
-    # The command found the bare ``mission`` name in gco_mcp/.
-    assert Path(report["mcp_dir"]) == (ROOT / "gco_mcp").resolve()
-    assert report["mission_path"] == [str(Path(report["mcp_dir"]) / "mission")]
+    assert report["paths"][group] == report["before"]
+    # Every module loaded from gco_mcp/ is named gco_mcp.*: none came in a
+    # second time under a bare name such as ``mission`` or ``server``.
+    assert report["bare"] == []
     return report
 
 
-def test_gco_mcp_joins_sys_path_only_when_a_mission_command_runs(tmp_path: Path) -> None:
+def test_mission_command_imports_the_package_without_changing_sys_path(tmp_path: Path) -> None:
     report = _probe_sys_path(tmp_path, "mission")
 
     assert json.loads(report["results"]["mission"]["stdout"]) == {"sessions": []}
-    assert report["paths"]["mission"] == [report["mcp_dir"], *report["before"]]
+    assert "gco_mcp.mission.state" in report["loaded"]
 
 
-def test_swarm_command_imports_mission_in_a_fresh_interpreter(tmp_path: Path) -> None:
+def test_swarm_command_imports_the_package_without_changing_sys_path(tmp_path: Path) -> None:
     report = _probe_sys_path(tmp_path, "swarm")
 
     assert json.loads(report["results"]["swarm"]["stdout"]) == {"swarms": []}
-    # No exact sys.path check here: mission/swarm_runner.py and the gco_mcp
-    # modules it imports insert entries of their own when they load.
+    assert "gco_mcp.mission.swarm_runner" in report["loaded"]

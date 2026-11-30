@@ -1,5 +1,12 @@
 """
-Extended tests for the inference endpoint feature.
+Extended tests for the inference endpoint feature. `InferenceMonitor` long tail
+— `_try_acquire_lease` leader-election (renew, claim-when-empty,
+claim-when-None, not-leader), HPA creation, `_create_deployment` body matrix
+(model_source S3 sync init container, model_path volumes, env vars,
+command/args, zero-GPU, custom node selector / resource requests), the
+start/stop lifecycle, `main()` entry point, `InferenceManager.add_region` /
+`remove_region`, and `_resolve_image_for_region` per-region URI selection
+across happy / fallback / malformed-map / empty-value branches.
 
 Covers the leader-election path on InferenceMonitor (_try_acquire_lease
 for renew-as-holder, claim-when-empty, claim-when-None, the not-leader

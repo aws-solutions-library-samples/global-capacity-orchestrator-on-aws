@@ -1,6 +1,7 @@
 # Regional API Proxy
 
-Proxies IAM-authenticated requests from each always-deployed regional API bridge to the regional internal [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) through a [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) function in the workload VPC. The centralized aggregator always uses this path, and so do region-pinned calls by other principals of the account whose IAM policy allows `execute-api:Invoke` on the bridge; in AWS partitions other than `aws` this is the required supported workload ingress because [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) is omitted.
+Proxies IAM-authenticated requests from each always-deployed regional API bridge to the regional internal [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) through a [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) function in the workload VPC.
+The centralized aggregator always uses this path, and so do region-pinned calls by other principals of the account whose IAM policy allows `execute-api:Invoke` on the bridge; in AWS partitions other than `aws` this is the required supported workload ingress because [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) is omitted.
 
 ## Table of Contents
 
@@ -14,7 +15,9 @@ Proxies IAM-authenticated requests from each always-deployed regional API bridge
 
 ## Trigger
 
-Regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html)'s buffered `/api/v1/{proxy+}` integration. The bridge also exposes `/inference/{proxy+}` through the separate Node.js response-streaming proxy. Every method requires [IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html) authorization ([SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)).
+Regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html)'s buffered `/api/v1/{proxy+}` integration.
+The bridge also exposes `/inference/{proxy+}` through the separate Node.js response-streaming proxy.
+Every method requires [IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html) authorization ([SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)).
 
 ## How It Works
 
@@ -25,24 +28,34 @@ Regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developergu
 5. It reads the public root bundle, sends/asserts
    `backend.<project>.gco.internal`, and forwards to the internal ALB over
    private-root HTTPS/443.
-6. The ALB terminates the private-root client connection and re-encrypts the target hop to a TLS-only proxy sidecar on the selected Kubernetes pod. The sidecar hot-reloads its cert-manager-projected leaf and forwards only over pod loopback. ALB target TLS provides confidentiality but does not validate the workload leaf (issued by the cluster's internal CA); HMAC proves trusted-proxy key possession and request integrity on protected paths, while API Gateway IAM authenticates the original caller.
+6. The ALB terminates the private-root client connection and re-encrypts the target hop to a TLS-only proxy sidecar on the selected Kubernetes pod.
+   The sidecar hot-reloads its cert-manager-projected leaf and forwards only over pod loopback.
+   ALB target TLS provides confidentiality but does not validate the workload leaf (issued by the cluster's internal CA); HMAC proves trusted-proxy key possession and request integrity on protected paths, while API Gateway IAM authenticates the original caller.
 7. Backend middleware validates freshness, integrity, and process-local nonce replay before serving the request.
 8. The Lambda returns the buffered upstream response to the caller.
 
-Only safe read-only methods (`GET`, `HEAD`, and `OPTIONS`) use bounded exponential backoff for 429/502/503/504 responses or transport failures (a refused, reset or cut-short connection, or a timeout), and each retry is signed afresh because the backend refuses a reused nonce with 403. Mutating methods are attempted once so the proxy cannot duplicate a successful write whose response was lost, with one narrow exception: the ALB's own `503 Service Temporarily Unavailable` page. The load balancer serves that page when it has no target to hand the request to (no registered or healthy target, or the target optimizer refused it), a decision it makes before selecting a target, so the write provably never reached the backend and the proxy replays it within the same attempt budget and backoff. The proxy recognizes the page by its exact body and requires any `Server` header to be `awselb/2.0`; a target's 503 (JSON, with the service's own `Server` header), an ALB 502/504 (both produced after a target was selected), and any transport failure are still never replayed, and a transport failure after such a replay is reported as the result rather than masked by the earlier 503.
+Only safe read-only methods (`GET`, `HEAD`, and `OPTIONS`) use bounded exponential backoff for 429/502/503/504 responses or transport failures (a refused, reset or cut-short connection, or a timeout), and each retry is signed afresh because the backend refuses a reused nonce with 403.
+Mutating methods are attempted once so the proxy cannot duplicate a successful write whose response was lost, with one narrow exception: the ALB's own `503 Service Temporarily Unavailable` page.
+The load balancer serves that page when it has no target to hand the request to (no registered or healthy target, or the target optimizer refused it), a decision it makes before selecting a target, so the write provably never reached the backend and the proxy replays it within the same attempt budget and backoff.
+The proxy recognizes the page by its exact body and requires any `Server` header to be `awselb/2.0`; a target's 503 (JSON, with the service's own `Server` header), an ALB 502/504 (both produced after a target was selected), and any transport failure are still never replayed, and a transport failure after such a replay is reported as the result rather than masked by the earlier 503.
 
 ## Backend Discovery and Verification
 
-Production wiring omits `ALB_ENDPOINT`. At request time the Lambda reads `/<project>/alb-hostname-<target-region>` from [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) in `REGISTRY_REGION`, validates that the value is an ELB DNS name under the CDK-provided `AWS_URL_SUFFIX`, and verifies with Elastic Load Balancing APIs that it is:
+Production wiring omits `ALB_ENDPOINT`.
+At request time the Lambda reads `/<project>/alb-hostname-<target-region>` from [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) in `REGISTRY_REGION`, validates that the value is an ELB DNS name under the CDK-provided `AWS_URL_SUFFIX`, and verifies with Elastic Load Balancing APIs that it is:
 
 - an internal application load balancer;
 - owned by `AWS_ACCOUNT_ID` in `TARGET_REGION`;
 - tagged for the exact `<project>-<region>` [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster; and
 - tagged with the exact `gco.aws/gateway: gco-system/gco-gateway` ownership marker.
 
-Verified endpoints are cached for 60 seconds by default. `REGIONAL_ENDPOINT_CACHE_TTL_SECONDS=0` disables the cache; accepted values are 0–300 seconds. Resolution or ownership failures are never cached.
+Verified endpoints are cached for 60 seconds by default.
+`REGIONAL_ENDPOINT_CACHE_TTL_SECONDS=0` disables the cache; accepted values are 0–300 seconds.
+Resolution or ownership failures are never cached.
 
-`ALB_ENDPOINT` is an optional compatibility override for isolated stack synthesis or controlled tests. When supplied, the Lambda validates its ELB DNS shape but intentionally skips SSM lookup and ELB ownership/tag verification. Production deployments should use the registry path.
+`ALB_ENDPOINT` is an optional compatibility override for isolated stack synthesis or controlled tests.
+When supplied, the Lambda validates its ELB DNS shape but intentionally skips SSM lookup and ELB ownership/tag verification.
+Production deployments should use the registry path.
 
 ## Environment Variables
 

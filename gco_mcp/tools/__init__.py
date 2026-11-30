@@ -9,7 +9,7 @@ def register_all_tools() -> None:
     """Import all tool modules so their @mcp.tool() decorators fire."""
     # Intentionally unused — each submodule registers @mcp.tool() handlers
     # at import time. The noqa silences F401.
-    from tools import (  # noqa: F401
+    from . import (  # noqa: F401
         analytics,
         capacity,
         cluster,

@@ -1,4 +1,12 @@
-"""In-cluster TLS for managed model pods: the ``endpoint-tls-proxy`` contract.
+"""In-cluster TLS for managed model pods: the `endpoint-tls-proxy` sidecar on
+every pod kind (classic, canary, prefill, decode, both-mode, store `single`, PD
+proxy) with its hardened shape and digest annotation, the `{name}-tls-proxy`
+ConfigMap carrying `tls_proxy.py` byte for byte (create, current, stale, race
+and error paths), Services publishing only `8443 https`, in-place Service and
+Deployment convergence for pre-sidecar endpoints, the reserved sidecar port and
+a Mooncake bootstrap window that would contain it refused at render, the PD
+router's loopback bind and CA-only trust with its exec probe run for real, the
+pinned multi-arch image and its override, fencing, and `METRICS_HOST`.
 
 The inference monitor puts every managed model pod behind a TLS sidecar: the
 classic Deployment, its canary, the prefill/decode (or store ``single``) role
@@ -39,6 +47,7 @@ from kubernetes import client
 from kubernetes.client.rest import ApiException
 
 import gco.services.inference_monitor as inference_monitor
+import gco.services.inference_monitor_pd_proxy as inference_monitor_pd_proxy
 from gco.services.inference_monitor import (
     EFA_RESOURCE_NAME,
     ENDPOINT_TLS_MOUNT_DIR,
@@ -544,7 +553,7 @@ def test_pd_router_probe_passes_only_on_a_healthz_200(
     monkeypatch: pytest.MonkeyPatch, health_server: SimpleNamespace, status: int, exit_code: int
 ) -> None:
     health_server.status = status
-    monkeypatch.setattr(inference_monitor, "PD_PROXY_PORT", health_server.port)
+    monkeypatch.setattr(inference_monitor_pd_proxy, "PD_PROXY_PORT", health_server.port)
 
     results = [_run_probe(_pd_proxy_health_probe(liveness=live)) for live in (False, True)]
 
@@ -560,7 +569,7 @@ def test_pd_router_probe_fails_when_the_router_is_not_listening(
     # Bound but never listening: the connection is refused, deterministically.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserved:
         reserved.bind(("127.0.0.1", 0))
-        monkeypatch.setattr(inference_monitor, "PD_PROXY_PORT", reserved.getsockname()[1])
+        monkeypatch.setattr(inference_monitor_pd_proxy, "PD_PROXY_PORT", reserved.getsockname()[1])
         result = _run_probe(_pd_proxy_health_probe(liveness=False))
 
     assert result.returncode != 0

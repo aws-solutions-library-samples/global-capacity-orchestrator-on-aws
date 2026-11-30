@@ -1,4 +1,39 @@
-"""Offline contracts for CI and runtime artifact provenance controls."""
+"""Offline contracts for CI and runtime artifact provenance controls. Offline
+provenance and workflow-policy guards: binds downloaded releases to committed
+checksums, rejects mutable remote installers, requires authenticated kind/Finch
+inputs (and the platform add-ons kind job's prefetched charts, fail-fast
+installs and CLI-code dashboard captures), runs
+`integration:kind:cluster-e2e`'s API server with the ExtendedResourceToleration
+admission plugin on and pins that job's proof of the gco-jobs GPU cap (a pod
+over the cap refused with the policy's own message, one at the cap admitted
+with its GPU toleration, a defaulted CPU-only pod given CPU and memory defaults
+and no GPU toleration), keeps new pins such as the Crossplane function package
+in monthly drift inventory, enforces fail-closed dependency-scan reporting,
+pins the official AWS CLI image by digest, preserves atomic release publication
+and native amd64/arm64 image coverage, and verifies the runtime-verifier and
+bounded scanner-prepull wiring. Also enforces cross-job pin agreement in
+`integration-tests.yml`: any `*_VERSION`/`*_SHA256` pinned by more than one job
+must hold a single value (the per-step checksum assertions above are substring
+matches and cannot see a second, drifted declaration), every job that installs
+Calico carries its own version **and** checksum because job `env` does not
+inherit, and any job adopting the `disableDefaultCNI` kind config must actually
+install a CNI. It also requires the core pytest shard and required Linux
+CDK/NAG jobs to install `requirements-lock.txt` before the checkout with
+`--no-deps`, while preserving the intentionally resolver-backed fresh-install
+job, and rejects any workflow step that pip-installs a distribution
+`pyproject.toml` declares, in any form including a bare name or an interpolated
+version — CI installs the project or the lock instead, after a
+`moto[server]==5.2.2` copy sat against a lock constraining 5.2.3 and made pip
+unresolvable. Targets that are not declared distributions stay legal (`pip`
+itself, `uv`, lock-derived `"$pin"`), and `deps-scan.yml` is exempt because
+resolving against latest is its purpose. The examples-smoke job's MLflow HTTPS
+hop is pinned too: trust-manager installed from the shipped values (and
+upgraded once) with its Secret and ConfigMap scope checked, the stack-built
+`mlflow-tls-proxy` executed from the stack source, the published
+`gco-jobs/gco-internal-ca` bundle checked against the CA and the write fence,
+and the real MLflow example run over verified HTTPS with only DNS and 443 added
+for its pods.
+"""
 
 import ast
 import json
@@ -1164,7 +1199,8 @@ def test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts() ->
     opencost = by_name["Install pinned OpenCost with shipped values"]["run"]
     # The deploy-time values are the stack's own output, not a copy: the two
     # functions are executed from the stack source with the loaded image.
-    assert 'source = Path("gco/stacks/regional_stack.py")' in opencost
+    assert 'source = Path("gco/stacks/regional/helm_values.py")' in opencost
+    assert 'node.name == "HelmValuesMixin"' in opencost
     assert 'node.name == "_chart_tls_proxy_sidecar"' in opencost
     assert 'node.name == "_opencost_chart_values"' in opencost
     assert 'cost_monitor_image=SimpleNamespace(image_uri="cost-monitor:ci")' in opencost
@@ -1214,7 +1250,9 @@ def test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts() ->
     assert "helm " not in tls
 
     build = by_name["Build cost-monitor image"]
-    assert build["with"]["file"] == "dockerfiles/Dockerfile.cost-monitor"
+    assert build["with"]["file"] == "dockerfiles/Dockerfile.service"
+    assert build["with"]["target"] == "cost-monitor"
+    assert build["with"]["build-args"] == "SERVICE=cost-monitor"
     assert build["with"]["tags"] == "cost-monitor:ci"
     render = by_name["Render and apply the cost monitor"]["run"]
     assert "34-cost-monitor.yaml" in render
@@ -1539,7 +1577,8 @@ def test_kind_examples_smoke_serves_mlflow_over_verified_https() -> None:
     assert "validatingwebhookconfiguration trust-manager" in run
 
     run = by_name[mlflow]["run"]
-    assert 'source = Path("gco/stacks/regional_stack.py")' in run
+    assert 'source = Path("gco/stacks/regional/helm_values.py")' in run
+    assert 'node.name == "HelmValuesMixin"' in run
     assert 'helpers = {"_chart_tls_proxy_sidecar", "_mlflow_allowed_hosts"}' in run
     assert 'node.name == "_mlflow_chart_values"' in run
     assert 'manifest_processor_image=SimpleNamespace(image_uri="manifest-processor:ci")' in run
@@ -1734,7 +1773,7 @@ def test_new_authenticated_pins_are_in_monthly_drift_inventory() -> None:
     ) in scanner
     assert "ARGOCD_PIN" not in scanner
     assert "extract_python_string_constant" in scanner
-    assert "AWS_CLI_IMAGE gco/services/inference_monitor.py" in scanner
+    assert "AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py" in scanner
     # The digest-freshness mechanics moved into shared lib helpers so every
     # digest-pinned image (AWS CLI runtime + live-validation smoke images)
     # gets the same committed-vs-published comparison.
@@ -2013,13 +2052,14 @@ def test_shell_coverage_gate_installs_the_committed_gem_lock() -> None:
     )
     assert "bundle install" in install
 
-    # The correctness gate stays uninstrumented: the suite runs once plain, as a
-    # contributor runs it, and once traced. The traced run goes through
-    # tests/BATS/bashcov_wrapper.sh rather than `bashcov -- bats`, because
-    # bashcov's own SHELLOPTS propagation dragged bats's `nounset`/`errexit`/
-    # `pipefail` into scripts that never opted into them; the wrapper carries
-    # tracing through BASH_ENV instead, so both runs execute the same suite and
-    # both exit codes gate the job.
+    # Outside pull requests the suite runs once plain, as a contributor runs
+    # it, and once traced; a pull request runs the traced pass only
+    # (tests/test_split_bats.py pins which run gates which event). The traced
+    # run goes through tests/BATS/bashcov_wrapper.sh rather than
+    # `bashcov -- bats`, because bashcov's own SHELLOPTS propagation dragged
+    # bats's `nounset`/`errexit`/`pipefail` into scripts that never opted into
+    # them; the wrapper carries tracing through BASH_ENV instead, so both runs
+    # execute the same suite and both exit codes gate the job.
     plain = _workflow_job_step(
         ".github/workflows/unit-tests.yml", "unit-bats-shell-shard", "Run BATS suite"
     )["run"]
@@ -2416,7 +2456,7 @@ def test_no_ci_step_greps_for_an_inline_command_substitution() -> None:
 
 
 def test_model_sync_uses_an_immutable_official_aws_cli_image() -> None:
-    source = _read("gco/services/inference_monitor.py")
+    source = _read("gco/services/inference_monitor_deployments.py")
     module = ast.parse(source)
     image = next(
         node.value.value
@@ -3091,6 +3131,58 @@ def test_pre_commit_comments_name_real_ci_jobs() -> None:
     assert mentioned <= names, sorted(mentioned - names)
 
 
+_LOCK_PIN_LINE = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)")
+
+
+def _lock_pins() -> dict[str, str]:
+    """``requirements-lock.txt`` as {canonical name: version}."""
+    pins: dict[str, str] = {}
+    for line in _read("requirements-lock.txt").splitlines():
+        match = _LOCK_PIN_LINE.match(line)
+        if match:
+            pins[re.sub(r"[-_.]+", "-", match.group(1)).lower()] = match.group(2)
+    return pins
+
+
+def test_pre_commit_hooks_run_the_versions_ci_runs() -> None:
+    """A hook on another version than CI's lints differently: the markdownlint
+    hook sat at v0.24.0 while package.json (what `lint:markdownlint:md` installs)
+    had moved to 0.24.2. Each hook repository is held to the one pin CI reads,
+    and a new hook repository has to be given one here."""
+    config = yaml.safe_load(_read(".pre-commit-config.yaml"))
+    revs = {repo["repo"]: repo["rev"] for repo in config["repos"]}
+    lock = _lock_pins()
+    npm = json.loads(_read("package.json"))["devDependencies"]
+    assert revs == {
+        "https://github.com/astral-sh/ruff-pre-commit": f"v{lock['ruff']}",
+        "https://github.com/pre-commit/mirrors-mypy": f"v{lock['mypy']}",
+        "https://github.com/adrienverge/yamllint": f"v{lock['yamllint']}",
+        "https://github.com/DavidAnson/markdownlint-cli2": f"v{npm['markdownlint-cli2']}",
+    }
+
+
+def test_pre_commit_mypy_stubs_are_pinned_to_the_lock() -> None:
+    """Unpinned stubs resolve to whatever PyPI has when the hook environment is
+    built, so two contributors could type-check against different stubs."""
+    config = yaml.safe_load(_read(".pre-commit-config.yaml"))
+    (hook,) = (
+        hook
+        for repo in config["repos"]
+        if repo["repo"] == "https://github.com/pre-commit/mirrors-mypy"
+        for hook in repo["hooks"]
+    )
+    lock = _lock_pins()
+    dependencies = hook["additional_dependencies"]
+    assert dependencies, "the mypy hook installs its stub packages"
+    for dependency in dependencies:
+        name, separator, version = dependency.partition("==")
+        assert separator, f"{dependency}: pin it to its requirements-lock.txt version"
+        canonical = re.sub(r"[-_.]+", "-", name).lower()
+        assert lock.get(canonical) == version, (
+            f"{dependency}: requirements-lock.txt pins {canonical}=={lock.get(canonical)}"
+        )
+
+
 def test_tests_readme_names_real_ci_jobs() -> None:
     """tests/README.md named lint:typecheck, lint:typecheck-stacks and
     lint:typecheck-lambda, integration:lambda, test:fresh-install and
@@ -3160,10 +3252,15 @@ def test_ci_md_names_every_permission_beyond_contents_read() -> None:
     """The permissions bullet in .github/CI.md listed some grants and not
     others (cve-scan's issues: write, pr-type-label's
     pull-requests: write and CodeQL's security-events: write were missing).
-    Every grant beyond contents: read must be named with its workflow."""
-    bullet = next(
-        line for line in _read(".github/CI.md").splitlines() if line.startswith("- `permissions:`")
-    )
+    Every grant beyond contents: read must be named with its workflow. The
+    bullet is written one sentence per line, so it runs from its ``-`` line
+    through the indented lines under it."""
+    lines = _read(".github/CI.md").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("- `permissions:`"))
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  "):
+        end += 1
+    bullet = "\n".join(lines[start:end])
     missing = []
     for workflow_path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))

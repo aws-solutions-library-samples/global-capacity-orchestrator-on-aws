@@ -19,7 +19,9 @@ GCO includes [Kueue](https://kueue.sigs.k8s.io/) for Kubernetes-native job queue
 
 ## Overview
 
-Kueue complements the default kube-scheduler by handling job-level admission control. It doesn't replace the scheduler — it decides *when* jobs are allowed to start based on available quota, then lets kube-scheduler handle pod placement. This makes it the least disruptive scheduler option.
+Kueue complements the default kube-scheduler by handling job-level admission control.
+It doesn't replace the scheduler — it decides *when* jobs are allowed to start based on available quota, then lets kube-scheduler handle pod placement.
+This makes it the least disruptive scheduler option.
 
 **When to use Kueue:**
 
@@ -37,7 +39,9 @@ Kueue is installed via Helm chart in the `kueue-system` namespace:
 |-----------|-------------|
 | kueue-controller-manager | Manages ClusterQueue, LocalQueue, and Workload CRDs, and serves Kueue's admission webhooks (`kueue-webhook-service`) |
 
-The chart's default configuration turns on the plain Pod integration alongside batch Jobs, Deployments, StatefulSets and the Ray, JobSet and Kubeflow kinds, so Kueue can also queue standalone pods that carry a `kueue.x-k8s.io/queue-name` label. This is useful for Ray head pods, inference servers, or any long-running workload that isn't wrapped in a Job. Because of that integration, every Pod create outside `kube-system` and `kueue-system` passes through Kueue's webhook, so GCO annotates the controller pod `karpenter.sh/do-not-disrupt` to keep EKS Auto Mode from evicting it during consolidation, and runs it at the `system-cluster-critical` priority so that no pod the webhook admits, GCO's `gco-platform-critical` services included, can preempt it.
+The chart's default configuration turns on the plain Pod integration alongside batch Jobs, Deployments, StatefulSets and the Ray, JobSet and Kubeflow kinds, so Kueue can also queue standalone pods that carry a `kueue.x-k8s.io/queue-name` label.
+This is useful for Ray head pods, inference servers, or any long-running workload that isn't wrapped in a Job.
+Because of that integration, every Pod create outside `kube-system` and `kueue-system` passes through Kueue's webhook, so GCO annotates the controller pod `karpenter.sh/do-not-disrupt` to keep EKS Auto Mode from evicting it during consolidation, and runs it at the `system-cluster-critical` priority so that no pod the webhook admits, GCO's `gco-platform-critical` services included, can preempt it.
 
 ## Key Concepts
 
@@ -181,7 +185,8 @@ spec:
       restartPolicy: Never
 ```
 
-Kueue holds the job in a suspended state until quota is available, then unsuspends it for scheduling. Always set `limits` alongside `requests` — Kueue's admission control is based on `requests`, but without `limits` a job can consume far more than its quota allocation.
+Kueue holds the job in a suspended state until quota is available, then unsuspends it for scheduling.
+Always set `limits` alongside `requests` — Kueue's admission control is based on `requests`, but without `limits` a job can consume far more than its quota allocation.
 
 ## Run the Example
 
@@ -317,7 +322,11 @@ spec:
         lendingLimit: 2
 ```
 
-**How borrowing works:** The total physical GPUs in this cohort is 8 (4 + 4). When both teams are active, each gets their guaranteed 4. When Team B is idle, Team A can borrow up to `lendingLimit` (2) of Team B's GPUs, for a total of 6. `borrowingLimit` caps how much a team can borrow — it doesn't guarantee that capacity is available. The actual borrowable amount is constrained by what other queues in the cohort are willing to lend.
+**How borrowing works:** The total physical GPUs in this cohort is 8 (4 + 4).
+When both teams are active, each gets their guaranteed 4.
+When Team B is idle, Team A can borrow up to `lendingLimit` (2) of Team B's GPUs, for a total of 6.
+`borrowingLimit` caps how much a team can borrow — it doesn't guarantee that capacity is available.
+The actual borrowable amount is constrained by what other queues in the cohort are willing to lend.
 
 ## KubeRay Integration
 
@@ -339,7 +348,8 @@ spec:
   suspend: true  # Let Kueue control when the job starts
 ```
 
-Kueue will hold the RayJob in suspended state until quota is available, then unsuspend it. The [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html) operator then creates the Ray cluster and runs the job.
+Kueue will hold the RayJob in suspended state until quota is available, then unsuspend it.
+The [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html) operator then creates the Ray cluster and runs the job.
 
 ## Monitoring
 
@@ -397,13 +407,15 @@ Only platform admins should be able to create LocalQueues. Regular users only ne
 
 ## Customization
 
-Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default. Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
+Chart versions and Helm values are pinned in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml); the `enabled` value there is only a default.
+Turn the chart on or off in `cdk.json` (the setting there always wins) and redeploy with `gco stacks deploy-all -y`:
 
 ```json
 { "context": { "helm": { "kueue": { "enabled": false } } } }
 ```
 
-Chart values live under `kueue.values` in `charts.yaml` and follow the upstream chart's own layout: pod-level settings such as `podAnnotations` and `resources` sit under `controllerManager.manager`, the integrations under `managerConfig.controllerManagerConfigYaml`, and Helm silently ignores keys the chart does not define. Kueue is installed last because its mutating webhooks intercept Job, Deployment and Pod creates.
+Chart values live under `kueue.values` in `charts.yaml` and follow the upstream chart's own layout: pod-level settings such as `podAnnotations` and `resources` sit under `controllerManager.manager`, the integrations under `managerConfig.controllerManagerConfigYaml`, and Helm silently ignores keys the chart does not define.
+Kueue is installed last because its mutating webhooks intercept Job, Deployment and Pod creates.
 
 ## Cleanup
 

@@ -1,4 +1,11 @@
-"""Tests for the swarm runner: drivers, supervisor tools, cascade, guard.
+"""Tests for the concurrent swarm runner: two completing children flip the
+orchestrator's fleet criteria; the augmented Observation carries slot-ordered
+children; orchestrator budget exhaustion aborts live children with refunds;
+restart policies respawn with lineage (including the directive-revision seam);
+the semaphore bounds concurrent child iterations; spawn rejections surface as
+envelopes; `child_abort` settles; the single-runner heartbeat guard refuses a
+live foreign PID and takes over a dead one; unreadable children surface with
+the distinct status token.
 
 Everything runs against the filesystem state backend in a tmp dir, a
 stub dispatcher, and the disk task-status channel redirected via
@@ -10,23 +17,20 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission._engine_factory import EngineDependencies
-from mission.state import FilesystemBackend
-from mission.swarm_runner import (
+from gco_mcp.mission._engine_factory import EngineDependencies
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.swarm_runner import (
     SwarmRunner,
     SwarmRunnerBusyError,
     build_children_snapshot,
     build_fleet_rollup,
 )
-from mission.types import SCHEMA_VERSION
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 # ---------------------------------------------------------------------------
 # Harness

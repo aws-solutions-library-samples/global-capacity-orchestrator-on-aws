@@ -1,4 +1,16 @@
-"""Tests for ``gco upgrade`` (cli/commands/upgrade_cmd.py).
+"""`gco upgrade` (cli/commands/upgrade_cmd.py) with the engine faked at its
+module seams: the `--check` plan (release, checkout, install steps, the stacks
+that will be destroyed, the data warning), the up-to-date short circuit and
+`--force`, the typed project-name confirmation (mismatch aborts before any
+step; the prompt and plan go to stderr in machine modes), the order and
+arguments of the engine steps under `--skip-checkout` / `--skip-container` /
+`--image` / `--enable` / `--parallel`, warnings surfaced from the node and
+container steps, every failure path (preparation, missing runtime, engine
+error, an unexpected error before the stack cycle and one during it, which
+names the `--skip-checkout` resume, owner-only deployable sources that stop the
+upgrade with no stack changed, failed teardown or deploy phase with the
+`--skip-checkout` resume hint), and the single JSON/YAML document a machine
+caller receives.
 
 The engine (:mod:`cli.upgrade`) is faked at its module seams, so these tests
 pin the command's contract: the plan it shows, the typed confirmation, which

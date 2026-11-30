@@ -23,7 +23,9 @@ Step-by-step procedures for common operational scenarios. Each runbook includes 
 
 ## Region Goes Unhealthy
 
-**Symptoms:** `gco capacity status` shows a region as `unhealthy`. [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) stops routing traffic to the region. Cross-region aggregator returns errors for the affected region.
+**Symptoms:** `gco capacity status` shows a region as `unhealthy`.
+[Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) stops routing traffic to the region.
+Cross-region aggregator returns errors for the affected region.
 
 **Diagnosis:** Replace `<REGION>` with the affected AWS region (for example `us-east-1`):
 
@@ -48,7 +50,8 @@ kubectl get nodes
 
 **Resolution:**
 
-1. **If EKS API is unreachable:** Check VPC networking, security groups, and EKS control plane status in the AWS console. [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) manages nodes automatically — if the control plane is healthy, nodes should recover.
+1. **If EKS API is unreachable:** Check VPC networking, security groups, and EKS control plane status in the AWS console.
+   [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) manages nodes automatically — if the control plane is healthy, nodes should recover.
 
 2. **If ALB health checks are failing:** Check the health monitor and manifest processor pods:
 
@@ -111,7 +114,8 @@ aws secretsmanager get-secret-value \
 
 **Resolution:**
 
-1. **If rotation Lambda is failing:** Check IAM permissions on the rotation Lambda role. It needs `secretsmanager:GetSecretValue`, `secretsmanager:PutSecretValue`, and `secretsmanager:UpdateSecretVersionStage`.
+1. **If rotation Lambda is failing:** Check IAM permissions on the rotation Lambda role.
+   It needs `secretsmanager:GetSecretValue`, `secretsmanager:PutSecretValue`, and `secretsmanager:UpdateSecretVersionStage`.
 
 2. **If rotation is stuck (AWSPENDING exists but never promoted):**
 
@@ -125,13 +129,17 @@ aws secretsmanager get-secret-value \
      --secret-id "$SECRET_ID" --region "$API_REGION"
    ```
 
-3. **If requests are failing now:** Trusted proxies and backend middleware use bounded key caches and accept the rotation stages needed for overlap. After restoring valid `AWSCURRENT`/`AWSPENDING` state, allow the cache window to elapse. If an urgent refresh is required, restart the manifest processor in each affected region; do not distribute the signing key to clients:
+3. **If requests are failing now:** Trusted proxies and backend middleware use bounded key caches and accept the rotation stages needed for overlap.
+   After restoring valid `AWSCURRENT`/`AWSPENDING` state, allow the cache window to elapse.
+   If an urgent refresh is required, restart the manifest processor in each affected region; do not distribute the signing key to clients:
 
    ```bash
    kubectl rollout restart deployment/manifest-processor -n gco-system
    ```
 
-**Prevention:** The `RotationLambdaErrorsAlarm` CloudWatch alarm fires on a rotation failure. It notifies the monitoring stack's `AlertTopicArn` topic, or the API Gateway stack's `ApiGatewayAlertTopicArn` topic when `deployment_regions.api_gateway` is not the monitoring Region. Ensure that topic has subscribers.
+**Prevention:** The `RotationLambdaErrorsAlarm` CloudWatch alarm fires on a rotation failure.
+It notifies the monitoring stack's `AlertTopicArn` topic, or the API Gateway stack's `ApiGatewayAlertTopicArn` topic when `deployment_regions.api_gateway` is not the monitoring Region.
+Ensure that topic has subscribers.
 
 ---
 
@@ -139,7 +147,8 @@ aws secretsmanager get-secret-value \
 
 **Symptoms:** A `BackendTls*` alarm enters `ALARM`, the certificate-manager dead-letter queue receives a message, the reconciliation heartbeat is absent for two schedule intervals, or regional backend requests begin failing TLS verification.
 
-The normal path is fully automatic: the manager reconciles every 1–24 hours (12 by default), renews 30-day regional leaves 10 days before expiry, stages 10-year root replacements 180 days before expiry, confirms publication of the pending public root before starting the activation delay, and keeps the previous root trusted for 45 days. Customer action is needed only when the AWS reconciliation path remains unhealthy long enough to exhaust retries or trigger an alarm.
+The normal path is fully automatic: the manager reconciles every 1–24 hours (12 by default), renews 30-day regional leaves 10 days before expiry, stages 10-year root replacements 180 days before expiry, confirms publication of the pending public root before starting the activation delay, and keeps the previous root trusted for 45 days.
+Customer action is needed only when the AWS reconciliation path remains unhealthy long enough to exhaust retries or trigger an alarm.
 
 **Diagnosis:**
 
@@ -194,13 +203,18 @@ aws cloudwatch get-metric-data --region "$API_REGION" \
    jq . /tmp/backend-tls-reconcile.json
    ```
 
-2. **If reconciliation fails:** Fix the logged KMS, [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), SSM, ACM, quota, or IAM error and invoke the same `Rotate` action again. The operation is idempotent: existing regional ACM ARNs are reimported in place, and an unregistered first import is compensated automatically.
+2. **If reconciliation fails:** Fix the logged KMS, [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), SSM, ACM, quota, or IAM error and invoke the same `Rotate` action again.
+   The operation is idempotent: existing regional ACM ARNs are reimported in place, and an unregistered first import is compensated automatically.
 
-3. **If a root is pending:** Do not edit the encrypted root state or force promotion. The activation clock starts only after SSM confirms that proxies can fetch the pending public root. Restore SSM access and let the manager complete the configured propagation delay.
+3. **If a root is pending:** Do not edit the encrypted root state or force promotion.
+   The activation clock starts only after SSM confirms that proxies can fetch the pending public root.
+   Restore SSM access and let the manager complete the configured propagation delay.
 
-4. **If an expiry alarm remains active after a successful invocation:** Confirm each configured region's ARN under `/${PROJECT_NAME}/backend-tls/certificate-arn/<region>` and inspect it with `aws acm describe-certificate --certificate-arn <ARN> --region <REGION>`. Escalate before manually importing or deleting certificates; ad hoc replacement changes the stable ARN consumed by the ALB listener.
+4. **If an expiry alarm remains active after a successful invocation:** Confirm each configured region's ARN under `/${PROJECT_NAME}/backend-tls/certificate-arn/<region>` and inspect it with `aws acm describe-certificate --certificate-arn <ARN> --region <REGION>`.
+   Escalate before manually importing or deleting certificates; ad hoc replacement changes the stable ARN consumed by the ALB listener.
 
-5. **After recovery:** Delete terminal DLQ messages only after the heartbeat and expiry metrics are healthy. Warm proxy processes refresh public trust within the configured cache TTL (five minutes by default), so routine recovery does not require restarts.
+5. **After recovery:** Delete terminal DLQ messages only after the heartbeat and expiry metrics are healthy.
+   Warm proxy processes refresh public trust within the configured cache TTL (five minutes by default), so routine recovery does not require restarts.
 
 ### Root-State Recovery
 
@@ -367,7 +381,8 @@ or log. The commands below inspect only secret metadata and public material.
    avoidable outage. Re-run the full validation above before restoring traffic
    and the schedule.
 
-**Prevention:** Keep the certificate manager schedule enabled and route the API stack's `BackendTls*` CloudWatch alarms to an on-call destination. The alarms exist automatically, but notification subscriptions are deployment-specific; an unsubscribed alarm is visible in CloudWatch but cannot page anyone.
+**Prevention:** Keep the certificate manager schedule enabled and route the API stack's `BackendTls*` CloudWatch alarms to an on-call destination.
+The alarms exist automatically, but notification subscriptions are deployment-specific; an unsubscribed alarm is visible in CloudWatch but cannot page anyone.
 
 ---
 
@@ -409,7 +424,10 @@ aws logs tail "$GA_LOG_GROUP" --since 1h --region <REGION>
 
 **Resolution:**
 
-1. **If ALB is not registered** (`traffic-dial show` reports `no endpoints`): the GA registration Lambda is the last step of the Region's add-on convergence, which every deploy starts in the background. It runs only after the post-Helm manifests and both validators succeed, so a convergence that stopped earlier leaves the endpoint group as it was even though the deploy reported success. The health monitor keeps the SSM hostname registry in step with the Gateway on its own, so the Region's regional API can work while Global Accelerator still has no endpoint for it. Find where the last convergence stopped, fix that, and re-run it without a stack update:
+1. **If ALB is not registered** (`traffic-dial show` reports `no endpoints`): the GA registration Lambda is the last step of the Region's add-on convergence, which every deploy starts in the background.
+   It runs only after the post-Helm manifests and both validators succeed, so a convergence that stopped earlier leaves the endpoint group as it was even though the deploy reported success.
+   The health monitor keeps the SSM hostname registry in step with the Gateway on its own, so the Region's regional API can work while Global Accelerator still has no endpoint for it.
+   Find where the last convergence stopped, fix that, and re-run it without a stack update:
 
    ```bash
    gco stacks addons status -r <REGION>
@@ -420,9 +438,11 @@ aws logs tail "$GA_LOG_GROUP" --since 1h --region <REGION>
 
 2. **If ALB health checks are failing:** GA health checks hit `/api/v1/health` on the ALB. Check that the health monitor pod is running and the ALB target group has healthy targets.
 
-3. **If GA endpoint is unhealthy:** Check the health check configuration in `cdk.json` under `global_accelerator` (`health_check_path`, `health_check_interval` — 10 or 30 — and `health_check_threshold`). A larger threshold or the slower interval gives a warming region more time before it flips unhealthy.
+3. **If GA endpoint is unhealthy:** Check the health check configuration in `cdk.json` under `global_accelerator` (`health_check_path`, `health_check_interval` — 10 or 30 — and `health_check_threshold`).
+   A larger threshold or the slower interval gives a warming region more time before it flips unhealthy.
 
-4. **If the traffic dial is below 100:** A manual override (`gco capacity traffic-dial set`) pins the region until cleared — restore it with `gco capacity traffic-dial set <REGION> 100` or hand it back to the controller with `gco capacity traffic-dial clear <REGION>`. If the scheduled controller dialed the region down (`controller_reason: degraded` in `show`), the region's `ClusterHealthy` signal is reporting threshold violations — fix the underlying saturation (see the `GCO/HealthMonitor` metrics and `resource_thresholds` in `cdk.json`) and the controller restores the dial as health recovers, `max_step_percentage` per cycle.
+4. **If the traffic dial is below 100:** A manual override (`gco capacity traffic-dial set`) pins the region until cleared — restore it with `gco capacity traffic-dial set <REGION> 100` or hand it back to the controller with `gco capacity traffic-dial clear <REGION>`.
+   If the scheduled controller dialed the region down (`controller_reason: degraded` in `show`), the region's `ClusterHealthy` signal is reporting threshold violations — fix the underlying saturation (see the `GCO/HealthMonitor` metrics and `resource_thresholds` in `cdk.json`) and the controller restores the dial as health recovers, `max_step_percentage` per cycle.
 
 ---
 
@@ -457,7 +477,8 @@ kubectl logs -n gco-system -l app=queue-processor --all-containers \
 
 **Resolution:**
 
-1. **If a message body or manifest is malformed:** The DLQ preserves the original message for inspection. Correct the submission and resubmit it with `gco jobs submit-sqs`; do not manually acknowledge the bad message from the main queue.
+1. **If a message body or manifest is malformed:** The DLQ preserves the original message for inspection.
+   Correct the submission and resubmit it with `gco jobs submit-sqs`; do not manually acknowledge the bad message from the main queue.
 
 2. **If a queue-processor Job is crashing:** Inspect the built-in [KEDA](https://keda.sh/) `ScaledJob` and its short-lived Job pods, fix the image or deployment configuration, and redeploy the regional stack:
 
@@ -467,7 +488,10 @@ kubectl logs -n gco-system -l app=queue-processor --all-containers \
    gco stacks deploy gco-<REGION> -y
    ```
 
-3. **If manifests are rejected:** Read the region's deployed policy with `gco jobs policy --region <region>` — including `allowed_kinds`, `allowed_namespaces`, resource caps, image registries, and security controls. (Check `job_validation_policy` in `cdk.json` only to decide what to *change*; it is not what the cluster is currently enforcing.) Rejected, unsupported, and apply-failed messages are deliberately left unacknowledged so SQS retries them and eventually moves them to the DLQ. Change policy/RBAC intentionally, redeploy, and only then replay the DLQ.
+3. **If manifests are rejected:** Read the region's deployed policy with `gco jobs policy --region <region>` — including `allowed_kinds`, `allowed_namespaces`, resource caps, image registries, and security controls.
+   (Check `job_validation_policy` in `cdk.json` only to decide what to *change*; it is not what the cluster is currently enforcing.)
+   Rejected, unsupported, and apply-failed messages are deliberately left unacknowledged so SQS retries them and eventually moves them to the DLQ.
+   Change policy/RBAC intentionally, redeploy, and only then replay the DLQ.
 
 4. **To replay DLQ messages** (after fixing the root cause), where
    `<DLQ_ARN>` is the dead-letter queue ARN and `<MAIN_QUEUE_ARN>` is the main
@@ -481,7 +505,8 @@ kubectl logs -n gco-system -l app=queue-processor --all-containers \
      --region <REGION>
    ```
 
-**Prevention:** Each regional stack deploys a CloudWatch alarm on `ApproximateNumberOfMessagesVisible` for its DLQ that notifies the Region's alert topic (`RegionalAlertTopicArn` output). If the alarm fires, messages are accumulating — follow the diagnosis steps above.
+**Prevention:** Each regional stack deploys a CloudWatch alarm on `ApproximateNumberOfMessagesVisible` for its DLQ that notifies the Region's alert topic (`RegionalAlertTopicArn` output).
+If the alarm fires, messages are accumulating — follow the diagnosis steps above.
 
 ---
 
@@ -534,7 +559,9 @@ gco -o json jobs policy -r us-east-1 | jq '.cluster_enforcement'
 
    Then: `gco stacks deploy gco-<REGION> -y`
 
-2. **Namespace not allowed:** The stock submission namespace is only `gco-jobs`, matching its namespace-scoped write Role. To opt into another namespace, first grant the manifest-processor service account an intentionally scoped Role/RoleBinding there, then add that namespace to the shared policy and redeploy. Do not add `default` merely to bypass validation.
+2. **Namespace not allowed:** The stock submission namespace is only `gco-jobs`, matching its namespace-scoped write Role.
+   To opt into another namespace, first grant the manifest-processor service account an intentionally scoped Role/RoleBinding there, then add that namespace to the shared policy and redeploy.
+   Do not add `default` merely to bypass validation.
 
    ```json
    "job_validation_policy": {
@@ -594,7 +621,9 @@ aws logs tail "$PROXY_LOG_GROUP" \
 
 **Resolution:**
 
-1. **Lambda cold starts:** Confirm cold starts are a material share of latency before changing concurrency. API Gateway invokes the unqualified function today; provisioned concurrency requires a published Lambda version or alias and the integration must target that alias. Model that change in CDK and redeploy—`$LATEST` does not support provisioned concurrency, and an out-of-band CLI setting would create stack drift.
+1. **Lambda cold starts:** Confirm cold starts are a material share of latency before changing concurrency.
+   API Gateway invokes the unqualified function today; provisioned concurrency requires a published Lambda version or alias and the integration must target that alias.
+   Model that change in CDK and redeploy—`$LATEST` does not support provisioned concurrency, and an out-of-band CLI setting would create stack drift.
 
 2. **Global Accelerator routing latency:** Check if traffic is being routed to the nearest region. Use `traceroute` to the GA endpoint to verify.
 

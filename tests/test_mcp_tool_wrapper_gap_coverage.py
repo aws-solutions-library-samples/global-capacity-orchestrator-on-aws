@@ -1,9 +1,12 @@
-"""Behavior coverage for deterministic MCP CLI-wrapper branches.
+"""Deterministic behavior coverage for MCP CLI-wrapper branches. Tool modules
+are loaded under unique names with local stubs for registration, decorators,
+feature flags, CLI and long-task runners, context dependencies, and backend
+helpers, preventing network access and shared-registry mutation.
 
 The tool modules register functions at import time.  These tests load each source
-file under a unique module name while replacing the MCP server, decorators,
-feature flags, CLI runner, context dependencies, and backend helpers with local
-stubs.  That keeps gated imports deterministic and cannot add tools to the shared
+file into a stand-in for the ``gco_mcp`` package, under a unique name, whose
+MCP server, decorators, feature flags, CLI runner, context dependencies, and
+backend helpers are local stubs; the tool's relative imports resolve to them.  That keeps gated imports deterministic and cannot add tools to the shared
 ``run_mcp.mcp`` registry used by the rest of the suite.
 """
 
@@ -86,6 +89,9 @@ def _isolated_tool_module(
 ) -> Iterator[_LoadedTool]:
     """Execute one tool source file against side-effect-free dependency stubs."""
     enabled = frozenset(enabled_flags)
+    # Stands in for ``gco_mcp``: the tool's ``from .. import cli_runner`` and
+    # ``from ._long_task import ...`` resolve inside it, to the stubs below.
+    package = f"_mcp_wrapper_gap_{next(_MODULE_IDS)}"
     run_cli = Mock(return_value=CLI_RESULT)
     run_cli_async = AsyncMock(return_value=CLI_RESULT)
     long_task = AsyncMock(return_value=LONG_TASK_RESULT)
@@ -99,17 +105,17 @@ def _isolated_tool_module(
     # The path checks are pinned in test_mcp_path_arguments.py; here they
     # accept every value so the argv matrices stay about argv shape.
     cli_runner = _stub_module(
-        "cli_runner",
+        f"{package}.cli_runner",
         _run_cli=run_cli,
         _run_cli_async=run_cli_async,
         TRANSFER_TIMEOUT_SECONDS=3600,
         reject_paths_outside_project_root=Mock(return_value=None),
         reject_traversal_segments=Mock(return_value=None),
     )
-    audit = _stub_module("audit", audit_logged=lambda function: function)
-    server = _stub_module("server", mcp=_McpStub())
+    audit = _stub_module(f"{package}.audit", audit_logged=lambda function: function)
+    server = _stub_module(f"{package}.server", mcp=_McpStub())
     feature_flags = _stub_module(
-        "feature_flags",
+        f"{package}.feature_flags",
         FLAG_CAPACITY_PURCHASE=FLAG_CAPACITY_PURCHASE,
         FLAG_CONFIG_MANAGEMENT=FLAG_CONFIG_MANAGEMENT,
         FLAG_DESTRUCTIVE_OPERATIONS=FLAG_DESTRUCTIVE_OPERATIONS,
@@ -121,17 +127,19 @@ def _isolated_tool_module(
         is_enabled=lambda flag: flag in enabled,
     )
 
-    tools_package = _stub_module("tools")
+    root_package = _stub_module(package)
+    root_package.__path__ = []  # type: ignore[attr-defined]
+    tools_package = _stub_module(f"{package}.tools")
     tools_package.__path__ = []  # type: ignore[attr-defined]
-    long_task_module = _stub_module("tools._long_task", _run_long_task=long_task)
+    long_task_module = _stub_module(f"{package}.tools._long_task", _run_long_task=long_task)
     task_status_module = _stub_module(
-        "tools._task_status",
+        f"{package}.tools._task_status",
         get_task=get_task,
         list_tasks=list_tasks,
         tail_log=tail_log,
     )
     local_data = _stub_module(
-        "local_data",
+        f"{package}.local_data",
         resolve_local_path=resolve_local_path,
         stage_upload_path=stage_upload_path,
     )
@@ -155,23 +163,24 @@ def _isolated_tool_module(
     cli_config = _stub_module("cli.config", _load_cdk_json=load_cdk_json)
 
     stubs = {
-        "audit": audit,
         "cli": cli_package,
         "cli.config": cli_config,
-        "cli_runner": cli_runner,
         "fastmcp": fastmcp_package,
         "fastmcp.server": fastmcp_server,
         "fastmcp.server.dependencies": dependencies,
         "fastmcp.utilities": fastmcp_utilities,
         "fastmcp.utilities.tasks": task_config,
-        "feature_flags": feature_flags,
-        "local_data": local_data,
-        "server": server,
-        "tools": tools_package,
-        "tools._long_task": long_task_module,
-        "tools._task_status": task_status_module,
+        package: root_package,
+        f"{package}.audit": audit,
+        f"{package}.cli_runner": cli_runner,
+        f"{package}.feature_flags": feature_flags,
+        f"{package}.local_data": local_data,
+        f"{package}.server": server,
+        f"{package}.tools": tools_package,
+        f"{package}.tools._long_task": long_task_module,
+        f"{package}.tools._task_status": task_status_module,
     }
-    unique_name = f"_mcp_wrapper_gap_{tool_name}_{next(_MODULE_IDS)}"
+    unique_name = f"{package}.tools.{tool_name}"
     source_path = TOOLS_ROOT / f"{tool_name}.py"
     spec = importlib.util.spec_from_file_location(unique_name, source_path)
     assert spec is not None and spec.loader is not None

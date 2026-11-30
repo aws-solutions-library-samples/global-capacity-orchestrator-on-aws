@@ -35,9 +35,10 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
+from gco.config_blocks import BlockChecks, deep_merge
 from gco.resource_governance import parse_k8s_quantity
 
 # ---------------------------------------------------------------------------
@@ -389,54 +390,23 @@ class SlurmConfigError(ValueError):
     """Raised when the ``helm.slurm`` block is malformed."""
 
 
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(SlurmConfigError)
+_reject_unknown_keys = _checks.reject_unknown_keys
+_require_object = _checks.require_object
+_require_bool = _checks.require_bool
+_require_int = _checks.require_int
+_require_nonempty_string = _checks.require_nonempty_string
+
+
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if value is None and isinstance(merged.get(key), Mapping):
-            # JSON null for a nested block reads as "absent": keep its defaults.
-            continue
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
-
-
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
-    allowed_set = set(allowed)
-    unknown = sorted(str(key) for key in block if key not in allowed_set)
-    if unknown:
-        raise SlurmConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed_set))}"
-        )
-
-
-def _require_object(value: object, path: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise SlurmConfigError(f"{path} must be an object, got {value!r}")
-    return value
-
-
-def _require_bool(value: object, path: str) -> bool:
-    if type(value) is not bool:
-        raise SlurmConfigError(f"{path} must be a boolean, got {value!r}")
-    return value
-
-
-def _require_int(value: object, bounds: tuple[int, int], path: str) -> int:
-    """An exact integer (``bool`` rejected) inside the inclusive ``bounds``."""
-    low, high = bounds
-    if type(value) is not int or not low <= value <= high:
-        raise SlurmConfigError(f"{path} must be an integer between {low} and {high}, got {value!r}")
-    return value
-
-
+# Not hyperpod_config's: a number or a string, greater than zero, returned
+# parsed so callers can check its size (whole cores, at least 1Gi).
 def _require_quantity(value: object, path: str) -> float:
     """A positive Kubernetes quantity (``"8"``, ``"500m"``, ``"32Gi"``, ``8``)."""
     if type(value) is bool or not isinstance(value, str | int | float):
@@ -448,12 +418,6 @@ def _require_quantity(value: object, path: str) -> float:
     if parsed <= 0:
         raise SlurmConfigError(f"{path} must be greater than zero, got {value!r}")
     return parsed
-
-
-def _require_nonempty_string(value: object, path: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise SlurmConfigError(f"{path} must be a non-empty string, got {value!r}")
-    return value.strip()
 
 
 def _validate_conf_map(raw: object, path: str, owned: frozenset[str]) -> dict[str, list[str]]:
@@ -502,7 +466,7 @@ def _validate_partition(name: str, raw: object) -> dict[str, Any]:
         )
     block = _require_object(raw, path)
     _reject_unknown_keys(block, PARTITION_DEFAULTS.keys(), path)
-    partition = _deep_merge(PARTITION_DEFAULTS, block)
+    partition = deep_merge(PARTITION_DEFAULTS, block, none_keeps_mapping=True)
 
     _require_bool(partition["enabled"], f"{path}.enabled")
     _require_bool(partition["default"], f"{path}.default")
@@ -737,7 +701,7 @@ def validate_slurm_config(
     # definitions are always present, an entry of the same name deep-merges
     # over the shipped one (``gpu: {max_nodes: 8}`` keeps the GPU pool), a new
     # name starts from PARTITION_DEFAULTS, and ``enabled: false`` removes one.
-    config = _deep_merge(SLURM_DEFAULTS, block)
+    config = deep_merge(SLURM_DEFAULTS, block, none_keeps_mapping=True)
 
     _require_bool(config["enabled"], "helm.slurm.enabled")
     cluster_name = _require_nonempty_string(config["cluster_name"], "helm.slurm.cluster_name")

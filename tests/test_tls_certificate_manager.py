@@ -1,4 +1,11 @@
-"""Focused failure-compensation tests for the backend TLS certificate manager."""
+"""Focused failure-compensation tests for the backend TLS certificate manager.
+Tests for the TLS certificate manager Lambda: strict project ownership, ACM
+certificate discovery and reconciliation (each region independently: a failed
+region does not stop the others, whose expiry is published without the
+heartbeat, and one error names every failed region before any retired-region
+cleanup), SSM state recovery, cryptographic legacy-certificate migration, and
+safe cleanup of managed resources.
+"""
 
 import json
 import logging

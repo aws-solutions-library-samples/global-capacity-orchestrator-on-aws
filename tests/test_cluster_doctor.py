@@ -1,4 +1,15 @@
-"""`gco cluster doctor` — layered EKS access diagnosis.
+"""`gco cluster doctor` — layered EKS access diagnosis
+(`cli/cluster_doctor.py`). Pins the pure `diagnose` decision table over
+`ClusterProbe` results: the destroyed-cluster-with-stale-kubeconfig case (the
+`no such host` symptom that mimics a private endpoint), reachability across
+public/restricted/private/tunnel-pinned postures, authentication (missing EKS
+access entry → `Unauthorized`) and authorization (entry with no policy →
+`Forbidden`) with their distinct remedies, the `endpoint_drift` comparison `gco
+stacks status` reports through, the subprocess probes (`sts
+get-caller-identity` assumed-role normalization, `eks list-access-entries` /
+`list-associated-access-policies`, kubeconfig entry inspection) with every
+failure mode returning `None`, and the CLI command's human/JSON output and
+nonzero exit on a failing layer.
 
 The failures this exists to tell apart:
 

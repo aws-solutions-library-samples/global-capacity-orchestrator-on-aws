@@ -16,11 +16,6 @@ from cli.config import GCOConfig
 from cli.vector_store import VectorStoreUnavailableError
 
 
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
-
-
 def _config(*, output_format: str = "table") -> GCOConfig:
     return GCOConfig(
         project_name="test-gco",

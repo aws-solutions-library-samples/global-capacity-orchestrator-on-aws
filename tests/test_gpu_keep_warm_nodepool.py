@@ -1,4 +1,16 @@
-"""The keep-warm GPU NodePool and what the health monitor needs to record its idle time.
+"""The keep-warm NodePool (`47-nodepool-gpu-keep-warm.yaml`): the label and
+taints the code names, exactly the `gpu-x86-pool` instance requirements and
+limits, the node labels admission judges selectors by
+(`KEEP_WARM_NODE_LABELS`), the only pool with the keep-warm label, `WhenEmpty`
+with the window token rendering to a duration Karpenter accepts, and budgets
+that leave Empty unbudgeted while every other reason stays at 10%; the node
+agents that must run on its nodes (the EKS add-ons' node agents and
+node-exporter through `_ADDON_NODE_TOLERATIONS`, and the EFA device plugin)
+tolerating every shipped NodePool taint; the health monitor's pre-created Lease
+and name-scoped Lease access, its `get`/`patch` Role and binding on Jobs in
+`gco-jobs`, the cluster reads it makes, and its environment; the
+schema-validation stub for the window; and
+`GCORegionalStack._gpu_keep_warm_config` without a synth.
 
 ``47-nodepool-gpu-keep-warm.yaml`` is ``gpu-x86-pool`` with its own taint and
 label and a ``consolidateAfter`` set from cdk.json ``gpu_keep_warm.window``.

@@ -8,7 +8,7 @@ from pathlib import Path
 from .models import RunContext
 
 
-def _run_git(repo_root: Path, *arguments: str, check: bool = True) -> str:
+def run_git(repo_root: Path, *arguments: str, check: bool = True) -> str:
     result = subprocess.run(
         ["git", *arguments],
         cwd=repo_root,
@@ -23,7 +23,7 @@ def _run_git(repo_root: Path, *arguments: str, check: bool = True) -> str:
 
 
 def _resolve_branch(repo_root: Path) -> str:
-    branch = _run_git(repo_root, "symbolic-ref", "--short", "HEAD", check=False)
+    branch = run_git(repo_root, "symbolic-ref", "--short", "HEAD", check=False)
     if branch:
         return branch
     raise RuntimeError("HEAD is detached; local live validation requires a checked-out branch")

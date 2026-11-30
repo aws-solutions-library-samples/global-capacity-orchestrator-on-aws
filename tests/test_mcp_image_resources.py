@@ -1,5 +1,9 @@
 """
 Tests for the container image registry resources (gco_mcp/resources/images.py).
+Image-registry resource paths — `images://gco/index`,
+`images://gco/{name}/tags`, `images://gco/{name}/{tag}`,
+`images://gco/replication/status`. Each test mocks the underlying
+`ImageManager` so the resource handlers never reach ECR.
 
 Covers the four resource paths:
 
@@ -17,14 +21,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-# Ensure gco_mcp/ is importable, mirroring the other test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 
 def _read_resource(uri: str) -> str:

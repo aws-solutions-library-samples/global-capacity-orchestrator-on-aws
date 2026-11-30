@@ -1,7 +1,7 @@
 """Infrastructure config resources (infra:// scheme) for the GCO MCP server."""
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 DOCKERFILES_DIR = PROJECT_ROOT / "dockerfiles"
 HELM_CHARTS_FILE = PROJECT_ROOT / "lambda" / "helm-installer" / "charts.yaml"

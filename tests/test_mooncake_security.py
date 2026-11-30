@@ -32,16 +32,11 @@ import asyncio
 import contextlib
 import importlib
 import json
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from kubernetes.client.rest import ApiException
-
-# Mirror the other MCP test modules so the tool surface is importable.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
 
 
 def _make_monitor(region: str = "us-east-1"):
@@ -599,7 +594,7 @@ def test_split_endpoint_deletion_is_gated_only_by_registration():
     """
     import os
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     # Snapshot the registry so the gated tools this load adds can be removed
     # precisely, leaving other modules an unpolluted registry.
@@ -615,7 +610,7 @@ def test_split_endpoint_deletion_is_gated_only_by_registration():
                     "GCO_ENABLE_ALL_TOOLS": "false",
                 },
             ),
-            patch("cli_runner._run_cli") as mock_run,
+            patch("gco_mcp.cli_runner._run_cli") as mock_run,
         ):
             mock_run.return_value = json.dumps({"deleted": "split-endpoint"})
             result = asyncio.run(run_mcp.delete_inference("split-endpoint"))

@@ -1,4 +1,15 @@
-"""Single-writer Lease election shared by the health-monitor's elected duties.
+"""The single-writer Lease election shared by the health-monitor's elected
+duties (`gco/services/leader_lease.py`): optimistic replace with
+resourceVersion, a foreign holder replaced only after its record stayed
+unchanged for a full lease duration on this replica's monotonic clock (a
+stale-looking `renewTime` alone never expires it) while timestamp-less holders
+are replaced at once, a 409 race loses the cycle, every failure fails closed,
+and each attempt reports acquired or renewed (a hold regained after another
+replica's tenure is an acquisition); and the webhook dispatcher as its consumer
+— standbys never open the job watch, a new leader re-seeds its job-state cache
+before delivering (also after a loss it never observed), the env factory builds
+the Lease identity from pod metadata, and the ALB-sync path delegates to the
+same implementation.
 
 ``gco.services.leader_lease`` is the one implementation behind the ALB→SSM
 sync and the webhook deliverer election, so its rules are pinned here once:

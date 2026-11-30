@@ -1,4 +1,13 @@
-"""Unit tests for ``cli/dashboard/container.py``, which runs the dashboard in a container of its own.
+"""`cli/dashboard/container.py`, which runs the dashboard in a container of its
+own, with every runtime command faked at `subprocess.run` and asserted as an
+exact command line: the build context and the source fingerprint (an image is
+rebuilt only when an input's bytes or path change), image builds, container
+status and removal, the `run` line's security posture on Docker, Finch and
+Podman (loopback-only publish, read-only root filesystem and mounts, every
+capability dropped, no privilege escalation, the caller's uid, AWS variables
+forwarded by name, the token in the environment and never on the command line),
+the health wait on a fake clock, log streaming, the owner-only state file under
+`tmp_path`, and the PID check against the real kernel.
 
 Every runtime command is faked at the ``subprocess.run`` boundary by a
 recorder that answers by subcommand, so no Docker, Finch or Podman runs, and

@@ -35,7 +35,7 @@ def _ssm_string_parameter(client: Any, name: str) -> str:
     return value
 
 
-def _alb_https_target_evidence(
+def _alb_https_target_evidence(  # noqa: C901 - predates the complexity limit
     ctx: RunContext,
     *,
     region: str,

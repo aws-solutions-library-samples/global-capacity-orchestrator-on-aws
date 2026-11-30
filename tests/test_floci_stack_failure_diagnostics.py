@@ -1,4 +1,15 @@
-"""Floci layer: deploy-failure diagnostics and stuck-stack recovery on a real rollback.
+"""Floci emulator layer: `StackManager`'s deploy-failure diagnostics and
+stuck-stack recovery on a real rollback — a `<project>-monitoring` stack that
+tries to create a bucket under a name already taken (behind a fan of
+parameters, so the rollback produces a long `DELETE_*` cascade) rolls back in
+the emulator on S3's own refusal; `_collect_operation_events` walks the real
+newest-first stream to the "User Initiated" start, `_summarize_failure_events`
+leads with the bucket's `CREATE_FAILED` and skips the cascade,
+`_diagnose_deploy_failure` prints the cause before the delete-and-retry advice;
+`_check_and_fix_stuck_stack` refuses a mismatched or missing checkpoint
+identity and deletes the `ROLLBACK_COMPLETE` carcass only for the exact stack
+id (class is on the `conftest` pre-check allow-list). Event pagination stays in
+the unit suite (the emulator answers on one page).
 
 When a stack rolls back, ``StackManager`` has two jobs: tell the operator
 which resource failed and why (``_collect_operation_events`` →

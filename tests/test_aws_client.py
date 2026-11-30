@@ -1,5 +1,23 @@
 """
 Tests for cli/aws_client.py — the CLI's AWS/API client layer.
+`cli/aws_client.GCOAWSClient` — `RegionalStack` and `ApiEndpoint` dataclasses,
+TTL-based endpoint and stack discovery (with force-refresh and invalidation),
+SigV4-signed request plumbing, and every higher-level helper: regional job CRUD
+(list / get / logs / events / pods / metrics / retry / delete / bulk-delete),
+global aggregation endpoints,
+[ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html)
+endpoint discovery, retry / backoff on transient errors, the
+regional-vs-API-Gateway routing toggle, and `ManifestSubmissionError`: a
+non-2xx manifest submission raises it with the API's own message unchanged, its
+status code and the per-resource outcomes attached, and `nothing_created()`
+true only for a 4xx whose every reported resource failed or that reports none
+(a 5xx is never proof). Every method that reads a JSON answer raises
+`APIRequestError` for a non-2xx response, carrying the API's own message by
+body shape (`error`, `message`, `detail`, API Gateway's IAM denial under
+`Message`, a non-JSON body's text, else the status line) without the request
+material API Gateway quotes, and stays a `requests.HTTPError` with `response`
+set; `JobManager` still reads a 404 off it to fall back to the TrainJob route,
+and a refused global listing reads as the aggregator's reason.
 
 Covers the RegionalStack and ApiEndpoint dataclasses, the cached
 GCOAWSClient (TTL-based endpoint and stack discovery with force-refresh

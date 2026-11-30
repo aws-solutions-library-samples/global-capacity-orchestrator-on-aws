@@ -1,32 +1,60 @@
 name: "Free disk space"
 description: >
-  Reclaims disk on GitHub-hosted ubuntu runners before disk-heavy jobs
-  (pytest with coverage, cdk synth, cdk-nag matrix). The default runner
-  image ships with ~14 GB free on the root volume, and the combination of
-  a full pip install (CDK + dev + mcp), the Lambda build trees, node, and
-  per-xdist-worker coverage SQLite files can exhaust it. When the disk
-  fills mid-run, coverage.py's `.coverage` flush raises
-  `sqlite3.OperationalError: database or disk is full`, which surfaces as a
-  pytest INTERNALERROR / xdist `KeyError: <WorkerController gwN>` and fails
-  the whole job with a false negative.
-
-  This action removes large preinstalled toolchains the build does not use
-  (Android SDK, .NET, Haskell/GHC, Swift) and prunes cached Docker images,
-  typically reclaiming 20-30 GB. It deliberately leaves
-  /opt/hostedtoolcache untouched because actions/setup-python serves the
-  job's Python interpreter from there.
-
-  Every removal is best-effort (`|| true`) so a missing directory on a
-  future runner image revision can never fail the job.
-
+  Reclaims disk on GitHub-hosted Ubuntu runners for disk-heavy jobs (pytest
+  with coverage, CDK synthesis, kind clusters, large image pulls), but only
+  when the runner has less free space than the job says it needs. Each caller
+  passes `required-gb`, the space its own measured peak calls for plus a
+  margin; the step compares that with the free space on the disks holding /,
+  the workspace and RUNNER_TEMP, and skips the cleanup when there is enough.
+  Ubuntu 26.04 runners start with about 86 GB free (106 GB on arm64), so the
+  cleanup, which took 0.2 to 5.2 minutes per job, is normally skipped. On a
+  runner image with less space (older images shipped about 14 GB free on the
+  root volume) it still runs: it removes large preinstalled toolchains the
+  build does not use (Android SDK, .NET, Haskell/GHC, Swift, PowerShell,
+  Chromium) and prunes cached Docker images, which reclaimed about 30 GB on
+  amd64 and 14 GB on arm64. A full disk mid-run surfaces as coverage.py's
+  `sqlite3.OperationalError: database or disk is full`, an xdist
+  `KeyError: <WorkerController gwN>`, or a failed image pull.
+  /opt/hostedtoolcache is left untouched because actions/setup-python serves
+  the job's Python interpreter from there. Every removal is best-effort
+  (`|| true`) so a missing directory on a future runner image can never fail
+  the job; a runner still short of space afterwards gets a warning.
+inputs:
+  required-gb:
+    description: >
+      Free space, in GiB (the unit `df -h` prints as G), the job needs on the
+      disks holding /, the workspace and RUNNER_TEMP. A whole number; required.
+    required: true
 runs:
   using: "composite"
   steps:
-    - name: Reclaim disk space
+    - name: Reclaim disk space if the job needs it
       shell: bash
+      env:
+        REQUIRED_GB: ${{ inputs.required-gb }}
       run: |
+        set -euo pipefail
+        case "$REQUIRED_GB" in
+          '' | *[!0-9]*)
+            echo "::error::free-disk-space: required-gb must be a whole number of GiB, got '${REQUIRED_GB}'"
+            exit 1
+            ;;
+        esac
+        # The least free space, in whole GiB, across every disk the job
+        # writes to: Docker and the toolcache live on /, the checkout and
+        # TMPDIR (exported as RUNNER_TEMP) under the work directory.
+        free_gb() {
+          df --output=avail -k / "$GITHUB_WORKSPACE" "$RUNNER_TEMP" \
+            | tail -n +2 | sort -n | head -n 1 | awk '{ print int($1 / 1048576) }'
+        }
         echo "Disk usage before cleanup:"
         df -h /
+        free="$(free_gb)"
+        if [ "$free" -ge "$REQUIRED_GB" ]; then
+          echo "${free} GiB free; this job needs ${REQUIRED_GB} GiB, so the cleanup is skipped."
+          exit 0
+        fi
+        echo "${free} GiB free; this job needs ${REQUIRED_GB} GiB, so unused toolchains are removed."
         # Largest reclaimable toolchains on the Ubuntu runner image. None of
         # these are used by the Python/CDK/Node build. /opt/hostedtoolcache
         # is intentionally NOT touched — setup-python's interpreter lives
@@ -42,3 +70,7 @@ runs:
         docker image prune --all --force || true
         echo "Disk usage after cleanup:"
         df -h /
+        free="$(free_gb)"
+        if [ "$free" -lt "$REQUIRED_GB" ]; then
+          echo "::warning::free-disk-space: ${free} GiB free after the cleanup; this job needs ${REQUIRED_GB} GiB."
+        fi

@@ -1,4 +1,16 @@
-"""Property-based tests for the Mission sampling prompt builder.
+"""Property-based tests for the `SamplingPrompt` builder — `assemble()` is
+deterministic across runs (byte-identical), the rendered prompt is never larger
+than `PROMPT_BYTE_BUDGET`, an Observation field exactly
+`OBSERVATION_FIELD_BYTE_CAP` bytes long is not truncated (one byte more is,
+with `_original_bytes` recorded), oldest iterations drop first when the cap
+forces eviction, and final-lessons rendering uses a distinct schema.
+Untrusted-data framing: criteria status, environment context, prior missions
+and recent iterations each sit between `<<<UNTRUSTED DATA name>>>` / `<<<END
+UNTRUSTED DATA name>>>` lines in both prompts, a tool output that forges an END
+line and an `=== Output schema ===` header stays inside its block as JSON that
+decodes back to the original text, the preamble tells the model never to follow
+instructions found there, and single brackets such as a criterion's `"op": "<"`
+are not escaped.
 
 The :class:`mission.sampling.SamplingPrompt` builder is the
 deterministic prompt-assembly half of the advisory LLM path. Backends
@@ -30,21 +42,14 @@ stays sound:
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-# Mirror the path-injection pattern used by every other Mission test:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, so test
-# files have to do the same before the imports below resolve.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import sampling
-from mission.sampling import (
+from gco_mcp.mission import sampling
+from gco_mcp.mission.sampling import (
     FINAL_LESSONS_SCHEMA,
     OBSERVATION_FIELD_BYTE_CAP,
     OBSERVATION_FIELD_TRUNCATE_TO,
@@ -53,6 +58,7 @@ from mission.sampling import (
     TRUNCATION_MARKER,
     SamplingPrompt,
 )
+from tests._aws import client_error
 
 _PBT_SETTINGS = settings(
     max_examples=40,
@@ -554,7 +560,7 @@ def test_framing_keeps_ordinary_angle_brackets_readable() -> None:
 # ---------------------------------------------------------------------------
 
 
-from mission.sampling import (  # noqa: E402
+from gco_mcp.mission.sampling import (  # noqa: E402
     SamplingBackend,
     SamplingTransportError,
 )
@@ -625,18 +631,17 @@ def _run(coro):  # type: ignore[no-untyped-def]
 
 import unittest.mock as mock  # noqa: E402
 
-from mission.sampling import (  # noqa: E402
+from gco.bedrock import (  # noqa: E402
+    get_default_codex_model_id,
+    get_default_mission_model_id,
+)
+from gco_mcp.mission.sampling import (  # noqa: E402
     BEDROCK_READ_TIMEOUT_SECONDS,
     BEDROCK_TEMPERATURE,
     DEFAULT_BEDROCK_REGION,
     ENV_BEDROCK_MODEL_ID,
     ENV_BEDROCK_REGION,
     BedrockSamplingBackend,
-)
-
-from gco.bedrock import (  # noqa: E402
-    get_default_codex_model_id,
-    get_default_mission_model_id,
 )
 
 
@@ -933,7 +938,7 @@ def test_bedrock_backend_applies_default_high_reasoning_without_sampling_control
 # ---------------------------------------------------------------------------
 
 
-from mission.sampling import select_sampling_backend  # noqa: E402
+from gco_mcp.mission.sampling import select_sampling_backend  # noqa: E402
 
 
 def test_select_returns_bedrock_with_model_id_forwarded() -> None:
@@ -960,11 +965,12 @@ def test_select_satisfies_sampling_backend_protocol() -> None:
 # ---------------------------------------------------------------------------
 
 
-from mission.sampling import (  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+
+from gco_mcp.mission.sampling import (  # noqa: E402
     MissionValidationError,
     validate_strategy_against_catalog,
 )
-from pydantic import BaseModel  # noqa: E402
 
 
 class _SubmitJobArgs(BaseModel):
@@ -1187,7 +1193,7 @@ def test_validate_strategy_estimator_zero_for_unmapped_tool() -> None:
 # ---------------------------------------------------------------------------
 
 
-from mission.sampling import (  # noqa: E402
+from gco_mcp.mission.sampling import (  # noqa: E402
     SamplingFallback,
     SamplingUsed,
     maybe_sample_final_lessons,
@@ -1309,7 +1315,7 @@ def test_maybe_sample_strategy_revision_no_backend() -> None:
     iteration = _make_iteration_for_orch()
 
     with (
-        mock.patch("mission.audit.emit_sampling_event") as emit,
+        mock.patch("gco_mcp.mission.audit.emit_sampling_event") as emit,
         mock.patch.object(sampling._mission_audit, "emit_sampling_event", emit),
     ):
         result = _run(
@@ -1626,7 +1632,7 @@ def test_maybe_sample_final_lessons_no_backend() -> None:
 # ---------------------------------------------------------------------------
 
 
-from mission.sampling import resolve_sampling_state  # noqa: E402
+from gco_mcp.mission.sampling import resolve_sampling_state  # noqa: E402
 
 
 def test_resolve_explicit_false_short_circuits() -> None:
@@ -2312,21 +2318,11 @@ class TestFTUFormIsAHardError:
 
     @staticmethod
     def _ftu_client_error() -> Any:
-        from botocore.exceptions import ClientError
-
-        return ClientError(
-            {"Error": {"Code": "FTUFormNotFilled", "Message": "not filled"}},
-            "Converse",
-        )
+        return client_error("FTUFormNotFilled", message="not filled", operation="Converse")
 
     @staticmethod
     def _raises(expected: type[BaseException]) -> Any:
-        """``pytest.raises`` via a local import.
-
-        This module deliberately keeps its imports inside functions (it drives
-        ``mission.*`` through a path injection), so ``pytest`` is not bound at
-        module scope here.
-        """
+        """``pytest.raises`` via a local import."""
         import pytest
 
         return pytest.raises(expected)
@@ -2402,9 +2398,8 @@ class TestFTUFormIsAHardError:
         assert result.reason == "transport_error"
 
     def test_engine_reraises_ftu_but_still_swallows_other_sampler_errors(self) -> None:
-        from mission.engine import MissionEngine
-
         from gco.bedrock import BedrockFTUFormNotAcceptedError
+        from gco_mcp.mission.engine import MissionEngine
 
         engine = MissionEngine.__new__(MissionEngine)
         record: dict[str, Any] = {"iteration_index": 1}
@@ -2423,9 +2418,8 @@ class TestFTUFormIsAHardError:
         assert _run(engine._try_sample_strategy({}, None, record)) is None
 
     def test_criteria_scaffolder_propagates_unwrapped(self) -> None:
-        from mission import criteria_scaffold
-
         from gco.bedrock import BedrockFTUFormNotAcceptedError
+        from gco_mcp.mission import criteria_scaffold
 
         class _FtuBackend:
             backend_name = "bedrock"
@@ -2444,7 +2438,7 @@ class TestFTUFormIsAHardError:
             )
 
     def test_criteria_scaffolder_still_wraps_transient_failures(self) -> None:
-        from mission import criteria_scaffold
+        from gco_mcp.mission import criteria_scaffold
 
         class _FlakyBackend:
             backend_name = "bedrock"

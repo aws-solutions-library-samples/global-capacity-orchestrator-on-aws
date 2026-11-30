@@ -1,4 +1,11 @@
-"""Tests for ``.github/scripts/check_runai_api_contract.py``.
+"""`.github/scripts/check_runai_api_contract.py` against documentation sites
+generated under `tmp_path` from the real contract and served through `file://`:
+a matching site reporting only unreviewed versions, every kind of drift as one
+row (a route missing, deprecated, a parameter, parameter value, token form
+field or response field missing), unconstrained parameters, unreadable
+sitemaps, versions and embedded OpenAPI as skips, the schema walk through
+`$ref`, `allOf`/`oneOf`, root arrays and cycles, retries for https but not file
+URLs, the rows and JSON formats, and rows never carrying the separator.
 
 The checker is the maintenance loop for ``gco capacity runai``: the monthly
 dependency scan runs it against NVIDIA's published API reference, and every

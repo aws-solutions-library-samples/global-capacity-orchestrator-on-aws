@@ -1,4 +1,13 @@
-"""Tests for the live-validation ``eks-capabilities`` action and its checks module.
+"""Tests for the live-validation ``eks-capabilities`` action and its checks
+module. `scripts/live_release_validation/actions/eks_capabilities.py` +
+`checks/eks_capabilities.py` + `models.RunSettings`: The opt-in EKS
+Capabilities leg (ACK and kro): turning `--eks-capabilities` into the
+`eks_capabilities_overrides` CDK context (types, per-type settings, every
+inconsistent request rejected, canonical JSON), the command-line surface, the
+effective-config merge, the AWS-side attachment check through the same
+`cli.eks_capabilities` merge `gco stacks capabilities status` prints (missing,
+non-`ACTIVE`, drift), the action's evidence shape and its pass-with-a-note
+default, and the `RunSettings` identity threading.
 
 Covers turning the run's ``--eks-capabilities`` selection into the
 ``eks_capabilities_overrides`` CDK context (types, per-type settings, the

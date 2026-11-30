@@ -1,4 +1,19 @@
-"""Unit tests for :mod:`cli.upgrade`, the engine behind ``gco upgrade``.
+"""Unit tests for :mod:`cli.upgrade`, the engine behind ``gco upgrade``. The
+upgrade engine (cli/upgrade.py): release-tag parsing and ordering,
+latest/`--ref` resolution, the subprocess seam (missing binary, timeout, git
+failure text), real temporary git repositories for the checkout semantics — a
+modified or fork-committed `cdk.json` survives `git checkout --detach <tag>`
+byte-for-byte, other local modifications are refused, tag/branch/detached-sha
+`ref` reporting — the install probe (editable checkout,
+`node_modules/.bin/cdk`, runtime and image detection), the extras the reinstall
+asks for (`cdk` always, plus every group whose requirements are all installed,
+read from the install's own metadata), `pip` with the `uv pip` fallback,
+best-effort `npm ci` and image rebuild warnings, plan assembly with and without
+a fetch, and the stack cycle (the deployable-source readability check runs
+before the teardown and an owner-only checkout stops it before any stack is
+touched, callbacks pass through, teardown retries clear orphaned ENIs and never
+double-list a stack, exhaustion skips the deploy, a failed deploy is reported
+by phase).
 
 Every subprocess seam (git, pip, uv, npm, the container runtime) is faked at
 ``cli.upgrade._run`` or ``subprocess.run``, so the suite needs no network, no

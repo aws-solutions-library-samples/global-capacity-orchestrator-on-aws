@@ -7,6 +7,7 @@ import click
 
 from ..cluster_tunnel import unreachable_endpoint_hint, via_ssm_options, via_ssm_route
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..files import get_file_system_client
 from ..kubectl_helpers import kubectl_could_not_connect
 from ..output import format_file_system_table, get_output_formatter
@@ -43,8 +44,7 @@ def list_file_systems(config: Any, region: Any) -> None:
             formatter.print(file_systems)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list file systems: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list file systems: {e}") from e
 
 
 @files.command("get")
@@ -68,11 +68,11 @@ def get_file_system(config: Any, region: Any, fs_type: Any) -> None:
         if fs:
             formatter.print(fs)
         else:
-            formatter.print_error(f"No {fs_type.upper()} file system found in {region}")
-            sys.exit(1)
+            raise GCOError(f"No {fs_type.upper()} file system found in {region}")
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to get file system: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get file system: {e}") from e
 
 
 @files.command("access-points")
@@ -96,8 +96,7 @@ def list_access_points(config: Any, file_system_id: Any, region: Any) -> None:
         formatter.print(access_points)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list access points: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list access points: {e}") from e
 
 
 @files.command("ls")
@@ -182,9 +181,10 @@ def list_storage_contents(
             else:
                 formatter.print_warning("Directory is empty")
         else:
-            formatter.print_error(result["message"])
-            sys.exit(1)
+            raise GCOError(result["message"])
 
+    except GCOError:
+        raise
     except Exception as e:
         formatter.print_error(f"Failed to list storage contents: {e}")
         if not via_ssm and kubectl_could_not_connect(str(e)):

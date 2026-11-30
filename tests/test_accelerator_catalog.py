@@ -1,4 +1,9 @@
-"""Deterministic accelerator catalog and Karpenter maintenance policy tests."""
+"""Deterministic accelerator maintenance guard: real-repository success,
+deprecated/end-of-life NodePool rejection with exact replacements, newer
+unreferenced generation advice naming affected pools, and exact
+catalog/`cdk.json`/`ConfigLoader` watch-list synchronization. Online EC2
+discovery is intentionally outside pytest.
+"""
 
 from __future__ import annotations
 

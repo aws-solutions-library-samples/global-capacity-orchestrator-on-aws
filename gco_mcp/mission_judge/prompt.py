@@ -29,8 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from mission.untrusted import untrusted_block
-
+from ..mission.untrusted import untrusted_block
 from .rubric import RUBRIC
 
 # Maximum characters of recent progress context folded into the prompt. An

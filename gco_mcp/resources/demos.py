@@ -1,7 +1,7 @@
 """Demo and walkthrough resources (demos:// scheme) for the GCO MCP server."""
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 DEMO_DIR = PROJECT_ROOT / "demo"
 _DEMO_EXTENSIONS = {".md", ".sh"}

@@ -1,4 +1,9 @@
-"""Direct behavioral tests for the gated swarm MCP tools.
+"""Direct behavioral tests for the gated swarm MCP tools. Direct offline
+behavior of the six gated swarm MCP tools against an isolated
+`FilesystemBackend` — start validation and persistence, registry metadata,
+stable lookup/status/list/abort envelopes, bounded iterate result/error
+mapping, and sampled-plan success with deterministic fallback; no MCP
+transport, AWS call, live sampler, or child process.
 
 The module is re-imported under the feature flag for each test and uses an
 isolated filesystem backend.  No MCP transport, AWS call, sampling backend, or
@@ -19,12 +24,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
-from mission import state as mission_state
-from mission.state import FilesystemBackend
-from mission.types import SCHEMA_VERSION
+import gco_mcp.run_mcp as run_mcp
+from gco_mcp.mission import state as mission_state
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import SCHEMA_VERSION
 
 _TOOL_NAMES = (
     "swarm_start",
@@ -43,8 +46,8 @@ def _strip_registrations() -> None:
 
 
 def _drop_module() -> None:
-    sys.modules.pop("tools.swarm", None)
-    package = sys.modules.get("tools")
+    sys.modules.pop("gco_mcp.tools.swarm", None)
+    package = sys.modules.get("gco_mcp.tools")
     if package is not None and hasattr(package, "swarm"):
         delattr(package, "swarm")
 
@@ -60,14 +63,14 @@ def tools_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path / "tasks"))
     _strip_registrations()
     _drop_module()
-    module = importlib.import_module("tools.swarm")
+    module = importlib.import_module("gco_mcp.tools.swarm")
     registered = SimpleNamespace(name="find_docs", tags={"safe"}, description="Find documentation")
     monkeypatch.setattr(module.mcp, "_list_tools", AsyncMock(return_value=[registered]))
     yield module
     _strip_registrations()
     _drop_module()
     os.environ["GCO_ENABLE_SWARM"] = "false"
-    importlib.import_module("tools.swarm")
+    importlib.import_module("gco_mcp.tools.swarm")
     _strip_registrations()
     mission_state._BACKEND_INSTANCE = previous
 

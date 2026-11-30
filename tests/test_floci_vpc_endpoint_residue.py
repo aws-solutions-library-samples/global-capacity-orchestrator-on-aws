@@ -1,4 +1,10 @@
-"""Floci layer: deleted-VPC-endpoint acceptance against real EC2 answers.
+"""Floci layer: deleted-VPC-endpoint acceptance against real EC2 answers. Floci
+emulator layer: `ownership/vpc_endpoints._strip_deleted_vpc_endpoints` against
+a real S3 gateway endpoint in a throwaway VPC — kept while EC2 reports it
+`available`, stripped with evidence after `DeleteVpcEndpoints` on EC2's genuine
+`InvalidVpcEndpointId.NotFound` (the code the unit tests can only transcribe),
+a never-issued endpoint id accepted as absent, and foreign-account /
+other-Region / non-endpoint ARNs left untouched without consulting EC2.
 
 ``scripts/live_release_validation/ownership/vpc_endpoints.py`` decides whether a
 Tagging-API record of a gateway endpoint is stale (the index lags deletion by

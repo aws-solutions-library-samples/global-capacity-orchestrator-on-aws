@@ -1,4 +1,29 @@
-"""Behavior coverage for ``gco autopilot``.
+"""Behavior coverage for ``gco autopilot``. Three-engine `gco autopilot`
+behavior through `CliRunner` with install/exec boundaries mocked. Preserves
+explicit Claude Code default regressions (raw JSON MCP config, strict mode,
+pinned lazy install, plugins/imports, and transcript-aware resume) while
+covering Codex selection by flag/environment, the exact `@openai/codex@0.166.0`
+lazy install, official Amazon Bedrock TOML provider schema, canonical-only
+`xhigh` reasoning, model/region precedence and whitespace rejection, isolated
+`CODEX_HOME`, MCP environment conversion, Codex skills, Claude-only option
+refusals, dry-run/print-config side-effect isolation, native resume/passthrough
+argv, and engine-specific remediation errors; and the OpenCode mirror — the
+exact `opencode-ai@1.19.5` `--allow-scripts` lazy install, the generated
+`opencode.json` (the `amazon-bedrock/<model>` selector, the always-pinned
+`small_model` and its `--small-fast-model` override, autoupdate/share/ask-first
+permission floor, `local` MCP entries with a 60 s timeout, `skills.paths`), the
+Kimi K3 model-card declarations with geography labels and an empty declaration
+for catalogued models, the AWS-profile rule across every credential-source
+variable, `OPENCODE_CONFIG`/project-config/autoupdate environment isolation,
+`--continue`/`--session` resume mapping with the bare `--resume` refusal,
+utility-subcommand passthrough without session flags (and its refusal alongside
+a resume selector), native `--model`/`upgrade` rejection, and the
+malformed-MCP-entry errors of `build_opencode_config`. Also retains lockstep
+guards for the companion registry, `gco_mcp/README.md` tables (including the
+OpenCode `mcp` example), dependency-scan source literals for all three pins,
+the live-recorder contracts for Codex and OpenCode, and Claude/Codex/OpenCode
+parity across the root README, Quick Start, CLI/docs indexes, MCP setup guide,
+and wiki entry points.
 
 Everything is driven through :class:`click.testing.CliRunner` with the
 install/exec boundaries mocked, so no test installs npm packages, launches
@@ -76,11 +101,6 @@ _OPENCODE_CREDENTIAL_SOURCE_ENV = (
     "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
     "AWS_CONTAINER_CREDENTIALS_FULL_URI",
 )
-
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
 
 
 @pytest.fixture(autouse=True)
@@ -643,10 +663,8 @@ def test_enable_flag_set_matches_the_mcp_servers_own_registry() -> None:
 
     The CLI carries its own copy of the flag registry — it must not import
     the MCP package at runtime (installs don't guarantee ``gco_mcp`` on the
-    CLI's import path, and mypy maps the PEP 420 namespace file under two
-    module names when both trees are checked together). This guard is what
-    keeps the copies in lockstep: changing a flag in
-    ``gco_mcp/feature_flags.py`` without mirroring it in
+    CLI's import path). This guard is what keeps the copies in lockstep:
+    changing a flag in ``gco_mcp/feature_flags.py`` without mirroring it in
     ``cli/autopilot.py`` fails here.
     """
     from cli.autopilot import known_gco_mcp_flags, resolve_mcp_flags
@@ -713,11 +731,10 @@ def test_cli_never_requires_the_mcp_package_at_runtime(tmp_path: Path) -> None:
 
     ``cli/`` and ``gco_mcp/`` are separate top-level trees: installs do not
     guarantee the MCP package is on the CLI's import path (the CI smoke run
-    proved it), and importing it from ``cli/`` also makes mypy map the
-    PEP 420 namespace file under two module names. This guard runs the
-    autopilot surfaces in a subprocess with ``gco_mcp`` imports blocked by
-    a meta-path hook, so any future runtime dependency fails the unit
-    shards immediately instead of only the CLI smoke job.
+    proved it). This guard runs the autopilot surfaces in a subprocess with
+    ``gco_mcp`` imports blocked by a meta-path hook, so any future runtime
+    dependency fails the unit shards immediately instead of only the CLI
+    smoke job.
     """
     script = textwrap.dedent(
         """

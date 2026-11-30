@@ -1,5 +1,9 @@
 """
-Pytest configuration and shared fixtures for GCO tests.
+Shared pytest fixtures and configuration. Also routes every `aws_cdk.App()`
+built without an `outdir` into a session-owned temp root and reaps each test's
+assemblies in the background: aws-cdk-lib otherwise leaves one
+`$TMPDIR/cdk.outXXXXXX` per App (~150 MB once synthesized) behind forever,
+which cost a full local run about 25 GiB
 
 This module provides common fixtures used across multiple test modules,
 including mock Kubernetes clients, sample manifests, and configuration objects.
@@ -7,7 +11,6 @@ including mock Kubernetes clients, sample manifests, and configuration objects.
 
 import os
 import shutil
-import sys
 import tempfile
 import threading
 from datetime import UTC, datetime
@@ -15,6 +18,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, NonCallableMock, patch
 
 import pytest
+from click.testing import CliRunner
 
 from gco.models import (
     ClusterConfig,
@@ -302,15 +306,10 @@ def _no_leaked_mock_boto3_default_session():
 # themselves, which nests over this one and wins).
 
 
-_GCO_MCP_PATH = str(PROJECT_ROOT / "gco_mcp")
-
-
 @pytest.fixture(autouse=True)
 def _no_real_mission_memory():
-    if _GCO_MCP_PATH not in sys.path:
-        sys.path.insert(0, _GCO_MCP_PATH)
-    from mission import _engine_factory as _factory
-    from mission import deployment as _deployment
+    from gco_mcp.mission import _engine_factory as _factory
+    from gco_mcp.mission import deployment as _deployment
 
     # ``gco mission`` / ``gco swarm`` store the CLI's project and global
     # Region process-wide (mission.deployment.configure); a CLI test must
@@ -745,3 +744,14 @@ def valid_cdk_context():
         },
         "tags": {"Environment": "test", "Project": "gco"},
     }
+
+
+# ============================================================================
+# CLI Fixtures
+# ============================================================================
+
+
+@pytest.fixture
+def runner() -> CliRunner:
+    """A Click test runner for invoking CLI commands in-process."""
+    return CliRunner()

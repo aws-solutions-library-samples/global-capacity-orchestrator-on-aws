@@ -11,9 +11,11 @@ keep. It is a local operator process, like
 3. The harness deploys the previous release from a private clone with that release's own `gco`, runs that `gco upgrade` to the checked-out commit, verifies the result, destroys everything, and writes local JSON and Markdown reports.
 4. The developer reviews the result locally and posts a sanitized summary on the pull request.
 
-There is no GitHub Actions workflow for it; CI runs only the offline tests of
-the harness. This document is the operator runbook. The developer guide is
+There is no GitHub Actions workflow for the live run; CI runs the offline tests
+of the harness. This document is the operator runbook. The developer guide is
 [`scripts/upgrade_validation/README.md`](../scripts/upgrade_validation/README.md).
+
+One part of the validation runs offline as well, on every push and every pull request that changes code: the [upgrade compatibility check](#upgrade-compatibility-check), which finds a module of this commit that the previous release's `gco upgrade` could not load.
 
 ## Table of Contents
 
@@ -23,6 +25,7 @@ the harness. This document is the operator runbook. The developer guide is
 - [Local Prerequisites](#local-prerequisites)
 - [Run It](#run-it)
 - [Which Code Each Release Contributes](#which-code-each-release-contributes)
+- [Upgrade Compatibility Check](#upgrade-compatibility-check)
 - [Reports and Pull Request Evidence](#reports-and-pull-request-evidence)
 - [Interruption, Resume, and Recovery](#interruption-resume-and-recovery)
 
@@ -34,7 +37,7 @@ one, in addition to live release validation:
 - stack names, the split between the control plane and the regional stacks, or anything a stack retains;
 - how the control plane's shared state is stored (the DynamoDB tables, the buckets, the image registry);
 - cdk.json keys a previous release's configuration must still deploy with;
-- the teardown and deploy orchestration in `cli/stacks.py`, or the upgrade engine in `cli/upgrade.py` (see [Which Code Each Release Contributes](#which-code-each-release-contributes)).
+- the teardown and deploy orchestration in `cli/stacks/`, or the upgrade engine in `cli/upgrade.py` (see [Which Code Each Release Contributes](#which-code-each-release-contributes)).
 
 A pull request that changes none of these does not need it. Record the decision
 in the pull request like the live-validation one.
@@ -82,7 +85,7 @@ Actions run in registry order. Selecting one action includes its dependencies.
 |---|---|---|
 | `preflight` | None | The live release preflight, then the base release: its tag still names the pinned commit, the checkout descends from it, its cdk.json deploys the same project and Regions, and git, node, and npm are on `PATH` with the free-space floor met on the workspace volume. On resume, first adopts what an interrupted phase left |
 | `baseline` | `preflight` | Capture protected CloudFormation and ECR state and every regional Region's Transaction Search state, as the release harness does |
-| `prepare` | `preflight` | Build the private workspace (a mirror sharing objects with your repository, a clone at the base tag, a venv with the base `gco` installed editable with the `cdk` extra pinned by that release's lock file, and its `npm ci`), write the run tag and the run-scoped context into the clone's cdk.json, and synthesize the base app: its stacks must be exactly this checkout's targets, all carrying the run tag, and nothing but cdk.json may change in the clone |
+| `prepare` | `preflight` | Build the private workspace (a mirror sharing objects with your repository, a clone at the base tag, a venv with the base `gco` installed editable with the `cdk` extra pinned by that release's lock file, and its `npm ci`), write the run tag and the run-scoped context into the clone's cdk.json, and synthesize the base app: its stacks must be exactly this checkout's targets, all carrying the run tag, and nothing but cdk.json may change in the clone. Then run the [upgrade compatibility check](#upgrade-compatibility-check) with the clone as the previous release and the venv's Python as its interpreter: any problem fails the action, with the problems in its message, before anything is deployed, and the action's details record the result |
 | `deploy` | `baseline`, `prepare` | Require every ECR repository either release's image mirror copies into to be in the baseline, run the base release's `gco stacks deploy-all`, adopt every stack it created by run tag, checkpoint the retained EKS keys and log groups, and require every target stack deployed and owned |
 | `sentinels` | `deploy` | Create a job template through the base release's API, waiting for the API to answer |
 | `upgrade` | `sentinels` | Tag the candidate in the private mirror, require `gco upgrade --check` to plan exactly this upgrade (the target, an editable install, a control-plane and workload split covering the targets), checkpoint the base generation's retained resources, run the base release's `gco upgrade --yes --skip-container`, and adopt the stacks it recreated |
@@ -110,7 +113,9 @@ The [live release validation prerequisites](LIVE_RELEASE_VALIDATION.md#local-pre
 plus:
 
 - `git`, `node`, and `npm` on `PATH` (the base release's CDK CLI is installed from its own lock file);
-- when the base release and the candidate pin different npm versions (the `packageManager` field of `package.json`), an `npm` on `PATH` that runs whichever version the current checkout pins. Each release packages its streaming Lambda only with its own exact pin, and the harness runs every phase under one `PATH`, so a single npm fails one side: the base app's synth, or its `gco upgrade` packaging the candidate. A small wrapper that reads the nearest `package.json` carrying `packageManager` and execs the matching npm (each installed with `npm install --global --prefix <dir> npm@<version>`) covers both;
+- when the base release and the candidate pin different npm versions (the `packageManager` field of `package.json`), an `npm` on `PATH` that runs whichever version the current checkout pins.
+  Each release packages its streaming Lambda only with its own exact pin, and the harness runs every phase under one `PATH`, so a single npm fails one side: the base app's synth, or its `gco upgrade` packaging the candidate.
+  A small wrapper that reads the nearest `package.json` carrying `packageManager` and execs the matching npm (each installed with `npm install --global --prefix <dir> npm@<version>`) covers both;
 - network access to PyPI and the npm registry for the base release's toolchain;
 - the free-space floor on the workspace volume as well: the workspace holds a clone of the base release (about 150 MB), its venv (about 750 MB), and its `node_modules`, and the base deploy and the upgrade build container images.
 
@@ -145,9 +150,33 @@ checkout, the reinstall, and the stack cycle, while the app, charts, and
 manifests the redeploy synthesizes are the checked-out commit's. So:
 
 - a change to the app, the stacks, or what they retain is validated by this run;
-- a change to `cli/upgrade.py` or `cli/stacks.py`'s orchestration is validated by the *next* release's run, when this commit is the base. Until then its offline tests are the evidence.
+- a change to `cli/upgrade.py` or to the orchestration in `cli/stacks/` is validated by the *next* release's run, when this commit is the base. Until then its offline tests are the evidence.
 
 The version file is not evidence: the harness verifies the upgrade by commit.
+
+## Upgrade Compatibility Check
+
+`gco upgrade` checks the new release out into the tree the base release's `gco` runs from, and that process keeps running.
+The modules it has already imported stay in memory at the base release, and a module it imports later, from inside a function, is read from the new release's files.
+So a module of this commit that the upgrade loads may only import names that the base release's modules already have, and the calls between the two sides must still bind.
+Upgrade validation from v9.4.0 failed on this after 90 minutes, in the stack cycle and with the regional stacks already destroyed: `cannot import name 'project_cdk_json' from 'cli.config'`.
+
+`python -m scripts.upgrade_validation.compat` finds that kind of break in seconds, with no AWS access and no network.
+It starts the base release's CLI the way `gco upgrade --yes` starts it, follows the code the upgrade can run from there, and reports each problem with its file and line, for example:
+
+```text
+cli/_image_mirror.py:259: imports 'project_cdk_json' from cli.config, which the previous release's cli.config does not have (loaded from the previous release's cli/stacks.py:5093)
+```
+
+A line marked `(previous release)` is in the base release's code: what it imports or calls there is what this commit has to keep.
+
+It runs in two places:
+
+- `prepare` runs it with the base clone and its venv, so a problem stops the run before the base deploy;
+- the `unit:cli:upgrade-compat` CI job runs it against the newest release tag on every push and every pull request that changes code, with the candidate's interpreter on both sides (see [.github/CI.md](../.github/CI.md#upgrade-compatibility)).
+
+It cannot see behavior changes, reads of a module's attributes without a call, the arguments of method calls on objects, imports made with `importlib`, or third-party packages, which the base release keeps in memory at the versions it imported.
+A clean check is therefore not a substitute for this run; the developer guide's [section on the check](../scripts/upgrade_validation/README.md#the-upgrade-compatibility-check) has the details, and [CONTRIBUTING.md](../CONTRIBUTING.md#code-the-previous-release-loads-during-an-upgrade) the rule for contributors.
 
 ## Reports and Pull Request Evidence
 

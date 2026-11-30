@@ -1,4 +1,13 @@
-"""Floci-backed integration tests for the ``gco vector`` CLI core.
+"""Floci-backed integration tests for the ``gco vector`` CLI core. Floci
+emulator layer: the `gco vector` CLI core (`cli/vector_store.py`, only Bedrock
+stubbed) run exactly as an operator runs it — SSM name discovery under a
+per-test project namespace, corpus uploads landing in a real bucket, the
+`--wait` chunk count through a genuine server-side `FilterExpression`, `status`
+against a real table description (an index-less table degrades to NOT_VISIBLE,
+never a KeyError; a real index reports ACTIVE), the ParameterNotFound →
+unavailable mapping over the wire, and real `SearchVectors` (distance ranking,
+plain projected dicts without the vector, the aliased `source` filter, and a
+backfilling index mapped to unavailable).
 
 :class:`cli.vector_store.VectorStoreClient` runs here exactly as it does
 for an operator: SSM discovery, S3 corpus uploads, and DynamoDB reads

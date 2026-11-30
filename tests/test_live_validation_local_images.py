@@ -1,6 +1,12 @@
 """
-Tests for scripts/live_release_validation/cleanup/local_images.py — the local
-CDK asset image prune the deploy action runs after publishing.
+`scripts/live_release_validation/cleanup/local_images.py`: The local CDK asset
+image prune the deploy action runs after publishing, against a recorded fake
+runtime: exactly the `cdkasset-<hash>` tags (any registry form) and
+`cdk-<qualifier>-container-assets-<account>-<region>` ECR references are
+removed, once per shared image id, everything else in the local store is
+untouched, dangling build layers are pruned, and a missing runtime, a failing
+command, or an unexpected exception becomes deploy evidence rather than a
+failure.
 
 Every runtime command is a recorded fake: the tests pin which image references
 count as CDK assets (the ``cdkasset-<hash>`` tag in either registry form and the

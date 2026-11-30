@@ -1,4 +1,7 @@
-"""Tests for the ephemeral SSM bastion lifecycle (cli/ephemeral_bastion.py).
+"""The ephemeral SSM bastion lifecycle (`cli/ephemeral_bastion.py`): validated
+`aws` CLI argv builders with orphan safeguards (IMDSv2, shutdown-terminate,
+self-terminate user-data, `gco:ephemeral` tags), network/AMI discovery, and the
+atomic create/destroy lifecycle, with the AWS CLI shell-out mocked.
 
 The pure argv builders and parsers are the security-relevant seam (list form,
 validated inputs, no shell), so they are tested directly. The runtime wrappers

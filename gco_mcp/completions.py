@@ -26,25 +26,25 @@ _MAX_COMPLETIONS = 100
 
 
 def _doc_names() -> list[str]:
-    from resources.docs import DOC_METADATA
+    from .resources.docs import DOC_METADATA
 
     return sorted(DOC_METADATA)
 
 
 def _package_names() -> list[str]:
-    from resources.docs import PACKAGE_DOC_METADATA
+    from .resources.docs import PACKAGE_DOC_METADATA
 
     return sorted(PACKAGE_DOC_METADATA)
 
 
 def _example_names() -> list[str]:
-    from resources.docs import EXAMPLE_METADATA
+    from .resources.docs import EXAMPLE_METADATA
 
     return sorted(EXAMPLE_METADATA)
 
 
 def _example_categories() -> list[str]:
-    from resources.docs import EXAMPLE_METADATA
+    from .resources.docs import EXAMPLE_METADATA
 
     categories = {
         str(meta.get("category", "")) for meta in EXAMPLE_METADATA.values() if meta.get("category")
@@ -53,7 +53,7 @@ def _example_categories() -> list[str]:
 
 
 def _doc_topics() -> list[str]:
-    from resources.docs import DOC_METADATA
+    from .resources.docs import DOC_METADATA
 
     topics: set[str] = set()
     for meta in DOC_METADATA.values():
@@ -64,13 +64,13 @@ def _doc_topics() -> list[str]:
 
 
 def _adr_ids() -> list[str]:
-    from resources.docs import _adr_record_files
+    from .resources.docs import _adr_record_files
 
     return [path.stem for path in _adr_record_files()]
 
 
 def _config_filenames() -> list[str]:
-    from resources.source import _CONFIG_FILES
+    from .resources.source import _CONFIG_FILES
 
     return sorted(_CONFIG_FILES)
 

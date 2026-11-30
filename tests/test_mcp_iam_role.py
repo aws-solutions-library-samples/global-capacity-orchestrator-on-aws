@@ -1,5 +1,20 @@
 """
-The MCP server role (``McpServerRole``) on the regional stack.
+The MCP server role (`McpServerRole`, `GCO_MCP_ROLE_ARN`) on one regional-stack
+synthesis: exactly the statements `gco/stacks/mcp_role_permissions.py` derives
+from the default MCP tools (GCO API invoke per API Region, job queues per
+workload Region, project-scoped stack/parameter/cluster/repository/log-group
+reads, the model bucket listing, the capacity-history query, the
+inference-endpoints scan `images_orphans` makes (recorded from the code's own
+DynamoDB call) and the record reads, read-only calls without resource scoping),
+reads only besides the GCO API, job submission, Bedrock and Logs Insights
+queries, no role assumption or pass; every default inference tool and the
+`gco://inference/{endpoint_name}` resource run in-process on moto (an `acme`
+deployment) with their DynamoDB calls recorded: a tool the role covers makes
+only granted calls, and each tool listed outside the role makes a `PutItem` or
+`UpdateItem` the role does not grant; the account trust policy; the EKS access
+entry (view policy plus the group `02-rbac.yaml` binds to node and NodePool
+reads); nothing with `mcp_server.enabled=false`; and that every default tool
+the role leaves out is registered and named in gco_mcp/README.md.
 
 With ``GCO_MCP_ROLE_ARN`` set, the MCP server and every ``gco``/``kubectl``
 process it starts run as this role, so it must grant what the default
@@ -61,7 +76,7 @@ def _synth(app: cdk.App, construct_id: str) -> assertions.Template:
 
     config = regional_fixtures.MockConfigLoader(app)
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",
@@ -589,13 +604,11 @@ class TestInferenceToolsUnderTheRole:
 
         import cli.config
         import gco.services.inference_store as inference_store
+        import gco_mcp.run_mcp as run_mcp
         from cli.aws_client import GCOAWSClient
         from cli.main import cli as gco_cli
-
-        sys.path.insert(0, str(REPO_ROOT / "gco_mcp"))
-        import cli_runner
-        import run_mcp
-        from resources import inference as inference_resource
+        from gco_mcp import cli_runner
+        from gco_mcp.resources import inference as inference_resource
 
         (tmp_path / "cdk.json").write_text(json.dumps(_ACME_CDK), encoding="utf-8")
         monkeypatch.chdir(tmp_path)
@@ -658,10 +671,7 @@ class TestInferenceToolsUnderTheRole:
                 monkeypatch.setattr(inference_store.boto3, "resource", real_resource)
             return calls, exit_codes, output
 
-        try:
-            yield run
-        finally:
-            sys.path.remove(str(REPO_ROOT / "gco_mcp"))
+        return run
 
     def _granted(self, call: tuple[str, str, str]) -> bool:
         operation, region, table = call
@@ -701,7 +711,7 @@ class TestInferenceToolsUnderTheRole:
 
 
 _DEFAULT_TOOLS = (
-    "import asyncio, json, sys; sys.path.insert(0, 'gco_mcp'); import run_mcp; "
+    "import asyncio, json; import gco_mcp.run_mcp as run_mcp; "
     "print(json.dumps(sorted(t.name for t in asyncio.run(run_mcp.mcp._list_tools()))))"
 )
 

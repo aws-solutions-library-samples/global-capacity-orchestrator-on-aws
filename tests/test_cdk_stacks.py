@@ -1,5 +1,12 @@
 """
-CDK stack synthesis tests.
+CDK stack synthesis smoke tests — synthesizes Global, [API
+Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html),
+Monitoring, and Regional stacks against a `MockConfigLoader` (no `cdk.json`, no
+boto3) and asserts the resulting
+[CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html)
+templates contain the expected resources, outputs, and cross-stack
+dependencies. Catches construct-wiring breakage after refactors without needing
+a real AWS environment.
 
 Synthesizes each GCO CDK stack (Global, API Gateway, Monitoring, Regional)
 against a MockConfigLoader that returns hand-crafted ConfigLoader values

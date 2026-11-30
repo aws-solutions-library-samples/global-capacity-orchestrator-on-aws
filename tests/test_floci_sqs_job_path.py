@@ -1,4 +1,10 @@
-"""Floci layer: the SQS job path with production queue wiring.
+"""Floci layer: the SQS job path with production queue wiring. Floci emulator
+layer: `queue_processor.process_one_message` against a production-shaped
+main-queue + DLQ redrive pair — clean empty poll, full consume-and-delete with
+only the K8s apply boundary patched, and the security-critical retention path:
+a policy-rejected job is never acknowledged and, after `maxReceiveCount`
+receives, the server's redrive moves the exact payload to the DLQ while the
+main queue stops serving it.
 
 ``integration:docker:queue-processor`` already proves the container consumes
 one message against a moto server. This module covers what that job cannot:

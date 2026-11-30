@@ -1,5 +1,9 @@
 """
-Additional CLI coverage tests aimed at edge cases and error paths.
+Additional CLI coverage tests aimed at edge cases and error paths. Edge-case
+CLI branches the other suites don't reach — pod-logs success / empty / error
+paths with container selection, error handling in command handlers, formatter
+interaction matrix. Mocks `get_job_manager` and `get_output_formatter` from the
+command modules so Click wiring is also exercised.
 
 Complements the other test_cli_* files by exercising less common
 branches: pod-logs success/empty/error paths with container
@@ -11,15 +15,7 @@ Click wiring is also exercised.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-from click.testing import CliRunner
-
-
-@pytest.fixture
-def runner():
-    """Create a CLI runner."""
-    return CliRunner()
-
+from tests._cli_results import error_messages
 
 # =============================================================================
 # Pod Logs Command Tests
@@ -93,7 +89,7 @@ class TestPodLogsCommand:
                 ["pod-logs", "my-job", "my-job-abc123", "-r", "us-east-1"],
             )
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called()
+            assert error_messages(result, mock_fmt)
 
     def test_pod_logs_with_container(self, runner):
         """Test pod-logs command with container option."""
@@ -306,7 +302,9 @@ class TestFsxEnableCommand:
                 ["fsx", "enable", "-y", "--storage-capacity", "500"],
             )
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called_with("Storage capacity must be at least 1200 GiB")
+            assert (
+                error_messages(result, mock_fmt)[-1] == "Storage capacity must be at least 1200 GiB"
+            )
 
     def test_fsx_enable_with_import_path(self, runner):
         """Test FSx enable command with import path."""
@@ -404,7 +402,7 @@ class TestJobsCommandsEdgeCases:
 
             result = runner.invoke(jobs, ["metrics", "my-job", "-r", "us-east-1"])
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called()
+            assert error_messages(result, mock_fmt)
 
     def test_jobs_bulk_delete_success(self, runner):
         """Test jobs bulk-delete command success."""
@@ -443,4 +441,4 @@ class TestJobsCommandsEdgeCases:
 
             result = runner.invoke(jobs, ["bulk-delete", "-r", "us-east-1", "-y"])
             assert result.exit_code == 1
-            mock_fmt.print_error.assert_called()
+            assert error_messages(result, mock_fmt)

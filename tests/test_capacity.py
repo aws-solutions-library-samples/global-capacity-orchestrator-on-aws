@@ -15,6 +15,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import DEFAULT, MagicMock, patch
 
+from tests._aws import client_error
+
 
 def _serve_spot_history_pages(ec2: MagicMock) -> None:
     """Serve ``ec2.describe_spot_price_history`` through its paginator.
@@ -3142,11 +3144,8 @@ class TestCapacityBlockTrend:
 
     @staticmethod
     def _refusal(message: str):
-        from botocore.exceptions import ClientError
-
-        return ClientError(
-            {"Error": {"Code": "InvalidParameterValue", "Message": message}},
-            "DescribeCapacityBlockOfferings",
+        return client_error(
+            "InvalidParameterValue", message=message, operation="DescribeCapacityBlockOfferings"
         )
 
     def test_latest_accepted_end_date_is_parsed_from_the_live_refusal(self):

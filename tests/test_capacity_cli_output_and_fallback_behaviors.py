@@ -27,13 +27,12 @@ from cli.commands.capacity_cmd import (
 )
 from cli.config import GCOConfig
 from gco.bedrock import BEDROCK_FTU_FORM_ERROR_CODE, BEDROCK_FTU_REMEDIATION
+from tests._aws import client_error
+from tests._cli_results import error_messages
 
 
 def _ftu_error() -> ClientError:
-    return ClientError(
-        {"Error": {"Code": BEDROCK_FTU_FORM_ERROR_CODE, "Message": "form required"}},
-        "Converse",
-    )
+    return client_error(BEDROCK_FTU_FORM_ERROR_CODE, message="form required", operation="Converse")
 
 
 def _config(output_format: str = "table") -> GCOConfig:
@@ -55,7 +54,7 @@ def test_ai_recommend_renders_first_time_use_remediation() -> None:
         result = CliRunner().invoke(capacity, ["ai-recommend"], obj=_config())
 
     assert result.exit_code == 1
-    formatter.print_error.assert_called_once_with(BEDROCK_FTU_REMEDIATION)
+    assert error_messages(result, formatter) == [BEDROCK_FTU_REMEDIATION]
 
 
 def test_reservation_check_machine_output_forwards_the_complete_report() -> None:
@@ -180,7 +179,7 @@ def test_create_reservation_machine_output_and_unexpected_failure_paths() -> Non
     ):
         failed = CliRunner().invoke(capacity, arguments, obj=_config())
     assert failed.exit_code == 1
-    assert "unexpected create failure" in formatter.print_error.call_args.args[0]
+    assert "unexpected create failure" in error_messages(failed, formatter)[-1]
 
 
 def test_cancel_reservation_machine_output_and_unexpected_failure_paths() -> None:
@@ -212,7 +211,7 @@ def test_cancel_reservation_machine_output_and_unexpected_failure_paths() -> Non
     ):
         failed = CliRunner().invoke(capacity, arguments, obj=_config())
     assert failed.exit_code == 1
-    assert "unexpected cancel failure" in formatter.print_error.call_args.args[0]
+    assert "unexpected cancel failure" in error_messages(failed, formatter)[-1]
 
 
 def test_historical_enrichment_handles_generic_error_and_zero_samples() -> None:
@@ -321,7 +320,7 @@ def test_predict_capacity_renders_first_time_use_remediation() -> None:
         )
 
     assert result.exit_code == 1
-    formatter.print_error.assert_called_once_with(BEDROCK_FTU_REMEDIATION)
+    assert error_messages(result, formatter) == [BEDROCK_FTU_REMEDIATION]
 
 
 def test_traffic_dial_show_without_controller_state_skips_the_preface() -> None:
@@ -924,9 +923,7 @@ def test_commands_that_call_ec2_directly_expand_the_alias(
 
 
 def _resource_not_found() -> ClientError:
-    return ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "no table"}}, "Query"
-    )
+    return client_error("ResourceNotFoundException", message="no table", operation="Query")
 
 
 @pytest.mark.parametrize(

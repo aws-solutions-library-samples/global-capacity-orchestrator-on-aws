@@ -34,9 +34,12 @@
 
 ## Overview
 
-Global Capacity Orchestrator (GCO) is a multi-region Kubernetes platform built on AWS [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html), designed for AI/ML workload orchestration with GPU support; a Region can attach an [AWS PCS](PCS.md) Slurm cluster and a [SageMaker HyperPod](HYPERPOD.md) cluster whose instance groups join its EKS cluster as nodes. The AWS Solutions Library publishes it as [official AWS Solutions Guidance](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/), with an overview of its benefits and a summary of the reference architecture; this document is the detailed description of the system as it is built.
+Global Capacity Orchestrator (GCO) is a multi-region Kubernetes platform built on AWS [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html), designed for AI/ML workload orchestration with GPU support; a Region can attach an [AWS PCS](PCS.md) Slurm cluster and a [SageMaker HyperPod](HYPERPOD.md) cluster whose instance groups join its EKS cluster as nodes.
+The AWS Solutions Library publishes it as [official AWS Solutions Guidance](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/), with an overview of its benefits and a summary of the reference architecture; this document is the detailed description of the system as it is built.
 
-> **Looking for the *why*?** This document describes *what* the architecture is. The reasoning behind significant decisions — the trade-offs, the alternatives, and the context that forced each choice — is recorded in the [Architecture Decision Records](adr/README.md).
+> **Looking for the *why*?**
+> This document describes *what* the architecture is.
+> The reasoning behind significant decisions — the trade-offs, the alternatives, and the context that forced each choice — is recorded in the [Architecture Decision Records](adr/README.md).
 
 ## Components
 
@@ -103,7 +106,10 @@ Each region contains:
 - Registered with Global Accelerator when the deployment partition is `aws`, and recorded in the global-region SSM registry in every partition
 - Routes `/api/v1/*` and `/inference/*` through authenticated platform services via the shared `HTTPRoute`
 - Ownership is verified by account, region, load-balancer type/scheme, EKS cluster tags, and the exact `gco.aws/gateway` ownership tag before a regional proxy forwards traffic
-- Terminates private-root TLS, then re-encrypts target traffic to TLS-only proxy sidecars on pod port 8443 with HTTPS `/healthz` target-group checks. Each sidecar (`gco.services.tls_proxy`, the same image as its application, running on uvloop) hot-reloads its projected leaf in place — the listener is bound once and every handshake is routed to the currently active keypair, so rotation never refuses a connection or drops a stream — and forwards only over pod loopback. The leaves come from the cluster's [internal CA](#in-cluster-tls), but ALB does not validate target certificates. HMAC proves trusted-proxy key possession and request integrity on protected paths, while API Gateway IAM authenticates the original caller.
+- Terminates private-root TLS, then re-encrypts target traffic to TLS-only proxy sidecars on pod port 8443 with HTTPS `/healthz` target-group checks.
+  Each sidecar (`gco.services.tls_proxy`, the same image as its application, running on uvloop) hot-reloads its projected leaf in place — the listener is bound once and every handshake is routed to the currently active keypair, so rotation never refuses a connection or drops a stream — and forwards only over pod loopback.
+  The leaves come from the cluster's [internal CA](#in-cluster-tls), but ALB does not validate target certificates.
+  HMAC proves trusted-proxy key possession and request integrity on protected paths, while API Gateway IAM authenticates the original caller.
 
 **Regional API Gateway Bridge** (separate stack)
 
@@ -219,7 +225,8 @@ rendered as spec sheets and as the interaction diagram in
 - `gco-inference-monitor-sa`: Inference-namespace reconciliation permissions, `get` and `update` on its one pre-created election Lease (`inference-monitor-leader`, no `create`), and its own IAM role: read, update and delete on the inference endpoints table (no create; the CLI creates endpoints) and the regional bucket's `/name` discovery parameter for the Mooncake cold tier
 - `gco-inference-proxy-sa`: Exact AWS secret/endpoint-read access and no Kubernetes RBAC binding
 - `gco-cost-monitor-sa`: Cost report bucket write access only; no Kubernetes RBAC binding
-- `gco-service-account`: General job and inference workload identity in `gco-jobs` and `gco-inference`. Its role has no access to the jobs or inference endpoints tables, so a submitted pod cannot rewrite queue or endpoint state
+- `gco-service-account`: General job and inference workload identity in `gco-jobs` and `gco-inference`.
+  Its role has no access to the jobs or inference endpoints tables, so a submitted pod cannot rewrite queue or endpoint state
 
 ### 5. Lambda Layer
 
@@ -256,7 +263,8 @@ rendered as spec sheets and as the interaction diagram in
   - [trust-manager](https://cert-manager.io/docs/trust/trust-manager/) when MLflow deploys (it publishes the internal CA to MLflow's clients)
   - Slurm/Slinky and [YuniKorn](https://yunikorn.apache.org/) only when their opt-in flags are enabled
   - outside Kubernetes, an [AWS PCS](PCS.md) Slurm cluster the regional stack creates (or connects to) when `pcs.enabled` is on: the API pod reaches its controller's slurmrestd over the regional VPC, and the managed cluster's compute nodes mount the regional EFS and FSx file systems
-  - a [SageMaker HyperPod](HYPERPOD.md) cluster the regional stack creates when `hyperpod.enabled` is on, orchestrated by the EKS cluster itself: its instance groups join as nodes (labelled `gco.aws/capacity-provider=hyperpod`, tainted so only work that asks for them lands there, fronted by the `gco-hyperpod` Kueue queue), with HyperPod's health-monitoring agent on every node and the NVIDIA device plugin pinned to them
+  - a [SageMaker HyperPod](HYPERPOD.md) cluster the regional stack creates when `hyperpod.enabled` is on, orchestrated by the EKS cluster itself:
+    its instance groups join as nodes (labelled `gco.aws/capacity-provider=hyperpod`, tainted so only work that asks for them lands there, fronted by the `gco-hyperpod` Kueue queue), with HyperPod's health-monitoring agent on every node and the NVIDIA device plugin pinned to them
   - kube-prometheus-stack when cluster observability is enabled
   - OpenCost when cost monitoring is enabled (after kube-prometheus-stack,
     whose [Prometheus](https://prometheus.io/docs/introduction/overview/) Operator CRDs its ServiceMonitor needs)
@@ -335,7 +343,9 @@ GCO synthesizes five [cdk-nag](https://github.com/cdklabs/cdk-nag) policy-valida
 - **PCI DSS 3.2.1**: Payment card industry standards
 - **Serverless**: Best practices for serverless architectures
 
-The rule packs run during `cdk synth` and deployment. They are automated control checks, not certifications. Acknowledgments are documented in `gco/stacks/nag_suppressions.py` with a scoped reason for each accepted finding.
+The rule packs run during `cdk synth` and deployment.
+They are automated control checks, not certifications.
+Acknowledgments are documented in `gco/stacks/nag_suppressions.py` with a scoped reason for each accepted finding.
 
 ### Network Security
 
@@ -365,7 +375,9 @@ Every client inside the regional VPC that calls the private Kubernetes API, and 
 | HyperPod nodes (`hyperpod.enabled`) | `<project>-hyperpod-sg-<region>` | All traffic from that group (`gco/stacks/hyperpod_cluster.py`) |
 | An instance you name with `--via-ssm <instance-id>`, a Client VPN endpoint, a VPC-attached CI runner | Yours | None until you add one: attach the cluster security group (`ClusterSecurityGroupId` stack output) or add your group as a 443 ingress source on it |
 
-The other compute GCO runs in or beside the VPC does not call the Kubernetes API: the GA deregistration and drift-detection Lambdas run outside the VPC and call AWS APIs only; the regional API proxy and inference streaming proxy Lambdas call the internal ALB, whose security groups the AWS Load Balancer Controller manages; the ALB reaches the API pods on 8443 through the controller's backend security group rules; AWS PCS nodes run Slurm (the API pods reach `slurmrestd` instead); SageMaker Studio and EMR Serverless run in the analytics stack's own VPC. No stack creates CodeBuild projects.
+The other compute GCO runs in or beside the VPC does not call the Kubernetes API: the GA deregistration and drift-detection Lambdas run outside the VPC and call AWS APIs only; the regional API proxy and inference streaming proxy Lambdas call the internal ALB, whose security groups the AWS Load Balancer Controller manages;
+the ALB reaches the API pods on 8443 through the controller's backend security group rules; AWS PCS nodes run Slurm (the API pods reach `slurmrestd` instead); SageMaker Studio and EMR Serverless run in the analytics stack's own VPC.
+No stack creates CodeBuild projects.
 
 **In-cluster network isolation** (`lambda/kubectl-applier-simple/manifests/03-network-policies.yaml`, enforced on EKS Auto Mode by the network policy controller that `06-network-policy-controller.yaml` switches on — `cdk.json` `eks_cluster.network_policy_enforcement`, default `true` — and by Calico in the kind CI job):
 
@@ -375,13 +387,24 @@ The other compute GCO runs in or beside the VPC does not call the Kubernetes API
 | `gco-jobs` | Default deny from other namespaces; every pod in the namespace may reach every other pod on any port (distributed training, Ray, Volcano, Slurm, Kubeflow choose their own ports). Two operators are admitted from their own namespaces on one port each, because they drive their workloads through an in-pod API rather than the Kubernetes API: KubeRay to Ray head pods on the dashboard port (8265, RayJob status and RayService health) and, with Slurm enabled, Slinky to slurmrestd (6820, NodeSet reconciliation) | DNS, HTTPS to any destination (S3, DynamoDB, ECR, CloudWatch, Bedrock, model hubs, package indexes — GCO's own tables and shared bucket live in the global region, so a VPC-only rule could never carry the platform's traffic), the node's EKS Pod Identity Agent (`169.254.170.23:80`, where a `gco-service-account` pod obtains its AWS credentials), the in-VPC ranges from `vpc_endpoint_cidrs` on any port (Valkey, Aurora, EFS/FSx, VPC endpoints), plus the opt-in MLflow and Slurm client rules |
 | `gco-inference` | Default deny. Model pods (`gco.io/type: inference`) accept traffic only from the authenticated inference proxy, on their TLS sidecar's 8443, and from each other (Mooncake KV-transfer, PD proxy); the shared Mooncake master accepts model pods on its RPC and metadata ports. Any other pod in the namespace, such as a tenant Deployment whose pods do not carry `gco.io/type: inference`, accepts nothing until a NetworkPolicy admits its clients | Every pod in the namespace: DNS, HTTPS (model pulls, AWS APIs) and the node's EKS Pod Identity Agent; model pods also reach each other and the Mooncake master ports. Frameworks whose pods talk to each other on their own ports, such as Ray (RayService included), therefore belong in `gco-jobs` |
 
-Rules on probed ports name the port but no source: the ALB is not a pod and the kubelet probes from the node's host network, which no selector can express. DNS rules likewise allow port 53 to any destination because Auto Mode answers cluster DNS from a per-node service rather than CoreDNS pods. NetworkPolicies are additive, so an operator who needs a path GCO does not ship adds a policy rather than switching enforcement off.
+Rules on probed ports name the port but no source: the ALB is not a pod and the kubelet probes from the node's host network, which no selector can express.
+DNS rules likewise allow port 53 to any destination because Auto Mode answers cluster DNS from a per-node service rather than CoreDNS pods.
+NetworkPolicies are additive, so an operator who needs a path GCO does not ship adds a policy rather than switching enforcement off.
 
-One VPC CNI property shapes how egress rules and Services are written. The agent evaluates a pod's egress before kube-proxy translates a ClusterIP to a pod address, so an egress rule whose peers are pods admits the pods' addresses but not the ClusterIP in front of them; the network policy controller adds a Service's ClusterIP only when that Service's `spec.selector` matches the rule's `podSelector` (headless Services resolve to pod addresses and need nothing). Every ClusterIP Service GCO's inference monitor creates therefore carries `gco.io/type: inference` in its selector — the label the `allow-inference-proxy-to-inference` and `allow-inference-internal` peers select on — and a new egress rule that must reach a Service through its ClusterIP has to name a `podSelector` the Service's own selector satisfies (or admit the address range). Endpoints created before this label existed keep their old selector; re-deploying the endpoint refreshes it. The first live run with enforcement on found this the hard way: a healthy model pod answered the kubelet while the inference proxy's requests to its Service timed out.
+One VPC CNI property shapes how egress rules and Services are written.
+The agent evaluates a pod's egress before kube-proxy translates a ClusterIP to a pod address, so an egress rule whose peers are pods admits the pods' addresses but not the ClusterIP in front of them; the network policy controller adds a Service's ClusterIP only when that Service's `spec.selector` matches the rule's `podSelector` (headless Services resolve to pod addresses and need nothing).
+Every ClusterIP Service GCO's inference monitor creates therefore carries `gco.io/type: inference` in its selector — the label the `allow-inference-proxy-to-inference` and `allow-inference-internal` peers select on — and a new egress rule that must reach a Service through its ClusterIP has to name a `podSelector` the Service's own selector satisfies (or admit the address range).
+Endpoints created before this label existed keep their old selector; re-deploying the endpoint refreshes it.
+The first live run with enforcement on found this the hard way: a healthy model pod answered the kubelet while the inference proxy's requests to its Service timed out.
 
-A second property concerns timing. The VPC CNI attaches a new pod's policies in parallel with the pod's start and admits all of its traffic until they are in place (the agent's standard mode), so a pod's very first connections can go through paths its policies deny a moment later; the window is normally a few seconds. Auto Mode's NodeClass `networkPolicy: DefaultDeny` is the strict alternative, in which a new pod is denied everything until its policies attach, and it requires a policy for every pod the node runs — GCO does not set it. The live release validation's `network-posture` probes read their verdicts from the steady state rather than the first dial for this reason, and record the window when they see it.
+A second property concerns timing.
+The VPC CNI attaches a new pod's policies in parallel with the pod's start and admits all of its traffic until they are in place (the agent's standard mode), so a pod's very first connections can go through paths its policies deny a moment later; the window is normally a few seconds.
+Auto Mode's NodeClass `networkPolicy: DefaultDeny` is the strict alternative, in which a new pod is denied everything until its policies attach, and it requires a policy for every pod the node runs — GCO does not set it.
+The live release validation's `network-posture` probes read their verdicts from the steady state rather than the first dial for this reason, and record the window when they see it.
 
-**VPC endpoints** (`cdk.json` `vpc_endpoints`): each regional VPC gets free S3 and DynamoDB gateway endpoints by default, so the platform's largest data path (models, datasets, checkpoints, MLflow artifacts, cost reports) stays inside the VPC and off the NAT gateways' per-GB metering. Interface (PrivateLink) endpoints for STS, ECR, CloudWatch, SQS, SSM, Secrets Manager, KMS, EKS, EFS, Bedrock, and X-Ray (span export) are opt-in because they bill per AZ-hour. Cross-region calls to the global region's tables, buckets, and parameters still leave through the NAT gateways.
+**VPC endpoints** (`cdk.json` `vpc_endpoints`): each regional VPC gets free S3 and DynamoDB gateway endpoints by default, so the platform's largest data path (models, datasets, checkpoints, MLflow artifacts, cost reports) stays inside the VPC and off the NAT gateways' per-GB metering.
+Interface (PrivateLink) endpoints for STS, ECR, CloudWatch, SQS, SSM, Secrets Manager, KMS, EKS, EFS, Bedrock, and X-Ray (span export) are opt-in because they bill per AZ-hour.
+Cross-region calls to the global region's tables, buckets, and parameters still leave through the NAT gateways.
 
 ### In-cluster TLS
 
@@ -684,8 +707,10 @@ What the fence does not cover:
 
 - **At Rest**: EBS volumes and EFS encrypted with AWS KMS
 - **Client and AWS API Transit**: AWS-managed TLS protects API Gateway and AWS service API connections; aggregator-to-regional-API calls also require SigV4
-- **Private Backend Transit**: In `aws`, global proxy → Global Accelerator → ALB uses deployment-local private-root TLS; in every partition, regional VPC proxy → ALB uses the same trust and explicit `backend.<project>.gco.internal` SNI/hostname verification. Global Accelerator is Layer 4 and does not terminate TLS.
-- **Workload Target Transit**: The ALB terminates its private-root client connection and re-encrypts every target hop to cert-manager-backed HTTPS listeners on health-monitor, manifest-processor, and inference-proxy. ALB target TLS encrypts traffic but does not validate target certificates and is not mTLS.
+- **Private Backend Transit**: In `aws`, global proxy → Global Accelerator → ALB uses deployment-local private-root TLS; in every partition, regional VPC proxy → ALB uses the same trust and explicit `backend.<project>.gco.internal` SNI/hostname verification.
+  Global Accelerator is Layer 4 and does not terminate TLS.
+- **Workload Target Transit**: The ALB terminates its private-root client connection and re-encrypts every target hop to cert-manager-backed HTTPS listeners on health-monitor, manifest-processor, and inference-proxy.
+  ALB target TLS encrypts traffic but does not validate target certificates and is not mTLS.
 - **In-cluster Transit**: Every in-cluster hop GCO owns (to the cost monitor, OpenCost, model endpoints, prefill/decode, Grafana's admin API, the MLflow tracking server, and the GCO metrics scrapes) is HTTPS verified against the cluster's internal CA; see [In-cluster TLS](#in-cluster-tls) for the hops and for what stays plaintext.
 - **Private-Key Boundary**: Only the certificate-manager role can read the customer-managed-KMS-encrypted root secret; backend clients read public SSM trust only
 - **Request Authentication**: HMAC adds integrity, freshness, and replay defense, not encryption

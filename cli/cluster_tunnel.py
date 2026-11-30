@@ -577,7 +577,8 @@ def via_ssm_options(func: Callable[..., Any]) -> Callable[..., Any]:
         help=(
             "Reach the private API endpoint through an SSM-managed instance: an instance "
             "id, or 'auto' to provision a self-terminating ephemeral bastion and tear it "
-            "down afterwards. Without it, kubectl uses the endpoint in your kubeconfig."
+            "down afterwards (requires the Session Manager plugin). Without it, kubectl "
+            "uses the endpoint in your kubeconfig."
         ),
     )(func)
     return func

@@ -1,4 +1,20 @@
-"""The live harness's ``keep-warm`` action and its probe (``checks/keep_warm.py``).
+"""The live harness's ``keep-warm`` action and its probe
+(``checks/keep_warm.py``). `scripts/live_release_validation/` (`keep-warm`
+action): The `keep-warm` action and its probe (`checks/keep_warm.py`) against a
+scripted Get Job, a fake kubectl and a fake clock: two Jobs from
+`keep-warm-smoke-job.yaml` through the shared API-transport lifecycle with
+`delete=False`, the second on the node the first left idle with no new
+`gpu-keep-warm-pool` NodeClaim, the first Job's interval closed as `reused`
+within the window, and after the node is gone the second Job's closed as
+`reclaimed` against the deployed cdk.json window, then both Jobs deleted; and
+each broken promise failing by name (another node, a node off the pool or
+unnamed, a new NodeClaim, a node no NodeClaim names, an interval closed the
+other way or as long as the window, a record that never closes, a node never
+reclaimed, a reclaim far from the window, another window in the record, a Job
+gone mid-poll) with the Jobs left for teardown. Also the NodeClaim read, the
+window lookup, the action's session and checkpoint, the `checks/jobs.py` step
+tokens and kept lifecycle, and the smoke manifest passing `check_keep_warm` and
+`check_tolerations`.
 
 The probe runs two keep-warm GPU Jobs back to back through the shared
 API-transport lifecycle (kept, not deleted, because the idle record lives on

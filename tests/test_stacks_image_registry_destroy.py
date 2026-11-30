@@ -1,4 +1,9 @@
-"""Destroying the stacks ignores the deprecated ``images`` destroy settings.
+"""Destroying the stacks ignores the deprecated `images.removal_policy` /
+`images.empty_on_delete` settings: no stack creates or deletes the
+`<project_name>/*` ECR repositories (the gco CLI creates them), so `gco stacks
+destroy` of the global stack and the orchestrated teardown run the same
+whatever the `images` block says, with no repository check or prompt (they used
+to refuse, or to ask to delete repositories nothing deleted).
 
 No stack creates the ``<project_name>/*`` ECR repositories: the gco CLI creates
 them through the ECR API (``gco images init`` / ``build`` / ``push`` /
@@ -55,7 +60,7 @@ def test_the_global_stack_destroy_runs_whatever_the_images_block_says(
     with (
         patch.object(manager, "_run_cdk", return_value=MagicMock(returncode=0)) as run_cdk,
         patch.object(manager, "_stack_exists_in_cloudformation", return_value=False),
-        patch("cli.stacks.sys.stdin") as stdin,
+        patch("sys.stdin") as stdin,
     ):
         stdin.isatty.return_value = True
         assert manager.destroy(stack_name="gco-global", force=False) is True

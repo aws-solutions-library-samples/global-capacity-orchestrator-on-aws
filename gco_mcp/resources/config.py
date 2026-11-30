@@ -1,8 +1,8 @@
 """Current configuration resources for the GCO MCP server."""
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from feature_flags import ALL_FLAGS, FLAG_ALL_TOOLS
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..feature_flags import ALL_FLAGS, FLAG_ALL_TOOLS
+from ..server import mcp
 
 _FLAG_DESCRIPTIONS = {
     "GCO_ENABLE_CAPACITY_PURCHASE": "Enable cost-incurring capacity reservation tools.",

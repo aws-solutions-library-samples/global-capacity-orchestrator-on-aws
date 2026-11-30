@@ -1,4 +1,13 @@
-"""Rollouts behind the platform ALB wait until the new pods are healthy targets.
+"""Rollouts behind the platform ALB wait until the new pods are healthy
+targets: the AWS Load Balancer Controller chart keeps its webhook TLS Secret
+across upgrades (`keepTLSSecret`, whose default rotated the certificate on
+every upgrade and made the controller's TargetGroupBinding updates fail until
+the kubelet refreshed the Secret), retries a failed TargetGroupBinding
+reconcile at least once a minute, keeps the pod mutator failing open and
+readiness-gate injection on; `gco-system` alone carries
+`elbv2.k8s.aws/pod-readiness-gate-inject`, every HTTPRoute and
+TargetGroupConfiguration backend is a Service there, and each backend's
+Deployment rolls with `maxUnavailable: 0` so the gate holds the old pod.
 
 The health monitor, manifest processor and inference proxy sit behind the
 internal ALB the AWS Load Balancer Controller builds from

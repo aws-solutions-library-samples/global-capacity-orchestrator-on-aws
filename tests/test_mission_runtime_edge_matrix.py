@@ -1,9 +1,13 @@
-"""Deterministic Mission/Swarm runtime edge contracts."""
+"""Deterministic Mission/Swarm runtime edge contracts — bounded runner detach,
+cancellation, progress, and budget settlement; script
+AST/tool-wrapper/observation assembly; and `MissionEngine` isolation of
+malformed, disallowed, or failed tool calls plus shape-safe cumulative
+criterion evaluation.
+"""
 
 from __future__ import annotations
 
 import asyncio
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,17 +16,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.engine import MissionEngine
-from mission.sandbox import (
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.sandbox import (
     _build_script_observation,
     _make_tool_wrapper,
     validate_script_ast,
 )
-from mission.state import FilesystemBackend
-from mission.swarm_runner import _strip_parsed_asts
-
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.swarm_runner import _strip_parsed_asts
 from tests.test_swarm_runner import (
     child_request,
     load,
@@ -123,7 +124,7 @@ class TestSwarmRunnerBoundaries:
             await runner.spawn(child_request("worker-a"))
         runner._progress_ticks = 2
         wait_for = AsyncMock(side_effect=AssertionError("runnerless fleet must not wait"))
-        with patch("mission.swarm_runner.asyncio.wait_for", new=wait_for):
+        with patch("gco_mcp.mission.swarm_runner.asyncio.wait_for", new=wait_for):
             await runner._await_fleet_progress(1)
             await runner._await_fleet_progress(2)
         wait_for.assert_not_awaited()
@@ -248,11 +249,11 @@ class TestScriptObservationAssembly:
     ) -> None:
         clock = iter([1.0, 1.125, 2.0, 2.5])
         monkeypatch.setattr(
-            "mission.sandbox.time",
+            "gco_mcp.mission.sandbox.time",
             SimpleNamespace(monotonic=lambda: next(clock)),
         )
         audit = MagicMock()
-        monkeypatch.setattr("mission.sandbox._audit.emit_script_call_event", audit)
+        monkeypatch.setattr("gco_mcp.mission.sandbox._audit.emit_script_call_event", audit)
         records: list[dict[str, Any]] = []
 
         async def dispatcher(tool: str, args: dict[str, Any], ctx: Any) -> Any:

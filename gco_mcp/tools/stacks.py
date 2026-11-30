@@ -5,9 +5,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-import cli_runner
-from audit import audit_logged
-
 # FastMCP's Progress / Context dependencies are optional from this
 # module's perspective — when ``fastmcp[tasks]`` is reachable they
 # inject real instances per call; otherwise the gated long-running
@@ -24,15 +21,17 @@ from fastmcp.server.dependencies import CurrentContext, Progress
 # orchestrator's ``call_tool`` proxy), and these tools are useful enough
 # that the inline fallback is worth keeping.
 from fastmcp.utilities.tasks import TaskConfig
-from feature_flags import (
+
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import (
     FLAG_CONFIG_MANAGEMENT,
     FLAG_INFRASTRUCTURE_DEPLOY,
     FLAG_INFRASTRUCTURE_DESTROY,
     is_enabled,
 )
-from server import mcp
-
-from tools._long_task import _run_long_task
+from ..server import mcp
+from ._long_task import _run_long_task
 
 _TASK_CONFIG_OPTIONAL = TaskConfig(mode="optional")
 

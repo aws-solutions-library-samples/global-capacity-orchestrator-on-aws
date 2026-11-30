@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 GITHUB_DIR = PROJECT_ROOT / ".github"
 GITHUB_WORKFLOWS_DIR = GITHUB_DIR / "workflows"
@@ -37,7 +37,7 @@ def _ci_read(path: Path, kind: str, available_root: Path | None = None) -> str:
 
 
 @mcp.resource("ci://gco/index")
-def ci_index() -> str:
+def ci_index() -> str:  # noqa: C901 - predates the complexity limit
     """List CI/CD artefacts under .github/."""
     lines = ["# GitHub Actions & CI Configuration\n"]
 

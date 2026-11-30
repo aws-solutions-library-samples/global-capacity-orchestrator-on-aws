@@ -1,4 +1,7 @@
-"""Deterministic branch coverage for ``tools._long_task``.
+"""Deterministic branch coverage for `gco_mcp/tools/_long_task.py` stream
+framing, notification failures, subprocess cleanup, status writing, and runner
+lifecycle edges. Uses in-memory streams and fake processes, so it never spawns
+an OS process or waits on cancellation grace periods.
 
 These tests isolate stream framing, notification failures, subprocess cleanup,
 and runner lifecycle edges with in-memory streams and fake processes. They never
@@ -10,15 +13,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
-from tools import _long_task as long_task
+from gco_mcp.tools import _long_task as long_task
 
 
 class _ChunkStream:

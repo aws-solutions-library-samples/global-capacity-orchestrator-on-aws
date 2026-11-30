@@ -1,4 +1,15 @@
 """Guard ``docs/API.md`` and ``docs/openapi/`` against the live HTTP surface.
+Documentation-coverage guard for the HTTP API surface: enumerates every route
+the four FastAPI applications serve (manifest processor, health monitor,
+inference proxy, cost monitor) and asserts `docs/API.md` covers each one, that
+each documented path lists every method served on it, and — in reverse — that
+every endpoint declared in a `docs/API.md` table is actually served by an
+application or listed in the explicit allowlist of non-FastAPI surfaces (the
+cross-region aggregator Lambda, the Mooncake prefill/decode proxy). Paths are
+compared with parameter names erased so the tables may keep readable shorthand
+like `/api/v1/jobs/{ns}/{name}`. Also asserts the committed OpenAPI documents
+in `docs/openapi/` match what the applications produce, so a route change
+cannot land with stale schemas.
 
 ``docs/API.md`` was titled "GCO Manifest Processor API" and documented only the
 manifest processor's routes, while three other applications served real traffic:

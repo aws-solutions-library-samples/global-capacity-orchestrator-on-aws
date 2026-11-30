@@ -1,4 +1,19 @@
-"""Unit tests for ``docs/client-examples/python_boto3_example.py``.
+"""`docs/client-examples/python_boto3_example.py`, the end-user SigV4 client
+example, loaded by file path. `aws-requests-auth` is the example's own end-user
+requirement rather than a project dependency, so when it is not importable a
+minimal `AWSRequestsAuth` stand-in with the real constructor signature is
+placed in `sys.modules` only while the example imports. Pins the `ApiEndpoint`
+lookup from the `<project>-api-gateway` stack outputs (unrelated outputs
+skipped, trailing slash stripped, `ValueError` naming the stack when absent,
+CloudFormation errors propagated), auth built from the frozen boto3 credentials
+for `execute-api` on the endpoint host (refusing an empty credential chain),
+the exact `POST /api/v1/manifests` and `GET /api/v1/health` call shapes against
+real `requests.Response` objects, `cdk.json` discovery two directories above
+the example with field-by-field fallback to `gco`/`us-east-2` for a missing,
+unparseable, incomplete or wrong-shaped file, and `main()` end to end: one
+shared signer for examples 1, 3 and 4 (example 2 is print-only), each HTTP
+failure reported in place while the demo continues, and the lookup/credential
+errors it does not catch propagating.
 
 The example is end-user documentation: it looks up the API Gateway endpoint in
 CloudFormation, builds SigV4 auth from the boto3 credential chain, and POSTs
@@ -59,6 +74,8 @@ import pytest
 import requests
 from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
+
+from tests._aws import client_error
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_PATH = REPO_ROOT / "docs" / "client-examples" / "python_boto3_example.py"
@@ -166,7 +183,7 @@ def _json_response(status_code: int, body: Any) -> requests.Response:
 def _missing_stack_error(stack_name: str) -> ClientError:
     """The ``ValidationError`` CloudFormation returns for ``DescribeStacks`` on an unknown stack."""
     message = f"Stack with id {stack_name} does not exist"
-    return ClientError({"Error": {"Code": "ValidationError", "Message": message}}, "DescribeStacks")
+    return client_error("ValidationError", message=message, operation="DescribeStacks")
 
 
 class _FakeRequests:

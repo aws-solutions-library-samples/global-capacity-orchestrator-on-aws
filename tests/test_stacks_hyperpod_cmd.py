@@ -1,4 +1,23 @@
-"""Tests for ``gco stacks hyperpod`` and the HyperPod preflight hook on ``gco stacks deploy``.
+"""`gco stacks hyperpod status / enable / disable / preflight` and the
+SageMaker HyperPod preflight hook on `gco stacks deploy` / `deploy-all`,
+through `CliRunner` against a real cdk.json in a temporary checkout (only
+`cli.hyperpod_status.deployed_cluster`, `cli.hyperpod_preflight.run_preflight`
+and `cli.stacks.get_stack_manager` are faked): status configured and deployed
+(the cluster's status, groups and failure message), not deployed, an unreadable
+cluster as a warning, all Regions as JSON and one Region as a single document,
+an invalid block; enable globally with the defaults, without a block, the
+instance-group options rewriting the first group and keeping its other keys,
+the default group name, one Region after confirmation, declined, an invalid
+result refused, an overlay validated on top of the global block, an unreadable
+or unwritable cdk.json; disable globally and per Region, declined, a write
+failure; the preflight's table and JSON renderings, a disabled block still
+checked, an invalid overlay as an error; and the deploy hook (a pass relays
+warnings and deploys, a failure stops before the stack manager and names the
+skip flag, `--skip-hyperpod-preflight`, non-regional and foreign stacks
+untouched, a disabled block skipped unless `--enable hyperpod`, both PCS and
+HyperPod hooks in order, `deploy-all` over every Region with HyperPod on with
+an invalid overlay left to the synth, its skip flag, and a stop on a failure);
+and the group / flag help.
 
 Every command runs through ``CliRunner`` against a real ``cdk.json`` in a
 temporary working directory, so the block is read, validated and written the

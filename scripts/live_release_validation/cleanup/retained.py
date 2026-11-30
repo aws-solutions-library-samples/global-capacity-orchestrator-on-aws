@@ -24,7 +24,7 @@ from ..constants import (
     _KMS_DELETION_DATE_POLL_SECONDS,
     _KMS_DELETION_DATE_REREADS,
     _KMS_PENDING_WINDOW_DAYS,
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
     _LogGroupCleanupError,
 )
 from ..models import RunContext, utc_now
@@ -98,7 +98,7 @@ def _schedule_retained_kms_keys(ctx: RunContext) -> dict[str, Any]:
         if metadata.get("Arn") != arn:
             raise RuntimeError(f"KMS key ARN changed for {key_id}")
         tags = _kms_tags(kms, key_id)
-        if tags.get(_RUN_STACK_TAG) != record["run_tag"]:
+        if tags.get(RUN_STACK_TAG) != record["run_tag"]:
             raise RuntimeError(f"KMS run ownership changed for {arn}")
 
         state = str(metadata.get("KeyState") or "")

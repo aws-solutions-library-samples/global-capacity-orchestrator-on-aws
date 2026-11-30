@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import cli_runner
+from .. import cli_runner
 
 
 def _summary_resource(days_window: str) -> str:

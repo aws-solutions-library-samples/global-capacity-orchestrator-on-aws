@@ -1,4 +1,27 @@
-"""Tests for ``gco slurm`` — cli/slurm.py and cli/commands/slurm_cmd.py.
+"""`gco slurm` (`cli/slurm.py`, `cli/commands/slurm_cmd.py`): the business
+module directly — `--since`/`--start`/`--end` to slurmdb's `now-7days` and
+Slurm time forms, batch-script reading (missing, empty, oversized, binary, no
+interpreter line), the leading `#SBATCH` directive block (joined short options,
+`--opt=value`, `type:N` GPUs, memory units, the first command line ending it,
+unbalanced quotes and dangling options skipped), the API body (directives under
+flags, `--env NAME=VALUE`), the human renderings (the backend named in the
+status header, the `backends` listing with its selection hint and `unavailable`
+entries), the login-pod `kubectl exec` argv with and without tunnel flags,
+remote-path validation and the `subprocess.run` wrappers — and the eleven
+commands through `CliRunner` with the API client, tunnel, kubeconfig update,
+process wrappers and `cli.pcs_login` faked: region pinning (flag, root default,
+neither → usage error), `--backend` riding along as the `backend` query
+parameter on every API command (an unknown value is a usage error, none lets
+the API decide), `gco slurm backends` in table and JSON modes, the exact
+request each command sends, every API failure → exit 1, the cancel
+confirmation, accounting's one-day default window; the login commands' backend
+resolution against `/backends` (one enabled → used, both → usage error, none or
+an unknown explicit one → exit 1); `shell` and `output` on Slinky (`kubectl
+exec` through the tunnel, machine-output refusals, exit-code passthrough,
+cat/tail/follow variants, `backend` in the JSON document) and on PCS (the `aws
+ssm start-session` argv as the API identity, `--via-ssm` refused, lookup
+failures → exit 1, the `SendCommand` read with its truncation warning and
+`truncated` field, `--follow` streaming an SSM session).
 
 The business-logic module is tested directly (time windows, batch scripts
 and their ``#SBATCH`` directives, the API body, memory units, the human
@@ -27,7 +50,6 @@ from unittest.mock import MagicMock, patch
 
 import click
 import pytest
-from click.testing import CliRunner
 
 from cli import slurm as slurm_lib
 from cli.aws_client import APIRequestError
@@ -546,11 +568,6 @@ class TestLoginPodCommands:
 # ---------------------------------------------------------------------------
 # gco slurm (Click)
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
 
 
 @pytest.fixture

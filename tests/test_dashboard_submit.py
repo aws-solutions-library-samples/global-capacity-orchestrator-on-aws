@@ -1,4 +1,11 @@
-"""The job submission dialog the Jobs and Queue pages share (``cli.dashboard.submit``).
+"""The submit dialog the Jobs and Queue pages share
+(`cli/dashboard/submit.py`): manifests from `examples/` (with the prerequisites
+from their header and a GPU flag), pasted YAML or an upload; **Validate** as a
+dry run in the Region; every placement (a picked Region; the Region the API
+recommends, which holds only for what was scored; the central queue with a
+priority and a Spot price gate that is explained before submit; a Region's SQS
+queue); refused submissions keeping the form; and the equivalent `gco` command
+of each placement, shell-quoted.
 
 Each test renders ``submit_dialog`` through Streamlit's AppTest from a script
 that opens the dialog on every run. A browser reruns an open dialog on its

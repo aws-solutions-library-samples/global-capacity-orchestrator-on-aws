@@ -36,6 +36,7 @@ import yaml
 from kubernetes.client import CustomObjectsApi
 
 import gco
+from gco.eks_bearer_token import eks_bearer_token
 from gco.k8s_objects import json_object
 
 logger = logging.getLogger(__name__)
@@ -566,34 +567,12 @@ def generate_capacity_block_nodepool_manifest(
 
 
 def get_eks_token(cluster_name: str, region: str) -> str:
-    """Generate EKS authentication token using STS presigned URL.
+    """Return an EKS bearer token for ``cluster_name`` in ``region``.
 
-    The URL is the STS client's resolved endpoint, signed by that client's own
-    signer, so host and signing region always match the partition: in aws-cn
-    the host is ``sts.<region>.amazonaws.com.cn``, and a hand-built
-    ``.amazonaws.com`` host there yields a token EKS rejects. The Lambda
-    handlers (lambda/helm-installer, lambda/kubectl-applier-simple) build
-    theirs the same way.
+    ``gco.eks_bearer_token`` signs it with an STS client for the Region,
+    created from a fresh session.
     """
-    session = boto3.Session()
-    sts_client = session.client("sts", region_name=region)
-    sts_endpoint = str(sts_client.meta.endpoint_url).rstrip("/")
-    # Presigned GetCallerIdentity, valid for 60 seconds, with the cluster name
-    # in the signed x-k8s-aws-id header.
-    url = sts_client._request_signer.generate_presigned_url(
-        request_dict={
-            "method": "GET",
-            "url": f"{sts_endpoint}/?Action=GetCallerIdentity&Version=2011-06-15",
-            "body": {},
-            "headers": {"x-k8s-aws-id": cluster_name},
-            "context": {},
-        },
-        operation_name="GetCallerIdentity",
-        expires_in=60,
-    )
-
-    token_b64 = base64.urlsafe_b64encode(url.encode("utf-8")).decode("utf-8").rstrip("=")
-    return f"k8s-aws-v1.{token_b64}"
+    return eks_bearer_token(boto3.Session().client("sts", region_name=region), cluster_name)
 
 
 def get_k8s_client(

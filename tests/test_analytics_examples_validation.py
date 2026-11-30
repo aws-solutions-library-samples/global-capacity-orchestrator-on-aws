@@ -1,5 +1,9 @@
 """
 Validation tests for the analytics / cluster-shared-bucket example manifests.
+Validates the three new analytics example manifests (notebook-hosted SageMaker
+job, EMR Serverless Spark job, cluster-shared-bucket read/write job) pass
+`ManifestProcessor.validate_manifest` against the trusted-registry security
+config
 
 Confirms that the three new examples added by the analytics-environment
 spec pass the real ManifestProcessor validation with the trusted-registry

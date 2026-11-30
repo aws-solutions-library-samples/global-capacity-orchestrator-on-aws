@@ -1,4 +1,15 @@
-"""Tests for the scheduled CloudFormation drift-detection Lambda.
+"""The scheduled drift-detection Lambda itself
+(`lambda/drift-detection/handler.py`): the STACK_NAME / SNS_TOPIC_ARN
+environment contract and the AWS_REGION fallback, the outcomes (in sync,
+NOT_CHECKED or UNKNOWN publish nothing, drifted publishes the
+server-side-filtered and paginated resource list with unsupported resources
+listed apart, a failed detection still reports the drift among the resources it
+checked (under the drift subject) and lists the resources it could not check
+with CloudFormation's reason, or is alerted as a failure when nothing drifted,
+the status filters are a request botocore's model accepts (at most four), and
+one still running when polling gives up is a "did not finish" notice rather
+than drift), the poll loop's terminal-status exit and timeout warning, and SNS
+subject truncation to 100 characters.
 
 ``lambda/drift-detection/handler.py`` starts DetectStackDrift, polls the
 asynchronous detection to a terminal state and publishes an SNS alert when

@@ -1,5 +1,8 @@
 """
-Tests for gco/stacks/regional_api_gateway_stack.GCORegionalApiGatewayStack.
+Tests for gco/stacks/regional_api_gateway_stack.GCORegionalApiGatewayStack: the
+REST API, its VPC Lambdas and roles, and a resource policy that names only the
+aggregator role for its routes, whatever `regional_api_enabled` and the
+partition say.
 
 Synthesizes the per-region API Gateway stack against a mock ConfigLoader
 that returns regional_api_enabled=true plus a throttle config, a stand-in

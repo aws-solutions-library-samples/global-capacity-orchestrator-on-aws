@@ -15,10 +15,10 @@ other destructive operation.
 import asyncio
 import contextlib
 
-import cli_runner
-from audit import audit_logged
-from feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled
+from ..server import mcp
 
 
 def _args(*parts: str | None, region: str, backend: str | None = None) -> list[str]:

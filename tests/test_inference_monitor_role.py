@@ -1,4 +1,12 @@
-"""The inference monitor's dedicated IAM role on the regional stack.
+"""The inference monitor's own IAM role on `GCORegionalStack`: trusted only by
+`gco-system/gco-inference-monitor-sa` (IRSA and EKS Pod Identity), holding
+exactly the DynamoDB calls the monitor's `InferenceEndpointStore` methods make
+on the inference endpoints table (an AST walk of the monitor and the store pins
+the action list; no PutItem, no index) plus `ssm:GetParameter` on the regional
+bucket's `/name` parameter; the shared workload role trusting only
+`gco-service-account` in `gco-jobs`/`gco-inference` with neither grant; and the
+Pod Identity association, IRSA annotation, `AWS_ROLE_ARN` and convergence
+dependency all naming the monitor role.
 
 The monitor used to run as the shared workload role, which every job and model
 pod also assumes as ``gco-service-account``, so any submitted pod could rewrite
@@ -49,7 +57,7 @@ def template() -> dict:
 
     app = cdk.App()
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",
@@ -109,8 +117,14 @@ def _oidc_subjects(resources: dict, role_id: str) -> list[str]:
 
 
 def _monitor_store_methods() -> set[str]:
-    source = (REPO_ROOT / "gco" / "services" / "inference_monitor.py").read_text(encoding="utf-8")
-    return set(re.findall(r"self\.store\.([a-z_]+)\(", source))
+    # Every module of the monitor; tests/test_inference_monitor_layout.py holds
+    # this glob to the modules the entry module imports.
+    sources = sorted((REPO_ROOT / "gco" / "services").glob("inference_monitor*.py"))
+    return {
+        method
+        for path in sources
+        for method in re.findall(r"self\.store\.([a-z_]+)\(", path.read_text(encoding="utf-8"))
+    }
 
 
 def _table_actions(cls: type, method: str, seen: set[str]) -> set[str]:

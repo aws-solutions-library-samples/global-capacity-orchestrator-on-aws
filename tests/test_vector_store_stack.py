@@ -1,19 +1,39 @@
-# CDK synthesis tests for the vector-store add-on folded into
-# GCOGlobalStack (gated by vector_store.enabled, OFF by default; the
-# shared MockConfigLoader mirrors that so unrelated stack tests keep
-# their pre-feature templates).
-#
-# The table is a TableV2 — AWS::DynamoDB::GlobalTable, not
-# AWS::DynamoDB::Table — so replica assertions read the Replicas list
-# (which always includes the stack's own region as the primary replica).
-# TableV2 replicas require a region-bound stack, so the enabled synths
-# here pass an explicit env, exactly as app.py does for the real global
-# stack. The vector index cannot be expressed in CloudFormation, so the
-# index assertions target the Custom::AWS resource's Create/Delete
-# payloads, mirroring tests/test_mission_memory_stack.py (which also
-# documents the three live-earned custom-resource gotchas pinned again
-# here: flat action + same-call AttributeDefinitions, InstallLatestAwsSdk,
-# and delete-path error swallowing).
+"""CDK synthesis tests for the vector-store add-on across both stacks (gated by
+`vector_store.enabled`, OFF by default). GCOGlobalStack: the
+`AWS::DynamoDB::GlobalTable` shape (PITR per replica, SSE, on-demand), replica
+derivation (regional deployments minus the global region; explicit
+`replica_regions` win and the primary is stripped), the index custom resource's
+live-earned payload pins (flat CreateVectorIndexAction + same-call
+AttributeDefinitions, InstallLatestAwsSdk, botocore model walk, and the absence
+of any on-delete call — an index delete parks the table in `UPDATING` and
+deadlocks CFN's GlobalTable replica removal into an endless
+`ResourceInUseException` retry, caught live 2026-08-14 as a 2.5h wedge ending
+in `DELETE_FAILED`; `RemovalPolicy.DESTROY` is pinned alongside it because
+deleting the table is what removes the index), table-scoped index role,
+SSM/backup wiring, and the ingest pipeline (prefix-filtered OBJECT_CREATED
+notification, 5min/512MB function with async DLQ and env contract, write-only
+role with no read-path actions). GCORegionalStack: the `{{VECTOR_STORE_*}}`
+ConfigMap replacements as synth-time literals and the workload read grant on
+LOCAL-region exact ARNs (`SearchVectors`/`GetItem`/`Query` +
+`bedrock:InvokeModel` on the embedding model). Disabled paths carry zero
+feature traces in either stack — no bucket notification, no replacements, no
+grants.
+
+CDK synthesis tests for the vector-store add-on folded into GCOGlobalStack
+(gated by vector_store.enabled, OFF by default; the shared MockConfigLoader
+mirrors that so unrelated stack tests keep their pre-feature templates).
+
+The table is a TableV2 — AWS::DynamoDB::GlobalTable, not AWS::DynamoDB::Table —
+so replica assertions read the Replicas list (which always includes the stack's
+own region as the primary replica). TableV2 replicas require a region-bound
+stack, so the enabled synths here pass an explicit env, exactly as app.py does
+for the real global stack. The vector index cannot be expressed in
+CloudFormation, so the index assertions target the Custom::AWS resource's
+Create/Delete payloads, mirroring tests/test_mission_memory_stack.py (which
+also documents the three live-earned custom-resource gotchas pinned again here:
+flat action + same-call AttributeDefinitions, InstallLatestAwsSdk, and
+delete-path error swallowing).
+"""
 
 import json
 from unittest.mock import MagicMock, patch
@@ -381,7 +401,7 @@ def _synth_regional(config):
 
     app = cdk.App()
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(GCORegionalStack, "_create_helm_installer_lambda", _mock_helm_installer),
     ):
         mock_image = MagicMock()

@@ -11,17 +11,17 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
-#   - changes                       — PR dependency-path filter for lock/install jobs
+#   - changes                       — path filter: which job groups a PR's diff can affect
 #   - gate:unit-tests               — the single required check: needs every job here
 #   - unit:bats:shell               — BATS shell tests
 #   - unit:cdk:config-matrix        — serial in-process config synthesis matrix
-#   - unit:cdk:nag-compliance       — cdk-nag compliance across full config matrix
-#   - unit:cdk:nag-compliance:list  — emits the dynamic cdk-nag matrix
+#   - unit:cdk:nag-compliance       — cdk-nag compliance for every NAG_CONFIGS entry, one job
 #   - unit:cdk:project-name-scoping — #139 name-collision + backward-compat synth checks
 #   - unit:cdk:synth                — cdk synth of the default config
 #   - unit:cli:autopilot            — three-engine plans, configs, imports, and pinned CLIs
 #   - unit:cli:smoke                — gco --help and all subcommand help pages
 #   - unit:cli:smoke:windows        — native Windows cli.stacks/app import + file-lock smoke
+#   - unit:cli:upgrade-compat       — the newest release's gco upgrade can load this commit
 #   - unit:fresh-install            — pip install from scratch, verify imports
 #   - unit:lockfile:freshness       — requirements-lock.txt matches pyproject.toml
 #   - unit:mcp:install              — uv-installs gco-mcp from source, then launches the server
@@ -67,51 +67,46 @@ env:
 
 jobs:
   # --------------------------------------------------------------------------
-  # Path filter used by the lockfile / fresh-install jobs below. Both of those
-  # only exercise pyproject.toml + requirements-lock.txt (plus the workflow
-  # file itself), so running them on every docs- or code-only PR is waste —
-  # especially unit:fresh-install, which intentionally disables the pip cache.
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and the jobs below that `needs: changes`
+  # run only while their category is "true":
   #
-  # On push to main and workflow_dispatch the filter is skipped and the
-  # dependent jobs always run: we want at least one guaranteed green run per
-  # merge. On PRs, compare the checked-out head directly with the event's
-  # immutable base SHA. This avoids GitHub's paginated PR-files API, which can
-  # fail on large PRs, while retaining the same three-path gate.
+  #   deps — unit:lockfile:freshness and unit:fresh-install, which exercise
+  #          only pyproject.toml, requirements-lock.txt and this file. The
+  #          fresh install deliberately disables the pip cache, so running it
+  #          on every pull request was the most expensive no-op here.
+  #   code — the CDK synth, config-matrix, project-name and cdk-nag jobs,
+  #          the Windows and autopilot CLI smokes, and the upgrade
+  #          compatibility check, which no documentation can affect; they
+  #          skip only when every changed path is Markdown
+  #          outside lambda/ or a picture under images/. pytest, BATS (which
+  #          runs docs/RUNBOOKS.md) and everything else reading docs run on
+  #          every pull request.
+  #
+  # Pushes and dispatched runs get every category "true" and run everything,
+  # so each merge still gets a complete run. The gate accepts a filtered
+  # job's skip only while its category is "false" (see its --allow-skipped
+  # list). On pull requests the checkout is the head commit, which the
+  # action diffs against the base commit it fetches, both at depth 1.
   # --------------------------------------------------------------------------
   changes:
     name: "changes"
     runs-on: ubuntu-26.04
     timeout-minutes: 2
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:
-      deps: ${{ steps.filter.outputs.deps }}
+      code: ${{ steps.classify.outputs.code }}
+      deps: ${{ steps.classify.outputs.deps }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
-      - name: Fetch pull request base
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
-      - name: Detect dependency changes
-        id: filter
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
-            pyproject.toml \
-            requirements-lock.txt \
-            .github/workflows/unit-tests.yml; then
-            echo "deps=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "deps=true" >> "$GITHUB_OUTPUT"
-          fi
+      - id: classify
+        uses: ./.github/actions/classify-changes
 
   # --------------------------------------------------------------------------
   # The core suite is sharded across parallel jobs, then coverage from every
@@ -148,18 +143,17 @@ jobs:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
-      # Diagram provenance tests resolve the exact source commit recorded in
-      # generated markers/artifacts. The default depth-1 checkout contains only
-      # the PR head and cannot prove an older source commit, so this test job
-      # intentionally fetches complete history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      # Reclaim ~20-30 GB before the coverage run. Without this the runner's
-      # ~14 GB root volume can fill mid-test, and coverage.py's SQLite flush
-      # then raises "database or disk is full", which xdist reports as an
-      # INTERNALERROR / KeyError: <WorkerController gwN> — a false failure.
+      # A full disk mid-run makes coverage.py's SQLite flush raise "database
+      # or disk is full", which xdist reports as an INTERNALERROR /
+      # KeyError: <WorkerController gwN> — a false failure. A shard holds the
+      # locked install, the Lambda builds and each xdist worker's live cloud
+      # assemblies (about 150 MB per regional stack; conftest reaps them after
+      # every test), a few GiB in all, so 25 GiB leaves a wide margin.
+      # Runners start with about 86 GiB free.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 25
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -384,13 +378,13 @@ jobs:
 
   # --------------------------------------------------------------------------
   # The BATS suite is sharded the way the core pytest suite is: each shard runs
-  # its slice twice (plain, then traced under bashcov) and uploads its
-  # resultset; unit:bats:shell below merges every slice and enforces the floor.
-  # One job ran the whole suite in 21-22 minutes (353 s plain, 907 s traced on
-  # 2026-10-30), twice the longest pytest shard, and everything else in this
-  # workflow waited for it. Five shards bring every slice but one to a few
-  # minutes; the worst slice is the heaviest single .bats file by itself
-  # (about 10 minutes on 2026-10-31), which no shard count shortens.
+  # its slice traced under bashcov (on pushes and dispatched runs, plain first
+  # as well) and uploads its resultset; unit:bats:shell below merges every
+  # slice and enforces the floor. One job ran the whole suite in 21-22 minutes
+  # (353 s plain, 907 s traced on 2026-10-30), twice the longest pytest shard,
+  # and everything else in this workflow waited for it. Five shards bring
+  # every slice but one to a few minutes; the worst slice is the heaviest
+  # single .bats file by itself, which no shard count shortens.
   #
   # TO CHANGE THE SHARD COUNT, edit `matrix.shard` below and nothing else: the
   # slice is computed at run time by scripts/split_bats.py from
@@ -400,10 +394,11 @@ jobs:
   unit-bats-shell-shard:
     name: "unit:bats:shell (shard ${{ matrix.shard }}/${{ strategy.job-total }})"
     runs-on: ubuntu-26.04
-    # The heaviest slice is test_dependency_scan_driver.bats on its own:
-    # 262 s plain plus 335 s traced on 2026-10-31, about 10.5 minutes with
-    # setup. Twice that, the margin the other jobs carry, so a script that
-    # genuinely hangs is still killed promptly.
+    # The heaviest slice is test_dependency_scan_driver.bats on its own: 5.0
+    # minutes plain plus 6.0 traced on the v9.4.0 push, 11.4 with setup.
+    # Pull requests skip the plain run, so theirs takes about 6.5. Twenty
+    # minutes is still close to twice the longest run, the margin the other
+    # jobs carry, so a script that genuinely hangs is killed promptly.
     timeout-minutes: 20
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
@@ -448,7 +443,7 @@ jobs:
       - name: Select this shard's suites
         # Every .bats file is weighed (its @test count times the suite's
         # per-test cost) and greedily packed; the list is written to a file the
-        # two runs below read, so plain and traced execute exactly the same
+        # runs below read, so plain and traced execute exactly the same
         # suites. --summary prints the whole partition for the log.
         env:
           SHARD: ${{ matrix.shard }}
@@ -463,8 +458,19 @@ jobs:
           # the combining job merges every shard's files into one directory.
           cp shard-suites.txt "bash-coverage-shard-${SHARD}.suites.txt"
       - name: Run BATS suite
-        # The correctness gate: the slice as a contributor runs it, with no
-        # instrumentation anywhere in the process tree.
+        # The slice as a contributor runs it, with no instrumentation anywhere
+        # in the process tree. Pull requests skip it and rely on the traced
+        # run below, whose exit code gates the job on every event: since
+        # tests/BATS/bashcov_wrapper.sh stopped instrumentation from leaking
+        # into the scripts under test, both runs execute the same tests the
+        # same way, and in the 1,000 Unit Tests runs before v9.4.0 (back to
+        # 2026-08-20) no shard failed one run and passed the other. Skipping
+        # it saves 4.98 of shard 1's 11.43 minutes, and 7.6 runner-minutes
+        # across the shards. Pushes to main and dispatched runs, which the
+        # release PR's checks are, keep it as a canary: if a script ever
+        # behaves differently under tracing again, the next run on main
+        # shows it.
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           mapfile -t SHARD_FILES < shard-suites.txt
@@ -480,9 +486,10 @@ jobs:
         # header has the full account.
         #
         # With those two fixed, the instrumented run executes exactly what the
-        # run above executed, so its exit code is a gate too: a failure here
-        # that the plain run did not show means instrumentation is leaking into
-        # a script again, and that is something to fix rather than note.
+        # plain run executes, so its exit code is the gate on every event (on
+        # pull requests the only one): a failure here that the plain run does
+        # not show means instrumentation is leaking into a script again, and
+        # that is something to fix rather than note.
         # `.simplecov` at the repository root decides which files the report
         # may contain.
         #
@@ -510,8 +517,8 @@ jobs:
   # Merges every shard's resultset and enforces the shell coverage floor.
   # Keeping the display name `unit:bats:shell` means a branch protection rule
   # that already requires this check keeps working, and the check still means
-  # "the whole BATS suite passed, plain and traced, and every tracked script
-  # is fully covered".
+  # "the whole BATS suite passed traced (and plain, outside pull requests),
+  # and every tracked script is fully covered".
   # --------------------------------------------------------------------------
   unit-bats-shell:
     name: "unit:bats:shell"
@@ -659,7 +666,10 @@ jobs:
     name: "unit:cli:smoke:windows"
     runs-on: windows-latest
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -697,6 +707,66 @@ jobs:
           python -m pytest --noconftest -q
           tests/test_managed_config.py::TestEngineWriteMechanics::test_process_update_waits_for_shared_lock
 
+  # --------------------------------------------------------------------------
+  # unit:cli:upgrade-compat — the newest release's `gco upgrade` can load this
+  # commit's modules. During the upgrade that release's process keeps its own
+  # modules in memory and reads each module it imports later from the new
+  # checkout, so a module of this commit that imports a name the release's
+  # in-memory modules lack fails the upgrade in its stack cycle.
+  # scripts/upgrade_validation/compat.py starts the release's CLI the way
+  # `gco upgrade --yes` starts it and checks the imports and calls that cross
+  # (CONTRIBUTING.md, "Code the Previous Release Loads During an Upgrade").
+  #
+  # The checkout is shallow and carries no tags, so the job asks the remote
+  # for its newest vMAJOR.MINOR.PATCH tag and fetches only that commit, into
+  # a worktree. Both sides run under this job's interpreter with this
+  # commit's locked dependencies: the probe only has to import the release's
+  # CLI, which does not need that release's own pins, so a second
+  # environment from its lock would cost a resolver run on every pull request
+  # for nothing. A release that stopped importing under this commit's lock
+  # would fail this job with the import error (exit status 2) instead of
+  # passing it. The upgrade validation harness runs the same check with the
+  # release's own venv before it deploys anything. See .github/CI.md
+  # ("Upgrade compatibility").
+  # --------------------------------------------------------------------------
+  unit-cli-upgrade-compat:
+    name: "unit:cli:upgrade-compat"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: "requirements-lock.txt"
+      - name: Install CLI
+        run: pip install -c requirements-lock.txt -e .
+      - name: Check out the newest release in a worktree
+        run: |
+          set -euo pipefail
+          tag="$(git ls-remote --tags --refs origin 'refs/tags/v*' | cut -f2 \
+            | sed -n 's#^refs/tags/\(v[0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)$#\1#p' \
+            | sort -V | tail -n 1)"
+          if [ -z "${tag}" ]; then
+            echo "::error::origin has no vMAJOR.MINOR.PATCH tag to check the upgrade from" >&2
+            exit 1
+          fi
+          git fetch --quiet --no-tags --depth 1 origin tag "${tag}"
+          git worktree add --quiet --detach "${RUNNER_TEMP}/previous-release" "${tag}"
+          echo "Checking the upgrade from ${tag}"
+      - name: The newest release's gco upgrade can load this commit
+        run: >-
+          python -m scripts.upgrade_validation.compat
+          --old-tree "${RUNNER_TEMP}/previous-release" --new-tree .
+
   # End-to-end smoke for all three `gco autopilot` engines: each launch plan
   # resolves without its agent CLI present, every generated config format is
   # validated against the shared companion registry, and the exact pinned
@@ -707,7 +777,10 @@ jobs:
     name: "unit:cli:autopilot"
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -911,7 +984,10 @@ jobs:
     name: "unit:cdk:synth"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -969,7 +1045,10 @@ jobs:
     name: "unit:cdk:config-matrix"
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       AWS_ACCESS_KEY_ID: "fake"
       AWS_SECRET_ACCESS_KEY: "fake"
@@ -980,7 +1059,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's): the 97-case config matrix grew its
+      # TMPDIR by 0.18 GiB at most when measured, so 15 GiB is ample.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -1013,9 +1097,8 @@ jobs:
         # unit:pytest:core: every parametrized case stages the same
         # ``lambda/kubectl-applier-simple-build`` tree into
         # ``cdk.out/asset.<hash>/`` and CDK's in-process asset-staging
-        # cache races under xdist. The bulk of CDK-config parallelism
-        # lives in the sibling unit:cdk:nag-compliance job, which fans
-        # out one GitHub runner per config.
+        # cache races under xdist. The sibling unit:cdk:nag-compliance
+        # job runs its configurations serially for the same reason.
         run: pytest tests/test_cdk_synthesis_matrix.py -v
 
   unit-cdk-project-name-scoping:
@@ -1035,7 +1118,10 @@ jobs:
     # front, so a bad value fails at synth rather than mid-deploy.
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       AWS_ACCESS_KEY_ID: "fake"
       AWS_SECRET_ACCESS_KEY: "fake"
@@ -1046,7 +1132,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's): the 97-case config matrix grew its
+      # TMPDIR by 0.18 GiB at most when measured, so 15 GiB is ample.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -1081,59 +1172,37 @@ jobs:
           path: report-project-name-scoping.xml
           retention-days: 7
 
-  unit-cdk-nag-compliance-matrix:
-    name: "unit:cdk:nag-compliance:list"
-    # Emits the NAG_CONFIGS list as a JSON array for the fan-out matrix
-    # below. Reading the Python list here (rather than hard-coding config
-    # names in YAML) keeps the workflow in lockstep with
-    # ``tests/_cdk_config_matrix.NAG_CONFIGS`` — add an entry there and
-    # the matrix automatically picks it up on the next run.
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    outputs:
-      configs: ${{ steps.list.outputs.configs }}
-    steps:
-      - name: Keep temporary files on the work disk
-        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
-        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - id: list
-        run: |
-          python3 -c "
-          import json, sys
-          sys.path.insert(0, '.')
-          from tests._cdk_config_matrix import NAG_CONFIGS
-          names = [name for name, _ in NAG_CONFIGS]
-          print(f'configs={json.dumps(names)}')
-          " >> "$GITHUB_OUTPUT"
-
   unit-cdk-nag-compliance:
-    name: "unit:cdk:nag-compliance (${{ matrix.config }})"
-    # Fan out across ``NAG_CONFIGS`` so each configuration synthesizes
-    # and runs cdk-nag in its own runner — the per-config work (build
-    # global + API gateway + regional(s) + regional API bridge(s) +
-    # monitoring + optionally analytics, then walk five rule packs across
-    # the resource tree) is heavy enough that GitHub's free 4-vCPU arm64
-    # runner beats cramming every config onto a 2-vCPU amd64 runner under
-    # xdist.
+    name: "unit:cdk:nag-compliance"
+    # Every configuration in ``tests/_cdk_config_matrix.NAG_CONFIGS`` (the
+    # parametrization of tests/test_nag_compliance.py, so the list has one
+    # source) plus the concrete-account case, in one pytest session: each
+    # case builds the full app the way ``app.py`` does (global, API gateway,
+    # regional and regional API bridge stacks per Region, monitoring, and
+    # analytics when enabled), synthesizes it, and fails on any finding the
+    # AwsSolutions, HIPAA Security, NIST 800-53 R5, PCI DSS 3.2.1 and
+    # Serverless rule packs leave unacknowledged. If this job is green, every
+    # configuration a user can pick from cdk.json has been validated in the
+    # same process ``app.py`` uses for real deploys.
     #
-    # Each matrix cell selects the parametrized case matching its config by
-    # node ID, so it runs exactly that config. This is the same hard gate as
-    # before against shipping an IAM-wildcard or similar cdk-nag error to a
-    # user's ``cdk deploy``: if every matrix cell is green, every
-    # configuration the user can pick from cdk.json has been validated
-    # against AwsSolutions, HIPAA Security, NIST 800-53 R5, PCI DSS 3.2.1,
-    # and Serverless rule packs in the same process that ``app.py`` uses for
-    # real deploys.
-    needs: unit-cdk-nag-compliance-matrix
+    # It used to fan out one arm64 runner per configuration (18 jobs plus a
+    # job emitting the list). Each leg spent about 2.3 of its 2.6 minutes on
+    # setup — checkout, disk cleanup, the locked install, the Lambda builds —
+    # for 7 to 14 seconds of synthesis, so 48 runner-minutes went into 3 or 4
+    # minutes of checks. One job pays the setup once and runs the 19 cases
+    # serially (no -n: the same in-process asset staging the config matrix
+    # avoids racing), which takes 3 to 4 minutes on this runner.
+    #
+    # pytest runs every case after a failure (no -x or --maxfail), so one
+    # configuration's finding never hides another's; -rA ends the log with
+    # one line per case, and the summary step puts the same per-configuration
+    # table, with each failure's first line, on the run page.
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    strategy:
-      fail-fast: false
-      matrix:
-        config: ${{ fromJson(needs.unit-cdk-nag-compliance-matrix.outputs.configs) }}
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     env:
       AWS_DEFAULT_REGION: us-east-1
       AWS_REGION: us-east-1
@@ -1142,7 +1211,12 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's): the 97-case config matrix grew its
+      # TMPDIR by 0.18 GiB at most when measured, so 15 GiB is ample.
       - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
@@ -1163,31 +1237,23 @@ jobs:
           pip install -r requirements-lock.txt
           pip install -e . --no-deps
       - uses: ./.github/actions/build-lambda-package
-      - name: Run cdk-nag compliance for ${{ matrix.config }}
-        # Select the exact parametrized test case by test ID. The
-        # parametrize call in tests/test_nag_compliance.py uses
-        # ``ids=[c[0] for c in CONFIGS]``, so the config name *is* the
-        # test ID — ``::`` rather than ``-k`` avoids substring
-        # collisions (e.g. ``analytics-enabled`` matching both
-        # ``analytics-enabled`` and ``analytics-enabled-hyperpod-canvas``).
-        #
-        # The concrete-account case synthesizes the default config with a
-        # literal env account (the rendering a real ``cdk deploy`` uses), so it
-        # rides along in the default-regions cell instead of taking a runner.
-        # The core shards skip this module, so a test not named here never
-        # runs; tests/test_cdk_harness_contract.py fails when one is missing.
-        run: |
-          tests=("tests/test_nag_compliance.py::TestCdkNagCompliance::test_no_unsuppressed_findings[${{ matrix.config }}]")
-          if [ "${{ matrix.config }}" = "default-regions" ]; then
-            tests+=("tests/test_nag_compliance.py::TestCdkNagCompliance::test_no_unsuppressed_findings_with_concrete_account")
-          fi
-          pytest -v "${tests[@]}" --junitxml=report-nag-compliance-${{ matrix.config }}.xml
+      - name: Run cdk-nag compliance for every configuration
+        # The whole module, not node IDs: the core shards skip it
+        # (scripts/split_tests.py), so a test named nowhere would run nowhere,
+        # and tests/test_cdk_harness_contract.py requires this job to select
+        # all of it.
+        run: pytest tests/test_nag_compliance.py -v -rA --junitxml=report-nag-compliance.xml
+      - name: Summarize the configurations
+        if: always()
+        run: >-
+          python3 .github/scripts/summarize_junit.py report-nag-compliance.xml
+          --title "cdk-nag compliance by configuration"
       - name: Upload nag compliance report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
         with:
-          name: nag-compliance-report-${{ matrix.config }}
-          path: report-nag-compliance-${{ matrix.config }}.xml
+          name: nag-compliance-report
+          path: report-nag-compliance.xml
           retention-days: 7
 
   unit-lockfile-freshness:
@@ -1195,17 +1261,12 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # Skip on PRs that don't touch pyproject.toml or the lockfile, and on draft
-    # PRs regardless. The `needs: changes` only applies on pull_request (where
-    # the `changes` job itself runs) — on push/dispatch `changes` is skipped and
-    # this condition short-circuits to true so the job always runs.
+    # PRs regardless. On push and dispatch `changes` reports deps=true, so the
+    # job always runs there.
     needs: changes
-    if: |
-      always() && (
-        github.event_name != 'pull_request' || (
-          github.event.pull_request.draft == false &&
-          needs.changes.outputs.deps == 'true'
-        )
-      )
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.deps == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1278,13 +1339,9 @@ jobs:
     # and it's the most expensive small job in the workflow (no pip cache
     # by design). Always runs on push to main / workflow_dispatch.
     needs: changes
-    if: |
-      always() && (
-        github.event_name != 'pull_request' || (
-          github.event.pull_request.draft == false &&
-          needs.changes.outputs.deps == 'true'
-        )
-      )
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.deps == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1468,12 +1525,12 @@ jobs:
       - unit-bats-shell-shard
       - unit-cdk-config-matrix
       - unit-cdk-nag-compliance
-      - unit-cdk-nag-compliance-matrix
       - unit-cdk-project-name-scoping
       - unit-cdk-synth
       - unit-cli-autopilot
       - unit-cli-smoke
       - unit-cli-smoke-windows
+      - unit-cli-upgrade-compat
       - unit-fresh-install
       - unit-lockfile-freshness
       - unit-mcp-install
@@ -1494,11 +1551,16 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          # `changes` runs only on pull requests (push and workflow_dispatch skip
-          # it), and the two dependency-path jobs skip when it reports
-          # deps=false. Any other skip in this workflow is a broken `if:` and
-          # fails the gate.
+          # A path-filtered job may skip only while `changes` reports its
+          # category false. Any other skip in this workflow is a broken `if:`
+          # and fails the gate.
           python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
-            --allow-skipped changes \
-            --allow-skipped unit-lockfile-freshness=changes.deps=false \
-            --allow-skipped unit-fresh-install=changes.deps=false
+            --allow-skipped unit-cdk-config-matrix=changes.code=false \
+            --allow-skipped unit-cdk-nag-compliance=changes.code=false \
+            --allow-skipped unit-cdk-project-name-scoping=changes.code=false \
+            --allow-skipped unit-cdk-synth=changes.code=false \
+            --allow-skipped unit-cli-autopilot=changes.code=false \
+            --allow-skipped unit-cli-smoke-windows=changes.code=false \
+            --allow-skipped unit-cli-upgrade-compat=changes.code=false \
+            --allow-skipped unit-fresh-install=changes.deps=false \
+            --allow-skipped unit-lockfile-freshness=changes.deps=false

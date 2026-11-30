@@ -45,6 +45,7 @@ from gco.services.tls_proxy import (
     load_proxy_config,
     run_proxy,
 )
+from tests._aws import client_error
 
 # ---------------------------------------------------------------------------
 # Small model/config/API surfaces
@@ -155,10 +156,6 @@ async def test_inference_api_exception_handler_hides_internal_details() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": "test failure"}}, "operation")
-
-
 @pytest.fixture
 def endpoint_store() -> tuple[InferenceEndpointStore, MagicMock]:
     table = MagicMock()
@@ -204,7 +201,7 @@ def test_lifecycle_migration_distinguishes_races_from_service_failures(
     expected: str | None,
 ) -> None:
     store, table = endpoint_store
-    table.update_item.side_effect = _client_error(code)
+    table.update_item.side_effect = client_error(code)
     snapshot = {
         "endpoint_name": "legacy",
         "updated_at": "snapshot",
@@ -294,8 +291,8 @@ def test_store_propagates_nonconditional_dynamodb_failures(
             "region_generations": {"us-east-1": "east"},
         }
     }
-    table.update_item.side_effect = _client_error("InternalServerError")
-    table.delete_item.side_effect = _client_error("InternalServerError")
+    table.update_item.side_effect = client_error("InternalServerError")
+    table.delete_item.side_effect = client_error("InternalServerError")
 
     with pytest.raises(ClientError):
         invoke(store)
@@ -437,7 +434,7 @@ def test_region_status_returns_false_for_stale_and_service_failures(
     expected: bool,
 ) -> None:
     store, table = endpoint_store
-    table.update_item.side_effect = _client_error(code)
+    table.update_item.side_effect = client_error(code)
 
     assert (
         store.update_region_status(
@@ -1323,18 +1320,29 @@ def _stub_module(name: str, **attrs: Any) -> types.ModuleType:
 
 @contextmanager
 def _isolated_inference_tool() -> Iterator[tuple[types.ModuleType, Mock, Mock]]:
+    from gco_mcp import local_data
+
     run_cli = Mock(return_value='{"ok":true}')
     get_context = Mock(side_effect=LookupError("no context"))
+    # Stands in for ``gco_mcp``: inference.py's relative imports resolve
+    # inside it, to the stubs below and the real local_data.
+    package = "_coverage_100_isolated_inference_tool"
+    root = _stub_module(package, __path__=[])
     modules = {
-        "cli_runner": _stub_module("cli_runner", _run_cli=run_cli),
-        "audit": _stub_module("audit", audit_logged=lambda function: function),
-        "server": _stub_module("server", mcp=_McpStub()),
-        "feature_flags": _stub_module(
-            "feature_flags",
+        package: root,
+        f"{package}.tools": _stub_module(f"{package}.tools", __path__=[]),
+        f"{package}.cli_runner": _stub_module(f"{package}.cli_runner", _run_cli=run_cli),
+        f"{package}.audit": _stub_module(
+            f"{package}.audit", audit_logged=lambda function: function
+        ),
+        f"{package}.server": _stub_module(f"{package}.server", mcp=_McpStub()),
+        f"{package}.feature_flags": _stub_module(
+            f"{package}.feature_flags",
             FLAG_DESTRUCTIVE_OPERATIONS="destructive",
             FLAG_MODEL_UPLOAD="model-upload",
             is_enabled=lambda _flag: False,
         ),
+        f"{package}.local_data": local_data,
         "fastmcp": _stub_module("fastmcp"),
         "fastmcp.server": _stub_module("fastmcp.server"),
         "fastmcp.server.dependencies": _stub_module(
@@ -1342,7 +1350,7 @@ def _isolated_inference_tool() -> Iterator[tuple[types.ModuleType, Mock, Mock]]:
         ),
     }
     source = Path(__file__).resolve().parents[1] / "gco_mcp" / "tools" / "inference.py"
-    module_name = "_coverage_100_isolated_inference_tool"
+    module_name = f"{package}.tools.inference"
     spec = importlib.util.spec_from_file_location(module_name, source)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -1410,7 +1418,7 @@ def test_target_region_update_reports_conditional_conflict(
             "region_generations": {"us-east-1": "east"},
         }
     )
-    table.update_item.side_effect = _client_error("ConditionalCheckFailedException")
+    table.update_item.side_effect = client_error("ConditionalCheckFailedException")
 
     assert (
         store.update_target_regions(

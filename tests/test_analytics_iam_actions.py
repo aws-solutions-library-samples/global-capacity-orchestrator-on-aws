@@ -1,4 +1,9 @@
-"""Every IAM action the analytics stack grants names a real action.
+"""Every IAM action the analytics stack grants (sub-toggles on) is a real one:
+each name resolves to an operation in botocore's service model, or to a short
+documented list of authorization-only actions (`iam:PassRole`,
+`execute-api:Invoke`, `elasticfilesystem:Client*`, ...), and each wildcard
+matches at least one; the made-up `sagemaker:ClusterInstance` /
+`ClusterInstanceGroup` the removed HyperPod statement granted are refused
 
 IAM accepts a policy that names an action no service has: the statement is
 stored, and it allows nothing. The analytics stack's HyperPod statement

@@ -1,4 +1,16 @@
-"""Unit tests for the exact, expiring npm-audit suppression checker."""
+"""Unit tests for the exact, expiring npm-audit suppression checker. Pins the
+exact, expiring npm-audit suppression gate in
+`.github/scripts/check_npm_audit.py`: suppression-file parsing, inclusive
+expiration and duplicate rejection, advisory extraction, malformed and
+operational-error JSON, exact package-directory/package/advisory/node matching,
+compound-record fail-closed behavior, the chain records npm derives for
+dependents of an unfixable package (cleared bottom-up only once every package
+they reach through is suppressed, failing closed on an unsuppressed or absent
+root, a missing node list, or a record that carries an advisory of its own next
+to the chain), severity thresholds, stale entries, and `main()` exit codes.
+Uses synthetic reports and temporary files only; it never contacts npm or the
+network.
+"""
 
 from __future__ import annotations
 

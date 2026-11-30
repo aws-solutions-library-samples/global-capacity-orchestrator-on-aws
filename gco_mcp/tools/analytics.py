@@ -4,9 +4,9 @@ import asyncio
 import json
 import os
 
-import cli_runner
-from audit import audit_logged
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..server import mcp
 
 
 @mcp.tool(tags={"safe", "analytics"})
@@ -139,7 +139,7 @@ async def analytics_user_add(username: str, email: str) -> str:
 
 import contextlib  # noqa: E402
 
-from feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled  # noqa: E402
+from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled  # noqa: E402
 
 
 async def _ctx_warning(message: str) -> None:

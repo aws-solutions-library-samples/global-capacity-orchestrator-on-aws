@@ -1,4 +1,9 @@
-"""Synthesis checks for the configurable regional-shared bucket retention (W5).
+"""Configurable regional-shared bucket retention: the default `destroy`
+synthesizes today's teardown exactly (DeletionPolicy Delete + auto-delete
+objects on both buckets), `retain` lets the bucket, its access-logs bucket, and
+its KMS key survive a regional destroy together (shared fate — a retained
+bucket with a deleted key would be undecryptable) without touching the security
+posture, and an invalid `removal_policy` fails synthesis.
 
 ``cdk.json::regional_shared_bucket.removal_policy`` decides what a regional
 stack destroy does to the always-on general-purpose bucket, its access-logs

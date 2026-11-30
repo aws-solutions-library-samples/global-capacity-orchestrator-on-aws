@@ -1,4 +1,13 @@
-"""End-to-end Mission session driven to completion by a decreasing loss.
+"""End-to-end Mission session driven to completion by a metric_threshold
+criterion (`val_loss <= 0.5`). The dispatcher returns a `val_loss` metric that
+decreases each iteration via an `itertools.chain` closure, so the test is
+reproducible. Asserts four invariants: the cascade lands on `("complete",
+"criteria_met")` within `max_iterations=20`, the persisted Final_Report carries
+the directive verbatim (no rewriting / summarisation), the audit stream emits
+exactly five `mission_phase_event` records per iteration (the engine's
+per-phase try/finally emit contract), and the persisted `iterations` length
+matches the Final_Report's `iterations_run` field. The reference precedent the
+other e2e tests are shaped against.
 
 Walks one full Mission session through the engine without going near the
 MCP or CLI surfaces. A stub tool dispatcher returns a ``val_loss`` metric
@@ -28,21 +37,15 @@ from __future__ import annotations
 
 import itertools
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime; pytest has
-# to mirror that before any ``mission.*`` import resolves. Same idiom
-# used by every other ``test_mission_*`` module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission import engine as mission_engine
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission import engine as mission_engine
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers

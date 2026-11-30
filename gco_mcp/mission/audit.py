@@ -27,10 +27,9 @@ Every entry carries a fresh ``timestamp`` set to ``datetime.now(UTC).isoformat()
 at emit time — the supplied phase ``started_at`` / ``ended_at`` are recorded
 in their own dedicated fields and are not used as the entry timestamp.
 
-The Mission package is loaded via ``sys.path``-on-``gco_mcp/`` (the same trick
-``run_mcp.py`` uses for the rest of the MCP modules), so ``audit_logger`` is
-imported as ``from audit import audit_logger`` — matching every
-``gco_mcp/tools/*.py`` module.
+``audit_logger`` is the one from ``gco_mcp/audit.py``
+(``from ..audit import audit_logger``), the logger every
+``gco_mcp/tools/*.py`` module writes through.
 
 In-process audit ring buffer
 ============================
@@ -53,7 +52,7 @@ from collections import deque
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from audit import audit_logger
+from ..audit import audit_logger
 
 # ---------------------------------------------------------------------------
 # Event-type tags

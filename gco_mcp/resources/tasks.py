@@ -34,7 +34,8 @@ async def _lookup_task_state(task_id: str) -> dict[str, Any] | None:
     """
     try:
         from fastmcp_tasks.handlers import tasks_get
-        from server import mcp as _mcp
+
+        from ..server import mcp as _mcp
     except ImportError:
         return None
 

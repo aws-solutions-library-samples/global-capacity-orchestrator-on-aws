@@ -21,20 +21,18 @@ from collections import deque
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
-import cli_runner
-from audit import _try_get_task_id
 from fastmcp.exceptions import ToolError
-from iam import child_environment
 
-from tools._task_status import TaskStatusWriter, is_valid_task_id, make_task_id
+from .. import cli_runner
+from ..audit import _try_get_task_id
+from ..iam import child_environment
+from ._task_status import TaskStatusWriter, is_valid_task_id, make_task_id
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-19T00:26:15Z
-# Generated from Git commit: b6581899649d40769798e294f2ea42237f493c03
 # Flowchart(s) generated from this file:
 #   * ``_run_long_task`` -> ``diagrams/code_diagrams/gco_mcp/tools/_long_task._run_long_task.html``
 #     (PNG: ``diagrams/code_diagrams/gco_mcp/tools/_long_task._run_long_task.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -44,8 +42,8 @@ _CDK_STACK_DONE_RE = re.compile(r"[✅✨]\s+(gco-[a-z0-9-]+)\b")
 #: Seconds a cancelled ``gco`` gets between SIGTERM and SIGKILL. CDK runs in its
 #: own session, so killing ``gco`` first orphans it; on SIGTERM ``gco`` gives
 #: every CDK process group ``CDK_TERMINATE_GRACE_SECONDS`` (30, in
-#: ``cli/stacks.py``) to exit and then exits with status 143. This window covers
-#: that plus 15 seconds for ``gco`` to unwind (tests pin the relation).
+#: ``cli/stacks/cdk_cli.py``) to exit and then exits with status 143. This window
+#: covers that plus 15 seconds for ``gco`` to unwind (tests pin the relation).
 _CANCEL_GRACE_SECONDS = 45
 _HEARTBEAT_INTERVAL_SECONDS = 30
 _STDERR_TAIL_LINES = 80
@@ -186,7 +184,7 @@ async def _cancel_heartbeat_task(task: asyncio.Task[None]) -> None:
         task.exception()
 
 
-async def _run_long_task(
+async def _run_long_task(  # noqa: C901 - predates the complexity limit
     argv: Sequence[str],
     *,
     ctx: Any,

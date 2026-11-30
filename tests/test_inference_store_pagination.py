@@ -1,4 +1,10 @@
-"""The endpoint store reads every page of the endpoints table.
+"""The endpoint store reads every page of the endpoints table. Endpoint listing
+past one DynamoDB page: with more than 1 MB of records in a moto table,
+`InferenceEndpointStore.list_endpoints` follows `LastEvaluatedKey` and returns
+every record with its state and Region filters applied to all pages, `gco
+inference deploy` refuses a name colliding with an endpoint past the first
+page, the monitor's reconcile pass visits (and its ownership checks know) every
+endpoint, and each scan resumes from the previous page's key.
 
 A DynamoDB scan returns at most 1 MB per call and reports where it stopped in
 ``LastEvaluatedKey``. ``InferenceEndpointStore.list_endpoints`` read one page

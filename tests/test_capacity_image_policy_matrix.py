@@ -1,4 +1,10 @@
-"""Focused capacity-rendering, advisor-evidence, and image-safety tests."""
+"""Focused capacity-rendering, advisor-evidence, and image-safety tests.
+Focused capacity-rendering and image-safety matrix — advisor prompt evidence
+and per-region historical degradation, instance/history/prediction table versus
+structured output, Dockerfile context confinement and build/push ordering,
+maintained-image and ECR replication behavior, immutable-tag collision
+handling, and prune failure isolation.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +21,7 @@ from click.testing import CliRunner
 from cli.capacity.advisor import BedrockCapacityAdvisor
 from cli.capacity.models import InstanceTypeInfo
 from cli.images import ImageManager
+from gco.stacks.default_images import default_image
 
 
 def _advisor() -> BedrockCapacityAdvisor:
@@ -439,10 +446,7 @@ class TestImageBuildSafety:
 class TestImageCatalogAndReplication:
     def test_local_maintained_catalog_known_unknown_and_tag_override(self) -> None:
         manager = _image_manager()
-        maintained = {
-            "z-service": "dockerfiles/z",
-            "a-service": "dockerfiles/a",
-        }
+        maintained = ("z-service", "a-service")
         with patch("cli.images._MAINTAINED_IMAGES", maintained):
             manager.get_uri = MagicMock(  # type: ignore[method-assign]
                 side_effect=lambda name, tag: f"registry/gco/{name}:{tag}"
@@ -450,12 +454,14 @@ class TestImageCatalogAndReplication:
             rows = manager.list_maintained_images("release")
             assert [row["name"] for row in rows] == ["z-service", "a-service"]
             assert rows[0]["repository"] == "gco/z-service"
-            assert rows[1]["dockerfile"] == "dockerfiles/a"
+            assert rows[1]["dockerfile"] == "dockerfiles/Dockerfile.service"
+            assert rows[1]["target"] == "a-service"
+            assert rows[1]["build_args"] == {"SERVICE": "a-service"}
             known = manager.get_maintained_image("a-service", "v2")
-            assert known["uri"] == "registry/gco/a-service:v2"
+            assert known == {**rows[1], "uri": "registry/gco/a-service:v2"}
             with pytest.raises(ValueError, match="Known images: a-service, z-service"):
                 manager.get_maintained_image("missing")
-        assert manager.default_disaggregated_image_uri().endswith(":v0.32.0")
+        assert manager.default_disaggregated_image_uri() == default_image("vllm")
         assert manager.default_disaggregated_image_uri("custom") == ("vllm/vllm-openai:custom")
 
     def test_replication_regions_filters_duplicates_and_falls_back(self) -> None:

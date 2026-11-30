@@ -40,6 +40,10 @@ class Target:
         """File-safe slug for the function component of output names."""
         return self.function.replace(".", "_")
 
+    def page_title(self) -> str:
+        """Title of the chart's HTML page: ``title``, else ``source::function``."""
+        return self.title or f"{self.source}::{self.function}"
+
 
 # Order matters only for the progress output; README groups by source
 # directory regardless. New targets go at the end of the appropriate
@@ -137,13 +141,13 @@ TARGETS: list[Target] = [
     ),
     # --- Additional CLI branchy paths ------------------------------------
     Target(
-        source="cli/stacks.py",
-        function="StackManager.deploy_orchestrated",
+        source="cli/stacks/orchestrated_deploy.py",
+        function="OrchestratedDeployMixin.deploy_orchestrated",
         title="gco stacks deploy-all — orchestrated multi-stack deploy",
     ),
     Target(
-        source="cli/stacks.py",
-        function="StackManager.destroy_orchestrated",
+        source="cli/stacks/orchestrated_destroy.py",
+        function="OrchestratedDestroyMixin.destroy_orchestrated",
         title="gco stacks destroy-all — orchestrated multi-stack destroy",
     ),
     Target(
@@ -368,13 +372,13 @@ TARGETS: list[Target] = [
         title="Image mirror into project-scoped ECR (plan, strategy, auth, per-image copy, #139)",
     ),
     Target(
-        source="cli/stacks.py",
-        function="StackManager._mirror_images_if_enabled",
+        source="cli/stacks/ecr.py",
+        function="EcrMixin._mirror_images_if_enabled",
         title="gco stacks deploy — pre-deploy image mirror gate (regional-only, #139)",
     ),
     Target(
-        source="gco/stacks/regional_stack.py",
-        function="GCORegionalStack._get_volcano_image_mirror_config",
+        source="gco/stacks/regional/helm_values.py",
+        function="HelmValuesMixin._get_volcano_image_mirror_config",
         title="Regional volcano image-mirror config (project-prefix + ECR-path validation, #139)",
     ),
     Target(
@@ -484,8 +488,8 @@ TARGETS: list[Target] = [
         title="gco upgrade stack cycle (asset gate, retried teardown, control-plane update + regional recreate)",
     ),
     Target(
-        source="cli/stacks.py",
-        function="StackManager._execute_prepared_change_set",
+        source="cli/stacks/change_sets.py",
+        function="ChangeSetMixin._execute_prepared_change_set",
         title="Strict change-set execution (identity, type, and tag fencing; no-op and resume authority)",
     ),
     Target(

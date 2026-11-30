@@ -12,6 +12,7 @@ import click
 from gco.fsx_lustre_config import FSX_DEFAULT_THROUGHPUT, FSX_THROUGHPUT_CHOICES
 
 from ..config import GCOConfig, _load_cdk_json
+from ..errors import GCOError
 from ..kubectl_helpers import kubectl_could_not_connect
 from ..output import confirm, get_output_formatter, interactive_echo
 
@@ -95,8 +96,7 @@ def list_stacks(config: Any, refresh: Any) -> None:
             print(f"  - {stack}")
 
     except Exception as e:
-        formatter.print_error(f"Failed to list stacks: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list stacks: {e}") from e
 
 
 @stacks.command("synth")
@@ -116,8 +116,7 @@ def synth_stack(config: Any, stack_name: Any, quiet: Any) -> None:
             print(output)
         formatter.print_success("CDK synthesis completed")
     except Exception as e:
-        formatter.print_error(f"CDK synth failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"CDK synth failed: {e}") from e
 
 
 @stacks.command("diff")
@@ -137,8 +136,7 @@ def diff_stack(config: Any, stack_name: Any) -> None:
         else:
             formatter.print_success("No differences found")
     except Exception as e:
-        formatter.print_error(f"CDK diff failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"CDK diff failed: {e}") from e
 
 
 def _print_cluster_access_hint(formatter: Any, config: Any, stack_name: str) -> None:
@@ -270,12 +268,12 @@ def deploy_stack(
             formatter.print_success("Deployment completed successfully")
             _print_cluster_access_hint(formatter, config, str(stack_name))
         else:
-            formatter.print_error("Deployment failed")
-            sys.exit(1)
+            raise GCOError("Deployment failed")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Deployment failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Deployment failed: {e}") from e
 
 
 @stacks.command("destroy")
@@ -339,8 +337,7 @@ def destroy_stack(
         if success:
             formatter.print_success(f"Stack {stack_name} destroyed successfully")
         else:
-            formatter.print_error("Destroy failed")
-            sys.exit(1)
+            raise GCOError("Destroy failed")
 
         # Unlike destroy-all, this path has no orchestrated cleanup barrier, so
         # the cluster's dynamically provisioned volumes are swept here. Runs only
@@ -348,9 +345,10 @@ def destroy_stack(
         # absent before touching anything (#268).
         manager.cleanup_cluster_volumes(stack_name, retain=retain_volumes)
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Destroy failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Destroy failed: {e}") from e
 
 
 @stacks.command("deploy-all")
@@ -464,12 +462,12 @@ def deploy_all_orchestrated(
         if success:
             formatter.print_success("All stacks deployed successfully")
         else:
-            formatter.print_error(f"Deployment failed. Failed stacks: {', '.join(failed)}")
-            sys.exit(1)
+            raise GCOError(f"Deployment failed. Failed stacks: {', '.join(failed)}")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Deployment failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Deployment failed: {e}") from e
 
 
 @stacks.command("destroy-all")
@@ -692,12 +690,11 @@ def destroy_all_orchestrated(
             sys.exit(1)
 
     except Exception as e:
-        formatter.print_error(f"Destroy failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Destroy failed: {e}") from e
 
 
 @stacks.command("bootstrap")
-@click.option("--account", "-a", help="AWS account ID")
+@click.option("--account", "-a", help="AWS account ID (defaults to the active credentials)")
 @click.option("--region", "-r", required=True, help="AWS region")
 @pass_config
 def bootstrap_cdk(config: Any, account: Any, region: Any) -> None:
@@ -722,12 +719,12 @@ def bootstrap_cdk(config: Any, account: Any, region: Any) -> None:
         if success:
             formatter.print_success(f"CDK bootstrapped in {region}")
         else:
-            formatter.print_error("Bootstrap failed")
-            sys.exit(1)
+            raise GCOError("Bootstrap failed")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Bootstrap failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Bootstrap failed: {e}") from e
 
 
 def _print_eks_endpoint_drift(formatter: Any, config: Any, stack_name: str, region: str) -> None:
@@ -785,12 +782,12 @@ def stack_status(config: Any, stack_name: Any, region: Any) -> None:
             formatter.print(status.to_dict())
             _print_eks_endpoint_drift(formatter, config, str(stack_name), str(region))
         else:
-            formatter.print_error(f"Stack {stack_name} not found in {region}")
-            sys.exit(1)
+            raise GCOError(f"Stack {stack_name} not found in {region}")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to get stack status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get stack status: {e}") from e
 
 
 @stacks.command("outputs")
@@ -813,8 +810,7 @@ def stack_outputs(config: Any, stack_name: Any, region: Any) -> None:
             formatter.print_warning(f"No outputs found for {stack_name}")
 
     except Exception as e:
-        formatter.print_error(f"Failed to get outputs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get outputs: {e}") from e
 
 
 @stacks.command("access")
@@ -859,13 +855,12 @@ def setup_access(config: Any, cluster: Any, region: Any) -> None:
         if cdk_regions and cdk_regions.get("regional"):
             region = cdk_regions["regional"][0]
         elif cdk_regions and cdk_regions.get("regional") == []:
-            formatter.print_error(
+            raise GCOError(
                 "No workload Regions are configured (deployment_regions.regional is empty), "
                 "so there is no EKS cluster to set up access for. Add one with "
                 "'gco stacks regions add <region>' and deploy it, or pass --region "
                 "for a cluster that is still deployed."
             )
-            sys.exit(1)
         else:
             region = config.default_region or "us-east-1"
 
@@ -1121,14 +1116,11 @@ def setup_access(config: Any, cluster: Any, region: Any) -> None:
             formatter.print(document)
 
     except subprocess.CalledProcessError as e:
-        formatter.print_error(f"Command failed: {e.stderr or e.stdout or str(e)}")
-        sys.exit(1)
+        raise GCOError(f"Command failed: {e.stderr or e.stdout or str(e)}") from e
     except FileNotFoundError as e:
-        formatter.print_error(f"Required tool not found: {e}")
-        sys.exit(1)
+        raise GCOError(f"Required tool not found: {e}") from e
     except Exception as e:
-        formatter.print_error(f"Failed to set up access: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to set up access: {e}") from e
 
 
 # =============================================================================
@@ -1192,19 +1184,15 @@ def eks_endpoint_set(config: Any, mode: str, cidrs: tuple[str, ...], yes: bool) 
     normalized_mode = mode.upper()
 
     if normalized_mode == "PUBLIC_AND_PRIVATE" and not cidrs:
-        formatter.print_error(
+        raise GCOError(
             "Refusing to widen the EKS API endpoint without an explicit CIDR "
             "allowlist. Pass at least one --cidr (e.g. --cidr 203.0.113.7/32); "
             "an internet-open endpoint must be spelled out as --cidr 0.0.0.0/0."
         )
-        sys.exit(1)
 
     invalid = [cidr for cidr in cidrs if not _valid_cidr(cidr)]
     if invalid:
-        formatter.print_error(
-            f"Invalid CIDR(s): {', '.join(invalid)} (expected e.g. 203.0.113.0/24)"
-        )
-        sys.exit(1)
+        raise GCOError(f"Invalid CIDR(s): {', '.join(invalid)} (expected e.g. 203.0.113.0/24)")
 
     summary = f"eks_cluster.endpoint_access -> {normalized_mode}"
     if cidrs:
@@ -1225,8 +1213,7 @@ def eks_endpoint_set(config: Any, mode: str, cidrs: tuple[str, ...], yes: bool) 
     try:
         update_eks_cluster_config(settings)
     except RuntimeError as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
     formatter.print_success(summary)
     formatter.print_info(
@@ -1280,8 +1267,7 @@ def capabilities_status(config: Any, region: Any, all_regions: bool) -> None:
     try:
         capabilities_config = load_eks_capabilities_config()
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to read eks_capabilities from cdk.json: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read eks_capabilities from cdk.json: {exc}") from exc
 
     failures = 0
     documents: list[dict[str, Any]] = []
@@ -1369,8 +1355,7 @@ def regions_list(config: Any, config_path: Any) -> None:
     try:
         status = get_deployment_regions_status(config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     if config.output_format == "table":
         # The table cell renderer collapses lists to "[N items]"; join for
         # humans. JSON/YAML (the MCP path) keep the real list.
@@ -1404,8 +1389,7 @@ def regions_add(config: Any, region: Any, config_path: Any, yes: Any) -> None:
     try:
         report = add_deployment_region(region, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1455,8 +1439,7 @@ def regions_remove(config: Any, region: Any, config_path: Any, yes: Any) -> None
     try:
         report = remove_deployment_region(region, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1508,8 +1491,7 @@ def regions_set(config: Any, role: Any, region: Any, config_path: Any, yes: Any)
     try:
         report = set_deployment_region_role(role, region, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1550,8 +1532,7 @@ def bedrock_show(config: Any, config_path: Any) -> None:
     try:
         status = get_bedrock_model_status(config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     formatter.print(status)
 
 
@@ -1584,8 +1565,7 @@ def bedrock_set_mission_model(config: Any, model_id: Any, config_path: Any, yes:
     try:
         report = set_mission_default_model(model_id, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1632,8 +1612,7 @@ def bedrock_set_capacity_advisor_model(
     try:
         report = set_capacity_advisor_default_model(model_id, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1676,8 +1655,7 @@ def bedrock_set_claude_code_model(config: Any, model_id: Any, config_path: Any, 
     try:
         report = set_claude_code_default_model(model_id, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1719,8 +1697,7 @@ def bedrock_set_codex_model(config: Any, model_id: Any, config_path: Any, yes: A
     try:
         report = set_codex_default_model(model_id, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1767,8 +1744,7 @@ def bedrock_set_codex_reasoning_effort(
     try:
         report = set_codex_reasoning_effort(reasoning_effort, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1810,8 +1786,7 @@ def bedrock_set_opencode_model(config: Any, model_id: Any, config_path: Any, yes
     try:
         report = set_opencode_default_model(model_id, config_path=config_path)
     except ManagedConfigError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
 
     if report.changed:
         formatter.print_success(report.summary())
@@ -1852,8 +1827,7 @@ def fsx_status(config: Any, region: Any) -> None:
             formatter.print_info("Global FSx config:")
         formatter.print(fsx_config)
     except Exception as e:
-        formatter.print_error(f"Failed to get FSx config: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get FSx config: {e}") from e
 
 
 #: Per-unit storage throughput (MB/s per TiB) FSx for Lustre accepts for each
@@ -1887,7 +1861,13 @@ _FSX_THROUGHPUT_CHOICES: dict[str, tuple[tuple[int, ...], int]] = {
         "(default 250)"
     ),
 )
-@click.option("--compression", "-c", type=click.Choice(["LZ4", "NONE"]), default="LZ4")
+@click.option(
+    "--compression",
+    "-c",
+    type=click.Choice(["LZ4", "NONE"]),
+    default="LZ4",
+    help="Data compression type (data_compression_type)",
+)
 @click.option("--import-path", help="S3 path for data import (s3://bucket/prefix)")
 @click.option("--export-path", help="S3 path for data export (s3://bucket/prefix)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
@@ -1929,17 +1909,15 @@ def fsx_enable(
     formatter = get_output_formatter(config)
 
     if storage_capacity < 1200:
-        formatter.print_error("Storage capacity must be at least 1200 GiB")
-        sys.exit(1)
+        raise GCOError("Storage capacity must be at least 1200 GiB")
 
     choices = _FSX_THROUGHPUT_CHOICES.get(deployment_type)
     if choices is None:
         if throughput is not None:
-            formatter.print_error(
+            raise GCOError(
                 "--throughput applies only to PERSISTENT_1 and PERSISTENT_2; "
                 f"{deployment_type} file systems have no per-unit storage throughput"
             )
-            sys.exit(1)
     else:
         allowed, default_throughput = choices
         if throughput is None:
@@ -1994,8 +1972,7 @@ def fsx_enable(
             formatter.print_info("Run 'gco stacks deploy' to apply changes")
 
     except Exception as e:
-        formatter.print_error(f"Failed to enable FSx: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable FSx: {e}") from e
 
 
 @fsx_cmd.command("disable")
@@ -2034,8 +2011,7 @@ def fsx_disable(config: Any, region: Any, yes: Any) -> None:
             formatter.print_info("Run 'gco stacks deploy' to apply changes")
 
     except Exception as e:
-        formatter.print_error(f"Failed to disable FSx: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable FSx: {e}") from e
 
 
 # =============================================================================
@@ -2177,7 +2153,11 @@ def _print_pcs_status(formatter: Any, document: Mapping[str, Any]) -> None:
 
 
 @pcs_cmd.command("enable")
-@click.option("--region", "-r", help="Enable PCS for this region only (a pcs_regions overlay)")
+@click.option(
+    "--region",
+    "-r",
+    help="Enable PCS for this region only (a pcs_regions overlay instead of the global block)",
+)
 @click.option(
     "--mode",
     type=click.Choice(["managed", "existing"]),
@@ -2234,11 +2214,9 @@ def pcs_enable(
         } | settings
         validate_pcs_config(merged)
     except PcsConfigError as exc:
-        formatter.print_error(f"Refusing to write an invalid pcs block: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Refusing to write an invalid pcs block: {exc}") from exc
     except Exception as exc:
-        formatter.print_error(f"Failed to read cdk.json: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read cdk.json: {exc}") from exc
     effective_mode = str(merged.get("mode") or "managed")
     if not yes:
         formatter.print_info(f"AWS PCS configuration for {scope}:")
@@ -2253,8 +2231,7 @@ def pcs_enable(
     try:
         update_pcs_config(settings, region)
     except Exception as exc:
-        formatter.print_error(f"Failed to enable PCS: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable PCS: {exc}") from exc
     formatter.print_success(f"AWS PCS enabled in cdk.json for {scope} ({effective_mode} mode)")
     formatter.print_info("Run 'gco stacks pcs preflight' to check the account, then")
     if region:
@@ -2264,7 +2241,11 @@ def pcs_enable(
 
 
 @pcs_cmd.command("disable")
-@click.option("--region", "-r", help="Disable PCS for this region only")
+@click.option(
+    "--region",
+    "-r",
+    help="Disable PCS for this region only (a pcs_regions overlay instead of the global block)",
+)
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def pcs_disable(config: Any, region: Any, yes: bool) -> None:
@@ -2292,8 +2273,7 @@ def pcs_disable(config: Any, region: Any, yes: bool) -> None:
     try:
         update_pcs_config({"enabled": False}, region)
     except Exception as exc:
-        formatter.print_error(f"Failed to disable PCS: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable PCS: {exc}") from exc
     formatter.print_success(f"AWS PCS disabled in cdk.json for {scope}")
     if region:
         formatter.print_info(
@@ -2486,11 +2466,10 @@ def _preflight_before_deploy(
     for report in failed:
         print(module.render_report(report))
     if errors or failed:
-        formatter.print_error(
+        raise GCOError(
             f"{feature.label} preflight failed; fix the findings above (or pass "
             f"{feature.skip_flag} to deploy anyway)"
         )
-        sys.exit(1)
     for report in reports:
         warnings = [c for c in report.checks if c.status == module.WARN]
         for check in warnings:
@@ -2628,7 +2607,12 @@ def _print_hyperpod_status(formatter: Any, document: Mapping[str, Any]) -> None:
 
 @hyperpod_cmd.command("enable")
 @click.option(
-    "--region", "-r", help="Enable HyperPod for this region only (a hyperpod_regions overlay)"
+    "--region",
+    "-r",
+    help=(
+        "Enable HyperPod for this region only (a hyperpod_regions overlay instead of the "
+        "global block)"
+    ),
 )
 @click.option(
     "--instance-type",
@@ -2637,7 +2621,10 @@ def _print_hyperpod_status(formatter: Any, document: Mapping[str, Any]) -> None:
 @click.option(
     "--instance-count",
     type=int,
-    help="Instances in the instance group (default: 1, or as configured)",
+    help=(
+        "Instances in the instance group (default: 1, or as configured; 0 keeps the group "
+        "defined but empty)"
+    ),
 )
 @click.option(
     "--training-plan-arn",
@@ -2645,7 +2632,10 @@ def _print_hyperpod_status(formatter: Any, document: Mapping[str, Any]) -> None:
 )
 @click.option(
     "--availability-zone",
-    help="The zone the instance groups launch into (default: first EKS subnet)",
+    help=(
+        "The zone the instance groups launch into (default: the first EKS-supported "
+        "private subnet's zone)"
+    ),
 )
 @click.option("--cluster-name", help="The HyperPod cluster name (default: <project>-hyperpod)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
@@ -2707,11 +2697,9 @@ def hyperpod_enable(
         } | settings
         validated = validate_hyperpod_config(merged)
     except HyperpodConfigError as exc:
-        formatter.print_error(f"Refusing to write an invalid hyperpod block: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Refusing to write an invalid hyperpod block: {exc}") from exc
     except Exception as exc:
-        formatter.print_error(f"Failed to read the HyperPod configuration: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read the HyperPod configuration: {exc}") from exc
     if not yes:
         formatter.print_info(f"SageMaker HyperPod configuration for {scope}:")
         formatter.print_info(
@@ -2732,8 +2720,7 @@ def hyperpod_enable(
     try:
         update_hyperpod_config(settings, region)
     except Exception as exc:
-        formatter.print_error(f"Failed to enable HyperPod: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable HyperPod: {exc}") from exc
     formatter.print_success(f"SageMaker HyperPod enabled in cdk.json for {scope}")
     formatter.print_info("Run 'gco stacks hyperpod preflight' to check the account, then")
     if region:
@@ -2745,7 +2732,14 @@ def hyperpod_enable(
 
 
 @hyperpod_cmd.command("disable")
-@click.option("--region", "-r", help="Disable HyperPod for this region only")
+@click.option(
+    "--region",
+    "-r",
+    help=(
+        "Disable HyperPod for this region only (a hyperpod_regions overlay instead of the "
+        "global block)"
+    ),
+)
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def hyperpod_disable(config: Any, region: Any, yes: bool) -> None:
@@ -2773,8 +2767,7 @@ def hyperpod_disable(config: Any, region: Any, yes: bool) -> None:
     try:
         update_hyperpod_config({"enabled": False}, region)
     except Exception as exc:
-        formatter.print_error(f"Failed to disable HyperPod: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable HyperPod: {exc}") from exc
     formatter.print_success(f"SageMaker HyperPod disabled in cdk.json for {scope}")
     if region:
         formatter.print_info(
@@ -2843,8 +2836,7 @@ def valkey_status(config: Any) -> None:
         formatter.print_info("Valkey config:")
         formatter.print(valkey_config)
     except Exception as e:
-        formatter.print_error(f"Failed to get Valkey config: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get Valkey config: {e}") from e
 
 
 @valkey_cmd.command("enable")
@@ -2893,8 +2885,7 @@ def valkey_enable(
         formatter.print_info("Run 'gco stacks deploy-all -y' to apply changes")
 
     except Exception as e:
-        formatter.print_error(f"Failed to enable Valkey: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable Valkey: {e}") from e
 
 
 @valkey_cmd.command("disable")
@@ -2924,8 +2915,7 @@ def valkey_disable(config: Any, yes: Any) -> None:
         formatter.print_info("Run 'gco stacks deploy-all -y' to apply changes")
 
     except Exception as e:
-        formatter.print_error(f"Failed to disable Valkey: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable Valkey: {e}") from e
 
 
 # =============================================================================
@@ -2952,8 +2942,7 @@ def aurora_status(config: Any) -> None:
         formatter.print_info("Aurora pgvector config:")
         formatter.print(aurora_config)
     except Exception as e:
-        formatter.print_error(f"Failed to get Aurora config: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get Aurora config: {e}") from e
 
 
 @aurora_cmd.command("enable")
@@ -2989,14 +2978,11 @@ def aurora_enable(
     formatter = get_output_formatter(config)
 
     if min_acu < 0:
-        formatter.print_error("Minimum ACU must be >= 0")
-        sys.exit(1)
+        raise GCOError("Minimum ACU must be >= 0")
     if max_acu < 1:
-        formatter.print_error("Maximum ACU must be >= 1")
-        sys.exit(1)
+        raise GCOError("Maximum ACU must be >= 1")
     if max_acu < min_acu:
-        formatter.print_error("Maximum ACU must be >= minimum ACU")
-        sys.exit(1)
+        raise GCOError("Maximum ACU must be >= minimum ACU")
 
     if not yes:
         formatter.print_info("Aurora pgvector configuration:")
@@ -3020,8 +3006,7 @@ def aurora_enable(
         formatter.print_info("Run 'gco stacks deploy-all -y' to apply changes")
 
     except Exception as e:
-        formatter.print_error(f"Failed to enable Aurora: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable Aurora: {e}") from e
 
 
 @aurora_cmd.command("disable")
@@ -3055,17 +3040,17 @@ def aurora_disable(config: Any, yes: Any) -> None:
         formatter.print_info("Run 'gco stacks deploy-all -y' to apply changes")
 
     except Exception as e:
-        formatter.print_error(f"Failed to disable Aurora: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable Aurora: {e}") from e
 
 
 def _project_name() -> str:
     """Read project_name from cdk.json context (default 'gco')."""
     import json
-    from pathlib import Path
+
+    from gco.cdk_json_paths import working_directory_cdk_json
 
     try:
-        with open(Path.cwd() / "cdk.json", encoding="utf-8") as f:
+        with open(working_directory_cdk_json(), encoding="utf-8") as f:
             document = json.load(f)
         if not isinstance(document, dict):
             return "gco"
@@ -3217,7 +3202,7 @@ def addons_install(config: Any, region: Any, all_regions: bool) -> None:
 
 
 #: Construct id of the regional stack's Helm install state machine
-#: (gco/stacks/regional_stack.py); CDK appends a hash to form the logical id.
+#: (gco/stacks/regional/helm_installer.py); CDK appends a hash to form the logical id.
 _HELM_INSTALL_STATE_MACHINE_ID = "HelmInstallStateMachine"
 
 

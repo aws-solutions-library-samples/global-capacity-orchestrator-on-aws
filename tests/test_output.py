@@ -1,5 +1,10 @@
 """
-Tests for cli/output.py — the table/JSON/YAML output formatter.
+Tests for cli/output.py — the table/JSON/YAML output formatter. `cli/output.py`
+table / JSON / YAML formatter — `_serialize_value` helper (datetime, dataclass,
+dict, list, primitive passthrough), `OutputFormatter` initialization and format
+selection (`set_format` validation), and the JSON-specific paths. Extended
+table-rendering edge cases (price-column detection, string truncation, column
+filtering) live in `test_output_extended.py`.
 
 Covers the _serialize_value helper (datetime, dataclass, dict, list,
 primitive passthrough), OutputFormatter initialization and format

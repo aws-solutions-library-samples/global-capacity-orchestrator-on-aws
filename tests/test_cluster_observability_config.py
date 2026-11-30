@@ -1,4 +1,10 @@
 """Tests for the in-cluster observability configuration in ConfigLoader.
+`ConfigLoader.get_cluster_observability_config` defaults/merge and
+`_validate_cluster_observability_config`
+(enabled/persistence/retention/rotation-schedule validation, every
+`persistence_size` a positive Kubernetes quantity, and the `mlflow` sub-block:
+an object of known keys, its flag read as written), with a Hypothesis toggle
+round-trip.
 
 Drives ``ConfigLoader.get_cluster_observability_config`` /
 ``get_cluster_observability_enabled`` and the synth-time validator against a
@@ -24,19 +30,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
-
-
-class _MockNode:
-    def __init__(self, context: dict[str, Any]):
-        self._context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self._context.get(key)
-
-
-class _MockApp:
-    def __init__(self, context: dict[str, Any]):
-        self.node = _MockNode(context)
+from tests._config_fakes import ContextApp
 
 
 def _base_context() -> dict[str, Any]:
@@ -97,7 +91,7 @@ def _loader(observability: dict[str, Any] | None = None) -> ConfigLoader:
     ctx = _base_context()
     if observability is not None:
         ctx["cluster_observability"] = observability
-    return ConfigLoader(_MockApp(ctx))
+    return ConfigLoader(ContextApp(ctx))
 
 
 # --- defaults / on-by-default ------------------------------------------------

@@ -1,5 +1,7 @@
 """
-Tests for the Lambda proxy handlers and shared proxy_utils.
+Tests for the Lambda proxy handlers and shared proxy_utils, including that both
+handlers sign every read-only retry afresh (each attempt's HMAC verifies and no
+two share a nonce).
 
 Exercises the cached secret fetch (within-TTL reuse, post-TTL refresh,
 stale-cache fallback when Secrets Manager throws, first-call failure

@@ -1,4 +1,35 @@
-"""Offline coverage for the upgrade-validation harness (``scripts/upgrade_validation``).
+"""Offline coverage for the upgrade-validation harness
+(``scripts/upgrade_validation``). `scripts/upgrade_validation/`: The upgrade
+harness, which deploys the previous release with its own `gco`, runs its `gco
+upgrade` to the checkout, and verifies the result. Against a real temporary git
+repository: the private mirror holding only the base tag and the candidate
+(objects borrowed through alternates, a moved branch or tag refused), the
+detached clone at the base tag under `umask 022`, the synthetic release tag
+created only in the mirror (idempotent, never in the operator's repository),
+the run tag and run-scoped context merged into cdk.json, and the workspace
+marker that keeps any other directory from being cleared. Real subprocesses
+cover `run_logged`: output logged, echoed and kept, `umask 022`, a timeout and
+a SIGTERM-ignoring command stopped by their process group, and an interrupted
+harness stopping the command before re-raising. Also the cloud-assembly reader
+(properties and metadata stack tags), the scrubbed and pinned command
+environment, the `gco -o json` result document (after streamed output,
+unwrapped from the plain-text envelope), the sentinel template's retries,
+conflict read-back, drift, creation-time and deletion rules, every action
+against fakes (the preflight's base pinning and interrupted-phase recovery,
+`prepare`'s upgrade compatibility check of the base clone and its venv against
+the checkout, which stops it on a problem or when it cannot run, and its
+assembly and tag checks, `deploy`'s refusal to let either release's
+image mirror create a repository the baseline lacks, the phase bookkeeping that
+adopts whatever a failed or crashed command left and never reruns a resumed
+one, the `upgrade --check` plan validation, and each promise `verify-upgrade`
+checks, reported together), the entry point's base-release default and
+workspace removal, and the registry in lockstep with
+`docs/UPGRADE_VALIDATION.md` and the package README. The run's targets are the
+checkout synthesized under the base release's cdk.json (the context `prepare`
+writes, read from the base commit, the app run with it from a file into the
+checkout's `cdk.out`, a stale assembly removed first, a failed synth stopping
+the preflight), and the base release is pinned before the release preflight
+lists them.
 
 The harness deploys the previous release with that release's own ``gco``,
 upgrades it to the checked-out commit with ``gco upgrade``, verifies the
@@ -8,11 +39,14 @@ clone at the base tag, the synthetic release tag, the run-scoped cdk.json) run
 against a real temporary git repository; commands run as real subprocesses;
 AWS clients, the reused release-harness actions, and the adoption primitive
 are faked. The registry is held in lockstep with the runbook's contract table
-and the developer README, like the sibling harnesses.
+and the developer README, like the sibling harnesses, and the harness uses
+only the public names of ``scripts/live_release_validation`` (and that
+package none of its private ones).
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import signal
@@ -34,6 +68,7 @@ from scripts.live_release_validation.models import ActionFailure, RunSettings
 from scripts.upgrade_validation import actions
 from scripts.upgrade_validation import sentinel as sentinel_module
 from scripts.upgrade_validation import workspace as workspace_module
+from scripts.upgrade_validation.compat import CompatCheckError, CompatReport, Problem
 from scripts.upgrade_validation.models import PROVIDER_LOG_CONTEXT, UpgradeRunSettings
 from scripts.upgrade_validation.registry import build_action_registry
 from scripts.upgrade_validation.workspace import CommandResult, Workspace
@@ -1125,12 +1160,12 @@ class TestPhases:
             calls.append(kwargs)
             return {"phase": kwargs["phase"], "adopted": []}
 
-        monkeypatch.setattr(actions, "_adopt_run_tagged_stacks", fake_adopt)
+        monkeypatch.setattr(actions, "adopt_run_tagged_stacks", fake_adopt)
         monkeypatch.setattr(
-            actions, "_reconcile_stack_ownership", lambda ctx: calls.append({"reconciled": True})
+            actions, "reconcile_stack_ownership", lambda ctx: calls.append({"reconciled": True})
         )
         monkeypatch.setattr(
-            actions, "_checkpoint_retained_kms_keys", lambda ctx: [{"arn": "k1"}, {"arn": "k2"}]
+            actions, "checkpoint_retained_kms_keys", lambda ctx: [{"arn": "k1"}, {"arn": "k2"}]
         )
         monkeypatch.setattr(
             actions, "prune_local_cdk_asset_images_safely", lambda: {"removed_images": []}
@@ -1350,7 +1385,7 @@ class TestVerifyBaseRelease:
             "show": _cdk_json(volcano_image_mirror={"enabled": True}),
         }
         monkeypatch.setattr(
-            actions, "_run_git", lambda _root, command, *_args, **_kwargs: replies[command]
+            actions, "run_git", lambda _root, command, *_args, **_kwargs: replies[command]
         )
         assert actions._verify_base_release(_ctx(settings))["image_mirror"] is True
 
@@ -1395,7 +1430,7 @@ class TestVerifyBaseRelease:
         }
         replies = {**defaults, **answers}
         monkeypatch.setattr(
-            actions, "_run_git", lambda _root, command, *_args, **_kwargs: replies[command]
+            actions, "run_git", lambda _root, command, *_args, **_kwargs: replies[command]
         )
         with pytest.raises(RuntimeError, match=match):
             actions._verify_base_release(_ctx(settings))
@@ -1445,7 +1480,7 @@ class TestTargetsUnderTheBaseCdkJson:
     def test_a_base_cdk_json_without_a_context_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(actions, "_run_git", lambda *_args, **_kwargs: "[]")
+        monkeypatch.setattr(actions, "run_git", lambda *_args, **_kwargs: "[]")
         with pytest.raises(RuntimeError, match=re.escape("v1.0.0's cdk.json has no context")):
             actions._base_run_context(_ctx(_settings(tmp_path)))
 
@@ -1630,6 +1665,16 @@ class TestPreflightChecks:
 # ─── prepare ─────────────────────────────────────────────────────────
 
 
+def _compatibility(problems: tuple[Problem, ...] = ()) -> CompatReport:
+    return CompatReport(
+        previous_release_modules=100,
+        functions_followed=300,
+        loaded_modules=("cli._image_mirror",),
+        calls_checked=15,
+        problems=problems,
+    )
+
+
 def _assembly(tag: str = _RUN_ID, names: Any = None) -> dict[str, dict[str, Any]]:
     return {
         name: {"environment": "", "tags": {"GcoLiveValidationRun": tag}}
@@ -1683,10 +1728,16 @@ class TestPrepare:
             steps.append(label)
             return _result()
 
+        def check(**trees: Any) -> CompatReport:
+            steps.append("compatibility")
+            ctx.compatibility_check = trees
+            return _compatibility()
+
         monkeypatch.setattr(actions, "_run_step", run_step)
+        monkeypatch.setattr(actions, "check_upgrade_compatibility", check)
         monkeypatch.setattr(actions, "read_cloud_assembly", lambda clone: _assembly())
         monkeypatch.setattr(
-            actions, "_expected_ecr_images", lambda ctx, names, root: [{"root": str(root)}]
+            actions, "expected_ecr_image_targets", lambda ctx, names, root: [{"root": str(root)}]
         )
         return ctx, steps
 
@@ -1696,7 +1747,20 @@ class TestPrepare:
         ctx, steps = preparing
         details = actions.action_prepare(ctx)
         workspace = Workspace(ctx.settings.workspace_dir)
-        assert steps == ["prepare venv", "prepare pip", "prepare npm", "prepare synth"]
+        assert steps == [
+            "prepare venv",
+            "prepare pip",
+            "prepare npm",
+            "prepare synth",
+            "compatibility",
+        ]
+        # The base release's tree and venv against this checkout, before any deploy.
+        assert ctx.compatibility_check == {
+            "old_tree": workspace.clone,
+            "new_tree": ctx.settings.repo_root,
+            "old_python": workspace.python,
+        }
+        assert details["upgrade_compatibility"] == _compatibility().to_dict()
         assert details["clone"] == {"path": str(workspace.clone), "head": repo.base}
         assert details["synthetic_tag"] == "v1.0.1"
         assert details["stacks"] == sorted(_TARGETS)
@@ -1705,6 +1769,7 @@ class TestPrepare:
         assert state["prior_release_ecr_images"] == [{"root": str(workspace.clone)}]
         record = state[actions.STATE_KEY]["workspace"]
         assert record["prepared_at"] and record["cdk_json"]["sha256"]
+        assert record["upgrade_compatibility"]["ok"] is True
         context = json.loads((workspace.clone / "cdk.json").read_text(encoding="utf-8"))["context"]
         assert context["tags"]["GcoLiveValidationRun"] == _RUN_ID
         assert context[PROVIDER_LOG_CONTEXT] == "true"
@@ -1749,6 +1814,44 @@ class TestPrepare:
             actions.action_prepare(ctx)
         assert "workspace" not in ctx.checkpoint.state.get(actions.STATE_KEY, {})
 
+    def test_a_module_the_base_release_cannot_load_stops_prepare(
+        self, preparing: tuple[Any, list[str]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx, steps = preparing
+        problem = Problem(
+            "cli/_image_mirror.py",
+            259,
+            "imports 'project_cdk_json' from cli.config, which the previous release's "
+            "cli.config does not have",
+        )
+        report = _compatibility(problems=(problem,))
+        monkeypatch.setattr(actions, "check_upgrade_compatibility", lambda **_trees: report)
+
+        with pytest.raises(ActionFailure) as raised:
+            actions.action_prepare(ctx)
+
+        assert str(raised.value) == (
+            "v1.0.0's gco upgrade cannot load this checkout: cli/_image_mirror.py:259: imports "
+            "'project_cdk_json' from cli.config, which the previous release's cli.config does "
+            "not have"
+        )
+        assert raised.value.details["upgrade_compatibility"] == report.to_dict()
+        assert [step["step"] for step in raised.value.details["steps"]] == steps
+        assert "workspace" not in ctx.checkpoint.state.get(actions.STATE_KEY, {})
+
+    def test_a_compatibility_check_that_cannot_run_stops_prepare(
+        self, preparing: tuple[Any, list[str]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx, _steps = preparing
+
+        def check(**_trees: Any) -> CompatReport:
+            raise CompatCheckError("Starting the previous release's CLI failed")
+
+        monkeypatch.setattr(actions, "check_upgrade_compatibility", check)
+
+        with pytest.raises(ActionFailure, match="check could not run: Starting the previous"):
+            actions.action_prepare(ctx)
+
     def test_preparing_must_leave_only_cdk_json_changed(
         self, preparing: tuple[Any, list[str]], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1769,17 +1872,15 @@ def settled(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
     monkeypatch.setattr(
         actions,
-        "_adopt_run_tagged_stacks",
+        "adopt_run_tagged_stacks",
         lambda ctx, **kwargs: (
             calls.append(f"adopt:{kwargs['phase']}:{','.join(kwargs['replaceable'])}")
             or {"phase": kwargs["phase"]}
         ),
     )
+    monkeypatch.setattr(actions, "reconcile_stack_ownership", lambda ctx: calls.append("reconcile"))
     monkeypatch.setattr(
-        actions, "_reconcile_stack_ownership", lambda ctx: calls.append("reconcile")
-    )
-    monkeypatch.setattr(
-        actions, "_checkpoint_retained_kms_keys", lambda ctx: calls.append("kms") or []
+        actions, "checkpoint_retained_kms_keys", lambda ctx: calls.append("kms") or []
     )
     monkeypatch.setattr(
         actions, "prune_local_cdk_asset_images_safely", lambda: {"removed_images": []}
@@ -2130,7 +2231,7 @@ class TestUpgradedTopology:
             ]
 
         for name, replacement in {
-            "_reconcile_stack_ownership": lambda ctx: None,
+            "reconcile_stack_ownership": lambda ctx: None,
             "describe_stack": describe,
             "_record_stack_identity": lambda *_args: None,
             "_converge_region_addons": lambda ctx, **_kwargs: None,
@@ -2676,3 +2777,67 @@ class TestMain:
         assert main_module.main() == 1
         assert "could not start: SystemExit: 2" in capsys.readouterr().err
         assert not (tmp_path / "report").exists()
+
+
+class TestHarnessImportBoundary:
+    """The upgrade and release harnesses reach each other only through public names.
+
+    A private (``_``-prefixed) name is free to change inside its own package,
+    so the other package may neither import one nor read one off a module or
+    object it imported.
+    """
+
+    _RELEASE = "scripts.live_release_validation"
+    _UPGRADE = "scripts.upgrade_validation"
+
+    @staticmethod
+    def _absolute(path: Path, node: ast.ImportFrom) -> str:
+        if not node.level:
+            return node.module or ""
+        package = path.relative_to(REPO_ROOT).with_suffix("").parts[:-1]
+        base = package[: len(package) - node.level + 1]
+        return ".".join([*base, *([node.module] if node.module else [])])
+
+    @classmethod
+    def _private_uses(cls, package: str, other: str) -> list[str]:
+        uses = []
+        for path in sorted((REPO_ROOT / package.replace(".", "/")).rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            bound: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    module = cls._absolute(path, node)
+                    if module == other or module.startswith(other + "."):
+                        for alias in node.names:
+                            if alias.name.startswith("_"):
+                                uses.append(f"{path.name}:{node.lineno}: {module}.{alias.name}")
+                            bound.add(alias.asname or alias.name)
+                elif isinstance(node, ast.Import):
+                    bound.update(
+                        alias.asname or alias.name.split(".")[0]
+                        for alias in node.names
+                        if alias.name == other or alias.name.startswith(other + ".")
+                    )
+            uses.extend(
+                f"{path.name}:{node.lineno}: {node.value.id}.{node.attr}"
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in bound
+                and node.attr.startswith("_")
+                and not node.attr.startswith("__")
+            )
+        return uses
+
+    def test_the_upgrade_harness_uses_no_private_release_harness_name(self) -> None:
+        assert self._private_uses(self._UPGRADE, self._RELEASE) == []
+
+    def test_the_release_harness_uses_no_private_upgrade_harness_name(self) -> None:
+        assert self._private_uses(self._RELEASE, self._UPGRADE) == []
+
+    def test_relative_imports_resolve_against_the_importing_package(self) -> None:
+        source = PACKAGE / "actions.py"
+        node = ast.parse("from ..live_release_validation.models import RunContext").body[0]
+
+        assert isinstance(node, ast.ImportFrom)
+        assert self._absolute(source, node) == "scripts.live_release_validation.models"

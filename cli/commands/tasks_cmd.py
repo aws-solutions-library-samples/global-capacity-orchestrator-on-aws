@@ -34,7 +34,7 @@ from ..output import confirm, emit_structured_document
 def _status_dir() -> Path:
     """Honour ``GCO_TASK_STATUS_DIR`` for tests, fall back to ``~/.gco/tasks``.
 
-    Mirrors ``mcp.tools._task_status.status_dir`` so the CLI and the MCP
+    Mirrors ``gco_mcp.tools._task_status.status_dir`` so the CLI and the MCP
     server always read from the same place. We don't import the MCP
     helper directly because ``cli/`` and ``gco_mcp/`` are separate top-level
     packages and we want this command to work without the MCP install.
@@ -74,10 +74,10 @@ def _is_pid_alive(pid: int | None) -> bool:
 def _read_status(path: Path) -> dict[str, Any] | None:
     """Load one status JSON, applying the orphan rewrite.
 
-    Identical semantics to ``mcp.tools._task_status._read_status_file``:
+    Identical semantics to ``gco_mcp.tools._task_status._read_status_file``:
     re-checks the PID and rewrites ``state=running`` to ``orphaned``
-    when the recorded process is dead. Kept as a local copy so the
-    CLI doesn't need ``gco_mcp/`` on the import path.
+    when the recorded process is dead. Kept as a local copy for the
+    reason :func:`_status_dir` gives.
     """
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -250,13 +250,16 @@ def tasks_show(task_id: str) -> None:
     type=int,
     default=100,
     show_default=True,
-    help="Lines to show.",
+    help="Lines to show from the end of the log.",
 )
 @click.option(
     "-f",
     "--follow",
     is_flag=True,
-    help="Follow the log file (poll for new lines, like 'tail -f').",
+    help=(
+        "Follow the log file: poll it every half second for new lines, like tail -f, "
+        "until the task is no longer running."
+    ),
 )
 def tasks_tail(task_id: str, lines: int, follow: bool) -> None:
     """Print the last N lines of a task's raw output log.

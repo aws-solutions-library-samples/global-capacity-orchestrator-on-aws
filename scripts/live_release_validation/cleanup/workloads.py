@@ -21,7 +21,7 @@ from ..checks.jobs import (
     _response_json,
 )
 from ..constants import (
-    _TERMINAL_QUEUE_STATUSES,
+    TERMINAL_QUEUE_STATUSES,
 )
 from ..models import RunContext, utc_now
 
@@ -51,9 +51,9 @@ def _cleanup_central_job(ctx: RunContext, central_job: dict[str, Any]) -> dict[s
     cancellation: dict[str, Any] = (
         copy.deepcopy(previous_cancellation)
         if isinstance(previous_cancellation, dict)
-        else {"not_required": status in _TERMINAL_QUEUE_STATUSES}
+        else {"not_required": status in TERMINAL_QUEUE_STATUSES}
     )
-    if status not in _TERMINAL_QUEUE_STATUSES:
+    if status not in TERMINAL_QUEUE_STATUSES:
         reason = quote("live release validation cleanup", safe="")
         response = ctx.aws_client.make_authenticated_request(
             method="DELETE",
@@ -83,12 +83,12 @@ def _cleanup_central_job(ctx: RunContext, central_job: dict[str, Any]) -> dict[s
         history = [{"status": status, "at": time.time()}]
 
     terminal_status = str(current.get("status") or "unknown")
-    if terminal_status not in _TERMINAL_QUEUE_STATUSES:
+    if terminal_status not in TERMINAL_QUEUE_STATUSES:
         raise RuntimeError(f"Central queue job {job_id} did not become terminal")
     persisted = _read_central_job_item(ctx, job_id)
     _validate_central_job_identity(central_job, persisted)
     persisted_status = str(persisted.get("status") or "unknown")
-    if persisted_status != terminal_status or persisted_status not in _TERMINAL_QUEUE_STATUSES:
+    if persisted_status != terminal_status or persisted_status not in TERMINAL_QUEUE_STATUSES:
         raise RuntimeError(
             f"Central queue job {job_id} lacks consistent terminal DynamoDB evidence"
         )
@@ -138,7 +138,7 @@ def cleanup_workloads(ctx: RunContext) -> dict[str, Any]:
                     or (central_job.get("cleanup_result") or {}).get("terminal_status")
                     or ""
                 )
-                if persisted_status not in _TERMINAL_QUEUE_STATUSES:
+                if persisted_status not in TERMINAL_QUEUE_STATUSES:
                     raise RuntimeError(
                         f"Previously completed central cleanup for {job_id} is no longer terminal"
                     )

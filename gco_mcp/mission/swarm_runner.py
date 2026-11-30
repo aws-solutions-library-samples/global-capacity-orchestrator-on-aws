@@ -45,41 +45,33 @@ import contextlib
 import json
 import os
 import secrets
-import sys
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-09-18T02:11:36Z
-# Generated from Git commit: b8faa9689385cea16155a285a7f70cf6d488e512
-# Flowchart(s) generated from this file:
-#   * ``SwarmRunner.run_to_completion`` -> ``diagrams/code_diagrams/gco_mcp/mission/swarm_runner.SwarmRunner_run_to_completion.html``
-#     (PNG: ``diagrams/code_diagrams/gco_mcp/mission/swarm_runner.SwarmRunner_run_to_completion.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
-# <pyflowchart-code-diagram> END
-
-
-# Match the package's path-injection pattern (see _engine_factory.py):
-# gco_mcp/ modules import each other with gco_mcp/ itself on sys.path.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from tools._task_status import TaskStatusWriter, get_task
-
-from mission import audit as mission_audit
-from mission import final_report
-from mission import swarm as swarm_rules
-from mission._engine_factory import EngineDependencies
-from mission.engine import MissionEngine, ObservationAugmenter
-from mission.types import (
+from ..tools._task_status import TaskStatusWriter, get_task
+from . import audit as mission_audit
+from . import final_report
+from . import swarm as swarm_rules
+from ._engine_factory import EngineDependencies
+from .engine import MissionEngine, ObservationAugmenter
+from .types import (
     SCHEMA_VERSION,
     TERMINAL_STATES,
     ChildRegistryEntry,
     SessionState,
     SwarmConfig,
 )
-from mission.validation import MissionValidationError
+from .validation import MissionValidationError
+
+# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
+# Flowchart(s) generated from this file:
+#   * ``SwarmRunner.run_to_completion`` -> ``diagrams/code_diagrams/gco_mcp/mission/swarm_runner.SwarmRunner_run_to_completion.html``
+#     (PNG: ``diagrams/code_diagrams/gco_mcp/mission/swarm_runner.SwarmRunner_run_to_completion.png``)
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
+# <pyflowchart-code-diagram> END
+
 
 __all__ = [
     "DepsBuilder",

@@ -1,6 +1,8 @@
 # MCP Resources
 
-MCP resource definitions and live-state adapters. Static modules use `@mcp.resource()` decorators; live and flag-gated modules expose `register(mcp)` functions. `resources.register_all_resources()` imports and registers the complete catalog against the shared FastMCP server.
+MCP resource definitions and live-state adapters.
+Static modules use `@mcp.resource()` decorators; live and flag-gated modules expose `register(mcp)` functions.
+`resources.register_all_resources()` imports and registers the complete catalog against the shared FastMCP server.
 
 ## Table of Contents
 
@@ -41,7 +43,8 @@ The live catalog is available from `mcp://gco/resources/index`. Important entry 
 - `docs://gco/index` — documentation, package guides, ADRs, and examples.
 - `k8s://gco/manifests/index` — manifests applied during deployment.
 - `images://gco/index` — ECR repositories and image metadata.
-- `gco://jobs/{region}/{job_name}` and `gco://k8s/{region}/{namespace}/{kind}/{name}` — region-pinned EKS reads. Legacy regionless forms remain registered only to return a structured `eks_region_required` error; they never use the ambient kubectl context.
+- `gco://jobs/{region}/{job_name}` and `gco://k8s/{region}/{namespace}/{kind}/{name}` — region-pinned EKS reads.
+  Legacy regionless forms remain registered only to return a structured `eks_region_required` error; they never use the ambient kubectl context.
 - `gco://inference/{endpoint_name}` and `gco://cluster/{region}/topology` — live endpoint and cluster state.
 - `costs://gco/summary/{days_window}` and `tasks://gco/{task_id}` — windowed operational views.
 - `mission://sessions/{session_id}` — enabled only with `GCO_ENABLE_MISSION=true` (or the umbrella flag).
@@ -49,7 +52,9 @@ The live catalog is available from `mcp://gco/resources/index`. Important entry 
 
 ## How Resources Work
 
-Each resource has a URI, a read-only handler, and a description. Static resources are concrete URIs; parameterized resources are templates. FastMCP's Resources As Tools transform also exposes `list_resources` and `read_resource`, so tool-only clients can reach the same catalog.
+Each resource has a URI, a read-only handler, and a description.
+Static resources are concrete URIs; parameterized resources are templates.
+FastMCP's Resources As Tools transform also exposes `list_resources` and `read_resource`, so tool-only clients can reach the same catalog.
 
 Handlers that read project files use allowlists and resolved-path checks. Kubernetes
 handlers require an explicit region and an account-qualified EKS context whose

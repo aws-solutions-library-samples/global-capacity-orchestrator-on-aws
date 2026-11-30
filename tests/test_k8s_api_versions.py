@@ -1,4 +1,13 @@
 """The services read the resource-metrics API through one shared pin.
+`gco/k8s_api_versions.py`, the one pin for the resource-metrics API the
+services read (`METRICS_API_GROUP` / `METRICS_API_VERSION`): the health
+monitor's node read and the Job metrics endpoint's pod read pass the pin
+(`assert_called_once_with` on the mocked `CustomObjectsApi`), the module stays
+standard-library only (every service image copies `gco/` wholesale), and the
+pin tracks the `EKS_ADDON_METRICS_SERVER` line — metrics-server `v0.9.x` serves
+only `metrics.k8s.io/v1beta1`, so the test fails on a `v0.10+` pin while the
+constant still says `v1beta1`, the reminder to re-check `pkg/api/install.go`
+and flip it to `v1`.
 
 ``metrics.k8s.io/v1`` is GA in Kubernetes 1.37 but the pinned metrics-server
 add-on (``v0.9.x``) registers only ``v1beta1``. Both callers must take the

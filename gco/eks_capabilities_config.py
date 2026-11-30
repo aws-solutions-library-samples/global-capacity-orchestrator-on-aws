@@ -12,9 +12,8 @@ This module owns the block's shape so the config loader, the regional stack,
 the CLI and the live-validation harness all agree on names and defaults. Like
 ``gco.enablement_overrides`` and ``gco.inference_proxy_config`` it lives at
 the package top level and imports nothing from ``aws_cdk``: the ``gco`` CLI
-runs without the CDK toolchain installed, so it must be able to read the
-block without pulling ``gco.config`` (whose package import loads the CDK
-app). It deliberately raises :class:`EksCapabilitiesConfigError` (a
+runs without the CDK toolchain installed, and it reads the block without
+importing ``gco.config``, a much heavier import. It deliberately raises :class:`EksCapabilitiesConfigError` (a
 ``ValueError``) rather than the loader's ``ConfigValidationError``; the
 loader re-raises with its own exception type.
 """
@@ -26,6 +25,8 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+from gco.config_blocks import BlockChecks, deep_merge
 
 #: cdk.json context key.
 EKS_CAPABILITIES_CONTEXT_KEY = "eks_capabilities"
@@ -84,14 +85,11 @@ class EksCapabilitiesConfigError(ValueError):
     """Raised when the ``eks_capabilities`` block is malformed."""
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(EksCapabilitiesConfigError)
+_require_bool = _checks.require_bool
+_reject_unknown_keys = _checks.reject_unknown_keys
 
 
 def parse_eks_capabilities_overrides(raw: object) -> dict[str, Any]:
@@ -141,7 +139,7 @@ def merge_eks_capabilities_overrides(raw: object, overrides: Mapping[str, Any]) 
         return copy.deepcopy(dict(overrides))
     if not isinstance(raw, Mapping):
         return raw
-    return _deep_merge(raw, overrides)
+    return deep_merge(raw, overrides, none_keeps_mapping=False)
 
 
 def normalize_eks_capabilities_config(raw: object) -> dict[str, Any]:
@@ -156,14 +154,11 @@ def normalize_eks_capabilities_config(raw: object) -> dict[str, Any]:
         raise EksCapabilitiesConfigError(
             f"{EKS_CAPABILITIES_CONTEXT_KEY} must be an object, got {type(raw).__name__}"
         )
-    return _deep_merge(EKS_CAPABILITIES_DEFAULTS, raw)
+    return deep_merge(EKS_CAPABILITIES_DEFAULTS, raw, none_keeps_mapping=False)
 
 
-def _require_bool(value: object, path: str) -> None:
-    if type(value) is not bool:
-        raise EksCapabilitiesConfigError(f"{path} must be a boolean, got {value!r}")
-
-
+# Not pcs_config's: a blank entry and a repeated one each fail with their
+# own message, and the entries are returned as written.
 def _require_string_list(value: object, path: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise EksCapabilitiesConfigError(f"{path} must be a list of strings, got {value!r}")
@@ -178,15 +173,6 @@ def _require_arn(value: object, path: str, *, prefix: str = "arn:") -> None:
     if not isinstance(value, str) or not value.startswith(prefix):
         raise EksCapabilitiesConfigError(
             f"{path} must be an ARN starting with {prefix!r}, got {value!r}"
-        )
-
-
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Iterable[str], path: str) -> None:
-    unknown = sorted(str(key) for key in block if key not in set(allowed))
-    if unknown:
-        raise EksCapabilitiesConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed))}"
         )
 
 
@@ -230,7 +216,7 @@ def validate_eks_capabilities_config(
                 EKS_CAPABILITIES_DEFAULTS[type_name].keys(),
                 f"{EKS_CAPABILITIES_CONTEXT_KEY}.{type_name}",
             )
-    config = _deep_merge(EKS_CAPABILITIES_DEFAULTS, raw)
+    config = deep_merge(EKS_CAPABILITIES_DEFAULTS, raw, none_keeps_mapping=False)
     regions_list = list(deployment_regions) if deployment_regions is not None else None
 
     for type_name in EKS_CAPABILITY_TYPES:

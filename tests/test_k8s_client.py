@@ -1,4 +1,15 @@
 """``gco/services/k8s_client.py``: every Kubernetes request carries a timeout.
+`gco/services/k8s_client.py`, the bounded Kubernetes client the manifest and
+queue processors build on. Intercepted at its urllib3 pool: a typed call that
+names no timeout arrives with `K8S_API_TIMEOUT`'s total (a plain `ApiClient`
+sends none, pinned against the installed client), a caller's own total or
+`(connect, read)` pair is kept, a streamed pod-log read still returns the raw
+body, and the dynamic client's discovery reads, get and create are all bounded.
+Against real sockets: a server that accepts and never answers fails the call
+within the bound instead of hanging it, and a chunked body that takes longer
+end to end than the timeout is read to the end, because the read timeout
+applies per socket read. `K8S_API_TIMEOUT` defaults to 30 and refuses zero,
+negatives and non-integers.
 
 kubernetes-client 37 builds the ``urllib3`` timeout only from a call's own
 ``_request_timeout``; ``None``, the default of every generated method and of the

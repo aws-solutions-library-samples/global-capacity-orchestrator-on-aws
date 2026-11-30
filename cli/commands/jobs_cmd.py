@@ -11,6 +11,7 @@ from gco.job_admission import apply_keep_warm, apply_sandbox
 
 from ..cluster_tunnel import unreachable_endpoint_hint, via_ssm_options, via_ssm_route
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..jobs import (
     JOBS_PAGE_MAX,
     JobInfo,
@@ -117,8 +118,7 @@ def _wait_for_submitted_job(
         formatter.print_error(f"Job {job_name} was submitted but is not finished: {e}")
         sys.exit(EXIT_WAIT_TIMEOUT)
     except Exception as e:
-        formatter.print_error(f"Job {job_name} was submitted, but waiting for it failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Job {job_name} was submitted, but waiting for it failed: {e}") from e
 
     if str(final_job.status).lower() == "failed":
         formatter.print_error(f"Job {job_name} finished with status: {final_job.status}")
@@ -147,7 +147,8 @@ def jobs(config: Any) -> None:
     help=(
         "Before submitting, check the manifests against the policy the target "
         "region actually enforces and report anything that would be rejected. "
-        "Advisory: findings are printed and submission continues"
+        "Advisory: findings are printed and submission continues (on stderr with -o json "
+        "or -o yaml, so stdout stays the submission document)"
     ),
 )
 @click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
@@ -255,8 +256,7 @@ def submit_job(
                 formatter.print_warning(_NOTHING_TO_WAIT_FOR)
 
     except Exception as e:
-        formatter.print_error(f"Failed to submit job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to submit job: {e}") from e
 
     if wait_target is not None:
         _wait_for_submitted_job(
@@ -428,11 +428,19 @@ def submit_job_direct(
 
 @jobs.command("submit-sqs")
 @click.argument("manifest_path", type=click.Path(exists=True))
-@click.option("--region", "-r", help="Target region (auto-selects optimal if not specified)")
+@click.option(
+    "--region",
+    "-r",
+    help="Target region (default: the configured default region; --auto-region picks one "
+    "by capacity)",
+)
 @click.option(
     "--namespace",
     "-n",
-    help="Fallback namespace for manifests that don't declare their own",
+    help=(
+        "Fallback namespace for manifests that don't declare their own (default: the "
+        "configured default namespace, GCO_DEFAULT_NAMESPACE)"
+    ),
 )
 @click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
 @click.option("--priority", "-p", default=0, help="Job priority (higher = more important)")
@@ -443,7 +451,7 @@ def submit_job_direct(
     is_flag=True,
     help=(
         "Auto-select optimal region based on capacity (a manifest routed to SageMaker "
-        "HyperPod is placed only where HyperPod is deployed)"
+        "HyperPod is placed only where HyperPod is deployed); ignored with --region"
     ),
 )
 @pass_config
@@ -538,8 +546,7 @@ def submit_job_sqs(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to submit job to SQS: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to submit job to SQS: {e}") from e
 
 
 @jobs.command("queue-status")
@@ -607,8 +614,7 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
             formatter.print(status)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get queue status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get queue status: {e}") from e
 
     if unread:
         sys.exit(1)
@@ -617,7 +623,12 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
 @jobs.command("list")
 @click.option("--namespace", "-n", help="Filter by namespace")
 @click.option("--region", "-r", help="Target region (required unless --all-regions)")
-@click.option("--status", "-s", type=click.Choice(["pending", "running", "succeeded", "failed"]))
+@click.option(
+    "--status",
+    "-s",
+    type=click.Choice(["pending", "running", "succeeded", "failed"]),
+    help="Filter by status (the status gco jobs get reports)",
+)
 @click.option("--all-regions", "-a", is_flag=True, help="Query all regions via global API")
 @click.option(
     "--limit",
@@ -625,7 +636,7 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
     default=50,
     type=click.IntRange(min=1),
     help=(
-        f"Maximum jobs to return (at most {JOBS_PAGE_MAX} with --all-regions; "
+        f"Maximum jobs to return, newest first (at most {JOBS_PAGE_MAX} with --all-regions; "
         "with --region, read across as many API pages as needed)"
     ),
 )
@@ -729,8 +740,7 @@ def list_jobs(
                 formatter.print(jobs_list)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list jobs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list jobs: {e}") from e
 
     if unread_regions:
         sys.exit(1)
@@ -842,11 +852,11 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
                 _print_unscheduled_pods(job)
                 _print_keep_warm_idle(job)
         else:
-            formatter.print_error(f"Job {job_name} not found")
-            sys.exit(1)
+            raise GCOError(f"Job {job_name} not found")
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to get job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job: {e}") from e
 
 
 @jobs.command("logs")
@@ -897,7 +907,6 @@ def get_logs(
         gco jobs logs multi-container-job -r us-east-1 --container sidecar
         gco jobs logs my-trainjob -r us-east-1 --node 1
     """
-    formatter = get_output_formatter(config)
     job_manager = get_job_manager(config)
 
     try:
@@ -912,8 +921,7 @@ def get_logs(
         )
         print(logs)
     except Exception as e:
-        formatter.print_error(f"Failed to get logs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get logs: {e}") from e
 
 
 @jobs.command("delete")
@@ -954,8 +962,7 @@ def delete_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any
                 }
             )
     except Exception as e:
-        formatter.print_error(f"Failed to delete job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete job: {e}") from e
 
 
 @jobs.command("events")
@@ -1012,8 +1019,7 @@ def get_job_events(config: Any, job_name: Any, namespace: Any, region: Any) -> N
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job events: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job events: {e}") from e
 
 
 def _print_job_event_scope_notes(formatter: Any, scope: dict[str, Any]) -> None:
@@ -1098,8 +1104,7 @@ def get_job_pods(config: Any, job_name: Any, namespace: Any, region: Any) -> Non
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job pods: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job pods: {e}") from e
 
 
 @jobs.command("pod-logs")
@@ -1150,8 +1155,7 @@ def get_pod_logs_cmd(
             formatter.print_info("No logs available")
 
     except Exception as e:
-        formatter.print_error(f"Failed to get pod logs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get pod logs: {e}") from e
 
 
 @jobs.command("metrics")
@@ -1197,8 +1201,7 @@ def get_job_metrics(config: Any, job_name: Any, namespace: Any, region: Any) -> 
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job metrics: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job metrics: {e}") from e
 
 
 @jobs.command("retry")
@@ -1231,13 +1234,17 @@ def retry_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any)
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to retry job: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to retry job: {e}") from e
 
 
 @jobs.command("bulk-delete")
 @click.option("--namespace", "-n", help="Filter by namespace")
-@click.option("--status", "-s", type=click.Choice(["completed", "succeeded", "failed"]))
+@click.option(
+    "--status",
+    "-s",
+    type=click.Choice(["completed", "succeeded", "failed"]),
+    help="Filter by status (completed is a synonym of succeeded)",
+)
 @click.option("--older-than-days", "-d", type=int, help="Delete jobs older than N days")
 @click.option("--label-selector", "-l", help="Kubernetes label selector")
 @click.option("--region", "-r", help="Target region (required unless --all-regions)")
@@ -1320,8 +1327,7 @@ def bulk_delete_jobs(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to bulk delete jobs: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to bulk delete jobs: {e}") from e
 
 
 @jobs.command("health")
@@ -1378,8 +1384,7 @@ def job_health(config: Any, region: Any, all_regions: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get health status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get health status: {e}") from e
 
 
 @jobs.command("policy")
@@ -1468,8 +1473,7 @@ def job_policy(config: Any, region: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to get job validation policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get job validation policy: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -1597,9 +1601,10 @@ def _cdk_job_validation_policy() -> tuple[dict[str, Any], str]:
     would look like a successful check of the user's configuration.
     """
     import json
-    from pathlib import Path
 
-    path = Path.cwd() / "cdk.json"
+    from gco.cdk_json_paths import working_directory_cdk_json
+
+    path = working_directory_cdk_json()
     if not path.is_file():
         raise FileNotFoundError(
             f"no cdk.json at {path}; --offline reads the policy from a checkout"
@@ -1634,8 +1639,7 @@ def _check_policy_offline(
     from ..job_policy import evaluate_manifests
 
     if not manifest_path:
-        formatter.print_error("--offline needs a MANIFEST_PATH to check")
-        sys.exit(1)
+        raise GCOError("--offline needs a MANIFEST_PATH to check")
 
     try:
         configured, source = _cdk_job_validation_policy()
@@ -1647,8 +1651,7 @@ def _check_policy_offline(
                 manifest.setdefault("metadata", {}).setdefault("namespace", effective_namespace)
         issues = evaluate_manifests(manifests, policy)
     except Exception as e:
-        formatter.print_error(f"Offline policy check failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Offline policy check failed: {e}") from e
 
     caveat = (
         "checked the CONFIGURED policy from cdk.json, not what any region has "
@@ -1798,8 +1801,7 @@ def check_policy(
             drift = [*drift, registries]
         augmentation = ecr_augmentation(policies)
     except Exception as e:
-        formatter.print_error(f"Failed to check policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to check policy: {e}") from e
 
     if config.output_format != "table":
         formatter.print(

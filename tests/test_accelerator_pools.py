@@ -1,4 +1,8 @@
-"""Spot Placement Score instance-pool policy tests.
+"""Spot Placement Score instance-pool policy: shipped pools validate against
+the real repository, the three-distinct-type minimum names offending pools,
+members stay a subset of the watch list, overlap is permitted with
+deterministic first-pool attribution, every watched type has an explicit
+pooled-or-unpooled decision, and no pool mixes CPU architectures.
 
 The pools in ``scripts/accelerator_catalog.py`` exist because AWS documents
 that ``GetSpotPlacementScores`` needs at least three instance types to return

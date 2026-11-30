@@ -1,4 +1,12 @@
 """The TLS proxy's keypair wait and its standalone-script contract.
+`gco/services/tls_proxy.py`'s keypair wait and standalone-script contract:
+`TLS_PROXY_KEYPAIR_WAIT_SECONDS` (default 0, fail-closed startup; negative or
+non-finite rejected), binding as soon as a late or invalid keypair becomes
+loadable, logging at most once a minute while waiting, raising the original
+load error once the budget is spent, and exiting cleanly when stopped mid-wait;
+and, because the inference monitor ships the source to model pods, a
+stdlib-only import set and `python3 tls_proxy.py` serving TLS on the stdlib
+loop with no site-packages.
 
 Two properties of ``gco/services/tls_proxy.py`` that the in-cluster HTTPS
 rollout depends on:

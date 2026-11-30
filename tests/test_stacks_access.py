@@ -17,7 +17,6 @@ import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
-from click.testing import CliRunner
 
 from cli.commands.stacks_cmd import stacks
 
@@ -26,11 +25,6 @@ _ENTRY_EXISTS = (
     "An error occurred (ResourceInUseException) when calling the CreateAccessEntry "
     "operation: The specified access entry resource is already in use on this cluster."
 )
-
-
-@pytest.fixture
-def runner():
-    return CliRunner()
 
 
 def _access_run(*, create=None, associate=None, kubectl=(0, "NAME STATUS\nnode1 Ready\n", "")):

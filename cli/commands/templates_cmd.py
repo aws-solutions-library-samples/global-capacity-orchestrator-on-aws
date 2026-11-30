@@ -1,11 +1,11 @@
 """Job template commands."""
 
-import sys
 from typing import Any
 
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -63,8 +63,7 @@ def templates_list(config: Any, region: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list templates: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list templates: {e}") from e
 
 
 @templates.command("get")
@@ -114,8 +113,7 @@ def templates_get(config: Any, name: Any, region: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to get template: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get template: {e}") from e
 
 
 @templates.command("create")
@@ -174,8 +172,7 @@ def templates_create(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create template: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create template: {e}") from e
 
 
 @templates.command("delete")
@@ -211,8 +208,7 @@ def templates_delete(config: Any, name: Any, region: Any, yes: Any) -> None:
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to delete template: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete template: {e}") from e
 
 
 @templates.command("run")
@@ -266,5 +262,4 @@ def templates_run(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to run template: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to run template: {e}") from e

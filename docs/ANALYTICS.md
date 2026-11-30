@@ -60,7 +60,9 @@ When enabled, these resources drive cost:
 - **S3** — `Studio_Only_Bucket` and its access-logs bucket. Typical
   notebook usage is sub-dollar; the cost depends on how much data
   you stage.
-- **Cognito** — The Lite tier includes 50,000 monthly active users (MAUs) for free (no automatic expiry). Advanced security features on the Essentials and Plus tiers are additional; see the [Amazon Cognito pricing page](https://aws.amazon.com/cognito/pricing/) for current rates. The new tier names (Lite / Essentials / Plus) landed in November 2024, so older blog posts may reference the legacy free-tier structure.
+- **Cognito** — The Lite tier includes 50,000 monthly active users (MAUs) for free (no automatic expiry).
+  Advanced security features on the Essentials and Plus tiers are additional; see the [Amazon Cognito pricing page](https://aws.amazon.com/cognito/pricing/) for current rates.
+  The new tier names (Lite / Essentials / Plus) landed in November 2024, so older blog posts may reference the legacy free-tier structure.
 - **Lambda** — The presigned-URL Lambda is invoked once per Studio
   login. Effectively free at human-scale usage. It runs in the analytics
   VPC, to mount `Studio_EFS`, and its network interfaces cost nothing.

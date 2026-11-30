@@ -105,7 +105,8 @@ This directory contains example Kubernetes manifests you can use with Global Cap
 
 **File:** `ack-sqs-queue.yaml`
 
-An Amazon SQS queue declared as a Kubernetes object. The AWS-managed [ACK EKS Capability](../docs/EKS_CAPABILITIES.md) creates the queue, reports its ARN and URL in the object's status, and deletes the queue when the object is deleted.
+An Amazon SQS queue declared as a Kubernetes object.
+The AWS-managed [ACK EKS Capability](../docs/EKS_CAPABILITIES.md) creates the queue, reports its ARN and URL in the object's status, and deletes the queue when the object is deleted.
 
 **Usage:**
 
@@ -125,7 +126,8 @@ kubectl delete -f examples/ack-sqs-queue.yaml   # ACK deletes the queue
 
 **File:** `analytics-database-export-job.yaml`
 
-Exports rows from the regional Aurora Serverless v2 PostgreSQL cluster (pgvector) to the always-on `Cluster_Shared_Bucket` as CSV, so a [SageMaker](https://docs.aws.amazon.com/sagemaker/latest/dg/whatis.html) Studio notebook can analyse the export without direct database credentials. An init container checks for the `gco-aurora-pgvector` ConfigMap and exits 0 when Aurora is not deployed, making the job a safe no-op on clusters without Aurora.
+Exports rows from the regional Aurora Serverless v2 PostgreSQL cluster (pgvector) to the always-on `Cluster_Shared_Bucket` as CSV, so a [SageMaker](https://docs.aws.amazon.com/sagemaker/latest/dg/whatis.html) Studio notebook can analyse the export without direct database credentials.
+An init container checks for the `gco-aurora-pgvector` ConfigMap and exits 0 when Aurora is not deployed, making the job a safe no-op on clusters without Aurora.
 
 **Prerequisites:**
 
@@ -146,7 +148,8 @@ gco jobs submit-direct examples/analytics-database-export-job.yaml -r us-east-1
 
 **File:** `analytics-s3-upload-job.yaml`
 
-Publishes a small dataset snapshot (CSV plus a JSON schema manifest) to the always-on `Cluster_Shared_Bucket` under the `analytics-data/` prefix. A SageMaker Studio notebook running under the analytics execution role can then read it with a short `boto3 + pandas` snippet — printed at the end of the job.
+Publishes a small dataset snapshot (CSV plus a JSON schema manifest) to the always-on `Cluster_Shared_Bucket` under the `analytics-data/` prefix.
+A SageMaker Studio notebook running under the analytics execution role can then read it with a short `boto3 + pandas` snippet — printed at the end of the job.
 
 **Prerequisites:**
 
@@ -168,7 +171,9 @@ gco jobs submit-direct examples/analytics-s3-upload-job.yaml -r us-east-1
 
 **File:** `argocd-gitops-job.yaml` (syncs [`gitops/hello-job/`](gitops/hello-job/))
 
-An Argo CD `Application` for the self-managed [Argo CD](../docs/GITOPS.md). Argo CD pulls `examples/gitops/hello-job` from this repository and applies the Job it finds into `gco-jobs` through the fenced `gco-tenants` project, then keeps it in sync (self-heal on, prune off). Deleting the Application deletes the Job, because the Application carries Argo CD's resources finalizer.
+An Argo CD `Application` for the self-managed [Argo CD](../docs/GITOPS.md).
+Argo CD pulls `examples/gitops/hello-job` from this repository and applies the Job it finds into `gco-jobs` through the fenced `gco-tenants` project, then keeps it in sync (self-heal on, prune off).
+Deleting the Application deletes the Job, because the Application carries Argo CD's resources finalizer.
 
 **Usage:**
 
@@ -182,7 +187,8 @@ kubectl delete -f examples/argocd-gitops-job.yaml
 
 **Requirements:** `helm.argocd.enabled: true` in `cdk.json` (or one deploy with `--enable argocd`). On a fork, point `repoURL` at the fork.
 
-**When to use:** Delivering tenant workloads from Git instead of submitting them, or as the template for your own Application. For one repository per cluster, set `helm.argocd.gitops` instead and GCO creates the root Application for you.
+**When to use:** Delivering tenant workloads from Git instead of submitting them, or as the template for your own Application.
+For one repository per cluster, set `helm.argocd.gitops` instead and GCO creates the root Application for you.
 
 ---
 
@@ -190,7 +196,8 @@ kubectl delete -f examples/argocd-gitops-job.yaml
 
 **File:** `aurora-pgvector-job.yaml`
 
-Connects to the regional Aurora Serverless v2 PostgreSQL cluster with pgvector for vector similarity search (RAG, semantic search). Credentials are injected automatically via the `gco-aurora-pgvector` ConfigMap and AWS Secrets Manager.
+Connects to the regional Aurora Serverless v2 PostgreSQL cluster with pgvector for vector similarity search (RAG, semantic search).
+Credentials are injected automatically via the `gco-aurora-pgvector` ConfigMap and AWS Secrets Manager.
 
 **Prerequisites:** Enable Aurora in `cdk.json`: `"aurora_pgvector": { "enabled": true }` and redeploy.
 
@@ -210,9 +217,13 @@ gco jobs submit-direct examples/aurora-pgvector-job.yaml -r us-east-1
 
 **File:** `cluster-shared-bucket-upload-job.yaml`
 
-Writes a small JSON artifact to the always-on `Cluster_Shared_Bucket` using `envFrom` against the `gco-cluster-shared-bucket` ConfigMap. The bucket's name, ARN, and region are exposed directly as env vars (`sharedBucketName`, `sharedBucketArn`, `sharedBucketRegion`) — no hardcoded bucket names. Works regardless of whether the analytics environment is enabled: the shared bucket is always on.
+Writes a small JSON artifact to the always-on `Cluster_Shared_Bucket` using `envFrom` against the `gco-cluster-shared-bucket` ConfigMap.
+The bucket's name, ARN, and region are exposed directly as env vars (`sharedBucketName`, `sharedBucketArn`, `sharedBucketRegion`) — no hardcoded bucket names.
+Works regardless of whether the analytics environment is enabled: the shared bucket is always on.
 
-**Cross-region caveat:** the shared bucket lives in the global region (default `us-east-2`) where `GCOGlobalStack` is deployed, not the regional cluster's own region. The boto3 client in the example is pointed at `sharedBucketRegion` so requests go to the bucket's home region. Expect small cross-region egress charges on large uploads.
+**Cross-region caveat:** the shared bucket lives in the global region (default `us-east-2`) where `GCOGlobalStack` is deployed, not the regional cluster's own region.
+The boto3 client in the example is pointed at `sharedBucketRegion` so requests go to the bucket's home region.
+Expect small cross-region egress charges on large uploads.
 
 **Prerequisites:** none — `Cluster_Shared_Bucket` is always provisioned with `gco stacks deploy gco-global`.
 
@@ -222,7 +233,8 @@ Writes a small JSON artifact to the always-on `Cluster_Shared_Bucket` using `env
 gco jobs submit-direct examples/cluster-shared-bucket-upload-job.yaml -r us-east-1
 ```
 
-**When to use:** Any cluster job that needs one project-wide artifact store reachable from every region — ETL outputs, cron dumps, hand-off to downstream analytics. For large or chatty writes such as training checkpoints, prefer the same-region `Regional_Shared_Bucket` below.
+**When to use:** Any cluster job that needs one project-wide artifact store reachable from every region — ETL outputs, cron dumps, hand-off to downstream analytics.
+For large or chatty writes such as training checkpoints, prefer the same-region `Regional_Shared_Bucket` below.
 
 ---
 
@@ -230,13 +242,16 @@ gco jobs submit-direct examples/cluster-shared-bucket-upload-job.yaml -r us-east
 
 **File:** `regional-shared-bucket-upload-job.yaml`
 
-Writes a small JSON artifact to the always-on `Regional_Shared_Bucket` using `envFrom` against the `gco-regional-shared-bucket` ConfigMap. The bucket's name, ARN, and region are exposed directly as env vars (`regionalBucketName`, `regionalBucketArn`, `regionalBucketRegion`) — no hardcoded bucket names.
+Writes a small JSON artifact to the always-on `Regional_Shared_Bucket` using `envFrom` against the `gco-regional-shared-bucket` ConfigMap.
+The bucket's name, ARN, and region are exposed directly as env vars (`regionalBucketName`, `regionalBucketArn`, `regionalBucketRegion`) — no hardcoded bucket names.
 
-**Same-region by construction:** this bucket lives in the same region as the cluster running the job, so S3 calls never cross a region boundary — no cross-region egress charge and no added latency. That is the difference from `Cluster_Shared_Bucket` above, which is central but remote.
+**Same-region by construction:** this bucket lives in the same region as the cluster running the job, so S3 calls never cross a region boundary — no cross-region egress charge and no added latency.
+That is the difference from `Cluster_Shared_Bucket` above, which is central but remote.
 
 Because the two ConfigMaps use different key names (`regionalBucket*` vs `sharedBucket*`), a job can `envFrom` both and read central inputs while writing local outputs.
 
-**Teardown caveat:** the bucket is `RemovalPolicy.DESTROY` with `auto_delete_objects=True`, so `gco stacks destroy gco-<region>` deletes its contents. Copy anything you need to keep before tearing a region down.
+**Teardown caveat:** the bucket is `RemovalPolicy.DESTROY` with `auto_delete_objects=True`, so `gco stacks destroy gco-<region>` deletes its contents.
+Copy anything you need to keep before tearing a region down.
 
 **Prerequisites:** none — `Regional_Shared_Bucket` is always provisioned with `gco stacks deploy gco-<region>`.
 
@@ -254,7 +269,9 @@ gco jobs submit-direct examples/regional-shared-bucket-upload-job.yaml -r us-eas
 
 **Files:** `crossplane-batch-api.yaml` (the API), `crossplane-batch-job.yaml` (an instance)
 
-A platform API built with the self-managed [Crossplane](../docs/CROSSPLANE.md). The CompositeResourceDefinition serves a namespaced `BatchJob` kind (`examples.gco.io/v1alpha1`) and its Composition renders one Job per composite resource with the go-templating function GCO installs. The XRD limits the message to plain characters, and the Job reads it from an environment variable.
+A platform API built with the self-managed [Crossplane](../docs/CROSSPLANE.md).
+The CompositeResourceDefinition serves a namespaced `BatchJob` kind (`examples.gco.io/v1alpha1`) and its Composition renders one Job per composite resource with the go-templating function GCO installs.
+The XRD limits the message to plain characters, and the Job reads it from an environment variable.
 
 **Usage:**
 
@@ -278,7 +295,10 @@ kubectl delete -f examples/crossplane-batch-api.yaml
 
 **Files:** `pipeline-dag.yaml`, `dag-step-preprocess.yaml`, `dag-step-train.yaml`
 
-A multi-step pipeline with dependency ordering. The preprocess step generates training data on shared [EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), then the train step reads it and produces model artifacts. Steps only run after their dependencies complete successfully. Each step allows no retries (`backoffLimit: 0`) but ignores disruptions, so a step whose pod is preempted gets a new pod instead of failing the pipeline (see [Troubleshooting](../docs/TROUBLESHOOTING.md#job-fails-after-its-pod-was-preempted)).
+A multi-step pipeline with dependency ordering.
+The preprocess step generates training data on shared [EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), then the train step reads it and produces model artifacts.
+Steps only run after their dependencies complete successfully.
+Each step allows no retries (`backoffLimit: 0`) but ignores disruptions, so a step whose pod is preempted gets a new pod instead of failing the pipeline (see [Troubleshooting](../docs/TROUBLESHOOTING.md#job-fails-after-its-pod-was-preempted)).
 
 **Usage:**
 
@@ -301,7 +321,8 @@ gco dag run examples/pipeline-dag.yaml -r us-east-1
 
 **File:** `efa-distributed-training.yaml`
 
-Uses [Elastic Fabric Adapter](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html) (EFA) for high-bandwidth inter-node communication — up to 3.2 Tbps on P5/Trn2 instances and up to 28.8 Tbps on P6e-GB200 UltraServers. Critical for large-scale distributed training.
+Uses [Elastic Fabric Adapter](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html) (EFA) for high-bandwidth inter-node communication — up to 3.2 Tbps on P5/Trn2 instances and up to 28.8 Tbps on P6e-GB200 UltraServers.
+Critical for large-scale distributed training.
 
 **Usage:**
 
@@ -309,7 +330,8 @@ Uses [Elastic Fabric Adapter](https://docs.aws.amazon.com/AWSEC2/latest/UserGuid
 gco jobs submit-direct examples/efa-distributed-training.yaml -r us-east-1
 ```
 
-**Requirements:** EFA-capable instances (p4d.24xlarge, p5.48xlarge, p5e.48xlarge, p6-b200.48xlarge, p6-b300.48xlarge, p6e-gb200.*, trn1.32xlarge, trn2.48xlarge). EFA is enabled by default via the AWS EFA Kubernetes device plugin.
+**Requirements:** EFA-capable instances (p4d.24xlarge, p5.48xlarge, p5e.48xlarge, p6-b200.48xlarge, p6-b300.48xlarge, p6e-gb200.*, trn1.32xlarge, trn2.48xlarge).
+EFA is enabled by default via the AWS EFA Kubernetes device plugin.
 
 **When to use:** Large-scale distributed training requiring high inter-node bandwidth, NCCL-based multi-node GPU communication.
 
@@ -384,7 +406,9 @@ gco jobs submit-sqs examples/gpu-job.yaml --region us-east-1
 kubectl logs job/gpu-test-job
 ```
 
-**Requirements:** GPU nodepools (included by default). Nothing to install for the GPU itself: EKS Auto Mode nodes ship the NVIDIA driver and device plugin, which advertises `nvidia.com/gpu`. GCO installs its own `nvidia-device-plugin` chart only for [SageMaker HyperPod](../docs/HYPERPOD.md) nodes, which run outside Auto Mode.
+**Requirements:** GPU nodepools (included by default).
+Nothing to install for the GPU itself: EKS Auto Mode nodes ship the NVIDIA driver and device plugin, which advertises `nvidia.com/gpu`.
+GCO installs its own `nvidia-device-plugin` chart only for [SageMaker HyperPod](../docs/HYPERPOD.md) nodes, which run outside Auto Mode.
 
 **When to use:** ML model training, GPU-accelerated workloads, testing GPU availability.
 
@@ -478,7 +502,9 @@ gco jobs logs inferentia-test -r us-east-1
 
 **File:** `keda-scaled-job.yaml`
 
-A safe, non-consuming [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) scaling demonstration using KEDA. It scales credentialless observer Jobs from a **disposable demo queue's** depth, but the Jobs never call `ReceiveMessage` or `DeleteMessage`. GCO ships a separate built-in consumer for real manifest submissions.
+A safe, non-consuming [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) scaling demonstration using KEDA.
+It scales credentialless observer Jobs from a **disposable demo queue's** depth, but the Jobs never call `ReceiveMessage` or `DeleteMessage`.
+GCO ships a separate built-in consumer for real manifest submissions.
 
 **Usage:**
 
@@ -499,7 +525,9 @@ kubectl apply -f examples/keda-scaled-job.yaml
 
 **Files:** `kro-batch-api.yaml` (the API), `kro-batch-job.yaml` (an instance)
 
-The same `BatchJob` idea with the AWS-managed [kro EKS Capability](../docs/EKS_CAPABILITIES.md). The ResourceGraphDefinition becomes a namespaced `BatchJob` kind (`kro.run/v1alpha1`); kro composes a Job with the instance's name in the instance's namespace. GCO lets the capability write the tenant workload kinds in `gco-jobs` and `gco-inference` only.
+The same `BatchJob` idea with the AWS-managed [kro EKS Capability](../docs/EKS_CAPABILITIES.md).
+The ResourceGraphDefinition becomes a namespaced `BatchJob` kind (`kro.run/v1alpha1`); kro composes a Job with the instance's name in the instance's namespace.
+GCO lets the capability write the tenant workload kinds in `gco-jobs` and `gco-inference` only.
 
 **Usage:**
 
@@ -523,9 +551,15 @@ kubectl delete -f examples/kro-batch-api.yaml
 
 **File:** `kubeflow-trainjob.yaml`
 
-Runs a 2-node distributed PyTorch all-reduce through the Kubeflow Trainer v2 `TrainJob` API against the platform-shipped `torch-distributed` runtime. The runtime supplies the pod template and torchrun rendezvous wiring; the manifest only declares what to run (`spec.trainer`) and how wide (`numNodes`). Trainer v2 supersedes the legacy training-operator (PyTorchJob/TFJob/MPIJob) with one `TrainJob` kind plus runtime blueprints. Deliberately CPU-sized so the distributed plumbing is provable without accelerator quota — the manifest documents the GPU variant (per-node GPU resources plus a toleration delivered via `runtimePatches`). The shipped runtime pins the pods to amd64 nodes (`kubernetes.io/arch: amd64`), and a runtime patch in the manifest repeats the pin: the runtime's `pytorch/pytorch` image is linux/amd64 only, and the CPU and GPU pools also launch arm64 nodes. Every runtime patch needs a `manager` (any non-empty string), which the TrainJob CRD requires.
+Runs a 2-node distributed PyTorch all-reduce through the Kubeflow Trainer v2 `TrainJob` API against the platform-shipped `torch-distributed` runtime.
+The runtime supplies the pod template and torchrun rendezvous wiring; the manifest only declares what to run (`spec.trainer`) and how wide (`numNodes`).
+Trainer v2 supersedes the legacy training-operator (PyTorchJob/TFJob/MPIJob) with one `TrainJob` kind plus runtime blueprints.
+Deliberately CPU-sized so the distributed plumbing is provable without accelerator quota — the manifest documents the GPU variant (per-node GPU resources plus a toleration delivered via `runtimePatches`).
+The shipped runtime pins the pods to amd64 nodes (`kubernetes.io/arch: amd64`), and a runtime patch in the manifest repeats the pin: the runtime's `pytorch/pytorch` image is linux/amd64 only, and the CPU and GPU pools also launch arm64 nodes.
+Every runtime patch needs a `manager` (any non-empty string), which the TrainJob CRD requires.
 
-The trainer controller compiles the TrainJob into a JobSet whose child Job `<name>-node-0` runs `numNodes` indexed pods (completion index = node rank). The `gco jobs` commands resolve TrainJobs automatically: `gco jobs get`, `gco jobs delete`, and `gco jobs logs` (rank 0 by default, `--node N` for another rank) all work unchanged.
+The trainer controller compiles the TrainJob into a JobSet whose child Job `<name>-node-0` runs `numNodes` indexed pods (completion index = node rank).
+The `gco jobs` commands resolve TrainJobs automatically: `gco jobs get`, `gco jobs delete`, and `gco jobs logs` (rank 0 by default, `--node N` for another rank) all work unchanged.
 
 **Prerequisites:** the Kubeflow Trainer addon, enabled by default (`"kubeflow_trainer": { "enabled": true }` under `helm` in `cdk.json`).
 
@@ -549,7 +583,9 @@ gco jobs logs kubeflow-trainjob-example -r us-east-1 --node 1 # rank 1
 
 **File:** `kueue-job.yaml`
 
-Demonstrates job queueing with resource quotas and fair-sharing. Creates ClusterQueue, LocalQueue, ResourceFlavors, and sample CPU + GPU jobs. Jobs are queued and scheduled based on available cluster resources.
+Demonstrates job queueing with resource quotas and fair-sharing.
+Creates ClusterQueue, LocalQueue, ResourceFlavors, and sample CPU + GPU jobs.
+Jobs are queued and scheduled based on available cluster resources.
 
 **Usage:**
 
@@ -570,9 +606,12 @@ kubectl get workloads -n gco-jobs
 
 **File:** `mission-semantic-progress-criteria.json`
 
-Drives a [Mission](../docs/MISSION.md) with an **LLM-as-judge** progress signal instead of a metric scraped from a file. The read-only `metrics_semantic_progress` tool scores how close a session is to satisfying its directive against a fixed, versioned rubric, then emits that score in the canonical `{"metrics": {"progress_score": <number>}}` shape Mission's Observe phase merges. A plain `metric_threshold` criterion then reads `metrics.progress_score` by dot-path with no special handling — the comparison is byte-for-byte the same one the engine performs on any numeric metric.
+Drives a [Mission](../docs/MISSION.md) with an **LLM-as-judge** progress signal instead of a metric scraped from a file.
+The read-only `metrics_semantic_progress` tool scores how close a session is to satisfying its directive against a fixed, versioned rubric, then emits that score in the canonical `{"metrics": {"progress_score": <number>}}` shape Mission's Observe phase merges.
+A plain `metric_threshold` criterion then reads `metrics.progress_score` by dot-path with no special handling — the comparison is byte-for-byte the same one the engine performs on any numeric metric.
 
-The score is a finite float in the closed range `[0.0, 1.0]` (`0.0` = no progress toward the directive, `1.0` = directive fully satisfied). All non-determinism is confined to the single LLM call inside the tool — exactly like a [CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) read varying between calls — while the criterion comparison over the score stays fully deterministic.
+The score is a finite float in the closed range `[0.0, 1.0]` (`0.0` = no progress toward the directive, `1.0` = directive fully satisfied).
+All non-determinism is confined to the single LLM call inside the tool — exactly like a [CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) read varying between calls — while the criterion comparison over the score stays fully deterministic.
 
 - `mission-semantic-progress-criteria.json` is a one-criterion [Criteria File](../docs/MISSION.md#criteria-file-schema) asserting `metrics.progress_score >= 0.8`.
 
@@ -604,7 +643,8 @@ The Mission loop calls `metrics_semantic_progress` each iteration with these arg
 }
 ```
 
-`recent_context` is optional — when omitted the judge scores from the directive alone. Pass a `metric_trend` criterion on the same `metrics.progress_score` dot-path instead to require the score to climb across iterations rather than clear a fixed bar.
+`recent_context` is optional — when omitted the judge scores from the directive alone.
+Pass a `metric_trend` criterion on the same `metrics.progress_score` dot-path instead to require the score to climb across iterations rather than clear a fixed bar.
 
 **When to use:** Goal-directed runs where "done" is a semantic judgement of the directive rather than a single number a tool can scrape — provisioning workflows, multi-step setups, or any objective where progress is easier to describe than to measure directly.
 
@@ -614,12 +654,16 @@ The Mission loop calls `metrics_semantic_progress` each iteration with these arg
 
 **Files:** `mission-training-loss-criteria.json`, `megatrain-trainer-state.json`
 
-Ties a training job to a [Mission](../docs/MISSION.md) `metric_threshold` criterion so the goal-directed loop can watch training loss fall without any scripting. Hugging Face `Trainer`-based jobs (including anything built on `transformers.Trainer`) write a `trainer_state.json` under their checkpoint output directory on shared EFS; its `log_history` is a list of per-step records carrying `loss`, `eval_loss`, `step`, and `epoch`. The read-only `metrics_from_shared_storage_file` tool reads that file with `format=hf_trainer_state`, collects the `loss` field across every `log_history` entry, and reduces the sequence to a single number via an aggregation mode — `min` for "best loss so far", or `last` for "current loss". The result lands in the canonical `{"metrics": {"loss": <number>}}` shape that Mission's Observe phase merges, so the `metrics.loss` dot-path in the criterion resolves directly.
+Ties a training job to a [Mission](../docs/MISSION.md) `metric_threshold` criterion so the goal-directed loop can watch training loss fall without any scripting.
+Hugging Face `Trainer`-based jobs (including anything built on `transformers.Trainer`) write a `trainer_state.json` under their checkpoint output directory on shared EFS; its `log_history` is a list of per-step records carrying `loss`, `eval_loss`, `step`, and `epoch`.
+The read-only `metrics_from_shared_storage_file` tool reads that file with `format=hf_trainer_state`, collects the `loss` field across every `log_history` entry, and reduces the sequence to a single number via an aggregation mode — `min` for "best loss so far", or `last` for "current loss".
+The result lands in the canonical `{"metrics": {"loss": <number>}}` shape that Mission's Observe phase merges, so the `metrics.loss` dot-path in the criterion resolves directly.
 
 - `megatrain-trainer-state.json` is a small representative sample of the standard Hugging Face `trainer_state.json` artifact (five training steps plus one eval record) so you can try the reader against a concrete file.
 - `mission-training-loss-criteria.json` is a one-criterion [Criteria File](../docs/MISSION.md#criteria-file-schema) asserting `metrics.loss <= 1.5`.
 
-**Prerequisites:** `GCO_ENABLE_MISSION=true` (or the umbrella `GCO_ENABLE_ALL_TOOLS=true`). A training job built on the Hugging Face `Trainer` must have run and written its `trainer_state.json` to shared storage (any of the training examples above adapted to save checkpoints under `/mnt/gco/<your-job>/checkpoints` works).
+**Prerequisites:** `GCO_ENABLE_MISSION=true` (or the umbrella `GCO_ENABLE_ALL_TOOLS=true`).
+A training job built on the Hugging Face `Trainer` must have run and written its `trainer_state.json` to shared storage (any of the training examples above adapted to save checkpoints under `/mnt/gco/<your-job>/checkpoints` works).
 
 **Usage:**
 
@@ -656,9 +700,12 @@ Switch `aggregation` to `last` to track the current step's loss instead of the b
 
 **File:** `mlflow-tracking-job.yaml`
 
-Logs a tiny training run (params plus a loss curve) to the in-cluster MLflow tracking server over verified HTTPS (`https://mlflow-tls.monitoring.svc.cluster.local:5443`), then reads the run back through the API and asserts every logged value round-tripped — proving the tracking pipeline end to end rather than trusting acknowledged writes. The client verifies the server against the cluster's internal CA, which it mounts from the `gco-internal-ca` ConfigMap that trust-manager publishes in `gco-jobs` (`MLFLOW_TRACKING_SERVER_CERT_PATH`). The pod opts into egress to the tracking server's HTTPS port with the `gco.io/mlflow-client: "true"` label (the `gco-jobs` namespace is otherwise egress-isolated).
+Logs a tiny training run (params plus a loss curve) to the in-cluster MLflow tracking server over verified HTTPS (`https://mlflow-tls.monitoring.svc.cluster.local:5443`), then reads the run back through the API and asserts every logged value round-tripped — proving the tracking pipeline end to end rather than trusting acknowledged writes.
+The client verifies the server against the cluster's internal CA, which it mounts from the `gco-internal-ca` ConfigMap that trust-manager publishes in `gco-jobs` (`MLFLOW_TRACKING_SERVER_CERT_PATH`).
+The pod opts into egress to the tracking server's HTTPS port with the `gco.io/mlflow-client: "true"` label (the `gco-jobs` namespace is otherwise egress-isolated).
 
-The tracking server ships with the observability bundle: run metadata persists on its gp3 volume, and run artifacts land in the cluster-shared S3 bucket under `mlflow-artifacts/<region>/` via the server's own IAM role. This example logs metrics and params only, so the client needs no AWS credentials.
+The tracking server ships with the observability bundle: run metadata persists on its gp3 volume, and run artifacts land in the cluster-shared S3 bucket under `mlflow-artifacts/<region>/` via the server's own IAM role.
+This example logs metrics and params only, so the client needs no AWS credentials.
 
 **Prerequisites:** `cluster_observability.enabled` and `cluster_observability.mlflow.enabled` in `cdk.json` — both are the defaults.
 
@@ -679,7 +726,9 @@ gco monitoring open --service mlflow   # browse the logged run at http://localho
 
 **File:** `model-download-job.yaml`
 
-Pre-downloads model weights from Hugging Face to the `gco-jobs` shared EFS volume (`gco-shared-storage`, mounted at `/mnt/gco`), where every job that mounts it can read them. Downloads `Qwen/Qwen2.5-0.5B-Instruct` by default (safetensors only) — change the `MODEL_ID` env var for other models. For gated models (Llama, Mistral), uncomment the `HF_TOKEN` env var.
+Pre-downloads model weights from Hugging Face to the `gco-jobs` shared EFS volume (`gco-shared-storage`, mounted at `/mnt/gco`), where every job that mounts it can read them.
+Downloads `Qwen/Qwen2.5-0.5B-Instruct` by default (safetensors only) — change the `MODEL_ID` env var for other models.
+For gated models (Llama, Mistral), uncomment the `HF_TOKEN` env var.
 
 **Usage:**
 
@@ -688,7 +737,8 @@ kubectl apply -f examples/model-download-job.yaml
 # After completion, jobs in gco-jobs read the weights from /mnt/gco/models/Qwen2.5-0.5B-Instruct
 ```
 
-Inference endpoints don't see this volume: `gco-inference` has its own EFS volume, because each PVC gets its own access point. To serve weights from an endpoint, upload them to the model registry and let each Region's init container sync them:
+Inference endpoints don't see this volume: `gco-inference` has its own EFS volume, because each PVC gets its own access point.
+To serve weights from an endpoint, upload them to the model registry and let each Region's init container sync them:
 
 ```bash
 gco models upload ./Qwen2.5-0.5B-Instruct --name qwen-0-5b
@@ -704,7 +754,9 @@ gco inference deploy my-model -i vllm/vllm-openai:v0.32.0 \
 
 **File:** `multi-gpu-training.yaml`
 
-Distributed training across multiple GPUs using PyTorch DistributedDataParallel (DDP). Creates indexed pods with a headless service for DNS-based peer discovery. The pods select one-GPU amd64 nodes (`kubernetes.io/arch: amd64`): the `pytorch/pytorch` CUDA image is linux/amd64 only, and a one-GPU selector alone also matches the arm64 g5g pool.
+Distributed training across multiple GPUs using PyTorch DistributedDataParallel (DDP).
+Creates indexed pods with a headless service for DNS-based peer discovery.
+The pods select one-GPU amd64 nodes (`kubernetes.io/arch: amd64`): the `pytorch/pytorch` CUDA image is linux/amd64 only, and a one-GPU selector alone also matches the arm64 g5g pool.
 
 **Usage:**
 
@@ -724,7 +776,9 @@ kubectl logs -f job/pytorch-ddp-training -n gco-jobs
 
 **File:** `nitro-sandbox-job.yaml`
 
-A CPU Job whose pod runs inside its own [AWS Nitro Sandbox](../docs/NITRO_SANDBOXES.md), a lightweight VM with its own kernel, isolated from the node and from other pods. The pod prints its machine, kernel and disks, and fails unless its disks are virtio-blk devices, which a pod sees only inside a sandbox. It is queued through the `gco-default` Kueue queue.
+A CPU Job whose pod runs inside its own [AWS Nitro Sandbox](../docs/NITRO_SANDBOXES.md), a lightweight VM with its own kernel, isolated from the node and from other pods.
+The pod prints its machine, kernel and disks, and fails unless its disks are virtio-blk devices, which a pod sees only inside a sandbox.
+It is queued through the `gco-default` Kueue queue.
 
 **Usage:**
 
@@ -787,7 +841,8 @@ kubectl logs job/hello-gco
 
 **File:** `slurm-cluster-job.yaml`
 
-A self-contained Kubernetes Job that submits a batch job to the Slurm cluster through slurmrestd (authenticating with the operator-minted client token), waits for it to complete on an autoscaled worker, and checks its accounting record; it exits non-zero on any failed step. From outside the cluster use `gco slurm submit SCRIPT -r REGION` instead.
+A self-contained Kubernetes Job that submits a batch job to the Slurm cluster through slurmrestd (authenticating with the operator-minted client token), waits for it to complete on an autoscaled worker, and checks its accounting record; it exits non-zero on any failed step.
+From outside the cluster use `gco slurm submit SCRIPT -r REGION` instead.
 
 **Usage:**
 
@@ -796,7 +851,8 @@ kubectl apply -f examples/slurm-cluster-job.yaml
 kubectl logs job/slurm-test -n gco-jobs -f
 ```
 
-**Requirements:** Slurm enabled (`cdk.json`: `"helm": { "slurm": { "enabled": true } }`, or `gco stacks deploy-all --enable slurm`); the default `cpu` partition scales from zero, so the first job waits two to four minutes for a worker. See [Slurm docs](../docs/SLURM_OPERATOR.md).
+**Requirements:** Slurm enabled (`cdk.json`: `"helm": { "slurm": { "enabled": true } }`, or `gco stacks deploy-all --enable slurm`); the default `cpu` partition scales from zero, so the first job waits two to four minutes for a worker.
+See [Slurm docs](../docs/SLURM_OPERATOR.md).
 
 **When to use:** HPC workloads needing Slurm's deterministic scheduling, teams migrating from on-premises Slurm clusters.
 
@@ -806,7 +862,9 @@ kubectl logs job/slurm-test -n gco-jobs -f
 
 **File:** `sqs-job-submission.yaml`
 
-Demonstrates the recommended SQS-based submission path. Contains two example jobs (CPU and GPU) that you submit via the SQS queue. The built-in KEDA consumer automatically picks up messages and applies manifests to the cluster.
+Demonstrates the recommended SQS-based submission path.
+Contains two example jobs (CPU and GPU) that you submit via the SQS queue.
+The built-in KEDA consumer automatically picks up messages and applies manifests to the cluster.
 
 **Usage:**
 
@@ -843,7 +901,8 @@ gco jobs logs trainium-test -r us-east-1
 
 **File:** `valkey-cache-job.yaml`
 
-Connects to the regional Valkey Serverless cache for K/V caching, session state, or feature stores. The Valkey endpoint is injected automatically via the `gco-valkey` ConfigMap — the same manifest works in any region.
+Connects to the regional Valkey Serverless cache for K/V caching, session state, or feature stores.
+The Valkey endpoint is injected automatically via the `gco-valkey` ConfigMap — the same manifest works in any region.
 
 **Prerequisites:** Enable Valkey in `cdk.json`: `"valkey": { "enabled": true }` and redeploy.
 
@@ -863,7 +922,8 @@ gco jobs submit-direct examples/valkey-cache-job.yaml -r us-east-1
 
 **File:** `vector-store-search-job.yaml`
 
-Read-only semantic search against the built-in DynamoDB vector store: embeds a query with the same Bedrock model and width the corpus was built with (both read from the `gco-vector-store` ConfigMap — vectors from any other model or width are not comparable), calls the DynamoDB `SearchVectors` API against the cluster's local global-table replica, and asserts at least one hit. The job never writes: ingest is an operator action.
+Read-only semantic search against the built-in DynamoDB vector store: embeds a query with the same Bedrock model and width the corpus was built with (both read from the `gco-vector-store` ConfigMap — vectors from any other model or width are not comparable), calls the DynamoDB `SearchVectors` API against the cluster's local global-table replica, and asserts at least one hit.
+The job never writes: ingest is an operator action.
 
 **Prerequisites:** enable the vector store in `cdk.json` (`"vector_store": { "enabled": true }`), redeploy, and ingest a corpus — `gco vector ingest --demo --wait` loads the bundled demo corpus and blocks until the index answers queries.
 
@@ -1060,7 +1120,8 @@ spec:
 
 ### 6. Prevent Node Consolidation for Long-Running Jobs
 
-[EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) (Karpenter) may consolidate underutilized nodes, which evicts running pods. For training jobs or other long-running workloads that should not be interrupted, add the `karpenter.sh/do-not-disrupt` annotation to the pod template:
+[EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) (Karpenter) may consolidate underutilized nodes, which evicts running pods.
+For training jobs or other long-running workloads that should not be interrupted, add the `karpenter.sh/do-not-disrupt` annotation to the pod template:
 
 ```yaml
 spec:
@@ -1076,7 +1137,10 @@ This tells the autoscaler to leave the node alone until the pod completes. Remov
 
 ### "Resource limits exceed maximum allowed values"
 
-The GCO API checks the total resource requests of each submitted manifest against `job_validation_policy.resource_quotas`: by default 384 vCPU, 4096Gi of memory and 16 GPUs, two full accelerator nodes. `gco jobs policy -r <region>` shows what a Region enforces. If your job needs more, raise the caps in `cdk.json`. A cap may not exceed the `gco-jobs` namespace ResourceQuota (`resource_quota.max_cpu`, `max_memory` and `max_gpu`, by default 400, 4096Gi and 32) or fall below the per-container limit (`resource_quota.container_max_*`, by default 192, 2048Gi and 8), and the synth stops on a value that breaks either rule, so raise `resource_quota` with them:
+The GCO API checks the total resource requests of each submitted manifest against `job_validation_policy.resource_quotas`: by default 384 vCPU, 4096Gi of memory and 16 GPUs, two full accelerator nodes.
+`gco jobs policy -r <region>` shows what a Region enforces.
+If your job needs more, raise the caps in `cdk.json`.
+A cap may not exceed the `gco-jobs` namespace ResourceQuota (`resource_quota.max_cpu`, `max_memory` and `max_gpu`, by default 400, 4096Gi and 32) or fall below the per-container limit (`resource_quota.container_max_*`, by default 192, 2048Gi and 8), and the synth stops on a value that breaks either rule, so raise `resource_quota` with them:
 
 ```json
 {

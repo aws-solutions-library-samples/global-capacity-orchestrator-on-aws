@@ -1,5 +1,12 @@
 """
-Tests for ``gco stacks addons`` (status / install) and the ``--all-regions`` flag.
+Tests for ``gco stacks addons`` (status / install) and the ``--all-regions``
+flag, including every stored form of the replay input (raw JSON, one
+zlib+base64 value, parts under a `chunked:v1` header) replayed as the exact
+execution input, an input the real orchestrator stored in parts replayed end to
+end with its parts kept out of `status`, and a missing part, a wrong part
+count, an altered part or a malformed header refused before anything starts.
+Also: `read_addon_status`, the reader `gco status` shares (Unix-second times,
+sorting, health, a finished gateway teardown healthy).
 
 Add-on installation is decoupled from the CloudFormation rollback path: these
 commands inspect per-chart status recorded in SSM and re-trigger the installer

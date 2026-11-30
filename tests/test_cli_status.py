@@ -1,4 +1,14 @@
-"""Tests for the ``gco status`` command surface.
+"""The `gco status` command surface through `CliRunner` with the gatherer
+patched and hand-built `FleetStatus` documents: JSON/YAML purity (one parseable
+document, no table glyphs), table rendering of every section status including
+`skipped`/`unavailable` with reasons, findings above section detail with an
+explicit no-findings statement, table and JSON cross-asserted against the same
+document, flag forwarding, `--watch` refusals (sub-floor interval, JSON/YAML)
+and loop behavior with patched sleep (clear/redraw, 15-minute costs reuse with
+`as_of` preserved, expiry re-fetch), and `--fail-on-findings` exit codes (1
+only on an `error`-severity finding, always after a full render). Also: a
+failed add-on convergence listed after the stacks, and `--fail-on-findings`
+exiting 1 for it.
 
 Drives the command through :class:`click.testing.CliRunner` with a directly
 constructed :class:`GCOConfig`. The gatherer is patched at the command's
@@ -31,11 +41,6 @@ from cli.status import (
 )
 
 _TOP_LEVEL_KEYS = {"generated_at", "project_name", "overall", "degraded", "findings", "sections"}
-
-
-@pytest.fixture
-def runner() -> CliRunner:
-    return CliRunner()
 
 
 def _config(*, output_format: str = "table") -> GCOConfig:

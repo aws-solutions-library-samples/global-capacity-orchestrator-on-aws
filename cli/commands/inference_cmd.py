@@ -9,6 +9,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import (
     confirm,
     emit_structured_document,
@@ -108,24 +109,29 @@ def _autoscale_metrics(
 @click.option("--gpu-count", default=1, help="GPUs per replica (default: 1)")
 @click.option(
     "--gpu-type",
-    help="Preferred instance type (e.g. g5.xlarge). A hint, not a requirement: "
-    "the pods prefer it, and Karpenter launches another type when it can't get this one.",
+    help="Preferred instance type (e.g. g5.xlarge), rendered as a preferred node affinity on "
+    "node.kubernetes.io/instance-type. A hint, not a requirement: the pods prefer it, and "
+    "Karpenter launches another type when it can't get this one.",
 )
 @click.option(
     "--port",
     default=8000,
-    help="Container port (default: 8000; SGLang's documented default is 30000)",
+    help="Container port (default: 8000; SGLang's documented default is 30000). 8443 is "
+    "refused: it is reserved for the pod's TLS sidecar, the only port the endpoint's "
+    "Service publishes.",
 )
 @click.option(
     "--model-path",
-    help="Mount the inference namespace's EFS volume at /models without syncing "
-    "anything (--model-source mounts it too); point -e MODEL at a path under it.",
+    help="Mount the inference namespace's EFS volume (efs-claim, separate from the "
+    "gco-shared-storage volume jobs use) at /models without syncing anything "
+    "(--model-source mounts it too); point -e MODEL at a path under it.",
 )
 @click.option(
     "--model-source",
     help="S3 URI for model weights in the GCO model bucket (e.g. $(gco models uri "
-    "llama3)), synced to /models/<endpoint name> in each region by an init container. "
-    "Pods can read no other bucket outside the two shared buckets.",
+    "llama3)), synced to /models/<endpoint name> in each region by an init container "
+    "running as gco-service-account. Pods can read no other bucket outside the two "
+    "shared buckets.",
 )
 @click.option("--health-path", default="/health", help="Health check path (default: /health)")
 @click.option(
@@ -133,7 +139,7 @@ def _autoscale_metrics(
     "-e",
     multiple=True,
     callback=_key_value_options,
-    help="Environment variable (KEY=VALUE). Repeatable",
+    help="Environment variable (KEY=VALUE; refused without = or a key). Repeatable",
 )
 @click.option("--namespace", "-n", default="gco-inference", help="Kubernetes namespace")
 @click.option(
@@ -141,7 +147,7 @@ def _autoscale_metrics(
     "-l",
     multiple=True,
     callback=_key_value_options,
-    help="Label (key=value). Repeatable",
+    help="Label (key=value; refused without = or a key). Repeatable",
 )
 @click.option(
     "--min-replicas",
@@ -154,8 +160,8 @@ def _autoscale_metrics(
     "--max-replicas",
     type=click.IntRange(min=1),
     default=None,
-    help=f"Autoscaling: maximum replicas (default: {_DEFAULT_MAX_REPLICAS}). "
-    "Requires --autoscale-metric.",
+    help=f"Autoscaling: maximum replicas, at least --min-replicas (default: "
+    f"{_DEFAULT_MAX_REPLICAS}). Requires --autoscale-metric.",
 )
 @click.option(
     "--autoscale-metric",
@@ -183,7 +189,8 @@ def _autoscale_metrics(
 @click.option(
     "--extra-args",
     multiple=True,
-    help="Extra arguments passed to the container (e.g. '--kv-transfer-config {...}'). Repeatable.",
+    help="Extra arguments passed to the container, one argument per value (e.g. "
+    "--extra-args=--max-model-len --extra-args 4096). Repeatable.",
 )
 @click.option(
     "--accelerator",
@@ -195,7 +202,8 @@ def _autoscale_metrics(
     "--node-selector",
     multiple=True,
     callback=_key_value_options,
-    help="Node selector (key=value). Repeatable. E.g. --node-selector eks.amazonaws.com/instance-family=inf2",
+    help="Node selector (key=value; refused without = or a key). Repeatable. "
+    "E.g. --node-selector eks.amazonaws.com/instance-family=inf2",
 )
 @click.option(
     "--no-rewrite-image",
@@ -216,13 +224,15 @@ def _autoscale_metrics(
     "--prefill-replicas",
     type=int,
     default=1,
-    help="Prefill instance count (X in an XpYd topology) for split modes.",
+    help="Prefill instance count (X in an XpYd topology) for the split modes, "
+    "--mooncake-mode disaggregated or both.",
 )
 @click.option(
     "--decode-replicas",
     type=int,
     default=1,
-    help="Decode instance count (Y in an XpYd topology) for split modes.",
+    help="Decode instance count (Y in an XpYd topology) for the split modes, "
+    "--mooncake-mode disaggregated or both.",
 )
 @click.option(
     "--mooncake-protocol",
@@ -270,7 +280,7 @@ def _autoscale_metrics(
     "auto-provisions a {name}-admin Secret with a generated key.",
 )
 @pass_config
-def inference_deploy(
+def inference_deploy(  # noqa: C901 - predates the complexity limit
     config: Any,
     endpoint_name: Any,
     image: Any,
@@ -370,10 +380,7 @@ def inference_deploy(
     # authored. With no override, the monitor resolves the default RDMA intent
     # to vLLM's explicit EFA connector protocol and auto-detects the device.
     if (mooncake_protocol is not None or mooncake_device_name is not None) and not mooncake_mode:
-        formatter.print_error(
-            "--mooncake-protocol and --mooncake-device-name require --mooncake-mode."
-        )
-        sys.exit(1)
+        raise GCOError("--mooncake-protocol and --mooncake-device-name require --mooncake-mode.")
 
     mooncake_transfer_config: dict[str, Any] | None = None
     if mooncake_protocol is not None or mooncake_device_name is not None:
@@ -391,26 +398,21 @@ def inference_deploy(
     mooncake_autoscaling_config: dict[str, Any] | None = None
     if mooncake_autoscale:
         if not mooncake_mode:
-            formatter.print_error(
-                "--mooncake-autoscale requires --mooncake-mode (disaggregated or both)."
-            )
-            sys.exit(1)
+            raise GCOError("--mooncake-autoscale requires --mooncake-mode (disaggregated or both).")
         mooncake_autoscaling_config = {"enabled": True}
         for entry in mooncake_autoscale:
             parts = entry.split(":")
             # ROLE:MIN:MAX, then zero or more METRIC:TARGET pairs.
             if len(parts) < 3 or (len(parts) - 3) % 2 != 0:
-                formatter.print_error(
+                raise GCOError(
                     f"Invalid --mooncake-autoscale value '{entry}'. Expected "
                     "ROLE:MIN:MAX optionally followed by METRIC:TARGET pairs."
                 )
-                sys.exit(1)
             role = parts[0]
             if role not in ("prefill", "decode"):
-                formatter.print_error(
+                raise GCOError(
                     f"Invalid --mooncake-autoscale role '{role}'. Expected 'prefill' or 'decode'."
                 )
-                sys.exit(1)
             try:
                 role_block: dict[str, Any] = {
                     "min_replicas": int(parts[1]),
@@ -423,22 +425,20 @@ def inference_deploy(
                 ]
                 if metrics:
                     role_block["metrics"] = metrics
-            except ValueError:
-                formatter.print_error(
+            except ValueError as exc:
+                raise GCOError(
                     f"Invalid --mooncake-autoscale numbers in '{entry}'. MIN, MAX, "
                     "and each TARGET must be integers."
-                )
-                sys.exit(1)
+                ) from exc
             mooncake_autoscaling_config[role] = role_block
 
     # --mooncake-cold-tier opts into the async per-region S3 cold tier, which
     # extends the shared store, so it only applies to store/both modes.
     if mooncake_cold_tier and mooncake_mode not in ("store", "both"):
-        formatter.print_error(
+        raise GCOError(
             "--mooncake-cold-tier requires --mooncake-mode store or both "
             "(the cold tier extends the shared KV-cache store)."
         )
-        sys.exit(1)
 
     mooncake_store_config: dict[str, Any] | None = None
     if mooncake_cold_tier:
@@ -536,11 +536,9 @@ def inference_deploy(
             formatter.print(result)
 
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
     except Exception as e:
-        formatter.print_error(f"Failed to deploy endpoint: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to deploy endpoint: {e}") from e
 
 
 @inference.command("list")
@@ -587,8 +585,7 @@ def inference_list(config: Any, state: Any, region: Any) -> None:
         print()
 
     except Exception as e:
-        formatter.print_error(f"Failed to list endpoints: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list endpoints: {e}") from e
 
 
 @inference.command("status")
@@ -609,8 +606,7 @@ def inference_status(config: Any, endpoint_name: Any) -> None:
         endpoint = manager.get_endpoint(endpoint_name)
 
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         if config.output_format != "table":
             formatter.print(endpoint)
@@ -650,9 +646,10 @@ def inference_status(config: Any, endpoint_name: Any) -> None:
 
         print()
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to get endpoint status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get endpoint status: {e}") from e
 
 
 @inference.command("scale")
@@ -677,12 +674,12 @@ def inference_scale(config: Any, endpoint_name: Any, replicas: Any) -> None:
             formatter.print_success(f"Endpoint '{endpoint_name}' scaled to {replicas} replicas")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to scale endpoint: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to scale endpoint: {e}") from e
 
 
 @inference.command("stop")
@@ -715,12 +712,12 @@ def inference_stop(config: Any, endpoint_name: Any, yes: Any) -> None:
             formatter.print_success(f"Endpoint '{endpoint_name}' marked for stop")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to stop endpoint: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to stop endpoint: {e}") from e
 
 
 @inference.command("start")
@@ -744,15 +741,15 @@ def inference_start(config: Any, endpoint_name: Any) -> None:
             formatter.print_success(f"Endpoint '{endpoint_name}' marked for start")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(
+            raise GCOError(
                 f"Endpoint '{endpoint_name}' is not a stopped endpoint. If it was deleted "
                 "or purged, redeploy it with 'gco inference deploy'."
             )
-            sys.exit(1)
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to start endpoint: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to start endpoint: {e}") from e
 
 
 def _warn_missing_regions(
@@ -800,8 +797,7 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if endpoint is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         current = list(endpoint.get("target_regions") or [])
         if region in current:
             formatter.print_info(
@@ -810,15 +806,13 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
             return
         deployed = set(get_aws_client(config).discover_regional_stacks())
         if region not in deployed:
-            formatter.print_error(
+            raise GCOError(
                 f"No GCO regional stack is deployed in {region}. Deploy it first with "
                 f"'gco stacks regions add {region} -y' and 'gco stacks deploy-all -y'."
             )
-            sys.exit(1)
         result = manager.add_region(endpoint_name, region)
         if result is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         targets = list(result.get("target_regions") or [])
         formatter.print_success(f"Endpoint '{endpoint_name}' now targets: {', '.join(targets)}")
         formatter.print_info(
@@ -829,11 +823,11 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to add {region} to endpoint '{endpoint_name}': {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to add {region} to endpoint '{endpoint_name}': {e}") from e
 
 
 @inference.command("remove-region")
@@ -861,8 +855,7 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if endpoint is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         current = list(endpoint.get("target_regions") or [])
         if region not in current:
             formatter.print_info(
@@ -870,12 +863,11 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
             )
             return
         if current == [region]:
-            formatter.print_error(
+            raise GCOError(
                 f"{region} is the only Region endpoint '{endpoint_name}' runs in. Use "
                 f"'gco inference stop {endpoint_name}' or 'gco inference delete "
                 f"{endpoint_name}' instead."
             )
-            sys.exit(1)
         if not yes:
             confirm(
                 f"Remove {region} from endpoint '{endpoint_name}'? Its resources in "
@@ -884,8 +876,7 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
             )
         result = manager.remove_region(endpoint_name, region)
         if result is None:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
         targets = list(result.get("target_regions") or [])
         formatter.print_success(f"Endpoint '{endpoint_name}' now targets: {', '.join(targets)}")
         formatter.print_info(
@@ -905,11 +896,11 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
     except click.Abort:
         raise
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to remove {region} from endpoint '{endpoint_name}': {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to remove {region} from endpoint '{endpoint_name}': {e}") from e
 
 
 @inference.command("delete")
@@ -951,20 +942,17 @@ def inference_delete(
     if expected_owner_label is not None:
         label_name, separator, label_value = str(expected_owner_label).partition("=")
         if not separator or not label_name or not label_value:
-            formatter.print_error("--expected-owner-label must be KEY=VALUE")
-            sys.exit(1)
+            raise GCOError("--expected-owner-label must be KEY=VALUE")
         owner_condition = (label_name, label_value)
     lifecycle_condition = (
         str(expected_lifecycle_id).strip() if expected_lifecycle_id is not None else None
     )
     if lifecycle_condition == "":
-        formatter.print_error("--expected-lifecycle-id must be non-empty")
-        sys.exit(1)
+        raise GCOError("--expected-lifecycle-id must be non-empty")
     if (owner_condition is None) != (lifecycle_condition is None):
-        formatter.print_error(
+        raise GCOError(
             "--expected-owner-label and --expected-lifecycle-id must be supplied together"
         )
-        sys.exit(1)
 
     if not yes:
         confirm(f"Delete endpoint '{endpoint_name}' from all regions?", abort=True)
@@ -989,8 +977,7 @@ def inference_delete(
             sys.exit(1)
 
     except Exception as e:
-        formatter.print_error(f"Failed to delete endpoint: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete endpoint: {e}") from e
 
 
 def _print_record(config: Any, formatter: Any, record: dict[str, Any]) -> None:
@@ -1043,12 +1030,12 @@ def inference_update_image(config: Any, endpoint_name: Any, image: Any) -> None:
                 formatter.print_info("Rolling update will be applied by inference_monitor")
             _print_record(config, formatter, result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to update image: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to update image: {e}") from e
 
 
 #: Why ``invoke`` can't build a Triton request from a prompt, and what to pass.
@@ -1181,14 +1168,14 @@ _SGLANG_SERVER_INFO_IDENTITY_KEYS = (
 @inference.command("invoke")
 @click.argument("endpoint_name")
 @click.option("--prompt", "-p", help="Text prompt to send")
-@click.option("--data", "-d", help="Raw JSON body to send")
+@click.option("--data", "-d", help="Raw JSON body to send (overrides --prompt)")
 @click.option(
     "--path",
     "api_path",
     default=None,
     help=(
         "API sub-path under the endpoint, starting with '/' and without '.' or '..' "
-        "segments (default: auto-detect from framework)"
+        "segments, literal or percent-encoded (default: auto-detect from framework)"
     ),
 )
 @click.option("--region", "-r", help="Target region for the request")
@@ -1202,7 +1189,7 @@ _SGLANG_SERVER_INFO_IDENTITY_KEYS = (
     "'stream': true enables streaming automatically.",
 )
 @pass_config
-def inference_invoke(
+def inference_invoke(  # noqa: C901 - predates the complexity limit
     config: Any,
     endpoint_name: Any,
     prompt: Any,
@@ -1236,8 +1223,7 @@ def inference_invoke(
     formatter = get_output_formatter(config)
 
     if not prompt and not data:
-        formatter.print_error("Provide --prompt (-p) or --data (-d)")
-        sys.exit(1)
+        raise GCOError("Provide --prompt (-p) or --data (-d)")
 
     if api_path is not None:
         # Appended to the endpoint's path as given: a '..' segment (or a
@@ -1245,8 +1231,7 @@ def inference_invoke(
         try:
             checked_api_sub_path(api_path)
         except ValueError as e:
-            formatter.print_error(f"--path: {e}")
-            sys.exit(1)
+            raise GCOError(f"--path: {e}") from e
 
     try:
         # Look up the endpoint's stored API prefix and serving spec. The record
@@ -1255,8 +1240,7 @@ def inference_invoke(
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         endpoint_path = endpoint.get("ingress_path", f"/inference/{endpoint_name}")
         spec = endpoint.get("spec", {})
@@ -1287,8 +1271,7 @@ def inference_invoke(
         if resolved_framework == "triton" and (api_path is None or parsed_data is None):
             # Triton has no prompt API: an inference request names a model and
             # carries its input tensors, so neither can be guessed here.
-            formatter.print_error(_TRITON_INVOKE_HINT)
-            sys.exit(1)
+            raise GCOError(_TRITON_INVOKE_HINT)
         if api_path is None:
             # Native SGLang API; streaming is a body flag on the same path.
             api_path = "/generate" if resolved_framework == "sglang" else "/v1/completions"
@@ -1312,8 +1295,7 @@ def inference_invoke(
             elif "/v2/" in api_path:
                 # A KServe v2 (Triton) path takes tensors; a prompt can't
                 # become an inference request.
-                formatter.print_error(_TRITON_INVOKE_HINT)
-                sys.exit(1)
+                raise GCOError(_TRITON_INVOKE_HINT)
             else:
                 # OpenAI-compatible (vLLM, etc.)
                 # Determine model name for OpenAI-compatible request
@@ -1451,9 +1433,10 @@ def inference_invoke(
         else:
             _report_http_error()
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to invoke endpoint: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to invoke endpoint: {e}") from e
 
 
 @inference.command("canary")
@@ -1492,8 +1475,7 @@ def inference_canary(
         result = manager.canary_deploy(endpoint_name, image, weight=weight, replicas=replicas)
 
         if not result:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         formatter.print_success(
             f"Canary started: {weight}% traffic → {image} ({replicas} replica(s))"
@@ -1505,11 +1487,11 @@ def inference_canary(
         _print_record(config, formatter, result)
 
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to start canary: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to start canary: {e}") from e
 
 
 @inference.command("promote")
@@ -1534,13 +1516,11 @@ def inference_promote(config: Any, endpoint_name: Any, yes: Any) -> None:
         endpoint = manager.get_endpoint(endpoint_name)
 
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         canary = endpoint.get("spec", {}).get("canary")
         if not canary:
-            formatter.print_error(f"Endpoint '{endpoint_name}' has no active canary")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' has no active canary")
 
         if not yes:
             current_image = endpoint.get("spec", {}).get("image", "unknown")
@@ -1556,17 +1536,16 @@ def inference_promote(config: Any, endpoint_name: Any, yes: Any) -> None:
             _note_stopped_endpoint(formatter, endpoint_name, result)
             _print_record(config, formatter, result)
         else:
-            formatter.print_error("Promotion failed")
-            sys.exit(1)
+            raise GCOError("Promotion failed")
 
     except click.Abort:
         raise
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to promote canary: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to promote canary: {e}") from e
 
 
 @inference.command("rollback")
@@ -1590,13 +1569,11 @@ def inference_rollback(config: Any, endpoint_name: Any, yes: Any) -> None:
         endpoint = manager.get_endpoint(endpoint_name)
 
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         canary = endpoint.get("spec", {}).get("canary")
         if not canary:
-            formatter.print_error(f"Endpoint '{endpoint_name}' has no active canary")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' has no active canary")
 
         if not yes:
             interactive_echo(f"  Canary image:  {canary.get('image', 'unknown')}")
@@ -1610,17 +1587,16 @@ def inference_rollback(config: Any, endpoint_name: Any, yes: Any) -> None:
             _note_stopped_endpoint(formatter, endpoint_name, result)
             _print_record(config, formatter, result)
         else:
-            formatter.print_error("Rollback failed")
-            sys.exit(1)
+            raise GCOError("Rollback failed")
 
     except click.Abort:
         raise
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to rollback canary: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to rollback canary: {e}") from e
 
 
 @inference.command("health")
@@ -1648,8 +1624,7 @@ def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         endpoint_path = endpoint.get("ingress_path", f"/inference/{endpoint_name}")
         spec = endpoint.get("spec", {})
@@ -1689,9 +1664,10 @@ def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
         else:
             formatter.print(result)
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Health check failed: {e}")
-        sys.exit(1)
+        raise GCOError(f"Health check failed: {e}") from e
 
 
 @inference.command("models")
@@ -1727,14 +1703,11 @@ def inference_models(
     from ..aws_client import get_aws_client
     from ..inference import get_inference_manager
 
-    formatter = get_output_formatter(config)
-
     try:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         ingress_path = endpoint.get("ingress_path", f"/inference/{endpoint_name}")
         spec = endpoint.get("spec")
@@ -1786,12 +1759,12 @@ def inference_models(
             except _json.JSONDecodeError:
                 print(response.text)
         else:
-            formatter.print_error(f"HTTP {response.status_code}: {response.text[:500]}")
-            sys.exit(1)
+            raise GCOError(f"HTTP {response.status_code}: {response.text[:500]}")
 
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to list models: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list models: {e}") from e
 
 
 @inference.command("set-topology")
@@ -1839,15 +1812,14 @@ def inference_set_topology(config: Any, endpoint_name: Any, prefill: Any, decode
             if config.output_format != "table":
                 formatter.print(result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to set topology: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to set topology: {e}") from e
 
 
 @inference.command("configure-store")
@@ -1913,19 +1885,17 @@ def inference_configure_store(
     # current block and writing it back would redeploy the endpoint.
     settings = (enabled, cold_tier, offload, global_segment_size, local_buffer_size)
     if all(setting is None for setting in settings):
-        formatter.print_error(
+        raise GCOError(
             "No store settings given. Pass --cold-tier, --offload, "
             "--global-segment-size, --local-buffer-size, or --enable-store; "
             "nothing was changed."
         )
-        sys.exit(1)
 
     try:
         manager = get_inference_manager(config)
         endpoint = manager.get_endpoint(endpoint_name)
         if not endpoint:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
         # Merge onto the endpoint's current store block so changing one field
         # does not drop the others.
@@ -1959,15 +1929,14 @@ def inference_configure_store(
             if config.output_format != "table":
                 formatter.print(result)
         else:
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found")
 
     except ValueError as e:
-        formatter.print_error(str(e))
-        sys.exit(1)
+        raise GCOError(str(e)) from e
+    except GCOError:
+        raise
     except Exception as e:
-        formatter.print_error(f"Failed to configure store: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to configure store: {e}") from e
 
 
 @inference.command("populate-kv")
@@ -2017,5 +1986,4 @@ def inference_populate_kv(config: Any, endpoint_name: Any, local_path: Any, regi
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to populate KV cache: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to populate KV cache: {e}") from e

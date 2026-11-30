@@ -1,4 +1,14 @@
 """Observe_Phase merge-contract integration test for the progress judge.
+Integration test that feeds a real judge success result and error envelope
+through the **unchanged** `MissionEngine._build_observation` merge and the
+`_evaluate_metric_threshold` / `_evaluate_metric_trend` /
+`_build_cumulative_observation` surfaces. Asserts
+`observation["metrics"]["progress_score"]` resolves to the emitted score and a
+`progress_score >= 0.8` criterion evaluates `met` / `unmet` deterministically,
+an error envelope leaves the criterion `inconclusive` (no metric merged), and a
+two-iteration cumulative view drives a `metric_trend` over the `progress_score`
+series. Also runs both paths end-to-end through `run_iteration` (marked
+`mission_e2e`). Confirms the merge contract without modifying the engine.
 
 This module proves the load-bearing claim of the whole feature: a judge
 tool's return value flows through the **real, unmodified** Mission engine and
@@ -34,25 +44,18 @@ confirmed to consume them with no modification.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; pytest mirrors
-# that before any ``mission.*`` / ``mission_judge.*`` import resolves. Same
-# idiom used by every other ``test_mission_*`` and ``test_semantic_progress_*``
-# module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
-from mission.types import ToolCallRecord
-from mission_judge.rubric import RUBRIC_VERSION
-from mission_judge.shape import error_envelope, metrics_result
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
+from gco_mcp.mission.types import ToolCallRecord
+from gco_mcp.mission_judge.rubric import RUBRIC_VERSION
+from gco_mcp.mission_judge.shape import error_envelope, metrics_result
 
 # The metric key the judge emits and the criterion reads back by dot-path.
 _METRIC_KEY = "progress_score"

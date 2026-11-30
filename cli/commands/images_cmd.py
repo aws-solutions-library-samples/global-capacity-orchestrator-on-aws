@@ -10,12 +10,12 @@ sync) are idempotent; destructive commands (`delete-tag`, `delete-repo`,
 from __future__ import annotations
 
 import json
-import sys
 from typing import Any
 
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -68,8 +68,7 @@ def images_init(config: Any, name: Any, retain: Any) -> None:
         else:
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to init repository: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to init repository: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -91,8 +90,7 @@ def images_list(config: Any) -> None:
             return
         formatter.print(repos)
     except Exception as e:
-        formatter.print_error(f"Failed to list repositories: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list repositories: {e}") from e
 
 
 @images.command("tags")
@@ -110,8 +108,7 @@ def images_tags(config: Any, name: Any) -> None:
             return
         formatter.print(rows)
     except Exception as e:
-        formatter.print_error(f"Failed to list tags: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list tags: {e}") from e
 
 
 @images.command("describe")
@@ -129,11 +126,9 @@ def images_describe(config: Any, name: Any, tag: Any) -> None:
     try:
         result = get_image_manager(config).describe(name, tag)
     except Exception as e:
-        formatter.print_error(f"Failed to describe image: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to describe image: {e}") from e
     if not result:
-        formatter.print_error(f"Tag '{tag}' not found in {name}")
-        sys.exit(1)
+        raise GCOError(f"Tag '{tag}' not found in {name}")
     formatter.print(result)
 
 
@@ -145,13 +140,11 @@ def images_uri(config: Any, name: Any, tag: Any) -> None:
     """Print the registry URI for an image without making any AWS calls."""
     from ..images import get_image_manager
 
-    formatter = get_output_formatter(config)
     try:
         uri = get_image_manager(config).get_uri(name, tag=tag)
         print(uri)
     except Exception as e:
-        formatter.print_error(f"Failed to compute URI: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to compute URI: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +156,12 @@ def images_uri(config: Any, name: Any, tag: Any) -> None:
 @click.argument("context")
 @click.option("--name", "-n", required=True, help="Image name")
 @click.option("--tag", "-t", default=None, help="Image tag (default: git SHA or 'latest')")
-@click.option("--dockerfile", "-f", default="Dockerfile", help="Path to Dockerfile")
+@click.option(
+    "--dockerfile",
+    "-f",
+    default="Dockerfile",
+    help="Path to the Dockerfile within the build context",
+)
 @click.option("--build-arg", "build_args", multiple=True, help="Build arg KEY=VALUE")
 @click.option("--platform", default="linux/amd64", help="Target platform")
 @click.option(
@@ -198,8 +196,7 @@ def images_build(
     args_dict: dict[str, str] = {}
     for arg in build_args or ():
         if "=" not in arg:
-            formatter.print_error(f"Invalid --build-arg (missing '='): {arg}")
-            sys.exit(1)
+            raise GCOError(f"Invalid --build-arg (missing '='): {arg}")
         key, value = arg.split("=", 1)
         args_dict[key] = value
 
@@ -222,8 +219,7 @@ def images_build(
         else:
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to build image: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to build image: {e}") from e
 
 
 @images.command("push")
@@ -265,8 +261,7 @@ def images_push(
         else:
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to push image: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to push image: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -364,8 +359,7 @@ def images_mirror(
         else:
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to mirror images: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to mirror images: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -391,8 +385,7 @@ def images_delete_tag(config: Any, name: Any, tag: Any, yes: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to delete tag: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete tag: {e}") from e
 
 
 @images.command("delete-repo")
@@ -411,8 +404,7 @@ def images_delete_repo(config: Any, name: Any, force: Any, yes: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to delete repository: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete repository: {e}") from e
 
 
 @images.command("cleanup")
@@ -426,8 +418,7 @@ def images_cleanup(config: Any, name: Any, all_repos: Any, yes: Any) -> None:
 
     formatter = get_output_formatter(config)
     if not name and not all_repos:
-        formatter.print_error("Provide --name <repo> or --all")
-        sys.exit(1)
+        raise GCOError("Provide --name <repo> or --all")
     try:
         result = get_image_manager(config).cleanup(name=name, all=all_repos)
         formatter.print_success(
@@ -438,8 +429,7 @@ def images_cleanup(config: Any, name: Any, all_repos: Any, yes: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to clean up: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to clean up: {e}") from e
 
 
 @images.command("prune")
@@ -466,8 +456,7 @@ def images_prune(config: Any, dry_run: Any, yes: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to prune: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to prune: {e}") from e
 
 
 @images.command("orphans")
@@ -494,8 +483,7 @@ def images_orphans(config: Any, threshold_days: Any) -> None:
             return
         formatter.print(rows)
     except Exception as e:
-        formatter.print_error(f"Failed to detect orphans: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to detect orphans: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -523,8 +511,7 @@ def lifecycle_get(config: Any, name: Any) -> None:
             return
         formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to read lifecycle policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read lifecycle policy: {e}") from e
 
 
 @lifecycle.command("set")
@@ -544,8 +531,7 @@ def lifecycle_set(config: Any, name: Any, policy_file: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to set lifecycle policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to set lifecycle policy: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -573,8 +559,7 @@ def replication_get(config: Any) -> None:
             return
         formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to read replication policy: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read replication policy: {e}") from e
 
 
 @replication.command("status")
@@ -592,8 +577,7 @@ def replication_status(config: Any) -> None:
             return
         formatter.print(rows)
     except Exception as e:
-        formatter.print_error(f"Failed to read replication status: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read replication status: {e}") from e
 
 
 @replication.command("sync")
@@ -612,5 +596,4 @@ def replication_sync(config: Any) -> None:
         if config.output_format != "table":
             formatter.print(result)
     except Exception as e:
-        formatter.print_error(f"Failed to sync replication rule: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to sync replication rule: {e}") from e

@@ -1,4 +1,15 @@
-"""Tests for gco/services/pcs_backend.py — the AWS PCS Slurm backend.
+"""`gco/services/pcs_backend.py`, the AWS PCS backend behind
+`/api/v1/slurm/*?backend=pcs`: cluster facts from `pcs:GetCluster` (the
+SLURMRESTD endpoint picked out of the endpoint list, the JWT key's secret ARN
+and version, the Slurm version and REST mode) cached for 15 minutes and dropped
+on `invalidate()`; the HS256 JWT minted with the stdlib from the Secrets
+Manager key with the `uid`/`gid`/`id{name,gecos,dir,shell,gids}` claims PCS's
+slurmrestd requires, checked with PyJWT, re-minted at 80 % of its 15-minute TTL
+and sent as `X-SLURM-USER-TOKEN` alone (PCS rejects `X-SLURM-USER-NAME`); the
+`GCO_PCS_CLUSTER_ID` / `GCO_PCS_IDENTITY` / `GCO_PCS_DEFAULT_PARTITION` /
+`GCO_PCS_ENDPOINT_URL` knobs; and every 503 remedy (cluster not found or not
+ACTIVE, REST API off, an unsupported Slurm version, an unreadable key, a
+transport error dropping the cached facts only).
 
 The backend discovers slurmrestd through ``pcs:GetCluster``, reads the JWT
 signing key PCS keeps in Secrets Manager and mints HS256 tokens for the

@@ -13,11 +13,10 @@ import json
 import re
 from typing import Any
 
-import cli_runner
-from iam import child_environment
-from server import mcp
-
-from resources._eks import eks_context_for_region, is_valid_region
+from .. import cli_runner
+from ..iam import child_environment
+from ..server import mcp
+from ._eks import eks_context_for_region, is_valid_region
 
 # cli_runner.PROJECT_ROOT: the runtime-resolved checkout root (uvx-safe).
 MANIFESTS_DIR = cli_runner.PROJECT_ROOT / "lambda" / "kubectl-applier-simple" / "manifests"

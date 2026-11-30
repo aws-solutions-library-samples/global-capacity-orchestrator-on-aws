@@ -28,17 +28,10 @@ so importing this module from ``resources/__init__.py`` is always safe.
 from __future__ import annotations
 
 import json
-import sys
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
-from feature_flags import FLAG_MISSION, is_enabled
-
-# Mission package lives under ``gco_mcp/mission/``; the path-injection
-# pattern matches the rest of the MCP module surface so ``import
-# mission.*`` resolves without making the ``mcp`` directory a package.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ..feature_flags import FLAG_MISSION, is_enabled
 
 
 def _strip_private_fields(session: Mapping[str, Any]) -> dict[str, Any]:
@@ -50,7 +43,7 @@ def _strip_private_fields(session: Mapping[str, Any]) -> dict[str, Any]:
     governs the JSON-safety contract across CLI, MCP tools, and MCP
     resources.
     """
-    from mission.validation import strip_private_fields
+    from ..mission.validation import strip_private_fields
 
     return strip_private_fields(session)
 
@@ -89,7 +82,7 @@ def _session_resource(session_id: str) -> str:
     because the synthetic ``read_resource`` tool from the Resources As
     Tools transform expects a string body.
     """
-    from mission.state import get_backend
+    from ..mission.state import get_backend
 
     backend = get_backend()
     session = backend.load_session(session_id)
@@ -108,8 +101,8 @@ def _session_report_resource(session_id: str) -> str:
     stores reports as sibling ``<session_id>.report.json`` files; other
     backends embed the report under ``session["final_report"]``.
     """
-    from mission.state import FilesystemBackend, get_backend
-    from mission.types import TERMINAL_STATES
+    from ..mission.state import FilesystemBackend, get_backend
+    from ..mission.types import TERMINAL_STATES
 
     backend = get_backend()
     session = backend.load_session(session_id)
@@ -157,7 +150,7 @@ def _session_audit_replay_resource(session_id: str) -> str:
     reconstruction is the honest answer; a 404 would imply the
     session never existed.
     """
-    from mission.audit import get_collector, replay_audit_entries
+    from ..mission.audit import get_collector, replay_audit_entries
 
     collector = get_collector()
     note = "Reconstructed from in-process audit handler"
@@ -192,7 +185,7 @@ def register(mcp_instance: Any) -> None:
     # Install the in-process collector when the resource module is
     # registered so the audit-replay path always has a buffer to
     # read from. Idempotent — call-safe across reloads.
-    from mission.audit import install_collector
+    from ..mission.audit import install_collector
 
     install_collector()
 

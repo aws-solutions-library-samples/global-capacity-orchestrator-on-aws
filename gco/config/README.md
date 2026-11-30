@@ -27,6 +27,15 @@ regions = config.get_deployment_regions()
 tls_policy = config.get_backend_tls_config()
 ```
 
+The stacks build the loader on their `aws_cdk.App`. Code that runs without the
+AWS CDK (the CLI installed without the `cdk` extra) builds it on the context
+values instead, with `ConfigLoader.from_context(context)`: `context` is the
+`context` object of `cdk.json`, with any `--context` pairs merged over it. The
+module imports nothing from `aws_cdk`. A mapping is read the way an App
+returns its context (`as_app_context_value`): a `null` object member counts as
+absent, and a whole-number float such as `80.0` reads as `80`, so the two
+loaders accept, reject, warn and answer alike.
+
 ## Validation Model
 
 Invalid operator input fails during synthesis through `ConfigValidationError`.

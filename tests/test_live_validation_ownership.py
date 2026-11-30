@@ -1,4 +1,22 @@
 """Offline coverage for the live-validation ``ownership/`` layer.
+`scripts/live_release_validation/ownership/`: The durable proof of what a run
+created and may destroy, pinned as fail-closed identity matching: stacks owned
+only through persisted prepared-change-set authority plus the exact ARN and run
+tag; log groups only when the name derives from a checkpointed stack resource
+with a stable observed generation and both authority tags (a SageMaker HyperPod
+cluster's `/aws/sagemaker/Clusters/<name>/<id>` group through the cluster's
+live `DescribeCluster` identity, or the surviving group itself once a rollback
+has removed the cluster), the stack's resources read only once an in-flight
+rollback has settled (the groups a rollback leaves behind are identifiable only
+from the terminal tombstones; a rollback that outlasts the 90-minute budget
+fails closed); KMS keys only as exact `AWS::KMS::Key` stack resources whose
+live tag matches the run; the delegated log-cleanup helper stack, role,
+template hash and STS principal re-validated on every touch; ECR residue
+retained rather than deleted; EFS automatic-backup recovery points,
+deleted-table DynamoDB streams, and Tagging-API records of deleted VPC
+endpoints stripped only after the owning service proves the source is gone (the
+endpoint acceptance itself is pinned in
+`test_live_release_validation.py::TestStripDeletedVpcEndpoints`).
 
 Covers ``scripts/live_release_validation/ownership/{stacks, log_groups, kms,
 cleanup_role, ecr, efs_automatic_backups, dynamodb_streams}.py``. The ownership
@@ -42,6 +60,7 @@ from scripts.live_release_validation.ownership import efs_automatic_backups as o
 from scripts.live_release_validation.ownership import kms as ownership_kms
 from scripts.live_release_validation.ownership import log_groups as ownership_log_groups
 from scripts.live_release_validation.ownership import stacks as ownership_stacks
+from tests._aws import client_error
 from tests._live_validation_patching import patch_live_validation_helper
 from tests.test_live_release_validation import _context
 from tests.test_live_validation_inventory_cleanup import _paginated_client, _patched_helpers
@@ -62,13 +81,9 @@ _LOG_GROUP_ARN = f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{_LOG_GROUP}"
 _CREATED_AT = "2026-08-11T00:00:00+00:00"
 _RUN_STARTED_MS = int(datetime.fromisoformat(_CREATED_AT).timestamp() * 1000)
 _AUTHORITY_TAGS = {
-    constants._RUN_STACK_TAG: _RUN_ID,
+    constants.RUN_STACK_TAG: _RUN_ID,
     constants._LOG_CLEANUP_TOKEN_TAG: _TOKEN,
 }
-
-
-def _client_error(code: str, operation: str = "Operation", message: str = "boom") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
 
 
 def _owned_stack(
@@ -132,7 +147,7 @@ def _live_stack(
     status: str = "CREATE_COMPLETE",
     run_tag: str | None = _RUN_ID,
 ) -> dict[str, Any]:
-    tags = {constants._RUN_STACK_TAG: run_tag} if run_tag is not None else {}
+    tags = {constants.RUN_STACK_TAG: run_tag} if run_tag is not None else {}
     return {"name": name, "stack_id": stack_id, "status": status, "tags": tags}
 
 
@@ -178,8 +193,8 @@ class TestOwnedStackRecords:
         assert ctx.checkpoint.state["owned_stacks"] == {}
 
         ctx = _ctx(_stack_state())
-        assert ownership_stacks._owned_stack_record(ctx, _REGION, _STACK) == _owned_stack()
-        assert ownership_stacks._owned_stack_record(ctx, _OTHER_REGION, _STACK) is None
+        assert ownership_stacks.owned_stack_record(ctx, _REGION, _STACK) == _owned_stack()
+        assert ownership_stacks.owned_stack_record(ctx, _OTHER_REGION, _STACK) is None
 
     @pytest.mark.parametrize(
         ("owned", "match"),
@@ -364,9 +379,9 @@ class TestReconcileStackOwnership:
 
     def test_checkpoint_must_name_targets_and_regions(self) -> None:
         with pytest.raises(RuntimeError, match="lacks target stack Regions"):
-            ownership_stacks._reconcile_stack_ownership(_ctx({"enabled_regions": [_REGION]}))
+            ownership_stacks.reconcile_stack_ownership(_ctx({"enabled_regions": [_REGION]}))
         with pytest.raises(RuntimeError, match="lacks target stack Regions"):
-            ownership_stacks._reconcile_stack_ownership(
+            ownership_stacks.reconcile_stack_ownership(
                 _ctx({"target_stack_regions": {_STACK: _REGION}})
             )
 
@@ -381,7 +396,7 @@ class TestReconcileStackOwnership:
                 RuntimeError, match=f"outside the checkpoint target set.*{_PROJECT}-orphan"
             ),
         ):
-            ownership_stacks._reconcile_stack_ownership(ctx)
+            ownership_stacks.reconcile_stack_ownership(ctx)
 
     def test_present_stacks_are_verified_and_absent_ones_skipped(self) -> None:
         ctx = self._ctx()
@@ -405,7 +420,7 @@ class TestReconcileStackOwnership:
                 }
             ) as fakes,
         ):
-            present = ownership_stacks._reconcile_stack_ownership(ctx)
+            present = ownership_stacks.reconcile_stack_ownership(ctx)
 
         assert set(present[_REGION]) == {_STACK}
         assert present[_REGION][_STACK]["stack_id"] == _STACK_ID
@@ -435,7 +450,7 @@ class TestReconcileStackOwnership:
             ),
             pytest.raises(RuntimeError, match=match),
         ):
-            ownership_stacks._reconcile_stack_ownership(ctx)
+            ownership_stacks.reconcile_stack_ownership(ctx)
 
 
 class TestAuthorizeOwnedStack:
@@ -539,7 +554,7 @@ class TestExpiredTableStreamStatus:
     def test_unexpected_describe_stream_error_propagates(self) -> None:
         ctx = _ctx()
         streams = MagicMock()
-        streams.describe_stream.side_effect = _client_error("AccessDeniedException")
+        streams.describe_stream.side_effect = client_error("AccessDeniedException")
         _route(ctx, {"dynamodbstreams": streams})
         with pytest.raises(ClientError):
             ownership_streams._stream_status(
@@ -637,7 +652,7 @@ class TestAcceptedRecoveryPointBoundaries:
         }
         backup.list_tags.return_value = {"Tags": {}}
         efs = MagicMock(name="efs")
-        efs.describe_file_systems.side_effect = _client_error("FileSystemNotFound")
+        efs.describe_file_systems.side_effect = client_error("FileSystemNotFound")
         ctx = _ctx()
         _route(ctx, {"backup": backup, "efs": efs})
         return ctx, backup, efs
@@ -783,7 +798,7 @@ def _kms_client(
                 else {"Arn": _KEY_ARN, "KeyState": "Enabled", "Description": "EKS secrets"}
             )
         }
-    tag_values = {constants._RUN_STACK_TAG: _RUN_ID} if tags is None else dict(tags)
+    tag_values = {constants.RUN_STACK_TAG: _RUN_ID} if tags is None else dict(tags)
     kms.list_resource_tags.return_value = {
         "Tags": [{"TagKey": key, "TagValue": value} for key, value in tag_values.items()],
         "Truncated": False,
@@ -891,7 +906,7 @@ class TestValidatedOwnedKmsIdentity:
 
 
 class TestCheckpointRetainedKmsKeys:
-    """``_checkpoint_retained_kms_keys`` — exact stack-resource authority only."""
+    """``checkpoint_retained_kms_keys`` — exact stack-resource authority only."""
 
     @staticmethod
     def _resource(logical_id: str, key_id: str) -> dict[str, str]:
@@ -956,7 +971,7 @@ class TestCheckpointRetainedKmsKeys:
                 "describe_stack": describe_stack,
             }
         ) as fakes:
-            records = ownership_kms._checkpoint_retained_kms_keys(ctx)
+            records = ownership_kms.checkpoint_retained_kms_keys(ctx)
         fakes["_checkpoint_owned_log_groups"].assert_called_once_with(ctx)
         return records
 
@@ -1039,14 +1054,14 @@ class TestCheckpointRetainedKmsKeys:
         ctx.kms.describe_key.assert_not_called()
 
     def test_deleted_stack_validation_error_is_tolerated_only_without_a_live_stack(self) -> None:
-        ctx = self._environment(list_error=_client_error("ValidationError"), live_stack=None)
+        ctx = self._environment(list_error=client_error("ValidationError"), live_stack=None)
         assert self._invoke(ctx) == []
 
-        ctx = self._environment(list_error=_client_error("ValidationError"))
+        ctx = self._environment(list_error=client_error("ValidationError"))
         with pytest.raises(ClientError):
             self._invoke(ctx)
 
-        ctx = self._environment(list_error=_client_error("Throttling"), live_stack=None)
+        ctx = self._environment(list_error=client_error("Throttling"), live_stack=None)
         with pytest.raises(ClientError):
             self._invoke(ctx)
 
@@ -1057,7 +1072,7 @@ class TestCheckpointRetainedKmsKeys:
 
     def test_tombstone_stack_marks_persisted_record_deleted_when_key_is_gone(self) -> None:
         previous = _kms_record(scheduled=False, deletion_date=None)
-        kms = _kms_client(metadata=MagicMock(side_effect=_client_error("NotFoundException")))
+        kms = _kms_client(metadata=MagicMock(side_effect=client_error("NotFoundException")))
         ctx = self._environment(
             live_stack=None,
             kms=kms,
@@ -1070,18 +1085,18 @@ class TestCheckpointRetainedKmsKeys:
         assert records[0]["deleted"] is True
 
     def test_unexpected_describe_key_error_propagates(self) -> None:
-        kms = _kms_client(metadata=MagicMock(side_effect=_client_error("AccessDeniedException")))
+        kms = _kms_client(metadata=MagicMock(side_effect=client_error("AccessDeniedException")))
         ctx = self._environment(kms=kms)
         with pytest.raises(ClientError):
             self._invoke(ctx)
 
     def test_missing_key_without_prior_record_is_skipped(self) -> None:
-        kms = _kms_client(metadata=MagicMock(side_effect=_client_error("NotFoundException")))
+        kms = _kms_client(metadata=MagicMock(side_effect=client_error("NotFoundException")))
         ctx = self._environment(kms=kms)
         assert self._invoke(ctx) == []
 
     def test_key_lacking_the_run_tag_fails_closed(self) -> None:
-        ctx = self._environment(kms=_kms_client(tags={constants._RUN_STACK_TAG: "other-run"}))
+        ctx = self._environment(kms=_kms_client(tags={constants.RUN_STACK_TAG: "other-run"}))
         with pytest.raises(RuntimeError, match="lacks the exact live-validation run tag"):
             self._invoke(ctx)
         assert ctx.checkpoint.state.get("owned_kms_keys", []) == []
@@ -1181,7 +1196,7 @@ class TestStripExpectedPendingKms:
                 "state": "PendingDeletion",
                 "description": "EKS secrets",
                 "deletion_date": _DELETION_DATE.isoformat(),
-                "tags": {constants._RUN_STACK_TAG: _RUN_ID},
+                "tags": {constants.RUN_STACK_TAG: _RUN_ID},
                 "stack_id": _STACK_ID,
                 "logical_id": constants._EKS_KEY_LOGICAL_ID,
                 "ownership_authority": "cloudformation-stack-resource",
@@ -1192,7 +1207,7 @@ class TestStripExpectedPendingKms:
         assert inventory["regional"][_REGION]["kms_keys"][0]["arn"] == _KEY_ARN
 
     def test_emptied_region_is_popped_and_absent_key_is_evidence(self) -> None:
-        kms = _kms_client(metadata=MagicMock(side_effect=_client_error("NotFoundException")))
+        kms = _kms_client(metadata=MagicMock(side_effect=client_error("NotFoundException")))
         ctx = self._ctx(_kms_record(), kms=kms)
 
         residual, accepted = ownership_kms._strip_expected_pending_kms(
@@ -1215,7 +1230,7 @@ class TestStripExpectedPendingKms:
             )
 
     def test_unexpected_describe_key_error_propagates(self) -> None:
-        kms = _kms_client(metadata=MagicMock(side_effect=_client_error("AccessDeniedException")))
+        kms = _kms_client(metadata=MagicMock(side_effect=client_error("AccessDeniedException")))
         with pytest.raises(ClientError):
             ownership_kms._strip_expected_pending_kms(
                 self._ctx(_kms_record(), kms=kms), self._inventory()
@@ -1240,7 +1255,7 @@ class TestStripExpectedPendingKms:
             ),
             (
                 {"Arn": _KEY_ARN, "KeyState": "PendingDeletion", "DeletionDate": _DELETION_DATE},
-                {constants._RUN_STACK_TAG: "other-run"},
+                {constants.RUN_STACK_TAG: "other-run"},
                 "run ownership changed",
             ),
             ({"Arn": _KEY_ARN, "KeyState": "PendingDeletion"}, None, "deletion date changed"),
@@ -1384,7 +1399,7 @@ class TestLogCleanupPolicy:
                     "Resource": f"arn:aws:logs:*:{_ACCOUNT}:log-group:*",
                     "Condition": {
                         "StringEquals": {
-                            f"aws:ResourceTag/{constants._RUN_STACK_TAG}": _RUN_ID,
+                            f"aws:ResourceTag/{constants.RUN_STACK_TAG}": _RUN_ID,
                             f"aws:ResourceTag/{constants._LOG_CLEANUP_TOKEN_TAG}": _TOKEN,
                         }
                     },
@@ -2168,7 +2183,7 @@ class TestEnsureLogCleanupHelper:
 
     def test_already_exists_race_adopts_the_described_stack(self) -> None:
         harness = _HelperHarness()
-        harness.cfn.create_stack.side_effect = _client_error("AlreadyExistsException")
+        harness.cfn.create_stack.side_effect = client_error("AlreadyExistsException")
         harness.described = {
             harness.spec["stack_name"]: [None, harness.stack("CREATE_IN_PROGRESS")],
             harness.stack_id: [harness.stack()],
@@ -2180,13 +2195,13 @@ class TestEnsureLogCleanupHelper:
 
     def test_already_exists_without_a_describable_stack_fails_closed(self) -> None:
         harness = _HelperHarness()
-        harness.cfn.create_stack.side_effect = _client_error("AlreadyExistsException")
+        harness.cfn.create_stack.side_effect = client_error("AlreadyExistsException")
         with pytest.raises(RuntimeError, match="exists but cannot be described"):
             self._ensure(harness)
 
     def test_other_create_errors_propagate(self) -> None:
         harness = _HelperHarness()
-        harness.cfn.create_stack.side_effect = _client_error("InsufficientCapabilitiesException")
+        harness.cfn.create_stack.side_effect = client_error("InsufficientCapabilitiesException")
         with pytest.raises(ClientError):
             self._ensure(harness)
 
@@ -2416,7 +2431,7 @@ class TestTagConditionedLogDeleter:
             "role_arn": harness.spec["role_arn"],
             "helper_stack_id": harness.stack_id,
             "atomic_resource_tag_condition": True,
-            "condition_tag_keys": [constants._RUN_STACK_TAG, constants._LOG_CLEANUP_TOKEN_TAG],
+            "condition_tag_keys": [constants.RUN_STACK_TAG, constants._LOG_CLEANUP_TOKEN_TAG],
             "session_expiration": "2026-08-11T02:00:00+00:00",
         }
 
@@ -2611,7 +2626,7 @@ class TestHyperpodClusterLogAuthorityIdentity:
         sagemaker.describe_cluster.assert_not_called()
 
     def test_deleted_tombstone_is_named_from_the_surviving_group(self) -> None:
-        not_found = _client_error("ResourceNotFound", "DescribeCluster")
+        not_found = client_error("ResourceNotFound", operation="DescribeCluster")
         ctx, _sagemaker, _logs = self._ctx(None, error=not_found)
         with pytest.raises(ClientError):
             ownership_log_groups._hyperpod_cluster_log_authority_identity(
@@ -2658,7 +2673,7 @@ class TestHyperpodClusterLogAuthorityIdentity:
                 ctx, _REGION, _HYPERPOD_ARN, allow_deleted=True
             )
 
-        ctx, _sagemaker, _logs = self._ctx(None, error=_client_error("AccessDeniedException"))
+        ctx, _sagemaker, _logs = self._ctx(None, error=client_error("AccessDeniedException"))
         with pytest.raises(ClientError):
             ownership_log_groups._hyperpod_cluster_log_authority_identity(
                 ctx, _REGION, _HYPERPOD_ARN, allow_deleted=True
@@ -2702,7 +2717,7 @@ class TestEksClusterLogAuthorityIdentity:
         eks.describe_cluster.assert_not_called()
 
     def test_deleted_tombstone_is_only_derived_when_rollback_allows_it(self) -> None:
-        not_found = _client_error("ResourceNotFoundException", "DescribeCluster")
+        not_found = client_error("ResourceNotFoundException", operation="DescribeCluster")
         ctx, _eks = self._ctx(None, error=not_found)
         with pytest.raises(ClientError):
             ownership_log_groups._eks_cluster_log_authority_identity(
@@ -2720,7 +2735,7 @@ class TestEksClusterLogAuthorityIdentity:
             == _eks_identity()
         )
 
-        ctx, _eks = self._ctx(None, error=_client_error("AccessDeniedException"))
+        ctx, _eks = self._ctx(None, error=client_error("AccessDeniedException"))
         with pytest.raises(ClientError):
             ownership_log_groups._eks_cluster_log_authority_identity(
                 ctx, _REGION, _CLUSTER, allow_deleted=True
@@ -3023,14 +3038,14 @@ class TestObserveLogGroupStability:
 
     def test_non_retryable_errors_propagate(self) -> None:
         with pytest.raises(ClientError):
-            self._observe([_client_error("AccessDeniedException", "DescribeLogGroups")])
+            self._observe([client_error("AccessDeniedException", operation="DescribeLogGroups")])
 
     def test_retryable_errors_reset_the_streak(self) -> None:
         identity = _identity()
         outcome, _sleep = self._observe(
             [
                 identity,
-                _client_error("ThrottlingException", "DescribeLogGroups"),
+                client_error("ThrottlingException", operation="DescribeLogGroups"),
                 identity,
                 identity,
             ]
@@ -3087,11 +3102,11 @@ class TestObserveLogGroupStability:
         assert sleep.call_count == 1
 
     def test_authority_tag_drift_stops_observation(self) -> None:
-        drifted = _identity(tags={constants._RUN_STACK_TAG: "other-run"})
+        drifted = _identity(tags={constants.RUN_STACK_TAG: "other-run"})
         outcome, _sleep = self._observe([drifted, drifted], expected_tags=_AUTHORITY_TAGS)
         assert outcome["status"] == "tag-drift"
         assert outcome["tag_drift"] == {
-            constants._RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"},
+            constants.RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"},
             constants._LOG_CLEANUP_TOKEN_TAG: {"expected": _TOKEN, "observed": None},
         }
         assert outcome["attempt_count"] == 1
@@ -3328,8 +3343,8 @@ class TestCheckpointOwnedLogGroups:
                 _resource("AWS::Lambda::Function", "Worker", _FUNCTION, "DELETE_COMPLETE"),
             ]
         )
-        harness.lambda_client.get_function_configuration.side_effect = _client_error(
-            "ResourceNotFoundException", "GetFunctionConfiguration"
+        harness.lambda_client.get_function_configuration.side_effect = client_error(
+            "ResourceNotFoundException", operation="GetFunctionConfiguration"
         )
 
         def observe(client: Any, region: str, name: str, **kwargs: Any) -> dict[str, Any]:
@@ -3499,7 +3514,7 @@ class TestCheckpointOwnedLogGroups:
         harness.observe.assert_not_called()
 
     def test_missing_lambda_is_tolerated_only_under_rollback(self) -> None:
-        not_found = _client_error("ResourceNotFoundException", "GetFunctionConfiguration")
+        not_found = client_error("ResourceNotFoundException", operation="GetFunctionConfiguration")
         harness = _CheckpointHarness([_resource("AWS::Lambda::Function", "Worker", _FUNCTION)])
         harness.lambda_client.get_function_configuration.side_effect = not_found
         with pytest.raises(ClientError):
@@ -3519,7 +3534,7 @@ class TestCheckpointOwnedLogGroups:
             [_resource("AWS::Lambda::Function", "Worker", _FUNCTION)],
             stack_status="ROLLBACK_COMPLETE",
         )
-        harness.lambda_client.get_function_configuration.side_effect = _client_error(
+        harness.lambda_client.get_function_configuration.side_effect = client_error(
             "AccessDeniedException"
         )
         with pytest.raises(ClientError):
@@ -3544,7 +3559,7 @@ class TestCheckpointOwnedLogGroups:
             [_resource("AWS::EKS::Cluster", "Cluster", _CLUSTER, "DELETE_COMPLETE")],
             stack_status="ROLLBACK_COMPLETE",
         )
-        harness.eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+        harness.eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
 
         def observe(client: Any, region: str, name: str, **kwargs: Any) -> dict[str, Any]:
             return _present(_identity(arn=f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{name}"))
@@ -3586,7 +3601,7 @@ class TestCheckpointOwnedLogGroups:
             ],
             stack_status="ROLLBACK_COMPLETE",
         )
-        harness.sagemaker.describe_cluster.side_effect = _client_error("ResourceNotFound")
+        harness.sagemaker.describe_cluster.side_effect = client_error("ResourceNotFound")
         harness.logs.get_paginator.return_value.paginate.return_value = [
             {"logGroups": [{"logGroupName": _HYPERPOD_LOG_GROUP}]}
         ]
@@ -3602,7 +3617,7 @@ class TestCheckpointOwnedLogGroups:
             ],
             stack_status="ROLLBACK_COMPLETE",
         )
-        harness.sagemaker.describe_cluster.side_effect = _client_error("ResourceNotFound")
+        harness.sagemaker.describe_cluster.side_effect = client_error("ResourceNotFound")
         harness.logs.get_paginator.return_value.paginate.return_value = [{"logGroups": []}]
         assert harness.run(observe) == []
 
@@ -3687,7 +3702,7 @@ class TestCheckpointOwnedLogGroups:
 
     def test_group_appearing_during_creation_is_never_adopted(self) -> None:
         harness = _CheckpointHarness([_resource("AWS::Lambda::Function", "Worker", _FUNCTION)])
-        harness.logs.create_log_group.side_effect = _client_error("ResourceAlreadyExistsException")
+        harness.logs.create_log_group.side_effect = client_error("ResourceAlreadyExistsException")
         with pytest.raises(RuntimeError, match="refusing to adopt or tag it"):
             harness.run([_absent(), _present()])
         assert harness.incidents == ["checkpoint-create-race"]
@@ -3696,7 +3711,7 @@ class TestCheckpointOwnedLogGroups:
         harness.logs.tag_resource.assert_not_called()
 
         harness = _CheckpointHarness([_resource("AWS::Lambda::Function", "Worker", _FUNCTION)])
-        harness.logs.create_log_group.side_effect = _client_error("AccessDeniedException")
+        harness.logs.create_log_group.side_effect = client_error("AccessDeniedException")
         with pytest.raises(ClientError):
             harness.run([_absent()])
 
@@ -3705,7 +3720,7 @@ class TestCheckpointOwnedLogGroups:
         [
             ([{"status": "unsettled"}], "checkpoint-initial-stability", "could not be stably"),
             (
-                [_present(_identity(tags={constants._RUN_STACK_TAG: "other-run"}))],
+                [_present(_identity(tags={constants.RUN_STACK_TAG: "other-run"}))],
                 "checkpoint-authority-tag-conflict",
                 "authority tags conflict",
             ),
@@ -3734,7 +3749,7 @@ class TestCheckpointOwnedLogGroups:
         if phase == "checkpoint-authority-tag-conflict":
             assert incident["outcome"]["status"] == "tag-drift"
             assert incident["outcome"]["tag_drift"] == {
-                constants._RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"}
+                constants.RUN_STACK_TAG: {"expected": _RUN_ID, "observed": "other-run"}
             }
 
     @pytest.mark.parametrize(
@@ -3781,7 +3796,7 @@ def _repository(
         "arn": f"arn:aws:ecr:{_REGION}:{_ACCOUNT}:repository/{name}",
         "registry_id": _ACCOUNT,
         "created_at": created_at,
-        "tags": {constants._RUN_STACK_TAG: _RUN_ID} if tags == "default" else dict(tags or {}),
+        "tags": {constants.RUN_STACK_TAG: _RUN_ID} if tags == "default" else dict(tags or {}),
         "images": list(images or []),
     }
 
@@ -4017,7 +4032,7 @@ class TestStripExpectedRetainedEcr:
             )
         with pytest.raises(RuntimeError, match="repository run tag changed"):
             ownership_ecr._strip_expected_retained_ecr(
-                ctx, self._final(_repository(tags={constants._RUN_STACK_TAG: "other-run"}))
+                ctx, self._final(_repository(tags={constants.RUN_STACK_TAG: "other-run"}))
             )
 
     def test_image_delta_authority_must_be_unique_and_baseline_scoped(self) -> None:
@@ -4214,7 +4229,7 @@ class TestExpectedEcrImages:
             patch("cli._image_mirror.load_charts_config", return_value={}),
             patch("cli._image_mirror.collect_source_refs", return_value=list(refs or [])),
         ):
-            return ownership_ecr._expected_ecr_images(ctx, stack_names)
+            return ownership_ecr.expected_ecr_image_targets(ctx, stack_names)
 
     def test_the_chart_catalogue_path_matches_the_mirrors(self) -> None:
         from cli import _image_mirror
@@ -4243,7 +4258,7 @@ class TestExpectedEcrImages:
             encoding="utf-8",
         )
 
-        targets = ownership_ecr._expected_ecr_images(ctx, [_STACK], root=base)
+        targets = ownership_ecr.expected_ecr_image_targets(ctx, [_STACK], root=base)
 
         assert [(item["region"], item["repository"], item["tag"]) for item in targets] == [
             (region, f"{_PROJECT}/dockerhub/volcanosh/vc-scheduler", "v0.0.9")
@@ -4516,7 +4531,7 @@ class TestCheckpointNewEcrRepositories:
             self._run(ctx, {_REGION: [_repository(created_at="2026-08-12T00:00:00+00:00")]})
         ctx = _ctx({"created_ecr_repositories": [_created_record()]})
         with pytest.raises(RuntimeError, match="repository run tag changed"):
-            self._run(ctx, {_REGION: [_repository(tags={constants._RUN_STACK_TAG: "other-run"})]})
+            self._run(ctx, {_REGION: [_repository(tags={constants.RUN_STACK_TAG: "other-run"})]})
 
 
 class TestCheckpointNewEcrImages:

@@ -1,4 +1,13 @@
-"""Round-trip and atomic-write tests for the Mission ``FilesystemBackend``.
+"""Round-trip and atomic-write tests for `FilesystemBackend` — `save_session` →
+`load_session` is byte-identical, schema-version mismatches log a single
+warning and return `None`, the `tempfile` → `flush` → `fsync` → `os.replace`
+write path leaves the prior on-disk version intact when `os.fsync` raises
+mid-write, POSIX 0o700/0o600 mode tightening, status-filtered listing, atomic
+deletion of the session and its sibling `.report.json`, plus a skip-marked
+DynamoDB placeholder so the deferred coverage shows in `pytest -v`. The
+DynamoDB backend's `list_sessions` follows `LastEvaluatedKey` through every
+`scan` page and every `status-index` `query` page (empty pages included)
+against a paged fake table.
 
 The Mission state backend persists every ``SessionState`` as a JSON file
 under ``~/.gco/missions/`` (overridable via the constructor's ``root``
@@ -31,19 +40,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# Mirror the import pattern used by every other ``test_mission_*`` module:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, but tests
-# have to do the same before importing ``mission.*``.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers
@@ -185,7 +188,7 @@ def test_load_rejects_unknown_schema_version(
 
     (tmp_path / "sess-future.json").write_text(json.dumps(bad_payload), encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING, logger="mission.state"):
+    with caplog.at_level(logging.WARNING, logger="gco_mcp.mission.state"):
         result = backend.load_session("sess-future")
 
     assert result is None
@@ -285,7 +288,7 @@ def test_dynamodb_item_conversion_round_trips_a_session_with_floats() -> None:
     """
     from decimal import Decimal
 
-    from mission.state import _from_dynamodb_item, _to_dynamodb_item
+    from gco_mcp.mission.state import _from_dynamodb_item, _to_dynamodb_item
 
     session = _make_session()
     session["iterations"] = [
@@ -322,7 +325,7 @@ def test_dynamodb_item_conversion_round_trips_a_session_with_floats() -> None:
 
 
 def test_dynamodb_item_conversion_leaves_non_numeric_values_alone() -> None:
-    from mission.state import _from_dynamodb_item, _to_dynamodb_item
+    from gco_mcp.mission.state import _from_dynamodb_item, _to_dynamodb_item
 
     payload = {"text": "unchanged", "none": None, "nested": [{"deep": ("tuple", 1)}]}
     assert _to_dynamodb_item(payload) == payload
@@ -378,7 +381,7 @@ def _dynamodb_item(session_id: str, status: str = "running") -> dict[str, Any]:
 def test_dynamodb_list_sessions_reads_every_page(
     list_filter: dict[str, Any] | None, operation: str
 ) -> None:
-    from mission.state import DynamoDBBackend
+    from gco_mcp.mission.state import DynamoDBBackend
 
     table = _PagedTable(
         [
@@ -419,7 +422,7 @@ def test_save_session_strips_parsed_ast_defensively(backend: FilesystemBackend) 
     contract: a session whose criteria still carry ``_parsed_ast``
     must round-trip without any caller-side intervention.
     """
-    from mission.predicate import parse_predicate
+    from gco_mcp.mission.predicate import parse_predicate
 
     session = _make_session(session_id="sess-with-cached-ast")
     # Replace the metric_threshold criterion with a predicate carrying
@@ -466,7 +469,7 @@ def test_save_session_strips_parsed_ast_from_iteration_history(
     ``criteria`` and ``iterations`` so the on-disk JSON is fully
     portable regardless of which path produced the in-memory shape.
     """
-    from mission.predicate import parse_predicate
+    from gco_mcp.mission.predicate import parse_predicate
 
     parsed_ast = parse_predicate("True")
     session = _make_session(session_id="sess-iter-history-strip")

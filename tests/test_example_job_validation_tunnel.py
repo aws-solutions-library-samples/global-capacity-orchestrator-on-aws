@@ -1,4 +1,28 @@
-"""Offline tests for the self-healing SSM tunnel behind the live harnesses' cluster sessions.
+"""Offline tests for the self-healing SSM tunnel behind the live harnesses'
+cluster sessions. `scripts/example_job_validation/kube.py` + `drivers.py` +
+`actions.py`, `cli/cluster_tunnel.py`: The self-healing SSM tunnel behind both
+live harnesses' cluster sessions, after a Session Manager port-forward stalled
+for over an hour and cost seven examples: the transport-error classifier
+(kubectl's handshake, refusal, reset and dial failures versus API-server
+answers), the TLS handshake probe (a completed handshake, a real self-signed
+server whose unverifiable certificate still proves it answered, a refused port,
+a real listener that accepts and never answers), the keeper's reopen on the
+same port through the same instance (generation, evidence events, a stale
+session that will not stop, start and readiness failures with a backoff,
+nothing opened once closing), `recover`/`ensure`/watchdog semantics (a healthy
+tunnel is never reopened for a failed call; two failed handshakes, or one
+exited session, reopen it) and the watchdog thread surviving a bad probe,
+`SessionKubectl`'s single repeat and its after-recovery `safe_to_repeat` guard,
+`cluster_session`'s keeper wiring (bastion TTL, shared event list, closed even
+when the body fails, none without an instance id), `TunnelSession.instance_id`,
+and the harness's uses: `unreachable` versus `missing` Job reads in watchers
+and cleanup, `submit-direct`'s repeat only while none of the example's Jobs
+exists, the pre-example gate, and `_bastion_ttl_minutes` against the bastion's
+bounds. Also `session_environment`, and the isolated kubeconfig through real
+processes (stand-in `aws`, `kubectl` and `gco` on `PATH`, an exported
+`KUBECONFIG`, a home directory of its own): access, refresh, readiness and
+`submit-direct` all use the report-dir file, and neither the exported file nor
+`~/.kube/config` changes.
 
 A live examples run lost seven examples to a Session Manager port-forward
 that stalled for over an hour: the local plugin kept accepting connections,

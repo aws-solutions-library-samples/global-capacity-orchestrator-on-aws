@@ -1,4 +1,13 @@
-"""Mission's DynamoDB state and memory reach the deployment's project and global Region.
+"""Mission's DynamoDB state backend and mission memory reach the deployment's
+project and global Region (moto: an `acme` deployment whose global stack is in
+us-east-2, operator default us-west-2): `DynamoDBBackend` and
+`MissionMemoryStore` read `/acme/...` parameters and tables in us-east-2 from
+cdk.json in the project root, explicit arguments and
+`GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION` override it, memory keeps
+`DYNAMODB_REGION`/`GLOBAL_REGION` first and `AWS_REGION` last, `gco mission
+memory list` and `gco swarm list` pass the CLI's project and global Region, the
+MCP server reads cdk.json from `cli_runner.PROJECT_ROOT`, and unusable cdk.json
+falls back to `gco` and the SDK default Region.
 
 The ``<project>-missions`` state table, the mission-memory table and their
 SSM name parameters are created by the global stack, so they carry cdk.json's
@@ -23,13 +32,10 @@ import pytest
 from click.testing import CliRunner
 from moto import mock_aws
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-from mission import deployment, state
-from mission.memory import MissionMemoryStore
-from mission.state import DynamoDBBackend
-
 from cli.main import cli
+from gco_mcp.mission import deployment, state
+from gco_mcp.mission.memory import MissionMemoryStore
+from gco_mcp.mission.state import DynamoDBBackend
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -266,8 +272,8 @@ def test_cli_environment_overrides_reach_mission(
 
 def test_the_mcp_server_reads_cdk_json_from_its_project_root() -> None:
     probe = (
-        "import sys; sys.path.insert(0, 'gco_mcp'); import run_mcp, cli_runner; "
-        "from mission import deployment; "
+        "import gco_mcp.run_mcp; from gco_mcp import cli_runner; "
+        "from gco_mcp.mission import deployment; "
         "print(deployment._configured_project_root == cli_runner.PROJECT_ROOT)"
     )
     child = subprocess.run(

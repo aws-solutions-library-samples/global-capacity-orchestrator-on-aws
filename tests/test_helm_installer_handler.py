@@ -1,4 +1,23 @@
-"""Unit tests for the helm-installer Lambda handler.
+"""`lambda/helm-installer/handler.py` — `run_helm` timeout handling,
+`_clear_stuck_release` preflight that recovers releases wedged in
+`pending-install` / `pending-upgrade` / `pending-rollback` state from a prior
+interrupted deploy, and `install_chart` integration against the preflight
+(never invokes the legacy `helm rollback --wait` path that hangs on stuck
+operators). Pre-uninstall custom-resource purges for finalizer-bearing charts
+(`CHART_CUSTOM_RESOURCE_API_GROUPS`: KEDA, Kueue, Argo CD, Crossplane and the
+Slinky cluster): the `helm status` gate that runs no kubectl at all when GCO's
+release is absent and fails closed when the lookup errors, discovery-driven
+delete ordering (namespaced then cluster-scoped; Argo CD in its release
+namespace only) while the finalizer-clearing controller is still live,
+purge-before-`helm uninstall` sequencing, and the self-healing path where a
+stalled `delete --wait` strips finalizers from survivors and retries once (the
+wedged-Terminating-CRD state that deadlocked live run sched241-350ffc7d's
+teardown) — including namespaced-instance patching and tolerance of resource
+types that vanish mid-strip. The legacy custom-resource path decodes the
+JSON-string `Charts` property with its types and reports a malformed one as
+FAILED. The EKS bearer token presigns the STS client's resolved endpoint
+(aws-cn's `.amazonaws.com.cn` host, checked offline with real botocore). Mocks
+`subprocess.run` directly; does not invoke helm or kubectl.
 
 Focus areas:
 - ``run_helm`` maps ``subprocess.TimeoutExpired`` to a typed
@@ -2629,41 +2648,17 @@ class TestSendResponse:
 class TestEksAuthentication:
     """EKS bearer tokens and kubeconfig files are produced offline from STS signing."""
 
-    @pytest.mark.parametrize(
-        ("region", "sts_endpoint"),
-        [
-            ("cn-north-1", "https://sts.cn-north-1.amazonaws.com.cn"),
-            ("us-east-1", "https://sts.us-east-1.amazonaws.com/"),
-            # Legacy STS endpoint resolution: the global host, us-east-1 scope.
-            ("us-west-2", "https://sts.amazonaws.com"),
-        ],
-    )
-    def test_token_presigns_the_clients_resolved_sts_endpoint(self, region, sts_endpoint):
-        presigned = f"{sts_endpoint.rstrip('/')}/?Action=GetCallerIdentity&X-Amz-Signature=beef"
-        sts_client = MagicMock()
-        sts_client.meta.endpoint_url = sts_endpoint
-        sts_client._request_signer.generate_presigned_url.return_value = presigned
+    def test_token_signs_with_an_sts_client_for_the_region(self):
+        """The handler's copy of gco/eks_bearer_token.py signs the token
+        (tests/test_eks_bearer_token.py); the handler builds its STS client."""
         session = MagicMock()
-        session.client.return_value = sts_client
-        with patch.object(helm_handler.boto3, "Session", return_value=session):
-            token = helm_handler.get_eks_token(f"gco-{region}", region)
-
-        expected_suffix = base64.urlsafe_b64encode(presigned.encode()).decode().rstrip("=")
-        assert token == f"k8s-aws-v1.{expected_suffix}"
-        assert "=" not in token
-        session.client.assert_called_once_with("sts", region_name=region)
-        # The client's own signer: its signing region matches its endpoint.
-        sts_client._request_signer.generate_presigned_url.assert_called_once_with(
-            request_dict={
-                "method": "GET",
-                "url": f"{sts_endpoint.rstrip('/')}/?Action=GetCallerIdentity&Version=2011-06-15",
-                "body": {},
-                "headers": {"x-k8s-aws-id": f"gco-{region}"},
-                "context": {},
-            },
-            operation_name="GetCallerIdentity",
-            expires_in=60,
-        )
+        with (
+            patch.object(helm_handler.boto3, "Session", return_value=session),
+            patch.object(helm_handler, "eks_bearer_token", return_value="k8s-aws-v1.t") as sign,
+        ):
+            assert helm_handler.get_eks_token("gco-us-west-2", "us-west-2") == "k8s-aws-v1.t"
+        session.client.assert_called_once_with("sts", region_name="us-west-2")
+        sign.assert_called_once_with(session.client.return_value, "gco-us-west-2")
 
     def test_aws_cn_token_is_signed_for_the_china_sts_host(self):
         """Real botocore, offline: the token EKS in cn-north-1 accepts."""
@@ -2677,12 +2672,8 @@ class TestEksAuthentication:
 
         encoded = token.removeprefix("k8s-aws-v1.")
         url = urlsplit(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode())
-        query = parse_qs(url.query)
         assert url.netloc == "sts.cn-north-1.amazonaws.com.cn"
-        assert query["Action"] == ["GetCallerIdentity"]
-        assert query["X-Amz-Credential"][0].endswith("/cn-north-1/sts/aws4_request")
-        assert query["X-Amz-SignedHeaders"] == ["host;x-k8s-aws-id"]
-        assert query["X-Amz-Expires"] == ["60"]
+        assert parse_qs(url.query)["X-Amz-Credential"][0].endswith("/cn-north-1/sts/aws4_request")
 
     def test_kubeconfig_embeds_cluster_endpoint_ca_and_token_in_private_file(self):
         eks = MagicMock()

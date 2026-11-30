@@ -11,6 +11,7 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
+#   - changes                            — path filter, and whether a PR changes an image input
 #   - gate:security                      — the single required check: needs every job here
 #   - security:bandit:sast               — bandit on every authored Python file
 #                                          (repo root) + demo GIF and SVG asset
@@ -70,6 +71,39 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here the image discovery and the
+  # per-image Trivy builds skip a documentation-only pull request; every other
+  # scanner, the secret scanners above all, reads documentation too and runs
+  # on every pull request. The images category decides whether the two Trivy
+  # scans fail on findings or only report them (see
+  # security:trivy:filesystem). Pushes and dispatched runs get every category
+  # "true" and run everything. The gate accepts a filtered job's skip only
+  # while its category is "false". .github/CI.md ("Path filters") lists what
+  # each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+      images: ${{ steps.classify.outputs.images }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   security-bandit-sast:
     name: "security:bandit:sast"
     runs-on: ubuntu-26.04
@@ -344,7 +378,20 @@ jobs:
     name: "security:trivy:filesystem"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    needs: changes
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    # Trivy's verdict on a pull request. A new upstream CVE in a base image or
+    # a locked package fails whichever run happens to scan first, and a pull
+    # request that changes no image input (no Dockerfile, .dockerignore,
+    # dependency manifest or lock file, no file an image copies, and none of
+    # this scan's own configuration) cannot have caused it or fix it. Such a
+    # pull request reports the findings as a warning and in the step summary
+    # instead of failing; one that does change an image input still fails, as
+    # do every push to main and every dispatched run (the release PR's
+    # checks). The weekly cve-scan.yml keeps failing on findings and keeps the
+    # rolling issue, so nothing goes unreported.
+    env:
+      TRIVY_EXIT_CODE: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.images == 'true') && '1' || '0' }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -379,13 +426,30 @@ jobs:
             --output trivy-fs-report.json \
             .
           trivy fs \
-            --exit-code 1 \
+            --exit-code "${TRIVY_EXIT_CODE}" \
             --severity HIGH,CRITICAL \
             --scanners vuln \
             --skip-version-check \
             --ignorefile .github/config/.trivyignore \
             --file-patterns 'pip:requirements-lock\.txt$' \
             .
+      - name: Report findings this pull request does not own
+        # Report mode only (TRIVY_EXIT_CODE is 0; see the job's env): the scan
+        # above passed whatever it found, so the count goes to a warning and
+        # the step summary. The table is in the scan step's log, and every
+        # finding is in the trivy-fs-report artifact.
+        if: env.TRIVY_EXIT_CODE == '0'
+        run: |
+          set -euo pipefail
+          count="$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-fs-report.json)"
+          message="No HIGH/CRITICAL findings in the source tree."
+          if [ "$count" -gt 0 ]; then
+            message="${count} HIGH/CRITICAL finding(s) in the source tree."
+            message+=" This pull request changes no image input, so the scan reports them"
+            message+=" instead of failing; pushes to main and the weekly cve-scan still fail on them."
+            echo "::warning title=Trivy filesystem scan::${message}"
+          fi
+          printf '### Trivy filesystem scan (report only)\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload trivy report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -398,12 +462,16 @@ jobs:
     name: "security:discover:images"
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     # The container-scan matrix below is derived from the tree instead of
     # listed by hand, so an image can never ship unscanned because someone
-    # forgot this file: every `dockerfiles/Dockerfile.<service>`, every
-    # container Lambda (`lambda/<name>/Dockerfile`), and every root
-    # `Dockerfile.<name>`. That last family is the contributor dev container —
+    # forgot this file: every service stage of `dockerfiles/Dockerfile.service`
+    # (built with its target and SERVICE build arg), every container Lambda
+    # (`lambda/<name>/Dockerfile`), and every root `Dockerfile.<name>`. That
+    # last family is the contributor dev container —
     # never deployed, but contributors run host-side gco/cdk/kubectl commands
     # inside it, and scanning it here surfaces a CVE on the PR that bumps its
     # base image rather than on the next weekly cve-scan run.
@@ -428,8 +496,10 @@ jobs:
     name: "security:trivy:container-scan"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    needs: security-discover-images
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [changes, security-discover-images]
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     # Rebuild the service images locally and scan each with Trivy. Fills a
     # gap the AWS GitLab runner couldn't handle (docker builds were flaky).
     # We rebuild here rather than passing images between workflows via
@@ -437,6 +507,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.security-discover-images.outputs.matrix) }}
+    # Trivy's verdict on a pull request: the same policy as
+    # security:trivy:filesystem (see its comment).
+    env:
+      TRIVY_EXIT_CODE: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.images == 'true') && '1' || '0' }}
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -451,8 +525,8 @@ jobs:
       - name: Stage the lock file in Lambda build contexts that read it
         # A container Lambda built from its own directory whose Dockerfile
         # constrains its pip install with requirements-lock.txt (the helm
-        # installer) gets the lock in that directory, as cli/stacks.py stages
-        # it for the deployed image.
+        # installer) gets the lock in that directory, as cli/stacks/asset_builds.py
+        # stages it for the deployed image.
         env:
           CONTEXT: ${{ matrix.context }}
           DOCKERFILE: ${{ matrix.dockerfile }}
@@ -472,6 +546,8 @@ jobs:
           # images), so there is no fallback to paper over a missing key.
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
+          build-args: ${{ matrix.build_args }}
           tags: ${{ matrix.image }}:scan
           load: true
           cache-from: type=gha,scope=${{ matrix.image }}
@@ -497,13 +573,29 @@ jobs:
             --output "trivy-${IMAGE}-report.json" \
             "${IMAGE}:scan"
           trivy image \
-            --exit-code 1 \
+            --exit-code "${TRIVY_EXIT_CODE}" \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
             --scanners vuln \
             --skip-version-check \
             --ignorefile .github/config/.trivyignore \
             "${IMAGE}:scan"
+      - name: Report findings this pull request does not own
+        # Report mode only, as in security:trivy:filesystem.
+        if: env.TRIVY_EXIT_CODE == '0'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          count="$(jq '[.Results[]?.Vulnerabilities[]?] | length' "trivy-${IMAGE}-report.json")"
+          message="No HIGH/CRITICAL findings in the ${IMAGE} image."
+          if [ "$count" -gt 0 ]; then
+            message="${count} HIGH/CRITICAL finding(s) in the ${IMAGE} image."
+            message+=" This pull request changes no image input, so the scan reports them"
+            message+=" instead of failing; pushes to main and the weekly cve-scan still fail on them."
+            echo "::warning title=Trivy image scan (${IMAGE})::${message}"
+          fi
+          printf '### Trivy image scan: %s (report only)\n\n%s\n' "$IMAGE" "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload trivy report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -827,6 +919,7 @@ jobs:
   gate-security:
     name: "gate:security"
     needs:
+      - changes
       - security-bandit-sast
       - security-bundler-audit-deps
       - security-checkov-iac
@@ -854,4 +947,8 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped security-discover-images=changes.code=false \
+            --allow-skipped security-trivy-container-scan=changes.code=false

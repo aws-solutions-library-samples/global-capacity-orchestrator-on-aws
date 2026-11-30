@@ -1,5 +1,12 @@
 """
 Tests for destructive-operations and model-upload feature-flag gating.
+Destructive-flag gating — `delete_job` / `delete_inference` / `delete_template`
+/ `delete_webhook` / `delete_model` / `delete_nodepool` /
+`analytics_user_remove` / `cancel_queue_job` absent by default, present under
+`GCO_ENABLE_DESTRUCTIVE_OPERATIONS=true`. Plus `models_upload` under
+`GCO_ENABLE_MODEL_UPLOAD`. Confirms `GCO_ENABLE_ALL_TOOLS=true` registers every
+gated tool in one shot, and asserts each destructive tool builds the expected
+CLI invocation.
 
 Covers:
 
@@ -21,16 +28,12 @@ import asyncio
 import contextlib
 import importlib
 import os
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable, mirroring the other test modules.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 # Names that should appear when ``GCO_ENABLE_ALL_TOOLS=true`` is the only
 # flag set. Sourced from the design's enumeration table — every gated tool
@@ -224,7 +227,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_template_minimal(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_template(name="t1")
             cmd = mock.call_args[0][0]
@@ -239,7 +242,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_template_with_region(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_template(name="t1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -253,7 +256,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_webhook_minimal(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_webhook(name="hook1")
             cmd = mock.call_args[0][0]
@@ -267,7 +270,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_webhook_with_region(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_webhook(name="hook1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -281,7 +284,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_model(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_model(model_name="llama3-8b")
             cmd = mock.call_args[0][0]
@@ -294,7 +297,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_nodepool_minimal(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_nodepool(nodepool_name="np1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -309,7 +312,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_delete_nodepool_with_cluster(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_nodepool(
                 nodepool_name="np1", region="us-east-1", cluster="my-cluster"
@@ -329,7 +332,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_analytics_user_remove(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.analytics_user_remove(username="alice")
             cmd = mock.call_args[0][0]
@@ -347,7 +350,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_cancel_queue_job_minimal(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.cancel_queue_job(job_id="abc")
             cmd = mock.call_args[0][0]
@@ -361,7 +364,7 @@ class TestDestructiveArgv:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     async def test_cancel_queue_job_with_region(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.cancel_queue_job(job_id="abc", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -398,7 +401,7 @@ class TestModelUploadGating:
             pytest.skip("secure upload staging requires descriptor-relative filesystem support")
         with patch.dict(os.environ, {"GCO_STORAGE_LOCAL_ROOT": str(root)}):
             importlib.reload(run_mcp)
-            with patch("cli_runner.subprocess.run") as mock:
+            with patch("gco_mcp.cli_runner.subprocess.run") as mock:
                 mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
                 await run_mcp.models_upload(model_name="llama3-8b", source_path="./weights")
                 cmd = mock.call_args.args[0]

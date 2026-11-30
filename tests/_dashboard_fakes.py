@@ -1,4 +1,13 @@
-"""An in-memory stand-in for ``cli.dashboard.data.FleetData`` and the AppTest harness.
+"""An in-memory stand-in for ``cli.dashboard.data.FleetData`` and the AppTest
+harness. `FakeFleet`, an in-memory stand-in for `cli.dashboard.data.FleetData`
+that the page tests put behind `ui.fleet()`: every read answers from a canned
+three-Region fleet (a dozen Jobs, central-queue records, an inference endpoint,
+costs) except the deploy dialog's inference examples, which are the checkout's
+own, every write is recorded in `calls` and answers as the API does,
+`overrides` replaces an answer and `fail` makes a method raise. The
+`fake_fleet` fixture installs it, clears Streamlit's caches and unsets the
+dashboard token; `APP` is the entrypoint the tests start. Nothing in it is a
+real account, ARN or host name.
 
 The dashboard's pages reach AWS only through ``ui.fleet()``, so the view tests
 swap that for :class:`FakeFleet`: every read answers from the canned fleet

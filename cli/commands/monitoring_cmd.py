@@ -18,7 +18,6 @@ through the private API endpoint — there is no public Grafana ingress.
 from __future__ import annotations
 
 import socket
-import sys
 from typing import Any
 
 import click
@@ -26,6 +25,7 @@ import requests
 
 from .. import cluster_ui
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, emit_structured_document, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -105,8 +105,7 @@ def monitoring_status(config: Any) -> None:
         formatter.print_info("Cluster observability config:")
         formatter.print(current)
     except Exception as exc:  # surface every loader error
-        formatter.print_error(f"Failed to read cluster observability config: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read cluster observability config: {exc}") from exc
 
 
 @monitoring.command("enable")
@@ -135,8 +134,7 @@ def monitoring_enable(config: Any, yes: bool) -> None:
             f"Run `gco stacks deploy {config.project_name}-<region>` (or deploy-all) to apply"
         )
     except Exception as exc:  # user-facing error from file I/O
-        formatter.print_error(f"Failed to enable cluster observability: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable cluster observability: {exc}") from exc
 
 
 @monitoring.command("disable")
@@ -167,8 +165,7 @@ def monitoring_disable(config: Any, yes: bool) -> None:
             f"Run `gco stacks deploy {config.project_name}-<region>` (or deploy-all) to apply"
         )
     except Exception as exc:  # user-facing error from file I/O
-        formatter.print_error(f"Failed to disable cluster observability: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable cluster observability: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -191,7 +188,8 @@ def monitoring_disable(config: Any, yes: bool) -> None:
     "via_ssm",
     metavar="INSTANCE_ID|auto",
     help=(
-        "Tunnel to the private API endpoint through an SSM-managed instance. "
+        "Tunnel to the private API endpoint through an SSM-managed instance "
+        "(requires the Session Manager plugin). "
         "Pass an instance id to use an existing one, or 'auto' to provision a "
         "self-terminating ephemeral bastion and tear it down when the forward stops. "
         "Used whenever private endpoint access is on, PUBLIC_AND_PRIVATE included."
@@ -242,8 +240,7 @@ def monitoring_open(
     try:
         context = update_kubeconfig(cluster, target_region)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
     # The shared context manager detects the endpoint posture, optionally
     # provisions an ephemeral bastion (`--via-ssm auto`), opens the SSM tunnel,
@@ -284,8 +281,7 @@ def monitoring_open(
             except KeyboardInterrupt:  # pragma: no cover - interactive Ctrl-C
                 return
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -312,7 +308,8 @@ def _grafana_conn_options(func: Any) -> Any:
         help=(
             "Read the Grafana Secret through an SSM tunnel to the private API endpoint "
             "(an instance id, or 'auto' for a self-terminating ephemeral bastion), on a "
-            "local port of its own. Not needed with --admin-password."
+            "local port of its own (requires the Session Manager plugin). Not needed "
+            "with --admin-password."
         ),
     )(func)
     func = click.option("--region", "-r", help=cluster_ui._REGION_HELP)(func)
@@ -461,13 +458,9 @@ def users_add(
 
     formatter = get_output_formatter(config)
     if password and generate_password:
-        formatter.print_error("--password and --generate-password are mutually exclusive")
-        sys.exit(1)
+        raise GCOError("--password and --generate-password are mutually exclusive")
     if not password and not generate_password:
-        formatter.print_error(
-            "Pass --password (or set $GCO_GRAFANA_USER_PASSWORD) or --generate-password"
-        )
-        sys.exit(1)
+        raise GCOError("Pass --password (or set $GCO_GRAFANA_USER_PASSWORD) or --generate-password")
 
     final_password = password or _gen()
     try:
@@ -485,8 +478,7 @@ def users_add(
             grafana_url, auth, login=username, password=final_password, email=email
         )
     except (requests.RequestException, RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to create Grafana user {username!r}: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create Grafana user {username!r}: {exc}") from exc
 
     if config.output_format == "table":
         formatter.print_success(f"Created Grafana user {username!r} (id={user_id})")
@@ -540,8 +532,7 @@ def users_list(
         )
         users = list_users(grafana_url, auth)
     except (requests.RequestException, RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to list Grafana users: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list Grafana users: {exc}") from exc
 
     if as_json:
         import json
@@ -596,7 +587,6 @@ def users_remove(
         user_id = lookup_user_id(grafana_url, auth, username)
         delete_user(grafana_url, auth, user_id)
     except (requests.RequestException, RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to remove Grafana user {username!r}: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to remove Grafana user {username!r}: {exc}") from exc
 
     formatter.print_success(f"Deleted Grafana user {username!r}")

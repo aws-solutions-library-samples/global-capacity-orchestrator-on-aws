@@ -1,4 +1,20 @@
-"""Tests for the shared engine-aware Autopilot CI contract."""
+"""Tests for the shared engine-aware Autopilot CI contract. The shared
+autopilot CI contract (`.github/scripts/autopilot_ci_contract.py`) — the single
+source of the autopilot assertions `unit:cli:autopilot`, the dev-container
+step, and the three boot probes consume. Holds the contract's facts in lockstep
+with the production registries for every engine (`expected-servers` mirrors
+`COMPANION_MCP_SERVERS`; pin/install-command/default-model match
+`cli.autopilot` / `gco.bedrock`), and pins each verifier's failure modes:
+missing/unexpected servers, pruned-package reappearance, entry-shape
+violations, gco-env expectation + leak-onto-companion detection, `--gco-args`
+exact match, the Codex TOML provider/reasoning/wire-API/update contract, the
+OpenCode JSON contract (model and `small_model` selectors,
+autoupdate/share/permission floor, provider region and the
+`--profile`/`--no-profile` shapes, model declarations, `local`/enabled/timeout
+MCP entries projected onto the shared checks without raising on malformed
+input), plan model/pin drift, per-engine binary present/absent state,
+cross-engine field and config leaks, and CLI exit codes.
+"""
 
 from __future__ import annotations
 

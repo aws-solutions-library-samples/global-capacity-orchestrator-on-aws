@@ -1,4 +1,10 @@
-"""Tests for ``gco/services/structured_logging.py::sanitize_log_value``.
+"""`gco/services/structured_logging.py::sanitize_log_value` — the single
+log-injection (CWE-117) barrier for untrusted logged values. Pins the
+neutralization contract: CR/LF become literal `\\r`/`\\n` sequences, Unicode line
+separators (NEL, U+2028, U+2029) and all other control characters (ANSI
+escapes, NUL, DEL, TAB) become `?`, printable text including non-ASCII passes
+through unchanged, non-strings are coerced, and no output ever contains a raw
+control character.
 
 The sanitizer is the single log-injection (CWE-117) barrier for every
 untrusted value the services log. These tests pin the neutralization

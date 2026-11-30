@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from server import mcp
+from ..server import mcp
 
 
 def _get_manager() -> Any:

@@ -1,4 +1,14 @@
-"""The Jobs page (``cli.dashboard.views.jobs``) rendered through the dashboard's entrypoint.
+"""The Jobs page (`views/jobs.py`): the table and its filters (search on names
+and labels, status pills, the namespace and source filters, the sidebar Region
+filter, a click on a status-chart segment), the timeline, a truncated listing,
+Regions whose Jobs could not be read, the bulk cleanup (a preview first, then
+the delete; each Region's failures named; a changed form drops the preview), a
+selected Job's overview (unplaced pods included) and lazy tabs (pods, events
+with warnings charted, metrics, the equivalent `gco` commands; each tab reads
+only what it shows), the log viewer (container and tail pickers, a download,
+follow mode re-reading every five seconds), and the actions: retry, offered
+only on a failed Job, and a confirmed delete of that exact Job (by uid when it
+has one).
 
 Each test starts the real ``app.py`` under Streamlit's AppTest, switches to the
 Jobs page and uses it as an operator would: the filter bar, the status chart,

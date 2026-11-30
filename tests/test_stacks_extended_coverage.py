@@ -1,5 +1,13 @@
 """
-Extended unit coverage for ``cli/stacks.py``.
+Extended unit coverage for ``cli/stacks/``. Long tail of its destroy-flow
+helpers — `_stack_exists_in_cloudformation`, `_cloudformation_delete_stack`,
+`_get_destroy_region`, the analytics-toggle wrappers,
+`_api_gateway_imports_from_analytics`, `_cleanup_backup_vault`,
+`_cleanup_eks_security_groups`, and the `_start_eks_sg_watchdog` background
+thread. Plus the `gco stacks fsx / valkey / aurora` CLI subcommand handlers —
+happy paths, every validation rejection (FSx storage capacity floor, Aurora
+`min_acu < 0`, `max_acu < 1`, `max_acu < min_acu`), and `update_*_config`
+exception branches. Every AWS call is mocked.
 
 Targets the long tail of destroy-flow helpers and supporting AWS
 plumbing that the existing test suite doesn't reach:
@@ -35,6 +43,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from tests._aws import client_error
+
 
 @pytest.fixture
 def stacks_module(monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -46,8 +56,7 @@ def stacks_module(monkeypatch: pytest.MonkeyPatch) -> Any:
     """
     import cli.stacks as stacks_mod
 
-    monkeypatch.setattr(stacks_mod, "_container_runtime_cache", None)
-    monkeypatch.setattr(stacks_mod, "_container_runtime_checked", False)
+    monkeypatch.setattr(stacks_mod.deploy, "_container_runtime_probe", None)
     return stacks_mod
 
 
@@ -221,31 +230,33 @@ class TestCloudFormationHelpers:
 class TestAnalyticsToggle:
     def test_ensure_analytics_enabled_flips_when_disabled(self, manager: Any) -> None:
         with (
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": False}),
-            patch("cli.stacks.update_analytics_config") as mock_update,
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": False}),
+            patch("cli.stacks.destroy.update_analytics_config") as mock_update,
         ):
             assert manager._ensure_analytics_enabled_for_destroy() is True
             mock_update.assert_called_once_with({"enabled": True})
 
     def test_ensure_analytics_enabled_no_op_when_already_enabled(self, manager: Any) -> None:
         with (
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-            patch("cli.stacks.update_analytics_config") as mock_update,
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+            patch("cli.stacks.destroy.update_analytics_config") as mock_update,
         ):
             assert manager._ensure_analytics_enabled_for_destroy() is False
             mock_update.assert_not_called()
 
     def test_ensure_analytics_enabled_handles_exception(self, manager: Any) -> None:
-        with patch("cli.stacks.get_analytics_config", side_effect=RuntimeError("missing")):
+        with patch("cli.stacks.destroy.get_analytics_config", side_effect=RuntimeError("missing")):
             assert manager._ensure_analytics_enabled_for_destroy() is False
 
     def test_restore_analytics_disabled(self, manager: Any) -> None:
-        with patch("cli.stacks.update_analytics_config") as mock_update:
+        with patch("cli.stacks.destroy.update_analytics_config") as mock_update:
             manager._restore_analytics_disabled()
             mock_update.assert_called_once_with({"enabled": False})
 
     def test_restore_analytics_disabled_swallows_errors(self, manager: Any) -> None:
-        with patch("cli.stacks.update_analytics_config", side_effect=RuntimeError("denied")):
+        with patch(
+            "cli.stacks.destroy.update_analytics_config", side_effect=RuntimeError("denied")
+        ):
             # Must not raise.
             manager._restore_analytics_disabled()
 
@@ -264,7 +275,7 @@ class TestAnalyticsToggle:
             raise KeyboardInterrupt
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=path),
+            patch("cli.stacks.destroy._find_cdk_json", return_value=path),
             patch.object(manager, "_destroy", side_effect=interrupting_destroy),
             pytest.raises(KeyboardInterrupt),
         ):
@@ -555,10 +566,6 @@ class TestCleanupBackupVault:
         backup.describe_backup_vault.assert_not_called()
 
 
-def _client_error(code: str, operation: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
-
-
 class TestStopBackupVaultJobs:
     """``ListBackupJobs`` takes one state per call; every unfinished job gets a stop request."""
 
@@ -611,8 +618,8 @@ class TestStopBackupVaultJobs:
             }
         )
         backup.stop_backup_job.side_effect = [
-            _client_error("InvalidRequestException", "StopBackupJob"),
-            _client_error("ResourceNotFoundException", "StopBackupJob"),
+            client_error("InvalidRequestException", operation="StopBackupJob"),
+            client_error("ResourceNotFoundException", operation="StopBackupJob"),
         ]
 
         outcome = manager._stop_backup_vault_jobs(backup, "vault")
@@ -628,7 +635,9 @@ class TestStopBackupVaultJobs:
 
     def test_other_failures_are_recorded_not_raised(self, manager: Any) -> None:
         backup = self._backup({"RUNNING": [{"BackupJobId": "job-1", "BackupVaultName": "vault"}]})
-        backup.stop_backup_job.side_effect = _client_error("AccessDeniedException", "StopBackupJob")
+        backup.stop_backup_job.side_effect = client_error(
+            "AccessDeniedException", operation="StopBackupJob"
+        )
         outcome = manager._stop_backup_vault_jobs(backup, "vault")
         assert outcome["stopped"] == [] and outcome["unstoppable"] == []
         assert outcome["errors"][0]["error"].startswith("ClientError: ")
@@ -1733,7 +1742,7 @@ class TestStrictPreparedChangeSets:
             patch.object(manager, "_mirror_images_if_enabled"),
             patch.object(manager, "_run_cdk", new=run_cdk),
             patch.object(manager, "_diagnose_deploy_failure") as diagnose,
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch("boto3.client", return_value=cfn),
         ):
             result = manager.deploy(
@@ -2030,7 +2039,7 @@ class TestStrictOrchestrationPreflight:
         with (
             patch.object(manager, "_sync_lambda_sources"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(manager, "_get_deploy_region", return_value="us-east-2"),
             patch.object(manager, "_validate_bootstrap_stack"),
             patch.object(manager, "_describe_stack_target", return_value=None),
@@ -2177,7 +2186,7 @@ class TestStrictOrchestrationPreflight:
         with (
             patch.object(manager, "_sync_lambda_sources"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(manager, "_get_deploy_region", return_value="us-east-2"),
             patch.object(manager, "_validate_bootstrap_stack"),
             patch.object(manager, "_describe_stack_target", return_value=target),
@@ -2575,7 +2584,7 @@ class TestStrictAnalyticsTeardown:
         with (
             patch.object(manager, "_stack_exists_in_cloudformation", return_value=True),
             patch.object(manager, "_api_gateway_imports_from_analytics", return_value=True),
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": False}),
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": False}),
             patch.object(manager, "deploy", return_value=True) as deploy,
         ):
             assert (
@@ -2656,9 +2665,11 @@ class TestCdkWorkerCancellation:
         taskkill_result = MagicMock(returncode=0)
 
         with (
-            patch("cli.stacks.os.name", "nt"),
-            patch("cli.stacks.shutil.which", return_value="C:/Windows/System32/taskkill.exe"),
-            patch("cli.stacks.subprocess.run", return_value=taskkill_result) as run,
+            patch("cli.stacks.cdk_cli.os.name", "nt"),
+            patch(
+                "cli.stacks.cdk_cli.shutil.which", return_value="C:/Windows/System32/taskkill.exe"
+            ),
+            patch("cli.stacks.cdk_cli.subprocess.run", return_value=taskkill_result) as run,
         ):
             manager._terminate_cdk_process(process)
 
@@ -2685,10 +2696,10 @@ class TestCdkWorkerCancellation:
             0,
         ]
         with (
-            patch("cli.stacks.os.name", "nt"),
-            patch("cli.stacks.shutil.which", return_value="taskkill.exe"),
+            patch("cli.stacks.cdk_cli.os.name", "nt"),
+            patch("cli.stacks.cdk_cli.shutil.which", return_value="taskkill.exe"),
             patch(
-                "cli.stacks.subprocess.run",
+                "cli.stacks.cdk_cli.subprocess.run",
                 return_value=MagicMock(returncode=0),
             ) as run,
         ):
@@ -2718,13 +2729,13 @@ class TestCdkWorkerCancellation:
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
             patch.object(manager, "_get_python_path", return_value="test-pythonpath"),
-            patch("cli.stacks.os.name", "nt"),
+            patch("cli.stacks.cdk_cli.os.name", "nt"),
             patch(
-                "cli.stacks.subprocess.CREATE_NEW_PROCESS_GROUP",
+                "cli.stacks.cdk_cli.subprocess.CREATE_NEW_PROCESS_GROUP",
                 512,
                 create=True,
             ),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as popen,
         ):
             manager._run_cdk(["list"])
 
@@ -2753,8 +2764,8 @@ class TestCdkWorkerCancellation:
                 events.append(f"shutdown:{wait}:{cancel_futures}")
 
         with (
-            patch("cli.stacks.ThreadPoolExecutor", return_value=Executor()),
-            patch("cli.stacks.as_completed", return_value=[future]),
+            patch("cli.stacks.orchestrated_deploy.ThreadPoolExecutor", return_value=Executor()),
+            patch("cli.stacks.orchestrated_deploy.as_completed", return_value=[future]),
             patch.object(
                 manager,
                 "cancel_active_cdk_processes",

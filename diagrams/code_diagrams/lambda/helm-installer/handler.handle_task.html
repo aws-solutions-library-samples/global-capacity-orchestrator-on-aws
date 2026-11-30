@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="ce0ea3ebc1fa28f9">
+        <meta name="gco-source-digest" content="03881d569bd46c86406ec39c25c6105698c7c578ed6a9a261cbe47a2d5874126">
         <title>Helm convergence per-chart decision (EnabledCharts authority: install vs uninstall)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,51 +206,51 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op5088=>operation: 'Step Functions task entrypoint: install or uninstall a single chart.\n\n    Each chart is its own state-machine task, so this performs exactly one\n    helm operation per invocation and raises on failure — retries and ordering\n    are owned by the state machine, not this function. That keeps every\n    invocation comfortably under the Lambda timeout and gives per-chart retry\n    and observability in the Step Functions console.\n\n    Event shape (from the state machine task payload)::\n\n        {\n          "Action": "install_chart" | "uninstall_chart" |\n                    "quiesce_health_monitor" | "validate_releases",\n          "Chart": "<chart name as keyed in charts.yaml>",  # omitted for quiesce/validate\n          "ClusterName": "...", "Region": "...",\n          "EnabledCharts": ["keda", ...],\n          "KedaOperatorRoleArn": "arn:...",   # optional\n          "Charts": { "<name>": { ...overrides... } }  # optional\n        }\n\n    Returns a small status dict on success; raises on failure so the state\n    machine\'s Retry/Catch handles it.\n    '
-op5090=>operation: action = event['Action']
-op5092=>operation: cluster_name = event.get('ClusterName') or os.environ['CLUSTER_NAME']
-op5094=>operation: region = event.get('Region') or os.environ['REGION']
-cond5097=>condition: if action == 'quiesce_health_monitor'
-op5101=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
-op5104=>operation: success, message = quiesce_health_monitor(kubeconfig)
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Step Functions task entrypoint: install or uninstall a single chart.\n\n    Each chart is its own state-machine task, so this performs exactly one\n    helm operation per invocation and raises on failure — retries and ordering\n    are owned by the state machine, not this function. That keeps every\n    invocation comfortably under the Lambda timeout and gives per-chart retry\n    and observability in the Step Functions console.\n\n    Event shape (from the state machine task payload)::\n\n        {\n          "Action": "install_chart" | "uninstall_chart" |\n                    "quiesce_health_monitor" | "validate_releases",\n          "Chart": "<chart name as keyed in charts.yaml>",  # omitted for quiesce/validate\n          "ClusterName": "...", "Region": "...",\n          "EnabledCharts": ["keda", ...],\n          "KedaOperatorRoleArn": "arn:...",   # optional\n          "Charts": { "<name>": { ...overrides... } }  # optional\n        }\n\n    Returns a small status dict on success; raises on failure so the state\n    machine\'s Retry/Catch handles it.\n    '
+op4=>operation: action = event['Action']
+op6=>operation: cluster_name = event.get('ClusterName') or os.environ['CLUSTER_NAME']
+op8=>operation: region = event.get('Region') or os.environ['REGION']
+cond11=>condition: if action == 'quiesce_health_monitor'
+op15=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
+op18=>operation: success, message = quiesce_health_monitor(kubeconfig)
 if not success:
     raise RuntimeError(f'health-monitor quiesce failed: {message}')
 return {'status': 'quiesced', 'message': message}
-cond5103=>condition: exception raised?
-op5110=>operation: with contextlib.suppress(Exception):
+cond17=>condition: exception raised?
+op24=>operation: with contextlib.suppress(Exception):
     os.remove(kubeconfig)
-cond5116=>condition: if action == 'validate_releases'
-op5121=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
+cond30=>condition: if action == 'validate_releases'
+op35=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
 try:
     evidence = validate_releases(event, kubeconfig)
 finally:
     _remove_validation_file(kubeconfig)
-cond5120=>condition: exception raised?
-cond5123=>condition: except Exception as exc
-op5127=>operation: diagnostic = _bounded_diagnostic(exc)
-sub5129=>subroutine: _record_addon_status('helm-validation', 'failed', diagnostic)
-sub5131=>subroutine: raise RuntimeError(f'helm release validation failed: {diagnostic}') from exc
-op5136=>operation: message = f"validated {evidence['validated_release_count']}/{evidence['expected_release_count']} releases and {evidence['validated_resource_count']}/{evidence['expected_resource_count']} resources"
-sub5138=>subroutine: _record_addon_status('helm-validation', 'validated', message)
-io5143=>inputoutput: output: evidence
-e5141=>end: end function return
-op5149=>operation: chart_name = event['Chart']
-op5151=>operation: enabled_charts = event.get('EnabledCharts') or []
-op5153=>operation: chart_overrides = event.get('Charts') or {}
-op5155=>operation: keda_operator_role_arn = event.get('KedaOperatorRoleArn')
-op5157=>operation: default_config = load_charts_config().get('charts', {})
-op5159=>operation: config = dict(default_config.get(chart_name, {}))
-cond5162=>operation: config = deep_merge(config, chart_overrides[chart_name]) if  chart_name in chart_overrides
-op5172=>operation: is_enabled = chart_name in enabled_charts
-cond5175=>condition: if chart_name == 'keda' and keda_operator_role_arn
-op5179=>operation: keda_values = config.setdefault('values', {})
-op5181=>operation: service_account = keda_values.setdefault('serviceAccount', {})
-op5183=>operation: operator = service_account.setdefault('operator', {})
-op5185=>operation: annotations = operator.setdefault('annotations', {})
-op5187=>operation: annotations['eks.amazonaws.com/role-arn'] = keda_operator_role_arn
-op5192=>operation: namespace = config.get('namespace', 'default')
-op5194=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
-op5197=>operation: disabled_install = action == 'install_chart' and (not is_enabled)
+cond34=>condition: exception raised?
+cond37=>condition: except Exception as exc
+op41=>operation: diagnostic = _bounded_diagnostic(exc)
+sub43=>subroutine: _record_addon_status('helm-validation', 'failed', diagnostic)
+sub45=>subroutine: raise RuntimeError(f'helm release validation failed: {diagnostic}') from exc
+op50=>operation: message = f"validated {evidence['validated_release_count']}/{evidence['expected_release_count']} releases and {evidence['validated_resource_count']}/{evidence['expected_resource_count']} resources"
+sub52=>subroutine: _record_addon_status('helm-validation', 'validated', message)
+io57=>inputoutput: output: evidence
+e55=>end: end function return
+op63=>operation: chart_name = event['Chart']
+op65=>operation: enabled_charts = event.get('EnabledCharts') or []
+op67=>operation: chart_overrides = event.get('Charts') or {}
+op69=>operation: keda_operator_role_arn = event.get('KedaOperatorRoleArn')
+op71=>operation: default_config = load_charts_config().get('charts', {})
+op73=>operation: config = dict(default_config.get(chart_name, {}))
+cond76=>operation: config = deep_merge(config, chart_overrides[chart_name]) if  chart_name in chart_overrides
+op86=>operation: is_enabled = chart_name in enabled_charts
+cond89=>condition: if chart_name == 'keda' and keda_operator_role_arn
+op93=>operation: keda_values = config.setdefault('values', {})
+op95=>operation: service_account = keda_values.setdefault('serviceAccount', {})
+op97=>operation: operator = service_account.setdefault('operator', {})
+op99=>operation: annotations = operator.setdefault('annotations', {})
+op101=>operation: annotations['eks.amazonaws.com/role-arn'] = keda_operator_role_arn
+op106=>operation: namespace = config.get('namespace', 'default')
+op108=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
+op111=>operation: disabled_install = action == 'install_chart' and (not is_enabled)
 if action == 'install_chart' and is_enabled and (chart_name == LBC_CHART_NAME):
     _apply_gateway_crds(kubeconfig)
 if action == 'uninstall_chart' or disabled_install:
@@ -273,53 +271,53 @@ if action == 'install_chart':
     _record_addon_status(chart_name, 'installed', message)
     return {'chart': chart_name, 'status': 'installed', 'message': message}
 raise ValueError(f'Unknown Action: {action!r}')
-cond5196=>condition: exception raised?
-op5203=>operation: with contextlib.suppress(Exception):
+cond110=>condition: exception raised?
+op117=>operation: with contextlib.suppress(Exception):
     os.remove(kubeconfig)
 
-op5088->op5090
-op5090->op5092
-op5092->op5094
-op5094->cond5097
-cond5097(yes)->op5101
-op5101->op5104
-op5104->cond5103
-cond5103(yes)->op5110
-op5110->cond5116
-cond5116(yes)->op5121
-op5121->cond5120
-cond5120(yes)->cond5123
-cond5123(yes)->op5127
-op5127->sub5129
-sub5129->sub5131
-cond5123(no)->op5136
-op5136->sub5138
-sub5138->io5143
-io5143->e5141
-cond5120(no)->op5136
-cond5116(no)->op5149
-op5149->op5151
-op5151->op5153
-op5153->op5155
-op5155->op5157
-op5157->op5159
-op5159->cond5162
-cond5162->op5172
-op5172->cond5175
-cond5175(yes)->op5179
-op5179->op5181
-op5181->op5183
-op5183->op5185
-op5185->op5187
-op5187->op5192
-op5192->op5194
-op5194->op5197
-op5197->cond5196
-cond5196(yes)->op5203
-cond5196(no)->op5203
-cond5175(no)->op5192
-cond5103(no)->op5110
-cond5097(no)->cond5116
+op2->op4
+op4->op6
+op6->op8
+op8->cond11
+cond11(yes)->op15
+op15->op18
+op18->cond17
+cond17(yes)->op24
+op24->cond30
+cond30(yes)->op35
+op35->cond34
+cond34(yes)->cond37
+cond37(yes)->op41
+op41->sub43
+sub43->sub45
+cond37(no)->op50
+op50->sub52
+sub52->io57
+io57->e55
+cond34(no)->op50
+cond30(no)->op63
+op63->op65
+op65->op67
+op67->op69
+op69->op71
+op71->op73
+op73->cond76
+cond76->op86
+op86->cond89
+cond89(yes)->op93
+op93->op95
+op95->op97
+op97->op99
+op99->op101
+op101->op106
+op106->op108
+op108->op111
+op111->cond110
+cond110(yes)->op117
+cond110(no)->op117
+cond89(no)->op106
+cond17(no)->op24
+cond11(no)->cond30
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -329,18 +327,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>ce0ea3ebc1fa28f9</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

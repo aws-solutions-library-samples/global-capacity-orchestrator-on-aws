@@ -1,4 +1,22 @@
-"""Guardrail that fails if internal planning-document references leak into shipped content.
+"""Guardrail that fails if internal planning-document references leak into
+shipped content. Walks every shipped tree (`gco_mcp/`, `cli/`, `gco/`,
+`lambda/`, `tests/`, `dockerfiles/`, `examples/`, `docs/`, `scripts/`, `wiki/`,
+`diagrams/`, `demo/`, `images/`, `.github/`) plus every regular file at the
+repository root (`README.md`, `zensical.toml`, `pyproject.toml`, `cdk.json`,
+`app.py`, `Dockerfile.dev`, …) and fails if any internal planning-document
+reference appears. Plain substrings cover filenames (`requirements.md` /
+`design.md` / `tasks.md` / `bugfix.md`), the `.kiro/specs` tree, and prose
+phrases (`per the requirements`, `per the design`, `per the spec`, `as the spec
+says`, `see the {requirements,design,tasks} doc`); labelled regexes cover the
+numbered breadcrumbs that once slipped through — `.kiro spec` / `Kiro spec`,
+`Requirement 4.2`, `Req 1.11`, `design §2.3`, `task 16.9`, `Validates:
+Requirements` / `Validates: Property`, and bare `Property N`. A companion
+assertion pins that every scanned directory exists (the guard once listed the
+pre-rename `mcp/` and silently scanned nothing under `gco_mcp/`), and a
+self-test proves each regex matches its known leak shape while leaving domain
+vocabulary (Kubernetes `spec`, "Add to Kiro", AWS "requirements doc") alone.
+Excludes itself, `test_doc_hygiene.py`, and this README, which quote the
+patterns by design.
 
 Planning artifacts (requirements, design notes, task lists) live outside the
 repository and are internal to the design process. If production source files,

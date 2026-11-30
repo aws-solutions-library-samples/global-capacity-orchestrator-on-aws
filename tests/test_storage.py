@@ -1,4 +1,12 @@
-"""Behavioral tests for GCO S3 bucket discovery and safe storage sync."""
+"""Behavioral tests for GCO S3 bucket discovery and safe storage sync.
+Human-friendly
+[S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) bucket
+discovery and safe explicit download/upload sync — authoritative
+SSM/CloudFormation alias resolution, pagination and incrementality, SHA-256
+upload metadata and checksums, no-delete semantics, unsafe-key/collision
+rejection, source mutation detection, and descriptor-pinned POSIX confinement.
+Uses an in-memory S3 fake; no AWS calls.
+"""
 
 from __future__ import annotations
 
@@ -27,6 +35,7 @@ from cli.storage import (
     _SyncObject,
     get_storage_manager,
 )
+from tests._aws import client_error
 
 NOW = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
 BUCKET = {
@@ -37,16 +46,6 @@ BUCKET = {
     "purpose": "shared",
     "s3_uri": "s3://physical-bucket/",
 }
-
-
-def _client_error(code: str, status: int = 400, message: str = "failure") -> ClientError:
-    return ClientError(
-        {
-            "Error": {"Code": code, "Message": message},
-            "ResponseMetadata": {"HTTPStatusCode": status},
-        },
-        "HeadObject",
-    )
 
 
 @dataclass
@@ -121,7 +120,7 @@ class FakeS3:
         if Key in self.head_errors:
             raise self.head_errors[Key]
         if Key not in self.objects:
-            raise _client_error("404", 404, "Not Found")
+            raise client_error("404", message="Not Found", http_status=404)
         obj = self.objects[Key]
         return {"ContentLength": len(obj.data), "Metadata": dict(obj.metadata)}
 
@@ -412,7 +411,7 @@ class TestBucketDiscovery:
     def test_analytics_propagates_non_missing_error(self, config: GCOConfig) -> None:
         manager = StorageManager(config)
         cfn = MagicMock()
-        error = _client_error("AccessDenied", 403)
+        error = client_error("AccessDenied", http_status=403)
         cfn.list_stack_resources.side_effect = error
         with patch("cli.storage.boto3.client", return_value=cfn), pytest.raises(ClientError):
             manager.resolve_bucket("analytics-studio")
@@ -746,10 +745,10 @@ class TestUploadSync:
         assert not manager._remote_digest_matches(s3, BUCKET["bucket"], "key", 3, digest)
 
         for code, status in (("AccessDenied", 403), ("NoSuchKey", 404), ("NotFound", 404)):
-            s3.head_object = MagicMock(side_effect=_client_error(code, status))  # type: ignore[method-assign]
+            s3.head_object = MagicMock(side_effect=client_error(code, http_status=status))  # type: ignore[method-assign]
             assert not manager._remote_digest_matches(s3, BUCKET["bucket"], "key", 3, digest)
 
-        s3.head_object = MagicMock(side_effect=_client_error("SlowDown", 503))  # type: ignore[method-assign]
+        s3.head_object = MagicMock(side_effect=client_error("SlowDown", http_status=503))  # type: ignore[method-assign]
         with pytest.raises(ClientError):
             manager._remote_digest_matches(s3, BUCKET["bucket"], "key", 3, digest)
 

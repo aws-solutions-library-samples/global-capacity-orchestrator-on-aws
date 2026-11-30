@@ -1,4 +1,16 @@
-"""Offline coverage for the live-release-validation runner, models, CLI, and actions.
+"""Offline coverage for the live-release-validation runner, models, CLI, and
+actions.
+`scripts/live_release_validation/{runner,models,context,artifact_io,cli_args,__main__,inference_contract}.py`
++ `actions/`: The runner driven end to end against a throwaway repository root
+with a fake action registry: guaranteed cleanup plus reporting once runtime
+construction succeeds, checkpoint identity and resume rules, signal and
+`KeyboardInterrupt` exit codes, strict `cdk.json` parsing, owner-only artifact
+I/O fallbacks, CLI argument validation and the blocked recovery report, the
+`RunContext` Job-record state machine (including `reject_job_submission`: only
+from `submitting`, lands in `not_submitted` with the API's answer as
+`submission_rejection`, and cannot begin another submission), and every action
+module's fail-closed error branches. Every AWS, git, subprocess, signal and
+clock boundary is faked.
 
 Covers ``scripts/live_release_validation/{runner,models,context,artifact_io,
 cli_args,__main__,inference_contract}.py`` and the action modules
@@ -2111,7 +2123,7 @@ class TestContextHelpers:
         with patch.object(
             context.subprocess, "run", return_value=self._completed(0, "  main\n")
         ) as run:
-            assert context._run_git(tmp_path, "symbolic-ref", "--short", "HEAD") == "main"
+            assert context.run_git(tmp_path, "symbolic-ref", "--short", "HEAD") == "main"
 
         run.assert_called_once_with(
             ["git", "symbolic-ref", "--short", "HEAD"],
@@ -2138,14 +2150,14 @@ class TestContextHelpers:
             ),
             pytest.raises(RuntimeError, match=f"git rev-parse HEAD failed: {message}"),
         ):
-            context._run_git(tmp_path, "rev-parse", "HEAD")
+            context.run_git(tmp_path, "rev-parse", "HEAD")
 
     def test_run_git_unchecked_failure_returns_output(self, tmp_path: Path) -> None:
         with patch.object(context.subprocess, "run", return_value=self._completed(1, "", "x")):
-            assert context._run_git(tmp_path, "symbolic-ref", "HEAD", check=False) == ""
+            assert context.run_git(tmp_path, "symbolic-ref", "HEAD", check=False) == ""
 
     def test_resolve_branch_returns_the_checked_out_branch(self, tmp_path: Path) -> None:
-        with patch_live_validation_helper("_run_git", return_value="chore/test") as run_git:
+        with patch_live_validation_helper("run_git", return_value="chore/test") as run_git:
             assert context._resolve_branch(tmp_path) == "chore/test"
 
         run_git.assert_called_once_with(tmp_path, "symbolic-ref", "--short", "HEAD", check=False)
@@ -3201,10 +3213,10 @@ class TestActionDeploy:
     @contextlib.contextmanager
     def _ownership(self) -> Iterator[dict[str, MagicMock]]:
         with (
-            patch_live_validation_helper("_reconcile_stack_ownership") as reconcile,
+            patch_live_validation_helper("reconcile_stack_ownership") as reconcile,
             patch_live_validation_helper("_checkpoint_new_ecr_repositories") as repositories,
             patch_live_validation_helper("_checkpoint_new_ecr_images") as images,
-            patch_live_validation_helper("_checkpoint_retained_kms_keys") as kms,
+            patch_live_validation_helper("checkpoint_retained_kms_keys") as kms,
             patch_live_validation_helper("_record_stack_identity") as record_identity,
             patch_live_validation_helper("_record_prepared_stack_identity") as record_prepared,
             patch_live_validation_helper("_record_ecr_repository_creation") as record_repository,
@@ -3414,10 +3426,10 @@ class TestActionDestroy:
             patch_live_validation_helper(
                 "cleanup_workloads", return_value=dict(self._COMPLETE_CLEANUP)
             ) as workloads,
-            patch_live_validation_helper("_reconcile_stack_ownership"),
+            patch_live_validation_helper("reconcile_stack_ownership"),
             patch_live_validation_helper("_checkpoint_new_ecr_repositories"),
             patch_live_validation_helper("_checkpoint_new_ecr_images"),
-            patch_live_validation_helper("_checkpoint_retained_kms_keys") as kms,
+            patch_live_validation_helper("checkpoint_retained_kms_keys") as kms,
             patch_live_validation_helper(
                 "_retained_resource_cleanup", return_value={"errors": []}
             ) as retained,
@@ -4361,7 +4373,7 @@ class TestActionPreflight:
         regions = enabled_regions or ["us-east-1", "us-west-2", "eu-west-1"]
         toolkits = toolkit or dict.fromkeys(regions, self._TOOLKIT)
         with (
-            patch_live_validation_helper("_run_git", side_effect=[head, dirty]) as run_git,
+            patch_live_validation_helper("run_git", side_effect=[head, dirty]) as run_git,
             patch_live_validation_helper("_resolve_branch", return_value=branch),
             patch_live_validation_helper(
                 "discover_enabled_regions", return_value=list(regions)
@@ -4371,12 +4383,12 @@ class TestActionPreflight:
                 side_effect=lambda session, region, name: toolkits.get(region),
             ) as describe,
             patch_live_validation_helper(
-                "_expected_ecr_images", return_value=list(self._ECR_IMAGES)
+                "expected_ecr_image_targets", return_value=list(self._ECR_IMAGES)
             ) as ecr,
             patch_live_validation_helper(
                 "collect_project_stacks", return_value=dict(existing or {})
             ) as collect,
-            patch_live_validation_helper("_reconcile_stack_ownership") as reconcile,
+            patch_live_validation_helper("reconcile_stack_ownership") as reconcile,
             patch.object(actions_preflight.shutil, "which", return_value=plugin) as which,
         ):
             yield {
@@ -4844,7 +4856,7 @@ class TestActionTopology:
             {"scope": "global", "region": None, "payload": {"status": "healthy", "round": 2}},
         ]
         with (
-            patch_live_validation_helper("_reconcile_stack_ownership") as reconcile,
+            patch_live_validation_helper("reconcile_stack_ownership") as reconcile,
             patch_live_validation_helper(
                 "describe_stack", side_effect=lambda session, region, name: described.get(name)
             ),

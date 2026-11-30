@@ -1,4 +1,18 @@
-"""`gco storage s3-inventory` — the full S3 bucket inventory.
+"""`gco storage s3-inventory` — the full bucket inventory, as opposed to the
+sync-addressable aliases `storage list` reports. The headline cases are
+completeness and honest failure: every descriptor yields an entry and an
+undeployed bucket is reported as `not-deployed` with a reason rather than
+omitted (a short inventory reads as "this deployment has no cost bucket" when
+the monitoring stack merely has not rolled out), while a missing stack degrades
+to `{}` and an `AccessDenied` propagates so it is never shown as "not
+deployed". Also pins that physical names are resolved from the
+SSM/CloudFormation contracts rather than reconstructed, CloudFormation logical
+IDs are matched by construct-id prefix with pagination and one cached sweep per
+stack, `summary.pod_writable` is exactly the buckets the job-pod role can write
+to, every pod-writable bucket names its discovery surface, and the descriptor
+table's invariants (unique ids, a `-access-logs` sibling per primary, known
+enumerations, and no logical-id prefix that is a prefix of another — which
+would alias two buckets onto one entry).
 
 ``storage list`` deliberately reports only the buckets addressable by
 ``storage sync``. ``storage s3-inventory`` answers the broader operator question:

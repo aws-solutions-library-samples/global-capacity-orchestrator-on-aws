@@ -1,4 +1,12 @@
 """The full-app CDK builder behind every test that synthesizes the whole app.
+The one full-app builder: `build_all_stacks` adds every stack `app.py`'s
+`main()` builds, with the same arguments and dependencies; `synthesize_app`
+builds and synthesizes offline with only the Docker image assets stood in;
+`load_context` merges overrides over cdk.json's context. Used by
+`test_nag_compliance.py`, `test_cdk_synthesis_matrix.py`,
+`_analytics_cdk_overlays.py` (and so `test_project_name_scoping.py` and the
+analytics property suites) and `scripts/dump_nag_findings.py`;
+`test_cdk_harness_contract.py` holds it to `app.py`.
 
 ``app.py::main`` is what ``cdk deploy --all`` synthesizes. These suites build the
 same stacks through :func:`build_all_stacks` instead of keeping their own copies:
@@ -67,7 +75,7 @@ def offline_image_assets() -> Iterator[MagicMock]:
     image is staged from ``lambda/helm-installer-build`` without Docker, so it is
     left real.
     """
-    with patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as image_asset:
+    with patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as image_asset:
         image_asset.return_value.image_uri = STAND_IN_IMAGE_URI
         yield image_asset
 

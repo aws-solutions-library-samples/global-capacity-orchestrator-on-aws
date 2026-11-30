@@ -1,5 +1,8 @@
 """
-Tests for the GCO MCP server (gco_mcp/run_mcp.py).
+Tests for the GCO MCP server (gco_mcp/run_mcp.py). Core unit tests — `_run_cli`
+wrapper, tool registration, per-tool argv translation (every public tool),
+resource registration counts, resource content reading. The single largest MCP
+test file.
 
 Drives the thin _run_cli wrapper that subprocesses the `gco` CLI with
 --output json, covering success, empty-stdout → {"status":"ok"}, non-zero
@@ -16,24 +19,19 @@ import importlib
 import json
 import logging
 import os
-import sys
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import cli_runner
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
+from gco_mcp import cli_runner
 
 
 class TestRunCli:
     """Tests for the _run_cli helper function."""
 
     def test_successful_command(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout='{"jobs": []}', stderr="")
             result = cli_runner._run_cli("jobs", "list")
             assert result == '{"jobs": []}'
@@ -44,7 +42,7 @@ class TestRunCli:
             assert "json" in cmd
 
     def test_empty_stdout_fails_closed(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
             result = cli_runner._run_cli("stacks", "list")
             payload = json.loads(result)
@@ -56,7 +54,7 @@ class TestRunCli:
         ["not json", '{}\n{"second": true}', "NaN", "Infinity", "-Infinity"],
     )
     def test_malformed_or_multiple_success_stdout_fails_closed(self, stdout):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout=stdout, stderr="warning")
             result = cli_runner._run_cli("jobs", "delete", "old-job")
 
@@ -65,7 +63,7 @@ class TestRunCli:
         assert "malformed or multiple" in payload["error"]
 
     def test_nonzero_exit_returns_error(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="Stack not found")
             result = cli_runner._run_cli("stacks", "status", "bad-stack")
             parsed = json.loads(result)
@@ -73,14 +71,14 @@ class TestRunCli:
             assert parsed["exit_code"] == 1
 
     def test_nonzero_exit_falls_back_to_stdout(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=1, stdout="some output", stderr="")
             result = cli_runner._run_cli("jobs", "get", "missing")
             parsed = json.loads(result)
             assert parsed["error"] == "some output"
 
     def test_timeout_returns_error(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             import subprocess
 
             mock_run.side_effect = subprocess.TimeoutExpired(
@@ -91,14 +89,14 @@ class TestRunCli:
             assert "timed out" in parsed["error"].lower()
 
     def test_cli_not_found_returns_error(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.side_effect = FileNotFoundError()
             result = cli_runner._run_cli("jobs", "list")
             parsed = json.loads(result)
             assert "not found" in parsed["error"].lower()
 
     def test_passes_cwd_as_project_root(self):
-        with patch("cli_runner.subprocess.run") as mock_run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="ok", stderr="")
             cli_runner._run_cli("stacks", "list")
             assert mock_run.call_args[1]["cwd"] == str(cli_runner.PROJECT_ROOT)
@@ -144,20 +142,18 @@ class TestServerMetadata:
 
 
 class TestImportSafety:
-    """Importing through either supported name is singleton-safe and inert."""
+    """Importing the package is singleton-safe and inert."""
 
-    def test_package_and_legacy_imports_share_modules_and_server(self):
+    def test_package_imports_share_one_server(self):
         package_entrypoint = importlib.import_module("gco_mcp.run_mcp")
         package_server = importlib.import_module("gco_mcp.server")
-        legacy_server = importlib.import_module("server")
 
         assert package_entrypoint is run_mcp
-        assert package_server is legacy_server
         assert package_server.mcp is run_mcp.mcp
 
     def test_reload_does_not_emit_startup_log_or_assume_role(self):
-        import audit as audit_module
-        import iam as iam_module
+        import gco_mcp.audit as audit_module
+        import gco_mcp.iam as iam_module
 
         try:
             with (
@@ -187,25 +183,11 @@ class TestToolRegistration:
 
     def test_tool_count(self):
         tools = asyncio.run(run_mcp.mcp._list_tools())
-        # The default registry intentionally contains 155 read-only or low-risk
-        # tools (156 before populate_kv_cache moved behind
-        # GCO_ENABLE_MODEL_UPLOAD; 152 before hyperpod_status + hyperpod_preflight +
-        # find_training_plans + list_training_plans, which came with the
-        # SageMaker HyperPod backend; 151 before slurm_backends, which came
-        # with the AWS PCS backend; 144 before the seven Slurm tools
-        # slurm_status / partitions /
-        # nodes / queue / job / accounting / submit; 142 before
-        # add_inference_region + remove_inference_region;
-        # 139 before the platform add-on status trio
-        # eks_capabilities_status + gitops_status + crossplane_status; 138
-        # before deps_scan; 134 before fleet_status; 125 before the cost
-        # allocation/k8s/report family added 9). Optional families add 61
-        # more when every flag is enabled: capacity purchase (2), image
-        # publish (3), destructive operations (16), model upload (3),
-        # infrastructure deploy (4), infrastructure destroy (2), local metrics
-        # (1), semantic progress (1), local storage sync (1), config
-        # management (11), Mission (10), Swarm (6), and NVIDIA Run:ai
-        # capacity (1). The all-flags ceiling is therefore 216.
+        # base_count is the default registry: the read-only and low-risk tools.
+        # Each optional family below adds its tools when its flag (or
+        # GCO_ENABLE_ALL_TOOLS) is on. The counts the docs quote are rewritten
+        # by `python scripts/generate_doc_indexes.py --write mcp-counts` and
+        # checked by tests/test_mcp_tool_count_docs.py.
         base_count = 155
         tool_names = [t.name for t in tools]
         expected = base_count
@@ -602,12 +584,12 @@ class TestJobTools:
     def test_ctx_warning_no_op_when_get_context_raises(self):
         """Outside an MCP tool call, ``get_context()`` raises and the helper
         must suppress that and return without dispatching anywhere."""
-        from tools.jobs import _ctx_warning
+        from gco_mcp.tools.jobs import _ctx_warning
 
         asyncio.run(_ctx_warning("deleting old-job in us-east-1/gco-jobs"))
 
     def test_ctx_warning_emits_warning_when_context_present(self):
-        from tools import jobs as jobs_mod
+        from gco_mcp.tools import jobs as jobs_mod
 
         captured: list[str] = []
 
@@ -621,7 +603,7 @@ class TestJobTools:
         assert captured == ["deleting old-job"]
 
     def test_ctx_warning_swallows_dispatch_failure(self):
-        from tools import jobs as jobs_mod
+        from gco_mcp.tools import jobs as jobs_mod
 
         class _AngryCtx:
             async def warning(self, message: str) -> None:
@@ -631,14 +613,14 @@ class TestJobTools:
             asyncio.run(jobs_mod._ctx_warning("oh no"))
 
     def test_list_jobs_all_regions(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout='{"jobs":[]}', stderr="")
             run_mcp.list_jobs()
             cmd = mock.call_args[0][0]
             assert "--all-regions" in cmd
 
     def test_list_jobs_specific_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout='{"jobs":[]}', stderr="")
             run_mcp.list_jobs(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -647,7 +629,7 @@ class TestJobTools:
             assert "--all-regions" not in cmd
 
     def test_list_jobs_with_filters(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_jobs(namespace="ml-jobs", status="running")
             cmd = mock.call_args[0][0]
@@ -674,7 +656,7 @@ class TestJobTools:
         assert "completed" not in (tool.description or "")
 
     def test_submit_job_sqs(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout='{"status":"queued"}', stderr="")
             run_mcp.submit_job_sqs("job.yaml", "us-east-1")
             cmd = mock.call_args[0][0]
@@ -683,7 +665,7 @@ class TestJobTools:
             assert "us-east-1" in cmd
 
     def test_submit_job_sqs_with_options(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.submit_job_sqs("job.yaml", "us-west-2", namespace="ml", priority=50)
             cmd = mock.call_args[0][0]
@@ -693,7 +675,7 @@ class TestJobTools:
             assert "50" in cmd
 
     def test_submit_job_api(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.submit_job_api("job.yaml", namespace="test")
             cmd = mock.call_args[0][0]
@@ -702,7 +684,7 @@ class TestJobTools:
             assert "test" in cmd
 
     def test_submit_job_api_without_namespace(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.submit_job_api("job.yaml")
             cmd = mock.call_args[0][0]
@@ -714,14 +696,14 @@ class TestJobTools:
     @pytest.mark.parametrize("tool", ["submit_job_api", "submit_job_sqs"])
     def test_submit_tools_pass_the_nitro_sandbox_mode(self, tool):
         args = ("job.yaml",) if tool == "submit_job_api" else ("job.yaml", "us-east-1")
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             getattr(run_mcp, tool)(*args, sandbox="isolated")
             cmd = mock.call_args[0][0]
             assert cmd[cmd.index("--sandbox") + 1] == "isolated"
 
     def test_get_job(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_job("my-job", "us-east-1")
             cmd = mock.call_args[0][0]
@@ -729,7 +711,7 @@ class TestJobTools:
             assert "my-job" in cmd
 
     def test_get_job_logs(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="log output", stderr="")
             run_mcp.get_job_logs("my-job", "us-east-1", tail=500)
             cmd = mock.call_args[0][0]
@@ -750,7 +732,7 @@ class TestJobTools:
             "namespace": "gco-jobs",
             "region": "us-east-1",
         }
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(
                 returncode=0,
                 stdout=json.dumps(payload),
@@ -768,21 +750,21 @@ class TestJobTools:
         import importlib
 
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as run:
+        with patch("gco_mcp.cli_runner.subprocess.run") as run:
             run.return_value = MagicMock(returncode=2, stdout="", stderr="delete denied")
             result = await run_mcp.delete_job("old-job", "us-east-1")
 
         assert json.loads(result) == {"error": "delete denied", "exit_code": 2}
 
     def test_get_job_events(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_job_events("my-job", "us-east-1")
             cmd = mock.call_args[0][0]
             assert "events" in cmd
 
     def test_get_job_pods(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_job_pods("my-job", "us-west-2", namespace="ml-jobs")
             cmd = mock.call_args[0][0]
@@ -791,7 +773,7 @@ class TestJobTools:
             assert cmd[cmd.index("-n") : cmd.index("-n") + 2] == ["-n", "ml-jobs"]
 
     def test_get_pod_logs_with_container(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_pod_logs(
                 "my-job",
@@ -813,14 +795,14 @@ class TestJobTools:
             ]
 
     def test_get_pod_logs_without_container(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_pod_logs("my-job", "my-job-abc12", "us-east-1")
             cmd = mock.call_args[0][0]
             assert "--container" not in cmd
 
     def test_get_job_metrics(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_job_metrics("my-job", "eu-west-1")
             cmd = mock.call_args[0][0]
@@ -828,7 +810,7 @@ class TestJobTools:
             assert cmd[cmd.index("-r") : cmd.index("-r") + 2] == ["-r", "eu-west-1"]
 
     def test_retry_job_is_non_interactive(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.retry_job("failed-job", "us-east-2", namespace="batch")
             cmd = mock.call_args[0][0]
@@ -838,14 +820,14 @@ class TestJobTools:
             assert "--yes" in cmd
 
     def test_cluster_health_all(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cluster_health()
             cmd = mock.call_args[0][0]
             assert "--all-regions" in cmd
 
     def test_cluster_health_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cluster_health(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -853,14 +835,14 @@ class TestJobTools:
             assert "--all-regions" not in cmd
 
     def test_queue_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.queue_status()
             cmd = mock.call_args[0][0]
             assert "queue-status" in cmd
 
     def test_queue_status_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.queue_status(region="us-west-2")
             cmd = mock.call_args[0][0]
@@ -872,7 +854,7 @@ class TestJobTools:
         # names each unreadable one on stderr and exits 1; the tool's region
         # description says so, as list_jobs' does.
         answered = [{"region": "us-east-1", "messages_available": 2, "dlq_messages": 0}]
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(
                 returncode=1, stdout=json.dumps(answered), stderr="✗ us-west-2: queue absent"
             )
@@ -885,7 +867,7 @@ class TestJobTools:
         assert "statuses returned under ``output``" in described
 
     def test_get_job_validation_policy(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.get_job_validation_policy("eu-west-1")
             cmd = mock.call_args[0][0]
@@ -893,7 +875,7 @@ class TestJobTools:
             assert cmd[cmd.index("-r") : cmd.index("-r") + 2] == ["-r", "eu-west-1"]
 
     def test_check_job_policy_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.check_job_policy("manifest.yaml")
             cmd = mock.call_args[0][0]
@@ -904,7 +886,7 @@ class TestJobTools:
             assert "--offline" not in cmd
 
     def test_check_job_policy_full_options(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.check_job_policy(
                 "manifest.yaml",
@@ -924,7 +906,7 @@ class TestCapacityTools:
     """Tests for capacity tools."""
 
     def test_check_capacity(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.check_capacity("g4dn.xlarge", "us-east-1")
             cmd = mock.call_args[0][0]
@@ -932,7 +914,7 @@ class TestCapacityTools:
             assert "us-east-1" in cmd
 
     def test_instance_info(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.instance_info("p5.48xlarge")
             cmd = mock.call_args[0][0]
@@ -940,14 +922,14 @@ class TestCapacityTools:
             assert "-r" not in cmd
 
     def test_instance_info_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.instance_info("p5.48xlarge", region="eu-west-1")
             cmd = mock.call_args[0][0]
             assert cmd[cmd.index("-r") : cmd.index("-r") + 2] == ["-r", "eu-west-1"]
 
     def test_recommend_capacity(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.recommend_capacity("g5.2xlarge", "us-west-2", fault_tolerance="high")
             cmd = mock.call_args[0][0]
@@ -959,28 +941,28 @@ class TestCapacityTools:
             assert cmd[cmd.index("-f") : cmd.index("-f") + 2] == ["-f", "high"]
 
     def test_capacity_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.capacity_status()
             cmd = mock.call_args[0][0]
             assert "status" in cmd
 
     def test_recommend_region_gpu(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.recommend_region(gpu=True)
             cmd = mock.call_args[0][0]
             assert "--gpu" in cmd
 
     def test_recommend_region_instance(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.recommend_region(instance_type="p4d.24xlarge")
             cmd = mock.call_args[0][0]
             assert "p4d.24xlarge" in cmd
 
     def test_spot_prices(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.spot_prices("g5.xlarge", "us-west-2")
             cmd = mock.call_args[0][0]
@@ -991,7 +973,7 @@ class TestCapacityTools:
         # Async, with ten minutes for the gather and the model: the sync tool
         # ran under the two-minute default and kept its child running when
         # the client cancelled.
-        with patch("cli_runner._run_cli_async", new=AsyncMock(return_value="{}")) as mock:
+        with patch("gco_mcp.cli_runner._run_cli_async", new=AsyncMock(return_value="{}")) as mock:
             await run_mcp.ai_recommend(workload="Fine-tuning a 20B parameter LLM")
         cmd = mock.call_args.args
         assert "ai-recommend" in cmd
@@ -1002,7 +984,7 @@ class TestCapacityTools:
 
     @pytest.mark.asyncio
     async def test_ai_recommend_with_options(self):
-        with patch("cli_runner._run_cli_async", new=AsyncMock(return_value="{}")) as mock:
+        with patch("gco_mcp.cli_runner._run_cli_async", new=AsyncMock(return_value="{}")) as mock:
             await run_mcp.ai_recommend(
                 workload="Training job",
                 instance_type=["p4d.24xlarge", "p5"],
@@ -1043,7 +1025,7 @@ class TestCapacityTools:
         )
 
     def test_list_reservations(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_reservations(instance_type="p5.48xlarge", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -1052,14 +1034,14 @@ class TestCapacityTools:
             assert "-r" in cmd
 
     def test_list_reservations_no_filters(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_reservations()
             cmd = mock.call_args[0][0]
             assert "reservations" in cmd
 
     def test_reservation_check(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.reservation_check("p4d.24xlarge", regions=["us-east-1"], block_duration=48)
             cmd = mock.call_args[0][0]
@@ -1070,7 +1052,7 @@ class TestCapacityTools:
             assert "48" in cmd
 
     def test_reservation_check_no_blocks(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.reservation_check("g5.48xlarge", include_blocks=False)
             cmd = mock.call_args[0][0]
@@ -1083,7 +1065,7 @@ class TestCapacityTools:
         import importlib
 
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.reserve_capacity("cb-0123456789abcdef0", "us-east-1", dry_run=True)
             cmd = mock.call_args[0][0]
@@ -1097,7 +1079,7 @@ class TestCapacityTools:
         import importlib
 
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.reserve_capacity("cb-0123456789abcdef0", "us-east-1")
             cmd = mock.call_args[0][0]
@@ -1111,7 +1093,7 @@ class TestInferenceTools:
     """Tests for inference endpoint tools."""
 
     def test_deploy_inference_basic(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.deploy_inference("my-llm", "vllm/vllm-openai:v0.17.0")
             cmd = mock.call_args[0][0]
@@ -1120,7 +1102,7 @@ class TestInferenceTools:
             assert "vllm/vllm-openai:v0.17.0" in cmd
 
     def test_deploy_inference_with_options(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.deploy_inference(
                 "my-llm",
@@ -1144,7 +1126,7 @@ class TestInferenceTools:
     def test_deploy_inference_capacity_type_reaches_the_cli_as_two_tokens(self):
         """``--capacity-type <value>`` is appended only when the parameter is set."""
         for value in ("spot", "on-demand", "hyperpod"):
-            with patch("cli_runner.subprocess.run") as mock:
+            with patch("gco_mcp.cli_runner.subprocess.run") as mock:
                 mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
                 run_mcp.deploy_inference("my-llm", "img:v1", capacity_type=value)
                 cmd = mock.call_args[0][0]
@@ -1153,7 +1135,7 @@ class TestInferenceTools:
 
     def test_deploy_inference_passes_framework_and_extra_args_as_single_tokens(self):
         """A token that starts with ``--`` must reach the CLI as a value, not an option."""
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.deploy_inference(
                 "triton-models",
@@ -1167,7 +1149,7 @@ class TestInferenceTools:
             assert "--extra-args=--model-repository=/models/triton-models" in cmd
 
     def test_list_inference_endpoints(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_inference_endpoints(state="running")
             cmd = mock.call_args[0][0]
@@ -1175,7 +1157,7 @@ class TestInferenceTools:
             assert "running" in cmd
 
     def test_inference_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.inference_status("my-llm")
             cmd = mock.call_args[0][0]
@@ -1183,7 +1165,7 @@ class TestInferenceTools:
             assert "my-llm" in cmd
 
     def test_scale_inference(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.scale_inference("my-llm", 5)
             cmd = mock.call_args[0][0]
@@ -1191,7 +1173,7 @@ class TestInferenceTools:
             assert "5" in cmd
 
     def test_update_inference_image(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.update_inference_image("my-llm", "img:v2")
             cmd = mock.call_args[0][0]
@@ -1199,7 +1181,7 @@ class TestInferenceTools:
             assert "img:v2" in cmd
 
     def test_stop_inference(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.stop_inference("my-llm")
             cmd = mock.call_args[0][0]
@@ -1207,14 +1189,14 @@ class TestInferenceTools:
             assert "-y" in cmd
 
     def test_start_inference(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.start_inference("my-llm")
             cmd = mock.call_args[0][0]
             assert "start" in cmd
 
     def test_add_inference_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.add_inference_region("my-llm", "us-west-2")
             cmd = mock.call_args[0][0]
@@ -1226,7 +1208,7 @@ class TestInferenceTools:
             ]
 
     def test_remove_inference_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.remove_inference_region("my-llm", "us-west-2")
             cmd = mock.call_args[0][0]
@@ -1239,7 +1221,7 @@ class TestInferenceTools:
             ]
 
     def test_configure_mooncake_store(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.configure_mooncake_store(
                 "my-llm",
@@ -1277,7 +1259,7 @@ class TestInferenceTools:
         import importlib
 
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.delete_inference("my-llm")
             cmd = mock.call_args[0][0]
@@ -1285,7 +1267,7 @@ class TestInferenceTools:
             assert "-y" in cmd
 
     def test_canary_deploy(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.canary_deploy("my-llm", "img:v2", weight=25)
             cmd = mock.call_args[0][0]
@@ -1293,7 +1275,7 @@ class TestInferenceTools:
             assert "25" in cmd
 
     def test_promote_canary(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.promote_canary("my-llm")
             cmd = mock.call_args[0][0]
@@ -1301,7 +1283,7 @@ class TestInferenceTools:
             assert "-y" in cmd
 
     def test_rollback_canary(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.rollback_canary("my-llm")
             cmd = mock.call_args[0][0]
@@ -1309,7 +1291,7 @@ class TestInferenceTools:
             assert "-y" in cmd
 
     def test_invoke_inference_basic(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout='{"choices":[]}', stderr="")
             run_mcp.invoke_inference("my-llm", "Hello world")
             cmd = mock.call_args[0][0]
@@ -1319,7 +1301,7 @@ class TestInferenceTools:
             assert "Hello world" in cmd
 
     def test_invoke_inference_with_options(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.invoke_inference(
                 "my-llm", "test", max_tokens=200, api_path="/v1/completions", region="us-east-1"
@@ -1332,14 +1314,14 @@ class TestInferenceTools:
             assert "us-east-1" in cmd
 
     def test_invoke_inference_is_buffered(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.invoke_inference("my-llm", "test")
             cmd = mock.call_args[0][0]
             assert "--stream" not in cmd
 
     def test_chat_inference_basic(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.chat_inference("my-llm", [{"role": "user", "content": "Hi"}])
             cmd = mock.call_args[0][0]
@@ -1349,7 +1331,7 @@ class TestInferenceTools:
             assert "/v1/chat/completions" in cmd
 
     def test_chat_inference_with_options(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.chat_inference(
                 "my-llm",
@@ -1374,7 +1356,7 @@ class TestInferenceTools:
             assert len(body["messages"]) == 2
 
     def test_chat_inference_is_buffered(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.chat_inference(
                 "my-llm",
@@ -1389,7 +1371,7 @@ class TestInferenceTools:
             assert "stream" not in body
 
     def test_inference_health(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.inference_health("my-llm")
             cmd = mock.call_args[0][0]
@@ -1397,7 +1379,7 @@ class TestInferenceTools:
             assert "my-llm" in cmd
 
     def test_inference_health_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.inference_health("my-llm", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -1405,7 +1387,7 @@ class TestInferenceTools:
             assert "us-east-1" in cmd
 
     def test_list_endpoint_models(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_endpoint_models("my-llm")
             cmd = mock.call_args[0][0]
@@ -1413,7 +1395,7 @@ class TestInferenceTools:
             assert "my-llm" in cmd
 
     def test_list_endpoint_models_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_endpoint_models("my-llm", region="eu-west-1")
             cmd = mock.call_args[0][0]
@@ -1425,7 +1407,7 @@ class TestCostTools:
     """Tests for cost tracking tools."""
 
     def test_cost_summary(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_summary(days=7)
             cmd = mock.call_args[0][0]
@@ -1433,14 +1415,14 @@ class TestCostTools:
             assert "7" in cmd
 
     def test_cost_by_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_by_region()
             cmd = mock.call_args[0][0]
             assert "regions" in cmd
 
     def test_cost_trend(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_trend(days=7)
             cmd = mock.call_args[0][0]
@@ -1448,7 +1430,7 @@ class TestCostTools:
             assert "7" in cmd
 
     def test_cost_workloads_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_workloads(region="ap-southeast-1")
             cmd = mock.call_args[0][0]
@@ -1456,7 +1438,7 @@ class TestCostTools:
             assert cmd[cmd.index("-r") : cmd.index("-r") + 2] == ["-r", "ap-southeast-1"]
 
     def test_cost_forecast(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_forecast(days_ahead=60)
             cmd = mock.call_args[0][0]
@@ -1464,7 +1446,7 @@ class TestCostTools:
             assert "60" in cmd
 
     def test_cost_allocation_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_allocation_status(extra_tags=["Environment"])
             cmd = mock.call_args[0][0]
@@ -1474,7 +1456,7 @@ class TestCostTools:
 
     def test_cost_allocation_activate_defaults(self):
         """The tool always passes -y — the MCP call is the confirmation."""
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_allocation_activate()
             cmd = mock.call_args[0][0]
@@ -1484,7 +1466,7 @@ class TestCostTools:
             assert "--backfill-from" not in cmd
 
     def test_cost_allocation_activate_backfill(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_allocation_activate(backfill_from="2026-01-01")
             cmd = mock.call_args[0][0]
@@ -1494,7 +1476,7 @@ class TestCostTools:
             ]
 
     def test_cost_k8s_namespaces(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_k8s_namespaces(days=30, region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -1504,7 +1486,7 @@ class TestCostTools:
             assert cmd[cmd.index("-r") : cmd.index("-r") + 2] == ["-r", "us-east-1"]
 
     def test_cost_k8s_regions(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_k8s_regions(days=30)
             cmd = mock.call_args[0][0]
@@ -1513,7 +1495,7 @@ class TestCostTools:
             assert "30" in cmd
 
     def test_cost_k8s_trend(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_k8s_trend(days=2, granularity="hourly", namespace="gco-jobs")
             cmd = mock.call_args[0][0]
@@ -1525,7 +1507,7 @@ class TestCostTools:
             assert cmd[cmd.index("-n") : cmd.index("-n") + 2] == ["-n", "gco-jobs"]
 
     def test_cost_k8s_top(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_k8s_top(limit=5, by="region", days=30)
             cmd = mock.call_args[0][0]
@@ -1534,7 +1516,7 @@ class TestCostTools:
             assert cmd[cmd.index("-n") : cmd.index("-n") + 2] == ["-n", "5"]
 
     def test_cost_report_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_report_status(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -1543,7 +1525,7 @@ class TestCostTools:
             assert cmd[cmd.index("-r") : cmd.index("-r") + 2] == ["-r", "us-east-1"]
 
     def test_cost_report_list(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_report_list(adhoc=True, limit=50)
             cmd = mock.call_args[0][0]
@@ -1553,7 +1535,7 @@ class TestCostTools:
             assert cmd[cmd.index("-l") : cmd.index("-l") + 2] == ["-l", "50"]
 
     def test_cost_report_generate(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.cost_report_generate(region="us-east-1", window_hours=48)
             cmd = mock.call_args[0][0]
@@ -1569,7 +1551,7 @@ class TestInfraTools:
     """Tests for infrastructure tools."""
 
     def test_list_stacks(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="stacks", stderr="")
             run_mcp.list_stacks()
             cmd = mock.call_args[0][0]
@@ -1577,7 +1559,7 @@ class TestInfraTools:
             assert "list" in cmd
 
     def test_stack_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.stack_status("gco-us-east-1", "us-east-1")
             cmd = mock.call_args[0][0]
@@ -1585,7 +1567,7 @@ class TestInfraTools:
             assert "us-east-1" in cmd
 
     def test_fsx_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.fsx_status()
             cmd = mock.call_args[0][0]
@@ -1594,7 +1576,7 @@ class TestInfraTools:
 
     @pytest.mark.asyncio
     async def test_addons_status_all_regions(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.addons_status(all_regions=True)
             cmd = mock.call_args[0][0]
@@ -1608,7 +1590,7 @@ class TestNewParityWrappers:
 
     @pytest.mark.asyncio
     async def test_analytics_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.analytics_status()
             cmd = mock.call_args[0][0]
@@ -1619,7 +1601,7 @@ class TestNewParityWrappers:
 
     @pytest.mark.asyncio
     async def test_fleet_status_default_argv(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.fleet_status()
             cmd = mock.call_args[0][0]
@@ -1630,7 +1612,7 @@ class TestNewParityWrappers:
 
     @pytest.mark.asyncio
     async def test_fleet_status_region_and_optional_flags(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.fleet_status(region="us-east-1", with_costs=True, with_nodepools=True)
             cmd = mock.call_args[0][0]
@@ -1642,7 +1624,7 @@ class TestNewParityWrappers:
     @patch.dict(os.environ, {"GCO_ENABLE_INFRASTRUCTURE_DEPLOY": "true"})
     async def test_addons_install_all_regions(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.addons_install(all_regions=True)
             cmd = mock.call_args[0][0]
@@ -1653,7 +1635,7 @@ class TestNewParityWrappers:
     @patch.dict(os.environ, {"GCO_ENABLE_DESTRUCTIVE_OPERATIONS": "true"})
     def test_task_prune_is_bounded_and_non_interactive(self):
         importlib.reload(run_mcp)
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.task_prune(keep=25)
             cmd = mock.call_args[0][0]
@@ -1665,7 +1647,7 @@ class TestStorageTools:
     """Tests for storage tools."""
 
     def test_list_storage_contents(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_storage_contents("us-east-1")
             cmd = mock.call_args[0][0]
@@ -1673,14 +1655,14 @@ class TestStorageTools:
             assert "us-east-1" in cmd
 
     def test_list_storage_contents_with_path(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_storage_contents("us-east-1", path="/outputs")
             cmd = mock.call_args[0][0]
             assert "/outputs" in cmd
 
     def test_list_file_systems(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_file_systems()
             cmd = mock.call_args[0][0]
@@ -1691,7 +1673,7 @@ class TestModelTools:
     """Tests for model weight tools."""
 
     def test_list_models(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             run_mcp.list_models()
             cmd = mock.call_args[0][0]
@@ -1700,7 +1682,7 @@ class TestModelTools:
 
     def test_get_model_uri(self):
         payload = {"model_name": "llama3-8b", "s3_uri": "s3://bucket/model"}
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(
                 returncode=0,
                 stdout=json.dumps(payload),
@@ -2284,7 +2266,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_stack_diff_no_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.stack_diff()
             cmd = mock.call_args[0][0]
@@ -2296,7 +2278,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_stack_diff_with_stack_name(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.stack_diff(stack_name="gco-us-east-1")
             cmd = mock.call_args[0][0]
@@ -2306,7 +2288,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_stack_outputs_required_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.stack_outputs(stack_name="gco-us-east-1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2317,7 +2299,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_stack_synth_default_is_quiet(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.stack_synth()
             cmd = mock.call_args[0][0]
@@ -2329,7 +2311,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_stack_synth_explicit_no_quiet_with_name(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.stack_synth(stack_name="gco-us-east-1", quiet=False)
             cmd = mock.call_args[0][0]
@@ -2340,7 +2322,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_valkey_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.valkey_status()
             cmd = mock.call_args[0][0]
@@ -2350,7 +2332,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_aurora_status(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.aurora_status()
             cmd = mock.call_args[0][0]
@@ -2366,7 +2348,7 @@ class TestStacksMutatingTools:
 
     @pytest.mark.asyncio
     async def test_enable_fsx(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.enable_fsx()
             cmd = mock.call_args[0][0]
@@ -2377,7 +2359,7 @@ class TestStacksMutatingTools:
 
     @pytest.mark.asyncio
     async def test_disable_fsx(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.disable_fsx()
             cmd = mock.call_args[0][0]
@@ -2388,7 +2370,7 @@ class TestStacksMutatingTools:
 
     @pytest.mark.asyncio
     async def test_enable_valkey(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.enable_valkey()
             cmd = mock.call_args[0][0]
@@ -2399,7 +2381,7 @@ class TestStacksMutatingTools:
 
     @pytest.mark.asyncio
     async def test_disable_valkey(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.disable_valkey()
             cmd = mock.call_args[0][0]
@@ -2410,7 +2392,7 @@ class TestStacksMutatingTools:
 
     @pytest.mark.asyncio
     async def test_enable_aurora(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.enable_aurora()
             cmd = mock.call_args[0][0]
@@ -2421,7 +2403,7 @@ class TestStacksMutatingTools:
 
     @pytest.mark.asyncio
     async def test_disable_aurora(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.disable_aurora()
             cmd = mock.call_args[0][0]
@@ -2436,7 +2418,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_list_no_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.queue_list()
             cmd = mock.call_args[0][0]
@@ -2453,7 +2435,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_list_full_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.queue_list(region="us-east-1", status="running", namespace="ns", limit=10)
             cmd = mock.call_args[0][0]
@@ -2468,7 +2450,7 @@ class TestQueueTools:
     @pytest.mark.asyncio
     async def test_queue_list_reads_the_next_page_with_its_cursor(self):
         """`gco queue list --cursor` pages; the tool passes the cursor through."""
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_list(status="running", cursor="eyJvZmZzZXQiOiA1MH0=")
             cmd = mock.call_args[0][0]
@@ -2480,7 +2462,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_get_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_get(job_id="abc")
             cmd = mock.call_args[0][0]
@@ -2491,7 +2473,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_get_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_get(job_id="abc", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2502,7 +2484,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_stats_no_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_stats()
             cmd = mock.call_args[0][0]
@@ -2512,7 +2494,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_stats_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_stats(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2522,7 +2504,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_submit_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_submit(manifest_path="job.yaml", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2537,7 +2519,7 @@ class TestQueueTools:
 
     @pytest.mark.asyncio
     async def test_queue_submit_full_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.queue_submit(
                 manifest_path="job.yaml",
@@ -2568,7 +2550,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_list_no_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.templates_list()
             cmd = mock.call_args[0][0]
@@ -2578,7 +2560,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_list_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.templates_list(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2588,7 +2570,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_get_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.templates_get(name="foo")
             cmd = mock.call_args[0][0]
@@ -2599,7 +2581,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_get_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.templates_get(name="foo", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2610,7 +2592,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_create_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.templates_create(name="t1", manifest_path="job.yaml")
             cmd = mock.call_args[0][0]
@@ -2623,7 +2605,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_create_with_overrides(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.templates_create(
                 name="t1",
@@ -2641,7 +2623,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_run_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.templates_run(template_name="t1", job_name="j1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2656,7 +2638,7 @@ class TestTemplatesTools:
 
     @pytest.mark.asyncio
     async def test_templates_run_with_overrides(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.templates_run(
                 template_name="t1",
@@ -2684,7 +2666,7 @@ class TestWebhooksTools:
 
     @pytest.mark.asyncio
     async def test_webhooks_list_no_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.webhooks_list()
             cmd = mock.call_args[0][0]
@@ -2694,7 +2676,7 @@ class TestWebhooksTools:
 
     @pytest.mark.asyncio
     async def test_webhooks_list_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.webhooks_list(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2704,7 +2686,7 @@ class TestWebhooksTools:
 
     @pytest.mark.asyncio
     async def test_webhooks_get_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.webhooks_get(name="hook1")
             cmd = mock.call_args[0][0]
@@ -2715,7 +2697,7 @@ class TestWebhooksTools:
 
     @pytest.mark.asyncio
     async def test_webhooks_get_with_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.webhooks_get(name="hook1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2726,7 +2708,7 @@ class TestWebhooksTools:
 
     @pytest.mark.asyncio
     async def test_webhooks_create_basic(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.webhooks_create(
                 url="https://example.com/hook",
@@ -2748,7 +2730,7 @@ class TestWebhooksTools:
 
     @pytest.mark.asyncio
     async def test_webhooks_create_multiple_events(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.webhooks_create(
                 url="https://example.com/hook",
@@ -2776,7 +2758,7 @@ class TestDagTools:
 
     @pytest.mark.asyncio
     async def test_dag_validate(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.dag_validate(manifest_path="dag.yaml")
             cmd = mock.call_args[0][0]
@@ -2786,7 +2768,7 @@ class TestDagTools:
 
     @pytest.mark.asyncio
     async def test_dag_validate_with_full_path(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.dag_validate(manifest_path="examples/dags/sample.yaml")
             cmd = mock.call_args[0][0]
@@ -2803,8 +2785,8 @@ class TestDagTools:
         """
         long_task = AsyncMock(return_value='{"status": "ok", "task_id": "dag_run-1"}')
         with (
-            patch("tools.dag._run_long_task", long_task),
-            patch("cli_runner.subprocess.run") as run,
+            patch("gco_mcp.tools.dag._run_long_task", long_task),
+            patch("gco_mcp.cli_runner.subprocess.run") as run,
         ):
             result = await run_mcp.dag_run(
                 manifest_path="dag.yaml", region="us-east-1", ctx=None, progress=None
@@ -2820,7 +2802,7 @@ class TestDagTools:
 
     @pytest.mark.asyncio
     async def test_dag_run_dry_run(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.dag_run(manifest_path="dag.yaml", region="us-east-1", dry_run=True)
             cmd = mock.call_args[0][0]
@@ -2835,7 +2817,7 @@ class TestNodepoolsTools:
 
     @pytest.mark.asyncio
     async def test_nodepools_list_no_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.nodepools_list()
             cmd = mock.call_args[0][0]
@@ -2846,7 +2828,7 @@ class TestNodepoolsTools:
 
     @pytest.mark.asyncio
     async def test_nodepools_list_full_args(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.nodepools_list(region="us-east-1", cluster="my-cluster")
             cmd = mock.call_args[0][0]
@@ -2860,7 +2842,7 @@ class TestNodepoolsTools:
 
     @pytest.mark.asyncio
     async def test_nodepools_describe_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.nodepools_describe(nodepool_name="np1", region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -2872,7 +2854,7 @@ class TestNodepoolsTools:
 
     @pytest.mark.asyncio
     async def test_nodepools_describe_with_cluster(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.nodepools_describe(nodepool_name="np1", region="us-east-1", cluster="c1")
             cmd = mock.call_args[0][0]
@@ -2884,7 +2866,7 @@ class TestNodepoolsTools:
 
     @pytest.mark.asyncio
     async def test_nodepools_create_odcr_minimal(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.nodepools_create_odcr(
                 name="gpu-reserved",
@@ -2910,7 +2892,7 @@ class TestNodepoolsTools:
 
     @pytest.mark.asyncio
     async def test_nodepools_create_odcr_with_options(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.nodepools_create_odcr(
                 name="gpu-reserved",
@@ -2945,7 +2927,7 @@ class TestAnalyticsTools:
 
     @pytest.mark.asyncio
     async def test_analytics_doctor(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.analytics_doctor()
             cmd = mock.call_args[0][0]
@@ -2955,7 +2937,7 @@ class TestAnalyticsTools:
     @pytest.mark.asyncio
     async def test_analytics_login_url(self):
         with (
-            patch("cli_runner.subprocess.run") as mock,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock,
             patch.dict(os.environ, {"GCO_STUDIO_PASSWORD": "from-the-server-env"}),
         ):
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
@@ -2971,7 +2953,7 @@ class TestAnalyticsTools:
 
     @pytest.mark.asyncio
     async def test_analytics_users_list(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.analytics_users_list()
             cmd = mock.call_args[0][0]
@@ -2981,7 +2963,7 @@ class TestAnalyticsTools:
 
     @pytest.mark.asyncio
     async def test_enable_analytics(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.enable_analytics()
             cmd = mock.call_args[0][0]
@@ -2993,7 +2975,7 @@ class TestAnalyticsTools:
 
     @pytest.mark.asyncio
     async def test_disable_analytics(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.disable_analytics()
             cmd = mock.call_args[0][0]
@@ -3004,7 +2986,7 @@ class TestAnalyticsTools:
 
     @pytest.mark.asyncio
     async def test_analytics_user_add(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.analytics_user_add(username="alice", email="alice@example.com")
             cmd = mock.call_args[0][0]
@@ -3028,7 +3010,7 @@ class TestConfigTools:
 
     @pytest.mark.asyncio
     async def test_config_get_no_key(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.config_get()
             cmd = mock.call_args[0][0]
@@ -3039,7 +3021,7 @@ class TestConfigTools:
 
     @pytest.mark.asyncio
     async def test_config_get_with_key(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout='"value"', stderr="")
             await run_mcp.config_get(key="some.key")
             cmd = mock.call_args[0][0]
@@ -3053,7 +3035,7 @@ class TestStorageReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_files_get(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="contents", stderr="")
             await run_mcp.files_get(region="us-east-1")
             cmd = mock.call_args[0][0]
@@ -3066,7 +3048,7 @@ class TestStorageReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_files_access_points_passes_file_system_and_region(self):
-        with patch("cli_runner.subprocess.run") as mock:
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.files_access_points(
                 file_system_id="fs-0123456789abcdef0", region="us-east-1"
@@ -3096,7 +3078,7 @@ class TestQueueToolsAuditCoverage:
     async def test_queue_list_success_audit_entry(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock,
         ):
             mock.return_value = MagicMock(returncode=0, stdout="[]", stderr="")
             await run_mcp.queue_list()
@@ -3113,7 +3095,7 @@ class TestQueueToolsAuditCoverage:
     async def test_queue_list_error_audit_entry(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner._run_cli", side_effect=RuntimeError("boom")),
+            patch("gco_mcp.cli_runner._run_cli", side_effect=RuntimeError("boom")),
             pytest.raises(RuntimeError),
         ):
             await run_mcp.queue_list()

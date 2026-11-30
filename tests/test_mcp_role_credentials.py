@@ -1,4 +1,18 @@
-"""The MCP role reaches every process the server starts, and keeps refreshing.
+"""`GCO_MCP_ROLE_ARN` reaches every process the MCP server starts and keeps
+refreshing, with real boto3/botocore and a fake STS client: child Python
+processes resolve the role's key through the container credentials provider
+whatever profile they select, while ambient env credentials,
+`[default]`/`[admin]` profiles with keys, a `role_arn` profile, an SSO profile,
+`credential_process` and `~/.boto` would otherwise win; `_run_cli`,
+`_run_cli_async`, `_run_long_task` and the kubectl-backed resources pass the
+role environment; the default session and the endpoint refresh near expiry and
+serve each key with its own expiry and account; the endpoint answers only its
+path and token (403 otherwise, 500 plus an audit error on a failed refresh);
+the private AWS config keeps profile names and settings but no credentials; and
+startup uses a Regional STS endpoint (configured Region, else the ARN
+partition's default), stops on a non-numeric duration, missing ambient
+credentials or an endpoint that cannot start (leaving no files), and audits
+success without secrets.
 
 ``GCO_MCP_ROLE_ARN`` used to replace only boto3's in-process default session,
 with static credentials that stopped working after
@@ -34,11 +48,8 @@ from unittest.mock import patch
 import boto3
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-import cli_runner
-import iam
-from tools._long_task import _run_long_task
+from gco_mcp import cli_runner, iam
+from gco_mcp.tools._long_task import _run_long_task
 
 ROLE_ARN = "arn:aws:iam::123456789012:role/gco-mcp"
 AMBIENT_KEY = "TESTAMBIENTADMIN0000"
@@ -282,10 +293,10 @@ def test_gco_children_of_every_runner_get_the_role(
 @pytest.mark.parametrize(
     ("module", "call"),
     [
-        ("resources.jobs", lambda m: m._job_resource_for_region("us-east-1", "train")),
-        ("resources.cluster", lambda m: m._pending_pods("us-east-1")),
+        ("gco_mcp.resources.jobs", lambda m: m._job_resource_for_region("us-east-1", "train")),
+        ("gco_mcp.resources.cluster", lambda m: m._pending_pods("us-east-1")),
         (
-            "resources.k8s",
+            "gco_mcp.resources.k8s",
             lambda m: m._k8s_live_resource_for_region("us-east-1", "gco-jobs", "job", "train"),
         ),
     ],
@@ -294,7 +305,7 @@ def test_gco_children_of_every_runner_get_the_role(
 def test_kubectl_resources_run_kubectl_with_the_role(
     aws_home: Path, sts: _FakeSts, module: str, call: Any
 ) -> None:
-    import run_mcp  # noqa: F401  # registers the resource modules
+    import gco_mcp.run_mcp as run_mcp  # noqa: F401  # registers the resource modules
 
     iam.assume_mcp_role()
     loaded = sys.modules[module]

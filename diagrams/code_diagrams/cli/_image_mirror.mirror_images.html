@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T12:23:38Z">
-        <meta name="gco-source-commit" content="e192bb01bb7807a52e11e262c0cb44173133f894">
-        <meta name="gco-flow-digest" content="c8f3ef0e75575cd6">
+        <meta name="gco-source-digest" content="f9ebce6358ce3b1f60c02f5746468d1597dcc419cd3138f6944e9d0ec273c3f8">
         <title>Image mirror into project-scoped ECR (plan, strategy, auth, per-image copy, #139)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,23 +206,23 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op836=>operation: 'Mirror the configured upstream images into ECR for ``region`` (full flow).\n\n    ``source_refs`` defaults to :func:`collect_source_refs` (every registered\n    image). Resolves the account/registry, builds the plan, picks a multi-arch\n    copy strategy, authenticates, then for each image ensures the repo exists and\n    copies it — skipping any tag already present when ``skip_existing`` is True\n    (so repeat deploys are a fast no-op). Returns a summary dict with the\n    destination ``registry``, the ``strategy`` used, and the ``mirrored`` /\n    ``skipped`` destination refs.\n    '
-op838=>operation: ecr_namespace = (ecr_namespace or cdk_default_namespace()).strip('/')
-cond841=>operation: source_refs = collect_source_refs(load_charts_config(charts_path) if charts_path else None) if  source_refs is None
-op851=>operation: account_id = _account_id()
-op853=>operation: registry_host = _registry_host(account_id, region)
-op855=>operation: plan = plan_from_sources(source_refs, registry_host, ecr_namespace)
-op857=>operation: runtime = detect_runtime()
-op859=>operation: strategy = resolve_copy_strategy(runtime)
-sub861=>subroutine: log(f'Mirroring {len(plan)} image(s) into {registry_host}/{ecr_namespace} (region {region}) via {strategy} (runtime: {runtime}):')
-op863=>operation: username, password = ecr_auth(region)
-cond866=>operation: runtime_login(runtime, registry_host, username, password, log=log) if  strategy != 'skopeo'
-op876=>operation: ecr_client = boto3.client('ecr', region_name=region)
-op878=>operation: mirrored: list[str] = []
-op880=>operation: skipped: list[str] = []
-op882=>operation: created_repositories: list[str] = []
-op884=>operation: on_created = _bind_repository_created_callback(on_repository_created, region) if on_repository_created is not None else None
-op886=>operation: with contextlib.ExitStack() as scope:
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Mirror the configured upstream images into ECR for ``region`` (full flow).\n\n    ``source_refs`` defaults to :func:`collect_source_refs` (every registered\n    image). Resolves the account/registry, builds the plan, picks a multi-arch\n    copy strategy, authenticates, then for each image ensures the repo exists and\n    copies it — skipping any tag already present when ``skip_existing`` is True\n    (so repeat deploys are a fast no-op). Returns a summary dict with the\n    destination ``registry``, the ``strategy`` used, and the ``mirrored`` /\n    ``skipped`` destination refs.\n    '
+op4=>operation: ecr_namespace = (ecr_namespace or cdk_default_namespace()).strip('/')
+cond7=>operation: source_refs = collect_source_refs(load_charts_config(charts_path) if charts_path else None) if  source_refs is None
+op17=>operation: account_id = _account_id()
+op19=>operation: registry_host = _registry_host(account_id, region)
+op21=>operation: plan = plan_from_sources(source_refs, registry_host, ecr_namespace)
+op23=>operation: runtime = detect_runtime()
+op25=>operation: strategy = resolve_copy_strategy(runtime)
+sub27=>subroutine: log(f'Mirroring {len(plan)} image(s) into {registry_host}/{ecr_namespace} (region {region}) via {strategy} (runtime: {runtime}):')
+op29=>operation: username, password = ecr_auth(region)
+cond32=>operation: runtime_login(runtime, registry_host, username, password, log=log) if  strategy != 'skopeo'
+op42=>operation: ecr_client = boto3.client('ecr', region_name=region)
+op44=>operation: mirrored: list[str] = []
+op46=>operation: skipped: list[str] = []
+op48=>operation: created_repositories: list[str] = []
+op50=>operation: on_created = _bind_repository_created_callback(on_repository_created, region) if on_repository_created is not None else None
+op52=>operation: with contextlib.ExitStack() as scope:
     authfile = scope.enter_context(registry_authfile(registry_host, username, password)) if strategy == 'skopeo' else None
     for item in plan:
         if ensure_repository(ecr_client, item.dest_repo, log=log, repository_tags=repository_tags, on_created=on_created):
@@ -235,27 +233,27 @@ op886=>operation: with contextlib.ExitStack() as scope:
             continue
         copy_image(item, runtime=runtime, strategy=strategy, authfile=authfile, log=log)
         mirrored.append(item.dest_ref)
-io891=>inputoutput: output: {'registry': f'{registry_host}/{ecr_namespace}', 'strategy': strategy, 'mirrored': mirrored, 'skipped': skipped, 'created_repositories': sorted(set(created_repositories))}
-e889=>end: end function return
+io57=>inputoutput: output: {'registry': f'{registry_host}/{ecr_namespace}', 'strategy': strategy, 'mirrored': mirrored, 'skipped': skipped, 'created_repositories': sorted(set(created_repositories))}
+e55=>end: end function return
 
-op836->op838
-op838->cond841
-cond841->op851
-op851->op853
-op853->op855
-op855->op857
-op857->op859
-op859->sub861
-sub861->op863
-op863->cond866
-cond866->op876
-op876->op878
-op878->op880
-op880->op882
-op882->op884
-op884->op886
-op886->io891
-io891->e889
+op2->op4
+op4->cond7
+cond7->op17
+op17->op19
+op19->op21
+op21->op23
+op23->op25
+op25->sub27
+sub27->op29
+op29->cond32
+cond32->op42
+op42->op44
+op44->op46
+op46->op48
+op48->op50
+op50->op52
+op52->io57
+io57->e55
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -265,18 +263,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T12:23:38Z -->
-        <!-- Generated from Git commit: e192bb01bb7807a52e11e262c0cb44173133f894 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T12:23:38Z">2026-11-19T12:23:38Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>e192bb01bb7807a52e11e262c0cb44173133f894</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>c8f3ef0e75575cd6</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

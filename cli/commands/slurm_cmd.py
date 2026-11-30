@@ -37,6 +37,7 @@ from gco.pcs_config import PCS_BACKEND, SLINKY_BACKEND, SLURM_BACKENDS
 
 from .. import cluster_ui
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -101,8 +102,7 @@ def _job_path(job_id: int) -> str:
 
 
 def _fail(formatter: Any, verb: str, exc: Exception) -> None:
-    formatter.print_error(f"Failed to {verb}: {exc}")
-    sys.exit(1)
+    raise GCOError(f"Failed to {verb}: {exc}")
 
 
 def _resolve_backend(
@@ -127,22 +127,20 @@ def _resolve_backend(
         if len(entries) == 1:
             backend = next(iter(entries))
         elif not entries:
-            formatter.print_error(
+            raise GCOError(
                 f"No Slurm backend is enabled in {region}: turn on helm.slurm (Slinky) or pcs "
                 "(AWS PCS) in cdk.json and deploy"
             )
-            sys.exit(1)
         else:
             raise click.UsageError(
                 f"{region} runs both Slurm backends ({', '.join(sorted(entries))}); "
                 "pass --backend slinky or --backend pcs"
             )
     if backend not in entries:
-        formatter.print_error(
+        raise GCOError(
             f"The {backend} Slurm backend is not enabled in {region} "
             f"(enabled: {', '.join(sorted(entries)) or 'none'})"
         )
-        sys.exit(1)
     return backend, entries[backend]
 
 
@@ -352,14 +350,44 @@ def slurm_job(config: Any, job_id: int, region: str | None, backend: str | None)
 @click.option(
     "--name", "-J", help="Job name (default: the script's #SBATCH --job-name, else gco-job)"
 )
-@click.option("--partition", "-p", help="Partition (default: the cluster default partition)")
+@click.option(
+    "--partition",
+    "-p",
+    help=(
+        "Partition (default: the cluster's default partition: cpu on Slinky, and on PCS the "
+        "default: true queue, gco, as shipped)"
+    ),
+)
 @click.option("--nodes", "-N", type=click.IntRange(1, 1024), help="Node count")
 @click.option("--tasks", "-n", type=click.IntRange(1, 65536), help="Task count (--ntasks)")
 @click.option("--cpus-per-task", "-c", type=click.IntRange(1, 1024), help="CPUs per task")
-@click.option("--gpus-per-node", type=click.IntRange(0, 64), help="GPUs per node")
-@click.option("--mem", "memory", help="Memory per node: MiB or K/M/G/T suffix (e.g. 64G)")
+@click.option(
+    "--gpus-per-node",
+    type=click.IntRange(0, 64),
+    help=(
+        "GPUs per node (gres/gpu:N); the gpu partitions are whole-node, so match the "
+        "instance's GPU count"
+    ),
+)
+@click.option(
+    "--mem",
+    "memory",
+    help=(
+        "Memory per node: MiB or a K/M/G/T suffix (e.g. 64G; a K size rounds up to whole "
+        "MiB, as in sbatch). --mem=0 is refused, as a flag or an #SBATCH directive; the "
+        "flag overrides the directive"
+    ),
+)
 @click.option("--time", "-t", "time_limit", help="Wall time: minutes, HH:MM:SS or D-HH:MM:SS")
-@click.option("--chdir", "-D", "working_directory", help="Working directory on the worker")
+@click.option(
+    "--chdir",
+    "-D",
+    "working_directory",
+    help=(
+        "Working directory on the worker (default: the Slurm identity's home: /home/slurm "
+        "on Slinky, pcs.identity's home on PCS)"
+    ),
+)
 @click.option(
     "--env",
     "-e",
@@ -368,16 +396,18 @@ def slurm_job(config: Any, job_id: int, region: str | None, backend: str | None)
     metavar="NAME=VALUE",
     help="Extra environment (repeatable)",
 )
-@click.option("--comment", help="Free-text comment stored with the job")
+@click.option("--comment", help="Free-text comment stored with the job, after gco:<caller>")
 @click.option("--exclusive", is_flag=True, default=False, help="Whole-node allocation")
 @click.option(
     "--auto-region",
     is_flag=True,
     default=False,
     help=(
-        "Pick the Region among those running AWS PCS, on each cluster's health, the compute "
-        "nodes its node groups can still launch and its pending Slurm jobs (implies "
-        "--backend pcs; Slinky has no cross-Region recommendation). Ignored with --region."
+        "Pick the Region among those running AWS PCS, ranked as gco capacity "
+        "recommend-region --backend pcs ranks them (each cluster's health, the compute "
+        "nodes its node groups can still launch, its pending Slurm jobs); implies --backend "
+        "pcs and fails when no Region runs PCS. Ignored with --region; refused with "
+        "--backend slinky, which has no cross-Region recommendation."
     ),
 )
 @pass_config
@@ -522,7 +552,14 @@ def slurm_cancel(
 )
 @click.option("--start", help="Window start as a Slurm time (2026-10-01T00:00:00, now-2days)")
 @click.option("--end", help="Window end as a Slurm time (default: now)")
-@click.option("--user", "-u", help="Only this Slurm user")
+@click.option(
+    "--user",
+    "-u",
+    help=(
+        "Only this Slurm user (API submissions run as the backend's Slurm identity, slurm "
+        "on Slinky; filter on the comment instead)"
+    ),
+)
 @click.option("--partition", "-p", help="Only this partition")
 @click.option("--state", "-s", help="Only these states (COMPLETED, FAILED,...; comma-separated)")
 @click.option("--name", "-n", "job_name", help="Only jobs with exactly this name")
@@ -664,8 +701,7 @@ def slurm_shell(
 
     formatter = get_output_formatter(config)
     if config.output_format != "table":
-        formatter.print_error("gco slurm shell is interactive; run it without --output json/yaml")
-        sys.exit(1)
+        raise GCOError("gco slurm shell is interactive; run it without --output json/yaml")
     target_region = resolve_region(config, region)
     backend, entry = _resolve_backend(config, formatter, target_region, backend)
     if backend == PCS_BACKEND:
@@ -683,8 +719,7 @@ def slurm_shell(
             )
             code = run_foreground(cmd)
         except (RuntimeError, ValueError) as exc:
-            formatter.print_error(str(exc))
-            sys.exit(1)
+            raise GCOError(str(exc)) from exc
         if code != 0:
             sys.exit(code)
         return
@@ -712,8 +747,7 @@ def slurm_shell(
             )
             code = run_foreground(cmd)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if code != 0:
         sys.exit(code)
 
@@ -763,8 +797,7 @@ def slurm_output(
 
     formatter = get_output_formatter(config)
     if follow and config.output_format != "table":
-        formatter.print_error("--follow streams a terminal; run it without --output json/yaml")
-        sys.exit(1)
+        raise GCOError("--follow streams a terminal; run it without --output json/yaml")
     target_region = resolve_region(config, region)
     backend, _entry = _resolve_backend(config, formatter, target_region, backend)
     try:
@@ -837,8 +870,7 @@ def slurm_output(
                 return
             text = run_capture(cmd)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
     if config.output_format != "table":
         formatter.print({**document, "content": text})
         return

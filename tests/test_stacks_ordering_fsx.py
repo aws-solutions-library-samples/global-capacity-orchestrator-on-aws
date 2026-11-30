@@ -1,5 +1,6 @@
 """
-Tests for stack ordering helpers and FSx configuration in cli/stacks.py.
+Tests for the stack ordering helpers (cli/stacks/ordering.py) and the FSx
+configuration (cli/stacks/feature_toggles.py).
 
 Drives ``get_stack_deployment_order`` to confirm global stacks land
 before regional ones and priority ties break deterministically, then
@@ -123,7 +124,7 @@ class TestGetFsxConfig:
         cdk_json = {"context": {"kubernetes_version": "1.31"}}
         (tmp_path / "cdk.json").write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_path / "cdk.json"):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_path / "cdk.json"):
             config = get_fsx_config()
 
         assert config["enabled"] is False
@@ -144,7 +145,7 @@ class TestGetFsxConfig:
         }
         (tmp_path / "cdk.json").write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_path / "cdk.json"):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_path / "cdk.json"):
             config = get_fsx_config()
 
         assert config["enabled"] is True
@@ -168,7 +169,7 @@ class TestGetFsxConfig:
         }
         (tmp_path / "cdk.json").write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_path / "cdk.json"):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_path / "cdk.json"):
             config = get_fsx_config(region="us-west-2")
 
         assert config["enabled"] is True
@@ -186,7 +187,7 @@ class TestGetFsxConfig:
         }
         (tmp_path / "cdk.json").write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=tmp_path / "cdk.json"):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=tmp_path / "cdk.json"):
             config = get_fsx_config(region="eu-west-1")
 
         assert config["storage_capacity_gib"] == 1200
@@ -195,7 +196,7 @@ class TestGetFsxConfig:
     def test_raises_when_no_cdk_json(self):
         """Should raise RuntimeError when cdk.json not found."""
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             get_fsx_config()
@@ -210,7 +211,7 @@ class TestUpdateFsxConfig:
         cdk_path = tmp_path / "cdk.json"
         cdk_path.write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             update_fsx_config({"enabled": True, "storage_capacity_gib": 2400})
 
         updated = json.loads(cdk_path.read_text())
@@ -223,7 +224,7 @@ class TestUpdateFsxConfig:
         cdk_path = tmp_path / "cdk.json"
         cdk_path.write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             update_fsx_config({"storage_capacity_gib": 4800}, region="us-west-2")
 
         updated = json.loads(cdk_path.read_text())
@@ -243,7 +244,7 @@ class TestUpdateFsxConfig:
         cdk_path = tmp_path / "cdk.json"
         cdk_path.write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             update_fsx_config({"storage_capacity_gib": 2400})
 
         updated = json.loads(cdk_path.read_text())
@@ -257,7 +258,7 @@ class TestUpdateFsxConfig:
         cdk_path = tmp_path / "cdk.json"
         cdk_path.write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             update_fsx_config({"import_path": None, "enabled": False})
 
         updated = json.loads(cdk_path.read_text())
@@ -267,7 +268,7 @@ class TestUpdateFsxConfig:
     def test_raises_when_no_cdk_json(self):
         """Should raise RuntimeError when cdk.json not found."""
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             update_fsx_config({"enabled": True})
@@ -278,7 +279,7 @@ class TestUpdateFsxConfig:
         cdk_path = tmp_path / "cdk.json"
         cdk_path.write_text(json.dumps(cdk_json))
 
-        with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
             update_fsx_config({"enabled": True})
 
         updated = json.loads(cdk_path.read_text())

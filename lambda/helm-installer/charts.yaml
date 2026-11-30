@@ -534,7 +534,9 @@ charts:
         slurmctld:
           image:
             repository: ghcr.io/slinkyproject/slurmctld
-            tag: "26.05.5-ubuntu24.04"
+            # SLURM_IMAGE_TAG in gco/slurm_config.py, the one tag of every Slinky
+            # image; the others below name it through the alias.
+            tag: &slurm_image_tag "26.05.5-ubuntu24.04"
           resources:
             requests:
               cpu: "1"
@@ -547,7 +549,7 @@ charts:
         reconfigure:
           image:
             repository: ghcr.io/slinkyproject/slurmctld
-            tag: "26.05.5-ubuntu24.04"
+            tag: *slurm_image_tag
           resources:
             requests:
               cpu: 100m
@@ -558,7 +560,9 @@ charts:
         logfile:
           image:
             repository: public.ecr.aws/docker/library/alpine
-            tag: "3.24.3"
+            # SLURM_SIDECAR_IMAGE in gco/slurm_config.py; the other sidecars below
+            # name it through the alias.
+            tag: &slurm_sidecar_tag "3.24.3"
           resources:
             requests:
               cpu: 50m
@@ -576,7 +580,7 @@ charts:
         slurmrestd:
           image:
             repository: ghcr.io/slinkyproject/slurmrestd
-            tag: "26.05.5-ubuntu24.04"
+            tag: *slurm_image_tag
           resources:
             requests:
               cpu: 250m
@@ -595,7 +599,7 @@ charts:
         slurmdbd:
           image:
             repository: ghcr.io/slinkyproject/slurmdbd
-            tag: "26.05.5-ubuntu24.04"
+            tag: *slurm_image_tag
           resources:
             requests:
               cpu: 250m
@@ -617,11 +621,11 @@ charts:
         slurmd:
           image:
             repository: ghcr.io/slinkyproject/slurmd
-            tag: "26.05.5-ubuntu24.04"
+            tag: *slurm_image_tag
         logfile:
           image:
             repository: public.ecr.aws/docker/library/alpine
-            tag: "3.24.3"
+            tag: *slurm_sidecar_tag
           resources:
             requests:
               cpu: 50m
@@ -641,7 +645,7 @@ charts:
         login:
           image:
             repository: ghcr.io/slinkyproject/login
-            tag: "26.05.5-ubuntu24.04"
+            tag: *slurm_image_tag
           resources:
             requests:
               cpu: 250m
@@ -652,7 +656,7 @@ charts:
         initconf:
           image:
             repository: public.ecr.aws/docker/library/alpine
-            tag: "3.24.3"
+            tag: *slurm_sidecar_tag
           resources:
             requests:
               cpu: 50m

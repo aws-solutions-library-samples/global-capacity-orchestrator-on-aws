@@ -1,4 +1,11 @@
-"""End-to-end audit-log reconstruction test for ``MissionEngine``.
+"""End-to-end audit-log reconstruction. Drives a complete Mission session
+through several iterations to a terminal verdict, captures every
+`gco.mcp.audit` JSON line via `caplog`, filters by `event_type`, and rebuilds
+the iteration history (`iteration_index`, ordered `(phase, status)` pairs,
+terminal verdict / verdict_reason) from the audit stream alone. The rebuild
+must equal the persisted session's `iterations` list on those fields.
+Determinism enforced via stagnation-threshold-disabled, `max_iterations=4`, and
+a fixed-result dispatcher.
 
 Drives a complete Mission session through several iterations to a
 terminal verdict, captures every audit entry the engine emits, and
@@ -31,21 +38,15 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime; pytest has
-# to do the same before any ``mission.*`` import resolves. Mirrors the
-# pattern used by every other ``test_mission_*`` module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.audit import EVENT_TYPE_PHASE, EVENT_TYPE_VERDICT
-from mission.engine import MissionEngine
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.audit import EVENT_TYPE_PHASE, EVENT_TYPE_VERDICT
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -354,7 +355,7 @@ class TestReplayAuditEntries:
 
     def test_replay_audit_entries_reconstructs_iterations(self):
         """Synthetic phase + verdict entries round-trip through the replay helper."""
-        from mission.audit import (
+        from gco_mcp.mission.audit import (
             EVENT_TYPE_PHASE,
             EVENT_TYPE_VERDICT,
             replay_audit_entries,
@@ -402,13 +403,13 @@ class TestReplayAuditEntries:
 
     def test_replay_with_empty_entries_returns_empty_list(self):
         """An empty input list reconstructs to an empty iteration list."""
-        from mission.audit import replay_audit_entries
+        from gco_mcp.mission.audit import replay_audit_entries
 
         assert replay_audit_entries("sess-empty", []) == []
 
     def test_replay_filters_by_session_id(self):
         """Entries from other sessions are ignored when filtering by session_id."""
-        from mission.audit import EVENT_TYPE_PHASE, EVENT_TYPE_VERDICT, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_PHASE, EVENT_TYPE_VERDICT, replay_audit_entries
 
         entries: list[dict[str, Any]] = [
             {
@@ -441,7 +442,7 @@ class TestReplayAuditEntries:
 
     def test_replay_with_only_phase_entries_no_verdict(self):
         """An iteration without a closing verdict is included with verdict=None."""
-        from mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_PHASE, replay_audit_entries
 
         sid = "sess-no-verdict"
         entries = [
@@ -473,7 +474,7 @@ class TestReplayAuditEntries:
 
     def test_replay_handles_jumped_iteration_index_with_sentinel(self):
         """Phase events that jump ahead before the prior verdict flush sentinel."""
-        from mission.audit import EVENT_TYPE_PHASE, EVENT_TYPE_VERDICT, replay_audit_entries
+        from gco_mcp.mission.audit import EVENT_TYPE_PHASE, EVENT_TYPE_VERDICT, replay_audit_entries
 
         sid = "sess-jump"
         entries = [
@@ -514,7 +515,7 @@ class TestReplayAuditEntries:
         """``MissionAuditCollectorHandler`` rounds-trips a Mission entry."""
         import logging as _logging
 
-        from mission.audit import (
+        from gco_mcp.mission.audit import (
             EVENT_TYPE_VERDICT,
             MissionAuditCollectorHandler,
         )

@@ -13,14 +13,11 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import sys
 import time
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
 
 
 @pytest.fixture
@@ -29,7 +26,7 @@ def status_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path))
     monkeypatch.delenv("GCO_DISABLE_TASK_STATUS", raising=False)
     # Reload the helper to pick up the env override fresh.
-    import tools._task_status as ts_mod
+    import gco_mcp.tools._task_status as ts_mod
 
     importlib.reload(ts_mod)
     return tmp_path
@@ -74,7 +71,7 @@ class TestTaskStatusTool:
         os.utime(status_root / "old.json", (time.time() - 3600, time.time() - 3600))
         _stage_record(status_root, "new", stacks_completed=4)
 
-        from tools.tasks import task_status
+        from gco_mcp.tools.tasks import task_status
 
         payload = json.loads(task_status())
         ids = [t["task_id"] for t in payload["tasks"]]
@@ -86,7 +83,7 @@ class TestTaskStatusTool:
             mtime = time.time() - (5 - i) * 60
             os.utime(status_root / f"task-{i}.json", (mtime, mtime))
 
-        from tools.tasks import task_status
+        from gco_mcp.tools.tasks import task_status
 
         payload = json.loads(task_status(limit=2))
         assert len(payload["tasks"]) == 2
@@ -94,7 +91,7 @@ class TestTaskStatusTool:
     def test_get_specific_task(self, status_root: Path) -> None:
         _stage_record(status_root, "specific", stacks_completed=3, last_stack="gco-us-east-1")
 
-        from tools.tasks import task_status
+        from gco_mcp.tools.tasks import task_status
 
         record = json.loads(task_status(task_id="specific"))
         assert record["task_id"] == "specific"
@@ -102,7 +99,7 @@ class TestTaskStatusTool:
         assert record["last_stack"] == "gco-us-east-1"
 
     def test_get_missing_task_returns_error_payload(self, status_root: Path) -> None:
-        from tools.tasks import task_status
+        from gco_mcp.tools.tasks import task_status
 
         record = json.loads(task_status(task_id="ghost"))
         assert record["error"] == "task_not_found"
@@ -112,7 +109,7 @@ class TestTaskStatusTool:
         # Stage as "running" but with a definitely-dead PID.
         _stage_record(status_root, "ghost", state="running", pid=999_999_999)
 
-        from tools.tasks import task_status
+        from gco_mcp.tools.tasks import task_status
 
         record = json.loads(task_status(task_id="ghost"))
         assert record["state"] == "orphaned"
@@ -127,14 +124,14 @@ class TestTaskTailTool:
             log_lines=[f"[stdout] line {i}" for i in range(20)],
         )
 
-        from tools.tasks import task_tail
+        from gco_mcp.tools.tasks import task_tail
 
         payload = json.loads(task_tail("with-log", lines=5))
         assert payload["task_id"] == "with-log"
         assert payload["lines"] == [f"[stdout] line {i}" for i in range(15, 20)]
 
     def test_tail_empty_for_missing_task(self, status_root: Path) -> None:
-        from tools.tasks import task_tail
+        from gco_mcp.tools.tasks import task_tail
 
         payload = json.loads(task_tail("nope"))
         assert payload["task_id"] == "nope"

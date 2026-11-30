@@ -1,4 +1,9 @@
 """Property-based test for bucket isolation on the regional job-pod role.
+Hypothesis property test: across randomized cdk.json overlays the regional
+job-pod role's S3 policy only references the cluster-shared bucket (resolved
+from SSM as a token) and never the analytics Studio bucket; both buckets are
+CloudFormation-named, so the classifier keys on tokens and construct ids rather
+than name prefixes
 
 *For any* regional CDK stack ``gco-<region>`` synthesized from a
 ``cdk.json`` context with arbitrary ``analytics_environment.enabled`` and

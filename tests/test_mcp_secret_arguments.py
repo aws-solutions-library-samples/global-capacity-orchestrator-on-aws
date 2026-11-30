@@ -1,4 +1,14 @@
-"""Secrets the MCP tools hand to the ``gco`` CLI stay off its command line and out of logs.
+"""Secrets the MCP tools hand to the `gco` CLI stay off its command line and
+out of logs: `cli_runner._run_cli(env=...)` adds variables to the child's
+environment only (both `subprocess.run` branches; no `env` means plain
+inheritance); `analytics_login_url`, `monitoring_user_add` and
+`webhooks_create` pass the password, the webhook URL and the webhook secret as
+`GCO_STUDIO_PASSWORD`, `GCO_GRAFANA_USER_PASSWORD`, `GCO_WEBHOOK_URL` and
+`GCO_WEBHOOK_SECRET` with none of them in argv; `gco monitoring users add` and
+`gco webhooks create` read those variables; and the audit log records a `url` /
+`*_url` argument (top level or nested) as scheme and host only, `[REDACTED]`
+when it has none, with a real `webhooks_create` audit entry carrying neither
+the URL path nor the secret.
 
 A child process's argv is visible to every local user through ``ps``. The
 tools that take a password, a webhook signing secret, or a webhook URL (which
@@ -20,21 +30,15 @@ import asyncio
 import json
 import os
 import subprocess
-import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gco_mcp"))
-
-import audit
-import cli_runner
-import run_mcp
-
+import gco_mcp.run_mcp as run_mcp
 from cli.main import cli
+from gco_mcp import audit, cli_runner
 
 # ---------------------------------------------------------------------------
 # cli_runner._run_cli(env=...)

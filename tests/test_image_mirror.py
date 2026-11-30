@@ -1,6 +1,24 @@
 """
-Tests for the general image-mirror core (cli/_image_mirror.py) and the
-``gco images mirror`` CLI command.
+`cli/_image_mirror.py` + `gco images mirror` (`cli/commands/images_cmd.py`):
+The general image-mirror core and its CLI command without Docker or AWS —
+`_volcano_source_refs`/`collect_source_refs` read the default components +
+pinned tag from a charts.yaml-shaped config (tag-override precedence, error
+paths), `parse_source_ref`/`plan_from_sources` produce source/dest refs that
+line up with the consumer's `image_registry` override, `resolve_copy_strategy`
+prefers buildx then Finch `--all-platforms` then skopeo, the probes and copies
+start with `/dev/null` as stdin (only the login is fed the password),
+`_copy_commands` shells out to a manifest-list-preserving copy (asserts it is
+*not* the arch-dropping pull/tag/push), skopeo reads the ECR login from a
+`0600` auth file in a `0700` directory (`registry_authfile`, `--dest-authfile`)
+that is removed after the copies or a failed one, never from `--dest-creds` on
+its command line, `ensure_repository`/`tag_exists` cover idempotent create +
+skip-if-mirrored, `read_mirror_config` reads `volcano_image_mirror.enabled`
+with the regional stack's `read_block_flag` rules (`"false"`, `1`, `null` and a
+non-object block are errors, `"true"` reads as true, the namespace alone never
+depends on the flag) and reads a JSON boolean without importing the
+aws_cdk-backed config loader, `plan_mirror`/`mirror_status` resolve the
+destination registry/repos and per-image ECR presence read-only (no copy), and
+`gco images mirror --dry-run` makes no STS/ECR/docker calls.
 
 The mirror copies third-party images into the project's ``gco/*`` ECR so the
 cluster pulls them from same-account ECR instead of rate-limited upstreams
@@ -623,6 +641,90 @@ class TestConfigurationInputs:
             "assert config['enabled'] is True, config\n"
             "assert 'gco.config.config_loader' not in sys.modules, 'config loader imported'\n"
             "assert 'aws_cdk' not in sys.modules, 'aws_cdk imported'\n"
+            "print('ok')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", snippet],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == "ok"
+
+    def test_the_project_directorys_cdk_json_is_read_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Regression: the default was the cdk.json next to ``cli/``. An installed
+        CLI has none there, so it mirrored into gco/dockerhub whatever the
+        project's name, and the MCP server, whose in-process tools read the
+        GCO_PROJECT_ROOT checkout, reported the toggle of a different file."""
+        from cli import config as cli_config
+
+        project = tmp_path / "project"
+        project.mkdir()
+        self._cdk_json(project, {"enabled": False})
+        # What the MCP server's set_project_root(PROJECT_ROOT) does.
+        monkeypatch.setattr(cli_config, "_project_root", project)
+        assert mirror.read_mirror_config() == {
+            "enabled": False,
+            "ecr_namespace": "research/dockerhub",
+        }
+        assert mirror.cdk_default_namespace() == "research/dockerhub"
+
+    def test_the_working_directorys_cdk_json_is_read_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        from cli import config as cli_config
+
+        self._cdk_json(tmp_path, {"enabled": False, "ecr_namespace": "research/mirror"})
+        monkeypatch.setattr(cli_config, "_project_root", None)
+        monkeypatch.chdir(tmp_path)
+        assert mirror.read_mirror_config() == {
+            "enabled": False,
+            "ecr_namespace": "research/mirror",
+        }
+
+    def test_without_a_project_cdk_json_the_one_next_to_the_code_is_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A subdirectory of a checkout has no cdk.json; the checkout's still applies."""
+        from cli import config as cli_config
+
+        monkeypatch.setattr(cli_config, "_project_root", None)
+        monkeypatch.chdir(tmp_path)
+        assert mirror.read_mirror_config() == mirror.read_mirror_config(mirror._CDK_JSON)
+        assert mirror.cdk_default_namespace() == mirror.cdk_default_namespace(mirror._CDK_JSON)
+
+    def test_a_string_flag_is_read_on_an_install_without_aws_cdk(self, tmp_path: Path):
+        """Regression: a flag that needs parsing imports the config loader, which
+        imported aws_cdk at module level, so an install without the ``cdk`` extra
+        (the ``images_mirror_plan`` MCP tool's) failed with ModuleNotFoundError
+        instead of reading ``"true"`` or rejecting ``"false"``."""
+        (tmp_path / "true").mkdir()
+        (tmp_path / "false").mkdir()
+        true_path = self._cdk_json(tmp_path / "true", {"enabled": "true"})
+        false_path = self._cdk_json(tmp_path / "false", {"enabled": "false"})
+        snippet = (
+            "import importlib.abc, sys\n"
+            "from pathlib import Path\n"
+            "class NoCdk(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, name, path, target=None):\n"
+            "        if name.split('.')[0] in ('aws_cdk', 'jsii'):\n"
+            "            raise ModuleNotFoundError(f'No module named {name!r}')\n"
+            "sys.meta_path.insert(0, NoCdk())\n"
+            "from cli import _image_mirror\n"
+            "from gco.config.config_loader import ConfigValidationError\n"
+            f"config = _image_mirror.read_mirror_config(Path({str(true_path)!r}))\n"
+            "assert config['enabled'] is True, config\n"
+            "try:\n"
+            f"    _image_mirror.read_mirror_config(Path({str(false_path)!r}))\n"
+            "except ConfigValidationError as exc:\n"
+            "    assert 'must be true or false' in str(exc), exc\n"
+            "else:\n"
+            "    raise AssertionError('the string false was not rejected')\n"
             "print('ok')\n"
         )
         proc = subprocess.run(

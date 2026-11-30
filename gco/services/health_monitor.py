@@ -31,11 +31,11 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 import boto3
-from botocore.config import Config
 from botocore.exceptions import ClientError
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 
+from gco.aws_client_config import alb_hostname_sync_config
 from gco.job_admission import parse_cpu_millicores, parse_gpu_count, parse_memory_bytes
 from gco.k8s_api_versions import METRICS_API_GROUP, METRICS_API_VERSION
 from gco.k8s_objects import json_object, present
@@ -53,12 +53,10 @@ from gco.services.leader_lease import (
 from gco.services.structured_logging import configure_structured_logging
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-27T16:40:18Z
-# Generated from Git commit: 2014e250f29ab01970d4ed077f00d1ad92f61adb
 # Flowchart(s) generated from this file:
 #   * ``HealthMonitor.get_health_status`` -> ``diagrams/code_diagrams/gco/services/health_monitor.HealthMonitor_get_health_status.html``
 #     (PNG: ``diagrams/code_diagrams/gco/services/health_monitor.HealthMonitor_get_health_status.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -71,11 +69,7 @@ logger = logging.getLogger(__name__)
 # gco.services.leader_lease so every election shares one floor and timeout.
 _ALB_SYNC_LEASE_MIN_SECONDS = LEASE_MIN_DURATION_SECONDS
 _ALB_SYNC_K8S_TIMEOUT = LEASE_REQUEST_TIMEOUT
-_ALB_SYNC_SSM_CONFIG = Config(
-    connect_timeout=3,
-    read_timeout=10,
-    retries={"total_max_attempts": 2, "mode": "standard"},
-)
+_ALB_SYNC_SSM_CONFIG = alb_hostname_sync_config()
 
 
 #: Namespaces whose pods never count toward pending pods or active Jobs.

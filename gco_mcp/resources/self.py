@@ -42,11 +42,10 @@ from __future__ import annotations
 
 import inspect
 import json
-import sys
 from pathlib import Path
 from typing import Any, cast
 
-from feature_flags import (
+from ..feature_flags import (
     ALL_FLAGS,
     FLAG_ALL_TOOLS,
     FLAG_CAPACITY_PURCHASE,
@@ -63,10 +62,6 @@ from feature_flags import (
     FLAG_SEMANTIC_PROGRESS,
     FLAG_SWARM,
 )
-
-# Import the live FastMCP instance so the resource handlers can hit
-# the same registry the rest of the server sees.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Project root used to build relative ``source_path`` strings.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -222,7 +217,7 @@ async def _list_tools_async() -> list[Any]:
     The catch-all keeps a transient FastMCP error from blowing up the
     introspection endpoint — an empty list is safer than a 500.
     """
-    from server import mcp
+    from ..server import mcp
 
     try:
         # ``_list_tools`` returns a ``Sequence[Tool]``; widen to
@@ -234,7 +229,7 @@ async def _list_tools_async() -> list[Any]:
 
 async def _list_resources_async() -> tuple[list[Any], list[Any]]:
     """Snapshot static resources and resource templates, asynchronously."""
-    from server import mcp
+    from ..server import mcp
 
     try:
         # ``_list_resources`` and ``_list_resource_templates`` return

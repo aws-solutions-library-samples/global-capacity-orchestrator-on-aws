@@ -63,7 +63,8 @@ Common issues and their solutions.
 - `The conflict is caused by: ... requires X, but you'll have Y which is incompatible.`
 - `Cannot install -e . because these package versions have conflicting dependencies.`
 
-**Cause**: GCO pins exact versions of many Python packages (CDK, AWS SDKs, FastAPI, mypy, Ruff, pre-commit, etc.) so CI builds are reproducible. When you install on top of an existing Python environment that already has any of those packages at different versions, pip's resolver gives up.
+**Cause**: GCO pins exact versions of many Python packages (CDK, AWS SDKs, FastAPI, mypy, Ruff, pre-commit, etc.) so CI builds are reproducible.
+When you install on top of an existing Python environment that already has any of those packages at different versions, pip's resolver gives up.
 
 **Recommended fix — use the dev container.** It ships every dependency at the exact version CI uses, so the resolver never has to do any work:
 
@@ -193,9 +194,12 @@ gco stacks deploy-all -y
 - `No multi-arch image-copy method available. Need one of: 'docker buildx' ... 'docker pull --all-platforms' ... or skopeo on PATH.`
 - `failed to ... build ... --platform linux/amd64 ... image ... does not provide the specified platform (linux/amd64)`
 
-**Cause**: The deploy needs a multi-arch image-copy tool for two steps — the [Volcano](https://volcano.sh/) ECR image mirror (`docker buildx imagetools create`) and the cross-architecture build of the `linux/amd64` Lambda/service asset images. On an arm64 host (Apple Silicon) the legacy Docker builder cannot satisfy either. This happens when the deploy runs from an environment without Docker Buildx (Finch/nerdctl or [skopeo](https://github.com/podman-container-tools/skopeo) also work).
+**Cause**: The deploy needs a multi-arch image-copy tool for two steps — the [Volcano](https://volcano.sh/) ECR image mirror (`docker buildx imagetools create`) and the cross-architecture build of the `linux/amd64` Lambda/service asset images.
+On an arm64 host (Apple Silicon) the legacy Docker builder cannot satisfy either.
+This happens when the deploy runs from an environment without Docker Buildx (Finch/nerdctl or [skopeo](https://github.com/podman-container-tools/skopeo) also work).
 
-**Solution**: Run the deploy from the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container), which ships Docker Buildx for exactly this. If you built the image before Buildx was added, rebuild it:
+**Solution**: Run the deploy from the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container), which ships Docker Buildx for exactly this.
+If you built the image before Buildx was added, rebuild it:
 
 ```bash
 docker build -f Dockerfile.dev -t gco-dev .
@@ -269,9 +273,13 @@ host enough memory for the CLI and CDK synthesis, and stop the VM with
 
 ### Deploy Refuses Owner-Only Sources (Restrictive umask)
 
-**Symptom**: `gco stacks deploy` or `deploy-all` stops before synthesis with `N deployable path(s) in the checkout are not readable by every user: ...`. `gco upgrade` stops with the same message after its checkout and before its teardown, and adds `No stack was changed`.
+**Symptom**: `gco stacks deploy` or `deploy-all` stops before synthesis with `N deployable path(s) in the checkout are not readable by every user: ...`.
+`gco upgrade` stops with the same message after its checkout and before its teardown, and adds `No stack was changed`.
 
-**Cause**: The checkout, or files added to it, was created under a restrictive umask such as `077`. CDK zips the plain Lambda directories and builds the service images from the checkout exactly as it is on disk. The Lambda runtime reads function code as an unprivileged user, and the service images run as non-root users, so owner-only files deploy cleanly and then fail at run time. CDK's asset hash ignores file modes, so an owner-only zip would also stay in the bootstrap bucket for every later deploy of the same content.
+**Cause**: The checkout, or files added to it, was created under a restrictive umask such as `077`.
+CDK zips the plain Lambda directories and builds the service images from the checkout exactly as it is on disk.
+The Lambda runtime reads function code as an unprivileged user, and the service images run as non-root users, so owner-only files deploy cleanly and then fail at run time.
+CDK's asset hash ignores file modes, so an owner-only zip would also stay in the bootstrap bucket for every later deploy of the same content.
 
 **Solution**: From the repository root, make the deployable sources readable and deploy again:
 
@@ -279,19 +287,30 @@ host enough memory for the CLI and CDK synthesis, and stop the VM with
 chmod -R a+rX lambda gco dockerfiles pyproject.toml requirements-lock.txt
 ```
 
-Cloning under `umask 022` avoids it. The builds the CLI makes itself (`lambda/*-build`) get git's modes (`0644`, or `0755` for directories and executables) whatever the umask, and a build an older CLI published owner-only is rebuilt on the next deploy.
+Cloning under `umask 022` avoids it.
+The builds the CLI makes itself (`lambda/*-build`) get git's modes (`0644`, or `0755` for directories and executables) whatever the umask, and a build an older CLI published owner-only is rebuilt on the next deploy.
 
-The umask of the shell you deploy from does not matter. CDK copies every asset into `cdk.out` before packaging it, creates the copy's directories under its own umask, and reuses the copy for every later deploy of the same content. `app.py` therefore gives every copy it publishes git's modes as soon as synthesis finishes, whether `gco` or a `cdk` command you ran directly started it, and also corrects a copy an older release left owner-only. Before this, a deploy from a shell running `umask 077` failed in the service image builds with `distroless runtime smoke FAILED` and `ModuleNotFoundError` for the image's own entry module (for example `gco.services.health_api`), even from a readable checkout.
+The umask of the shell you deploy from does not matter.
+CDK copies every asset into `cdk.out` before packaging it, creates the copy's directories under its own umask, and reuses the copy for every later deploy of the same content.
+`app.py` therefore gives every copy it publishes git's modes as soon as synthesis finishes, whether `gco` or a `cdk` command you ran directly started it, and also corrects a copy an older release left owner-only.
+Before this, a deploy from a shell running `umask 077` failed in the service image builds with `distroless runtime smoke FAILED` and `ModuleNotFoundError` for the image's own entry module (for example `gco.services.health_api`), even from a readable checkout.
 
-A deploy made by an older CLI may already have uploaded owner-only code; its functions fail with `Permission denied` or `Unable to import module`. Because the asset hash ignores modes, the next deploy reuses that object. Find the asset's `objectKey` in `cdk.out/<stack>.assets.json`, delete that object from the Region's `cdk-*-assets-*` bootstrap bucket, and deploy again so CDK uploads a readable copy.
+A deploy made by an older CLI may already have uploaded owner-only code; its functions fail with `Permission denied` or `Unable to import module`.
+Because the asset hash ignores modes, the next deploy reuses that object.
+Find the asset's `objectKey` in `cdk.out/<stack>.assets.json`, delete that object from the Region's `cdk-*-assets-*` bootstrap bucket, and deploy again so CDK uploads a readable copy.
 
-A container image an older CLI pushed from owner-only files, such as the TLS certificate manager's or the Helm installer's, is reused the same way. Find its `imageTag` under `dockerImages` in the same file, delete that tag from the Region's `cdk-*-container-assets-*` repository, and remove the local image `cdkasset-<imageTag>` (for example `docker image rm cdkasset-<imageTag>`, or the same with `finch` or `podman`) before you deploy again. Deleting only the repository tag is not enough: CDK pushes a local `cdkasset-` image that is already there instead of building a new one.
+A container image an older CLI pushed from owner-only files, such as the TLS certificate manager's or the Helm installer's, is reused the same way.
+Find its `imageTag` under `dockerImages` in the same file, delete that tag from the Region's `cdk-*-container-assets-*` repository, and remove the local image `cdkasset-<imageTag>` (for example `docker image rm cdkasset-<imageTag>`, or the same with `finch` or `podman`) before you deploy again.
+Deleting only the repository tag is not enough: CDK pushes a local `cdkasset-` image that is already there instead of building a new one.
 
 ### Deploy Asks for a Different npm (Inference Streaming Lambda)
 
 **Symptom**: `gco stacks deploy`, `deploy-all`, `synth` or `gco upgrade` stops with `npm X is required to package the inference streaming Lambda; found Y`, typically right after a `git pull` or a release upgrade.
 
-**Cause**: The streaming Lambda's `package.json` pins an exact npm in its `packageManager` field, and the CLI packages the Lambda only with that version. Packaging runs before the first CloudFormation call, so no stack has changed. When `gco` is the dev-container shell function from `scripts/setup-dev-alias.sh`, the npm it checks belongs to the `gco-dev` image, not to your host: `git pull` updates the checkout but not the image, and installing npm on the host never reaches the container. The message tells you which case you are in.
+**Cause**: The streaming Lambda's `package.json` pins an exact npm in its `packageManager` field, and the CLI packages the Lambda only with that version.
+Packaging runs before the first CloudFormation call, so no stack has changed.
+When `gco` is the dev-container shell function from `scripts/setup-dev-alias.sh`, the npm it checks belongs to the `gco-dev` image, not to your host: `git pull` updates the checkout but not the image, and installing npm on the host never reaches the container.
+The message tells you which case you are in.
 
 **Solution**: In the dev container, rebuild the image from the repository root on the host, then rerun the command:
 
@@ -302,15 +321,22 @@ docker run --rm gco-dev npm --version   # prints the pinned version
 
 With Finch, run the same check with `finch` in place of `docker`. Podman stores the image as `localhost/gco-dev`, so run `podman run --rm localhost/gco-dev npm --version`.
 
-The rebuild also brings the Python dependencies, CDK CLI and kubectl up to what the checkout expects. If the image reports the right version but the error persists, an npm installed into the `gco-dev-tools` volume, which comes first on the container's `PATH`, is shadowing it. `docker volume rm gco-dev-tools` (or the same with `finch` or `podman`) clears it, and `gco autopilot` reinstalls its engines on next use.
+The rebuild also brings the Python dependencies, CDK CLI and kubectl up to what the checkout expects.
+If the image reports the right version but the error persists, an npm installed into the `gco-dev-tools` volume, which comes first on the container's `PATH`, is shadowing it.
+`docker volume rm gco-dev-tools` (or the same with `finch` or `podman`) clears it, and `gco autopilot` reinstalls its engines on next use.
 
 On a host install, install the pinned version with `npm install --global npm@X`.
 
 ### CDK CLI Not Compatible with the CDK Library
 
-**Symptom**: `gco stacks deploy`, `deploy-all`, `destroy`, `destroy-all`, `synth`, `diff` or `gco upgrade` stops with `This CDK CLI is not compatible with the CDK library used by your application. Please upgrade the CLI to the latest version.`, followed by `(Cloud assembly schema version mismatch: Maximum schema version supported is X, but found Y. ...)`. It typically follows a `git pull` or `pip install` that brought a newer `aws-cdk-lib`. `gco` adds a `Likely cause:` line that names the `cdk` it ran, that CLI's version and the version the library needs.
+**Symptom**: `gco stacks deploy`, `deploy-all`, `destroy`, `destroy-all`, `synth`, `diff` or `gco upgrade` stops with `This CDK CLI is not compatible with the CDK library used by your application. Please upgrade the CLI to the latest version.`, followed by `(Cloud assembly schema version mismatch: Maximum schema version supported is X, but found Y. ...)`.
+It typically follows a `git pull` or `pip install` that brought a newer `aws-cdk-lib`.
+`gco` adds a `Likely cause:` line that names the `cdk` it ran, that CLI's version and the version the library needs.
 
-**Cause**: The CDK library (`aws-cdk-lib`, pinned in `pyproject.toml`) writes a cloud assembly that only a CDK CLI of at least a given version can read, and the two are released separately. `gco` runs `node_modules/.bin/cdk` at the repository root when `npm ci` has installed it, which is the version `package-lock.json` pins in step with the library, and the first `cdk` on `PATH` otherwise. A `node_modules` from before the pull, or an older global `cdk`, cannot read the new assembly. The CLI reads the assembly before it calls CloudFormation, so no stack has changed.
+**Cause**: The CDK library (`aws-cdk-lib`, pinned in `pyproject.toml`) writes a cloud assembly that only a CDK CLI of at least a given version can read, and the two are released separately.
+`gco` runs `node_modules/.bin/cdk` at the repository root when `npm ci` has installed it, which is the version `package-lock.json` pins in step with the library, and the first `cdk` on `PATH` otherwise.
+A `node_modules` from before the pull, or an older global `cdk`, cannot read the new assembly.
+The CLI reads the assembly before it calls CloudFormation, so no stack has changed.
 
 **Solution**: From the repository root, install the pinned CLI and rerun the command:
 
@@ -319,7 +345,8 @@ npm ci --ignore-scripts --no-audit --no-fund
 node_modules/.bin/cdk --version   # prints the version package.json pins
 ```
 
-To keep using a global CLI instead, upgrade it to at least the version the message names with `npm install --global aws-cdk@<version>`. In the dev container, the CLI comes from the `gco-dev` image unless the checkout has its own `node_modules`; run `./scripts/setup-dev-alias.sh` on the host to rebuild the image with the CLI its `Dockerfile.dev` pins.
+To keep using a global CLI instead, upgrade it to at least the version the message names with `npm install --global aws-cdk@<version>`.
+In the dev container, the CLI comes from the `gco-dev` image unless the checkout has its own `node_modules`; run `./scripts/setup-dev-alias.sh` on the host to rebuild the image with the CLI its `Dockerfile.dev` pins.
 
 ### Stack Stuck in REVIEW_IN_PROGRESS
 
@@ -601,9 +628,11 @@ kubectl describe pod POD-NAME -n NAMESPACE
 
 **Symptom**: A Job with `backoffLimit: 0` fails with `BackoffLimitExceeded`, and its pod's events show `Preempted by pod ... on node ...`.
 
-**Cause**: GCO's platform services and its SQS queue processor run at the `gco-platform-critical` priority class, which preempts pods at the default priority when no node has room. A preempted pod counts as a failed pod, so a Job that allows no retries fails.
+**Cause**: GCO's platform services and its SQS queue processor run at the `gco-platform-critical` priority class, which preempts pods at the default priority when no node has room.
+A preempted pod counts as a failed pod, so a Job that allows no retries fails.
 
-**Solution**: Give the Job a `podFailurePolicy` rule that ignores disruptions, as [`examples/dag-step-preprocess.yaml`](../examples/dag-step-preprocess.yaml) does, or allow retries with a higher `backoffLimit`. The rule needs `restartPolicy: Never` in the pod template:
+**Solution**: Give the Job a `podFailurePolicy` rule that ignores disruptions, as [`examples/dag-step-preprocess.yaml`](../examples/dag-step-preprocess.yaml) does, or allow retries with a higher `backoffLimit`.
+The rule needs `restartPolicy: Never` in the pod template:
 
 ```yaml
 spec:
@@ -647,7 +676,10 @@ kubectl rollout restart deployment/manifest-processor -n gco-system
 
 **Symptom**: `gco inference invoke` on a vLLM endpoint fails with `HTTP 404` and vLLM's `NotFoundError` ("The model ... does not exist."), and `gco inference models <endpoint>` lists a different model.
 
-**Cause**: vLLM never reads the `MODEL` environment variable. Before v8.12.0, a vLLM endpoint deployed with `-e MODEL=...` was started without it and served vLLM's built-in default model (`Qwen/Qwen3-0.6B` for v0.31.0 and v0.32.0), while `invoke` asked for the `MODEL` name. From v8.12.0 the inference monitor starts vLLM with `--model $(MODEL)`, but only when it creates the Deployment: an endpoint created before your clusters ran v8.12.0 keeps serving the default after an upgrade. `invoke` names the served model when this happens.
+**Cause**: vLLM never reads the `MODEL` environment variable.
+Before v8.12.0, a vLLM endpoint deployed with `-e MODEL=...` was started without it and served vLLM's built-in default model (`Qwen/Qwen3-0.6B` for v0.31.0 and v0.32.0), while `invoke` asked for the `MODEL` name.
+From v8.12.0 the inference monitor starts vLLM with `--model $(MODEL)`, but only when it creates the Deployment: an endpoint created before your clusters ran v8.12.0 keeps serving the default after an upgrade.
+`invoke` names the served model when this happens.
 
 **Solution**: Recreate the endpoint once its Regions run v8.12.0 or later, or name the model in the server arguments, which works on every version:
 
@@ -662,15 +694,22 @@ To call the model the endpoint serves without recreating it, send the request bo
 
 ### vLLM Fails to Infer Device Type on a GPU Node
 
-**Symptom**: The endpoint never reaches `running`. Its `inference` container crash-loops (`gco inference status` shows restarts climbing; the TLS sidecar stays healthy) and the container log ends with:
+**Symptom**: The endpoint never reaches `running`.
+Its `inference` container crash-loops (`gco inference status` shows restarts climbing; the TLS sidecar stays healthy) and the container log ends with:
 
 ```text
 RuntimeError: Failed to infer device type, please set the environment variable `VLLM_LOGGING_LEVEL=DEBUG` ...
 ```
 
-The pod is on a GPU node (`gco inference status` or the node's `node.kubernetes.io/instance-type` label says `g4dn`, `g5`, `g6`, …), which makes the message look like a driver or node-image problem. In a `gco release validate` run the `inference` action fails after its 30-minute readiness wait with the same summary (`inference CrashLoopBackOff, last exit 1 Error (restarts=9), on g4dn.xlarge/t4`).
+The pod is on a GPU node (`gco inference status` or the node's `node.kubernetes.io/instance-type` label says `g4dn`, `g5`, `g6`, …), which makes the message look like a driver or node-image problem.
+In a `gco release validate` run the `inference` action fails after its 30-minute readiness wait with the same summary (`inference CrashLoopBackOff, last exit 1 Error (restarts=9), on g4dn.xlarge/t4`).
 
-**Cause**: The replica requested no GPU. A pod only has the device mounted when its container requests `nvidia.com/gpu`; the node being a GPU instance is not enough. vLLM's GPU image then finds no CUDA device and refuses to start. The deployment was made with `--gpu-count 0` (or through `gco release validate` on a release up to v8.22.0, whose `--inference-gpu-count` defaulted to `0`). The pod still lands on a GPU node because it tolerates the `nvidia.com/gpu` taint and Karpenter orders equal-weight NodePools by name in reverse, which puts `gpu-x86-pool` ahead of `cpu-general-pool` for a pod that fits either. Telltale: the pod's `FailedScheduling` events before placement list only `Insufficient cpu` / `Insufficient memory`, never `Insufficient nvidia.com/gpu`.
+**Cause**: The replica requested no GPU.
+A pod only has the device mounted when its container requests `nvidia.com/gpu`; the node being a GPU instance is not enough.
+vLLM's GPU image then finds no CUDA device and refuses to start.
+The deployment was made with `--gpu-count 0` (or through `gco release validate` on a release up to v8.22.0, whose `--inference-gpu-count` defaulted to `0`).
+The pod still lands on a GPU node because it tolerates the `nvidia.com/gpu` taint and Karpenter orders equal-weight NodePools by name in reverse, which puts `gpu-x86-pool` ahead of `cpu-general-pool` for a pod that fits either.
+Telltale: the pod's `FailedScheduling` events before placement list only `Insufficient cpu` / `Insufficient memory`, never `Insufficient nvidia.com/gpu`.
 
 **Solution**: Request the GPU:
 
@@ -686,7 +725,10 @@ gco inference deploy my-llm -i <vllm image> --gpu-count 1 ...
 
 **Symptom**: `gco inference invoke ... --region <region>` prints an HTML page (`<center><h1>504 Gateway Time-out</h1></center>`), or `gco inference health ... -r <region>` stops with `Read timed out. (read timeout=30)`, while the same commands work in another Region.
 
-**Cause**: The HTML page is the Region's internal ALB's own error, passed through the regional API: GCO's services and Lambdas answer errors as JSON. The ALB could not connect to its inference-proxy target within 10 seconds, or got no answer within its 300-second idle timeout. A `health` call is retried three times on a 504, which together outlast the CLI's 30-second read timeout. `gco capacity traffic-dial show` often reports the same Region with `no endpoints` at the same time, because the step that registers the ALB with Global Accelerator runs only after the Region's add-on convergence succeeds.
+**Cause**: The HTML page is the Region's internal ALB's own error, passed through the regional API: GCO's services and Lambdas answer errors as JSON.
+The ALB could not connect to its inference-proxy target within 10 seconds, or got no answer within its 300-second idle timeout.
+A `health` call is retried three times on a 504, which together outlast the CLI's 30-second read timeout.
+`gco capacity traffic-dial show` often reports the same Region with `no endpoints` at the same time, because the step that registers the ALB with Global Accelerator runs only after the Region's add-on convergence succeeds.
 
 **Solution**: Check the Region's convergence, then the ALB's targets:
 
@@ -699,7 +741,12 @@ kubectl -n gco-system get pods -l app=inference-proxy -o wide
 
 Compare the Gateway address with the `/<project>/alb-hostname-<region>` SSM parameter and inspect the ALB's target health as described in [ALB Not Routing Traffic](#alb-not-routing-traffic).
 
-If `gco jobs health -r <region>` also returns the HTML 504, the problem sits in front of every route rather than in one endpoint, and the ALB's `k8s-gcosyste-*` target groups usually report their targets `unhealthy` with `Target.Timeout`. Check whether `base-manifests` is `failed` in `gco stacks addons status`: a failed row prints the full list of resources that did not apply. Deployments and PodDisruptionBudgets from `30-health-monitor.yaml` through `34-cost-monitor.yaml` in that list mean the platform pods were never updated to the current release, so they do not serve the HTTPS listener the ALB now checks. Releases up to v8.13.1 could not update those objects on a cluster first deployed before the ALB-to-pod TLS change: the update merged the old `httpGet` probes and `minAvailable` budgets into the new `exec` probes and `maxUnavailable` budgets, and the API server rejects an object with both. Upgrade to a release with the fix and run `gco stacks deploy-all -y`, which ships the updated manifest applier and re-runs the convergence; the applier now replaces any object whose merged update is invalid. Once the cause is fixed, `gco stacks addons install -r <region>` re-runs the convergence, which also re-registers the ALB with Global Accelerator; see [RUNBOOKS.md → Global Accelerator Stops Routing to a Region](RUNBOOKS.md#global-accelerator-stops-routing-to-a-region).
+If `gco jobs health -r <region>` also returns the HTML 504, the problem sits in front of every route rather than in one endpoint, and the ALB's `k8s-gcosyste-*` target groups usually report their targets `unhealthy` with `Target.Timeout`.
+Check whether `base-manifests` is `failed` in `gco stacks addons status`: a failed row prints the full list of resources that did not apply.
+Deployments and PodDisruptionBudgets from `30-health-monitor.yaml` through `34-cost-monitor.yaml` in that list mean the platform pods were never updated to the current release, so they do not serve the HTTPS listener the ALB now checks.
+Releases up to v8.13.1 could not update those objects on a cluster first deployed before the ALB-to-pod TLS change: the update merged the old `httpGet` probes and `minAvailable` budgets into the new `exec` probes and `maxUnavailable` budgets, and the API server rejects an object with both.
+Upgrade to a release with the fix and run `gco stacks deploy-all -y`, which ships the updated manifest applier and re-runs the convergence; the applier now replaces any object whose merged update is invalid.
+Once the cause is fixed, `gco stacks addons install -r <region>` re-runs the convergence, which also re-registers the ALB with Global Accelerator; see [RUNBOOKS.md → Global Accelerator Stops Routing to a Region](RUNBOOKS.md#global-accelerator-stops-routing-to-a-region).
 
 ## Lambda Issues
 
@@ -730,7 +777,8 @@ aws lambda get-function-configuration \
   --query '{Timeout:Timeout,MemorySize:MemorySize,VpcConfig:VpcConfig,LogGroup:LoggingConfig.LogGroup}'
 ```
 
-Resolve connectivity, access, or readiness failures first. If a healthy operation still needs a larger budget, change the owning CDK construct and redeploy rather than patching the function out of band.
+Resolve connectivity, access, or readiness failures first.
+If a healthy operation still needs a larger budget, change the owning CDK construct and redeploy rather than patching the function out of band.
 
 ### Lambda 401 Unauthorized
 
@@ -764,7 +812,7 @@ gco stacks deploy-all -y
 
 **Solution**:
 
-Edit `gco/stacks/regional_stack.py`:
+Edit `_create_kubectl_lambda` in `gco/stacks/regional/manifests.py`:
 
 ```python
 kubectl_lambda = lambda_.Function(
@@ -883,7 +931,8 @@ per call; the PD proxy answers 503 `no_decode_backend` and logs
 
 **Symptom**: `gco jobs submit` returns a 502/503 or endpoint timeout immediately after a fresh regional deployment.
 
-**Cause**: The AWS load balancer controller creates the internal platform ALB asynchronously. [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) registration, the SSM hostname registry, ALB target registration, and pod health must all converge before the backend is routable.
+**Cause**: The AWS load balancer controller creates the internal platform ALB asynchronously.
+[Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) registration, the SSM hostname registry, ALB target registration, and pod health must all converge before the backend is routable.
 
 **Solution**:
 
@@ -914,7 +963,8 @@ aws elbv2 describe-target-groups \
 
 Then inspect the regional stack events, GA-registration Lambda log group, and `gco-system` pods. Retry after the ALB is active and its targets are healthy.
 
-For emergency operator access, `submit-direct` uses the configured Kubernetes context and therefore requires network access to the private EKS API. SQS submission remains the preferred asynchronous production path:
+For emergency operator access, `submit-direct` uses the configured Kubernetes context and therefore requires network access to the private EKS API.
+SQS submission remains the preferred asynchronous production path:
 
 ```bash
 gco jobs submit-direct examples/simple-job.yaml --region "$REGION" -n gco-jobs
@@ -925,7 +975,8 @@ gco jobs submit-sqs examples/simple-job.yaml --region "$REGION"
 
 **Symptom**: A health-monitor, manifest-processor or inference-proxy pod is `Running` with all containers ready, but `kubectl get pods -n gco-system -o wide` shows `READINESS GATES 0/1`, and the rollout does not move on.
 
-**Cause**: The pod waits for the AWS Load Balancer Controller to register it with the ALB and for the ALB to report it healthy ([CUSTOMIZATION.md → Rollouts wait for healthy targets](CUSTOMIZATION.md#rollouts-wait-for-healthy-targets)). The old pods keep serving meanwhile.
+**Cause**: The pod waits for the AWS Load Balancer Controller to register it with the ALB and for the ALB to report it healthy ([CUSTOMIZATION.md → Rollouts wait for healthy targets](CUSTOMIZATION.md#rollouts-wait-for-healthy-targets)).
+The old pods keep serving meanwhile.
 
 **Solution**:
 
@@ -1266,4 +1317,5 @@ Include:
 
 ---
 
-**Still stuck?** Check the [AWS EKS documentation](https://docs.aws.amazon.com/eks/) or open a [GitHub issue](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/issues).
+**Still stuck?**
+Check the [AWS EKS documentation](https://docs.aws.amazon.com/eks/) or open a [GitHub issue](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/issues).

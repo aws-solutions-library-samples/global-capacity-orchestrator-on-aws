@@ -1,5 +1,20 @@
 """Tests for the Mission environment-context gathering helper and the
-sampling-prompt section it feeds.
+sampling-prompt section it feeds. Tests the
+`gco_mcp/mission/_environment.py::gather_session_environment` helper and the
+optional `environment_context` field it feeds on `SamplingPrompt`. Three
+groups: gather behaviour (returns `None` when no checker is reachable, drives a
+stub checker to render per-region cluster metrics + counts-only reservation
+summary, returns `None` when the cluster-metrics probe raises, returns a
+zeroed-but-shape-stable skeleton when no regions are deployed, and a guard that
+no timestamp leaks into the output so determinism holds), the
+`_summarise_environment_context` byte-cap + key-sort guarantees (small input
+passes through with sorted top-level keys, oversize input drops the largest
+field first and records `_dropped_fields`, no `_dropped_fields` key appears
+when nothing was dropped), and the `SamplingPrompt` integration (section
+omitted when `environment_context=None`, section emitted under its header when
+set, byte-identical assemble across two prompts with the same env,
+byte-identical assemble when env keys are reordered, and an oversize env never
+pushes the prompt past `PROMPT_BYTE_BUDGET`).
 
 Two surfaces under test:
 
@@ -22,17 +37,11 @@ Two surfaces under test:
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
-# Ensure gco_mcp/ is importable so ``from mission import _environment`` works
-# without the ``mcp.`` package prefix that fastmcp would shadow.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import _environment
-from mission.sampling import (
+from gco_mcp.mission import _environment
+from gco_mcp.mission.sampling import (
     ENVIRONMENT_CONTEXT_BYTE_CAP,
     PROMPT_BYTE_BUDGET,
     SamplingPrompt,

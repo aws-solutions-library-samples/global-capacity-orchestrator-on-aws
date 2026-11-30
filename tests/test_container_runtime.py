@@ -2,6 +2,9 @@
 Unit tests for cli/_container_runtime.py — the shared container runtime
 detection helper used by both StackManager (CDK asset bundling) and
 ImageManager (image build/push).
+`cli/_container_runtime.py::detect_container_runtime` priority order (`docker`
+> `finch` > `podman`), `CDK_DOCKER` override, `None` fallback. Mocks
+`shutil.which` and `subprocess.run` so no real runtime is required.
 
 Covers the priority order docker > finch > podman, the CDK_DOCKER env
 var override, and the no-runtime case. Each test reloads the module so

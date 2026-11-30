@@ -1,4 +1,21 @@
-"""Offline coverage for the live-validation inventory, cleanup, and ownership boundary.
+"""Offline coverage for the live-validation inventory, cleanup, and ownership
+boundary. `scripts/live_release_validation/{inventory,cleanup}/` +
+`protected.py`: Every per-service inventory scanner claims a resource only on
+an explicit ownership signal and fails closed on records without an identity,
+reporting the unfiltered live authority separately from the owned subset;
+`protected.py` matches a pre-existing account resource only by exact physical
+identity in the right partition, Region and account, never by prefix; cleanup
+re-validates deletion authority against the live resource immediately before
+every destructive request, refuses identity or run-tag drift, retains ECR
+residue, and keeps every blocked log group and workload visible in the returned
+evidence. Also the `pcs` scanner: clusters owned by project name or
+`gco:project` tag with every node group and queue under them, identities that
+fail closed, and the project inventory's `pcs` coverage entry; and the Regions
+a scanner runs in — a service botocore lists no Region for (AWS PCS ships only
+an endpoint ruleset) is placed by the public
+`/aws/service/global-infrastructure/services/<service>/regions` parameters, and
+the collection fails closed when neither names one instead of scanning nowhere
+and calling the scanner complete.
 
 Covers ``scripts/live_release_validation/inventory/{_shared,ecr,project,scanners,
 stacks}.py``, ``scripts/live_release_validation/cleanup/{ecr,log_groups,retained,
@@ -41,6 +58,7 @@ from scripts.live_release_validation.inventory import ecr as inventory_ecr
 from scripts.live_release_validation.inventory import project as inventory_project
 from scripts.live_release_validation.inventory import scanners as inventory_scanners
 from scripts.live_release_validation.inventory import stacks as inventory_stacks
+from tests._aws import client_error
 from tests._live_validation_patching import patch_live_validation_helper
 from tests.test_live_release_validation import _central_job, _context, _response
 
@@ -48,10 +66,6 @@ _REGION = "us-east-1"
 _ACCOUNT = "123456789012"
 _PROJECT = "gco-live"
 _PUSHED_AT = datetime(2026, 7, 17, 12, 0, tzinfo=UTC)
-
-
-def _client_error(code: str, message: str = "boom", operation: str = "Operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
 
 
 def _paginated_client(pages_by_operation: Mapping[str, Any]) -> MagicMock:
@@ -342,9 +356,9 @@ class TestKmsKeyScanner:
     }
     _TAGS: dict[str, dict[str, str]] = {
         "k-project": {"gco:project": _PROJECT},
-        "k-other-pending": {constants._RUN_STACK_TAG: "run-999"},
-        "k-other-active": {constants._RUN_STACK_TAG: "run-999"},
-        "k-this-run": {constants._RUN_STACK_TAG: "run-123"},
+        "k-other-pending": {constants.RUN_STACK_TAG: "run-999"},
+        "k-other-active": {constants.RUN_STACK_TAG: "run-999"},
+        "k-this-run": {constants.RUN_STACK_TAG: "run-123"},
         "k-unrelated": {"Name": "someone-elses-key"},
     }
 
@@ -426,7 +440,7 @@ class TestKmsKeyScanner:
         this_run = keys[-1]
         assert this_run["state"] == "PendingDeletion"
         assert this_run["deletion_date"] == _PUSHED_AT.isoformat()
-        assert this_run["tags"] == {constants._RUN_STACK_TAG: "run-123"}
+        assert this_run["tags"] == {constants.RUN_STACK_TAG: "run-123"}
 
 
 class TestEcrRepositoryAndGlobalAcceleratorScanners:
@@ -920,13 +934,13 @@ class TestS3AndIamScanners:
     @pytest.mark.parametrize("code", ["NoSuchTagSet", "NoSuchTagSetError"])
     def test_bucket_without_a_tag_set_has_no_tags(self, code: str) -> None:
         client = MagicMock()
-        client.get_bucket_tagging.side_effect = _client_error(code)
+        client.get_bucket_tagging.side_effect = client_error(code)
 
         assert inventory_scanners._list_s3_bucket_tags(client, "bucket") == {}
 
     def test_other_bucket_tagging_errors_propagate(self) -> None:
         client = MagicMock()
-        client.get_bucket_tagging.side_effect = _client_error("AccessDenied")
+        client.get_bucket_tagging.side_effect = client_error("AccessDenied")
 
         with pytest.raises(ClientError):
             inventory_scanners._list_s3_bucket_tags(client, "bucket")
@@ -1369,8 +1383,10 @@ class TestStackInventory:
 
     @staticmethod
     def _does_not_exist() -> ClientError:
-        return _client_error(
-            "ValidationError", f"Stack with id {_PROJECT}-global does not exist", "DescribeStacks"
+        return client_error(
+            "ValidationError",
+            message=f"Stack with id {_PROJECT}-global does not exist",
+            operation="DescribeStacks",
         )
 
     def test_enabled_regions_intersect_opted_in_regions_with_cloudformation_support(self) -> None:
@@ -1453,11 +1469,13 @@ class TestStackInventory:
         client.describe_stacks.side_effect = self._does_not_exist()
         assert inventory_stacks.describe_stack(session, _REGION, f"{_PROJECT}-global") is None
 
-        client.describe_stacks.side_effect = _client_error("ValidationError", "Rate exceeded")
+        client.describe_stacks.side_effect = client_error(
+            "ValidationError", message="Rate exceeded"
+        )
         with pytest.raises(ClientError):
             inventory_stacks.describe_stack(session, _REGION, f"{_PROJECT}-global")
 
-        client.describe_stacks.side_effect = _client_error("AccessDenied", "does not exist")
+        client.describe_stacks.side_effect = client_error("AccessDenied", message="does not exist")
         with pytest.raises(ClientError):
             inventory_stacks.describe_stack(session, _REGION, f"{_PROJECT}-global")
 
@@ -1590,8 +1608,8 @@ class TestStackInventory:
         self,
     ) -> None:
         client = self._fingerprint_client({})
-        client.get_stack_policy.side_effect = _client_error(
-            "ValidationError", "Stack policy does not exist", "GetStackPolicy"
+        client.get_stack_policy.side_effect = client_error(
+            "ValidationError", message="Stack policy does not exist", operation="GetStackPolicy"
         )
         fingerprint = inventory_stacks.describe_stack_fingerprint(
             _session_for(client, "cloudformation"), _REGION, f"{_PROJECT}-global"
@@ -1599,7 +1617,7 @@ class TestStackInventory:
         assert fingerprint is not None
         assert fingerprint["stack_policy"] is None
 
-        client.get_stack_policy.side_effect = _client_error("Throttling", "slow down")
+        client.get_stack_policy.side_effect = client_error("Throttling", message="slow down")
         with pytest.raises(ClientError):
             inventory_stacks.describe_stack_fingerprint(
                 _session_for(client, "cloudformation"), _REGION, f"{_PROJECT}-global"
@@ -1676,7 +1694,7 @@ class TestEcrInventory:
         ) == {"rules": []}
         client.get_lifecycle_policy.assert_called_once_with(repositoryName="repo")
 
-        client.get_lifecycle_policy.side_effect = _client_error("LifecyclePolicyNotFoundException")
+        client.get_lifecycle_policy.side_effect = client_error("LifecyclePolicyNotFoundException")
         assert (
             inventory_ecr._optional_ecr_configuration(
                 client,
@@ -1688,7 +1706,7 @@ class TestEcrInventory:
             is None
         )
 
-        client.get_lifecycle_policy.side_effect = _client_error("AccessDeniedException")
+        client.get_lifecycle_policy.side_effect = client_error("AccessDeniedException")
         with pytest.raises(ClientError):
             inventory_ecr._optional_ecr_configuration(
                 client,
@@ -1778,7 +1796,7 @@ class TestEcrInventory:
 
     def test_tag_lookup_propagates_unexpected_errors(self) -> None:
         client = MagicMock()
-        client.describe_images.side_effect = _client_error("AccessDeniedException")
+        client.describe_images.side_effect = client_error("AccessDeniedException")
 
         with pytest.raises(ClientError):
             self._describe_tag(client)
@@ -1878,9 +1896,9 @@ class TestEcrInventory:
             client.get_lifecycle_policy.side_effect = lambda *, repositoryName: (
                 {"lifecyclePolicyText": '{"rules": [1]}'}
                 if repositoryName == f"{_PROJECT}/zeta"
-                else (_ for _ in ()).throw(_client_error("LifecyclePolicyNotFoundException"))
+                else (_ for _ in ()).throw(client_error("LifecyclePolicyNotFoundException"))
             )
-            client.get_repository_policy.side_effect = _client_error(
+            client.get_repository_policy.side_effect = client_error(
                 "RepositoryPolicyNotFoundException"
             )
             client.batch_get_image.return_value = {
@@ -2865,7 +2883,7 @@ class TestEcrCleanup:
             "arn": f"arn:aws:ecr:{_REGION}:{_ACCOUNT}:repository/{_PROJECT}/new",
             "registry_id": _ACCOUNT,
             "created_at": "2026-07-17T00:00:00+00:00",
-            "tags": {constants._RUN_STACK_TAG: "run-123"},
+            "tags": {constants.RUN_STACK_TAG: "run-123"},
             "images": [],
         }
 
@@ -2987,7 +3005,7 @@ class TestRetainedKmsScheduling:
             for state in states
         ]
         ctx.session.client.side_effect = lambda service, *, region_name: kms
-        self._tags = {constants._RUN_STACK_TAG: "run-123"} if tags is None else tags
+        self._tags = {constants.RUN_STACK_TAG: "run-123"} if tags is None else tags
         return ctx, kms
 
     def _schedule(self, ctx: Any) -> dict[str, Any]:
@@ -3055,7 +3073,7 @@ class TestRetainedKmsScheduling:
     def test_missing_key_is_recorded_as_absent_and_other_errors_propagate(self) -> None:
         record = self._record()
         ctx, kms = self._environment(records=[record], states=[])
-        kms.describe_key.side_effect = _client_error("NotFoundException")
+        kms.describe_key.side_effect = client_error("NotFoundException")
 
         result = self._schedule(ctx)
 
@@ -3065,7 +3083,7 @@ class TestRetainedKmsScheduling:
         assert record["scheduled"] is True and record["deleted"] is True
         ctx.persist.assert_called_once()
 
-        kms.describe_key.side_effect = _client_error("KMSInternalException")
+        kms.describe_key.side_effect = client_error("KMSInternalException")
         with pytest.raises(ClientError):
             self._schedule(ctx)
 
@@ -3079,7 +3097,7 @@ class TestRetainedKmsScheduling:
         ctx, kms = self._environment(
             records=[self._record()],
             states=["Enabled"],
-            tags={constants._RUN_STACK_TAG: "another-run"},
+            tags={constants.RUN_STACK_TAG: "another-run"},
         )
         with pytest.raises(RuntimeError, match="KMS run ownership changed"):
             self._schedule(ctx)
@@ -3620,7 +3638,7 @@ _LOG_NAME = "gco-live-provider-log"
 _LOG_ARN = f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{_LOG_NAME}"
 _LOG_TOKEN = "a" * 32
 _LOG_AUTHORITY = {
-    constants._RUN_STACK_TAG: "run-123",
+    constants.RUN_STACK_TAG: "run-123",
     constants._LOG_CLEANUP_TOKEN_TAG: _LOG_TOKEN,
 }
 
@@ -3634,7 +3652,7 @@ def _log_identity(
 ) -> dict[str, Any]:
     tags: dict[str, str] = {}
     if run_tag is not None:
-        tags[constants._RUN_STACK_TAG] = run_tag
+        tags[constants.RUN_STACK_TAG] = run_tag
     if token is not None:
         tags[constants._LOG_CLEANUP_TOKEN_TAG] = token
     tags.update(extra_tags or {})
@@ -3660,7 +3678,7 @@ def _log_record(name: str = _LOG_NAME, **overrides: Any) -> dict[str, Any]:
 
 
 def _retryable_observation_error() -> ClientError:
-    return _client_error("ThrottlingException", "retry", "DescribeLogGroups")
+    return client_error("ThrottlingException", message="retry", operation="DescribeLogGroups")
 
 
 class TestLogGroupAdoptionBlockers:
@@ -3673,7 +3691,7 @@ class TestLogGroupAdoptionBlockers:
 
         assert blockers(
             _log_identity(1, run_tag="run-999"), run_id="run-123", cleanup_token=_LOG_TOKEN
-        ) == [f"foreign {constants._RUN_STACK_TAG}='run-999'"]
+        ) == [f"foreign {constants.RUN_STACK_TAG}='run-999'"]
         assert blockers(
             _log_identity(1, token="b" * 32), run_id="run-123", cleanup_token=_LOG_TOKEN
         ) == [f"foreign {constants._LOG_CLEANUP_TOKEN_TAG}"]
@@ -3888,8 +3906,8 @@ class TestLogGroupConvergence:
     def test_delete_racing_with_absence_still_converges(self) -> None:
         original = _log_identity(1_750_000_000_000)
         environment = self._environment([original, original, original, None, None, None])
-        environment["restricted_logs"].delete_log_group.side_effect = _client_error(
-            "ResourceNotFoundException", "gone", "DeleteLogGroup"
+        environment["restricted_logs"].delete_log_group.side_effect = client_error(
+            "ResourceNotFoundException", message="gone", operation="DeleteLogGroup"
         )
 
         outcome, entry = self._converge(environment)
@@ -3909,8 +3927,8 @@ class TestLogGroupConvergence:
     def test_other_delete_failures_propagate_with_the_pre_delete_read_recorded(self) -> None:
         original = _log_identity(1_750_000_000_000)
         environment = self._environment([original, original, original])
-        environment["restricted_logs"].delete_log_group.side_effect = _client_error(
-            "AccessDeniedException", "tag condition failed", "DeleteLogGroup"
+        environment["restricted_logs"].delete_log_group.side_effect = client_error(
+            "AccessDeniedException", message="tag condition failed", operation="DeleteLogGroup"
         )
 
         with pytest.raises(ClientError):

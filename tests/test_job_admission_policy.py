@@ -1,4 +1,25 @@
 """The pure admission checks and the policy object they read.
+`gco/job_admission` — the pure admission checks and the `JobValidationPolicy`
+they read. Pins the round-trip invariant that a `GET /api/v1/policy` document
+reconstructs the policy the cluster actually enforces (two code paths over the
+same attributes, so they can drift), that the extracted functions and the
+`ManifestProcessor` methods delegating to them agree, that a `cdk.json`-sourced
+policy can be stricter than the deployed one because CDK appends project ECR
+hosts at synth time, that the module imports no Kubernetes client, and that
+both submission paths route SageMaker HyperPod workloads the same way
+(`hyperpod_routing`): a Job labelled for the `gco-hyperpod` Kueue queue needs
+no toleration (the fourth #502 release attempt's probe Job was rejected for the
+`nvidia.com/gpu` taint HyperPod nodes do not carry), a Job selecting the nodes
+itself must tolerate `gco.aws/hyperpod` and is rejected naming that taint when
+it does not, another queue stays under the accelerator rule, a manifest only
+some of whose pod specs select HyperPod is not routed, and a TrainJob is routed
+by its runtime patches merged per pod template the way Trainer merges them (the
+selector in one patch and the toleration in another route it; another
+replicated job, or a later patch's other selector, does not). Both paths also
+judge a TrainJob's tolerations on those merged pod templates: a later patch's
+list replaces an earlier one for the same replicated job (so a replaced GPU or
+HyperPod toleration is missing), an empty or null list replaces nothing, and a
+toleration outside the runtime patches reaches no pod.
 
 The load-bearing test here is
 :meth:`TestPolicyDocumentRoundTrip.test_document_round_trips_to_an_identical_policy`.

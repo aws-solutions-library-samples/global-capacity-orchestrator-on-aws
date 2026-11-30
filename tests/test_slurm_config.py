@@ -1,4 +1,21 @@
-"""Tests for gco/slurm_config.py — the Slurm cluster block (``helm.slurm``).
+"""`gco/slurm_config.py`, the Slurm cluster block (`cdk.json` `helm.slurm`):
+the shipped defaults (off; a default CPU partition and a single-GPU partition
+scaling from zero, a disabled EFA template) copied rather than shared,
+partition merging over the shipped definitions, every validation error named
+(unknown keys at every level, types and bounds, Slurm time limits, feature
+names, node-pool/accelerator coherence, exactly one default partition,
+operator-owned `slurm_conf`/`slurmdbd_conf` keys, the external accounting
+database contract, cron schedules), the deployment-wide coherence checks
+(autoscaling needs `cluster_observability` and metrics, `storage.scratch: fsx`
+needs FSx, partitions must fit the `gco-jobs` quota per container and at
+`max_nodes`), the derived views, the chart values the regional stack hands the
+installer (NodeSets with pod resources, tolerations, node pool and
+capacity-type selectors, partition lines, gres/cgroup config files, the
+slurm.conf layers, accounting in-cluster or external, the ClusterIP login set,
+EFS home and FSx scratch mounts, one KEDA `ScaledObject` per autoscaled
+partition with the two Prometheus triggers) and the kubectl-applier
+replacements, plus the config loader wiring (absent block, construction-time
+failure, quota/observability/FSx inputs, getter revalidation).
 
 The module is the single source of the block's shape: the config loader, the
 regional stack, the kubectl-applier manifests, the ``gco slurm`` CLI and the

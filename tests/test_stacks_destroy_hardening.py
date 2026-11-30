@@ -1,4 +1,15 @@
-"""Tests for the destroy/deploy hardening in cli/stacks.py.
+"""Tests for the destroy/deploy hardening in cli/stacks/. State-aware deploy
+verification: a cdk-success deploy is reconciled against the live
+CloudFormation status, so a silent `*_ROLLBACK_COMPLETE` reads as failure while
+`CREATE_COMPLETE` / `UPDATE_COMPLETE` pass, an unknown `None` leaves cdk's
+verdict intact, and `--all` skips the per-stack check. Orphaned-ENI sweep:
+`_classify_orphaned_eni` buckets by `InterfaceType` / description ([Global
+Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html)
+/ ELB / EKS / other), `_summarize_orphaned_enis` counts per category and
+deletes only detached, non-service-managed interfaces (service-managed GA/ELB
+ENIs are reported, not fought), `_print_orphaned_eni_summary` renders the
+friendly report, and the public `cleanup_orphaned_network_interfaces` iterates
+regional stacks only. Every AWS call is mocked.
 
 Two behaviours land here:
 
@@ -27,6 +38,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from tests._aws import client_error
+
 
 class TestDeploySuccessStateVerification:
     """deploy() reconciles a cdk 'success' against the real CloudFormation status."""
@@ -38,7 +51,7 @@ class TestDeploySuccessStateVerification:
         config.global_region = "us-east-2"
         get_status = MagicMock(return_value=cfn_status)
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -94,7 +107,7 @@ class TestDeployFailureReconcileWaitsForSettle:
         config.global_region = "us-east-2"
         get_status = MagicMock(side_effect=list(status_sequence))
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_run_cdk") as mock_run,
@@ -173,7 +186,7 @@ class TestWaitForStackSettle:
 
         config = MagicMock()
         config.global_region = "us-east-2"
-        with patch("cli.stacks._detect_container_runtime", return_value="docker"):
+        with patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"):
             return StackManager(config)
 
     def test_returns_terminal_immediately_without_sleeping(self):
@@ -2849,13 +2862,11 @@ class TestRoleInstanceProfileDetach:
         assert "the profile is kept" in capsys.readouterr().out
 
     def test_missing_stacks_roles_and_profiles_are_quiet_and_other_errors_recorded(self) -> None:
-        def cfn_error(code, message):
-            return ClientError({"Error": {"Code": code, "Message": message}}, "ListStackResources")
 
         cfn = MagicMock()
         stack_pages = {
-            "gco-us-east-1": cfn_error(
-                "ValidationError", "Stack with id gco-us-east-1 does not exist"
+            "gco-us-east-1": client_error(
+                "ValidationError", message="Stack with id gco-us-east-1 does not exist"
             ),
             "gco-us-west-2": [
                 {
@@ -2879,14 +2890,11 @@ class TestRoleInstanceProfileDetach:
 
         cfn.get_paginator.return_value.paginate.side_effect = paginate
 
-        def iam_error(code):
-            return ClientError({"Error": {"Code": code, "Message": code}}, "op")
-
         def list_profiles(RoleName):
             if RoleName == "gone-role":
-                raise iam_error("NoSuchEntity")
+                raise client_error("NoSuchEntity")
             if RoleName == "denied-role":
-                raise iam_error("AccessDenied")
+                raise client_error("AccessDenied")
             return [{"InstanceProfiles": [{"InstanceProfileName": f"{RoleName}-profile"}]}]
 
         iam = MagicMock()
@@ -2894,8 +2902,8 @@ class TestRoleInstanceProfileDetach:
 
         def remove(InstanceProfileName, RoleName):
             if RoleName == "racing-role":
-                raise iam_error("NoSuchEntity")
-            raise iam_error("LimitExceeded")
+                raise client_error("NoSuchEntity")
+            raise client_error("LimitExceeded")
 
         iam.remove_role_from_instance_profile.side_effect = remove
 

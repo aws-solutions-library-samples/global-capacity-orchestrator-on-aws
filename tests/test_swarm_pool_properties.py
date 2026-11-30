@@ -1,4 +1,10 @@
-"""Property-based tests for the swarm iteration-pool accounting.
+"""Property-based tests for the swarm iteration-pool accounting. Hypothesis
+property tests for the swarm iteration-pool accounting: under arbitrary
+admission-gated interleavings of spawn, settle, and respawn operations the
+remaining balance never goes negative, reserved plus consumed never exceed the
+pool, consumption is monotonic, and settled entries hold no reservation; plus
+an exactness property that settling frees precisely the unconsumed part of a
+reservation.
 
 The pool contract: every spawn reserves the child's iteration budget,
 settling a terminal child folds actual consumption in and refunds the
@@ -16,16 +22,12 @@ after every single step:
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.swarm import (
+from gco_mcp.mission.swarm import (
     compute_pool_balance,
     respawn_entry,
     settle_entry,

@@ -1790,7 +1790,7 @@ def _regional_shared_removal_policy() -> str:
     """The configured regional-shared teardown policy, read tolerantly.
 
     Mirrors the synth-time read of ``cdk.json::regional_shared_bucket.
-    removal_policy`` in ``gco/stacks/regional_stack.py`` so ``gco storage
+    removal_policy`` in ``gco/stacks/regional/buckets.py`` so ``gco storage
     s3-inventory`` reports the policy the next deploy will apply. The
     inventory is a read-only report, so unlike synthesis (which fails
     loudly on an invalid value) this degrades to the shipped default

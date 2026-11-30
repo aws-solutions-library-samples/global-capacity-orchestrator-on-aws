@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-18T16:59:04Z">
-        <meta name="gco-source-commit" content="3d3ba1381c5c16d0c44942f3b542591f571c3f1f">
-        <meta name="gco-flow-digest" content="d00b8d43018b7cd6">
+        <meta name="gco-source-digest" content="97bc0b2a09802a9f7b7597f0b58e926f7add6c08b242384b13e9f5d6b2b0a90a">
         <title>Global queue lifecycle transition (lease, status, and Kubernetes UID fencing)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,135 +206,135 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2456=>operation: 'Apply one fenced compare-and-set lifecycle transition.\n\n        ``None`` means another actor won the race or the caller lost its lease.\n        Terminal records are immutable because the transition matrix has no\n        outgoing terminal edges.\n        '
-op2458=>operation: expected = expected_status.value if isinstance(expected_status, JobStatus) else expected_status
-op2460=>operation: destination = status.value if isinstance(status, JobStatus) else status
-cond2463=>operation: raise ValueError(f'Invalid job transition: {expected} -> {destination}') if  destination not in _ALLOWED_JOB_TRANSITIONS.get(expected, frozenset())
-cond2474=>condition: if workload_not_created is not None
-cond2479=>operation: raise ValueError('workload_not_created proof must be exactly true') if  workload_not_created is not True
-cond2490=>operation: raise ValueError('workload_not_created proof is valid only from the applying state') if  expected != JobStatus.APPLYING.value
-cond2501=>operation: raise ValueError('workload_not_created proof is valid only for failed jobs') if  destination != JobStatus.FAILED.value
-cond2512=>operation: raise ValueError('workload_not_created proof cannot accompany Kubernetes identity') if  any((k8s_job_name, k8s_job_namespace, k8s_job_uid))
-op2525=>operation: item = self._get_raw_job(job_id)
-cond2528=>condition: if item is None or item.get('status') != expected or item.get('target_region') != target_region
-io2535=>inputoutput: output: None
-e2533=>end: end function return
-cond2542=>operation: raise ValueError('workload_not_created proof requires a record without Kubernetes identity') if  workload_not_created is True and any((attribute in item for attribute in ('k8s_job_name', 'k8s_job_namespace', 'k8s_job_uid')))
-op2552=>operation: claim_is_required = expected in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value}
-cond2555=>condition: if claim_is_required
-cond2560=>operation: raise ValueError(f'Transition from {expected} requires complete claim fencing') if  claimed_by is None or claim_token is None or claim_generation is None
-cond2571=>condition: if item.get('claimed_by') != claimed_by or item.get('claim_token') != claim_token or int(item.get('claim_generation', -1)) != claim_generation
-io2578=>inputoutput: output: None
-e2576=>end: end function return
-cond2588=>condition: if expected_k8s_uid is not None and str(item.get('k8s_job_uid') or '') != str(expected_k8s_uid)
-io2595=>inputoutput: output: None
-e2593=>end: end function return
-op2601=>operation: now = _utc_now_iso()
-op2603=>operation: priority_sort = str(item.get('priority_sort') or self._priority_sort_key(self._legacy_priority(item), str(item.get('submitted_at') or item.get('updated_at') or now), job_id))
-op2605=>operation: work_sort = str(item.get('lease_expires_at') or priority_sort) if destination in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value} else priority_sort
-op2607=>operation: update_parts = ['#status = :destination', 'region_status = :region_status', 'priority_sort = :priority_sort', 'work_sort = :work_sort', 'updated_at = :now', 'status_history = :history']
-op2609=>operation: remove_parts: list[str] = []
-op2611=>operation: values: dict[str, Any] = {':destination': destination, ':expected': expected, ':region_status': self._region_status(target_region, destination), ':priority_sort': priority_sort, ':work_sort': work_sort, ':target_region': target_region, ':now': now, ':expected_updated_at': item.get('updated_at'), ':history': self._history_with(item, status=destination, timestamp=now, message=message, error=error)}
-op2613=>operation: conditions = ['attribute_exists(job_id)', '#status = :expected', 'target_region = :target_region', 'updated_at = :expected_updated_at']
-cond2616=>condition: if claim_is_required
-sub2620=>subroutine: conditions.extend(['claimed_by = :claimed_by', 'claim_token = :claim_token', 'claim_generation = :generation', 'lease_expires_at > :now'])
-sub2622=>subroutine: values.update({':claimed_by': claimed_by, ':claim_token': claim_token, ':generation': claim_generation})
-cond2628=>condition: if expected_k8s_uid is not None
-sub2632=>subroutine: conditions.append('k8s_job_uid = :expected_k8s_uid')
-op2634=>operation: values[':expected_k8s_uid'] = expected_k8s_uid
-cond2640=>condition: if workload_not_created is True
-sub2644=>subroutine: update_parts.append('workload_not_created = :workload_not_created')
-op2646=>operation: values[':workload_not_created'] = True
-sub2648=>subroutine: conditions.extend(['attribute_not_exists(workload_not_created)', 'attribute_not_exists(k8s_job_name)', 'attribute_not_exists(k8s_job_namespace)', 'attribute_not_exists(k8s_job_uid)'])
-cond2654=>condition: for attribute, value, placeholder in (('k8s_job_name', k8s_job_name, ':k8s_job_name'), ('k8s_job_namespace', k8s_job_namespace, ':k8s_job_namespace'), ('k8s_job_uid', k8s_job_uid, ':k8s_job_uid'))
-cond2659=>condition: if value
-sub2663=>subroutine: update_parts.append(f'{attribute} = {placeholder}')
-op2665=>operation: values[placeholder] = value
-cond2673=>condition: if error
-sub2677=>subroutine: update_parts.append('error_message = :error')
-op2679=>operation: values[':error'] = error
-cond2696=>operation: update_parts.append('completed_at = :now') if  destination in _TERMINAL_JOB_STATUSES
-cond2707=>operation: remove_parts.extend(['claimed_by', 'claim_token', 'lease_expires_at']) if  destination not in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value}
-op2717=>operation: update_expression = 'SET ' + ', '.join(update_parts)
-cond2720=>operation: update_expression += ' REMOVE ' + ', '.join(dict.fromkeys(remove_parts)) if  remove_parts
-op2731=>operation: response = self._table.update_item(Key={'job_id': job_id}, UpdateExpression=update_expression, ConditionExpression=' AND '.join(conditions), ExpressionAttributeNames={'#status': 'status'}, ExpressionAttributeValues=values, ReturnValues='ALL_NEW')
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Apply one fenced compare-and-set lifecycle transition.\n\n        ``None`` means another actor won the race or the caller lost its lease.\n        Terminal records are immutable because the transition matrix has no\n        outgoing terminal edges.\n        '
+op4=>operation: expected = expected_status.value if isinstance(expected_status, JobStatus) else expected_status
+op6=>operation: destination = status.value if isinstance(status, JobStatus) else status
+cond9=>operation: raise ValueError(f'Invalid job transition: {expected} -> {destination}') if  destination not in _ALLOWED_JOB_TRANSITIONS.get(expected, frozenset())
+cond20=>condition: if workload_not_created is not None
+cond25=>operation: raise ValueError('workload_not_created proof must be exactly true') if  workload_not_created is not True
+cond36=>operation: raise ValueError('workload_not_created proof is valid only from the applying state') if  expected != JobStatus.APPLYING.value
+cond47=>operation: raise ValueError('workload_not_created proof is valid only for failed jobs') if  destination != JobStatus.FAILED.value
+cond58=>operation: raise ValueError('workload_not_created proof cannot accompany Kubernetes identity') if  any((k8s_job_name, k8s_job_namespace, k8s_job_uid))
+op71=>operation: item = self._get_raw_job(job_id)
+cond74=>condition: if item is None or item.get('status') != expected or item.get('target_region') != target_region
+io81=>inputoutput: output: None
+e79=>end: end function return
+cond88=>operation: raise ValueError('workload_not_created proof requires a record without Kubernetes identity') if  workload_not_created is True and any((attribute in item for attribute in ('k8s_job_name', 'k8s_job_namespace', 'k8s_job_uid')))
+op98=>operation: claim_is_required = expected in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value}
+cond101=>condition: if claim_is_required
+cond106=>operation: raise ValueError(f'Transition from {expected} requires complete claim fencing') if  claimed_by is None or claim_token is None or claim_generation is None
+cond117=>condition: if item.get('claimed_by') != claimed_by or item.get('claim_token') != claim_token or int(item.get('claim_generation', -1)) != claim_generation
+io124=>inputoutput: output: None
+e122=>end: end function return
+cond134=>condition: if expected_k8s_uid is not None and str(item.get('k8s_job_uid') or '') != str(expected_k8s_uid)
+io141=>inputoutput: output: None
+e139=>end: end function return
+op147=>operation: now = _utc_now_iso()
+op149=>operation: priority_sort = str(item.get('priority_sort') or self._priority_sort_key(self._legacy_priority(item), str(item.get('submitted_at') or item.get('updated_at') or now), job_id))
+op151=>operation: work_sort = str(item.get('lease_expires_at') or priority_sort) if destination in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value} else priority_sort
+op153=>operation: update_parts = ['#status = :destination', 'region_status = :region_status', 'priority_sort = :priority_sort', 'work_sort = :work_sort', 'updated_at = :now', 'status_history = :history']
+op155=>operation: remove_parts: list[str] = []
+op157=>operation: values: dict[str, Any] = {':destination': destination, ':expected': expected, ':region_status': self._region_status(target_region, destination), ':priority_sort': priority_sort, ':work_sort': work_sort, ':target_region': target_region, ':now': now, ':expected_updated_at': item.get('updated_at'), ':history': self._history_with(item, status=destination, timestamp=now, message=message, error=error)}
+op159=>operation: conditions = ['attribute_exists(job_id)', '#status = :expected', 'target_region = :target_region', 'updated_at = :expected_updated_at']
+cond162=>condition: if claim_is_required
+sub166=>subroutine: conditions.extend(['claimed_by = :claimed_by', 'claim_token = :claim_token', 'claim_generation = :generation', 'lease_expires_at > :now'])
+sub168=>subroutine: values.update({':claimed_by': claimed_by, ':claim_token': claim_token, ':generation': claim_generation})
+cond174=>condition: if expected_k8s_uid is not None
+sub178=>subroutine: conditions.append('k8s_job_uid = :expected_k8s_uid')
+op180=>operation: values[':expected_k8s_uid'] = expected_k8s_uid
+cond186=>condition: if workload_not_created is True
+sub190=>subroutine: update_parts.append('workload_not_created = :workload_not_created')
+op192=>operation: values[':workload_not_created'] = True
+sub194=>subroutine: conditions.extend(['attribute_not_exists(workload_not_created)', 'attribute_not_exists(k8s_job_name)', 'attribute_not_exists(k8s_job_namespace)', 'attribute_not_exists(k8s_job_uid)'])
+cond200=>condition: for attribute, value, placeholder in (('k8s_job_name', k8s_job_name, ':k8s_job_name'), ('k8s_job_namespace', k8s_job_namespace, ':k8s_job_namespace'), ('k8s_job_uid', k8s_job_uid, ':k8s_job_uid'))
+cond205=>condition: if value
+sub209=>subroutine: update_parts.append(f'{attribute} = {placeholder}')
+op211=>operation: values[placeholder] = value
+cond219=>condition: if error
+sub223=>subroutine: update_parts.append('error_message = :error')
+op225=>operation: values[':error'] = error
+cond242=>operation: update_parts.append('completed_at = :now') if  destination in _TERMINAL_JOB_STATUSES
+cond253=>operation: remove_parts.extend(['claimed_by', 'claim_token', 'lease_expires_at']) if  destination not in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value}
+op263=>operation: update_expression = 'SET ' + ', '.join(update_parts)
+cond266=>operation: update_expression += ' REMOVE ' + ', '.join(dict.fromkeys(remove_parts)) if  remove_parts
+op277=>operation: response = self._table.update_item(Key={'job_id': job_id}, UpdateExpression=update_expression, ConditionExpression=' AND '.join(conditions), ExpressionAttributeNames={'#status': 'status'}, ExpressionAttributeValues=values, ReturnValues='ALL_NEW')
 return self._parse_job_item(response.get('Attributes', {}))
-cond2730=>condition: exception raised?
-cond2733=>condition: except ClientError as transition_error
-cond2738=>condition: if self._is_conditional_failure(transition_error)
-io2745=>inputoutput: output: None
-e2743=>end: end function return
-sub2751=>subroutine: logger.error('Failed to transition job %s: %s', job_id, transition_error)
-sub2753=>subroutine: raise
-cond2684=>operation: remove_parts.append('error_message') if  destination != JobStatus.FAILED.value
+cond276=>condition: exception raised?
+cond279=>condition: except ClientError as transition_error
+cond284=>condition: if self._is_conditional_failure(transition_error)
+io291=>inputoutput: output: None
+e289=>end: end function return
+sub297=>subroutine: logger.error('Failed to transition job %s: %s', job_id, transition_error)
+sub299=>subroutine: raise
+cond230=>operation: remove_parts.append('error_message') if  destination != JobStatus.FAILED.value
 
-op2456->op2458
-op2458->op2460
-op2460->cond2463
-cond2463->cond2474
-cond2474(yes)->cond2479
-cond2479->cond2490
-cond2490->cond2501
-cond2501->cond2512
-cond2512->op2525
-op2525->cond2528
-cond2528(yes)->io2535
-io2535->e2533
-cond2528(no)->cond2542
-cond2542->op2552
-op2552->cond2555
-cond2555(yes)->cond2560
-cond2560->cond2571
-cond2571(yes)->io2578
-io2578->e2576
-cond2571(no)->cond2588
-cond2588(yes)->io2595
-io2595->e2593
-cond2588(no)->op2601
-op2601->op2603
-op2603->op2605
-op2605->op2607
-op2607->op2609
-op2609->op2611
-op2611->op2613
-op2613->cond2616
-cond2616(yes)->sub2620
-sub2620->sub2622
-sub2622->cond2628
-cond2628(yes)->sub2632
-sub2632->op2634
-op2634->cond2640
-cond2640(yes)->sub2644
-sub2644->op2646
-op2646->sub2648
-sub2648->cond2654
-cond2654(yes)->cond2659
-cond2659(yes)->sub2663
-sub2663->op2665
-op2665->cond2654
-cond2659(no)->cond2654
-cond2654(no)->cond2673
-cond2673(yes)->sub2677
-sub2677->op2679
-op2679->cond2696
-cond2696->cond2707
-cond2707->op2717
-op2717->cond2720
-cond2720->op2731
-op2731->cond2730
-cond2730(yes)->cond2733
-cond2733(yes)->cond2738
-cond2738(yes)->io2745
-io2745->e2743
-cond2738(no)->sub2751
-sub2751->sub2753
-cond2673(no)->cond2684
-cond2684->cond2696
-cond2640(no)->cond2654
-cond2628(no)->cond2640
-cond2616(no)->cond2628
-cond2555(no)->cond2588
-cond2474(no)->op2525
+op2->op4
+op4->op6
+op6->cond9
+cond9->cond20
+cond20(yes)->cond25
+cond25->cond36
+cond36->cond47
+cond47->cond58
+cond58->op71
+op71->cond74
+cond74(yes)->io81
+io81->e79
+cond74(no)->cond88
+cond88->op98
+op98->cond101
+cond101(yes)->cond106
+cond106->cond117
+cond117(yes)->io124
+io124->e122
+cond117(no)->cond134
+cond134(yes)->io141
+io141->e139
+cond134(no)->op147
+op147->op149
+op149->op151
+op151->op153
+op153->op155
+op155->op157
+op157->op159
+op159->cond162
+cond162(yes)->sub166
+sub166->sub168
+sub168->cond174
+cond174(yes)->sub178
+sub178->op180
+op180->cond186
+cond186(yes)->sub190
+sub190->op192
+op192->sub194
+sub194->cond200
+cond200(yes)->cond205
+cond205(yes)->sub209
+sub209->op211
+op211->cond200
+cond205(no)->cond200
+cond200(no)->cond219
+cond219(yes)->sub223
+sub223->op225
+op225->cond242
+cond242->cond253
+cond253->op263
+op263->cond266
+cond266->op277
+op277->cond276
+cond276(yes)->cond279
+cond279(yes)->cond284
+cond284(yes)->io291
+io291->e289
+cond284(no)->sub297
+sub297->sub299
+cond219(no)->cond230
+cond230->cond242
+cond186(no)->cond200
+cond174(no)->cond186
+cond162(no)->cond174
+cond101(no)->cond134
+cond20(no)->op71
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -346,18 +344,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-18T16:59:04Z -->
-        <!-- Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-18T16:59:04Z">2026-11-18T16:59:04Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>3d3ba1381c5c16d0c44942f3b542591f571c3f1f</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>d00b8d43018b7cd6</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

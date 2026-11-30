@@ -15,6 +15,8 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
+from gco.stacks.default_images import default_image
+
 from ._image_uri import aws_url_suffix
 from .aws_client import get_aws_client
 from .cluster_ui import kubectl_server_flags
@@ -133,7 +135,7 @@ def _helper_pod_manifest(
             "containers": [
                 {
                     "name": "helper",
-                    "image": "busybox:1.38.0",
+                    "image": default_image("busybox"),
                     "command": ["sleep", "300"],
                     "resources": {
                         "requests": {"cpu": "50m", "memory": "64Mi"},

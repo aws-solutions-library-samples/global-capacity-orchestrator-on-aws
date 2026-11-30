@@ -1,6 +1,7 @@
 # Lambda Functions
 
-[AWS Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) functions that power GCO's infrastructure layer. These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stacks and handle cluster operations, API routing, security, and cross-region coordination.
+[AWS Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) functions that power GCO's infrastructure layer.
+These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stacks and handle cluster operations, API routing, security, and cross-region coordination.
 
 ## Table of Contents
 
@@ -62,14 +63,29 @@ invocation in AWS; the image Lambdas' `integration:docker:*` jobs import their
 handlers inside the built images. To run it locally you need Docker or Finch:
 `CDK_DOCKER=finch python3 .github/scripts/verify_lambda_imports.py`.
 
+A handler cannot import code from another Lambda's directory, so a module
+that several handlers import is checked in next to each of them. Each copy is
+byte-identical to its canonical file (`lambda/proxy-shared/proxy_utils.py`,
+`lambda/tls-shared/backend_tls.py` or `gco/eks_bearer_token.py`), and
+`LAMBDA_SHARED_SOURCE_TARGETS` in `gco/lambda_shared_sources.py` lists the
+copies of each. Edit the canonical file, then run
+`python -m gco.lambda_shared_sources --write`.
+`tests/test_lambda_shared_sources.py` fails while a copy differs, and
+`gco stacks deploy` refreshes the copies before it packages the Lambdas. To
+share a new module, follow
+[Shared Lambda Sources](../CONTRIBUTING.md#shared-lambda-sources) in
+CONTRIBUTING.md.
+
 The three builds that install dependencies, `kubectl-applier-simple` and the two
 container images, install their `requirements.txt` with the repository's
 `requirements-lock.txt` as a constraints file, as the service images do:
 `requirements.txt` pins a Lambda's direct dependencies and the lock pins every
 indirect one, so what deploys is the graph the lock records and its scans cover.
 Every package a `requirements.txt` pins must therefore be in the lock at the
-same version (`tests/test_dependency_pin_consistency.py`). The lock is an input
-of all three builds, and a change to it rebuilds them:
+same version (`tests/test_dependency_pin_consistency.py`); after regenerating
+the lock, `python scripts/sync_lambda_requirements.py --write` copies the
+versions into every `lambda/*/requirements.txt`. The lock is an input of all
+three builds, and a change to it rebuilds them:
 
 - `kubectl-applier-simple`: pip reads the lock from the repository root (it is
   not copied into the package), and the CLI's build manifest records the
@@ -77,7 +93,10 @@ of all three builds, and a change to it rebuilds them:
   (`source_digest`). Keeping them apart keeps a build current for an earlier
   release's CLI, which reads only `source_digest`: during `gco upgrade` that
   CLI and this release's CDK app both prepare the packages, and they must
-  agree on which build is current.
+  agree on which build is current. For the same reason the package's copy of
+  `eks_bearer_token.py` is not in `source_digest`: the build is stale while
+  that copy differs from the one in `lambda/kubectl-applier-simple/`
+  (`_CdkAssetSpec.copied_files` in `cli/stacks/assets.py`).
 - `helm-installer`: the CLI copies the lock into `helm-installer-build`, the
   Docker context the regional stack builds the image from.
 - `tls-certificate-manager`: the image builds from the repository root, like
@@ -88,14 +107,15 @@ of all three builds, and a change to it rebuilds them:
 
 The `kubectl-applier-simple` Lambda requires a build step to package dependencies.
 `gco stacks deploy` runs it automatically (`StackManager._build_kubectl_lambda`
-in `cli/stacks.py`); this is the equivalent by hand, pinned by the package's
+in `cli/stacks/asset_builds.py`); this is the equivalent by hand, pinned by the package's
 `requirements.txt` and the lock, and built for the Lambda platform rather than
 your laptop's:
 
 ```bash
 rm -rf lambda/kubectl-applier-simple-build
 mkdir -p lambda/kubectl-applier-simple-build
-cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/requirements.txt lambda/kubectl-applier-simple-build/
+cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/eks_bearer_token.py \
+  lambda/kubectl-applier-simple/requirements.txt lambda/kubectl-applier-simple-build/
 cp -r lambda/kubectl-applier-simple/manifests lambda/kubectl-applier-simple-build/
 python3 -m pip install -r lambda/kubectl-applier-simple/requirements.txt \
   -c requirements-lock.txt \
@@ -167,6 +187,5 @@ charted handler; this README deliberately does not repeat it. Open the
 interactive HTML pages for pan/zoom/SVG export; the PNGs are static snapshots
 for GitHub's web viewer where JavaScript can't run.
 
-Regenerate through the
-[canonical two-commit diagram workflow](../diagrams/README.md#quick-reference)
-after editing a handler's control flow.
+Regenerate with `python diagrams/generate.py --code-only` after editing a
+charted handler (see the [quick reference](../diagrams/README.md#quick-reference)).

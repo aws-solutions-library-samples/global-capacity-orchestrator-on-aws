@@ -1,4 +1,10 @@
-"""The ``hyperpod`` cdk.json block: shape, defaults, overrides, derived views, tokens.
+"""The `hyperpod` cdk.json block (`gco/hyperpod_config.py`): defaults, every
+validation rule by name (ml.* instance types, deep health check types, Training
+Plan ARNs, Kueue quota quantities, unique group names), the run-scoped
+`hyperpod_overrides` context, the node labels/taint/toleration, the per-Region
+health-monitoring agent image, the `{{HYPERPOD_*}}` replacements, and the
+`ConfigLoader` wiring (`hyperpod_regions` overlays,
+`feature_enabled_overrides=hyperpod`)
 
 Every rule :mod:`gco.hyperpod_config` enforces is pinned here, plus the
 loader wiring (``hyperpod_regions`` overlays, ``hyperpod_overrides`` and the

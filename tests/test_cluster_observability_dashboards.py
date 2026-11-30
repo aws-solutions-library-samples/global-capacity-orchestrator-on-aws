@@ -1,6 +1,9 @@
 """
 Tests for the curated Grafana dashboard ConfigMaps
 (lambda/kubectl-applier-simple/manifests/post-helm-grafana-dashboards.yaml).
+The curated Grafana dashboard ConfigMaps — four dashboards, the
+`grafana_dashboard` sidecar label, the observability gate annotation, valid
+dashboard JSON, and the UPPER_SNAKE-only placeholder guard.
 
 The kube-prometheus-stack Grafana sidecar imports any ConfigMap in the cluster
 carrying the ``grafana_dashboard: "1"`` label, so these tests assert that the

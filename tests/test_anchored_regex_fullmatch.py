@@ -1,4 +1,10 @@
 """Guardrail: a ``^...$`` pattern must check a whole value with ``fullmatch``.
+Walks every authored Python tree and fails on a `.match()` call, or `re.match`,
+with a pattern anchored `^...$`: Python's `$` also matches before a trailing
+newline, so such a validator accepts `"us-east-1\\n"`. Whole-value checks use
+`fullmatch` (the shared AWS Region rule is `gco/aws_names.py`); each remaining
+`.match()` site parses lines that hold no newline and is listed with its
+reason, and a listed site that no longer exists fails too.
 
 In Python ``$`` matches at the end of the string and also just before a
 trailing newline, so ``re.compile(r"^[a-z]+$").match("abc\\n")`` succeeds. A

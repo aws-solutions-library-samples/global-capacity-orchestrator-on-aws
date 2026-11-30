@@ -20,87 +20,11 @@ import aws_cdk as cdk
 from aws_cdk import assertions
 
 from gco.stacks.global_stack import GCOGlobalStack
-
-
-# Re-use the mock ConfigLoader pattern from tests/test_cdk_stacks.py so this
-# test file stays self-contained and doesn't require a real cdk.json.
-class MockConfigLoader:
-    """Minimal ConfigLoader stub sufficient for GCOGlobalStack synthesis."""
-
-    def __init__(self, app=None):
-        pass
-
-    def get_regional_persistent_bucket_config(self):
-        """Off, as for a cdk.json without the block, so templates match the stack's own tests."""
-        return {"enabled": False, "expiration_days": None}
-
-    def get_project_name(self):
-        return "gco-test"
-
-    def get_regions(self):
-        return ["us-east-1"]
-
-    def get_global_region(self):
-        return "us-east-2"
-
-    def get_monitoring_region(self):
-        return "us-east-2"
-
-    def get_tags(self):
-        return {"Environment": "test", "Project": "gco"}
-
-    def get_global_accelerator_config(self):
-        return {
-            "name": "gco-test-accelerator",
-            "health_check_grace_period": 30,
-            "health_check_interval": 30,
-            "health_check_timeout": 5,
-            "health_check_path": "/api/v1/health",
-        }
-
-    def get_capacity_history_enabled(self):
-        return False
-
-    def get_capacity_history_config(self):
-        return {
-            "enabled": False,
-            "retention_days": 90,
-            "poll_interval_minutes": 15,
-            "watch_instance_types": ["g5.xlarge", "p5.48xlarge"],
-            "enabled_regions": [],
-        }
-
-    def get_mission_memory_enabled(self):
-        return False
-
-    def get_mission_memory_config(self):
-        return {
-            "enabled": False,
-            "retention_days": 365,
-            "dimensions": 1024,
-            "distance_function": "COSINE",
-            "top_k": 3,
-        }
-
-    def get_vector_store_enabled(self):
-        return False
-
-    def get_vector_store_config(self):
-        return {
-            "enabled": False,
-            "dimensions": 1024,
-            "distance_function": "COSINE",
-            "embedding_model_id": "amazon.titan-embed-text-v2:0",
-            "replica_regions": [],
-            "corpus_prefix": "vector-corpus/",
-        }
-
-    def get_vector_store_replica_regions(self):
-        return [region for region in self.get_regions() if region != self.get_global_region()]
+from tests._config_fakes import GlobalStackConfigLoader
 
 
 def _synth(app: cdk.App, construct_id: str = "test-global-stack") -> assertions.Template:
-    stack = GCOGlobalStack(app, construct_id, config=MockConfigLoader(app))
+    stack = GCOGlobalStack(app, construct_id, config=GlobalStackConfigLoader(app))
     return assertions.Template.from_stack(stack)
 
 

@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-11-19T00:26:15Z">
-        <meta name="gco-source-commit" content="b6581899649d40769798e294f2ea42237f493c03">
-        <meta name="gco-flow-digest" content="8607976ef3b9400b">
+        <meta name="gco-source-digest" content="6bdb28e95fea67ff726d02bc1f068712489a3718774c7e39a0d6272796e05071">
         <title>Mission criteria scaffolder (Bedrock sampling + retry + autofix pipeline)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,70 +206,70 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2164=>operation: 'Drive a sampling backend to produce a validated criteria list.\n\n    Builds the prompt, calls ``backend.sample(prompt_str)``, parses\n    the JSON, validates through :func:`validate_criteria`, and on\n    rejection retries up to ``retries`` times with feedback. Returns\n    the validated list (with private ``_parsed_ast`` keys stripped so\n    the result is JSON-safe). Raises :class:`ScaffoldSamplingError`\n    when every attempt was rejected, and propagates\n    :class:`gco.bedrock.BedrockFTUFormNotAcceptedError` unwrapped so a\n    missing Anthropic first-time-use form is reported rather than\n    silently downgraded to deterministic criteria.\n\n    The backend is duck-typed against the ``SamplingBackend`` protocol\n    on purpose — tests can substitute a stub object whose ``sample``\n    method returns canned strings without bringing in a transport.\n    '
-op2166=>operation: feedback: str | None = None
-op2168=>operation: last_reason = 'no_attempts'
-cond2171=>condition: for attempt in range(retries + 1)
-op2175=>operation: prompt_str = build_scaffold_prompt(directive, allowlist=allowlist, max_criteria=max_criteria, feedback=feedback)
-op2180=>operation: raw = await _call_backend(backend, prompt_str)
-cond2177=>condition: exception raised?
-cond2182=>condition: except BedrockFTUFormNotAcceptedError
-sub2186=>subroutine: raise
-cond2188=>condition: except Exception as exc
-sub2192=>subroutine: raise ScaffoldSamplingError('transport_error', message=f'sampling backend raised {type(exc).__name__}: {exc}') from exc
-op2200=>operation: parsed = _parse_response(raw)
-cond2197=>condition: exception raised?
-cond2202=>condition: except (ValueError, json.JSONDecodeError) as exc
-op2206=>operation: last_reason = 'json_parse'
-op2208=>operation: feedback = f'Your previous response could not be parsed as a JSON array. Return a single JSON array, no prose, no markdown fences. ({exc})'
-sub2210=>subroutine: continue
-cond2216=>operation: parsed = parsed[:max_criteria] if  len(parsed) > max_criteria
-op2226=>operation: parsed = _normalize_sampled_criteria(parsed)
-op2229=>operation: validated = _validation.validate_criteria(parsed)
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Drive a sampling backend to produce a validated criteria list.\n\n    Builds the prompt, calls ``backend.sample(prompt_str)``, parses\n    the JSON, validates through :func:`validate_criteria`, and on\n    rejection retries up to ``retries`` times with feedback. Returns\n    the validated list (with private ``_parsed_ast`` keys stripped so\n    the result is JSON-safe). Raises :class:`ScaffoldSamplingError`\n    when every attempt was rejected, and propagates\n    :class:`gco.bedrock.BedrockFTUFormNotAcceptedError` unwrapped so a\n    missing Anthropic first-time-use form is reported rather than\n    silently downgraded to deterministic criteria.\n\n    The backend is duck-typed against the ``SamplingBackend`` protocol\n    on purpose — tests can substitute a stub object whose ``sample``\n    method returns canned strings without bringing in a transport.\n    '
+op4=>operation: feedback: str | None = None
+op6=>operation: last_reason = 'no_attempts'
+cond9=>condition: for attempt in range(retries + 1)
+op13=>operation: prompt_str = build_scaffold_prompt(directive, allowlist=allowlist, max_criteria=max_criteria, feedback=feedback)
+op18=>operation: raw = await _call_backend(backend, prompt_str)
+cond15=>condition: exception raised?
+cond20=>condition: except BedrockFTUFormNotAcceptedError
+sub24=>subroutine: raise
+cond26=>condition: except Exception as exc
+sub30=>subroutine: raise ScaffoldSamplingError('transport_error', message=f'sampling backend raised {type(exc).__name__}: {exc}') from exc
+op38=>operation: parsed = _parse_response(raw)
+cond35=>condition: exception raised?
+cond40=>condition: except (ValueError, json.JSONDecodeError) as exc
+op44=>operation: last_reason = 'json_parse'
+op46=>operation: feedback = f'Your previous response could not be parsed as a JSON array. Return a single JSON array, no prose, no markdown fences. ({exc})'
+sub48=>subroutine: continue
+cond54=>operation: parsed = parsed[:max_criteria] if  len(parsed) > max_criteria
+op64=>operation: parsed = _normalize_sampled_criteria(parsed)
+op67=>operation: validated = _validation.validate_criteria(parsed)
 _validate_sampled_criteria_context(validated, directive=directive, allowlist=allowlist)
-cond2228=>condition: exception raised?
-cond2231=>condition: except MissionValidationError as exc
-op2235=>operation: details = exc.details or {}
-op2237=>operation: last_reason = str(details.get('reason') or exc.code)
-op2239=>operation: feedback = f'Your previous response was rejected by the validator. Rejection reason: {last_reason}. Details: {details!r}. Re-emit a corrected JSON array.'
-sub2241=>subroutine: continue
-op2246=>operation: del attempt
-io2251=>inputoutput: output: [{k: v for k, v in entry.items() if not str(k).startswith('_')} for entry in validated]
-e2249=>end: end function return
-sub2256=>subroutine: raise ScaffoldSamplingError(last_reason)
+cond66=>condition: exception raised?
+cond69=>condition: except MissionValidationError as exc
+op73=>operation: details = exc.details or {}
+op75=>operation: last_reason = str(details.get('reason') or exc.code)
+op77=>operation: feedback = f'Your previous response was rejected by the validator. Rejection reason: {last_reason}. Details: {details!r}. Re-emit a corrected JSON array.'
+sub79=>subroutine: continue
+op84=>operation: del attempt
+io89=>inputoutput: output: [{k: v for k, v in entry.items() if not str(k).startswith('_')} for entry in validated]
+e87=>end: end function return
+sub94=>subroutine: raise ScaffoldSamplingError(last_reason)
 
-op2164->op2166
-op2166->op2168
-op2168->cond2171
-cond2171(yes)->op2175
-op2175->op2180
-op2180->cond2177
-cond2177(yes)->cond2182
-cond2182(yes)->sub2186
-cond2182(no)->cond2188
-cond2188(yes)->sub2192
-cond2188(no)->op2200
-op2200->cond2197
-cond2197(yes)->cond2202
-cond2202(yes)->op2206
-op2206->op2208
-op2208->sub2210
-cond2202(no)->cond2216
-cond2216->op2226
-op2226->op2229
-op2229->cond2228
-cond2228(yes)->cond2231
-cond2231(yes)->op2235
-op2235->op2237
-op2237->op2239
-op2239->sub2241
-cond2231(no)->op2246
-op2246->io2251
-io2251->e2249
-cond2228(no)->op2246
-cond2197(no)->cond2216
-cond2177(no)->op2200
-cond2171(no)->sub2256
+op2->op4
+op4->op6
+op6->cond9
+cond9(yes)->op13
+op13->op18
+op18->cond15
+cond15(yes)->cond20
+cond20(yes)->sub24
+cond20(no)->cond26
+cond26(yes)->sub30
+cond26(no)->op38
+op38->cond35
+cond35(yes)->cond40
+cond40(yes)->op44
+op44->op46
+op46->sub48
+cond40(no)->cond54
+cond54->op64
+op64->op67
+op67->cond66
+cond66(yes)->cond69
+cond69(yes)->op73
+op73->op75
+op75->op77
+op77->sub79
+cond69(no)->op84
+op84->io89
+io89->e87
+cond66(no)->op84
+cond35(no)->cond54
+cond15(no)->op38
+cond9(no)->sub94
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -281,18 +279,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-11-19T00:26:15Z -->
-        <!-- Generated from Git commit: b6581899649d40769798e294f2ea42237f493c03 -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-11-19T00:26:15Z">2026-11-19T00:26:15Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>b6581899649d40769798e294f2ea42237f493c03</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>8607976ef3b9400b</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

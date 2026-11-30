@@ -1,6 +1,7 @@
 # KEDA Integration
 
-GCO includes [KEDA](https://keda.sh/) (Kubernetes Event-Driven Autoscaling) for scaling workloads based on external event sources. KEDA is a mandatory platform component (it cannot be disabled) and powers GCO's built-in SQS queue processor as well as GPU-based inference autoscaling.
+GCO includes [KEDA](https://keda.sh/) (Kubernetes Event-Driven Autoscaling) for scaling workloads based on external event sources.
+KEDA is a mandatory platform component (it cannot be disabled) and powers GCO's built-in SQS queue processor as well as GPU-based inference autoscaling.
 
 ## Table of Contents
 
@@ -18,7 +19,8 @@ GCO includes [KEDA](https://keda.sh/) (Kubernetes Event-Driven Autoscaling) for 
 
 ## Overview
 
-KEDA extends Kubernetes with event-driven autoscaling. It can scale Deployments, Jobs, and custom resources from zero to N based on metrics from external systems like SQS, Kafka, [Prometheus](https://prometheus.io/docs/introduction/overview/), CloudWatch, and 60+ other sources.
+KEDA extends Kubernetes with event-driven autoscaling.
+It can scale Deployments, Jobs, and custom resources from zero to N based on metrics from external systems like SQS, Kafka, [Prometheus](https://prometheus.io/docs/introduction/overview/), CloudWatch, and 60+ other sources.
 
 **When to use KEDA:**
 
@@ -83,7 +85,8 @@ spec:
 
 ### ScaledJob
 
-Creates Kubernetes Jobs in response to events (scale-to-zero capable). For SQS, `queueLength` is KEDA's target number of queued messages per active Job; it does **not** mean one worker will receive or drain that many messages:
+Creates Kubernetes Jobs in response to events (scale-to-zero capable).
+For SQS, `queueLength` is KEDA's target number of queued messages per active Job; it does **not** mean one worker will receive or drain that many messages:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -123,7 +126,8 @@ spec:
 
 ## Run the Safe Scaling Example
 
-The shipped example is deliberately a **non-consuming scaler demonstration**, not a queue worker. Its credentialless pod only logs that KEDA created a Job; it contains no SQS receive/delete code and never drains messages.
+The shipped example is deliberately a **non-consuming scaler demonstration**, not a queue worker.
+Its credentialless pod only logs that KEDA created a Job; it contains no SQS receive/delete code and never drains messages.
 
 1. Create a disposable demo queue and synthetic messages.
 2. Grant the KEDA operator read-only queue-metric access to that demo queue.
@@ -135,11 +139,14 @@ kubectl get scaledjob sqs-scaling-observer -n gco-jobs
 kubectl get pods -n gco-jobs -l app=sqs-scaling-observer
 ```
 
-> **Do not point this example at GCO's `JobQueueUrl`.** The example cannot consume or delete messages, so a real submission would remain queued and repeatedly trigger observer Jobs. Use GCO's built-in queue processor for real manifest submissions, or implement a custom consumer that validates and processes a message before acknowledging it.
+> **Do not point this example at GCO's `JobQueueUrl`.**
+> The example cannot consume or delete messages, so a real submission would remain queued and repeatedly trigger observer Jobs.
+> Use GCO's built-in queue processor for real manifest submissions, or implement a custom consumer that validates and processes a message before acknowledging it.
 
 ## Scale Inference on GPU Utilization
 
-GPU utilization is not a native Kubernetes HPA metric (Resource metrics are limited to CPU and memory). GCO routes GPU-based inference autoscaling through KEDA's `aws-cloudwatch` scaler, which reads the per-pod GPU metrics the `amazon-cloudwatch-observability` agent publishes to CloudWatch ContainerInsights.
+GPU utilization is not a native Kubernetes HPA metric (Resource metrics are limited to CPU and memory).
+GCO routes GPU-based inference autoscaling through KEDA's `aws-cloudwatch` scaler, which reads the per-pod GPU metrics the `amazon-cloudwatch-observability` agent publishes to CloudWatch ContainerInsights.
 
 When you deploy an endpoint with a GPU autoscaling metric:
 
@@ -178,9 +185,11 @@ spec:
       identityOwner: operator
 ```
 
-CPU/memory targets supplied alongside a GPU metric become native `cpu`/`memory` triggers on the same `ScaledObject`, so an endpoint can scale on a mix of signals. The same path backs Mooncake per-role autoscaling (`--mooncake-autoscale`), where each role's `{name}-{role}` Deployment is targeted independently.
+CPU/memory targets supplied alongside a GPU metric become native `cpu`/`memory` triggers on the same `ScaledObject`, so an endpoint can scale on a mix of signals.
+The same path backs Mooncake per-role autoscaling (`--mooncake-autoscale`), where each role's `{name}-{role}` Deployment is targeted independently.
 
-The KEDA operator's IRSA role is granted read-only CloudWatch access (`cloudwatch:GetMetricData`, `cloudwatch:GetMetricStatistics`, `cloudwatch:ListMetrics`) so the scaler can read these metrics. CloudWatch metric-read APIs do not support resource-level IAM scoping.
+The KEDA operator's IRSA role is granted read-only CloudWatch access (`cloudwatch:GetMetricData`, `cloudwatch:GetMetricStatistics`, `cloudwatch:ListMetrics`) so the scaler can read these metrics.
+CloudWatch metric-read APIs do not support resource-level IAM scoping.
 
 ## Scale Inference to Zero
 
@@ -211,7 +220,8 @@ spec:
 
 ### RBAC for ScaledObject/ScaledJob Creation
 
-Anyone who can create a `ScaledObject` or `ScaledJob` in a namespace can trigger arbitrary scaling — including scaling Deployments to hundreds of replicas or creating Jobs that consume GPU resources. Restrict creation to platform admins:
+Anyone who can create a `ScaledObject` or `ScaledJob` in a namespace can trigger arbitrary scaling — including scaling Deployments to hundreds of replicas or creating Jobs that consume GPU resources.
+Restrict creation to platform admins:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -226,7 +236,8 @@ rules:
 
 ### IRSA Permissions
 
-The KEDA operator has an IRSA role with permissions to read SQS queue metrics for the GCO job queue (scoped to the specific queue ARNs) and read-only CloudWatch access (`GetMetricData`, `GetMetricStatistics`, `ListMetrics`) for GPU-based inference autoscaling. The CloudWatch metric-read APIs do not support resource-level scoping, so they are granted account-wide but remain read-only.
+The KEDA operator has an IRSA role with permissions to read SQS queue metrics for the GCO job queue (scoped to the specific queue ARNs) and read-only CloudWatch access (`GetMetricData`, `GetMetricStatistics`, `ListMetrics`) for GPU-based inference autoscaling.
+The CloudWatch metric-read APIs do not support resource-level scoping, so they are granted account-wide but remain read-only.
 
 If you add custom triggers that access other AWS services (e.g., Kinesis, DynamoDB), you'll need to extend the IRSA role or create a separate `TriggerAuthentication` with its own credentials.
 
@@ -244,7 +255,8 @@ This prevents users in other namespaces from creating ScaledObjects that trigger
 
 ## Customization
 
-KEDA cannot be disabled: it backs the built-in SQS queue processor and is the only metrics bridge for GPU/CloudWatch-driven autoscaling, so it has no `helm` toggle in `cdk.json` and the chart always installs. Its version and values (such as `watchNamespace`, empty to watch every namespace) are pinned under `keda` in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml).
+KEDA cannot be disabled: it backs the built-in SQS queue processor and is the only metrics bridge for GPU/CloudWatch-driven autoscaling, so it has no `helm` toggle in `cdk.json` and the chart always installs.
+Its version and values (such as `watchNamespace`, empty to watch every namespace) are pinned under `keda` in [`lambda/helm-installer/charts.yaml`](../lambda/helm-installer/charts.yaml).
 
 To disable the built-in SQS consumer while keeping KEDA, edit `cdk.json`:
 

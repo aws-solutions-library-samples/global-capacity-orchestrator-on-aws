@@ -1,7 +1,14 @@
-# Tests for gco/config/config_loader.py vector_store config block.
-# Covers defaults (feature off), partial override merging, the effective
-# replica-region derivation, and validation errors for the optional cdk.json
-# "vector_store" block.
+"""Tests for the `vector_store.*` config getters and validation in
+gco/config/config_loader.py — shipped defaults (feature OFF), cdk.json/code
+default agreement, replica-region derivation from `deployment_regions`,
+partial-override merging, and every validation error path including the
+one-way-door `dimensions` / `distance_function` fields.
+
+Tests for gco/config/config_loader.py vector_store config block. Covers
+defaults (feature off), partial override merging, the effective replica-region
+derivation, and validation errors for the optional cdk.json "vector_store"
+block.
+"""
 
 import aws_cdk as cdk
 import pytest

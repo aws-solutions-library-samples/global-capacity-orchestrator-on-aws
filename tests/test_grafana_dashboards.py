@@ -1,4 +1,15 @@
-"""Static validation of the curated Grafana dashboard ConfigMaps.
+"""Static validation of the curated Grafana dashboard ConfigMaps in
+`lambda/kubectl-applier-simple/manifests/` — parses every payload through the
+applier's real `plan_manifests` path (same substitution and feature gating
+production uses) and asserts: valid JSON with title/uid/schemaVersion, uids
+unique and within Grafana's import limits, panels carry types, unique ids, and
+24-column-grid-safe positions, every target has a PromQL `expr`, lowercase
+legend tokens (`{{Hostname}}`, `{{gpu}}`, `{{namespace}}`) survive placeholder
+substitution, and the sidecar import contract (label, namespace, `.json` keys)
+holds. Also locks the `.github/scripts/validate_grafana_dashboards.py`
+extraction to the applier path (same uid set, readable chart pin, malformed
+payloads rejected loudly) — the companion `grafana-dashboards.yml` workflow
+boots the pinned chart's actual Grafana image against the same extraction.
 
 The dashboards ship as JSON payloads embedded in ConfigMap manifests under
 ``lambda/kubectl-applier-simple/manifests/`` and are imported at runtime by

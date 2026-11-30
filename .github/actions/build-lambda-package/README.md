@@ -54,4 +54,4 @@ then performs locked production installs.
 
 [`action.yml`](action.yml) is authoritative. Keep it as a thin wrapper around
 `prepare_cdk_assets()`; packaging inputs, locks, completion manifests, and
-atomic publication belong in `cli/stacks.py`, not duplicated shell logic.
+atomic publication belong in `cli/stacks/assets.py`, not duplicated shell logic.

@@ -1,4 +1,9 @@
-"""Gating tests for the swarm feature flag and allowlist exclusions.
+"""Gating tests for `GCO_ENABLE_SWARM`: flag constant and `ALL_FLAGS`
+membership, default-off, own-flag and umbrella enablement, allowlist exclusions
+(the all-tools expansion never resolves `mission_*`, `swarm_*`, or supervisor
+names), and MCP registration via the reload pattern — the six `swarm_*` tools
+absent without the flag, present with it, each carrying the `[gated by
+GCO_ENABLE_SWARM]` docstring prefix.
 
 ``GCO_ENABLE_SWARM`` follows the house feature-flag contract: a constant
 in ``gco_mcp/feature_flags.py`` registered in ``ALL_FLAGS`` (so the
@@ -13,14 +18,10 @@ MCP tools, or the in-process supervisor tools.
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import feature_flags
-from mission.validation import (
+from gco_mcp import feature_flags
+from gco_mcp.mission.validation import (
     SUPERVISOR_TOOLS,
     SWARM_EXCLUDED_TOOLS,
     SWARM_MCP_TOOLS,
@@ -104,7 +105,7 @@ SWARM_TOOLS = (
 def _list_tool_names() -> set[str]:
     import asyncio
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     tools = asyncio.run(run_mcp.mcp._list_tools())
     return {tool.name for tool in tools}
@@ -113,7 +114,7 @@ def _list_tool_names() -> set[str]:
 def _reload_run_mcp() -> None:
     import importlib
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     importlib.reload(run_mcp)
 
@@ -122,7 +123,7 @@ def _strip_swarm_tools() -> None:
     """Remove any swarm registrations left by a prior test's reload."""
     import contextlib
 
-    import run_mcp
+    import gco_mcp.run_mcp as run_mcp
 
     for name in SWARM_TOOLS:
         with contextlib.suppress(Exception):
@@ -164,7 +165,7 @@ class TestSwarmToolRegistration:
                 _reload_run_mcp()
                 import asyncio
 
-                import run_mcp
+                import gco_mcp.run_mcp as run_mcp
 
                 tools = asyncio.run(run_mcp.mcp._list_tools())
                 by_name = {tool.name: tool for tool in tools}

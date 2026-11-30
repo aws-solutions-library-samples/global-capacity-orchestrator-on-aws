@@ -25,12 +25,12 @@
 # suite (tests/test_grafana_dashboards.py); this workflow only adds the part
 # that needs the real Grafana binary.
 #
-# Deliberately not paths-filtered. Its gate is a required status check on
-# main, and a paths-filtered workflow does not run at all on a pull request
-# outside its paths — the check then never reports and the PR is blocked
-# waiting for it, rather than the job being skipped. Running the ~3-minute
-# provisioning check on every PR is the price of a required check that
-# always answers.
+# Not paths-filtered at the workflow level. Its gate is a required status
+# check on main, and a paths-filtered workflow does not run at all on a pull
+# request outside its paths — the check then never reports and the PR is
+# blocked waiting for it, rather than the job being skipped. The workflow
+# runs on every PR and its gate always answers; the provisioning job itself
+# skips a documentation-only PR through the `changes` job below.
 #
 # =============================================================================
 name: Grafana Dashboards
@@ -65,11 +65,42 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here the provisioning check skips
+  # a documentation-only pull request. Pushes and dispatched runs get every
+  # category "true" and run everything. The gate accepts a filtered job's skip
+  # only while its category is "false". .github/CI.md ("Path filters") lists
+  # what each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   provision-check:
     name: "grafana:dashboards:provision"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -197,6 +228,7 @@ jobs:
   gate-grafana-dashboards:
     name: "gate:grafana-dashboards"
     needs:
+      - changes
       - provision-check
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-26.04
@@ -211,4 +243,7 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped provision-check=changes.code=false

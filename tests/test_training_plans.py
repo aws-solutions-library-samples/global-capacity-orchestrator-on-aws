@@ -1,4 +1,18 @@
-"""Tests for ``cli/capacity/training_plans.py`` and the ``gco capacity`` Training Plan commands.
+"""`cli/capacity/training_plans.py` and the `gco capacity find-training-plans`
+/ `training-plans` commands. The module against real botocore SageMaker clients
+behind `Stubber`: the `ml.` normalization of aliases and bare types, offerings
+ranked cheapest per instance-hour then earliest start with the exact request
+(count, duration, the start-after / end-before window with a date meaning the
+whole day), duplicate Regions collapsed, an unpriced offering carrying no rate
+/ zones / times, one Region's refusal recorded while the others answer and
+every Region refusing raised with each reason, transport errors recorded by
+type, bad arguments (target, no Regions, an unparsable date); plans paginated,
+filtered by status server-side and by instance type client-side, sorted soonest
+start first with totals, a bare plan, and a denied Region. The commands through
+`CliRunner` with the lookups patched: the argument mapping, the deployed
+Regions as the default and the configured Region without stacks, the table
+(priced and unpriced rows, no offerings, regional errors, the purchase hint),
+JSON, both durations refused, and a failed lookup exiting 1.
 
 The module runs against real botocore SageMaker clients behind ``Stubber``
 so every call and its parameters are asserted without a network; the

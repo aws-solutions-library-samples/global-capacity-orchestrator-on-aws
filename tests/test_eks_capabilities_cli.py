@@ -1,4 +1,10 @@
-"""The operator surface of EKS Capabilities: ``gco stacks capabilities``.
+"""The operator surface of EKS Capabilities: `cli/eks_capabilities.py`
+(cdk.json block loading with region validation, paginated `ListCapabilities` +
+`DescribeCapability` against a duck-typed EKS client, the configured-vs-live
+merge with its drift sentences — configured-but-missing, attached-but-disabled,
+non-`ACTIVE` with health issues — unmanaged capabilities, the missing-cluster
+case), the `gco stacks capabilities status` command through `CliRunner` in
+table and JSON modes with exit codes, and the CDK-free import posture.
 
 * ``cli/eks_capabilities.py`` — the configured-vs-live merge behind
   ``gco stacks capabilities status`` (cdk.json intent, ``ListCapabilities`` /
@@ -27,6 +33,7 @@ from click.testing import CliRunner
 from cli import eks_capabilities
 from cli.main import cli
 from gco import eks_capabilities_config as caps
+from tests._aws import client_error
 
 _REGION = "us-east-1"
 _PROJECT = "gco"
@@ -59,10 +66,6 @@ def _live(
     if issues:
         detail["health"] = {"issues": issues}
     return detail
-
-
-def _client_error(code: str, operation: str = "DescribeCapability") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
 class _FakeEks:
@@ -314,7 +317,7 @@ class TestCapabilitiesStatus:
 
     def test_missing_cluster_reads_as_not_found(self) -> None:
         client = _FakeEks(pages=[], details={})
-        client.list_error = _client_error("ResourceNotFoundException", "ListCapabilities")
+        client.list_error = client_error("ResourceNotFoundException", operation="ListCapabilities")
         status = eks_capabilities.capabilities_status(
             _REGION, _PROJECT, config=caps.EKS_CAPABILITIES_DEFAULTS, eks_client=client
         )
@@ -323,7 +326,7 @@ class TestCapabilitiesStatus:
 
     def test_other_aws_errors_propagate(self) -> None:
         client = _FakeEks(pages=[], details={})
-        client.list_error = _client_error("AccessDeniedException", "ListCapabilities")
+        client.list_error = client_error("AccessDeniedException", operation="ListCapabilities")
         with pytest.raises(ClientError):
             eks_capabilities.capabilities_status(
                 _REGION, _PROJECT, config=caps.EKS_CAPABILITIES_DEFAULTS, eks_client=client

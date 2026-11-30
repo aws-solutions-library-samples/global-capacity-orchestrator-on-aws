@@ -1,4 +1,10 @@
-"""Tests for the semantic-progress judge's score parsing and clamping.
+"""Tests for the semantic-progress judge's score parsing and clamping. Property
+and unit tests for `gco_mcp/mission_judge/score.py` — `clamp_score` folds any
+finite float onto the closed `[0.0, 1.0]` interval (below→`0.0`, above→`1.0`,
+in-range unchanged) and never raises, while `parse_score` accepts a JSON object
+with a finite, non-bool numeric `score` field and rejects the full family of
+invalid model output (non-JSON, non-object, missing field, bool / string / null
+/ NaN / ±inf) with `JudgeError(INVALID_MODEL_SCORE)`.
 
 Turning the model's raw answer into a number a threshold comparison can read
 is split into two deliberately separate steps, and these tests cover them in
@@ -21,20 +27,13 @@ from __future__ import annotations
 
 import json
 import math
-import sys
-from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# ``gco_mcp/run_mcp.py`` puts ``gco_mcp/`` on ``sys.path`` at runtime; mirror that
-# here so the pure ``mission_judge`` package imports the same way it does in
-# production, matching the convention used by the sibling Mission tests.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission_judge.score import clamp_score, parse_score
-from mission_judge.shape import ErrorCode, JudgeError
+from gco_mcp.mission_judge.score import clamp_score, parse_score
+from gco_mcp.mission_judge.shape import ErrorCode, JudgeError
 
 # The inclusive bounds of the progress-score interval the clamp targets.
 _LOWER = 0.0

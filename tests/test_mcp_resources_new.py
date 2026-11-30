@@ -1,4 +1,7 @@
 """
+Tests for `tests://`, `config://`, and `docs://gco/examples/guide` resource
+groups, enhanced example metadata, module structure verification.
+
 Tests for the new MCP resource groups added during the refactor:
 - tests:// — Test suite documentation and patterns
 - config:// — CDK configuration, feature toggles, environment variables
@@ -8,13 +11,9 @@ Tests for the new MCP resource groups added during the refactor:
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 
 class TestTestsResources:
@@ -173,7 +172,7 @@ class TestEnhancedExampleResources:
 
     def test_all_examples_have_metadata(self):
         """Every .yaml file in examples/ should have metadata in EXAMPLE_METADATA."""
-        from resources.docs import EXAMPLE_METADATA
+        from gco_mcp.resources.docs import EXAMPLE_METADATA
 
         examples_dir = Path(__file__).parent.parent / "examples"
         for f in examples_dir.glob("*.yaml"):
@@ -223,7 +222,7 @@ class TestModuleStructure:
 
     def test_tools_are_importable(self):
         """Every tool module imports and contributes registered tools to the server."""
-        from tools import capacity, costs, inference, jobs, models, stacks, storage
+        from gco_mcp.tools import capacity, costs, inference, jobs, models, stacks, storage
 
         registered = asyncio.run(run_mcp.mcp._list_tools())
         by_module = {tool.fn.__module__ for tool in registered if getattr(tool, "fn", None)}
@@ -232,7 +231,7 @@ class TestModuleStructure:
 
     def test_resources_are_importable(self):
         """Every resource module imports and registers at least one resource or template."""
-        from resources import (
+        from gco_mcp.resources import (
             ci,
             clients,
             config,
@@ -267,7 +266,7 @@ class TestModuleStructure:
 
     def test_audit_module_importable(self):
         """The audit helpers import and redact secrets rather than echoing them."""
-        from audit import _sanitize_arguments, audit_logged
+        from gco_mcp.audit import _sanitize_arguments, audit_logged
 
         assert callable(audit_logged)
         sanitized = _sanitize_arguments({"password": "hunter2", "region": "us-east-1"})
@@ -278,13 +277,13 @@ class TestModuleStructure:
         """The CLI runner seam is an ordinary callable the tools can patch."""
         import inspect
 
-        from cli_runner import _run_cli
+        from gco_mcp.cli_runner import _run_cli
 
         assert callable(_run_cli)
         assert "args" in inspect.signature(_run_cli).parameters
 
     def test_version_module_importable(self):
-        from version import get_project_version
+        from gco_mcp.version import get_project_version
 
         assert get_project_version() != "unknown"
 

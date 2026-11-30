@@ -1,4 +1,4 @@
-"""Tests for the active Secrets Manager signing-key rotation Lambda.
+"""Tests for the active Secrets Manager HMAC signing-key rotation Lambda.
 
 Drives the four-step rotation state machine
 (createSecret/setSecret/testSecret/finishSecret), including createSecret

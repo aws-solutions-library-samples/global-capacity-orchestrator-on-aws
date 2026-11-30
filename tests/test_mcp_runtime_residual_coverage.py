@@ -8,7 +8,6 @@ side effects through narrow mocks and keep the shared MCP registry intact.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import json
 import logging
 import sys
@@ -18,17 +17,15 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-MCP_ROOT = PROJECT_ROOT / "gco_mcp"
-sys.path.insert(0, str(MCP_ROOT))
-
-import audit  # noqa: E402
-import audit_middleware  # noqa: E402
-import cli_runner  # noqa: E402
-import completions  # noqa: E402
-import iam  # noqa: E402
-import run_mcp  # noqa: E402
-import server  # noqa: E402
+import gco_mcp.run_mcp as run_mcp
+from gco_mcp import (
+    audit,
+    audit_middleware,
+    cli_runner,
+    completions,
+    iam,
+    server,
+)
 
 
 def test_audit_sanitizer_bounds_hostile_json_shapes() -> None:
@@ -273,7 +270,8 @@ async def test_completion_providers_cover_packages_and_defensive_topic_shapes(
 ) -> None:
     """Static completion candidates come from package and topic registries."""
     from mcp_types import CompletionArgument, ResourceTemplateReference
-    from resources import docs as docs_resources
+
+    from gco_mcp.resources import docs as docs_resources
 
     package_result = await completions._complete_argument(
         ResourceTemplateReference(type="ref/resource", uri="docs://gco/packages/{package_name}"),
@@ -336,38 +334,6 @@ def test_run_mcp_main_orders_runtime_initialization_before_server_run() -> None:
     assert calls == ["output", "root", "audit", "iam", "serve"]
 
 
-def test_package_first_run_mcp_import_aliases_legacy_name_and_repairs_sys_path() -> None:
-    """A package-first load shares one module and restores both runtime roots."""
-    root_text = str(PROJECT_ROOT)
-    mcp_text = str(MCP_ROOT)
-    prior_path = list(sys.path)
-    prior_legacy = sys.modules.pop("run_mcp", None)
-    prior_package = sys.modules.pop("gco_mcp.run_mcp", None)
-    try:
-        sys.path[:] = [entry for entry in sys.path if entry not in {root_text, mcp_text}]
-        spec = importlib.util.spec_from_file_location(
-            "gco_mcp.run_mcp",
-            MCP_ROOT / "run_mcp.py",
-        )
-        assert spec is not None and spec.loader is not None
-        imported = importlib.util.module_from_spec(spec)
-        sys.modules["gco_mcp.run_mcp"] = imported
-        spec.loader.exec_module(imported)
-
-        assert sys.modules["run_mcp"] is imported
-        assert sys.modules["gco_mcp.run_mcp"] is imported
-        assert root_text in sys.path
-        assert mcp_text in sys.path
-    finally:
-        sys.modules.pop("run_mcp", None)
-        sys.modules.pop("gco_mcp.run_mcp", None)
-        if prior_legacy is not None:
-            sys.modules["run_mcp"] = prior_legacy
-        if prior_package is not None:
-            sys.modules["gco_mcp.run_mcp"] = prior_package
-        sys.path[:] = prior_path
-
-
 def test_server_integer_env_falls_back_for_non_numeric_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -386,11 +352,10 @@ def test_in_process_cli_config_reads_the_project_root_the_children_use(
     cdk.json from the server's working directory instead of the root every
     ``gco`` child runs from.
     """
-    from resources import _eks
-    from tools import images as image_tools
-    from tools import stacks as stack_tools
-
     from cli import config as cli_config
+    from gco_mcp.resources import _eks
+    from gco_mcp.tools import images as image_tools
+    from gco_mcp.tools import stacks as stack_tools
 
     project = tmp_path / "acme-checkout"
     project.mkdir()

@@ -1,4 +1,9 @@
-"""Tests for ``scripts/dump_nag_findings.py``.
+"""`scripts/dump_nag_findings.py`: `run_config` threads context overrides
+through to `_build_app`, synthesizes with `synthesize_app` before reading the
+validation report, and returns the findings verbatim. `main()` iterates the
+gate's own `NAG_CONFIGS`, aggregates by `(pack, rule, resource_path)`,
+deduplicates across configs, emits per-config and summary counts, exits 0 on
+clean and 1 otherwise.
 
 The script is a dev-only debugging helper that iterates the same
 ``NAG_CONFIGS`` list the pytest cdk-nag gate uses and prints every finding

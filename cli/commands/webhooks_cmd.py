@@ -6,6 +6,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, get_output_formatter, prompt
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -79,8 +80,7 @@ def webhooks_list(config: Any, namespace: Any, region: Any) -> None:
             formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to list webhooks: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to list webhooks: {e}") from e
 
 
 @webhooks.command("get")
@@ -115,15 +115,13 @@ def webhooks_get(config: Any, webhook_id: Any, region: Any) -> None:
             None,
         )
         if match is None:
-            formatter.print_error(f"Webhook '{webhook_id}' not found")
-            sys.exit(1)
+            raise GCOError(f"Webhook '{webhook_id}' not found")
         formatter.print(match)
 
-    except SystemExit:
+    except GCOError:
         raise
     except Exception as e:
-        formatter.print_error(f"Failed to get webhook: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to get webhook: {e}") from e
 
 
 @webhooks.command("create")
@@ -210,8 +208,7 @@ def webhooks_create(
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to create webhook: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to create webhook: {e}") from e
 
 
 @webhooks.command("delete")
@@ -247,5 +244,4 @@ def webhooks_delete(config: Any, webhook_id: Any, region: Any, yes: Any) -> None
         formatter.print(result)
 
     except Exception as e:
-        formatter.print_error(f"Failed to delete webhook: {e}")
-        sys.exit(1)
+        raise GCOError(f"Failed to delete webhook: {e}") from e

@@ -33,6 +33,7 @@ from ..cluster_tunnel import (
 )
 from ..config import GCOConfig
 from ..ephemeral_bastion import DEFAULT_TTL_MINUTES
+from ..errors import GCOError
 from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -52,7 +53,8 @@ def cluster(config: Any) -> None:
     metavar="INSTANCE_ID|auto",
     help=(
         "Tunnel through an SSM-managed instance id, or 'auto' to provision a "
-        "self-terminating ephemeral bastion and tear it down on exit. Used whenever "
+        "self-terminating ephemeral bastion and tear it down on exit (requires the "
+        "Session Manager plugin). Used whenever "
         "private endpoint access is on, PUBLIC_AND_PRIVATE included."
     ),
 )
@@ -116,8 +118,7 @@ def tunnel_cmd(
     try:
         context = update_kubeconfig(cluster_name, target_region)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
     try:
         with open_api_server_tunnel(
@@ -156,8 +157,7 @@ def tunnel_cmd(
             # not be read, was already explained by the context manager; there is
             # nothing to hold open.
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(str(exc))
-        sys.exit(1)
+        raise GCOError(str(exc)) from exc
 
 
 def _print_connection_plan(
@@ -179,8 +179,7 @@ def _print_connection_plan(
             require_private_access(plan, via_ssm)
         payload = plan.as_dict(via_ssm)
     except (RuntimeError, ValueError) as exc:
-        formatter.print_error(f"Failed to resolve tunnel plan: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to resolve tunnel plan: {exc}") from exc
 
     if config.output_format in ("json", "yaml"):
         formatter.print(payload)

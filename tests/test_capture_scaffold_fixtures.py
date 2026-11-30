@@ -1,4 +1,11 @@
-"""Hermetic tests for broad Bedrock scaffold-fixture discovery."""
+"""Hermetic tests for broad Bedrock scaffold-fixture discovery. Hermetic
+contracts for `scripts/capture_scaffold_fixtures.py` — active text-generation
+filtering, inference-profile geography preference and model-line deduplication,
+existing-fixture skipping, explicit-model ordering, list-only zero-invocation
+behavior, the bounded discovery timeout, and semaphore-limited model
+concurrency. Catalog and capture seams are stubbed; no AWS credentials, network
+calls, or paid inference are used.
+"""
 
 from __future__ import annotations
 
@@ -297,16 +304,13 @@ from typing import cast  # noqa: E402
 import boto3  # noqa: E402
 from botocore.config import Config  # noqa: E402
 
-# ``mission.*`` resolves through the sys.path injection the script performs on
-# import (``gco_mcp`` is on the path by the time this line runs), so these are
-# the very same module objects the script raises and catches with. Importing
-# them under the dotted ``gco_mcp.mission`` spelling would create second,
-# distinct classes that the script's ``except`` clauses would not recognise.
-from mission import criteria_scaffold  # noqa: E402
-from mission.sampling import BedrockSamplingBackend, SamplingTransportError  # noqa: E402
-from mission.validation import MissionValidationError  # noqa: E402
-
 from gco.bedrock import BedrockFTUFormNotAcceptedError, get_default_mission_model_id  # noqa: E402
+
+# The script imports these under the same ``gco_mcp.mission`` names, so they
+# are the very classes it raises and catches.
+from gco_mcp.mission import criteria_scaffold  # noqa: E402
+from gco_mcp.mission.sampling import BedrockSamplingBackend, SamplingTransportError  # noqa: E402
+from gco_mcp.mission.validation import MissionValidationError  # noqa: E402
 
 # One minimal, validator-clean answer per canonical directive. Each takes the
 # preferred shape for its template branch (tool_call_succeeded / metric /
@@ -992,24 +996,25 @@ def test_main_parses_argv_and_runs_the_async_entrypoint(
     assert not (tmp_path / "out").exists()
 
 
-def test_import_puts_the_repository_and_mission_roots_on_sys_path(
+def test_import_puts_the_repository_root_on_sys_path_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``mission.*`` must resolve however the script is launched.
+    """``gco`` and ``gco_mcp`` must resolve however the script is launched.
 
-    The module prepends the repository root and ``gco_mcp`` to ``sys.path`` on
-    import, skipping entries already present. Under pytest both are usually on
-    the path before this module loads (the rootdir conftest and earlier MCP
-    suites put them there), so the insertion is only proven by executing the
-    module against a path that lacks them — from a bare interpreter, which is
-    how ``python scripts/capture_scaffold_fixtures.py`` runs.
+    The module prepends the repository root to ``sys.path`` on import unless
+    it is already there, and adds nothing else: ``gco_mcp/`` itself never
+    joins the path. Under pytest the root may already be on the path, so the
+    insertion is only proven by executing the module against a path that
+    lacks it, which is how ``python scripts/capture_scaffold_fixtures.py``
+    runs (its first entry is ``scripts/``).
     """
     import importlib.util
     import sys
 
-    roots = [str(capture._REPO_ROOT), str(capture._REPO_ROOT / "gco_mcp")]
-    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry not in roots])
-    assert not any(root in sys.path for root in roots)
+    root = str(capture._REPO_ROOT)
+    package_dir = str(capture._REPO_ROOT / "gco_mcp")
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != root])
+    assert root not in sys.path
 
     spec = importlib.util.spec_from_file_location(
         "_gco_capture_scaffold_reimport", capture.__file__
@@ -1020,8 +1025,8 @@ def test_import_puts_the_repository_and_mission_roots_on_sys_path(
     monkeypatch.setitem(sys.modules, spec.name, module)
     spec.loader.exec_module(module)
 
-    # Inserted at the front, most recent first; a second execution adds nothing.
-    assert sys.path[:2] == [str(capture._REPO_ROOT / "gco_mcp"), str(capture._REPO_ROOT)]
+    # Inserted at the front; a second execution adds nothing.
+    assert sys.path[0] == root
     spec.loader.exec_module(module)
-    assert sys.path.count(str(capture._REPO_ROOT)) == 1
-    assert sys.path.count(str(capture._REPO_ROOT / "gco_mcp")) == 1
+    assert sys.path.count(root) == 1
+    assert package_dir not in sys.path

@@ -7,7 +7,6 @@ a second instance.
 """
 
 import os
-import sys
 
 from fastmcp import FastMCP
 
@@ -30,17 +29,8 @@ from fastmcp.server.transforms.search import BM25SearchTransform, RegexSearchTra
 # ``task=TaskConfig(...)`` tools (tools/stacks.py, tools/images.py) refuses
 # to start unless the extension is registered below.
 from fastmcp_tasks import TasksExtension
-from version import get_project_version
 
-# ``server`` and ``gco_mcp.server`` are the only supported import names.
-# Bind the counterpart before constructing FastMCP so both routes share one
-# registry without a redundant third-name fallthrough.
-_THIS_MODULE = sys.modules[__name__]
-_OTHER_MODULE_NAME = {
-    "server": "gco_mcp.server",
-    "gco_mcp.server": "server",
-}[__name__]
-sys.modules.setdefault(_OTHER_MODULE_NAME, _THIS_MODULE)
+from .version import get_project_version
 
 mcp = FastMCP(
     "GCO",
@@ -170,6 +160,6 @@ mcp.add_transform(ResourcesAsTools(mcp))
 # tool invocation gets fresh per-call buffers for ctx.warning/info/error
 # and ctx.elicit. The patched Context methods are a no-op outside an
 # active middleware scope, so this has no effect on non-MCP callers.
-from audit_middleware import AuditCaptureMiddleware  # noqa: E402
+from .audit_middleware import AuditCaptureMiddleware  # noqa: E402
 
 mcp.add_middleware(AuditCaptureMiddleware())

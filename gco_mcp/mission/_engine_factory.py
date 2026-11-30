@@ -32,39 +32,29 @@ the same wiring without crossing a feature-flag boundary.
 from __future__ import annotations
 
 import json
-import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-18T16:59:04Z
-# Generated from Git commit: 3d3ba1381c5c16d0c44942f3b542591f571c3f1f
-# Flowchart(s) generated from this file:
-#   * ``build_engine_dependencies`` -> ``diagrams/code_diagrams/gco_mcp/mission/_engine_factory.build_engine_dependencies.html``
-#     (PNG: ``diagrams/code_diagrams/gco_mcp/mission/_engine_factory.build_engine_dependencies.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
-# <pyflowchart-code-diagram> END
-
-
-# The mission package and the FastMCP server module both live under
-# ``gco_mcp/``; the path-injection pattern matches the rest of the MCP
-# surface so ``import server`` and ``import mission.*`` resolve
-# without making the ``mcp`` directory a package.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from mission import sampling as mission_sampling
-from mission import state as mission_state
-from mission.engine import (
+from . import sampling as mission_sampling
+from . import state as mission_state
+from .engine import (
     MissionEngine,
     ObservationAugmenter,
     SandboxRunner,
     ToolDispatcher,
 )
 
+# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
+# Flowchart(s) generated from this file:
+#   * ``build_engine_dependencies`` -> ``diagrams/code_diagrams/gco_mcp/mission/_engine_factory.build_engine_dependencies.html``
+#     (PNG: ``diagrams/code_diagrams/gco_mcp/mission/_engine_factory.build_engine_dependencies.png``)
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
+# <pyflowchart-code-diagram> END
+
+
 if TYPE_CHECKING:  # pragma: no cover - import only for type checkers
-    from mission.types import SessionState, ToolCallRecord
+    from .types import SessionState, ToolCallRecord
 
 
 __all__ = [
@@ -162,7 +152,7 @@ async def fetch_registered_tool_metadata() -> tuple[dict[str, Any], dict[str, st
     test harness with a stub mcp instance, etc.).
     """
     try:
-        from server import mcp  # lazy
+        from ..server import mcp  # lazy
     except Exception:
         return {}, {}
     try:
@@ -253,7 +243,7 @@ async def _live_dispatch_tool(
         context = ctx_inner
     del context  # FastMCP uses contextvars internally
 
-    from server import mcp
+    from ..server import mcp
 
     tool_obj = await mcp.get_tool(tool_name)
     if tool_obj is None:
@@ -306,7 +296,7 @@ def _build_sandbox_runner(session: Mapping[str, Any]) -> SandboxRunner | None:
     if not session.get("allow_scripted_strategies"):
         return None
     try:
-        from mission.sandbox import make_default_sandbox_runner
+        from .sandbox import make_default_sandbox_runner
     except ImportError:
         return None
 
@@ -341,7 +331,7 @@ def _build_memory_store() -> Any | None:
     engine build.
     """
     try:
-        from mission.memory import MissionMemoryStore
+        from .memory import MissionMemoryStore
 
         return MissionMemoryStore()
     except Exception:
@@ -376,7 +366,7 @@ def _build_sampling_callable(
     # multi-iteration drive of one CLI invocation or one MCP request —
     # only pays the AWS round-trip once. Outer-list trick keeps the
     # cache mutable through the inner closure without ``nonlocal``.
-    from mission._environment import gather_session_environment
+    from ._environment import gather_session_environment
 
     env_cache: list[Mapping[str, Any] | None] = []
     # Prior similar missions from the memory vector index. Same

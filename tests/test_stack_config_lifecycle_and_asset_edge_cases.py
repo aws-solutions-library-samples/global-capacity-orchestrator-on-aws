@@ -36,6 +36,8 @@ from click.testing import CliRunner
 
 from cli.stacks import CDK_TERMINATE_GRACE_SECONDS
 from cli.stacks import StackManager as _StackManager
+from tests._aws import client_error
+from tests._config_fakes import ContextApp
 from tests._minimal_cdk_context import minimal_context
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -50,33 +52,13 @@ _REAL_CLEANUP_EKS_SECURITY_GROUPS = _StackManager._cleanup_eks_security_groups
 _REAL_CLEANUP_CLUSTER_VOLUMES = _StackManager._cleanup_cluster_volumes
 
 
-def _client_error(code: str, message: str = "failure", operation: str = "operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
-
-
-class _ContextNode:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self.context = context
-
-    def try_get_context(self, key: str) -> Any:
-        return self.context.get(key)
-
-    def get_all_context(self) -> dict[str, Any]:
-        return self.context
-
-
-class _ContextApp:
-    def __init__(self, context: dict[str, Any]) -> None:
-        self.node = _ContextNode(context)
-
-
 @pytest.fixture
 def config_loader() -> Any:
     from gco.config.config_loader import ConfigLoader
 
     # Validation always runs, so the loader starts from a valid context; the
     # tests below swap in the context of the one validator they exercise.
-    return ConfigLoader(_ContextApp(minimal_context()))
+    return ConfigLoader(ContextApp(minimal_context()))
 
 
 @pytest.fixture
@@ -120,7 +102,7 @@ def test_project_name_validation_rejects_non_dns_prefixes(
 ) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp({"project_name": project_name})
+    config_loader.app = ContextApp({"project_name": project_name})
     with pytest.raises(ConfigValidationError, match="Invalid project_name"):
         config_loader._validate_project_name()
 
@@ -129,7 +111,7 @@ def test_project_name_validation_rejects_non_dns_prefixes(
     "project_name", ["gco", "ab", "gco-staging", "team-b-prod", "a1-b2", "x" * 31]
 )
 def test_project_name_validation_accepts_dns_labels(config_loader: Any, project_name: str) -> None:
-    config_loader.app = _ContextApp({"project_name": project_name})
+    config_loader.app = ContextApp({"project_name": project_name})
     config_loader._validate_project_name()
 
 
@@ -181,7 +163,7 @@ def test_backend_tls_validation_relations(
 
 def test_deprecated_regional_api_enabled_is_not_type_checked(config_loader: Any) -> None:
     """The deprecated flag is ignored, so a non-boolean value does not fail validation."""
-    config_loader.app = _ContextApp(
+    config_loader.app = ContextApp(
         {
             "api_gateway": {
                 "throttle_rate_limit": 10,
@@ -200,7 +182,7 @@ def test_deprecated_regional_api_enabled_is_not_type_checked(config_loader: Any)
 def test_capacity_history_checks_every_enabled_region(config_loader: Any) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp(
+    config_loader.app = ContextApp(
         {"historical": {"enabled_regions": ["us-east-1", "not-a-region"]}}
     )
     with pytest.raises(ConfigValidationError, match="not-a-region"):
@@ -222,7 +204,7 @@ def test_mapping_getters_reject_truthy_non_mappings(
 ) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp({key: ["not", "a", "mapping"]})
+    config_loader.app = ContextApp({key: ["not", "a", "mapping"]})
     with pytest.raises(ConfigValidationError, match=message):
         getattr(config_loader, getter)()
 
@@ -249,7 +231,7 @@ def test_manifest_processor_worker_validation(
 ) -> None:
     from gco.config.config_loader import ConfigValidationError
 
-    config_loader.app = _ContextApp({"manifest_processor": updates})
+    config_loader.app = ContextApp({"manifest_processor": updates})
     with pytest.raises(ConfigValidationError, match=message):
         config_loader.get_manifest_processor_config()
 
@@ -259,7 +241,7 @@ def test_fsx_node_groups_are_deprecated_and_never_returned() -> None:
     from gco.config.config_loader import ConfigLoader
 
     loader = ConfigLoader(
-        _ContextApp(
+        ContextApp(
             minimal_context(
                 fsx_lustre={"enabled": True, "node_group": {"min_size": 2}},
                 fsx_lustre_regions={"eu-west-1": {"node_group": {"max_size": 4}}},
@@ -290,7 +272,7 @@ def test_fsx_non_mapping_blocks_are_rejected(blocks: dict[str, Any], message: st
     from gco.config.config_loader import ConfigLoader, ConfigValidationError
 
     with pytest.raises(ConfigValidationError, match=re.escape(message)):
-        ConfigLoader(_ContextApp(minimal_context(**blocks)))
+        ConfigLoader(ContextApp(minimal_context(**blocks)))
 
 
 # ---------------------------------------------------------------------------
@@ -520,12 +502,15 @@ class _LoadedMcpStacks:
 @contextmanager
 def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
     enabled = frozenset(enabled_flags)
+    # Stands in for ``gco_mcp``: stacks.py's ``from .. import cli_runner`` and
+    # ``from ._long_task import ...`` resolve inside it, to the stubs below.
+    package = f"_coverage_100_mcp_stacks_{next(_MCP_IDS)}"
     run_cli = Mock(return_value='{"cli":"ok"}')
     long_task = AsyncMock(return_value=_MCP_LONG_RESULT)
     load_cdk_json = Mock(return_value={"regional": ["us-east-1", "us-west-2"]})
 
     feature_flags = _stub_module(
-        "feature_flags",
+        f"{package}.feature_flags",
         FLAG_CAPACITY_PURCHASE="purchase",
         FLAG_CONFIG_MANAGEMENT="config",
         FLAG_DESTRUCTIVE_OPERATIONS="destructive",
@@ -535,7 +520,9 @@ def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
         FLAG_MODEL_UPLOAD="models",
         is_enabled=lambda flag: flag in enabled,
     )
-    tools_package = _stub_module("tools")
+    root_package = _stub_module(package)
+    root_package.__path__ = []  # type: ignore[attr-defined]
+    tools_package = _stub_module(f"{package}.tools")
     tools_package.__path__ = []  # type: ignore[attr-defined]
     fastmcp_package = _stub_module("fastmcp")
     fastmcp_package.__path__ = []  # type: ignore[attr-defined]
@@ -547,14 +534,8 @@ def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
     cli_package.__path__ = []  # type: ignore[attr-defined]
 
     stubs = {
-        "audit": _stub_module("audit", audit_logged=lambda function: function),
         "cli": cli_package,
         "cli.config": _stub_module("cli.config", _load_cdk_json=load_cdk_json),
-        "cli_runner": _stub_module(
-            "cli_runner",
-            _run_cli=run_cli,
-            reject_paths_outside_project_root=Mock(return_value=None),
-        ),
         "fastmcp": fastmcp_package,
         "fastmcp.server": fastmcp_server,
         "fastmcp.server.dependencies": _stub_module(
@@ -565,19 +546,33 @@ def _isolated_mcp_stacks(*enabled_flags: str) -> Iterator[_LoadedMcpStacks]:
         ),
         "fastmcp.utilities": fastmcp_utilities,
         "fastmcp.utilities.tasks": _stub_module("fastmcp.utilities.tasks", TaskConfig=_TaskConfig),
-        "feature_flags": feature_flags,
-        "local_data": _stub_module(
-            "local_data", resolve_local_path=Mock(), stage_upload_path=Mock()
+        package: root_package,
+        f"{package}.audit": _stub_module(
+            f"{package}.audit", audit_logged=lambda function: function
         ),
-        "server": _stub_module("server", mcp=_McpStub()),
-        "tools": tools_package,
-        "tools._long_task": _stub_module("tools._long_task", _run_long_task=long_task),
-        "tools._task_status": _stub_module(
-            "tools._task_status", get_task=Mock(), list_tasks=Mock(return_value=[]), tail_log=Mock()
+        f"{package}.cli_runner": _stub_module(
+            f"{package}.cli_runner",
+            _run_cli=run_cli,
+            reject_paths_outside_project_root=Mock(return_value=None),
+        ),
+        f"{package}.feature_flags": feature_flags,
+        f"{package}.local_data": _stub_module(
+            f"{package}.local_data", resolve_local_path=Mock(), stage_upload_path=Mock()
+        ),
+        f"{package}.server": _stub_module(f"{package}.server", mcp=_McpStub()),
+        f"{package}.tools": tools_package,
+        f"{package}.tools._long_task": _stub_module(
+            f"{package}.tools._long_task", _run_long_task=long_task
+        ),
+        f"{package}.tools._task_status": _stub_module(
+            f"{package}.tools._task_status",
+            get_task=Mock(),
+            list_tasks=Mock(return_value=[]),
+            tail_log=Mock(),
         ),
     }
     source = PROJECT_ROOT / "gco_mcp" / "tools" / "stacks.py"
-    name = f"_coverage_100_mcp_stacks_{next(_MCP_IDS)}"
+    name = f"{package}.tools.stacks"
     spec = importlib.util.spec_from_file_location(name, source)
     assert spec is not None and spec.loader is not None
     with patch.dict(sys.modules, stubs, clear=False):
@@ -1078,7 +1073,7 @@ def test_addons_install_fence_and_state_machine_paths() -> None:
     assert "teardown is active" in formatter.print_error.call_args.args[0]
 
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = _stack_resources_client(
@@ -1096,7 +1091,7 @@ def test_addons_install_fence_and_state_machine_paths() -> None:
 
     ssm.reset_mock()
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = _stack_resources_client(_INSTALL_MACHINE_RESOURCE)
@@ -1162,11 +1157,11 @@ def test_addons_install_reports_an_unreadable_stack() -> None:
 
     ssm = MagicMock()
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = MagicMock()
-    cfn.get_paginator.return_value.paginate.side_effect = _client_error("ValidationError")
+    cfn.get_paginator.return_value.paginate.side_effect = client_error("ValidationError")
     formatter = MagicMock()
     with patch("boto3.client", side_effect=[ssm, cfn]):
         assert stacks_cmd._addons_install_one(formatter, "gco", "us-east-1") is False
@@ -1176,7 +1171,7 @@ def test_addons_install_reports_an_unreadable_stack() -> None:
 
 
 # ---------------------------------------------------------------------------
-# cli/stacks.py -- asset, locking, process, and small manager contracts
+# cli/stacks/ -- asset, locking, process, and small manager contracts
 # ---------------------------------------------------------------------------
 
 
@@ -1208,7 +1203,7 @@ def test_asset_tree_digest_handles_entries_and_failures(tmp_path: Path) -> None:
     (tmp_path / "file.txt").write_text("changed", encoding="utf-8")
     assert stacks._asset_tree_digest(tmp_path) != first
 
-    with patch.object(stacks, "_asset_tree_paths", side_effect=UnicodeError("bad path")):
+    with patch.object(stacks.assets, "_asset_tree_paths", side_effect=UnicodeError("bad path")):
         assert stacks._asset_tree_digest(tmp_path) is None
     assert stacks._asset_tree_digest(tmp_path / "absent") is None
 
@@ -1376,7 +1371,7 @@ def test_write_build_manifest_refuses_unhashable_tree(tmp_path: Path) -> None:
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks, "_asset_tree_digest", return_value=None),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value=None),
         pytest.raises(RuntimeError, match="Unable to hash completed Lambda asset"),
     ):
         stacks._write_build_manifest(tmp_path, "source")
@@ -1415,7 +1410,7 @@ def test_posix_lock_contention_times_out(monkeypatch: Any) -> None:
     monkeypatch.setenv("GCO_ASSET_LOCK_TIMEOUT_SECONDS", "0.01")
     with (
         patch("fcntl.flock", side_effect=BlockingIOError(errno.EAGAIN, "busy")),
-        patch.object(stacks.time, "monotonic", side_effect=[0.0, 1.0, 1.0]),
+        patch.object(stacks.file_locks.time, "monotonic", side_effect=[0.0, 1.0, 1.0]),
         pytest.raises(TimeoutError, match="Timed out"),
     ):
         stacks._acquire_posix_flock(1, lock_name="lock", exclusive=True, purpose="asset")
@@ -1428,14 +1423,14 @@ def test_release_file_lock_windows_and_posix() -> None:
     handle.fileno.return_value = 7
     msvcrt = SimpleNamespace(LK_UNLCK=9, locking=MagicMock())
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
     ):
         stacks._release_file_lock(handle)
     msvcrt.locking.assert_called_once_with(7, 9, 1)
 
     with (
-        patch.object(stacks.os, "name", "posix"),
+        patch.object(stacks.file_locks.os, "name", "posix"),
         patch("fcntl.flock") as flock,
     ):
         stacks._release_file_lock(handle)
@@ -1449,8 +1444,8 @@ def test_lambda_asset_lock_nested_and_upgrade_contract(tmp_path: Path) -> None:
     lock_path = build.with_name(f".{build.name}.lock")
     lock_key = os.path.normcase(os.path.abspath(lock_path))
     with (
-        patch.object(stacks, "_acquire_file_lock") as acquire,
-        patch.object(stacks, "_release_file_lock") as release,
+        patch.object(stacks.assets, "_acquire_file_lock") as acquire,
+        patch.object(stacks.assets, "_release_file_lock") as release,
     ):
         with stacks._lambda_asset_lock(build, exclusive=True):
             with stacks._lambda_asset_lock(build, exclusive=False):
@@ -1461,8 +1456,8 @@ def test_lambda_asset_lock_nested_and_upgrade_contract(tmp_path: Path) -> None:
     release.assert_called_once()
 
     with (
-        patch.object(stacks, "_acquire_file_lock"),
-        patch.object(stacks, "_release_file_lock"),
+        patch.object(stacks.assets, "_acquire_file_lock"),
+        patch.object(stacks.assets, "_release_file_lock"),
         stacks._lambda_asset_lock(build, exclusive=False),
         pytest.raises(RuntimeError, match="Cannot upgrade shared"),
         stacks._lambda_asset_lock(build, exclusive=True),
@@ -1509,7 +1504,7 @@ def test_publish_staged_asset_rolls_back_previous_tree(tmp_path: Path) -> None:
         real_replace(source, target)
 
     with (
-        patch.object(stacks.os, "replace", side_effect=replace),
+        patch.object(stacks.assets.os, "replace", side_effect=replace),
         pytest.raises(OSError, match="publish failed"),
     ):
         stacks._publish_staged_asset(staging, build)
@@ -1540,8 +1535,8 @@ def test_prepare_lambda_asset_rechecks_and_cleans_staging(tmp_path: Path) -> Non
     assert (build / "handler.py").read_text(encoding="utf-8") == "built"
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_asset_tree_digest", return_value=None),
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value=None),
         pytest.raises(RuntimeError, match="incomplete or unreadable"),
     ):
         stacks._prepare_lambda_asset(
@@ -1590,7 +1585,7 @@ def test_config_process_lock_wraps_posix_open_failure(tmp_path: Path) -> None:
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks.os, "open", side_effect=OSError("denied")),
+        patch.object(stacks.cdk_json.os, "open", side_effect=OSError("denied")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
     ):
@@ -1603,7 +1598,7 @@ def test_known_cloudformation_regions_delegates() -> None:
     stacks._known_cloudformation_regions.cache_clear()
     try:
         with patch.object(
-            stacks, "known_cloudformation_regions", return_value=frozenset({"test-1"})
+            stacks.regions, "known_cloudformation_regions", return_value=frozenset({"test-1"})
         ) as known:
             assert stacks._known_cloudformation_regions() == frozenset({"test-1"})
         known.assert_called_once_with()
@@ -1617,8 +1612,8 @@ def test_safe_rmtree_uses_validated_fallback(tmp_path: Path) -> None:
     target = tmp_path / "lambda" / "demo-build"
     target.mkdir(parents=True)
     with (
-        patch.object(stacks.shutil, "rmtree", side_effect=OSError("busy")),
-        patch.object(stacks.subprocess, "run") as run,
+        patch.object(stacks.assets.shutil, "rmtree", side_effect=OSError("busy")),
+        patch.object(stacks.assets.subprocess, "run") as run,
     ):
         stacks._safe_rmtree(target)
     run.assert_called_once_with(["rm", "-rf", "--", str(target.resolve())], check=True)
@@ -1627,9 +1622,10 @@ def test_safe_rmtree_uses_validated_fallback(tmp_path: Path) -> None:
 def test_container_runtime_none_result_is_cached() -> None:
     import cli.stacks as stacks
 
-    stacks._container_runtime_checked = False
-    stacks._container_runtime_cache = None
-    with patch.object(stacks, "_detect_container_runtime_uncached", return_value=None) as probe:
+    stacks.deploy._container_runtime_probe = None
+    with patch.object(
+        stacks.deploy, "_detect_container_runtime_uncached", return_value=None
+    ) as probe:
         assert stacks._detect_container_runtime() is None
         assert stacks._detect_container_runtime() is None
     probe.assert_called_once_with()
@@ -1661,7 +1657,7 @@ def test_sync_and_rebuild_lambda_packages_are_idempotent(
     source.write_text("value = 1\n", encoding="utf-8")
     target.parent.mkdir()
     mapping = {str(source.relative_to(tmp_path)): (str(target.relative_to(tmp_path)),)}
-    with patch.object(stacks, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
+    with patch.object(stacks.asset_builds, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
         stack_manager._sync_lambda_sources()
         stack_manager._sync_lambda_sources()
     assert target.read_text(encoding="utf-8") == "value = 1\n"
@@ -1673,7 +1669,7 @@ def test_sync_and_rebuild_lambda_packages_are_idempotent(
 
 
 def test_build_kubectl_lambda_skips_incomplete_source(stack_manager: Any) -> None:
-    with patch("cli.stacks._prepare_lambda_asset") as prepare:
+    with patch("cli.stacks.asset_builds._prepare_lambda_asset") as prepare:
         stack_manager._build_kubectl_lambda()
     prepare.assert_not_called()
 
@@ -1703,7 +1699,7 @@ def test_python_path_includes_only_existing_optional_paths(stack_manager: Any) -
         patch("site.getsitepackages", return_value=["/site"]),
         patch("site.getusersitepackages", return_value="/missing-user-site"),
         patch("os.path.isdir", return_value=False),
-        patch("cli.stacks.Path.exists", return_value=False),
+        patch("cli.stacks.cdk_cli.Path.exists", return_value=False),
         patch.dict(os.environ, {"PYTHONPATH": "/existing"}, clear=False),
     ):
         assert stack_manager._get_python_path().split(os.pathsep) == ["/site", "/existing"]
@@ -1720,8 +1716,8 @@ def test_terminate_cdk_process_handles_already_exited_and_posix_failure(
     process = MagicMock(pid=123)
     process.poll.side_effect = [None, None]
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=[OSError("term"), None]) as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=[OSError("term"), None]) as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     assert killpg.call_args_list[0] == call(123, __import__("signal").SIGTERM)
@@ -1743,8 +1739,8 @@ def test_terminate_cdk_process_treats_a_group_with_nothing_to_signal_as_gone(
     process = MagicMock(pid=321)
     process.poll.return_value = None
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=gone()) as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=gone()) as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     assert killpg.call_args_list == [call(321, __import__("signal").SIGTERM)]
@@ -1763,8 +1759,8 @@ def test_terminate_cdk_process_tolerates_the_group_exiting_before_sigkill(
         0,
     ]
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=[None, gone()]) as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=[None, gone()]) as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     assert killpg.call_args_list == [
@@ -1788,7 +1784,7 @@ def test_run_cdk_cancellation_and_timeout_preserve_output(stack_manager: Any) ->
         "cdk", 1, output="stdout", stderr="stderr"
     )
     with (
-        patch("cli.stacks.subprocess.Popen", return_value=process),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
         pytest.raises(subprocess.TimeoutExpired) as raised,
     ):
@@ -1867,7 +1863,7 @@ def test_addons_install_propagates_unexpected_fence_error_to_read_failure() -> N
     from cli.commands import stacks_cmd
 
     ssm = MagicMock()
-    ssm.get_parameter.side_effect = _client_error("AccessDeniedException")
+    ssm.get_parameter.side_effect = client_error("AccessDeniedException")
     formatter = MagicMock()
     with patch("boto3.client", return_value=ssm):
         assert stacks_cmd._addons_install_one(formatter, "gco", "us-east-1") is False
@@ -1879,7 +1875,7 @@ def test_addons_install_reports_start_execution_failure() -> None:
 
     ssm = MagicMock()
     ssm.get_parameter.side_effect = [
-        _client_error("ParameterNotFound"),
+        client_error("ParameterNotFound"),
         {"Parameter": {"Value": '{"input":true}'}},
     ]
     cfn = _stack_resources_client(_INSTALL_MACHINE_RESOURCE)
@@ -1899,6 +1895,7 @@ def test_mcp_addons_status_without_selector_uses_default_cli_behavior() -> None:
 
 def test_regional_stack_pure_validation_guards() -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import helm_installer
 
     with pytest.raises(ValueError, match="must be true or false"):
         regional._explicit_context_bool(object(), key="flag")
@@ -1906,17 +1903,17 @@ def test_regional_stack_pure_validation_guards() -> None:
         regional._validated_resource_quota({"max_cpu": "-1"})
 
     with (
-        patch.object(regional.yaml, "safe_load", return_value=[]),
+        patch.object(helm_installer.yaml, "safe_load", return_value=[]),
         pytest.raises(RuntimeError, match="must be an object"),
     ):
         regional._load_helm_chart_order()
     with (
-        patch.object(regional.yaml, "safe_load", return_value={"charts": {}}),
+        patch.object(helm_installer.yaml, "safe_load", return_value={"charts": {}}),
         pytest.raises(RuntimeError, match="non-empty charts object"),
     ):
         regional._load_helm_chart_order()
     with (
-        patch.object(regional.yaml, "safe_load", return_value={"charts": {"": {}}}),
+        patch.object(helm_installer.yaml, "safe_load", return_value={"charts": {"": {}}}),
         pytest.raises(RuntimeError, match="invalid chart name"),
     ):
         regional._load_helm_chart_order()
@@ -1955,11 +1952,12 @@ def test_regional_stack_manifest_policy_rejects_non_boolean() -> None:
 
 def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import eks as regional_eks
 
     subject = SimpleNamespace(deployment_region="us-east-1")
     monkeypatch.setenv("CDK_DEFAULT_ACCOUNT", "123456789012")
     with (
-        patch.object(regional, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
+        patch.object(regional_eks, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
         patch("boto3.client", side_effect=RuntimeError("ec2 unavailable")),
         pytest.raises(RuntimeError, match="Unable to resolve"),
     ):
@@ -1968,7 +1966,7 @@ def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
     client = MagicMock()
     client.describe_availability_zones.return_value = {"AvailabilityZones": "bad"}
     with (
-        patch.object(regional, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
+        patch.object(regional_eks, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="malformed Availability Zone data"),
     ):
@@ -1976,7 +1974,7 @@ def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
 
     client.describe_availability_zones.return_value = {"AvailabilityZones": []}
     with (
-        patch.object(regional, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
+        patch.object(regional_eks, "EKS_UNSUPPORTED_AZ_IDS", {"us-east-1": ("use1-az3",)}),
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="did not resolve"),
     ):
@@ -1985,6 +1983,7 @@ def test_regional_stack_unsupported_az_errors(monkeypatch: Any) -> None:
 
 def test_regional_stack_configuration_shape_guards() -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import helm_values
 
     node = MagicMock()
     node.try_get_context.return_value = ["invalid"]
@@ -1997,7 +1996,7 @@ def test_regional_stack_configuration_shape_guards() -> None:
     subject._cost_monitoring_active = MagicMock(return_value=False)
     subject._mlflow_active = MagicMock(return_value=False)
     with (
-        patch.object(regional, "_HELM_CHART_CONFIG_KEYS", frozenset({"drifted"})),
+        patch.object(helm_values, "_HELM_CHART_CONFIG_KEYS", frozenset({"drifted"})),
         pytest.raises(RuntimeError, match="chart_map keys drifted"),
     ):
         regional.GCORegionalStack._get_enabled_helm_charts(subject)
@@ -2010,6 +2009,7 @@ def test_regional_stack_configuration_shape_guards() -> None:
 
 def test_regional_stack_efs_guard_rejects_wrong_default_child() -> None:
     from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import file_systems
 
     subject = SimpleNamespace(
         config=SimpleNamespace(get_project_name=lambda: "gco"),
@@ -2021,8 +2021,8 @@ def test_regional_stack_efs_guard_rejects_wrong_default_child() -> None:
     fs = MagicMock()
     fs.node.default_child = object()
     with (
-        patch.object(regional.ec2, "SecurityGroup", return_value=MagicMock()),
-        patch.object(regional.efs, "FileSystem", return_value=fs),
+        patch.object(file_systems.ec2, "SecurityGroup", return_value=MagicMock()),
+        patch.object(file_systems.efs, "FileSystem", return_value=fs),
         pytest.raises(TypeError, match="default child must be AWS::EFS::FileSystem"),
     ):
         regional.GCORegionalStack._create_efs(subject)
@@ -2258,7 +2258,7 @@ def test_fsx_region_overlay_inherits_the_global_block() -> None:
     from gco.config.config_loader import ConfigLoader
 
     inherited = ConfigLoader(
-        _ContextApp(
+        ContextApp(
             minimal_context(
                 fsx_lustre={"storage_capacity_gib": 2400},
                 fsx_lustre_regions={"us-east-1": {"enabled": True}},
@@ -2266,7 +2266,7 @@ def test_fsx_region_overlay_inherits_the_global_block() -> None:
         )
     ).get_fsx_lustre_config("us-east-1")
     absent = ConfigLoader(
-        _ContextApp(minimal_context(fsx_lustre={"storage_capacity_gib": 4800}))
+        ContextApp(minimal_context(fsx_lustre={"storage_capacity_gib": 4800}))
     ).get_fsx_lustre_config("us-east-1")
 
     assert inherited["storage_capacity_gib"] == 2400
@@ -2377,7 +2377,7 @@ def test_posix_lock_propagates_error_after_initial_contention() -> None:
                 OSError(errno.EBADF, "lock disappeared"),
             ],
         ),
-        patch.object(stacks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
         pytest.raises(OSError, match="lock disappeared"),
     ):
         stacks._acquire_posix_flock(
@@ -2399,10 +2399,10 @@ def test_windows_file_lock_retries_contention_then_acquires() -> None:
         locking=MagicMock(side_effect=[BlockingIOError(errno.EAGAIN, "busy"), None]),
     )
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
-        patch.object(stacks, "_file_lock_timeout_seconds", return_value=2.0),
-        patch.object(stacks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks, "_file_lock_timeout_seconds", return_value=2.0),
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
     ):
         assert stacks._acquire_file_lock(handle, exclusive=False, purpose="asset") is True
 
@@ -2422,11 +2422,11 @@ def test_windows_file_lock_wait_ends_when_stop_waiting_says_so() -> None:
     )
     stop_waiting = MagicMock(side_effect=[False, True])
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
-        patch.object(stacks, "_file_lock_timeout_seconds", return_value=60.0),
-        patch.object(stacks.time, "monotonic", return_value=0.0),
-        patch.object(stacks.time, "sleep") as sleep,
+        patch.object(stacks.file_locks, "_file_lock_timeout_seconds", return_value=60.0),
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks.time, "sleep") as sleep,
     ):
         acquired = stacks._acquire_file_lock(
             handle, exclusive=True, purpose="asset", stop_waiting=stop_waiting
@@ -2444,8 +2444,8 @@ def test_posix_lock_wait_ends_when_stop_waiting_says_so() -> None:
     stop_waiting = MagicMock(side_effect=[False, True])
     with (
         patch("fcntl.flock", side_effect=BlockingIOError(errno.EAGAIN, "busy")) as flock,
-        patch.object(stacks.time, "monotonic", return_value=0.0),
-        patch.object(stacks.time, "sleep") as sleep,
+        patch.object(stacks.file_locks.time, "monotonic", return_value=0.0),
+        patch.object(stacks.file_locks.time, "sleep") as sleep,
     ):
         acquired = stacks._acquire_posix_flock(
             1,
@@ -2475,7 +2475,10 @@ def test_try_shared_file_lock_windows_and_posix() -> None:
             side_effect=[None, BlockingIOError(errno.EAGAIN, "busy"), OSError(errno.EBADF, "bad")]
         ),
     )
-    with patch.object(stacks.os, "name", "nt"), patch.dict(sys.modules, {"msvcrt": msvcrt}):
+    with (
+        patch.object(stacks.file_locks.os, "name", "nt"),
+        patch.dict(sys.modules, {"msvcrt": msvcrt}),
+    ):
         assert stacks._try_shared_file_lock(handle) is True
         assert stacks._try_shared_file_lock(handle) is False
         with pytest.raises(OSError, match="bad"):
@@ -2484,7 +2487,7 @@ def test_try_shared_file_lock_windows_and_posix() -> None:
     handle.seek.assert_called_with(0)
 
     with (
-        patch.object(stacks.os, "name", "posix"),
+        patch.object(stacks.file_locks.os, "name", "posix"),
         patch(
             "fcntl.flock",
             side_effect=[None, BlockingIOError(errno.EAGAIN, "busy"), OSError(errno.EBADF, "bad")],
@@ -2505,17 +2508,22 @@ def test_published_while_waiting_is_throttled_and_needs_the_shared_lock(tmp_path
     source.mkdir(parents=True)
     clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 6.5])
     with (
-        patch.object(stacks, "_ASSET_PUBLISHED_RECHECK_SECONDS", 2.0),
-        patch.object(stacks.time, "monotonic", side_effect=lambda: next(clock)),
-        patch.object(stacks, "_try_shared_file_lock", side_effect=[False, True, True]) as lock,
-        patch.object(stacks, "_release_file_lock") as release,
-        patch.object(stacks, "_asset_build_is_fresh_unlocked", side_effect=[False, True]) as fresh,
+        patch.object(stacks.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 2.0),
+        patch.object(stacks.assets.time, "monotonic", side_effect=lambda: next(clock)),
+        patch.object(
+            stacks.assets, "_try_shared_file_lock", side_effect=[False, True, True]
+        ) as lock,
+        patch.object(stacks.assets, "_release_file_lock") as release,
+        patch.object(
+            stacks.assets, "_asset_build_is_fresh_unlocked", side_effect=[False, True]
+        ) as fresh,
     ):
         published = stacks._published_while_waiting(
             source,
             build,
             source_inputs=("handler.py",),
             project_inputs=("requirements-lock.txt",),
+            copied_files=("shared.py",),
         )
         # 1.0 and 3.0 fall inside the interval; 2.0 finds a publish holding the
         # lock; 4.0 reads a stale build; 6.5 reads the published one.
@@ -2531,6 +2539,7 @@ def test_published_while_waiting_is_throttled_and_needs_the_shared_lock(tmp_path
                 build,
                 source_inputs=("handler.py",),
                 project_inputs=("requirements-lock.txt",),
+                copied_files=("shared.py",),
             )
         ]
         * 2
@@ -2546,8 +2555,8 @@ def test_lambda_asset_lock_yields_false_and_holds_nothing_when_the_wait_stops(
     lock_key = os.path.normcase(os.path.abspath(build.with_name(f".{build.name}.lock")))
     stop_waiting = MagicMock()
     with (
-        patch.object(stacks, "_acquire_file_lock", return_value=False) as acquire,
-        patch.object(stacks, "_release_file_lock") as release,
+        patch.object(stacks.assets, "_acquire_file_lock", return_value=False) as acquire,
+        patch.object(stacks.assets, "_release_file_lock") as release,
         stacks._lambda_asset_lock(build, exclusive=True, stop_waiting=stop_waiting) as locked,
     ):
         assert locked is False
@@ -2571,9 +2580,9 @@ def test_prepare_lambda_asset_returns_when_another_publish_ends_the_wait(tmp_pat
     builder = MagicMock()
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_acquire_file_lock", return_value=False) as acquire,
-        patch.object(stacks, "_recover_interrupted_asset_publish") as recover,
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_acquire_file_lock", return_value=False) as acquire,
+        patch.object(stacks.assets, "_recover_interrupted_asset_publish") as recover,
     ):
         changed = stacks._prepare_lambda_asset(
             source,
@@ -2613,10 +2622,10 @@ def test_prepare_lambda_asset_accepts_concurrent_fresh_publish(tmp_path: Path) -
     (source / "handler.py").write_text("source", encoding="utf-8")
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_recover_interrupted_asset_publish"),
-        patch.object(stacks, "_asset_tree_digest", return_value="digest"),
-        patch.object(stacks, "_asset_build_is_fresh_unlocked", return_value=True),
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_recover_interrupted_asset_publish"),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value="digest"),
+        patch.object(stacks.assets, "_asset_build_is_fresh_unlocked", return_value=True),
     ):
         changed = stacks._prepare_lambda_asset(
             source,
@@ -2638,14 +2647,14 @@ def test_prepare_lambda_asset_removes_failed_verification_staging(tmp_path: Path
     (source / "handler.py").write_text("source", encoding="utf-8")
 
     with (
-        patch.object(stacks, "_asset_build_is_fresh", return_value=False),
-        patch.object(stacks, "_asset_tree_digest", return_value="digest"),
+        patch.object(stacks.assets, "_asset_build_is_fresh", return_value=False),
+        patch.object(stacks.assets, "_asset_tree_digest", return_value="digest"),
         patch.object(
-            stacks,
+            stacks.assets,
             "_asset_build_is_fresh_unlocked",
             side_effect=[False, False],
         ),
-        patch.object(stacks, "_write_build_manifest"),
+        patch.object(stacks.assets, "_write_build_manifest"),
         pytest.raises(RuntimeError, match="completion manifest verification failed"),
     ):
         stacks._prepare_lambda_asset(
@@ -2672,9 +2681,9 @@ def test_windows_config_lock_wraps_acquisition_failure(tmp_path: Path) -> None:
 
     handle = MagicMock()
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.cdk_json.os, "name", "nt"),
         patch.object(Path, "open", return_value=handle),
-        patch.object(stacks, "_acquire_file_lock", side_effect=OSError("busy")),
+        patch.object(stacks.cdk_json, "_acquire_file_lock", side_effect=OSError("busy")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
     ):
@@ -2687,7 +2696,7 @@ def test_cdk_asset_consumer_is_nested_and_cleans_thread_state(tmp_path: Path) ->
 
     root_key = os.path.normcase(os.path.abspath(tmp_path))
     with (
-        patch.object(stacks, "_CDK_ASSET_SPECS", ()),
+        patch.object(stacks.asset_builds, "CDK_ASSET_SPECS", ()),
         stacks.cdk_asset_consumer(tmp_path),
     ):
         assert stacks._thread_asset_consumers()[root_key] == 1
@@ -2707,6 +2716,7 @@ def test_cdk_asset_consumer_fails_after_repeated_source_churn(tmp_path: Path) ->
         name="demo",
         source_inputs=None,
         project_inputs=(),
+        copied_files=(),
         paths=lambda _root: (source, build),
     )
 
@@ -2715,10 +2725,10 @@ def test_cdk_asset_consumer_fails_after_repeated_source_churn(tmp_path: Path) ->
         yield
 
     with (
-        patch.object(stacks, "_CDK_ASSET_SPECS", (spec,)),
-        patch.object(stacks, "_lambda_asset_lock", side_effect=shared_lock),
-        patch.object(stacks, "_asset_build_is_fresh_unlocked", return_value=False),
-        patch.object(stacks, "prepare_cdk_assets") as prepare,
+        patch.object(stacks.asset_builds, "CDK_ASSET_SPECS", (spec,)),
+        patch.object(stacks.asset_builds, "_lambda_asset_lock", side_effect=shared_lock),
+        patch.object(stacks.asset_builds, "_asset_build_is_fresh_unlocked", return_value=False),
+        patch.object(stacks.asset_builds, "prepare_cdk_assets") as prepare,
         pytest.raises(RuntimeError, match="changed repeatedly"),
         stacks.cdk_asset_consumer(tmp_path),
     ):
@@ -2772,6 +2782,7 @@ def test_build_kubectl_lambda_packages_complete_source(
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     source.mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("dependency==1", encoding="utf-8")
     manifests = source / "manifests"
     manifests.mkdir()
@@ -2784,9 +2795,9 @@ def test_build_kubectl_lambda_packages_complete_source(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=0, stderr=""),
         ) as run,
@@ -2794,6 +2805,7 @@ def test_build_kubectl_lambda_packages_complete_source(
         stack_manager._build_kubectl_lambda()
 
     assert (staging / "handler.py").read_text(encoding="utf-8") == "handler"
+    assert (staging / "eks_bearer_token.py").read_text(encoding="utf-8") == "token"
     assert (staging / "manifests" / "one.yaml").exists()
     run.assert_called_once()
 
@@ -2819,6 +2831,7 @@ def _build_kubectl_lambda_with_installed_tree(
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     (source / "manifests").mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("kubernetes==37.0.1", encoding="utf-8")
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -2833,8 +2846,8 @@ def _build_kubectl_lambda_with_installed_tree(
         return SimpleNamespace(returncode=0, stderr="")
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.subprocess, "run", side_effect=pip_install),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.subprocess, "run", side_effect=pip_install),
     ):
         stack_manager._build_kubectl_lambda()
     return staging
@@ -2915,6 +2928,7 @@ def _run_kubectl_builder(stack_manager: Any, tmp_path: Path, run: Any) -> MagicM
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     (source / "manifests").mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("kubernetes==37.0.1", encoding="utf-8")
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -2925,8 +2939,8 @@ def _run_kubectl_builder(stack_manager: Any, tmp_path: Path, run: Any) -> MagicM
 
     mock_run = MagicMock(side_effect=run)
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.subprocess, "run", mock_run),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.subprocess, "run", mock_run),
     ):
         stack_manager._build_kubectl_lambda()
     return mock_run
@@ -3033,16 +3047,16 @@ def test_inference_builder_bounds_npm_ci_and_reports_its_last_output(
     error = "npm error code E404\nnpm error 404 Not Found - GET https://registry/x"
     failed = SimpleNamespace(returncode=1, stdout="", stderr="npm warn old\n" * 300 + error)
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=run_builder),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=run_builder),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
     ):
         with (
-            patch.object(stacks.subprocess, "run", side_effect=npm([version, hung])),
+            patch.object(stacks.asset_builds.subprocess, "run", side_effect=npm([version, hung])),
             pytest.raises(RuntimeError) as timed_out,
         ):
             stack_manager._build_inference_streaming_proxy_lambda()
         with (
-            patch.object(stacks.subprocess, "run", side_effect=npm([version, failed])),
+            patch.object(stacks.asset_builds.subprocess, "run", side_effect=npm([version, failed])),
             pytest.raises(RuntimeError) as install_failed,
         ):
             stack_manager._build_inference_streaming_proxy_lambda()
@@ -3095,17 +3109,17 @@ def test_inference_streaming_builder_handles_pin_read_and_npm_failures(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=run_builder),
-        patch.object(stacks.shutil, "which", return_value=None),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=run_builder),
+        patch.object(stacks.asset_builds.shutil, "which", return_value=None),
         pytest.raises(RuntimeError, match=re.escape("npm 10.9.2 is required")),
     ):
         stack_manager._build_inference_streaming_proxy_lambda()
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=run_builder),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=run_builder),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             side_effect=[
                 SimpleNamespace(returncode=0, stdout="10.9.2\n", stderr=""),
@@ -3124,7 +3138,7 @@ def test_python_path_includes_existing_user_and_repository_paths(
         patch("site.getsitepackages", return_value=["/site"]),
         patch("site.getusersitepackages", return_value="/user-site"),
         patch("os.path.isdir", return_value=True),
-        patch("cli.stacks.Path.exists", return_value=True),
+        patch("cli.stacks.cdk_cli.Path.exists", return_value=True),
         patch.dict(os.environ, {}, clear=True),
     ):
         paths = stack_manager._get_python_path().split(os.pathsep)
@@ -3139,8 +3153,8 @@ def test_terminate_cdk_process_windows_fallback_kills_process(
     process.poll.side_effect = [None, None]
     process.wait.side_effect = [subprocess.TimeoutExpired("wait", 30), None]
     with (
-        patch("cli.stacks.os.name", "nt"),
-        patch("cli.stacks.shutil.which", return_value=None),
+        patch("cli.stacks.cdk_cli.os.name", "nt"),
+        patch("cli.stacks.cdk_cli.shutil.which", return_value=None),
     ):
         stack_manager._terminate_cdk_process(process)
     process.kill.assert_called_once_with()
@@ -3153,10 +3167,10 @@ def test_terminate_cdk_process_windows_ignores_taskkill_failure(
     process.poll.return_value = None
     process.wait.return_value = None
     with (
-        patch("cli.stacks.os.name", "nt"),
-        patch("cli.stacks.shutil.which", return_value="taskkill.exe"),
+        patch("cli.stacks.cdk_cli.os.name", "nt"),
+        patch("cli.stacks.cdk_cli.shutil.which", return_value="taskkill.exe"),
         patch(
-            "cli.stacks.subprocess.run",
+            "cli.stacks.cdk_cli.subprocess.run",
             side_effect=OSError("taskkill unavailable"),
         ),
     ):
@@ -3176,7 +3190,7 @@ def test_run_cdk_cancels_process_started_during_race(stack_manager: Any) -> None
         return process
 
     with (
-        patch("cli.stacks.subprocess.Popen", side_effect=start),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", side_effect=start),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
         pytest.raises(RuntimeError, match="cancelled during process start"),
     ):
@@ -3217,7 +3231,7 @@ def test_sigterm_while_cdk_runs_terminates_its_process_group(stack_manager: Any)
 
     with (
         _sigterm_must_not_reach_previous_handler() as previous,
-        patch("cli.stacks.subprocess.Popen", return_value=process),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
     ):
         with pytest.raises(StackOperationTerminated) as raised:
@@ -3244,7 +3258,8 @@ def test_sigterm_during_a_parallel_batch_cancels_every_cdk_process(
 
     with (
         _sigterm_must_not_reach_previous_handler() as previous,
-        patch("cli.stacks.as_completed", side_effect=interrupted_wait),
+        patch("cli.stacks.orchestrated_deploy.as_completed", side_effect=interrupted_wait),
+        patch("cli.stacks.orchestrated_destroy.as_completed", side_effect=interrupted_wait),
         patch.object(stack_manager, "deploy", return_value=True),
         patch.object(stack_manager, "destroy", return_value=True),
         patch.object(stack_manager, "cancel_active_cdk_processes") as cancel,
@@ -3312,7 +3327,10 @@ def test_sigterm_handler_installed_outside_python_restores_the_default() -> None
 
     original = signal.getsignal(signal.SIGTERM)
     try:
-        with patch("cli.stacks.signal.getsignal", return_value=None), _sigterm_raises_terminated():
+        with (
+            patch("cli.stacks.cdk_cli.signal.getsignal", return_value=None),
+            _sigterm_raises_terminated(),
+        ):
             pass
         assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
     finally:
@@ -3326,7 +3344,7 @@ def test_run_cdk_terminates_process_on_caller_exception(stack_manager: Any) -> N
     stack_manager._ensure_cdk_toolchain = MagicMock()
     stack_manager._get_python_path = MagicMock(return_value="pythonpath")
     with (
-        patch("cli.stacks.subprocess.Popen", return_value=process),
+        patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         patch.object(stack_manager, "_terminate_cdk_process") as terminate,
         pytest.raises(KeyboardInterrupt),
     ):
@@ -3449,7 +3467,7 @@ def test_deploy_fails_closed_before_cdk_mutation(
         runtime = None
 
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value=runtime),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value=runtime),
         patch(
             "cli._container_runtime.container_runtime_error_message",
             return_value="container runtime unavailable",
@@ -3468,7 +3486,7 @@ def test_deploy_builds_complete_cdk_command_and_all_stacks_variant(
 
     _ready_deploy_manager(stack_manager)
     monkeypatch.delenv("CDK_DOCKER", raising=False)
-    with patch.object(stacks, "_detect_container_runtime", return_value="podman"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="podman"):
         assert stack_manager.deploy(
             stack_name="gco-global",
             require_approval=False,
@@ -3501,7 +3519,7 @@ def test_deploy_builds_complete_cdk_command_and_all_stacks_variant(
 
     stack_manager._run_cdk.reset_mock()
     monkeypatch.setenv("CDK_DOCKER", "configured")
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(all_stacks=True)
     assert stack_manager._run_cdk.call_args.args[0] == [
         "deploy",
@@ -3547,7 +3565,7 @@ def test_deploy_reconciles_cdk_and_cloudformation_outcomes(
 
         stack_manager._get_stack_last_update_time.return_value = datetime.min.replace(tzinfo=UTC)
 
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(stack_name="gco-global") is expected
     if not expected:
         stack_manager._diagnose_deploy_failure.assert_called_once_with("gco-global")
@@ -3564,7 +3582,7 @@ def test_deploy_does_not_wait_for_a_review_in_progress_stack_to_settle(
     stack_manager._run_cdk.return_value = SimpleNamespace(returncode=1)
     stack_manager._get_stack_status.return_value = "REVIEW_IN_PROGRESS"
 
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(stack_name="gco-global") is False
 
     stack_manager._wait_for_stack_settle.assert_not_called()
@@ -3582,7 +3600,7 @@ def test_deploy_timeout_and_cancellation_are_reconciled_separately(
     _ready_deploy_manager(stack_manager)
     stack_manager._run_cdk.side_effect = subprocess.TimeoutExpired("cdk", 3)
     stack_manager._get_stack_status.return_value = None
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(stack_name="gco-global") is False
 
     _ready_deploy_manager(stack_manager)
@@ -3593,7 +3611,7 @@ def test_deploy_timeout_and_cancellation_are_reconciled_separately(
 
     stack_manager._run_cdk.side_effect = cancel
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         pytest.raises(RuntimeError, match="cancelled before AWS-side reconciliation"),
     ):
         stack_manager.deploy(stack_name="gco-global")
@@ -3623,14 +3641,14 @@ def test_strict_deploy_diagnoses_execution_failure_and_exception(
     stack_manager._describe_stack_target = MagicMock(return_value=None)
     stack_manager._preflight_strict_change_set = MagicMock()
     stack_manager._execute_prepared_change_set = MagicMock(return_value=False)
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy(**_strict_deploy_kwargs()) is False
     stack_manager._diagnose_deploy_failure.assert_called_once_with("gco-analytics")
 
     stack_manager._diagnose_deploy_failure.reset_mock()
     stack_manager._execute_prepared_change_set.side_effect = RuntimeError("change set failed")
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         pytest.raises(RuntimeError, match="change set failed"),
     ):
         stack_manager.deploy(**_strict_deploy_kwargs())
@@ -3648,7 +3666,7 @@ def test_strict_and_standard_analytics_deploy_refresh_routes(
     stack_manager._preflight_strict_change_set = MagicMock()
     stack_manager._execute_prepared_change_set = MagicMock(return_value=True)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, **_strict_deploy_kwargs()) is True
@@ -3657,7 +3675,7 @@ def test_strict_and_standard_analytics_deploy_refresh_routes(
 
     _ready_deploy_manager(stack_manager)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, stack_name="gco-analytics") is True
@@ -3684,7 +3702,7 @@ def test_analytics_route_refresh_needs_the_exact_analytics_stack(
     original = stacks.StackManager.deploy
     _ready_deploy_manager(stack_manager)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, stack_name=stack_name) is True
@@ -3701,7 +3719,7 @@ def test_analytics_route_refresh_needs_the_exact_analytics_stack(
         "prepared_change_sets": {stack_name: {}},
     }
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, **strict) is True
@@ -3709,7 +3727,7 @@ def test_analytics_route_refresh_needs_the_exact_analytics_stack(
 
     _ready_deploy_manager(stack_manager)
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         patch.object(stack_manager, "deploy", return_value=True) as recursive,
     ):
         assert original(stack_manager, stack_name="dataanalytics-analytics") is True
@@ -3728,8 +3746,8 @@ def test_destroy_takes_analytics_paths_only_for_the_exact_analytics_stack(
 
     stack_manager.config.project_name = "dataanalytics"
     with (
-        patch.object(stacks, "_find_cdk_json") as find_config,
-        patch.object(stacks, "_config_mutation_lock") as config_lock,
+        patch.object(stacks.destroy, "_find_cdk_json") as find_config,
+        patch.object(stacks.destroy, "_config_mutation_lock") as config_lock,
         patch.object(stack_manager, "_destroy", return_value=True),
     ):
         assert stack_manager.destroy(stack_name="dataanalytics-us-east-1") is True
@@ -3940,8 +3958,8 @@ def test_describe_stack_target_treats_missing_exact_and_named_stack_as_absent(
 ) -> None:
     stack_manager._get_destroy_region = MagicMock(return_value="us-east-1")
     client = MagicMock()
-    client.describe_stacks.side_effect = _client_error(
-        "ValidationError", "Stack does not exist", "DescribeStacks"
+    client.describe_stacks.side_effect = client_error(
+        "ValidationError", message="Stack does not exist", operation="DescribeStacks"
     )
     with patch("boto3.client", return_value=client):
         assert (
@@ -3960,7 +3978,7 @@ def test_delete_convergence_stops_when_stack_leaves_delete_state(
     stack_manager._stack_exists_in_cloudformation = MagicMock(return_value=True)
     stack_manager._get_stack_status = MagicMock(return_value="UPDATE_COMPLETE")
     stack_manager._print_stack_delete_heartbeat = MagicMock()
-    with patch("cli.stacks.time.sleep"):
+    with patch("cli.stacks.cloudformation.time.sleep"):
         assert (
             stack_manager._wait_for_stack_delete_convergence(
                 "gco-global",
@@ -3981,7 +3999,7 @@ def test_regional_api_region_validation_and_authoritative_config(
 
     stacks._known_cloudformation_regions.cache_clear()
     with patch.object(
-        stacks,
+        stacks.regions,
         "_known_cloudformation_regions",
         return_value=frozenset({"us-east-1", "us-west-2"}),
     ):
@@ -4026,7 +4044,7 @@ def test_regional_api_region_validation_and_authoritative_config(
             }
         }
         (tmp_path / "cdk.json").write_text(json.dumps(valid), encoding="utf-8")
-        with patch.object(stacks, "validated_deployment_partition", return_value="aws"):
+        with patch.object(stacks.regions, "validated_deployment_partition", return_value="aws"):
             assert stack_manager._configured_regional_api_regions() == (
                 frozenset({"us-east-1"}),
                 "aws",
@@ -4042,7 +4060,7 @@ def test_orphan_regional_api_requires_absence_and_matching_partition(
     stack_manager._configured_regional_api_regions = MagicMock(
         return_value=(frozenset({"us-east-1"}), "aws")
     )
-    with patch.object(stacks, "validated_deployment_partition", return_value="aws"):
+    with patch.object(stacks.regions, "validated_deployment_partition", return_value="aws"):
         assert (
             stack_manager._get_orphan_regional_api_region("gco-regional-api-us-west-2")
             == "us-west-2"
@@ -4056,7 +4074,7 @@ def test_orphan_regional_api_requires_absence_and_matching_partition(
         frozenset({"us-east-1"}),
         "aws",
     )
-    with patch.object(stacks, "validated_deployment_partition", return_value="aws-us-gov"):
+    with patch.object(stacks.regions, "validated_deployment_partition", return_value="aws-us-gov"):
         assert stack_manager._get_orphan_regional_api_region("gco-regional-api-us-west-2") is None
 
 
@@ -4074,16 +4092,16 @@ def test_analytics_dependency_fast_paths_and_failed_redeploy(
     stack_manager._api_gateway_imports_from_analytics.side_effect = [True, False]
     stack_manager.deploy = MagicMock(return_value=False)
     with (
-        patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-        patch("cli.stacks.update_analytics_config") as update,
+        patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+        patch("cli.stacks.destroy.update_analytics_config") as update,
     ):
         assert stack_manager._remove_api_gateway_analytics_dependency()
     assert update.call_args_list == [call({"enabled": False}), call({"enabled": True})]
 
     stack_manager._api_gateway_imports_from_analytics.side_effect = [True, True]
     with (
-        patch("cli.stacks.get_analytics_config", return_value={"enabled": False}),
-        patch("cli.stacks.update_analytics_config"),
+        patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": False}),
+        patch("cli.stacks.destroy.update_analytics_config"),
     ):
         assert stack_manager._remove_api_gateway_analytics_dependency() is False
 
@@ -4189,7 +4207,7 @@ def test_change_set_inspection_cancellation_fails_before_checkpoint(
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     stack_manager._cdk_cancel_event.set()
     client = MagicMock()
-    client.describe_change_set.side_effect = _client_error("ChangeSetNotFound")
+    client.describe_change_set.side_effect = client_error("ChangeSetNotFound")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="inspection cancelled"),
@@ -4591,8 +4609,8 @@ def test_posix_file_lock_dispatches_through_native_flock() -> None:
     handle = MagicMock()
     handle.fileno.return_value = 19
     with (
-        patch.object(stacks.os, "name", "posix"),
-        patch.object(stacks, "_acquire_posix_flock", return_value=True) as acquire,
+        patch.object(stacks.file_locks.os, "name", "posix"),
+        patch.object(stacks.file_locks, "_acquire_posix_flock", return_value=True) as acquire,
     ):
         assert stacks._acquire_file_lock(handle, exclusive=True, purpose="configuration") is True
     acquire.assert_called_once_with(
@@ -4609,10 +4627,10 @@ def test_windows_config_lock_releases_successful_lock(tmp_path: Path) -> None:
 
     handle = MagicMock()
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.cdk_json.os, "name", "nt"),
         patch.object(Path, "open", return_value=handle),
-        patch.object(stacks, "_acquire_file_lock") as acquire,
-        patch.object(stacks, "_release_file_lock") as release,
+        patch.object(stacks.cdk_json, "_acquire_file_lock") as acquire,
+        patch.object(stacks.cdk_json, "_release_file_lock") as release,
         stacks._config_process_lock(tmp_path),
     ):
         acquire.assert_called_once_with(
@@ -4645,6 +4663,7 @@ def test_kubectl_builder_surfaces_dependency_install_failure(
     source, _build = stacks._KUBECTL_CDK_ASSET.paths(tmp_path)
     source.mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "eks_bearer_token.py").write_text("token", encoding="utf-8")
     (source / "requirements.txt").write_text("dependency==1", encoding="utf-8")
     (source / "manifests").mkdir()
     staging = tmp_path / "failed-pip-staging"
@@ -4655,9 +4674,9 @@ def test_kubectl_builder_surfaces_dependency_install_failure(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=1, stderr="resolver failed"),
         ),
@@ -4687,10 +4706,10 @@ def test_inference_builder_rejects_wrong_installed_npm_version(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
         patch.object(
-            stacks.subprocess,
+            stacks.asset_builds.subprocess,
             "run",
             return_value=SimpleNamespace(returncode=0, stdout="9.9.9\n", stderr=""),
         ),
@@ -4706,7 +4725,7 @@ def test_run_cdk_resolves_executable_lazily(stack_manager: Any) -> None:
     stack_manager._ensure_cdk_toolchain = MagicMock()
     stack_manager._get_python_path = MagicMock(return_value="pythonpath")
     stack_manager._find_cdk = MagicMock(return_value="/local/cdk")
-    with patch("cli.stacks.subprocess.Popen", return_value=process) as popen:
+    with patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as popen:
         result = stack_manager._run_cdk(["bootstrap"], capture_output=True)
     assert result.stdout == "output"
     assert stack_manager._cdk_path == "/local/cdk"
@@ -4718,7 +4737,7 @@ def test_describe_stack_target_propagates_non_missing_client_error(
 ) -> None:
     stack_manager._get_destroy_region = MagicMock(return_value="us-east-1")
     client = MagicMock()
-    client.describe_stacks.side_effect = _client_error("AccessDenied", "denied")
+    client.describe_stacks.side_effect = client_error("AccessDenied", message="denied")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(ClientError),
@@ -4732,7 +4751,7 @@ def test_regional_api_validation_fails_closed_on_metadata_errors(
     import cli.stacks as stacks
 
     with patch.object(
-        stacks,
+        stacks.regions,
         "_known_cloudformation_regions",
         side_effect=RuntimeError("metadata unavailable"),
     ):
@@ -4743,7 +4762,7 @@ def test_regional_api_validation_fails_closed_on_metadata_errors(
         return_value=(frozenset({"us-east-1"}), "aws")
     )
     with patch.object(
-        stacks,
+        stacks.regions,
         "validated_deployment_partition",
         side_effect=ValueError("unknown region"),
     ):
@@ -4763,21 +4782,21 @@ def test_analytics_dependency_exception_rechecks_actual_imports(
 ) -> None:
     stack_manager._stack_exists_in_cloudformation = MagicMock(return_value=True)
     stack_manager._api_gateway_imports_from_analytics = MagicMock(side_effect=[True, False])
-    with patch("cli.stacks.get_analytics_config", side_effect=RuntimeError("bad config")):
+    with patch("cli.stacks.destroy.get_analytics_config", side_effect=RuntimeError("bad config")):
         assert stack_manager._remove_api_gateway_analytics_dependency() is True
 
     stack_manager._api_gateway_imports_from_analytics.side_effect = [
         True,
         RuntimeError("cannot recheck"),
     ]
-    with patch("cli.stacks.get_analytics_config", side_effect=RuntimeError("bad config")):
+    with patch("cli.stacks.destroy.get_analytics_config", side_effect=RuntimeError("bad config")):
         assert stack_manager._remove_api_gateway_analytics_dependency() is False
 
 
 def test_is_bootstrapped_caches_false_after_missing_stack(stack_manager: Any) -> None:
     client = MagicMock()
-    client.describe_stacks.side_effect = _client_error(
-        "ValidationError", "Stack with id CDKToolkit does not exist"
+    client.describe_stacks.side_effect = client_error(
+        "ValidationError", message="Stack with id CDKToolkit does not exist"
     )
     with patch("boto3.client", return_value=client):
         assert stack_manager.is_bootstrapped("eu-west-1") is False
@@ -4798,12 +4817,12 @@ def test_change_set_inspection_retries_until_visible(stack_manager: Any) -> None
     stack_manager._wait_for_stack_settle = MagicMock(return_value="CREATE_COMPLETE")
     client = MagicMock()
     client.describe_change_set.side_effect = [
-        _client_error("ChangeSetNotFound"),
+        client_error("ChangeSetNotFound"),
         response,
     ]
     with (
         patch("boto3.client", return_value=client),
-        patch("cli.stacks.time.sleep") as sleep,
+        patch("cli.stacks.change_sets.time.sleep") as sleep,
     ):
         assert (
             stack_manager._execute_prepared_change_set(
@@ -5091,11 +5110,11 @@ def test_wait_for_bastion_network_interfaces_handles_absent_and_detached() -> No
 
     def describe_network_interfaces(*, NetworkInterfaceIds: list[str]) -> dict[str, Any]:
         if NetworkInterfaceIds == ["eni-missing"]:
-            raise _client_error("InvalidNetworkInterfaceID.NotFound")
+            raise client_error("InvalidNetworkInterfaceID.NotFound")
         return {"NetworkInterfaces": [{"Status": "available"}]}
 
     ec2.describe_network_interfaces.side_effect = describe_network_interfaces
-    with patch("cli.stacks.time.sleep"):
+    with patch("time.sleep"):
         assert (
             StackManager._wait_for_bastion_network_interfaces(
                 ec2,
@@ -5150,8 +5169,8 @@ def test_implicit_log_group_collection_and_cleanup_cover_all_outcomes(
     logs = MagicMock()
     logs.delete_log_group.side_effect = [
         None,
-        _client_error("ResourceNotFoundException"),
-        _client_error("AccessDeniedException"),
+        client_error("ResourceNotFoundException"),
+        client_error("AccessDeniedException"),
         RuntimeError("offline"),
     ]
     details = {
@@ -5221,7 +5240,7 @@ def test_eks_security_group_cleanup_handles_absent_blocked_deleted_and_errors(
     stack_manager: Any,
 ) -> None:
     ec2 = MagicMock()
-    ec2.describe_security_groups.side_effect = _client_error("InvalidGroup.NotFound")
+    ec2.describe_security_groups.side_effect = client_error("InvalidGroup.NotFound")
     with patch("boto3.client", return_value=ec2):
         outcome = _REAL_CLEANUP_EKS_SECURITY_GROUPS(
             stack_manager,
@@ -5267,7 +5286,7 @@ def test_eks_security_group_cleanup_handles_absent_blocked_deleted_and_errors(
     ]
     ec2.delete_security_group.side_effect = [
         None,
-        _client_error("InvalidGroup.NotFound"),
+        client_error("InvalidGroup.NotFound"),
         RuntimeError("cannot delete"),
     ]
     with patch("boto3.client", return_value=ec2):
@@ -5299,7 +5318,7 @@ def test_cluster_volume_cleanup_reports_retained_blocked_deleted_and_failed(
         ],
     }
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     paginator = MagicMock()
     paginator.paginate.return_value = [{"Volumes": [volume]}]
@@ -5320,7 +5339,7 @@ def test_cluster_volume_cleanup_reports_retained_blocked_deleted_and_failed(
         {**volume, "VolumeId": "vol-error"},
     ]
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     paginator = MagicMock()
     paginator.paginate.return_value = [{"Volumes": volumes}]
@@ -5408,7 +5427,7 @@ def test_feature_config_updates_global_and_regional_values_atomically(
 
     path = tmp_path / "cdk.json"
     path.write_text("{}", encoding="utf-8")
-    with patch.object(stacks, "_find_cdk_json", return_value=path):
+    with patch.object(stacks.feature_toggles, "_find_cdk_json", return_value=path):
         stacks._update_feature_config(
             "feature",
             {"enabled": False, "size": None, "mode": "fast"},
@@ -5435,13 +5454,15 @@ def test_feature_config_updates_global_and_regional_values_atomically(
 def test_observability_config_helpers_delegate_to_shared_feature_engine() -> None:
     import cli.stacks as stacks
 
-    with patch.object(stacks, "_get_feature_config", return_value={"enabled": True}) as get:
+    with patch.object(
+        stacks.feature_toggles, "_get_feature_config", return_value={"enabled": True}
+    ) as get:
         assert stacks.get_cluster_observability_config() == {"enabled": True}
     get.assert_called_once_with(
         "cluster_observability",
         stacks._CLUSTER_OBSERVABILITY_DEFAULTS,
     )
-    with patch.object(stacks, "_update_feature_config") as update:
+    with patch.object(stacks.feature_toggles, "_update_feature_config") as update:
         stacks.update_cluster_observability_config({"enabled": False})
     update.assert_called_once_with(
         "cluster_observability",
@@ -5564,7 +5585,7 @@ def test_windows_lock_propagates_non_contention_error() -> None:
         locking=MagicMock(side_effect=OSError(errno.EBADF, "bad handle")),
     )
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.file_locks.os, "name", "nt"),
         patch.dict(sys.modules, {"msvcrt": msvcrt}),
         pytest.raises(OSError, match="bad handle"),
     ):
@@ -5577,9 +5598,9 @@ def test_posix_config_lock_closes_descriptor_after_acquisition_error(
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks.os, "open", return_value=31),
-        patch.object(stacks.os, "close") as close,
-        patch.object(stacks, "_acquire_posix_flock", side_effect=OSError("busy")),
+        patch.object(stacks.cdk_json.os, "open", return_value=31),
+        patch.object(stacks.cdk_json.os, "close") as close,
+        patch.object(stacks.cdk_json, "_acquire_posix_flock", side_effect=OSError("busy")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
     ):
@@ -5614,9 +5635,9 @@ def test_inference_builder_wraps_npm_version_probe_error(
         return True
 
     with (
-        patch.object(stacks, "_prepare_lambda_asset", side_effect=prepare),
-        patch.object(stacks.shutil, "which", return_value="/usr/bin/npm"),
-        patch.object(stacks.subprocess, "run", side_effect=OSError("cannot execute")),
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.shutil, "which", return_value="/usr/bin/npm"),
+        patch.object(stacks.asset_builds.subprocess, "run", side_effect=OSError("cannot execute")),
         pytest.raises(RuntimeError, match="Unable to verify"),
     ):
         stack_manager._build_inference_streaming_proxy_lambda()
@@ -5632,7 +5653,7 @@ def test_strict_deploy_rejects_disappeared_expected_stack(stack_manager: Any) ->
     kwargs["expected_stack_ids"] = {"gco-global": "arn:expected"}
     kwargs["prepared_change_sets"] = {"gco-global": {}}
     with (
-        patch.object(stacks, "_detect_container_runtime", return_value="docker"),
+        patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"),
         pytest.raises(RuntimeError, match="absent; refusing recreation"),
     ):
         stack_manager.deploy(**kwargs)
@@ -5642,7 +5663,7 @@ def test_public_analytics_destroy_requires_configuration_file(
     stack_manager: Any,
 ) -> None:
     with (
-        patch("cli.stacks._find_cdk_json", return_value=None),
+        patch("cli.stacks.destroy._find_cdk_json", return_value=None),
         pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
     ):
         stack_manager.destroy(stack_name="gco-analytics")
@@ -5837,7 +5858,7 @@ def test_strict_resource_resolution_recovers_security_group_after_cluster_delete
     )
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": "sg-recovered"}]}
     with patch("boto3.client", side_effect=[eks, ec2]):
@@ -6073,7 +6094,7 @@ def test_eks_security_group_cleanup_rejects_identity_and_delete_errors(
         ]
     }
     ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": []}
-    ec2.delete_security_group.side_effect = _client_error("AccessDeniedException")
+    ec2.delete_security_group.side_effect = client_error("AccessDeniedException")
     with patch("boto3.client", return_value=ec2):
         outcome = _REAL_CLEANUP_EKS_SECURITY_GROUPS(
             stack_manager,
@@ -6091,7 +6112,7 @@ def test_cluster_volume_cleanup_skips_live_cluster_and_records_client_error(
     assert live["cluster_present"] is True
 
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     ec2 = MagicMock()
     paginator = MagicMock()
     paginator.paginate.return_value = [
@@ -6107,7 +6128,7 @@ def test_cluster_volume_cleanup_skips_live_cluster_and_records_client_error(
         }
     ]
     ec2.get_paginator.return_value = paginator
-    ec2.delete_volume.side_effect = _client_error("AccessDeniedException")
+    ec2.delete_volume.side_effect = client_error("AccessDeniedException")
     stack_manager._volume_delete_blocked = MagicMock(return_value=None)
     stack_manager._price_surviving_volumes = MagicMock()
     with patch("boto3.client", side_effect=[eks, ec2]):
@@ -6128,11 +6149,11 @@ def test_regional_stack_vector_store_disabled_skips_manifest_replacements() -> N
 
 
 def test_regional_stack_single_lbc_chart_skips_non_lbc_chain() -> None:
-    from gco.stacks import regional_stack as regional
+    from gco.stacks.regional import helm_installer
     from tests import test_regional_stack_feature_gap_coverage as helper
 
     with patch.object(
-        regional,
+        helm_installer,
         "_load_helm_chart_order",
         return_value=["aws-load-balancer-controller"],
     ):
@@ -6201,7 +6222,7 @@ def test_missing_change_set_noop_requires_authorizer(stack_manager: Any) -> None
         )
     )
     client = MagicMock()
-    client.describe_change_set.side_effect = _client_error("ChangeSetNotFound")
+    client.describe_change_set.side_effect = client_error("ChangeSetNotFound")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="lacks exact authorization"),
@@ -6242,7 +6263,7 @@ def test_strict_resource_resolution_propagates_non_missing_eks_error(
     )
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("AccessDeniedException")
+    eks.describe_cluster.side_effect = client_error("AccessDeniedException")
     with (
         patch("boto3.client", return_value=eks),
         pytest.raises(ClientError),
@@ -6371,7 +6392,7 @@ def test_eks_security_group_cleanup_propagates_describe_access_denial(
     stack_manager: Any,
 ) -> None:
     ec2 = MagicMock()
-    ec2.describe_security_groups.side_effect = _client_error("AccessDeniedException")
+    ec2.describe_security_groups.side_effect = client_error("AccessDeniedException")
     with patch("boto3.client", return_value=ec2):
         outcome = _REAL_CLEANUP_EKS_SECURITY_GROUPS(
             stack_manager,
@@ -6385,7 +6406,7 @@ def test_cluster_volume_cleanup_records_non_missing_cluster_error(
     stack_manager: Any,
 ) -> None:
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("AccessDeniedException")
+    eks.describe_cluster.side_effect = client_error("AccessDeniedException")
     stack_manager._price_surviving_volumes = MagicMock()
     with patch("boto3.client", return_value=eks):
         outcome = _REAL_CLEANUP_CLUSTER_VOLUMES(stack_manager, "gco-us-east-1")
@@ -6400,7 +6421,7 @@ def test_publish_failure_without_previous_asset_does_not_invent_rollback(
     staging = tmp_path / ".asset.staging"
     staging.mkdir()
     with (
-        patch.object(stacks.os, "replace", side_effect=OSError("publish failed")),
+        patch.object(stacks.assets.os, "replace", side_effect=OSError("publish failed")),
         pytest.raises(OSError, match="publish failed"),
     ):
         stacks._publish_staged_asset(staging, tmp_path / "asset")
@@ -6410,7 +6431,7 @@ def test_windows_config_lock_wraps_sidecar_open_failure(tmp_path: Path) -> None:
     import cli.stacks as stacks
 
     with (
-        patch.object(stacks.os, "name", "nt"),
+        patch.object(stacks.cdk_json.os, "name", "nt"),
         patch.object(Path, "open", side_effect=OSError("read only")),
         pytest.raises(stacks.ConfigMutationLockError, match="could not lock"),
         stacks._config_process_lock(tmp_path),
@@ -6441,7 +6462,7 @@ def test_sync_lambda_sources_walks_multiple_targets(
     for target in targets:
         target.parent.mkdir()
     mapping = {"shared.py": tuple(str(target.relative_to(tmp_path)) for target in targets)}
-    with patch.object(stacks, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
+    with patch.object(stacks.asset_builds, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
         stack_manager._sync_lambda_sources()
     assert [target.read_text(encoding="utf-8") for target in targets] == [
         "shared",
@@ -6453,8 +6474,8 @@ def test_terminate_cdk_process_posix_graceful_exit(stack_manager: Any) -> None:
     process = MagicMock(pid=123)
     process.poll.return_value = None
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg") as killpg,
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg") as killpg,
     ):
         stack_manager._terminate_cdk_process(process)
     killpg.assert_called_once()
@@ -6471,8 +6492,8 @@ def test_wait_for_delete_convergence_times_out_after_confirmed_delete_start(
     stack_manager._get_stack_status = MagicMock(return_value="DELETE_IN_PROGRESS")
     stack_manager._print_stack_delete_heartbeat = MagicMock()
     with (
-        patch("cli.stacks.time.monotonic", side_effect=[0.0, 0.0, 2.0]),
-        patch("cli.stacks.time.sleep"),
+        patch("cli.stacks.cloudformation.time.monotonic", side_effect=[0.0, 0.0, 2.0]),
+        patch("cli.stacks.cloudformation.time.sleep"),
     ):
         assert (
             stack_manager._wait_for_stack_delete_convergence(
@@ -6591,7 +6612,7 @@ def test_sync_lambda_sources_skips_missing_target_parent_then_continues(
             str(existing.relative_to(tmp_path)),
         )
     }
-    with patch.object(stacks, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
+    with patch.object(stacks.asset_builds, "LAMBDA_SHARED_SOURCE_TARGETS", mapping):
         stack_manager._sync_lambda_sources()
     assert existing.read_text(encoding="utf-8") == "shared"
 
@@ -6602,8 +6623,8 @@ def test_terminate_cdk_process_posix_error_after_process_already_exits(
     process = MagicMock(pid=123)
     process.poll.side_effect = [None, 0]
     with (
-        patch("cli.stacks.os.name", "posix"),
-        patch("cli.stacks.os.killpg", side_effect=OSError("already gone")),
+        patch("cli.stacks.cdk_cli.os.name", "posix"),
+        patch("cli.stacks.cdk_cli.os.killpg", side_effect=OSError("already gone")),
     ):
         stack_manager._terminate_cdk_process(process)
     process.wait.assert_not_called()
@@ -6615,7 +6636,7 @@ def test_deploy_without_stack_selector_leaves_cdk_default_selection(
     import cli.stacks as stacks
 
     _ready_deploy_manager(stack_manager)
-    with patch.object(stacks, "_detect_container_runtime", return_value="docker"):
+    with patch.object(stacks.deploy, "_detect_container_runtime", return_value="docker"):
         assert stack_manager.deploy() is True
     assert stack_manager._run_cdk.call_args.args[0] == [
         "deploy",
@@ -6643,10 +6664,10 @@ def test_delete_convergence_skips_duplicate_heartbeat_before_cancellation(
     stack_manager._cdk_cancel_event.is_set.side_effect = [False, False, True]
     with (
         patch(
-            "cli.stacks.time.monotonic",
+            "cli.stacks.cloudformation.time.monotonic",
             side_effect=[0.0, 0.0, 0.1, 0.2],
         ),
-        patch("cli.stacks.time.sleep"),
+        patch("cli.stacks.cloudformation.time.sleep"),
     ):
         assert (
             stack_manager._wait_for_stack_delete_convergence(
@@ -6668,7 +6689,7 @@ def test_missing_change_set_without_live_target_rejects_noop(
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     stack_manager._describe_stack_target = MagicMock(return_value=None)
     client = MagicMock()
-    client.describe_change_set.side_effect = _client_error("ChangeSetNotFound")
+    client.describe_change_set.side_effect = client_error("ChangeSetNotFound")
     with (
         patch("boto3.client", return_value=client),
         pytest.raises(RuntimeError, match="did not create"),
@@ -6741,7 +6762,7 @@ def test_strict_resource_resolution_handles_deleted_cluster_without_vpc(
     )
     stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
     eks = MagicMock()
-    eks.describe_cluster.side_effect = _client_error("ResourceNotFoundException")
+    eks.describe_cluster.side_effect = client_error("ResourceNotFoundException")
     with patch("boto3.client", return_value=eks):
         resolved = stack_manager._resolve_strict_teardown_resources(
             stacks=["gco-us-east-1"],
@@ -6864,7 +6885,7 @@ def test_feature_config_updates_existing_global_and_regional_blocks(
         ),
         encoding="utf-8",
     )
-    with patch.object(stacks, "_find_cdk_json", return_value=path):
+    with patch.object(stacks.feature_toggles, "_find_cdk_json", return_value=path):
         stacks._update_feature_config(
             "feature",
             {"enabled": True, "mode": "existing"},

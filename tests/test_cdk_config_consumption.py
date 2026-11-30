@@ -1,5 +1,12 @@
 """
-Guard against "dead config" in cdk.json.
+Guard against dead config in `cdk.json`. Auto-discovers every dict block under
+`context` and asserts each user-config key is referenced as a dict-literal,
+attribute access, or `.get()` call somewhere under `gco/` or `lambda/`.
+Documentation siblings (top-level and nested `_comment*` keys) and CDK feature
+flags (`@aws-cdk*`) are filtered out. Plus a `tags`-block guard that rejects
+any documentation-style key (`_comment` etc.) — the dict is iterated by
+`app.py` and would emit literal AWS tags. A discovery smoke test asserts the
+canonical block set is still picked up if `cdk.json` gets restructured.
 
 This test scans every dict block under cdk.json `context` and confirms that
 each configured key is actually referenced in the project's Python source

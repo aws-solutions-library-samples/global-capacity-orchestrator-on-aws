@@ -21,6 +21,7 @@ from cli.capacity import (
     InstanceTypeInfo,
     SpotPriceInfo,
 )
+from tests._aws import client_error
 
 
 def _make_checker():
@@ -577,10 +578,6 @@ def test_estimate_capacity_genuinely_unavailable_no_regression():
 # unpooled (no request made), refused (configuration limit), and no data.
 
 
-def _client_error(code):
-    return ClientError({"Error": {"Code": code, "Message": code}}, "GetSpotPlacementScores")
-
-
 def test_spot_score_request_carries_the_full_pool():
     from scripts.accelerator_catalog import pool_for_instance_type
 
@@ -619,7 +616,7 @@ def test_config_limit_refusal_raises_a_named_condition():
 
     checker = _make_checker()
     mock_ec2 = MagicMock()
-    mock_ec2.get_spot_placement_scores.side_effect = _client_error("MaxConfigLimitExceeded")
+    mock_ec2.get_spot_placement_scores.side_effect = client_error("MaxConfigLimitExceeded")
     checker._session.client = MagicMock(return_value=mock_ec2)
 
     with pytest.raises(SpotPlacementConfigLimitError) as excinfo:
@@ -841,7 +838,7 @@ def test_offered_zones_lookup_failure_is_a_capacity_check_error():
 
     checker = _make_checker()
     ec2 = MagicMock()
-    ec2.get_paginator.return_value.paginate.side_effect = _client_error("RequestLimitExceeded")
+    ec2.get_paginator.return_value.paginate.side_effect = client_error("RequestLimitExceeded")
     checker._session.client = MagicMock(return_value=ec2)
     with (
         patch.object(checker, "get_availability_zones", return_value=["us-east-1a"]),

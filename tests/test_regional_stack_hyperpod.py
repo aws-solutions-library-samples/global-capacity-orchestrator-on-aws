@@ -1,4 +1,16 @@
-"""Regional-stack wiring for SageMaker HyperPod (``cdk.json`` ``hyperpod``).
+"""Regional-stack wiring for SageMaker HyperPod
+(`gco/stacks/hyperpod_cluster.py`): off synthesizes nothing and emits no
+`{{HYPERPOD_*}}` token; on synthesizes the EKS-orchestrated
+`AWS::SageMaker::Cluster` (labels, taint, deep health checks, data volume,
+Training Plan, lifecycle script), the execution role with the managed policy
+and exact grants, the `HYPERPOD_LINUX` access entry, the node security group
+and reciprocal EKS rule, the lifecycle-script custom resource, the
+convergence-trigger dependency, the cluster's dependency on the execution
+role's default policy (CloudFormation deletes the cluster before the policy, so
+HyperPod's node ENI cleanup keeps its permissions — the fourth #502 release
+attempt's teardown lost them mid-way), the replacements, the NVIDIA device
+plugin chart and the exact-key outputs; construct guards for the zone pin and
+an empty subnet list
 
 Covers what ``GCORegionalStack`` synthesizes for the ``hyperpod`` block
 through :class:`gco.stacks.hyperpod_cluster.HyperpodCluster`:
@@ -43,7 +55,8 @@ from gco import hyperpod_config as hp
 from gco.stacks import constants
 from gco.stacks import hyperpod_cluster as hc
 from gco.stacks import regional_stack as rs
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 #: ``AmazonEKS_CNI_Policy`` as published (the VPC CNI's needs): HyperPod's
 #: documented EKS execution-role policy is this list plus ECR and Pod Identity.
@@ -120,11 +133,11 @@ def _synth(
     app = cdk.App(context={**_AZ_CONTEXT, **(context or {})})
     config = _HyperpodConfig(app, hyperpod=hyperpod)
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
-            TestRegionalStackSynthesis._mock_helm_installer,
+            _RegionalStackSynthesisFixtures._mock_helm_installer,
         ),
     ):
         mock_image = MagicMock()
@@ -191,11 +204,11 @@ class TestHyperpodOff:
         config = MockConfigLoader(app)
         assert not hasattr(config, "get_hyperpod_config")
         with (
-            patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
             patch.object(
                 rs.GCORegionalStack,
                 "_create_helm_installer_lambda",
-                TestRegionalStackSynthesis._mock_helm_installer,
+                _RegionalStackSynthesisFixtures._mock_helm_installer,
             ),
         ):
             mock_docker.return_value = MagicMock(image_uri=_IMAGE_URI)

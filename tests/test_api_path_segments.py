@@ -1,4 +1,16 @@
-"""User-supplied names and IDs in GCO API request paths (PATH-ENC).
+"""User-supplied names and IDs in GCO API request paths. `api_path_segment`
+encodes a value as exactly one segment (`/`, `?`, `#`, `%` and spaces encoded)
+and refuses the empty value, `.`, `..` and any value with a `.` or `..` part
+between slashes or backslashes, because the HTTP client removes dot segments
+before sending (pinned: `templates/../webhooks/abc` goes out as
+`webhooks/abc`); `checked_api_sub_path` requires `gco inference invoke --path`
+to start with `/` and have no literal or percent-encoded dot segment. Every
+`GCOAWSClient` job route (get, logs, delete, events, pods, pod logs with an
+encoded `container`, metrics, retry) encodes namespace and name and refuses a
+traversal before any request; `templates get/delete/run`, `webhooks delete` and
+`queue get/cancel` exit 1 without calling the API for a traversal and send
+other values as one encoded segment; Slurm job paths use the same encoder;
+`inference invoke --path` is refused before the endpoint lookup.
 
 Several commands put a name or an ID into the path of an API request
 (``/api/v1/templates/{name}``, ``/api/v1/webhooks/{id}``,

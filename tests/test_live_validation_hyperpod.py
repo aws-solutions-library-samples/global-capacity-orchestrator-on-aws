@@ -1,4 +1,21 @@
-"""Tests for the SageMaker HyperPod pieces of the live release validation harness.
+"""`scripts/live_release_validation/{checks/hyperpod.py,actions/hyperpod.py,actions/preflight.py,inventory/scanners.py}`:
+The SageMaker HyperPod pieces of the live release validation harness.
+`checks/hyperpod.py`: the canonical `hyperpod_overrides` the release run
+carries (one `ml.g4dn.xlarge` instance group), the merged block (cdk.json, its
+`hyperpod_regions` overlay, then the override; an invalid block named), the
+enablement and its source, and the probe against a scripted SageMaker client
+and a patched `_run_api_transport_lifecycle` (the cluster described `InService`
+with every group at its target count and every node `Running`, each unhealthy
+state named before any Job runs, the probe Job's argv, a Job placed on a Spot
+or unknown node or without a placement report refused). `actions/hyperpod.py`:
+validated with the override, skipped with the source without it, a probe
+failure propagated. `actions/preflight.py::_hyperpod_preflight`: every Region
+with HyperPod on checked with the merged block, Regions without it recorded, a
+failing check named, and the HyperPod preflight bound under its own name so a
+patch cannot catch the PCS one.
+`inventory/scanners.py::_list_project_hyperpod_resources`: clusters owned by
+project name (no tag lookup) or `gco:project` tag, a foreign one excluded, a
+cluster without identity refused, none at all.
 
 ``checks/hyperpod.py``: the release override, the merged block, the
 enablement and its source, and the probe (SageMaker's view of the cluster,

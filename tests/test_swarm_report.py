@@ -1,4 +1,7 @@
-"""Tests for the orchestrator Final_Report's per-child outcome table.
+"""Tests for the orchestrator Final_Report's per-child outcome table: absent on
+standalone sessions, slot-ordered rows with respawn lineage, and — through a
+real two-child swarm run — the on-disk report refreshed after the abort cascade
+so settled outcomes are what the durable artifact records.
 
 The table appears only on sessions carrying a child registry; standalone
 and child session reports are unchanged. The runner's happy path already
@@ -14,16 +17,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
 sys.path.insert(0, str(Path(__file__).parent))
 
-from mission.final_report import build_deterministic_report
-from mission.state import FilesystemBackend
 from test_swarm_runner import (
     child_request,
     make_orchestrator,
     make_runner,
 )
+
+from gco_mcp.mission.final_report import build_deterministic_report
+from gco_mcp.mission.state import FilesystemBackend
 
 
 def minimal_session(**overrides: Any) -> dict[str, Any]:

@@ -1,5 +1,32 @@
 """
-Tests for the kubectl-applier Lambda (lambda/kubectl-applier-simple/handler.py).
+Tests for the kubectl-applier Lambda
+(`lambda/kubectl-applier-simple/handler.py`), including the inference proxy's
+typed TLS CPU request/HPA defaults, fixed application resources and HPA
+behavior, complete-file skip behavior when either required autoscaling token is
+unresolved, the PriorityClass branch's cluster-scoped create, patch-on-409
+convergence, and loud failure paths, and the self-managed Argo CD and
+Crossplane manifests (`post-helm-argocd-access.yaml`,
+`post-helm-argocd-gitops.yaml`, `post-helm-crossplane.yaml`): API versions that
+match the applier's non-overlapping custom-object maps, post-Helm placement
+behind their feature gates with exact prune inventories (bindings before the
+roles they reference), the Crossplane Function package pinned by release tag
+and image-index digest, the fenced `gco-tenants` AppProject planned alone
+without GitOps and the root Application rendered with it, tenant write grants
+that agree with the Argo CD fence, and read-only grants that never cover
+Secrets cluster-wide. Also the internal-PKI plumbing: the cluster-scoped
+`ClusterIssuer` custom-object dispatch and readiness alongside `Issuer` and
+`Certificate`, and the legacy sweep of the retired `gco-api-selfsigned` Issuer
+(a no-op before cert-manager's CRDs exist) and of the v0.1.0–v4.1.0 ALB entry
+point (Ingress `gco-system/gco-ingress`, then IngressClass and
+IngressClassParams `alb`, cluster-scoped deletes without a namespace, a no-op
+without EKS Auto Mode's API), with legacy entries compared to the shipped
+manifests by kind and name. Also the issuance fence
+(`08-internal-ca-issuance.yaml`): cluster-scoped `ValidatingAdmissionPolicy` /
+`ValidatingAdmissionPolicyBinding` create and patch-on-409 dispatch with
+existence-only readiness. The EKS bearer token presigns the STS client's
+resolved endpoint (aws-cn's `.amazonaws.com.cn` host, checked offline with real
+botocore), and every Kubernetes call, typed or dynamic, reaches urllib3 with
+the bounded default request timeout unless it sets its own.
 
 Covers the manifest-application state machine that bootstraps the
 cluster: the two-phase apply that defers `post-helm-*.yaml` files to
@@ -4994,49 +5021,17 @@ class TestEksClientPlumbing:
         boto_client.assert_called_once_with("eks")
         assert first is second is boto_client.return_value
 
-    @pytest.mark.parametrize(
-        ("region", "sts_endpoint"),
-        [
-            ("cn-north-1", "https://sts.cn-north-1.amazonaws.com.cn"),
-            ("us-east-1", "https://sts.us-east-1.amazonaws.com/"),
-            # Legacy STS endpoint resolution: the global host, us-east-1 scope.
-            ("us-west-2", "https://sts.amazonaws.com"),
-        ],
-    )
-    def test_eks_token_wraps_a_presigned_get_caller_identity_url(
-        self, handler_module, region, sts_endpoint
-    ):
-        """The token is k8s-aws-v1. + unpadded urlsafe base64 of the signed URL,
-        which must carry the cluster name in the x-k8s-aws-id header and the
-        STS client's resolved endpoint as its host."""
-        presigned = f"{sts_endpoint.rstrip('/')}/?Action=GetCallerIdentity&X-Amz-Signature=beef"
-        sts_client = MagicMock()
-        sts_client.meta.endpoint_url = sts_endpoint
-        sts_client._request_signer.generate_presigned_url.return_value = presigned
+    def test_eks_token_signs_with_an_sts_client_for_the_region(self, handler_module):
+        """The handler's copy of gco/eks_bearer_token.py signs the token
+        (tests/test_eks_bearer_token.py); the handler builds its STS client."""
         session = MagicMock()
-        session.client.return_value = sts_client
-
-        with patch.object(handler_module.boto3, "Session", return_value=session):
-            token = handler_module.get_eks_token(f"gco-{region}", region)
-
-        prefix, _, encoded = token.partition(".")
-        assert prefix == "k8s-aws-v1"
-        assert "=" not in encoded
-        padded = encoded + "=" * (-len(encoded) % 4)
-        assert base64.urlsafe_b64decode(padded).decode("utf-8") == presigned
-        session.client.assert_called_once_with("sts", region_name=region)
-        # The client's own signer: its signing region matches its endpoint.
-        sts_client._request_signer.generate_presigned_url.assert_called_once_with(
-            request_dict={
-                "method": "GET",
-                "url": f"{sts_endpoint.rstrip('/')}/?Action=GetCallerIdentity&Version=2011-06-15",
-                "body": {},
-                "headers": {"x-k8s-aws-id": f"gco-{region}"},
-                "context": {},
-            },
-            operation_name="GetCallerIdentity",
-            expires_in=60,
-        )
+        with (
+            patch.object(handler_module.boto3, "Session", return_value=session),
+            patch.object(handler_module, "eks_bearer_token", return_value="k8s-aws-v1.t") as sign,
+        ):
+            assert handler_module.get_eks_token("gco-us-west-2", "us-west-2") == "k8s-aws-v1.t"
+        session.client.assert_called_once_with("sts", region_name="us-west-2")
+        sign.assert_called_once_with(session.client.return_value, "gco-us-west-2")
 
     def test_aws_cn_token_is_signed_for_the_china_sts_host(self, handler_module):
         """Real botocore, offline: the token EKS in cn-north-1 accepts."""
@@ -5050,12 +5045,8 @@ class TestEksClientPlumbing:
 
         encoded = token.removeprefix("k8s-aws-v1.")
         url = urlsplit(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode())
-        query = parse_qs(url.query)
         assert url.netloc == "sts.cn-north-1.amazonaws.com.cn"
-        assert query["Action"] == ["GetCallerIdentity"]
-        assert query["X-Amz-Credential"][0].endswith("/cn-north-1/sts/aws4_request")
-        assert query["X-Amz-SignedHeaders"] == ["host;x-k8s-aws-id"]
-        assert query["X-Amz-Expires"] == ["60"]
+        assert parse_qs(url.query)["X-Amz-Credential"][0].endswith("/cn-north-1/sts/aws4_request")
 
     @staticmethod
     def _cluster(ca_pem: bytes) -> dict:

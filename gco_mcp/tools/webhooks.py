@@ -2,9 +2,9 @@
 
 import asyncio
 
-import cli_runner
-from audit import audit_logged
-from server import mcp
+from .. import cli_runner
+from ..audit import audit_logged
+from ..server import mcp
 
 
 @mcp.tool(tags={"safe", "webhooks"})
@@ -88,7 +88,7 @@ async def webhooks_create(
 
 import contextlib  # noqa: E402
 
-from feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled  # noqa: E402
+from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, is_enabled  # noqa: E402
 
 
 async def _ctx_warning(message: str) -> None:

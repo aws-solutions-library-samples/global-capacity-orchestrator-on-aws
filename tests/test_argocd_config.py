@@ -1,4 +1,16 @@
-"""Tests for gco/argocd_config.py — the self-managed Argo CD block (``helm.argocd``).
+"""`gco/argocd_config.py`, the self-managed Argo CD block (`cdk.json`
+`helm.argocd`): defaults (off, `source_repos: ["*"]`, no root Application)
+copied rather than shared, nested merges, every validation error named (unknown
+keys, types, sync policy, paths escaping the repository, Git URL shapes, an
+empty revision, a repository `source_repos` would refuse), glob `source_repos`
+matching, per-cluster path rendering, the sync-policy documents, the
+`repo_server` block (exact integers in range, `max_replicas` at least
+`replicas`, JSON null keeping defaults) and the argo-cd chart values it renders
+(a fixed size, or the chart's CPU HPA scoped to the repo-server container with
+the damped behavior), the kubectl-applier replacements (none when off, the
+fence alone without a repository, single-line JSON for the structural tokens),
+and the config loader wiring (absent block, construction-time failure, getter
+revalidation).
 
 The module is the single source of the block's shape: the config loader, the
 regional stack, the ``gco gitops`` CLI and the kind CI job all call it, so

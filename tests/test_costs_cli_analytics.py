@@ -1,5 +1,8 @@
 """
-Tests for cli/cost_analytics.py and the new gco costs command surface.
+Athena-backed cost analytics (`cli/cost_analytics.py`) — query
+execution/polling/failure/timeout, parameterized filters, canned aggregation
+SQL shapes, identifier lockstep with the stack constants — plus the `gco costs
+k8s`/`report` command surfaces and the cost API transport-region resolution.
 
 Covers the Athena client (query execution polling, failure/timeout paths,
 header-row handling, parameterized namespace filters, identifier lockstep

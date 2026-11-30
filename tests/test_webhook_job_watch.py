@@ -1,4 +1,14 @@
-"""List-then-watch contract of the webhook dispatcher's Job watcher.
+"""List-then-watch contract of the webhook dispatcher's Job watcher. The
+webhook dispatcher's Job watcher (`gco/services/webhook_dispatcher.py`) against
+an in-process stand-in for the Job list and watch endpoints read through the
+real `kubernetes.watch.Watch`: each watch resumes from the version the last one
+processed instead of replaying every Job, carries a server-side
+`timeoutSeconds` and a longer client read timeout, treats bookmarks as progress
+only, keeps its resume point after a mid-stream error so no event is skipped,
+lists again on 410 Gone and fires what changed in the gap, delivers nothing
+until a list has succeeded (also as a newly elected deliverer), backs off
+exponentially on failed lists and watches, and replaces the job-state cache on
+a re-seed so deleted Jobs leave it.
 
 Drives ``WebhookDispatcher`` against an in-process stand-in for the API
 server's Job list and watch endpoints, read through the real

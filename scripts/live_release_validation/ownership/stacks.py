@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..constants import (
-    _RUN_STACK_TAG,
+    RUN_STACK_TAG,
 )
 from ..inventory import (
     collect_project_stacks,
@@ -29,12 +29,10 @@ from ..inventory import (
 from ..models import RunContext, utc_now
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-09-29T11:35:23Z
-# Generated from Git commit: a081fbf678ca3f3fa3f7edb74687de923efe6657
 # Flowchart(s) generated from this file:
 #   * ``_adopt_run_tagged_stacks`` -> ``diagrams/code_diagrams/scripts/live_release_validation/ownership/stacks._adopt_run_tagged_stacks.html``
 #     (PNG: ``diagrams/code_diagrams/scripts/live_release_validation/ownership/stacks._adopt_run_tagged_stacks.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -67,7 +65,7 @@ def _owned_stacks(ctx: RunContext) -> dict[str, dict[str, dict[str, Any]]]:
     return owned
 
 
-def _owned_stack_record(
+def owned_stack_record(
     ctx: RunContext,
     region: str,
     stack_name: str,
@@ -129,7 +127,7 @@ def _owned_stack_ids(ctx: RunContext, region: str, stack_name: str) -> frozenset
     replaced generation (its EKS key, its log groups) stays attributable to
     the run after that generation is gone.
     """
-    record = _owned_stack_record(ctx, region, stack_name)
+    record = owned_stack_record(ctx, region, stack_name)
     if record is None:
         return frozenset()
     identities = {str(record.get("stack_id") or "")}
@@ -163,7 +161,7 @@ def _prepared_change_set_authority(
     authority: dict[str, dict[str, dict[str, str]]] = {}
     for stack_name, region_value in target_regions.items():
         region = str(region_value)
-        record = _owned_stack_record(ctx, region, stack_name)
+        record = owned_stack_record(ctx, region, stack_name)
         prepared_records: dict[str, dict[str, str]] = {}
         if record is not None:
             _require_stack_authority(
@@ -291,7 +289,7 @@ def _record_stack_identity(
     stack: dict[str, Any],
 ) -> dict[str, Any]:
     stack_id = str(stack.get("stack_id") or "")
-    run_tag = str((stack.get("tags") or {}).get(_RUN_STACK_TAG) or "")
+    run_tag = str((stack.get("tags") or {}).get(RUN_STACK_TAG) or "")
     if stack.get("name") != stack_name or not stack_id:
         raise RuntimeError(f"CloudFormation returned an invalid identity for {region}:{stack_name}")
     if run_tag != ctx.settings.run_id:
@@ -332,7 +330,7 @@ def _record_stack_identity(
     return candidate
 
 
-def _reconcile_stack_ownership(ctx: RunContext) -> dict[str, Any]:
+def reconcile_stack_ownership(ctx: RunContext) -> dict[str, Any]:
     """Verify every live project stack by ARN and exact run tag."""
     target_regions = ctx.checkpoint.state.get("target_stack_regions") or {}
     enabled_regions = ctx.checkpoint.state.get("enabled_regions") or []
@@ -389,7 +387,7 @@ def _authorize_owned_stack(
     stack_id: str,
 ) -> None:
     """Revalidate checkpoint ARN and run tag at a destructive boundary."""
-    record = _owned_stack_record(ctx, region, stack_name)
+    record = owned_stack_record(ctx, region, stack_name)
     if record is None:
         raise RuntimeError(f"No checkpointed ownership exists for {region}:{stack_name}")
     _require_stack_authority(
@@ -405,7 +403,7 @@ def _authorize_owned_stack(
         raise RuntimeError(f"Checkpointed stack disappeared before authorization: {stack_id}")
     if live.get("name") != stack_name or live.get("stack_id") != stack_id:
         raise RuntimeError(f"CloudFormation identity changed for {region}:{stack_name}")
-    if (live.get("tags") or {}).get(_RUN_STACK_TAG) != ctx.settings.run_id:
+    if (live.get("tags") or {}).get(RUN_STACK_TAG) != ctx.settings.run_id:
         raise RuntimeError(f"Run ownership changed for {region}:{stack_name}")
 
 
@@ -446,7 +444,7 @@ def _verify_target_stack_absence(ctx: RunContext) -> dict[str, Any]:
     absent: list[dict[str, str]] = []
     for stack_name, raw_region in targets.items():
         region = str(raw_region)
-        record = _owned_stack_record(ctx, region, stack_name)
+        record = owned_stack_record(ctx, region, stack_name)
         expected_id = str((record or {}).get("stack_id") or "")
         resolution = _resolve_target_stack(
             ctx,
@@ -523,7 +521,7 @@ def _adopt_run_tagged_stacks(
     }
     for stack_name, raw_region in sorted(target_regions.items()):
         region = str(raw_region)
-        record = _owned_stack_record(ctx, region, stack_name)
+        record = owned_stack_record(ctx, region, stack_name)
         live = describe_stack(ctx.session, region, stack_name)
         if live is None or live.get("status") == "DELETE_COMPLETE":
             evidence["absent"].append(
@@ -546,7 +544,7 @@ def _adopt_run_tagged_stacks(
             raise RuntimeError(
                 f"CloudFormation returned an invalid identity for {region}:{stack_name}"
             )
-        if (live.get("tags") or {}).get(_RUN_STACK_TAG) != ctx.settings.run_id:
+        if (live.get("tags") or {}).get(RUN_STACK_TAG) != ctx.settings.run_id:
             raise RuntimeError(
                 f"Stack {region}:{stack_name} is not tagged for run {ctx.settings.run_id!r}; "
                 "refusing adoption"
@@ -605,3 +603,10 @@ def _adopt_run_tagged_stacks(
         key = "replaced" if record is not None else "adopted"
         evidence[key].append({**summary, "created_at": created.isoformat()})
     return evidence
+
+
+#: The public name of :func:`_adopt_run_tagged_stacks`, which the upgrade
+#: harness (scripts/upgrade_validation) calls. The function itself keeps its
+#: private name because the code-diagram catalog charts it under that name
+#: (diagrams/code_diagrams/_targets.py).
+adopt_run_tagged_stacks = _adopt_run_tagged_stacks

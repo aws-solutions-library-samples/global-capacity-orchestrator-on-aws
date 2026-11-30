@@ -1,5 +1,11 @@
 """
-Tests for the GCO MCP server's example-discovery surface.
+Tests for the GCO MCP server's example-discovery surface. Example-manifest
+discovery — `EXAMPLE_METADATA` enrichment (`keywords` / `instance_types` /
+`use_cases` / `related`), `find_examples` tool ranking,
+`docs://gco/examples/by-category/{category}` and
+`docs://gco/examples/by-use-case/{use_case}` resource paths, Hypothesis
+property tests covering keyword-match recall and `related` reference closure
+(every name in any `related` list resolves to a valid example key).
 
 Covers ``EXAMPLE_METADATA`` consistency (every metadata key resolves to a
 real ``examples/*.yaml`` file and every YAML file has a metadata entry),
@@ -10,18 +16,13 @@ two new ``docs://gco/examples/by-category/...`` and
 """
 
 import asyncio
-import sys
-from pathlib import Path
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp  # side effect: registers tools and resources
-from resources.docs import EXAMPLE_METADATA, EXAMPLES_DIR
-from tools.examples import find_examples
+import gco_mcp.run_mcp as run_mcp  # side effect: registers tools and resources
+from gco_mcp.resources.docs import EXAMPLE_METADATA, EXAMPLES_DIR
+from gco_mcp.tools.examples import find_examples
 
 # The shared FastMCP instance with everything registered. Pulled from
 # ``run_mcp`` rather than ``server`` because importing ``server`` alone
@@ -133,14 +134,14 @@ def test_examples_by_use_case_no_match_suggests_find_examples() -> None:
 
 def test_coerce_bool_flag_returns_none_for_none_input() -> None:
     """``None`` is the "filter not supplied" sentinel — it must round-trip."""
-    from tools.examples import _coerce_bool_flag
+    from gco_mcp.tools.examples import _coerce_bool_flag
 
     assert _coerce_bool_flag(None) is None
 
 
 def test_coerce_bool_flag_passes_through_actual_bools() -> None:
     """Real ``bool`` values are returned verbatim — no string-mangling."""
-    from tools.examples import _coerce_bool_flag
+    from gco_mcp.tools.examples import _coerce_bool_flag
 
     assert _coerce_bool_flag(True) is True
     assert _coerce_bool_flag(False) is False
@@ -148,7 +149,7 @@ def test_coerce_bool_flag_passes_through_actual_bools() -> None:
 
 def test_coerce_bool_flag_recognises_truthy_strings() -> None:
     """``"yes"``, ``"true"``, and ``"1"`` (case-insensitive) parse as ``True``."""
-    from tools.examples import _coerce_bool_flag
+    from gco_mcp.tools.examples import _coerce_bool_flag
 
     for s in ("yes", "YES", "Yes", "true", "TRUE", "True", "1", " yes ", " 1\n"):
         assert _coerce_bool_flag(s) is True, f"{s!r} should coerce to True"
@@ -156,7 +157,7 @@ def test_coerce_bool_flag_recognises_truthy_strings() -> None:
 
 def test_coerce_bool_flag_rejects_other_strings_as_false() -> None:
     """Anything else (including ``"no"``, ``"false"``, ``""``) is ``False``."""
-    from tools.examples import _coerce_bool_flag
+    from gco_mcp.tools.examples import _coerce_bool_flag
 
     for s in ("no", "false", "0", "", "anything-else", "NO"):
         assert _coerce_bool_flag(s) is False, f"{s!r} should coerce to False"
@@ -164,7 +165,7 @@ def test_coerce_bool_flag_rejects_other_strings_as_false() -> None:
 
 def test_has_gpu_treats_no_and_empty_as_false() -> None:
     """``"no"`` and ``""`` are the only non-GPU values; everything else is GPU."""
-    from tools.examples import _has_gpu
+    from gco_mcp.tools.examples import _has_gpu
 
     assert _has_gpu({"gpu": "no"}) is False
     assert _has_gpu({"gpu": ""}) is False
@@ -174,7 +175,7 @@ def test_has_gpu_treats_no_and_empty_as_false() -> None:
 
 def test_has_gpu_treats_any_other_string_as_true() -> None:
     """``"NVIDIA"``, ``"Trainium"``, ``"optional"`` all count as GPU-bearing."""
-    from tools.examples import _has_gpu
+    from gco_mcp.tools.examples import _has_gpu
 
     for value in ("NVIDIA", "NVIDIA + EFA", "Trainium", "Inferentia", "optional"):
         assert _has_gpu({"gpu": value}) is True, f"{value!r} should count as GPU"
@@ -221,7 +222,7 @@ def test_find_examples_query_matches_use_case() -> None:
     Picks a real use_case from the metadata and verifies the
     use_cases scoring branch is reachable.
     """
-    from resources.docs import EXAMPLE_METADATA
+    from gco_mcp.resources.docs import EXAMPLE_METADATA
 
     # Find any example with a non-empty use_cases list.
     target_name = None

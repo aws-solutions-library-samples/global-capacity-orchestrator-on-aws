@@ -9,7 +9,7 @@ own:
 
   Template placeholders: `lambda/kubectl-applier-simple/manifests/*.yaml`
     contains `{{PLACEHOLDER}}` tokens the kubectl-applier Lambda substitutes
-    at deploy time (see `handler.py` / `regional_stack.py`). Raw, these
+    at deploy time (see `handler.py` / `gco/stacks/regional/manifests.py`). Raw, these
     aren't valid YAML in several spots (bare scalars, a block-list
     placeholder), so kubeconform can't even parse the file. This script
     renders every placeholder to a schema-shaped stub first — enough to make
@@ -263,7 +263,7 @@ _PLACEHOLDER_RE = re.compile(r"\{\{[A-Za-z_]+\}\}")
 # type check. Each needs a stub shaped like the real substitution.
 #
 #   {{VPC_ENDPOINT_CIDR_BLOCKS}} expands to one or more `- ipBlock: {cidr: ...}`
-#   list entries (see regional_stack.py::_compute... / the NetworkPolicy
+#   list entries (see gco/stacks/regional/manifests.py / the NetworkPolicy
 #   `to:` block in 03-network-policies.yaml) — the placeholder sits at the
 #   start of a YAML sequence, so it needs a real sequence item, not a string.
 #

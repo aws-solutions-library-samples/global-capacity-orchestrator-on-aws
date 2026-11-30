@@ -27,6 +27,8 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from gco.config_blocks import BlockChecks, deep_merge
+
 #: ``cdk.json`` ``helm`` block key (and ``helm_enabled_overrides`` name).
 ARGOCD_HELM_KEY = "argocd"
 
@@ -133,43 +135,20 @@ class ArgoCdConfigError(ValueError):
     """Raised when the ``helm.argocd`` block is malformed."""
 
 
-def _deep_merge(defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = copy.deepcopy(dict(defaults))
-    for key, value in overrides.items():
-        if value is None and isinstance(merged.get(key), Mapping):
-            # JSON null for a nested block reads as "absent": keep its defaults.
-            continue
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
+# The shape checks the block validators share (gco/config_blocks.py), raising
+# this module's error type.
+_checks = BlockChecks(ArgoCdConfigError)
+_reject_unknown_keys = _checks.reject_unknown_keys
+_require_int = _checks.require_int
 
 
-def _reject_unknown_keys(block: Mapping[str, Any], allowed: Any, path: str) -> None:
-    unknown = sorted(str(key) for key in block if key not in set(allowed))
-    if unknown:
-        raise ArgoCdConfigError(
-            f"{path} contains unknown key(s): {', '.join(unknown)}; "
-            f"allowed keys: {', '.join(sorted(allowed))}"
-        )
-
-
+# Not the shared require_object: an absent or null sub-block is allowed
+# here and reads as None, so its defaults apply.
 def _require_object(raw: Mapping[str, Any], key: str, path: str) -> Mapping[str, Any] | None:
     """``raw[key]`` when it is an object, ``None`` when absent or null; raise otherwise."""
     value = raw.get(key)
     if value is not None and not isinstance(value, Mapping):
         raise ArgoCdConfigError(f"{path} must be an object, got {value!r}")
-    return value
-
-
-def _require_int(value: object, bounds: tuple[int, int], path: str) -> int:
-    """An exact integer (``bool`` rejected) inside the inclusive ``bounds``."""
-    low, high = bounds
-    if type(value) is not int or not low <= value <= high:
-        raise ArgoCdConfigError(
-            f"{path} must be an integer between {low} and {high}, got {value!r}"
-        )
     return value
 
 
@@ -258,7 +237,7 @@ def validate_argocd_config(raw: object) -> dict[str, Any]:
                 ARGOCD_DEFAULTS["repo_server"]["autoscaling"].keys(),
                 "helm.argocd.repo_server.autoscaling",
             )
-    config = _deep_merge(ARGOCD_DEFAULTS, raw)
+    config = deep_merge(ARGOCD_DEFAULTS, raw, none_keeps_mapping=True)
 
     if type(config["enabled"]) is not bool:
         raise ArgoCdConfigError(f"helm.argocd.enabled must be a boolean, got {config['enabled']!r}")

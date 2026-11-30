@@ -13,9 +13,6 @@ import asyncio
 import json
 from typing import Any
 
-import cli_runner
-from audit import audit_logged
-
 # FastMCP's Progress / Context dependencies inject real instances per
 # call inside an MCP request; unit tests supply caller-provided fakes.
 from fastmcp.server.dependencies import CurrentContext, Progress
@@ -25,14 +22,16 @@ from fastmcp.server.dependencies import CurrentContext, Progress
 # task protocol can run them as background tasks; everyone else runs them
 # inline with streamed progress.
 from fastmcp.utilities.tasks import TaskConfig
-from feature_flags import (
+
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import (
     FLAG_DESTRUCTIVE_OPERATIONS,
     FLAG_IMAGE_PUBLISH,
     is_enabled,
 )
-from server import mcp
-
-from tools._long_task import _run_long_task
+from ..server import mcp
+from ._long_task import _run_long_task
 
 _TASK_CONFIG_OPTIONAL = TaskConfig(mode="optional")
 

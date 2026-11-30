@@ -3,15 +3,15 @@
 import re
 from typing import Literal
 
-import cli_runner
-from audit import audit_logged
-from feature_flags import (
+from .. import cli_runner
+from ..audit import audit_logged
+from ..feature_flags import (
     FLAG_CAPACITY_PURCHASE,
     FLAG_DESTRUCTIVE_OPERATIONS,
     FLAG_RUNAI_CAPACITY,
     is_enabled,
 )
-from server import mcp
+from ..server import mcp
 
 
 @mcp.tool(tags={"safe", "capacity"})

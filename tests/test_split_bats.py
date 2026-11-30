@@ -1,4 +1,9 @@
-"""Tests for ``scripts/split_bats.py``, which shards the BATS suite across CI jobs.
+"""Tests for `scripts/split_bats.py`, which shards the BATS suite across
+parallel CI jobs: no suite lost or duplicated for any shard count, the
+per-suite weights name real suites with a dated measurement and are what give
+the dependency-scan driver suite a shard to itself, the workflow matrix and
+`--of` agree, the plain and traced runs read one shard list, and the aggregate
+keeps the `unit:bats:shell` name and the artifact layout `pages.yml` publishes.
 
 The same property that matters for the pytest splitter matters here: sharding
 must neither lose nor duplicate a suite, because a splitter that drops a
@@ -10,7 +15,8 @@ The rest guard what a change to the shard count or to a suite's cost would
 touch: that the workflow matrix and the script agree, that ``--of`` is derived
 from the matrix rather than hardcoded a second time, that the per-suite weights
 name real suites and are the reason the heaviest suite gets a shard to itself,
-and that the plain and traced runs read the same shard list.
+that the plain and traced runs read the same shard list, and that the traced
+run gates every event while the plain run skips pull requests.
 """
 
 from __future__ import annotations
@@ -245,6 +251,26 @@ def test_plain_and_traced_runs_read_the_same_shard_list(workflow: dict[str, Any]
         assert "tests/BATS/\n" not in run and "tests/BATS/ " not in run, (
             f"{name} must run the shard's suites, not the whole directory"
         )
+
+
+def test_the_traced_run_gates_every_event_and_the_plain_run_skips_pull_requests(
+    workflow: dict[str, Any],
+) -> None:
+    """Pull requests run the suite once, traced; pushes and dispatches run it twice.
+
+    The traced run's exit code is the shard's verdict on a pull request, so it
+    must run unconditionally and must never be allowed to fail quietly. The
+    plain run is the canary that catches instrumentation leaking into a script,
+    and it has to keep running on pushes to main and on dispatched runs (which
+    is how the release pull request gets its checks).
+    """
+    job = _shard_job(workflow)
+    traced = _step(job, "Measure shell coverage")
+    assert "if" not in traced, "the traced run gates the shard on every event"
+    assert "continue-on-error" not in traced
+    plain = _step(job, "Run BATS suite")
+    assert plain.get("if") == "github.event_name != 'pull_request'"
+    assert "continue-on-error" not in plain
 
 
 def test_shard_artifacts_are_dynamic_and_aggregate_uses_a_glob(workflow: dict[str, Any]) -> None:

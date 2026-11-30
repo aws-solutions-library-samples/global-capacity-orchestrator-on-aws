@@ -1,6 +1,7 @@
 # GA Registration
 
-Converges the regional Gateway API [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) after the Gateway manifests are applied: registers the ALB created for `gco-system/gco-gateway` with AWS [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) (when configured) and always publishes the ALB hostname to [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) Parameter Store for cross-region discovery.
+Converges the regional Gateway API [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) after the Gateway manifests are applied:
+registers the ALB created for `gco-system/gco-gateway` with AWS [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) (when configured) and always publishes the ALB hostname to [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) Parameter Store for cross-region discovery.
 
 ## Table of Contents
 

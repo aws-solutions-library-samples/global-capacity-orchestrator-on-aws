@@ -2,9 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-generated-at" content="2026-09-01T14:42:56Z">
-        <meta name="gco-source-commit" content="89b000378ed5a912a38c06f4feab2b029936ebcc">
-        <meta name="gco-flow-digest" content="01c40dc9664ea148">
+        <meta name="gco-source-digest" content="297994953cdebf2a8bbcb9af1f2351b19f1c5d35c0f9bab156b3a7349c7def0e">
         <title>Request-size trust boundary (declared/streamed limits and exact replay)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,62 +206,62 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">cond8395=>condition: if scope['type'] != 'http'
-op8399=>operation: await self.app(scope, receive, send)
-e8402=>end: end function return
-cond8409=>condition: if self._declared_size_exceeds_limit(scope)
-op8413=>operation: await self._too_large_response()(scope, receive, send)
-e8416=>end: end function return
-op8422=>operation: buffered_messages: deque[Message] = deque()
-op8424=>operation: received_bytes = 0
-cond8427=>condition: while True
-op8431=>operation: message = await receive()
-op8433=>operation: message_type = message['type']
-cond8436=>condition: if message_type == 'http.request'
-op8440=>operation: received_bytes += len(message.get('body', b''))
-cond8443=>condition: if received_bytes > self.max_body_bytes
-op8447=>operation: await self._too_large_response()(scope, receive, send)
-e8450=>end: end function return
-sub8456=>subroutine: buffered_messages.append(message)
-cond8459=>operation: break if  not message.get('more_body', False)
-sub8471=>subroutine: buffered_messages.append(message)
-cond8474=>operation: break if  message_type == 'http.disconnect'
-st8488=>start: start replay_receive
-io8490=>inputoutput: input:
-cond8494=>condition: if buffered_messages
-io8501=>inputoutput: output: buffered_messages.popleft()
-e8499=>end: end function return
-io8510=>inputoutput: output: await receive()
-e8508=>end: end function return
+        <div><textarea id="code" style="width: 100%;" rows="11">cond3=>condition: if scope['type'] != 'http'
+op7=>operation: await self.app(scope, receive, send)
+e10=>end: end function return
+cond17=>condition: if self._declared_size_exceeds_limit(scope)
+op21=>operation: await self._too_large_response()(scope, receive, send)
+e24=>end: end function return
+op30=>operation: buffered_messages: deque[Message] = deque()
+op32=>operation: received_bytes = 0
+cond35=>condition: while True
+op39=>operation: message = await receive()
+op41=>operation: message_type = message['type']
+cond44=>condition: if message_type == 'http.request'
+op48=>operation: received_bytes += len(message.get('body', b''))
+cond51=>condition: if received_bytes > self.max_body_bytes
+op55=>operation: await self._too_large_response()(scope, receive, send)
+e58=>end: end function return
+sub64=>subroutine: buffered_messages.append(message)
+cond67=>operation: break if  not message.get('more_body', False)
+sub79=>subroutine: buffered_messages.append(message)
+cond82=>operation: break if  message_type == 'http.disconnect'
+st96=>start: start replay_receive
+io98=>inputoutput: input:
+cond102=>condition: if buffered_messages
+io109=>inputoutput: output: buffered_messages.popleft()
+e107=>end: end function return
+io118=>inputoutput: output: await receive()
+e116=>end: end function return
 
-cond8395(yes)->op8399
-op8399->e8402
-cond8395(no)->cond8409
-cond8409(yes)->op8413
-op8413->e8416
-cond8409(no)->op8422
-op8422->op8424
-op8424->cond8427
-cond8427(yes)->op8431
-op8431->op8433
-op8433->cond8436
-cond8436(yes)->op8440
-op8440->cond8443
-cond8443(yes)->op8447
-op8447->e8450
-cond8443(no)->sub8456
-sub8456->cond8459
-cond8459->cond8427
-cond8436(no)->sub8471
-sub8471->cond8474
-cond8474->cond8427
-cond8427(no)->st8488
-st8488->io8490
-io8490->cond8494
-cond8494(yes)->io8501
-io8501->e8499
-cond8494(no)->io8510
-io8510->e8508
+cond3(yes)->op7
+op7->e10
+cond3(no)->cond17
+cond17(yes)->op21
+op21->e24
+cond17(no)->op30
+op30->op32
+op32->cond35
+cond35(yes)->op39
+op39->op41
+op41->cond44
+cond44(yes)->op48
+op48->cond51
+cond51(yes)->op55
+op55->e58
+cond51(no)->sub64
+sub64->cond67
+cond67->cond35
+cond44(no)->sub79
+sub79->cond82
+cond82->cond35
+cond35(no)->st96
+st96->io98
+io98->cond102
+cond102(yes)->io109
+io109->e107
+cond102(no)->io118
+io118->e116
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)
@@ -273,18 +271,7 @@ This is based on <a href="https://github.com/adrai/flowchart.js">flowchart.js on
 </div><br/><div id="svgbase64"></div>
         <div id="pngbase64"></div>
 
-        <!-- Generated at (UTC): 2026-09-01T14:42:56Z -->
-        <!-- Generated from Git commit: 89b000378ed5a912a38c06f4feab2b029936ebcc -->
         <div id="generated-artifact" style="display: inline-block; padding: 12px; background: #fff;">
-          <p style="margin: 0 0 6px; color: #444; font: 14px Helvetica, sans-serif;">
-            Generated at (UTC): <time datetime="2026-09-01T14:42:56Z">2026-09-01T14:42:56Z</time>
-          </p>
-          <p style="margin: 0 0 6px; color: #555; font: 12px Helvetica, sans-serif;">
-            Source commit: <code>89b000378ed5a912a38c06f4feab2b029936ebcc</code>
-          </p>
-          <p style="margin: 0 0 10px; color: #666; font: 12px Helvetica, sans-serif;">
-            Flow content SHA-256: <code>01c40dc9664ea148</code>
-          </p>
           <div id="canvas"></div>
         </div>
     </body>

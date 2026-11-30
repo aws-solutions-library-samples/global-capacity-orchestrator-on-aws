@@ -1,5 +1,11 @@
 """
-Tests for the MCP server's audit logging and argument sanitization.
+Tests for the MCP server's audit logging and argument sanitization. Audit
+logging — argument sanitization (redaction, truncation), `@audit_logged`
+decorator (sync + async dispatch), startup log fields (`tool_search`,
+`code_mode_experimental`, `all_tools_enabled`), `request_id` / `client_id` /
+`task_id` capture from FastMCP Context, and `client_messages` / `elicitations`
+capture via the `AuditCaptureMiddleware`. Hypothesis property tests for
+sanitization completeness.
 
 Exercises gco_mcp/run_mcp.py's _sanitize_arguments helper that scrubs
 incoming tool arguments before they hit the audit log: case-insensitive
@@ -22,10 +28,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 
 class TestSanitizeArguments:
@@ -289,7 +292,7 @@ class TestAuditLoggedOnRealTools:
     def test_list_jobs_is_audit_logged(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock,
         ):
             mock.return_value = MagicMock(returncode=0, stdout='{"jobs":[]}', stderr="")
             run_mcp.list_jobs(region="us-east-1")
@@ -303,7 +306,7 @@ class TestAuditLoggedOnRealTools:
     def test_get_model_uri_is_audit_logged(self, caplog):
         with (
             caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
-            patch("cli_runner.subprocess.run") as mock,
+            patch("gco_mcp.cli_runner.subprocess.run") as mock,
         ):
             mock.return_value = MagicMock(
                 returncode=0,
@@ -566,11 +569,12 @@ class TestMcpAuditLogSanitizationProperty:
 
 import asyncio  # noqa: E402
 
-import audit  # noqa: E402
-from audit_middleware import AuditCaptureMiddleware  # noqa: E402
 from fastmcp import Client, FastMCP  # noqa: E402
 from fastmcp.client.elicitation import ElicitResult  # noqa: E402
 from fastmcp.server.dependencies import get_context  # noqa: E402
+
+from gco_mcp import audit  # noqa: E402
+from gco_mcp.audit_middleware import AuditCaptureMiddleware  # noqa: E402
 
 
 def _audit_entries(caplog) -> list[dict]:
@@ -1055,8 +1059,7 @@ class TestAuditOutput:
             [
                 sys.executable,
                 "-c",
-                "import sys; sys.path.insert(0, 'gco_mcp'); import run_mcp; "
-                "run_mcp._initialize_runtime()",
+                "import gco_mcp.run_mcp as run_mcp; run_mcp._initialize_runtime()",
             ],
             cwd=project_root,
             env=env,

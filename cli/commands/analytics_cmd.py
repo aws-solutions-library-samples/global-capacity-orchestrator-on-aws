@@ -31,6 +31,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, emit_structured_document, get_output_formatter, prompt
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
@@ -117,8 +118,7 @@ def analytics_status(config: Any) -> None:
         formatter.print_info("Analytics environment config:")
         formatter.print(current)
     except Exception as exc:  # surface every loader error
-        formatter.print_error(f"Failed to read analytics config: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to read analytics config: {exc}") from exc
 
 
 @analytics.command("enable")
@@ -193,8 +193,7 @@ def analytics_enable(config: Any, hyperpod: bool, canvas: bool, yes: bool) -> No
             f"Run `gco stacks deploy {config.project_name}-analytics` to apply changes"
         )
     except Exception as exc:  # user-facing error from file I/O
-        formatter.print_error(f"Failed to enable analytics environment: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to enable analytics environment: {exc}") from exc
 
 
 @analytics.command("disable")
@@ -226,8 +225,7 @@ def analytics_disable(config: Any, yes: bool) -> None:
             f"Run `gco stacks destroy {config.project_name}-analytics` to tear down resources"
         )
     except Exception as exc:  # user-facing error from file I/O
-        formatter.print_error(f"Failed to disable analytics environment: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Failed to disable analytics environment: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -245,22 +243,30 @@ def _require_cognito_pool_id(config: Any) -> tuple[str, str]:
     """Return ``(pool_id, region)`` or exit with the documented error message."""
     from ..analytics_user_mgmt import discover_cognito_pool_id
 
-    formatter = get_output_formatter(config)
     region = config.api_gateway_region
     pool_id = discover_cognito_pool_id(region, config.project_name)
     if not pool_id:
-        formatter.print_error(_stack_missing_message(config.project_name))
-        sys.exit(1)
+        raise GCOError(_stack_missing_message(config.project_name))
     return pool_id, region
 
 
 @users_cmd.command("add")
-@click.option("--username", required=True, help="Cognito username to create.")
+@click.option(
+    "--username",
+    required=True,
+    help=(
+        "Cognito username to create: letters, digits and hyphens, starting and ending "
+        "with a letter or digit, 63 characters at most."
+    ),
+)
 @click.option("--email", help="Email address for the new user (optional).")
 @click.option(
     "--no-email",
     is_flag=True,
-    help="Suppress the Cognito welcome email (MessageAction=SUPPRESS).",
+    help=(
+        "Suppress the Cognito welcome email (MessageAction=SUPPRESS); hand the printed "
+        "temporary password over yourself."
+    ),
 )
 @click.option(
     "--password",
@@ -312,12 +318,10 @@ def users_add(
     formatter = get_output_formatter(config)
 
     if password and generate_password:
-        formatter.print_error("--password and --generate-password are mutually exclusive")
-        sys.exit(1)
+        raise GCOError("--password and --generate-password are mutually exclusive")
 
     if not is_studio_username(username):
-        formatter.print_error(f"Cannot create user {username!r}: {_STUDIO_USERNAME_RULE}.")
-        sys.exit(1)
+        raise GCOError(f"Cannot create user {username!r}: {_STUDIO_USERNAME_RULE}.")
 
     pool_id, region = _require_cognito_pool_id(config)
 
@@ -331,15 +335,13 @@ def users_add(
         formatter.print_error(f"Failed to check the existing users: {error_code}")
         sys.exit(1)
     if existing == username:
-        formatter.print_error(f"Cognito user {username} already exists")
-        sys.exit(1)
+        raise GCOError(f"Cognito user {username} already exists")
     if existing is not None:
-        formatter.print_error(
+        raise GCOError(
             f"Cannot create user {username!r}: Cognito user {existing!r} already exists, "
             "and SageMaker Studio matches profile names without regard to case, so the "
             "two would share one profile name"
         )
-        sys.exit(1)
 
     permanent = bool(password or generate_password)
     # Cognito never returns the temporary password it generates, so the CLI
@@ -521,29 +523,25 @@ def users_remove(config: Any, username: str, keep_studio_profile: bool, yes: boo
         try:
             owner_sub = admin_get_user_sub(pool_id, region, username)
         except ClientError as exc:
-            formatter.print_error(f"Failed to delete user {username}: {_error_code(exc)}")
-            sys.exit(1)
+            raise GCOError(f"Failed to delete user {username}: {_error_code(exc)}") from exc
         domain_id = discover_studio_domain_id(region, config.project_name)
         if domain_id is None:
-            formatter.print_error(
+            raise GCOError(
                 f"Could not find the Studio domain of {config.project_name}-analytics, so "
                 f"the Cognito user {username} was kept; pass --keep-studio-profile to "
                 "delete only the Cognito user."
             )
-            sys.exit(1)
         formatter.print_info(f"Deleting the Studio profile {username} with its spaces and apps...")
         try:
             studio = delete_studio_user_profile(region, domain_id, username, owner_sub)
         except ClientError as exc:
-            formatter.print_error(
+            raise GCOError(
                 f"Failed to delete the Studio profile {username}: {_error_code(exc)}. The "
                 "Cognito user was kept; pass --keep-studio-profile to delete only the "
                 "Cognito user."
-            )
-            sys.exit(1)
+            ) from exc
         except StudioProfileRemovalError as exc:
-            formatter.print_error(f"{exc}. The Cognito user {username} was kept.")
-            sys.exit(1)
+            raise GCOError(f"{exc}. The Cognito user {username} was kept.") from exc
 
     try:
         admin_delete_user(pool_id, region, username)
@@ -613,8 +611,7 @@ def users_set_password(
     formatter = get_output_formatter(config)
 
     if password and generate_password:
-        formatter.print_error("--password and --generate-password are mutually exclusive")
-        sys.exit(1)
+        raise GCOError("--password and --generate-password are mutually exclusive")
 
     pool_id, region = _require_cognito_pool_id(config)
 
@@ -716,16 +713,13 @@ def _studio_tokens(
     except NewPasswordRequiredError as challenge:
         session = challenge.session
     except ClientError as exc:
-        formatter.print_error(f"Cognito authentication failed: {_error_code(exc)}")
-        sys.exit(1)
+        raise GCOError(f"Cognito authentication failed: {_error_code(exc)}") from exc
     except ValueError as exc:
-        formatter.print_error(f"Cognito authentication failed: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Cognito authentication failed: {exc}") from exc
 
     if new_password is None:
         if not _stdin_is_interactive():
-            formatter.print_error(_FIRST_SIGN_IN_HINT)
-            sys.exit(1)
+            raise GCOError(_FIRST_SIGN_IN_HINT)
         click.echo("This account still has its temporary password; choose a new one.", err=True)
         new_password = prompt("New password", hide_input=True, confirmation_prompt=True, err=True)
     try:
@@ -746,8 +740,7 @@ def _studio_tokens(
         )
         sys.exit(1)
     except ValueError as exc:
-        formatter.print_error(f"Cognito authentication failed: {exc}")
-        sys.exit(1)
+        raise GCOError(f"Cognito authentication failed: {exc}") from exc
 
 
 @studio_cmd.command("login")
@@ -755,7 +748,10 @@ def _studio_tokens(
 @click.option(
     "--password",
     envvar="GCO_STUDIO_PASSWORD",
-    help="Password (also read from $GCO_STUDIO_PASSWORD; prompted otherwise).",
+    help=(
+        "Password (also read from $GCO_STUDIO_PASSWORD; otherwise prompted for, "
+        "without echo, on stderr)."
+    ),
 )
 @click.option(
     "--new-password",
@@ -765,8 +761,16 @@ def _studio_tokens(
         "from $GCO_STUDIO_NEW_PASSWORD; prompted on a terminal otherwise)."
     ),
 )
-@click.option("--api-url", help="Override the API Gateway base URL (otherwise auto-discovered).")
-@click.option("--open", "open_browser", is_flag=True, help="Open the URL in the default browser.")
+@click.option(
+    "--api-url",
+    help="Override the API Gateway base URL (otherwise auto-discovered from CloudFormation).",
+)
+@click.option(
+    "--open",
+    "open_browser",
+    is_flag=True,
+    help="Open the URL in the default browser after printing it.",
+)
 @pass_config
 def studio_login(
     config: Any,
@@ -799,8 +803,7 @@ def studio_login(
     pool_id = discover_cognito_pool_id(region, project_name)
     client_id = discover_cognito_client_id(region, project_name)
     if not pool_id or not client_id:
-        formatter.print_error(_stack_missing_message(config.project_name))
-        sys.exit(1)
+        raise GCOError(_stack_missing_message(config.project_name))
 
     api_base = (
         api_url
@@ -808,10 +811,9 @@ def studio_login(
         or os.environ.get("GCO_API_GATEWAY_URL")
     )
     if not api_base:
-        formatter.print_error(
+        raise GCOError(
             "Could not resolve API Gateway endpoint — pass --api-url or deploy gco-api-gateway."
         )
-        sys.exit(1)
 
     if password is None:
         # stderr, like every other prompt here: stdout carries only the URL.
@@ -831,8 +833,7 @@ def studio_login(
     # token, which has no scope claim, is refused there with a 401.
     access_token = tokens.get("AccessToken")
     if not access_token:
-        formatter.print_error("Cognito authentication failed: no AccessToken returned")
-        sys.exit(1)
+        raise GCOError("Cognito authentication failed: no AccessToken returned")
 
     try:
         # Poll until the Lambda returns HTTP 200 with the presigned URL.
@@ -1002,10 +1003,9 @@ def analytics_doctor(config: Any) -> None:
     if not table:
         formatter.print({"passed": passed, "checks": checks})
     if not passed:
-        formatter.print_error(
+        raise GCOError(
             "Doctor checks failed — see remediation lines above."
             if table
             else "Doctor checks failed — see each failed check's remediation."
         )
-        sys.exit(1)
     formatter.print_success("All pre-flight checks passed.")

@@ -1,4 +1,18 @@
-"""Regional-stack wiring for OpenTelemetry -> X-Ray tracing.
+"""Regional-stack wiring for OpenTelemetry -> X-Ray tracing. Everything
+`GCORegionalStack` synthesizes for the `cdk.json` `tracing` block and its
+`tracing_overrides` context: the always-present `{{TRACING_ENABLED}}` /
+`{{TRACING_SAMPLE_RATIO}}` replacements (plain decimals, `"false"` when off, so
+no core Deployment is ever skipped), the write-only `xray:PutTraceSegments` /
+`xray:PutSpans` grant on exactly the four traced service roles with cdk-nag
+reasons for its `Resource: *`, the one-directional Transaction Search custom
+resource (its Lambda, least-privilege role, retained provider log group under
+live validation, acknowledgments, absent when tracing is off or opted out), the
+chart TLS sidecars (hardened, never gating readiness, Grafana's block-list
+string), the CloudWatch Observability add-on's Application Signals exclusions
+and its DCGM exporter's node affinity (every node EKS Auto Mode labels with an
+NVIDIA GPU, instead of the add-on's instance-type list, which missed newer
+families such as g7), both validated against the add-on schema, and the opt-in
+`xray` interface endpoint.
 
 Covers everything ``GCORegionalStack`` synthesizes for the cdk.json
 ``tracing`` block and its ``tracing_overrides`` context:
@@ -36,7 +50,8 @@ from aws_cdk import aws_ec2 as ec2
 from gco.services import tls_proxy
 from gco.stacks import regional_stack as rs
 from gco.stacks.nag_suppressions import _ACK_METADATA_KEY
-from tests.test_regional_stack import MockConfigLoader, TestRegionalStackSynthesis
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackSynthesis as _RegionalStackSynthesisFixtures
 
 _ACCOUNT = "123456789012"
 _REGION = "us-east-1"
@@ -183,11 +198,11 @@ def _synth(config_factory, *, context: dict[str, Any] | None = None, name: str):
     app = cdk.App(context=context or {})
     config = config_factory(app)
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             rs.GCORegionalStack,
             "_create_helm_installer_lambda",
-            TestRegionalStackSynthesis._mock_helm_installer,
+            _RegionalStackSynthesisFixtures._mock_helm_installer,
         ),
     ):
         mock_image = MagicMock()

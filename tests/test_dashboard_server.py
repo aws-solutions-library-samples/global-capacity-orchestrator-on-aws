@@ -1,4 +1,17 @@
-"""Unit tests for ``cli/dashboard/server.py``, the dashboard's Streamlit launcher.
+"""Unit tests for ``cli/dashboard/server.py``, the dashboard's Streamlit
+launcher. `cli/dashboard/server.py`, the Streamlit launcher, with
+`streamlit.web.cli.main` and `urllib.request.urlopen` faked so nothing listens
+or connects: the security-relevant flags (loopback bind, CORS and XSRF
+protection on, only the loopback host names allowed, usage statistics, static
+serving and the agent API off, the upload limit), the argument list parsed by
+Streamlit's own `run` command so a renamed or retyped option fails here, the
+access token (24 random bytes, URL-safe) and the link, the optional-extra
+check, `serve` (the project directory, a stale token removed), the health probe
+(only a 200 answering `ok`, a short read), `python -m cli.dashboard.server
+--check`, and the port browsers reach (`--browser-port` or
+`GCO_DASHBOARD_BROWSER_PORT`, a published container port) reaching Streamlit as
+`browser.serverPort` while Streamlit's own tokenless start-up banner stays
+hidden.
 
 ``serve`` hands Streamlit its own command line in this process, so the tests
 replace ``streamlit.web.cli.main`` with a recorder and never start a server.

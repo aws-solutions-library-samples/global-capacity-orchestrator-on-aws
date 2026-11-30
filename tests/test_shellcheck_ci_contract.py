@@ -1,4 +1,9 @@
-"""Contract tests for the repository-wide strict ShellCheck CI gate."""
+"""Contract tests for the repository-wide strict ShellCheck CI gate. Contract
+for the required repository-wide ShellCheck gate: one immutable image pin,
+tracked `*.sh` discovery through NUL-safe `git ls-files`, a non-empty inventory
+guard, read-only mount, explicit entrypoint, external-source resolution, style
+severity, and option termination before paths.
+"""
 
 from __future__ import annotations
 

@@ -13,6 +13,12 @@ load 'helpers.sh'
 SCRIPT="$REPO_ROOT/demo/live_demo.sh"
 LIB="$REPO_ROOT/demo/lib_demo.sh"
 
+# The vLLM image the demo deploys: the pin in gco/stacks/default_images.json,
+# which scripts/sync_image_refs.py keeps the script on.
+pinned_vllm_image() {
+    jq -r '.images.vllm | "\(.repository):\(.tag)"' "$REPO_ROOT/gco/stacks/default_images.json"
+}
+
 # The demo downloads its EFS sample into this fixed path (it is what the
 # recorded narration shows). The runs below fake that download, so refuse to
 # start if the directory already exists — it would be a real one.
@@ -335,9 +341,11 @@ teardown() {
 }
 
 @test "inference demo uses the current pinned vLLM image" {
-    grep -q 'vllm/vllm-openai:v0.32.0' "$SCRIPT"
-    run grep -q 'vllm/vllm-openai:v0.25.1' "$SCRIPT"
-    [ "$status" -ne 0 ]
+    local pinned
+    pinned="$(pinned_vllm_image)"
+    grep -qF "$pinned" "$SCRIPT"
+    # ...and no other vLLM tag.
+    [ -z "$(grep -oE 'vllm/vllm-openai:[A-Za-z0-9._-]+' "$SCRIPT" | grep -vxF "$pinned")" ]
 }
 
 @test "inference section fails closed around deploy invoke and delete" {
@@ -592,7 +600,7 @@ run_demo() {
     [[ "$output" == *"Skipping cleanup."* ]]
     # Leftovers were force-deleted before the deploy, never after.
     grep -q '^delete pods -n gco-inference -l app=demo-llm --force --grace-period=0$' "$KUBECTL_CALLS"
-    grep -q '^inference deploy demo-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 --replicas 1 -r us-east-1' "$GCO_CALLS"
+    grep -q "^inference deploy demo-llm -i $(pinned_vllm_image) --gpu-count 1 --replicas 1 -r us-east-1" "$GCO_CALLS"
     grep -q '^inference delete demo-llm -y$' "$GCO_CALLS"
 }
 

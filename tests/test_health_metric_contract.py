@@ -1,4 +1,8 @@
-"""Producer/consumer contract for the ClusterHealthy traffic-dial signal.
+"""Producer/consumer contract for the ClusterHealthy signal: the health
+monitor's real PutMetricData payload must match the traffic-dial controller's
+real GetMetricData query (namespace, metric name, exact dimension set,
+1.0/0.0→percent semantics), plus the shared `{project}-{region}` ClusterName
+derivation.
 
 The health-monitor service publishes ``ClusterHealthy`` to CloudWatch
 (``gco/services/metrics_publisher.py``), and the traffic-dial controller

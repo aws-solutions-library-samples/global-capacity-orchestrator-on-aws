@@ -121,7 +121,7 @@ def _synth_regional_template(
     config = _RegionalMockConfig(app, region=region, fsx_enabled=fsx_enabled)
 
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",

@@ -1,4 +1,15 @@
 """Every checked-in Bedrock model default has one source in ``cdk.json``.
+Guards the exact `cdk.json` `context.bedrock` mapping for Mission, capacity
+advisor, Claude Code, Codex (`global.openai.gpt-6.1-sol` plus independent
+`xhigh`), OpenCode (`global.moonshotai.kimi-k3`), embeddings, and
+`generation_reasoning`. Verifies each accessor's isolated failure domain and
+strict whitespace/type/effort validation, canonical package-data resolution,
+default-only Converse reasoning, the provider-specific sampling normalization
+(GPT, Grok, and Kimi K3 dropping `temperature`; Kimi K2.5 keeping it because
+the Moonshot rule is an enumerated allowlist), the complete Mission scaffold
+replay fixtures for every session default, retirement of the pre-v6 shared
+model API, and fail-closed migration guidance from legacy `thinking` to
+`generation_reasoning` even when both keys appear.
 
 Four independent interactive/generation model keys live under
 ``context.bedrock``: Mission sampling, the capacity advisor, Claude Code, and
@@ -14,25 +25,16 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-# Mirror the path-injection pattern used across the Mission tests so
-# ``mission.*`` resolves regardless of how pytest is invoked.
-sys.path.insert(0, str(PROJECT_ROOT / "gco_mcp"))
-
-import mission.sampling as mission_sampling  # noqa: E402
-from mission.sampling import BedrockSamplingBackend  # noqa: E402
-
-import gco.bedrock as bedrock_config  # noqa: E402
-from cli.capacity.advisor import BedrockCapacityAdvisor  # noqa: E402
-from gco.bedrock import (  # noqa: E402
+import gco.bedrock as bedrock_config
+import gco_mcp.mission.sampling as mission_sampling
+from cli.capacity.advisor import BedrockCapacityAdvisor
+from gco.bedrock import (
     build_bedrock_converse_options,
     get_default_bedrock_configuration,
     get_default_bedrock_thinking_effort,
@@ -44,7 +46,8 @@ from gco.bedrock import (  # noqa: E402
     get_default_mission_model_id,
     get_default_opencode_model_id,
 )
-from tests._scaffold_replay import (  # noqa: E402
+from gco_mcp.mission.sampling import BedrockSamplingBackend
+from tests._scaffold_replay import (
     CANONICAL_CAPTURE_SLUGS,
     DEFAULT_FIXTURE,
     DEFAULT_FIXTURE_PATH,
@@ -52,6 +55,8 @@ from tests._scaffold_replay import (  # noqa: E402
     FIXTURES_BY_MODEL,
     model_fixture_slug,
 )
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Pin the intended defaults independently from the loader so accidental model
 # or reasoning changes are visible in review and CI. Every consumer moves its
@@ -245,6 +250,10 @@ def test_retired_reasoning_key_is_absent_from_current_facing_sources() -> None:
     )
     allowed_migration_sources = {
         "gco/bedrock.py",
+        # The guide's "Two keys are retired" note gives the rename, and
+        # tests/test_cdk_json_keys_documented.py requires it to name every key
+        # the loader accepts, the retired ones included.
+        "docs/CUSTOMIZATION.md",
         "tests/README.md",
         "tests/test_default_bedrock_model_consistency.py",
     }

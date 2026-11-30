@@ -1,6 +1,7 @@
 # Kubectl Applier Simple
 
-Applies Kubernetes manifests to [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) deployment. Pure Python implementation using the `kubernetes` client library — no Docker or kubectl binary required.
+Applies Kubernetes manifests to [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) deployment.
+Pure Python implementation using the `kubernetes` client library — no Docker or kubectl binary required.
 
 ## Table of Contents
 
@@ -91,13 +92,14 @@ The handler's `_SUPPORTED_MANIFEST_KINDS` is the authoritative list:
 
 Requires a build step to package dependencies into `kubectl-applier-simple-build/`.
 `gco stacks deploy` runs it automatically (`StackManager._build_kubectl_lambda`
-in `cli/stacks.py`). By hand, install from the pinned `requirements.txt` for the
+in `cli/stacks/asset_builds.py`). By hand, install from the pinned `requirements.txt` for the
 Lambda platform rather than your laptop's:
 
 ```bash
 rm -rf lambda/kubectl-applier-simple-build
 mkdir -p lambda/kubectl-applier-simple-build
-cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/requirements.txt lambda/kubectl-applier-simple-build/
+cp lambda/kubectl-applier-simple/handler.py lambda/kubectl-applier-simple/eks_bearer_token.py \
+  lambda/kubectl-applier-simple/requirements.txt lambda/kubectl-applier-simple-build/
 cp -r lambda/kubectl-applier-simple/manifests lambda/kubectl-applier-simple-build/
 python3 -m pip install -r lambda/kubectl-applier-simple/requirements.txt \
   -c requirements-lock.txt \

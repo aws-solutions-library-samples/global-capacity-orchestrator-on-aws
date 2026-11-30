@@ -1,4 +1,35 @@
-"""Umask-proof Lambda asset builds, staged copies, and the deploy-time readability preflight.
+"""Umask-proof Lambda asset builds, staged copies, and the deploy-time
+readability preflight in `cli/stacks/assets.py`, plus what the stacks zip from
+a `lambda/` source directory. Staged builds get git's modes (`0644`, `0755` for
+directories and executables) before the completion manifest is written,
+whatever the process umask, without following symlinks out of the tree and
+without changing a default-umask build's digest; the manifest itself is
+published `0644`; a build an older CLI published owner-only, whose own manifest
+still matches it, stops counting as fresh and is rebuilt once.
+`normalize_staged_asset_modes` gives every copy a cloud assembly's asset
+manifests publish (directory, single-file and image copies, nested assemblies
+included) git's modes without following symlinks, leaves unpublished copies,
+templates and manifests alone, removes the zip cdk-assets cached from a copy it
+corrected, and tolerates an assembly with nothing to publish; real CDK synths
+in child processes started under `umask 077` and then `022` show CDK staging
+owner-only directories, reusing the copy as it is, and the correction applied
+each time. Every `lambda/` source directory is zipped through
+`lambda_source_code` and only CLI builds through `Code.from_asset`, the
+preflight skips only the caches those source assets leave out, and a working
+checkout with test, type-check and Finder caches zips the same files under the
+same asset hash as a clean clone. `check_asset_sources_readable` reports the
+deployable paths (plain Lambda directories, `gco/`, `dockerfiles/`,
+`pyproject.toml`, `requirements-lock.txt`) other users cannot read, skips what
+never ships as it is (`*-build` trees and their locks and staging siblings,
+CLI-built sources, caches, `node_modules`, `gco/stacks`, `cli/`), tolerates
+entries that vanish mid-walk, truncates a long list, and names the `chmod` that
+fixes it. `deploy` and `deploy_orchestrated` refuse before packaging or the
+stack listing, a keep-control-plane teardown refuses at its monitoring detach
+before deleting anything, the checkout is walked once per manager, and
+`destroy` never checks. Every asset directory the stacks declare is walked by
+the preflight or built by the CLI, the service-image scope matches
+`.dockerignore` and the regional stack's excludes, and the real checkout
+passes. Windows, where modes do not gate reads, is a no-op throughout.
 
 ``pip install -t``, ``npm ci`` and ``shutil.copytree`` create a staged build
 under the process umask (or copy a checkout's own modes), and CDK's asset hash
@@ -7,12 +38,12 @@ upload Lambda code that the Lambda runtime cannot read, and the bootstrap
 bucket then served that zip to every later deploy of the same content. CDK's
 own copy of each asset in the cloud assembly takes the umask too: its
 directories were owner-only, so the service images failed as their non-root
-users. These tests pin the defences in ``cli/stacks.py``: staged builds are
-given git's modes before their completion manifest is written, an owner-only
-build published before that no longer counts as fresh, every copy a cloud
-assembly publishes is given git's modes once ``app.py`` has synthesized it,
-and ``deploy`` refuses a checkout whose deployable sources other users cannot
-read. They also pin what the stacks package from a ``lambda/`` source
+users. These tests pin the defences in ``cli/stacks/assets.py``: staged builds
+are given git's modes before their completion manifest is written, an
+owner-only build published before that no longer counts as fresh, every copy a
+cloud assembly publishes is given git's modes once ``app.py`` has synthesized
+it, and ``deploy`` refuses a checkout whose deployable sources other users
+cannot read. They also pin what the stacks package from a ``lambda/`` source
 directory: never the caches a local test run leaves in it. The TLS
 certificate manager image builds from the repository root, and it stages and
 hashes only its own inputs and requirements-lock.txt.
@@ -69,9 +100,9 @@ def restrictive_umask() -> Iterator[None]:
 
 
 def test_mode_bits_gate_reads_everywhere_but_windows() -> None:
-    with patch.object(stacks.os, "name", "nt"):
+    with patch.object(stacks.assets.os, "name", "nt"):
         on_windows = stacks._modes_gate_reads()
-    with patch.object(stacks.os, "name", "posix"):
+    with patch.object(stacks.assets.os, "name", "posix"):
         on_posix = stacks._modes_gate_reads()
     assert (on_windows, on_posix) == (False, True)
 
@@ -140,9 +171,9 @@ def test_a_single_file_or_symlinked_root_is_normalized_without_following_links(
 def test_modes_are_left_alone_where_they_do_not_gate_reads(tmp_path: Path) -> None:
     private = _write(tmp_path / "lambda" / "fn" / "handler.py", mode=0o600)
     with (
-        patch.object(stacks, "_modes_gate_reads", return_value=False),
-        patch.object(stacks, "unreadable_asset_sources") as walk,
-        patch.object(stacks, "_published_asset_copies") as copies,
+        patch.object(stacks.assets, "_modes_gate_reads", return_value=False),
+        patch.object(stacks.assets, "unreadable_asset_sources") as walk,
+        patch.object(stacks.assets, "_published_asset_copies") as copies,
     ):
         normalized = stacks._normalize_asset_modes(tmp_path)
         world_readable = stacks._asset_tree_is_world_readable(tmp_path)
@@ -172,7 +203,7 @@ def test_the_completion_manifest_is_published_world_readable(tmp_path: Path) -> 
 def test_the_manifest_keeps_its_mode_where_modes_do_not_gate_reads(tmp_path: Path) -> None:
     _write(tmp_path / "handler.py")
 
-    with patch.object(stacks, "_modes_gate_reads", return_value=False):
+    with patch.object(stacks.assets, "_modes_gate_reads", return_value=False):
         stacks._write_build_manifest(tmp_path, "source")
 
     assert _mode(tmp_path / stacks._LAMBDA_BUILD_MANIFEST) == 0o600
@@ -218,7 +249,7 @@ def test_world_readability_ignores_the_root_and_fails_closed(tmp_path: Path) -> 
 
     # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     os.chmod(build / "pkg", 0o755)
-    with patch.object(stacks.Path, "lstat", side_effect=PermissionError("denied")):
+    with patch.object(stacks.assets.Path, "lstat", side_effect=PermissionError("denied")):
         assert stacks._asset_tree_is_world_readable(build) is False
 
 
@@ -513,15 +544,25 @@ def test_cdk_stages_owner_only_copies_under_umask_077_and_reuses_them(tmp_path: 
 # ---------------------------------------------------------------------------
 
 
+def _stack_modules() -> list[tuple[str, Path]]:
+    """Every module under ``gco/stacks`` (the regional stack's parts included),
+    with its path relative to that directory."""
+    stacks_dir = REPO_ROOT / "gco" / "stacks"
+    return [
+        (module.relative_to(stacks_dir).as_posix(), module)
+        for module in sorted(stacks_dir.rglob("*.py"))
+    ]
+
+
 def _calls(name: str) -> list[tuple[str, ast.Call]]:
     """Every call to ``name`` (a bare or attribute call) in ``gco/stacks``."""
     calls: list[tuple[str, ast.Call]] = []
-    for module in sorted((REPO_ROOT / "gco" / "stacks").glob("*.py")):
+    for relative, module in _stack_modules():
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call):
                 called = getattr(node.func, "attr", getattr(node.func, "id", ""))
                 if called == name:
-                    calls.append((module.name, node))
+                    calls.append((relative, node))
     return calls
 
 
@@ -550,7 +591,7 @@ def test_source_directories_are_zipped_without_local_caches() -> None:
         if module != "lambda_assets.py"
     ]
     assert len(sources) >= 10
-    built = {f"lambda/{spec.build_directory}" for spec in stacks._CDK_ASSET_SPECS}
+    built = {f"lambda/{spec.build_directory}" for spec in stacks.CDK_ASSET_SPECS}
     assert [(module, path) for module, path in sources if path in built] == []
     assert all(path.startswith("lambda/") for _module, path in sources), sources
     assert [(module, path) for module, path in direct if path not in built] == []
@@ -683,7 +724,7 @@ def test_tls_manager_image_stages_only_its_inputs_and_the_lock(tmp_path: Path) -
         "gco/services/api.py",
         "cli/main.py",
         "pyproject.toml",
-        "dockerfiles/Dockerfile.health-monitor",
+        "dockerfiles/Dockerfile.service",
     ):
         _write(working / unrelated)
     assert image_hash(working) == asset_id
@@ -732,10 +773,7 @@ def test_no_service_image_context_holds_the_tls_manager_files() -> None:
     import aws_cdk as cdk
 
     from gco.stacks.api_gateway_global_stack import _TLS_CERTIFICATE_MANAGER_IMAGE_INPUTS
-    from gco.stacks.regional_stack import (
-        _SERVICE_IMAGE_BUILD_INPUTS,
-        _service_image_asset_excludes,
-    )
+    from gco.stacks.regional_stack import _SERVICE_IMAGE_COMMON_EXCLUDES
 
     patterns = [
         line
@@ -744,12 +782,22 @@ def test_no_service_image_context_holds_the_tls_manager_files() -> None:
     ]
     lambda_inputs = [path for path in _TLS_CERTIFICATE_MANAGER_IMAGE_INPUTS if "/" in path]
     assert lambda_inputs
-    for dockerfile in _SERVICE_IMAGE_BUILD_INPUTS:
-        context = cdk.DockerIgnoreStrategy(
-            str(REPO_ROOT), patterns + _service_image_asset_excludes(dockerfile)
-        )
-        kept = [path for path in lambda_inputs if not context.ignores(str(REPO_ROOT / path))]
-        assert not kept, f"{dockerfile} would stage {kept}"
+    context = cdk.DockerIgnoreStrategy(
+        str(REPO_ROOT), patterns + list(_SERVICE_IMAGE_COMMON_EXCLUDES)
+    )
+    kept = [path for path in lambda_inputs if not context.ignores(str(REPO_ROOT / path))]
+    assert not kept, f"the service images would stage {kept}"
+    # ...while every input the service Dockerfile copies stays in the context.
+    service_inputs = [
+        "pyproject.toml",
+        "requirements-lock.txt",
+        "gco/services/health_api.py",
+        "dockerfiles/Dockerfile.service",
+        "dockerfiles/build_scratch_rootfs.py",
+        "dockerfiles/runtime_smoke.py",
+    ]
+    dropped = [path for path in service_inputs if context.ignores(str(REPO_ROOT / path))]
+    assert not dropped, f"the service images would not stage {dropped}"
 
 
 # ---------------------------------------------------------------------------
@@ -762,7 +810,7 @@ def _checkout(root: Path) -> Path:
     _write(root / "lambda" / "fn" / "handler.py")
     _write(root / "lambda" / "tls-shared" / "backend_tls.py")
     _write(root / "gco" / "services" / "api.py")
-    _write(root / "dockerfiles" / "Dockerfile.api")
+    _write(root / "dockerfiles" / "Dockerfile.service")
     _write(root / "pyproject.toml")
     # Never packaged as they are: owner-only is fine.
     _write(root / "lambda" / "README.md", mode=0o600)
@@ -794,11 +842,11 @@ def test_owner_only_deployable_paths_are_reported(tmp_path: Path) -> None:
     (root / "lambda" / "fn" / "private").mkdir(mode=0o700)
     _write(root / "lambda" / "fn" / "private" / "inner.py")
     os.chmod(root / "gco" / "services" / "api.py", 0o640)
-    os.chmod(root / "dockerfiles" / "Dockerfile.api", 0o600)
+    os.chmod(root / "dockerfiles" / "Dockerfile.service", 0o600)
     os.chmod(root / "pyproject.toml", 0o600)
 
     assert stacks.unreadable_asset_sources(str(root)) == [
-        "dockerfiles/Dockerfile.api",
+        "dockerfiles/Dockerfile.service",
         "gco/services/api.py",
         "lambda/fn/handler.py",
         "lambda/fn/private",
@@ -863,8 +911,8 @@ def test_every_asset_directory_is_covered_by_the_preflight_or_the_cli_build() ->
     common excludes.
     """
     directories: set[str] = set()
-    for module in sorted((REPO_ROOT / "gco" / "stacks").glob("*.py")):
-        if module.name == "lambda_assets.py":
+    for relative, module in _stack_modules():
+        if relative == "lambda_assets.py":
             continue  # lambda_source_code's own from_asset; its callers are counted below
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
@@ -881,12 +929,12 @@ def test_every_asset_directory_is_covered_by_the_preflight_or_the_cli_build() ->
             if name in {"from_asset", "lambda_source_code"} and node.args:
                 candidates.append(node.args[0])
             for value in candidates:
-                assert isinstance(value, ast.Constant), f"{module.name}: dynamic asset path"
+                assert isinstance(value, ast.Constant), f"{relative}: dynamic asset path"
                 directories.add(str(value.value))
 
     assert "." in directories
     assert "lambda/helm-installer" in directories  # a CLI-built source can be an asset too
-    built = {spec.build_directory: spec.source_directory for spec in stacks._CDK_ASSET_SPECS}
+    built = {spec.build_directory: spec.source_directory for spec in stacks.CDK_ASSET_SPECS}
     for directory in sorted(directories - {"."}):
         parent, _, name = directory.partition("/")
         assert parent == "lambda", directory
@@ -986,7 +1034,7 @@ def test_deploy_orchestrated_refuses_before_the_stack_listing(tmp_path: Path) ->
 
 def test_the_checkout_is_walked_once_per_manager(tmp_path: Path) -> None:
     manager = _manager(_checkout(tmp_path))
-    with patch.object(stacks, "check_asset_sources_readable") as check:
+    with patch.object(stacks.asset_builds, "check_asset_sources_readable") as check:
         manager.ensure_asset_sources_readable()
         manager.ensure_asset_sources_readable()
     check.assert_called_once_with(tmp_path)
@@ -1013,7 +1061,7 @@ def test_destroy_never_checks_the_checkout(tmp_path: Path) -> None:
     with (
         patch.object(manager, "_run_cdk", return_value=MagicMock(returncode=0)),
         patch.object(manager, "_stack_exists_in_cloudformation", return_value=False),
-        patch.object(stacks, "check_asset_sources_readable") as check,
+        patch.object(stacks.asset_builds, "check_asset_sources_readable") as check,
     ):
         assert manager.destroy("gco-us-east-1", force=True) is True
     check.assert_not_called()

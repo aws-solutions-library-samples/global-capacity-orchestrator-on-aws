@@ -1,4 +1,8 @@
-"""Behavior tests for the lease-fenced central queue worker."""
+"""Lease-fenced central queue worker behavior — claim processing and heartbeat
+renewal, stale owner/token rejection, retryable apply failures, terminal-state
+reconciliation, cancellation/deletion, and one-shot/continuous-loop
+orchestration against mocked job-store and Kubernetes clients.
+"""
 
 import asyncio
 from types import SimpleNamespace

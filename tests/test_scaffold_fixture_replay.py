@@ -1,4 +1,14 @@
 """Replay captured Bedrock model output through the scaffolder pipeline.
+Cross-model regression net for the scaffolder pipeline. Replays every captured
+[Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html)
+model response under `tests/fixtures/scaffold_responses/*.json` through
+`_parse_response` -> `_normalize_sampled_criteria` -> `validate_criteria` ->
+`_validate_sampled_criteria_context` and asserts the round-trip succeeds. Each
+test id is `<model_slug>::<directive_slug>` so a regression points directly at
+the (model, directive) pair that broke. New fixtures captured via
+`scripts/capture_scaffold_fixtures.py` automatically join the parametrize
+matrix on the next run; see `tests/fixtures/scaffold_responses/README.md` for
+the runbook.
 
 The Mission scaffolder's sampling path is sensitive to the shapes a model emits.
 ``scripts/capture_scaffold_fixtures.py`` writes one JSON file per model, and the
@@ -9,18 +19,10 @@ same parse, normalization, autofix, and validation pipeline used live.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
-# Mirror the path-injection pattern used throughout the Mission tests so
-# ``mission.*`` resolves regardless of how pytest is invoked.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import criteria_scaffold
-from mission.validation import validate_criteria
-
+from gco_mcp.mission import criteria_scaffold
+from gco_mcp.mission.validation import validate_criteria
 from tests._scaffold_replay import (
     CANONICAL_CAPTURE_SLUGS,
     FIXTURES,

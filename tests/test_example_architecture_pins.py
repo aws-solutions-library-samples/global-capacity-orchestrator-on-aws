@@ -1,4 +1,9 @@
-"""Examples whose image is built for one CPU architecture pin that architecture.
+"""Examples whose image is published for one CPU architecture pin it: every
+container (or TrainJob `spec.trainer`) image from an amd64-only repository
+(`pytorch/pytorch`) carries a `kubernetes.io/arch: amd64` nodeSelector on its
+pod spec, or for a TrainJob in a `runtimePatches` patch on the `node` pods.
+Also pins why it matters (the CPU pool and the `gpu-arm-pool` NodePool launch
+arm64 nodes) and that the check is not vacuous.
 
 The CPU NodePool (45-nodepool-cpu-general.yaml) launches amd64 and arm64
 nodes, and the GPU pools include an arm64 (Graviton g5g) pool

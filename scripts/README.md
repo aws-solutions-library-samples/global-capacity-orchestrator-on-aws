@@ -9,8 +9,11 @@ Utility scripts for development, testing, and operations.
   - [Setup Cluster Access](#setup-cluster-access)
   - [Setup Dev Alias](#setup-dev-alias)
   - [Bump Version](#bump-version)
+  - [Sync Default Image References](#sync-default-image-references)
   - [Test CDK Synthesis](#test-cdk-synthesis)
   - [Dump cdk-nag Findings](#dump-cdk-nag-findings)
+  - [Update the CDK Logical-ID Snapshot](#update-the-cdk-logical-id-snapshot)
+  - [Generate Documentation Indexes](#generate-documentation-indexes)
   - [Test Webhook Delivery](#test-webhook-delivery)
   - [Capture Mission Scaffolder Fixtures](#capture-mission-scaffolder-fixtures)
   - [Maintain the Accelerator Catalog](#maintain-the-accelerator-catalog)
@@ -27,7 +30,9 @@ Utility scripts for development, testing, and operations.
 | `capture_scaffold_fixtures.py` | Captures model output for the Mission scaffolder fixture-replay corpus. |
 | `dump_nag_findings.py` | Runs the cdk-nag harness and prints findings grouped by rule and resource path. |
 | `generate_api_gateway_openapi.py` | Synthesizes the global and regional API Gateway stacks in-process and writes or checks their OpenAPI documents (`docs/openapi/api-gateway-*.json`), including each route's authorization, integration, Lambda backend and hop chain. |
+| `generate_cli_reference.py` | Writes or checks the generated parts of `docs/CLI.md`: each command's usage line and options table, and each group's command list, from the `gco` Click tree. |
 | `generate_cluster_gateway_openapi.py` | Composes the in-cluster Gateway's OpenAPI document (`docs/openapi/cluster-gateway.json`) from the HTTPRoute manifest and the service documents: the operations the internal ALB actually delivers, tagged with their backend Service. |
+| `generate_doc_indexes.py` | Writes or checks the inventories and counts the docs would otherwise repeat by hand: the per-module test index in `tests/README.md` (from module docstrings and `tests/categories.toml`), the BATS counts in `tests/BATS/README.md`, and the MCP tool counts in the READMEs and the quick start. |
 | `generate_openapi.py` | Writes or checks the committed OpenAPI documents for all four GCO HTTP services. |
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |
 | `migrate_fork.py` | Safely rewrites references owned by this repository when adopting GCO into a fork. See [`docs/FORKING.md`](../docs/FORKING.md). |
@@ -35,14 +40,19 @@ Utility scripts for development, testing, and operations.
 | `setup-dev-alias.sh` | Builds the dev image and installs the shell function that runs `gco` through the containerized toolchain. |
 | `split_bats.py` | Deterministically balances the BATS suite across CI shards: each suite's `@test` count times a per-suite cost (`SUITE_WEIGHTS`, with the measurement behind each entry), packed with `split_tests.py`'s greedy algorithm. Standard library only. |
 | `split_tests.py` | Collects and deterministically balances the core pytest suite across CI shards. |
+| `sync_image_refs.py` | Checks or rewrites the copies of the default container images (examples, docs, demo, docstrings) to the tags pinned in `gco/stacks/default_images.json`. |
+| `sync_lambda_requirements.py` | Copies each `lambda/*/requirements.txt` pin's version from `requirements-lock.txt`: `--check` lists stale pins, `--write` rewrites them. Run `--write` after regenerating the lock. Standard library only. |
 | `test_webhook_delivery.py` | Sends sample lifecycle events and verifies webhook delivery, signatures, and retries. |
+| `update_cdk_logical_id_snapshot.py` | Synthesizes the configurations `tests/_cdk_logical_ids.SNAPSHOT_CONFIGS` names and writes or checks `tests/snapshots/cdk_logical_ids.json`, every stack's logical IDs and resource types, printing each difference with stateful resources first. |
 | `example_job_validation/` | Static and authorized live validation harness for every shipped example manifest. See its [README](example_job_validation/README.md) for the layout and where a new example belongs. |
 | `live_release_validation/` | Checkpointed, explicitly authorized live deployment/recovery validation and sanitized reporting harness. See its [README](live_release_validation/README.md) for the layout and where a new check belongs. |
-| `upgrade_validation/` | Authorized live validation of `gco upgrade`: deploys the previous release with its own `gco` from a private clone, upgrades it to the checkout, verifies what the upgrade keeps and recreates, and tears it down. See its [README](upgrade_validation/README.md) for the layout and why it owns stacks by run tag. |
+| `upgrade_validation/` | Authorized live validation of `gco upgrade`: deploys the previous release with its own `gco` from a private clone, upgrades it to the checkout, verifies what the upgrade keeps and recreates, and tears it down. Its `compat.py` is the offline check, run in CI on every code change, that the previous release's `gco upgrade` can load the checkout's modules. See its [README](upgrade_validation/README.md) for the layout and why it owns stacks by run tag. |
 
-> CI-only scripts live under [`.github/scripts/`](../.github/scripts/). In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
+> CI-only scripts live under [`.github/scripts/`](../.github/scripts/).
+> In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
 
-Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell). The matrix is documented in [`tests/README.md`](../tests/README.md) — add an entry there whenever you land a new script.
+Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell).
+The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.
 
 ## Usage
 
@@ -69,9 +79,13 @@ source ~/.zshrc   # or ~/.bashrc — the script prints which file it updated
 ./scripts/setup-dev-alias.sh --no-build
 ```
 
-Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory — no interactive session needed, and no separate build step. Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it). Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file). This is the onboarding path recommended in the [main README](../README.md).
+Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory — no interactive session needed, and no separate build step.
+Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it).
+Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file).
+This is the onboarding path recommended in the [main README](../README.md).
 
-The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build. It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.
+The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build.
+It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.
 
 ### Bump Version
 
@@ -81,9 +95,23 @@ python3 scripts/bump_version.py minor   # 1.0.0 → 1.1.0
 python3 scripts/bump_version.py major   # 1.0.0 → 2.0.0
 ```
 
+### Sync Default Image References
+
+The default container images are pinned once, in
+`gco/stacks/default_images.json`. After changing a pin, move every copy to it:
+
+```bash
+python scripts/sync_image_refs.py --write   # rewrite the copies on another tag
+python scripts/sync_image_refs.py --check   # list them and exit 1 (CI runs this)
+```
+
+The script's docstring defines what counts as a copy and which paths it leaves
+alone (tests, CI configuration, Dockerfiles, generated diagrams, history).
+
 ### Test CDK Synthesis
 
-The [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) configuration matrix is exercised via pytest. Run it serially, as CI does, because concurrent in-process synths can race while staging shared CDK assets:
+The [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) configuration matrix is exercised via pytest.
+Run it serially, as CI does, because concurrent in-process synths can race while staging shared CDK assets:
 
 ```bash
 pytest tests/test_cdk_synthesis_matrix.py
@@ -91,7 +119,9 @@ pytest tests/test_cdk_synthesis_matrix.py
 
 ### Dump cdk-nag Findings
 
-Reach for this when the `unit:cdk:nag-compliance` CI job fails. It synthesizes every config the job checks (`NAG_CONFIGS` in `tests/_cdk_config_matrix.py`) with the full cdk-nag rule pack lineup attached and prints a compact, grouped summary of every unsuppressed finding. Exits 0 if clean, 1 otherwise.
+Reach for this when the `unit:cdk:nag-compliance` CI job fails.
+It synthesizes every config the job checks (`NAG_CONFIGS` in `tests/_cdk_config_matrix.py`) with the full cdk-nag rule pack lineup attached and prints a compact, grouped summary of every unsuppressed finding.
+Exits 0 if clean, 1 otherwise.
 
 ```bash
 python3 scripts/dump_nag_findings.py
@@ -103,6 +133,40 @@ Once you've scoped the relevant `acknowledge_nag_findings` entries, re-run to ve
 pytest tests/test_nag_compliance.py -q
 ```
 
+### Update the CDK Logical-ID Snapshot
+
+Run this when `tests/test_cdk_logical_ids.py` or `tests/test_cdk_synthesis_matrix.py` reports that the synthesized logical IDs differ from `tests/snapshots/cdk_logical_ids.json` and the change is intended.
+Read [CDK Logical IDs](../CONTRIBUTING.md#cdk-logical-ids) first: a stateful resource's logical ID must not change without a migration plan.
+Each configuration is one offline in-process synthesis of the whole app, and every difference from the recorded snapshot is printed before the file is written.
+
+```bash
+python3 scripts/update_cdk_logical_id_snapshot.py                           # every recorded configuration
+python3 scripts/update_cdk_logical_id_snapshot.py --config default-regions  # one; repeatable
+python3 scripts/update_cdk_logical_id_snapshot.py --check                   # compare only; exits 1 on a difference
+```
+
+### Generate Documentation Indexes
+
+Some docs repeat what the code already knows: one row per test module, the
+`@test` count of every BATS suite, and how many tools the MCP server registers.
+This script renders those parts from the code. `--check` writes nothing and
+exits 1 with a short diff when a file is stale; `--write` rewrites it.
+
+```bash
+python3 scripts/generate_doc_indexes.py --check               # every target
+python3 scripts/generate_doc_indexes.py --write               # rewrite stale files
+python3 scripts/generate_doc_indexes.py --write tests-index   # one target
+```
+
+| Target | Generated part | Source |
+|--------|----------------|--------|
+| `tests-index` | The "Test Files by Category" tables in `tests/README.md` | The first paragraph of each `tests/*.py` module docstring, and `tests/categories.toml` |
+| `bats-index` | The per-file counts and the total in `tests/BATS/README.md` | The `@test` lines of each suite |
+| `mcp-counts` | The default and all-flags tool counts in `README.md`, `QUICKSTART.md`, `gco_mcp/README.md` and `gco_mcp/tools/README.md`, and that last file's per-module counts | The tools the server registers with every flag off, and with `GCO_ENABLE_ALL_TOOLS` |
+
+`tests/test_docs_coverage.py` and `tests/test_mcp_tool_count_docs.py` run the
+same check, so a stale file fails CI with the command that fixes it.
+
 ### Test Webhook Delivery
 
 ```bash
@@ -111,7 +175,8 @@ python3 scripts/test_webhook_delivery.py
 
 ### Capture Mission Scaffolder Fixtures
 
-Captures raw Bedrock model output for the Mission scaffolder prompt across a curated cross-family model set (Anthropic Claude, [Amazon Nova](https://docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html), Meta Llama, Mistral, DeepSeek). Each captured response is checked into `tests/fixtures/scaffold_responses/` and replayed by `tests/test_scaffold_fixture_replay.py` on every CI run, so a regression that breaks one model is caught against every captured model on the next push.
+Captures raw Bedrock model output for the Mission scaffolder prompt across a curated cross-family model set (Anthropic Claude, [Amazon Nova](https://docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html), Meta Llama, Mistral, DeepSeek).
+Each captured response is checked into `tests/fixtures/scaffold_responses/` and replayed by `tests/test_scaffold_fixture_replay.py` on every CI run, so a regression that breaks one model is caught against every captured model on the next push.
 
 ```bash
 # Capture every default model against the canonical directive set
@@ -180,7 +245,9 @@ complete [maintenance runbook](../docs/MAINTENANCE.md#adding-a-new-instance-type
 
 ### MCP Install Smoke Test
 
-Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, self-contained MCP server. These are the same checks the `unit:mcp:install` CI job runs. Invoke it with the target environment interpreter so it exercises the installed package, not the working tree:
+Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, self-contained MCP server.
+These are the same checks the `unit:mcp:install` CI job runs.
+Invoke it with the target environment interpreter so it exercises the installed package, not the working tree:
 
 ```bash
 # After installing into an isolated environment, e.g.:
@@ -188,4 +255,6 @@ Verifies that a packaged install of GCO (via `uv` or `pip`) exposes a working, s
 /tmp/gco/bin/python scripts/mcp_install_smoke.py
 ```
 
-It asserts the package imports from site-packages, the PyPI `mcp` SDK is not shadowed by the in-tree `gco_mcp` package, `gco_mcp.run_mcp.main` is callable, and the server resolves its own bundled, version-matched `gco` CLI. It exits non-zero with the failing checks listed if any invariant breaks.
+It asserts the package imports from site-packages as a regular package (with an `__init__.py`, not a namespace package), and that importing it neither puts `gco_mcp/` on `sys.path` nor loads any of its modules under a bare name such as `server`.
+It also asserts the PyPI `mcp` SDK is not shadowed by the in-tree `gco_mcp` package, `gco_mcp.run_mcp.main` is callable, and the server resolves its own bundled, version-matched `gco` CLI.
+It exits non-zero with the failing checks listed if any invariant breaks.

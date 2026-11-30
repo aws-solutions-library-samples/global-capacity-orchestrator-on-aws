@@ -1,4 +1,12 @@
-"""Focused contracts for the delete-only Helm teardown provider."""
+"""Focused contracts for the delete-only Helm teardown provider. Delete-only
+Helm teardown provider contracts — Create/Update no-ops, deterministic and
+idempotent [Step
+Functions](https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html)
+execution, in-flight installer cancellation and drain, completion polling, and
+failed-uninstall propagation; the JSON-string `Charts` property decoded with
+its types (the object form still accepted) and a malformed one failing the
+Delete before the fence is written.
+"""
 
 from __future__ import annotations
 

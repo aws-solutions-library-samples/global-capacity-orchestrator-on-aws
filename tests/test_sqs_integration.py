@@ -1,5 +1,9 @@
 """
 Tests for the SQS-backed job submission path in cli/jobs.JobManager.
+`JobManager.submit_job_sqs` end-to-end against mocked CloudFormation and SQS
+clients — looks up `JobQueueUrl` from the regional stack outputs, sends an SQS
+message with manifest payload and priority, and returns the queued-record dict.
+Covers missing-stack, missing-output, and `send_message` failure paths.
 
 Exercises submit_job_sqs end-to-end against mocked CloudFormation and
 SQS clients: looks up JobQueueUrl from the regional stack's outputs,

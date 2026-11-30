@@ -8,6 +8,7 @@
 # unit-tests.yml and a real-account run of the live validation harness.
 #
 # Jobs (alphabetical by display name):
+#   - changes — path filter: a documentation-only PR skips both suites
 #   - floci:e2e:release-validate — the real live-validation harness through
 #     `gco release validate --emulator-endpoint`: verified emulator opt-in,
 #     full preflight (identity pinning, STS, region discovery, cdk list over
@@ -71,11 +72,42 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
 
 jobs:
+  # --------------------------------------------------------------------------
+  # Path filter. .github/scripts/classify_changes.py sorts a pull request's
+  # changed paths into categories, and each job below that `needs: changes`
+  # runs only while its category is "true". Here both emulator suites skip a
+  # documentation-only pull request. Pushes and dispatched runs get every
+  # category "true" and run everything. The gate accepts a filtered job's skip
+  # only while its category is "false". .github/CI.md ("Path filters") lists
+  # what each category covers.
+  # --------------------------------------------------------------------------
+  changes:
+    name: "changes"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The head commit, which the action diffs against the base commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - id: classify
+        uses: ./.github/actions/classify-changes
+
   floci-integration:
     name: "floci:integration"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     services:
       floci:
         image: floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c
@@ -181,7 +213,10 @@ jobs:
     name: "floci:e2e:release-validate"
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
     services:
       floci:
         image: floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c
@@ -294,6 +329,7 @@ jobs:
   gate-floci-tests:
     name: "gate:floci-tests"
     needs:
+      - changes
       - floci-e2e-release-validate
       - floci-integration
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
@@ -309,4 +345,8 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON"
+          # A path-filtered job may skip only while `changes` reports its
+          # category false; any other skip is a broken `if:` and fails the gate.
+          python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
+            --allow-skipped floci-e2e-release-validate=changes.code=false \
+            --allow-skipped floci-integration=changes.code=false

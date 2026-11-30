@@ -1,4 +1,19 @@
 """Offline coverage for the reusable ``checks/`` helpers of the live harness.
+`scripts/live_release_validation/checks/`: The reusable validation helpers at
+the function boundary with faked API transports, boto3 clients, kubectl runners
+and clocks: the crash-safe API-transport Job lifecycle and every UID/label
+ownership refusal (an admission rejection with proof of non-creation records
+`not_submitted` instead of leaving `submitting`; a 5xx or a partially applied
+4xx stays `submitting`; teardown settles the rejected record with one lookup
+and no reconciliation wait; a resume refuses to replay the rejected envelope,
+and a Job that exists anyway is bound by UID and named), central-queue identity
+binding and terminal cleanup reconciliation, add-on convergence (a replay input
+stored in parts under a `chunked:v1` header converges, and an altered or
+missing part, a wrong part count or a malformed header is refused) and
+health/metrics probe validation, the ELBv2 HTTPS-only Gateway contract, the
+three-layer policy readback, the OpenCost report journal, and the
+managed-inference lifecycle's ownership, command, readiness, HPA, inventory and
+absence-proof edge cases.
 
 Covers ``scripts/live_release_validation/checks/{jobs, central_queue,
 topology, alb_tls, policy, opencost, inference, inference_runtime,

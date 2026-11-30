@@ -1,4 +1,11 @@
-"""End-to-end Mission session driven to completion by a predicate criterion.
+"""End-to-end Mission session driven to completion by a `predicate` criterion
+declaring success when an iteration's `tool_results` has at least five entries
+and any entry has `score > 0.9`. Two non-obvious structural overrides:
+`MissionEngine._build_strategy` is monkey-patched to return a five-call
+Strategy each iteration (the deterministic Propose fallback synthesises a
+single-call Strategy, which can never satisfy the five-entry predicate), and
+the dispatcher's `score` field grows monotonically `0.10, 0.15, 0.20, ...`
+*across* the entire session rather than resetting per iteration.
 
 Walks one full Mission session through the engine without going near the
 MCP or CLI surfaces. A stub tool dispatcher returns a ``score`` field
@@ -44,21 +51,15 @@ The test runs offline against a :class:`FilesystemBackend` rooted at
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime; pytest has
-# to mirror that before any ``mission.*`` import resolves. Same idiom
-# used by every other ``test_mission_*`` module.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission.engine import MissionEngine
-from mission.predicate import parse_predicate
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.predicate import parse_predicate
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Test parameters

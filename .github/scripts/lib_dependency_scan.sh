@@ -105,8 +105,8 @@ for group in groups:
 # Reads ``[build-system].requires`` and emits one ``name|version|raw``
 # line per entry. ``version`` is filled only when the entry is a single
 # exact ``==X[.Y[.Z…]]`` pin with no extras, ranges, or markers;
-# otherwise it is left empty so the consistency check can flag the
-# entry while the PyPI drift check skips it.
+# otherwise it is left empty so the PyPI drift check skips it
+# (check_version_pins.py reports the inexact entry).
 #
 # The build backend is a Python dependency too, but it is invisible to
 # ``pip list --outdated``: pip resolves it inside build isolation, not
@@ -115,8 +115,8 @@ for group in groups:
 # with nothing watching it — the exact failure mode the rest of this
 # library exists to catch.
 #
-# Prints nothing for a missing or unparseable file; the consistency
-# check treats that as a finding (fail-visible) rather than a pass.
+# Prints nothing for a missing or unparseable file; the Python section
+# marks the scan incomplete rather than passing.
 extract_build_system_pins() {
   local pyproject="${1:-pyproject.toml}"
   [ -f "$pyproject" ] || return 0
@@ -1758,33 +1758,33 @@ if candidates:
 }
 
 
-# extract_mooncake_default_image [images_py_path]
+# extract_default_images [default_images_json_path]
 #
-# Prints the default upstream Mooncake vLLM image reference (``repo:tag``)
-# pinned in ``cli/images.py`` as ``_DISAGGREGATED_DEFAULT_IMAGE`` — the image
-# GCO's disaggregated/store/both inference deploys pull when the operator
-# passes no ``--image``.
+# Prints one ``repository:tag`` line per default container image pinned in
+# ``gco/stacks/default_images.json``: the vLLM, SGLang and Triton serving
+# images (the vLLM one is also what disaggregated and Mooncake deploys pull
+# when the operator passes no ``--image``), and the Python, BusyBox, CUDA and
+# Neuron monitor images of the example Jobs.
 #
-# This image lives in a Python constant, not a Dockerfile ``FROM`` or a K8s
-# manifest, so neither Dependabot (docker ecosystem) nor the manifest/workflow
-# image sweep in dependency-scan.sh sees it. This extractor feeds it into the
-# Docker-image drift check so a newer vLLM release is surfaced in the monthly
-# report — the cue to validate and bump the pin (the ``mooncake-image``
-# workflow re-runs the image contract tests against the new tag).
+# The file is data, not a Dockerfile ``FROM`` or a manifest ``image:`` line,
+# so neither Dependabot (docker ecosystem) nor the manifest/workflow image
+# sweeps in dependency-scan.sh read it. This extractor feeds the pins into
+# the Docker-image drift check, so a newer upstream release shows up in the
+# monthly report: the cue to bump the pin and run
+# ``python scripts/sync_image_refs.py --write`` (for vLLM, the
+# ``mooncake-image`` workflow then runs the image contract tests against the
+# new tag).
 #
-# Prints nothing if the file or constant is absent — the caller treats an
-# empty result as "skip", same as the other extractors here.
-extract_mooncake_default_image() {
-  local file="${1:-cli/images.py}"
+# Prints nothing if the file is absent or is not the expected JSON; the
+# caller treats an empty result as a broken parse.
+extract_default_images() {
+  local file="${1:-gco/stacks/default_images.json}" refs
   [ -f "$file" ] || return 0
-  python3 -c "
-import re, sys
-with open(sys.argv[1]) as f:
-    text = f.read()
-m = re.search(r'^_DISAGGREGATED_DEFAULT_IMAGE\s*=\s*\"([^\"]+)\"', text, re.MULTILINE)
-if m:
-    print(m.group(1))
-" "$file" 2>/dev/null
+  refs="$(jq -r '.images | to_entries[] | .value
+    | select((.repository | type) == "string" and (.tag | type) == "string")
+    | "\(.repository):\(.tag)"' "$file" 2>/dev/null)" || return 0
+  [ -n "$refs" ] && printf '%s\n' "$refs"
+  return 0
 }
 
 # extract_chart_value_images [charts_yaml_path]
@@ -2315,8 +2315,8 @@ get_latest_github_release_tag() {
 # lines).
 #
 # Prints one value per line, de-duplicated and sorted. More than one line
-# means the same tool is pinned to *different* values across files — a
-# lockstep-drift bug the Version Consistency section reports. Empty output
+# means the same tool is pinned to *different* values across files, which
+# check_version_pins.py reports under Version Consistency. Empty output
 # when the dir is absent or the var is unset anywhere.
 extract_workflow_env_pin() {
   local var="$1"
@@ -2411,7 +2411,8 @@ if value:
 #
 # The node image is passed through exactly as written. The committed pin is
 # tag AND digest (the form kind's release notes publish); callers split it
-# with split_pinned_image_ref and treat a tag-only value as a finding.
+# with split_pinned_image_ref, and check_version_pins.py reports a tag-only
+# value as a finding.
 #
 # These live in the action's ``with:`` block, not a top-level ``image:`` or
 # a Dockerfile ``FROM``, so neither the workflow image sweep nor Dependabot's
@@ -2468,108 +2469,10 @@ for job in (data or {}).get('jobs', {}).values():
                 seen.append(('kind-node', node))
 # De-duplicated: multiple kind-action steps (cluster-e2e + examples-smoke)
 # resolving to the SAME versions print once. A key appearing twice therefore
-# always means the steps drifted apart — the caller's consistency check
-# reports exactly that.
+# always means the steps drifted apart, which check_version_pins.py reports.
 for key, value in seen:
     print(f'{key}|{value}')
 " "$file" 2>/dev/null
-}
-
-# extract_ruff_pins [pyproject] [precommit] [lint_workflow]
-#
-# Prints the ruff version pinned in each place the project keeps it, one
-# ``source|version`` per line (version normalised without a leading ``v``):
-# Example output shape (the values differ when local pins drift):
-#   pyproject|1.2.3      ruff==X in [project.optional-dependencies]
-#   precommit|1.2.4      astral-sh/ruff-pre-commit rev in .pre-commit-config.yaml
-#   lint-action|1.2.3    astral-sh/ruff-action version input in lint.yml
-#
-# Ruff is pinned in three spots that must move together (developer install,
-# the pre-commit hook, and the prebuilt-binary CI lint job). The base Python
-# deps check already flags ruff drift vs PyPI, but nothing catches the three
-# local pins silently disagreeing — which is exactly what the Version
-# Consistency section reports.
-extract_ruff_pins() {
-  local pyproject="${1:-pyproject.toml}"
-  local precommit="${2:-.pre-commit-config.yaml}"
-  local lintwf="${3:-.github/workflows/lint.yml}"
-  python3 -c "
-import re, sys
-pyproject, precommit, lintwf = sys.argv[1], sys.argv[2], sys.argv[3]
-
-def norm(v):
-    return v.lstrip('v').strip()
-
-# pyproject: first ruff==X.Y.Z anywhere (the lint + diagrams extras pin the
-# same value; report it once).
-try:
-    with open(pyproject) as f:
-        m = re.search(r'ruff==([0-9.]+)', f.read())
-    if m:
-        print(f'pyproject|{norm(m.group(1))}')
-except OSError:
-    pass
-
-# pre-commit: rev of the astral-sh/ruff-pre-commit repo block.
-try:
-    import yaml
-    with open(precommit) as f:
-        data = yaml.safe_load(f)
-    for entry in (data or {}).get('repos', []) or []:
-        if 'astral-sh/ruff-pre-commit' in ((entry or {}).get('repo', '') or ''):
-            rev = (entry or {}).get('rev', '')
-            if rev:
-                print(f'precommit|{norm(rev)}')
-            break
-except Exception:
-    pass
-
-# lint workflow: version input on the first astral-sh/ruff-action step (the
-# two steps pin the same value). Parse the YAML rather than regex the raw
-# text so a nearby ``python-version:`` can't be mistaken for the action's
-# own ``version:`` input.
-try:
-    import yaml
-    with open(lintwf) as f:
-        wf = yaml.safe_load(f)
-    found = ''
-    for job in (wf or {}).get('jobs', {}).values():
-        for step in (job or {}).get('steps', []) or []:
-            uses = (step or {}).get('uses', '') or ''
-            if uses.startswith('astral-sh/ruff-action'):
-                found = str(((step or {}).get('with', {}) or {}).get('version', '') or '')
-                if found:
-                    break
-        if found:
-            break
-    if found:
-        print(f'lint-action|{norm(found)}')
-except Exception:
-    pass
-" "$pyproject" "$precommit" "$lintwf" 2>/dev/null
-}
-
-# extract_python_version_pins [workflows_dir]
-#
-# Prints one line per ``python-version: "X.Y"`` occurrence across the
-# workflow YAML (value only, e.g. ``3.14``). The caller collapses these to
-# unique values: more than one distinct value, or a value that disagrees
-# with the project's canonical Python (derived from LAMBDA_PYTHON_RUNTIME),
-# means the CI matrix drifted from the runtime the Lambdas actually ship on.
-extract_python_version_pins() {
-  local dir="${1:-.github/workflows}"
-  local version_file="${2:-.python-version}"
-  [ -d "$dir" ] || return 0
-  # The CI Python lives once, in .python-version (every setup-python step
-  # uses python-version-file). Emit that single pin, PLUS any literal
-  # python-version: leftovers in the workflows — a stray literal is
-  # exactly the drift the consistency check should surface.
-  if [ -f "$version_file" ]; then
-    grep -oE "^[0-9]+\.[0-9]+" "$version_file" | head -1
-  fi
-  grep -rhoE "python-version:[[:space:]]*\"?[0-9]+\.[0-9]+\"?" "$dir" 2>/dev/null \
-    | sed -E "s/python-version:[[:space:]]*//" \
-    | tr -d '"'
 }
 
 # list_npm_package_dirs [root]
@@ -2673,154 +2576,6 @@ for manifest in sorted(root.rglob('package.json')):
 " "$root" "$dependabot" 2>/dev/null
 }
 
-# extract_node_major_pins [root] [constants] [nvmrc] [dockerfile]
-#
-# Emits ``source|major`` for every place that intentionally mirrors the
-# repository Node major: the Lambda runtime constant, .nvmrc, every owned npm
-# graph's engine, and Dockerfile.dev. The driver reports missing sources and
-# disagreement; the CDK enum check separately detects a newer Lambda runtime.
-extract_node_major_pins() {
-  local root="${1:-.}"
-  local constants="${2:-gco/stacks/constants.py}"
-  local nvmrc="${3:-.nvmrc}"
-  local dockerfile="${4:-Dockerfile.dev}"
-  python3 -c "
-import json, re, sys
-from pathlib import Path
-
-root = Path(sys.argv[1]).resolve()
-excluded = {
-    '.git', '.kiro', '.mypy_cache', '.pytest_cache', '.ruff_cache',
-    'build', 'cdk.out', 'dist', 'node_modules', '__pycache__',
-}
-
-def resolve(path):
-    candidate = Path(path)
-    return candidate if candidate.is_absolute() else root / candidate
-
-def emit(source, value):
-    match = re.search(r'\d+', str(value))
-    if match:
-        print(f'{source}|{int(match.group())}')
-
-def owned(path):
-    parts = path.relative_to(root).parts[:-1]
-    return not any(
-        part in excluded or part.startswith('.venv') or part.endswith('-build')
-        for part in parts
-    )
-
-try:
-    text = resolve(sys.argv[2]).read_text(encoding='utf-8')
-    match = re.search(r'^LAMBDA_NODEJS_RUNTIME\s*=\s*\"NODEJS_(\d+)_X\"', text, re.MULTILINE)
-    if match:
-        emit('gco/stacks/constants.py', match.group(1))
-except OSError:
-    pass
-try:
-    emit('.nvmrc', resolve(sys.argv[3]).read_text(encoding='utf-8').strip())
-except OSError:
-    pass
-try:
-    text = resolve(sys.argv[4]).read_text(encoding='utf-8')
-    # NODE_VERSION pins the exact release (e.g. ``v24.18.0``); emit()
-    # reduces it to the leading major for the cross-source comparison.
-    match = re.search(r'^\s*ARG\s+NODE_VERSION=(v?\d+(?:\.\d+)*)\s*$', text, re.MULTILINE)
-    if match:
-        emit('Dockerfile.dev', match.group(1))
-except OSError:
-    pass
-for manifest in sorted(root.rglob('package.json')):
-    if not owned(manifest):
-        continue
-    try:
-        package = json.loads(manifest.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError):
-        continue
-    emit(manifest.relative_to(root).as_posix(), (package.get('engines') or {}).get('node', ''))
-" "$root" "$constants" "$nvmrc" "$dockerfile" 2>/dev/null
-}
-
-# extract_npm_version_pins [root] [dockerfile]
-#
-# Emits every package.json packageManager npm version plus Dockerfile.dev's
-# NPM_VERSION so Dependabot/tooling updates cannot leave contributor and CI
-# npm versions disagreeing.
-extract_npm_version_pins() {
-  local root="${1:-.}"
-  local dockerfile="${2:-Dockerfile.dev}"
-  python3 -c "
-import json, re, sys
-from pathlib import Path
-
-root = Path(sys.argv[1]).resolve()
-excluded = {
-    '.git', '.kiro', '.mypy_cache', '.pytest_cache', '.ruff_cache',
-    'build', 'cdk.out', 'dist', 'node_modules', '__pycache__',
-}
-
-def owned(path):
-    parts = path.relative_to(root).parts[:-1]
-    return not any(
-        part in excluded or part.startswith('.venv') or part.endswith('-build')
-        for part in parts
-    )
-
-for manifest in sorted(root.rglob('package.json')):
-    if not owned(manifest):
-        continue
-    try:
-        package = json.loads(manifest.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError):
-        continue
-    match = re.fullmatch(r'npm@(\d+\.\d+\.\d+)', package.get('packageManager', ''))
-    if match:
-        print(f'{manifest.relative_to(root).as_posix()}|{match.group(1)}')
-docker = Path(sys.argv[2])
-if not docker.is_absolute():
-    docker = root / docker
-try:
-    text = docker.read_text(encoding='utf-8')
-    match = re.search(r'^\s*ARG\s+NPM_VERSION=(\d+\.\d+\.\d+)\s*$', text, re.MULTILINE)
-    if match:
-        print(f'Dockerfile.dev|{match.group(1)}')
-except OSError:
-    pass
-" "$root" "$dockerfile" 2>/dev/null
-}
-
-# extract_cdk_cli_pins [root] [dockerfile]
-#
-# Emits the root tooling graph's aws-cdk version and Dockerfile.dev's global
-# CDK CLI pin. Both execution paths must synthesize with the same CLI release.
-extract_cdk_cli_pins() {
-  local root="${1:-.}"
-  local dockerfile="${2:-Dockerfile.dev}"
-  python3 -c "
-import json, re, sys
-from pathlib import Path
-
-root = Path(sys.argv[1]).resolve()
-try:
-    package = json.loads((root / 'package.json').read_text(encoding='utf-8'))
-    version = (package.get('devDependencies') or {}).get('aws-cdk', '')
-    if re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', version):
-        print(f'package.json|{version}')
-except (OSError, json.JSONDecodeError):
-    pass
-docker = Path(sys.argv[2])
-if not docker.is_absolute():
-    docker = root / docker
-try:
-    text = docker.read_text(encoding='utf-8')
-    match = re.search(r'^\s*ARG\s+CDK_VERSION=(\S+)\s*$', text, re.MULTILINE)
-    if match:
-        print(f'Dockerfile.dev|{match.group(1)}')
-except OSError:
-    pass
-" "$root" "$dockerfile" 2>/dev/null
-}
-
 # parse_suppression_expiries <file>
 #
 # Prints ``ID|YYYY-MM-DD`` for every dated suppression entry in a
@@ -2866,11 +2621,11 @@ with open(sys.argv[1]) as f:
 #
 # These pins are RUN-line URL literals — not ARGs, ``FROM`` lines, or
 # workflow env — so Dependabot, the Dockerfile.dev ARG sweep, and the
-# workflow-env consistency check were all blind to them. The consistency
-# section compares them against the HELM_VERSION / KUBECTL_VERSION workflow
-# env pins (and Dockerfile.dev's KUBECTL_VERSION ARG) so the Lambda image,
-# the CI installs, and the dev container can't silently disagree about
-# which helm/kubectl they ship.
+# workflow-env consistency check were all blind to them. Every CI job that
+# installs Helm or kubectl loads these lines into GITHUB_ENV, and
+# check_version_pins.py rejects a literal workflow copy and compares
+# Dockerfile.dev's KUBECTL_VERSION ARG, so the Lambda image, the CI installs
+# and the dev container cannot disagree about which helm/kubectl they ship.
 #
 # Empty output when the file is absent or the URLs aren't found — callers
 # treat that as "skip", matching every other extractor here.
@@ -2898,69 +2653,6 @@ m = re.search(r'([0-9a-f]{64})\s+/tmp/kubectl', text)
 if m:
     print(f'KUBECTL_SHA256|{m.group(1)}')
 " "$file" 2>/dev/null
-}
-
-# extract_kubernetes_client_pin [pyproject_path]
-#
-# Prints the version of the exact ``kubernetes==X.Y.Z`` pin in
-# ``[project.dependencies]`` of pyproject.toml (``X.Y.Z``), or nothing when
-# the file is missing, unparseable, or carries no exact pin. Callers treat
-# empty output as "skip", matching the other extractors here.
-#
-# kubernetes-client/python numbers its major after the Kubernetes minor it
-# was generated from, so the Version Consistency section compares this major
-# with cdk.json's ``kubernetes_version`` minor (see check_kubernetes_client_skew).
-extract_kubernetes_client_pin() {
-  local pyproject="${1:-pyproject.toml}"
-  [ -f "$pyproject" ] || return 0
-  python3 -c "
-import re, sys, tomllib
-try:
-    with open(sys.argv[1], 'rb') as f:
-        data = tomllib.load(f)
-except Exception:
-    sys.exit(0)
-for spec in (data.get('project', {}) or {}).get('dependencies', []) or []:
-    m = re.fullmatch(r'kubernetes==(\d+\.\d+\.\d+)', str(spec).strip())
-    if m:
-        print(m.group(1))
-        break
-" "$pyproject" 2>/dev/null
-}
-
-# check_kubernetes_client_skew <client-version> <k8s-version>
-#
-# Applies the client/server rule the PR-time guard
-# (tests/test_integration.py::TestDependencyVersionConsistency::
-# test_kubernetes_python_client_matches_eks_version) enforces: the client's
-# major must equal the cluster minor, or trail it by exactly one. Trailing
-# by one is allowed because upstream publishes the new client weeks after
-# the Kubernetes release; this check is the monthly reminder that the one
-# allowed minor of lag is being used, so the report nags until the client is
-# bumped. Prints one ``problem`` line when the client trails the cluster
-# (for a 37.x client on EKS 1.38: ``kubernetes==37.0.1 is one minor behind
-# EKS 1.38; pin kubernetes==38.x once a stable release is on PyPI``);
-# prints nothing when they agree. A client *ahead* of the
-# cluster, or two or more minors behind, is also reported — the PR-time
-# guard rejects both, so seeing either here means the guard was bypassed.
-# Empty input prints nothing (the caller already skipped).
-check_kubernetes_client_skew() {
-  local client="$1" k8s="$2"
-  [ -n "$client" ] && [ -n "$k8s" ] || return 0
-  local client_major k8s_minor
-  client_major="${client%%.*}"
-  k8s_minor="${k8s#*.}"
-  k8s_minor="${k8s_minor%%.*}"
-  [[ "$client_major" =~ ^[0-9]+$ && "$k8s_minor" =~ ^[0-9]+$ ]] || return 0
-  if [ "$client_major" -eq "$k8s_minor" ]; then
-    return 0
-  elif [ "$client_major" -eq $((k8s_minor - 1)) ]; then
-    echo "kubernetes==${client} is one minor behind EKS ${k8s}; pin kubernetes==${k8s_minor}.x once a stable release is on PyPI"
-  elif [ "$client_major" -gt "$k8s_minor" ]; then
-    echo "kubernetes==${client} is ahead of EKS ${k8s}; the client must not lead the cluster"
-  else
-    echo "kubernetes==${client} is $((k8s_minor - client_major)) minors behind EKS ${k8s}; outside the one-minor skew the guard test allows"
-  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -3118,8 +2810,13 @@ dependency_scan_is_complete() {
 # Whitespace around ``==`` and marker operators is insignificant. Marker text
 # remains part of the comparison identity so mutually exclusive platform pins
 # can carry different exact versions without being treated as conflicts.
-# Returns nonzero for missing/malformed input, non-exact direct dependencies,
-# conflicting pins with the same marker, or unparseable lock records.
+# A dependency may also be a bare name (extras and a marker allowed) when
+# another entry with the same name and marker pins it: pyproject.toml writes
+# each version once, so most groups name a package and leave the version to
+# its one pin (see the comment at the top of [project.optional-dependencies]).
+# Returns nonzero for missing/malformed input, a dependency that is neither an
+# exact pin nor a bare name pinned elsewhere, conflicting pins with the same
+# marker, or unparseable lock records.
 check_lockfile_freshness() {
   local pyproject="${1:-pyproject.toml}"
   local lockfile="${2:-requirements-lock.txt}"
@@ -3185,12 +2882,20 @@ exact_requirement = re.compile(
     r'==\\s*(?P<version>[^\\s;]+)\\s*'
     r'(?:;\\s*(?P<marker>.+?))?\\s*'
 )
+bare_requirement = re.compile(
+    r'\\s*(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\\s*'
+    r'(?:\\[\\s*[A-Za-z0-9._-]+(?:\\s*,\\s*[A-Za-z0-9._-]+)*\\s*\\])?\\s*'
+    r'(?:;\\s*(?P<marker>.+?))?\\s*'
+)
 # A concrete PEP-440-shaped literal may carry an epoch, pre/post/dev suffix,
 # or local version, but never a wildcard, another comparator, or a comma-
 # separated clause. This deliberately rejects ``===`` arbitrary equality.
 concrete_version = re.compile(r'v?(?:[0-9]+!)?[0-9]+[A-Za-z0-9._+-]*')
 
-def parse_exact(spec, source):
+def display_identity(identity):
+    return identity[0] + (f';{identity[1]}' if identity[1] else '')
+
+def parse_exact(spec, source, allow_bare=False):
     if not isinstance(spec, str):
         fail(f'{source} contains a non-string dependency')
     name_match = re.match(r'^\\s*([A-Za-z0-9][A-Za-z0-9._-]*)', spec)
@@ -3201,36 +2906,47 @@ def parse_exact(spec, source):
         return None
     match = exact_requirement.fullmatch(spec)
     if not match:
-        fail(f'{source} dependency is not an exact == pin: {spec!r}')
+        bare = bare_requirement.fullmatch(spec) if allow_bare else None
+        if bare is None:
+            fail(f'{source} dependency is not an exact == pin: {spec!r}')
+        # The version is the one another entry pins; checked once all are read.
+        return (name, canonical_marker(bare.group('marker'), source)), None
     version = match.group('version')
     if not concrete_version.fullmatch(version):
         fail(f'{source} dependency is not a concrete exact == pin: {spec!r}')
     marker = canonical_marker(match.group('marker'), source)
     return (name, marker), version
 
-def add_pin(pins, parsed, source):
+def add_pin(pins, parsed, source, bare_names=None):
     if parsed is None:
         return
     identity, version = parsed
+    if version is None:
+        bare_names.setdefault(identity, source)
+        return
     previous = pins.get(identity)
     if previous is not None and previous != version:
-        display = identity[0] + (f';{identity[1]}' if identity[1] else '')
-        fail(f'{display} has conflicting pins in {source}: {previous} and {version}')
+        fail(f'{display_identity(identity)} has conflicting pins in {source}: {previous} and {version}')
     pins[identity] = version
 
 expected = {}
+bare_names = {}
 for dependency in base_dependencies:
     add_pin(
         expected,
-        parse_exact(dependency, '[project].dependencies'),
+        parse_exact(dependency, '[project].dependencies', allow_bare=True),
         '[project].dependencies',
+        bare_names,
     )
 for group, dependencies in optional_dependencies.items():
     if not isinstance(dependencies, list):
         fail(f'[project.optional-dependencies].{group} is not an array')
     source = f'[project.optional-dependencies].{group}'
     for dependency in dependencies:
-        add_pin(expected, parse_exact(dependency, source), source)
+        add_pin(expected, parse_exact(dependency, source, allow_bare=True), source, bare_names)
+for identity, source in sorted(bare_names.items()):
+    if identity not in expected:
+        fail(f'{source} names {display_identity(identity)} without a version and nothing pins it')
 if not expected:
     fail(f'{pyproject} contains no exact direct dependency pins')
 
@@ -3290,7 +3006,7 @@ with open(sys.argv[1]) as f:
 # Prints the exact Claude Code release ``gco autopilot`` installs, read from
 # the ``CLAUDE_CODE_VERSION`` constant in ``cli/autopilot.py``.
 #
-# Like the Mooncake image above, this pin lives in a Python constant, so
+# Like the default images above, this pin lives outside any manifest, so
 # neither Dependabot nor the npm-graph sweep sees it — autopilot installs
 # Claude Code lazily via ``npm install -g`` rather than declaring it in any
 # package.json. This extractor feeds the autopilot-pins drift check so a
@@ -3452,256 +3168,4 @@ else:
         print(('yanked|' if yanked else 'ok|') + version)
 " "$registry" "$body" 2>/dev/null
   rm -f "$body"
-}
-
-# check_lambda_requirements_pins [root] [pyproject] [lockfile]
-#
-# Emits ``requirements-path|problem`` for every pin in a per-Lambda
-# ``requirements.txt`` that disagrees with the version this repository
-# actually resolves for that package.
-#
-# Each Lambda carries its own ``requirements.txt`` because it is packaged and
-# deployed independently, so the same library is pinned in up to seven places:
-# ``pyproject.toml`` (what the test suite and the CLI resolve),
-# ``requirements-lock.txt`` (what pip-compile pins the whole graph to), and one
-# copy per Lambda that declares it. Nothing watched the Lambda copies. A bump
-# applied centrally therefore left them behind silently, and the handlers
-# shipped a different boto3 than anything CI ever exercised — the exact drift
-# class the rest of this library exists to catch, on the one surface that
-# reaches production directly.
-#
-# Resolution order for the authoritative version, most specific first:
-#   1. ``[project].dependencies``          — the packages we pin deliberately
-#   2. ``[project.optional-dependencies]`` — group-only pins
-#   3. ``requirements-lock.txt``           — transitives (cryptography, …) that
-#      no pyproject entry names but the repository still resolves exactly
-# A package found in none of the three is a Lambda-only dependency with no
-# central copy to disagree with, so it is skipped rather than reported.
-#
-# Only ``lambda/<name>/requirements.txt`` is read. The generated ``*-build``
-# staging bundles copy their requirements from the source directory, so
-# including them would double-report every finding when they happen to exist
-# locally and report nothing in CI, where they do not.
-#
-# A requirements file that pins nothing (three of them only document that the
-# Lambda runtime supplies boto3) is a skip, not a finding. A missing or
-# unparseable ``pyproject.toml`` is reported, because it always exists here and
-# a parse break must not silently downgrade this to a pass.
-#
-# Example output:
-#
-#     lambda/secret-rotation/requirements.txt|boto3==1.43.74 must match pyproject.toml 1.43.85
-#
-# The PR-time half of this contract lives in
-# tests/test_integration.py::TestDependencyVersionConsistency::test_lambda_requirements_match_pyproject.
-check_lambda_requirements_pins() {
-  local root="${1:-.}"
-  local pyproject="${2:-pyproject.toml}"
-  local lockfile="${3:-requirements-lock.txt}"
-  python3 -c "
-import re, sys, tomllib
-from pathlib import Path
-
-root = Path(sys.argv[1]).resolve()
-
-def resolve(path):
-    candidate = Path(path)
-    return candidate if candidate.is_absolute() else root / candidate
-
-def normalize(name):
-    # PEP 503 normalisation: lowercase, ``_`` + ``.`` -> ``-``.
-    return re.sub(r'[-_.]+', '-', name).lower()
-
-pin = re.compile(r'([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;]+)')
-
-try:
-    with open(resolve(sys.argv[2]), 'rb') as handle:
-        data = tomllib.load(handle)
-except Exception:
-    print('pyproject.toml|missing or unparseable, cannot verify Lambda pins')
-    sys.exit(0)
-
-project = data.get('project', {}) or {}
-
-def collect(specs):
-    found = {}
-    for spec in specs or []:
-        if not isinstance(spec, str):
-            continue
-        match = pin.fullmatch(spec.strip())
-        if match:
-            found.setdefault(normalize(match.group(1)), set()).add(match.group(2))
-    return found
-
-direct = collect(project.get('dependencies'))
-optional = {}
-for group in (project.get('optional-dependencies', {}) or {}).values():
-    for name, versions in collect(group).items():
-        optional.setdefault(name, set()).update(versions)
-
-locked = {}
-try:
-    for line in resolve(sys.argv[3]).read_text(encoding='utf-8').splitlines():
-        # Lock annotations are indented (''    # via boto3''); pins are not.
-        if not line or line[:1].isspace() or line.lstrip().startswith('#'):
-            continue
-        match = pin.match(line.split('#', 1)[0].strip())
-        if match:
-            locked.setdefault(normalize(match.group(1)), set()).add(match.group(2))
-except OSError:
-    pass
-
-def authority(name):
-    for label, table in (
-        ('pyproject.toml', direct),
-        ('pyproject.toml optional groups', optional),
-        ('requirements-lock.txt', locked),
-    ):
-        if name in table:
-            return label, table[name]
-    return None, None
-
-def owned(path):
-    return not any(part.endswith('-build') for part in path.relative_to(root).parts[:-1])
-
-for requirements in sorted((root / 'lambda').glob('*/requirements.txt')):
-    if not owned(requirements):
-        continue
-    relative = requirements.relative_to(root).as_posix()
-    try:
-        lines = requirements.read_text(encoding='utf-8').splitlines()
-    except OSError:
-        print(relative + '|unreadable, cannot verify Lambda pins')
-        continue
-    for line in lines:
-        entry = line.split('#', 1)[0].strip()
-        if not entry:
-            continue
-        match = pin.fullmatch(entry)
-        if not match:
-            continue
-        name, version = normalize(match.group(1)), match.group(2)
-        label, expected = authority(name)
-        if not expected or version in expected:
-            continue
-        want = ','.join(sorted(expected))
-        print(f'{relative}|{name}=={version} must match {label} {want}')
-" "$root" "$pyproject" "$lockfile" 2>/dev/null
-}
-
-# check_image_digest_consistency [root]
-#
-# Emits ``image|problem`` for every ``repo:tag`` this repository pins to two
-# different ``@sha256:`` digests — the tag was re-pushed upstream and only some
-# of the copies were refreshed.
-#
-# This exists because the drift sections answer "is this pin behind upstream?"
-# and the version-consistency checks answer "do the copies of a *named* pin
-# agree?", but neither could see a pin restated as a bare literal elsewhere in
-# the tree. That is the class that keeps escaping: the #317 sweep refreshed the
-# python-slim digest in a smoke manifest while a test kept the previous one, and
-# it surfaced only when the CI shard holding that test happened to run.
-#
-# Deliberately narrow. Two broader variants were written and measured against
-# this tree before being cut, because both were pure noise here:
-#
-#   * "same repo, different tags" reported python at 3.14, 3.14.6-slim and
-#     3.14.7-slim for three legitimate purposes, busybox pinned in examples
-#     versus ``:latest`` in property-test fixtures, and several synthetic
-#     Volcano tags — about fifteen rows, none of them drift.
-#   * "digest-pinned here but named at a bare tag there" reported only fixture
-#     image strings and the quoted registry-timeout error messages in the
-#     ``build-image-with-retry`` docs.
-#
-# A section that is mostly noise trains readers to skip it. Two digests under
-# one tag, by contrast, cannot be anything but a copy someone missed: a fixture
-# does not invent a real 64-hex digest. Images that need tag-level coverage get
-# a dedicated guard instead — see ``tests/test_pinned_floci_version.py``.
-#
-# Excludes generated trees, sibling git worktrees, recorded terminal casts, and
-# the generated flowchart HTML: all of them hold point-in-time copies of source
-# that are not pins.
-#
-# Example output:
-#
-#     docker.io/library/python|tag 3.14.7-slim has 2 digests: 656d12e7… in a.yaml, ce407646… in b.py
-#
-# Prints nothing when every digest-pinned image agrees with itself.
-check_image_digest_consistency() {
-  local root="${1:-.}"
-  python3 -c "
-import re, sys
-from pathlib import Path
-from collections import defaultdict
-
-root = Path(sys.argv[1]).resolve()
-excluded = {
-    '.git', '.kiro', '.mypy_cache', '.pytest_cache', '.ruff_cache', '.worktrees',
-    'build', 'cdk.out', 'dist', 'node_modules', '__pycache__', 'site',
-    '.example-job-validation',
-}
-suffixes = {'.py', '.yaml', '.yml', '.md', '.sh', '.txt', '.toml'}
-
-def owned(path):
-    parts = path.relative_to(root).parts
-    if any(p in excluded or p.startswith('.venv') or p.endswith('-build') for p in parts[:-1]):
-        return False
-    if parts and parts[0] in excluded:
-        return False
-    # Generated flowchart HTML embeds a copy of the source it charts.
-    if parts and parts[0] == 'diagrams' and path.suffix != '.py':
-        return False
-    return path.suffix in suffixes or 'ockerfile' in path.name
-
-# repo:tag[@sha256:digest]. The tag must look like a version so ordinary
-# ''key: value'' text and ''host:port'' pairs are never read as images.
-reference = re.compile(
-    r'(?<![\w./:-])'
-    r'([a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+)'
-    r':(v?[0-9][A-Za-z0-9._-]*)'
-    r'(?:@sha256:([0-9a-f]{64}))?'
-)
-
-pinned = defaultdict(lambda: defaultdict(set))   # repo -> tag -> {(digest, file)}
-
-for path in sorted(root.rglob('*')):
-    if not path.is_file() or not owned(path):
-        continue
-    try:
-        text = path.read_text(encoding='utf-8')
-    except (OSError, UnicodeDecodeError):
-        continue
-    relative = path.relative_to(root).as_posix()
-    # Rejoin references split across adjacent string literals. The stale copy
-    # that caused the incident was written exactly this way —
-    # ''docker.io/library/python:3.14.7-slim@'' on one line and
-    # ''sha256:656d…'' on the next — so a line-at-a-time matcher saw no pin at
-    # all and reported nothing. Only the seam around the digest is rejoined, so
-    # unrelated adjacent literals cannot be welded into a false reference.
-    text = re.sub(r'@[\"\x27][\s,]*[\"\x27]sha256:', '@sha256:', text)
-    text = re.sub(r'[\"\x27][\s,]*[\"\x27]@sha256:', '@sha256:', text)
-    for line in text.splitlines():
-        for match in reference.finditer(line):
-            repo, tag, digest = match.group(1), match.group(2), match.group(3)
-            prefix = line[: match.start()]
-            # ''https://host/path:1.2'' is a URL, not an image reference.
-            if '://' in prefix[-12:] or prefix.endswith('//'):
-                continue
-            if digest:
-                pinned[repo][tag].add((digest, relative))
-
-def listing(items):
-    return ', '.join(sorted(items))
-
-for repo in sorted(pinned):
-    for tag in sorted(pinned[repo]):
-        seen = pinned[repo][tag]
-        distinct = sorted({digest for digest, _ in seen})
-        if len(distinct) > 1:
-            detail = ', '.join(
-                d[:8] + '… in ' + listing(f for g, f in seen if g == d) for d in distinct
-            )
-            print(f'{repo}|tag {tag} has {len(distinct)} digests: {detail}')
-
-" "$root" 2>/dev/null
 }

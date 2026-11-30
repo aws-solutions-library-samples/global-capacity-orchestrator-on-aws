@@ -1,4 +1,25 @@
-"""Tests for the shell-coverage gate (``.github/scripts/check_bash_coverage.py``).
+"""The shell-coverage gate (`.github/scripts/check_bash_coverage.py`), which
+turns the bashcov/SimpleCov resultset the BATS suite produces into a pass/fail
+verdict. Covers the decision logic directly against synthetic resultsets —
+absolute-path mapping onto the tracked inventory (longest suffix,
+unique-basename fallback, refusing an ambiguous basename), merging hits from
+several reported paths onto one script, the two lexer corrections (lines Bash
+never traces dropped from the count; multi-line statements folded onto their
+first line, with the span scanner checked against the committed scripts), and
+each failure mode — plus the shapes that must fail *closed* rather than read as
+success: a report scoped to the wrong root, a script no suite executed, a
+tracked script the checker cannot read, and a resultset whose structure changed
+under a gem bump. Its policy tests pin the retirement of the coverage ratchet:
+`[tool.bash-coverage]` must not reappear in `pyproject.toml`, `evaluate()` must
+take no exclusion list, every tracked script must be one the gate can fail, and
+a report covering the whole inventory passes while dropping any one script
+fails. Also asserts script basenames are unique, since the mapping fallback
+depends on it, and covers the published report (`--report`): every physical
+line classified for its page (covered, missed, a continuation of a multi-line
+statement sharing its fate, never traced, not executable), the `summary.json`
+totals with an unmeasured script never rendered as a percentage, the index and
+file pages with escaped source, and the report written for a failing run too.
+Needs no Ruby or bats: `evaluate()` and the parsing helpers take plain data.
 
 The gate turns a bashcov/SimpleCov resultset into a pass/fail verdict on the
 repository's shell scripts. Two very different things can go wrong with it, so

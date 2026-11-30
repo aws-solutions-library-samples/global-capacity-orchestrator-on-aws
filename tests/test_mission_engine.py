@@ -1,4 +1,12 @@
 """Engine-level happy-path and failure-path tests for ``MissionEngine``.
+`MissionEngine.run_iteration` happy path and failure paths against a real
+`FilesystemBackend(tmp_path)` — one normal `continue` iteration with all five
+phases `succeeded`, completion-on-criteria-met (Final_Report written next to
+the session JSON), `max_iterations=1` terminating on the first call, an empty
+`tool_allowlist` failing Propose with
+`MissionEngineError("propose_no_tool_available")` and the engine refusing
+subsequent calls with `session_failed`, and the per-iteration five-call
+`mission_phase_event` audit cadence.
 
 Five end-to-end cases that exercise ``MissionEngine.run_iteration``
 through a real :class:`FilesystemBackend` against ``tmp_path``, with
@@ -33,21 +41,15 @@ opaque and only consumes the typed fields.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-# Mirror the import pattern used by every other ``test_mission_*`` module:
-# ``gco_mcp/run_mcp.py`` adds ``gco_mcp/`` to ``sys.path`` at runtime, but pytest
-# has to do it itself before the imports below resolve.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission import SCHEMA_VERSION
-from mission import engine as mission_engine
-from mission.engine import MissionEngine, MissionEngineError
-from mission.state import FilesystemBackend
+from gco_mcp.mission import SCHEMA_VERSION
+from gco_mcp.mission import engine as mission_engine
+from gco_mcp.mission.engine import MissionEngine, MissionEngineError
+from gco_mcp.mission.state import FilesystemBackend
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers
@@ -843,8 +845,7 @@ async def test_run_iteration_translates_script_rejected_from_runner(
     """``ScriptRejected`` raised inside the sandbox runner becomes ``script_rejected``."""
 
     # Lazy import — same pattern the engine itself uses.
-    sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-    from mission.sandbox import ScriptRejected
+    from gco_mcp.mission.sandbox import ScriptRejected
 
     async def fake_sandbox_runner(
         script: str, ctx: Any, tool_dispatcher: Any, session: Any
@@ -900,8 +901,7 @@ async def test_run_iteration_translates_sandbox_terminated_from_runner(
     the reason the sandbox reported (here ``script_memory_limit``).
     """
 
-    sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-    from mission.sandbox import SandboxTerminated
+    from gco_mcp.mission.sandbox import SandboxTerminated
 
     async def fake_sandbox_runner(
         script: str, ctx: Any, tool_dispatcher: Any, session: Any
@@ -985,9 +985,8 @@ async def test_make_default_sandbox_runner_builds_a_sandbox_per_run(
     """
     import inspect
 
-    sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-    from mission import sandbox as sandbox_module
-    from mission.sandbox import make_default_sandbox_runner
+    from gco_mcp.mission import sandbox as sandbox_module
+    from gco_mcp.mission.sandbox import make_default_sandbox_runner
 
     built: list[tuple[list[str], str]] = []
 
@@ -1029,8 +1028,7 @@ async def test_engine_uses_sampling_used_strategy_when_sampling_callable_returns
     ``parsed["revision_rationale"]`` on the iteration record so the
     audit verdict event carries the model-derived text.
     """
-    sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-    from mission.sampling import SamplingUsed
+    from gco_mcp.mission.sampling import SamplingUsed
 
     sampler_calls: list[dict[str, Any]] = []
     dispatcher_calls: list[tuple[str, dict]] = []
@@ -1131,8 +1129,7 @@ async def test_engine_falls_back_when_sampling_callable_returns_sampling_fallbac
     :class:`mcp.mission.sampling.SamplingFallback`; the engine maps it
     to ``None`` and runs the deterministic strategy instead.
     """
-    sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-    from mission.sampling import SamplingFallback
+    from gco_mcp.mission.sampling import SamplingFallback
 
     sampler_calls: list[dict[str, Any]] = []
     dispatcher_calls: list[tuple[str, dict]] = []
@@ -1308,8 +1305,7 @@ async def test_engine_final_lessons_callable_overlays_lessons(
     Final_Report's ``lessons`` field includes the joined lesson text;
     ``recommended_followups`` mirrors the sampler's list.
     """
-    sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-    from mission.sampling import SamplingUsed
+    from gco_mcp.mission.sampling import SamplingUsed
 
     final_calls: list[dict[str, Any]] = []
 

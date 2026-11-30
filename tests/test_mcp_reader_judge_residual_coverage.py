@@ -2,28 +2,24 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
-from metric_readers.logs import coerce_scalar
-from metric_readers.shape import (
+from gco_mcp.metric_readers.logs import coerce_scalar
+from gco_mcp.metric_readers.shape import (
     ErrorCode as ReaderErrorCode,
 )
-from metric_readers.shape import (
+from gco_mcp.metric_readers.shape import (
     MetricReaderError,
     default_metric_key,
     validate_metric_name,
 )
-from mission_judge.prompt import TRUNCATION_MARKER, truncate_context
-from mission_judge.shape import (
+from gco_mcp.mission_judge.prompt import TRUNCATION_MARKER, truncate_context
+from gco_mcp.mission_judge.shape import (
     ErrorCode as JudgeErrorCode,
 )
-from mission_judge.shape import (
+from gco_mcp.mission_judge.shape import (
     JudgeError,
     validate_output_name,
 )

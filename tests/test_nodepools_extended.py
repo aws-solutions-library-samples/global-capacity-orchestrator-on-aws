@@ -1,5 +1,8 @@
 """
-Extended tests for cli/nodepools.py.
+Extended tests for cli/nodepools.py: EFA consolidation, labels and taints,
+non-GPU types, the Auto Mode NodeClass and
+`resolve_auto_mode_node_class_inputs`, and `calculate_cpu_limit` edge cases,
+against the EC2 record table in `tests/_ec2_instance_types.py`.
 
 Covers EFA-specific NodePool manifest generation: WhenEmpty
 consolidation (vs WhenEmptyOrUnderutilized for non-EFA pools), the

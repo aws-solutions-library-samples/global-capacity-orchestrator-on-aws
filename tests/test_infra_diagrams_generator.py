@@ -1,4 +1,18 @@
 """Offline topology contracts for the infrastructure diagram generator.
+`diagrams/infra_diagrams/generate.py` end to end without cdk-dia, dot or npm.
+Synthesizes the regional and full-architecture topologies with only Docker
+assets stubbed and requires the real Helm installer Lambda, Step Functions
+state machine, orchestrator, and provider constructs to remain visible;
+constructs (without synth) every other per-stack builder and pins the
+`--include` scoping, regions, descriptions and explicit stack dependencies;
+runs `_generate` against a trivial builder to prove it synthesizes into a
+scratch `cdk.out` that is gone once cdk-dia consumed it and forwards
+`context`/`include`/`collapse`; pins `_run_cdk_dia`'s exact argv from the
+locked `node_modules/.bin/cdk-dia` (npm-ci guidance when absent, `.dot` sidecar
+removal, non-zero exit propagated); and drives `main()` through every `--stack`
+choice, the eight-diagram dispatch order, and the full-run-only pruning of
+stale PNGs and transient DOT files, with the module's `__file__` relocated so
+nothing touches the committed diagrams.
 
 Covers ``diagrams/infra_diagrams/generate.py``: every per-stack builder stays
 scoped to the stack it diagrams, ``_generate`` synthesizes into a scratch

@@ -4,18 +4,11 @@ from __future__ import annotations
 
 import ast
 import builtins
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-GCO_MCP_ROOT = str(PROJECT_ROOT / "gco_mcp")
-if GCO_MCP_ROOT not in sys.path:
-    sys.path.insert(0, GCO_MCP_ROOT)
-
-from mission import criteria_scaffold, predicate, sandbox, validation  # noqa: E402
+from gco_mcp.mission import criteria_scaffold, predicate, sandbox, validation
 
 
 def _assert_script_rejected(source: str, reason: str) -> sandbox.ScriptRejected:
@@ -312,7 +305,7 @@ def test_validation_strategy_error_and_optional_field_paths(
         fromlist: Any = (),
         level: int = 0,
     ) -> Any:
-        if name == "mission.sandbox":
+        if level == 1 and name == "sandbox":  # ``from .sandbox import ...``
             raise ModuleNotFoundError("sandbox unavailable")
         return real_import(name, globals_, locals_, fromlist, level)
 

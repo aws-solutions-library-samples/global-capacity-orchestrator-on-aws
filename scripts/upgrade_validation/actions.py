@@ -1,7 +1,8 @@
 """The upgrade-validation actions.
 
 Six are new: ``preflight`` (the release preflight plus the base release),
-``prepare`` (the private workspace), ``deploy`` (the base release, deployed by
+``prepare`` (the private workspace, and whether the base release's upgrade can
+load this commit's modules), ``deploy`` (the base release, deployed by
 its own ``gco``), ``sentinels`` and ``upgrade`` (the base release's ``gco
 upgrade`` to this commit), and ``verify-upgrade``. ``topology`` runs the
 release harness's check against the cdk.json the upgraded deployment was
@@ -33,22 +34,23 @@ from scripts.live_release_validation.actions import action_preflight, action_top
 from scripts.live_release_validation.cleanup.local_images import (
     prune_local_cdk_asset_images_safely,
 )
-from scripts.live_release_validation.constants import _HEALTHY_STACK_STATUSES, _RUN_STACK_TAG
-from scripts.live_release_validation.context import _run_git
+from scripts.live_release_validation.constants import HEALTHY_STACK_STATUSES, RUN_STACK_TAG
+from scripts.live_release_validation.context import run_git
 from scripts.live_release_validation.inventory import describe_stack
 from scripts.live_release_validation.models import ActionFailure, RunContext, utc_now
 from scripts.live_release_validation.ownership.ecr import (
     PRIOR_RELEASE_ECR_IMAGES_KEY,
-    _checkpointed_ecr_image_targets,
-    _expected_ecr_images,
+    checkpointed_ecr_image_targets,
+    expected_ecr_image_targets,
 )
-from scripts.live_release_validation.ownership.kms import _checkpoint_retained_kms_keys
+from scripts.live_release_validation.ownership.kms import checkpoint_retained_kms_keys
 from scripts.live_release_validation.ownership.stacks import (
-    _adopt_run_tagged_stacks,
-    _owned_stack_record,
-    _reconcile_stack_ownership,
+    adopt_run_tagged_stacks,
+    owned_stack_record,
+    reconcile_stack_ownership,
 )
 
+from .compat import CompatCheckError, check_upgrade_compatibility
 from .models import UpgradeRunSettings
 from .sentinel import create_sentinel, delete_sentinel, verify_sentinel
 from .workspace import (
@@ -73,12 +75,10 @@ from .workspace import (
 )
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
-# Generated at (UTC): 2026-11-23T10:50:39Z
-# Generated from Git commit: cf45a5ae125b4562c0cb686ea4e8c6e5ec2bec4d
 # Flowchart(s) generated from this file:
 #   * ``action_upgrade`` -> ``diagrams/code_diagrams/scripts/upgrade_validation/actions.action_upgrade.html``
 #     (PNG: ``diagrams/code_diagrams/scripts/upgrade_validation/actions.action_upgrade.png``)
-# Regenerate with ``SOURCE_DATE_EPOCH=<unix-seconds> GCO_DIAGRAM_SOURCE_COMMIT=<40-char-sha> python diagrams/generate.py --code-only``.
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
 
@@ -204,7 +204,7 @@ def _replaceable(name: str, phase: dict[str, Any]) -> tuple[str, ...]:
 
 def _adopt_phase(ctx: RunContext, name: str) -> dict[str, Any]:
     phase = _phases(ctx)[name]
-    return _adopt_run_tagged_stacks(
+    return adopt_run_tagged_stacks(
         ctx,
         phase=name,
         window_started_at=datetime.fromisoformat(str(phase["window_started_at"])),
@@ -216,10 +216,10 @@ def _settle_phase(ctx: RunContext, name: str) -> None:
     """Take ownership of what a phase's command left, whatever its outcome."""
     phase = _phases(ctx)[name]
     phase["adoption"] = _adopt_phase(ctx, name)
-    _reconcile_stack_ownership(ctx)
+    reconcile_stack_ownership(ctx)
     # Retained resources (the EKS keys, their log groups) are only checkpointed
     # while their stack stands; the upgrade destroys the base generation.
-    phase["owned_kms_keys"] = len(_checkpoint_retained_kms_keys(ctx))
+    phase["owned_kms_keys"] = len(checkpoint_retained_kms_keys(ctx))
     phase["local_image_prune"] = prune_local_cdk_asset_images_safely()
     phase["finished_at"] = utc_now()
     ctx.persist()
@@ -322,7 +322,7 @@ def _require_mirror_repositories_in_baseline(
     wanted = sorted(
         {
             (str(item["region"]), str(item["repository"]))
-            for item in _checkpointed_ecr_image_targets(ctx)
+            for item in checkpointed_ecr_image_targets(ctx)
             if any(source.get("kind") == "configured-mirror" for source in item["sources"])
         }
     )
@@ -339,7 +339,7 @@ def _require_mirror_repositories_in_baseline(
 def _stack_generations(ctx: RunContext) -> dict[str, str]:
     """The stack ID this run owns under each target name now."""
     return {
-        name: str((_owned_stack_record(ctx, region, name) or {}).get("stack_id") or "")
+        name: str((owned_stack_record(ctx, region, name) or {}).get("stack_id") or "")
         for name, region in sorted(_target_regions(ctx).items())
     }
 
@@ -349,7 +349,7 @@ def _require_healthy_targets(ctx: RunContext) -> dict[str, dict[str, Any]]:
     stacks: dict[str, dict[str, Any]] = {}
     unhealthy: list[str] = []
     for name, region in sorted(_target_regions(ctx).items()):
-        record = _owned_stack_record(ctx, region, name)
+        record = owned_stack_record(ctx, region, name)
         live = describe_stack(ctx.session, region, name)
         status = str((live or {}).get("status") or "absent")
         stacks[name] = {
@@ -361,7 +361,7 @@ def _require_healthy_targets(ctx: RunContext) -> dict[str, dict[str, Any]]:
             record is None
             or live is None
             or live.get("stack_id") != record.get("stack_id")
-            or status not in _HEALTHY_STACK_STATUSES
+            or status not in HEALTHY_STACK_STATUSES
         ):
             unhealthy.append(f"{name} ({status})")
     if unhealthy:
@@ -379,7 +379,7 @@ def _verify_base_release(ctx: RunContext) -> dict[str, Any]:
     """The base tag still names the pinned commit, and deploys this checkout's topology."""
     settings = _settings(ctx)
     root = settings.repo_root
-    commit = _run_git(
+    commit = run_git(
         root,
         "rev-parse",
         "--verify",
@@ -392,13 +392,13 @@ def _verify_base_release(ctx: RunContext) -> dict[str, Any]:
             f"{settings.base_ref} names {commit or 'no commit'} in this repository, not "
             f"{settings.base_commit}"
         )
-    if _run_git(root, "merge-base", settings.base_commit, settings.expected_sha) != commit:
+    if run_git(root, "merge-base", settings.base_commit, settings.expected_sha) != commit:
         raise RuntimeError(
             f"{settings.expected_sha} does not descend from {settings.base_ref}; the upgrade "
             "path this harness validates starts from a release in the checkout's history"
         )
     try:
-        base_config = json.loads(_run_git(root, "show", f"{commit}:cdk.json"))
+        base_config = json.loads(run_git(root, "show", f"{commit}:cdk.json"))
     except ValueError as exc:
         raise RuntimeError(f"{settings.base_ref}'s cdk.json is not valid JSON: {exc}") from exc
     base_context = base_config.get("context") if isinstance(base_config, dict) else None
@@ -433,13 +433,13 @@ def _base_run_context(ctx: RunContext) -> dict[str, Any]:
     clone so the preflight has it before ``prepare`` builds the clone.
     """
     settings = _settings(ctx)
-    document = json.loads(_run_git(settings.repo_root, "show", f"{settings.base_commit}:cdk.json"))
+    document = json.loads(run_git(settings.repo_root, "show", f"{settings.base_commit}:cdk.json"))
     context = document.get("context") if isinstance(document, dict) else None
     if not isinstance(context, dict):
         raise RuntimeError(f"{settings.base_ref}'s cdk.json has no context object")
     return run_cdk_context(
         context,
-        run_tag_key=_RUN_STACK_TAG,
+        run_tag_key=RUN_STACK_TAG,
         run_id=settings.run_id,
         context=settings.base_cdk_context(),
         source=f"{settings.base_ref}'s cdk.json",
@@ -609,8 +609,41 @@ def _prepare_commands(workspace: Workspace) -> tuple[tuple[str, list[str], Path]
     )
 
 
+def _check_upgrade_compatibility(
+    ctx: RunContext, workspace: Workspace, steps: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The base release's ``gco upgrade`` must be able to load this checkout's modules.
+
+    It keeps its own modules in memory while it runs this checkout's, so a
+    module it loads from here that imports a name its memory lacks stops the
+    upgrade in the middle of the stack cycle, after the regional stacks are
+    destroyed (:mod:`scripts.upgrade_validation.compat`). The base checkout
+    and its venv are the previous release's tree and interpreter.
+    """
+    settings = _settings(ctx)
+    try:
+        report = check_upgrade_compatibility(
+            old_tree=workspace.clone, new_tree=settings.repo_root, old_python=workspace.python
+        )
+    except CompatCheckError as exc:
+        raise ActionFailure(
+            f"The upgrade compatibility check could not run: {exc}", {"steps": steps}
+        ) from exc
+    details = report.to_dict()
+    if not report.ok:
+        raise ActionFailure(
+            f"{settings.base_ref}'s gco upgrade cannot load this checkout: "
+            + "; ".join(details["problems"]),
+            {"steps": steps, "upgrade_compatibility": details},
+        )
+    return details
+
+
 def action_prepare(ctx: RunContext) -> dict[str, Any]:
-    """Clone the base release privately, install its gco, and synthesize its app."""
+    """Clone the base release privately, install its gco, and synthesize its app.
+
+    Then check that its ``gco upgrade`` can load this checkout's modules.
+    """
     settings = _settings(ctx)
     state = _state(ctx)
     if isinstance(state.get("workspace"), dict) and state["workspace"].get("prepared_at"):
@@ -628,7 +661,7 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
     clone = clone_base(workspace, base_ref=settings.base_ref, base_commit=settings.base_commit)
     cdk_json = write_run_context(
         workspace.clone,
-        run_tag_key=_RUN_STACK_TAG,
+        run_tag_key=RUN_STACK_TAG,
         run_id=settings.run_id,
         context=settings.base_cdk_context(),
     )
@@ -642,9 +675,14 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
                 f"(exit {result.exit_code}); see {result.log_path}",
                 {"steps": steps},
             )
+    compatibility = _check_upgrade_compatibility(ctx, workspace, steps)
 
     assembly = read_cloud_assembly(workspace.clone)
-    evidence: dict[str, Any] = {"steps": steps, "assembly": assembly}
+    evidence: dict[str, Any] = {
+        "steps": steps,
+        "upgrade_compatibility": compatibility,
+        "assembly": assembly,
+    }
     targets = sorted(_target_regions(ctx))
     if sorted(assembly) != targets:
         raise ActionFailure(
@@ -656,7 +694,7 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
     untagged = sorted(
         name
         for name, stack in assembly.items()
-        if stack["tags"].get(_RUN_STACK_TAG) != settings.run_id
+        if stack["tags"].get(RUN_STACK_TAG) != settings.run_id
     )
     if untagged:
         raise ActionFailure(
@@ -671,7 +709,7 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
             "gco upgrade refuses: " + ", ".join(changes),
             evidence,
         )
-    prior_images = _expected_ecr_images(ctx, targets, root=workspace.clone)
+    prior_images = expected_ecr_image_targets(ctx, targets, root=workspace.clone)
     record = {
         "root": str(workspace.root),
         "mirror": mirror,
@@ -680,6 +718,7 @@ def action_prepare(ctx: RunContext) -> dict[str, Any]:
         "synthetic_tag": synthetic_release_tag(settings.base_ref),
         "stacks": targets,
         "steps": steps,
+        "upgrade_compatibility": compatibility,
         "prepared_at": utc_now(),
     }
     with ctx.state_lock:
@@ -718,7 +757,7 @@ def action_base_deploy(ctx: RunContext) -> dict[str, Any]:
         finally:
             _settle_phase(ctx, "deploy")
     else:
-        _reconcile_stack_ownership(ctx)
+        reconcile_stack_ownership(ctx)
     _phase_outcome(phase, action="deploy", command=f"{settings.base_ref}'s gco stacks deploy-all")
     return {
         "base_release": _state(ctx).get("base"),
@@ -791,8 +830,8 @@ def action_upgrade(ctx: RunContext) -> dict[str, Any]:
         )
         plan = _validated_plan(ctx, check, tag["tag"])
         # Checkpoint the base generation's retained resources while it stands.
-        _reconcile_stack_ownership(ctx)
-        _checkpoint_retained_kms_keys(ctx)
+        reconcile_stack_ownership(ctx)
+        checkpoint_retained_kms_keys(ctx)
         phase = _begin_phase(
             ctx,
             "upgrade",
@@ -824,7 +863,7 @@ def action_upgrade(ctx: RunContext) -> dict[str, Any]:
         finally:
             _settle_phase(ctx, "upgrade")
     else:
-        _reconcile_stack_ownership(ctx)
+        reconcile_stack_ownership(ctx)
     _phase_outcome(phase, action="upgrade", command=f"{settings.base_ref}'s gco upgrade")
     document = phase.get("document") or {}
     if document.get("status") != "ok":
@@ -896,7 +935,7 @@ def _verify_generations(ctx: RunContext, phase: dict[str, Any]) -> tuple[dict[st
             problems.append(f"{name} was replaced; the upgrade updates the control plane in place")
     for name in plan.get("workload_stacks") or []:
         region = _target_regions(ctx)[name]
-        replaced = (_owned_stack_record(ctx, region, name) or {}).get("replaced_generations") or []
+        replaced = (owned_stack_record(ctx, region, name) or {}).get("replaced_generations") or []
         if (
             now.get(name) == before.get(name)
             or not replaced

@@ -1,4 +1,10 @@
-"""Unit tests for the pure swarm-supervision primitives.
+"""Unit tests for the pure swarm-supervision primitives in
+`gco_mcp/mission/swarm.py`: the swarm-config validator (defaults and every
+rejection reason), the full spawn-admission pipeline (depth, slot rules,
+mandatory-finite child budgets, fleet cap, iteration pool, restart-policy
+normalization, control-plane allowlist rejections, mutating-tool overlap), the
+registry/pool transforms (settle refunds, respawn lineage, idempotent
+settlement), and the deterministic restart-policy table.
 
 Covers the swarm-config validator, the spawn-admission pipeline (every
 rejection reason and the normalized happy path), the registry/pool
@@ -9,18 +15,11 @@ no engine, no runner, no I/O.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-# Mirror the import pattern the other Mission tests use: ``gco_mcp/run_mcp.py``
-# adds ``gco_mcp/`` to ``sys.path`` at runtime, but pytest has to do it itself
-# before the import below resolves.
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-from mission.swarm import (
+from gco_mcp.mission.swarm import (
     DEFAULT_MAX_CONCURRENT_CHILDREN,
     SWARM_EXCLUDED_TOOLS,
     compute_pool_balance,
@@ -31,7 +30,7 @@ from mission.swarm import (
     validate_spawn,
     validate_swarm_config,
 )
-from mission.validation import MissionValidationError
+from gco_mcp.mission.validation import MissionValidationError
 
 # ---------------------------------------------------------------------------
 # Shared builders

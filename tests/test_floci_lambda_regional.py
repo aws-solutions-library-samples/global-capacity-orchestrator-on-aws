@@ -1,4 +1,14 @@
 """Floci layer: regional data-plane Lambda handlers against real emulated AWS.
+Floci emulator layer: regional data-plane Lambda handlers — `capacity-poller`
+recording only the signal the emulator answers (an empty spot price history,
+`az_count` 0) and nothing for the rejected placement-score and Capacity Block
+probes (plus long-tier omission and config validation); `image-lookup` ECR
+adopt-or-create/retain/destroy (runs fully on the CI emulator; local Finch
+hosts skip with the documented `CreateRepository` gap); `regional-api-proxy`
+registry-driven ALB resolution against a real internal ALB (SSM parameter → DNS
+shape → ELBv2 ownership → Gateway tag, with fail-closed rejections for missing
+parameters, foreign accounts, and untagged ALBs); and the `ga-registration` SSM
+registry round trip plus exact-ownership tag/hostname ALB discovery.
 
 Covered here, each through the production handler module with the session
 environment pointing boto3 at the emulator:

@@ -1,4 +1,11 @@
 """Multi-region admissibility, cross-region drift, and the advisory pre-checks.
+`cli/job_policy` — multi-region admissibility and cross-region policy drift.
+Pins that an unreadable region is `unknown` rather than `reject` (a network
+failure is not a policy violation, and with `--fail-on-reject` it would fail a
+build), that `trusted_registries` drift is measured with the ECR hostnames CDK
+adds at synth time stripped out (a raw comparison reports drift on every
+multi-region deployment), that near-miss ECR lookalikes are not stripped, and
+that the client path emits none of the service's audit warnings.
 
 Two behaviors here are easy to get wrong in ways that make the feature worse
 than not having it, so they are pinned deliberately:

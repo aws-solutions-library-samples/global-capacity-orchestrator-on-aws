@@ -16,17 +16,14 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gco_mcp"))
-
-from tools import _task_status as task_status_module
-from tools._task_status import (  # sys.path append above
+from gco_mcp.tools import _task_status as task_status_module
+from gco_mcp.tools._task_status import (
     TaskStatusWriter,
     get_task,
     list_tasks,

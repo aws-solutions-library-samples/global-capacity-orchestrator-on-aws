@@ -1,4 +1,20 @@
-"""``diagrams/api_specs/generate.py`` — gateway documents and the interaction diagram.
+"""The gateway side of `diagrams/api_specs/generate.py` on synthetic documents:
+the sheet sections an API Gateway or cluster gateway document adds (*Servers*
+with variable tables, *Deployment* with endpoint type, stage settings,
+conditional routes, resource policy and its direct-access delta, WAF rules;
+*Routing* with the Gateway, HTTPRoute rules, load balancer and target group,
+unreachable paths, Services not on the ALB and downstream targets; *Security
+schemes*), the per-operation facts (security requirements, integration
+type/timeout/streaming, the delivering HTTPRoute rule, the Lambda backend and
+its hop chain with links), front-doors-first catalogue ordering with the *Kind*
+column, and the interaction diagram — nodes for clients, gateways, Lambdas,
+transit hops, the cluster Gateway, Services and downstream targets; per-path
+edge labels with the `†` conditional marker and deep-prefix collapsing; the
+dashed opt-in and fan-out edges; one shared box for a hop the API Gateway
+chains and the cluster document both name; links to every document's sheet; XML
+escaping; determinism; and refusal of a hop to a document that is not in the
+catalogue. Every malformed shape the renderer guards against (non-dict servers,
+schemes, hops, rules, conditions) is exercised.
 
 ``tests/test_api_spec_sheets.py`` pins the rendering of a FastAPI export. The
 catalogue also holds the two API Gateway documents and the cluster gateway

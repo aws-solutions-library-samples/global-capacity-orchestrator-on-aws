@@ -9,14 +9,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import EndpointConnectionError
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-GCO_MCP_ROOT = str(PROJECT_ROOT / "gco_mcp")
-if GCO_MCP_ROOT not in sys.path:
-    sys.path.insert(0, GCO_MCP_ROOT)
-
-from mission import SCHEMA_VERSION, audit, embeddings, final_report, memory, state  # noqa: E402
+from gco_mcp.mission import SCHEMA_VERSION, audit, embeddings, final_report, memory, state
+from tests._aws import client_error
 
 
 def _session(**overrides: Any) -> dict[str, Any]:
@@ -40,10 +36,6 @@ def _session(**overrides: Any) -> dict[str, Any]:
     }
     value.update(overrides)
     return value
-
-
-def _client_error(code: str, operation: str = "Operation") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": "denied"}}, operation)
 
 
 def test_final_report_nonfilesystem_attach_and_strip_helpers() -> None:
@@ -169,7 +161,7 @@ def test_memory_plain_ssm_and_lazy_resolution_paths(
     monkeypatch.setattr(
         aws_ssm,
         "get_ssm_parameter",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(_client_error("AccessDeniedException")),
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(client_error("AccessDeniedException")),
     )
     with pytest.raises(memory.MissionMemoryError, match="SSM lookup"):
         store._resolve_ssm_name("name")
@@ -217,7 +209,7 @@ def test_memory_write_search_and_list_error_translation(
 
     class SearchDenied:
         def search_vectors(self, **_kwargs: Any) -> Any:
-            raise _client_error("AccessDeniedException", "SearchVectors")
+            raise client_error("AccessDeniedException", operation="SearchVectors")
 
     search_store = memory.MissionMemoryStore(
         table_name="table",
@@ -388,7 +380,7 @@ def test_memory_recursive_plain_and_remaining_error_translations(
 
     class ListDenied:
         def scan(self, **_kwargs: Any) -> Any:
-            raise _client_error("AccessDeniedException", "Scan")
+            raise client_error("AccessDeniedException", operation="Scan")
 
     list_store = memory.MissionMemoryStore(table_name="table")
     monkeypatch.setattr(list_store, "_get_client", lambda: ListDenied())

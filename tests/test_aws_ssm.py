@@ -1,8 +1,18 @@
-"""Tests for ``gco/services/aws_ssm.py``.
+"""`gco/services/aws_ssm.py` — the three free functions (`get_ssm_parameter`,
+`get_ssm_parameter_optional`, `check_ssm_parameter`) the `cli/`, `gco_mcp/`,
+and `gco/services/` callsites all share. moto-backed happy paths plus the
+contract differences across the three "missing parameter" semantics:
+`get_ssm_parameter` propagates `ParameterNotFound` verbatim,
+`get_ssm_parameter_optional` returns `None` only on `ParameterNotFound` (every
+other `ClientError` propagates), and `check_ssm_parameter` flattens every
+failure including missing into `(False, str(exc))`. Also pins the historical
+`(region, name)` positional argument order on the
+`cli.analytics_user_mgmt.check_ssm_parameter` alias so a future delegation
+refactor can't silently flip it.
 
 The SSM helpers are the single source of truth for every callsite
 in the tree (``cli/models.py``, ``cli/storage.py``, ``cli/vector_store.py``,
-``cli/analytics_user_mgmt.py``, ``gco/services/inference_monitor.py``,
+``cli/analytics_user_mgmt.py``, ``gco/services/inference_monitor_mooncake.py``,
 ``gco_mcp/mission/state.py``). This file pins their contract so a
 regression in any of those callsites fails here first.
 

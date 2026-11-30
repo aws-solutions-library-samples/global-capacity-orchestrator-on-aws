@@ -1,5 +1,11 @@
 """
-Tests for cli/files.py — the shared-filesystem CLI surface.
+Tests for cli/files.py — the shared-filesystem CLI surface. `cli/files.py`
+baseline — `FileSystemInfo` and `FileInfo` dataclasses plus `FileSystemClient`
+initialization with `get_config` and `get_aws_client` patched out, and the EFS
+access-point listing read page by page through a Stubber-wrapped real EFS
+client (`FileSystemNotFound` is an empty list; access denied, throttling and
+service errors are raised). The end-to-end EFS / FSx discovery paths live in
+`test_files_extended.py`.
 
 Covers the FileSystemInfo and FileInfo dataclasses plus baseline
 FileSystemClient initialization with get_config and get_aws_client

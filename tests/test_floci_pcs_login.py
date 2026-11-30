@@ -1,4 +1,16 @@
-"""Floci emulator layer: ``cli.pcs_login`` over the wire.
+"""Floci emulator layer: `cli.pcs_login` over the wire, which finds the managed
+PCS cluster's login node without the PCS API — `stack_outputs` reading a
+CloudFormation stack's `Pcs*` outputs and an absent stack as `{}`;
+`find_login_node` picking the newest running instance carrying the node group
+tag (launched under a stand-in key, since Floci refuses caller-set `aws:` keys
+and models no PCS to stamp `aws:pcs:compute-node-group-id`;
+docs/FLOCI_TESTING.md gap 9) while a stopped predecessor and another group's
+instance are ignored, and naming each undeployed shape's remedy (no PCS, an
+operator-run `pcs.mode existing` cluster, a managed cluster whose login group
+is off, a node not running yet); `read_file` giving up at its deadline against
+an `AWS-RunShellScript` command the emulator registers but never runs, with the
+command it sent (quoted reader, 30 s timeout floor, comment) read back from
+SSM.
 
 ``gco slurm login/output --backend pcs`` finds the managed PCS cluster's
 login node through three AWS reads the PCS API has no part in — the regional

@@ -1,4 +1,21 @@
-"""Tests for ``cli/hyperpod_preflight.py``, the SageMaker HyperPod preflight.
+"""`cli/hyperpod_preflight.py`, the SageMaker HyperPod preflight behind `gco
+stacks hyperpod preflight` and the deploy hook, against real botocore clients
+(Service Quotas, SageMaker, EC2, EKS) behind `Stubber` so every call and its
+parameters are asserted: the `hyperpod` block read out of cdk.json with its
+`hyperpod_regions` overlay and the run-scoped `hyperpod_overrides` layered in
+order, `--enable hyperpod` forcing it on, a missing / broken / invalid cdk.json
+as `HyperpodPreflightError`; the checks (a Region without a health-monitoring
+agent image, the `<type> for cluster usage` quotas summed across instance
+groups and paginated with a missing quota, an exceeded one and a denied
+listing, and the AWS default for a quota with no applied value (a zero default,
+a denied default listing); a training plan that matches, one without capacity
+summaries, every mismatch named (status, target, instance type, zone), the zone
+not compared without a configured one, a missing plan after a denied one; the
+zone available / impaired / absent / of another Region / denied / unreachable;
+the EKS cluster not deployed yet, not ACTIVE, without access entries, denied;
+the cluster name free, owned by this project, taken by another, a prefix match
+ignored, denied listing and denied tags); the lazily created clients; and the
+terminal and JSON renderings.
 
 Real botocore clients (Service Quotas, SageMaker, EC2, EKS) run behind
 ``Stubber`` so every call and its parameters are asserted without a network.

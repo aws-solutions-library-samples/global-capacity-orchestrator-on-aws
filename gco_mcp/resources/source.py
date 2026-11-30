@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
-from server import mcp
+from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
+from ..server import mcp
 
 _SOURCE_DIRS = {
     "gco": PROJECT_ROOT / "gco",

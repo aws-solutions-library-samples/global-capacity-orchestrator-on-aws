@@ -86,7 +86,7 @@ def _regional_template_json() -> dict[str, Any]:
     config = MockConfigLoader(app)
 
     with (
-        patch("gco.stacks.regional_stack.ecr_assets.DockerImageAsset") as mock_docker,
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
         patch.object(
             GCORegionalStack,
             "_create_helm_installer_lambda",

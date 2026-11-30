@@ -1,4 +1,19 @@
-"""Unit tests for ``gco release validate``.
+"""`gco release validate` — the no-prompt wrapper around the live-validation
+harness. Every subprocess is faked (git derivations answer canned
+SHA/branch/toplevel; the harness launch is captured, never executed) so the
+suite is hermetic on detached-HEAD CI checkouts. Covers the consent gates
+(missing `--i-understand-this-deploys-and-destroys-infrastructure`, malformed
+account, deploy without `--confirm-kms-key-deletion`, `--resume` without
+run-id/report-dir, empty `--actions`), harness argv composition (derived
+SHA/branch/run-id, report dir placed outside the checkout, checkpoint path,
+forwarded profile/protected-stacks/resume), exit-code propagation, the
+`--emulator-endpoint` env pair (`GCO_LIVE_VALIDATION_EMULATOR` +
+`AWS_ENDPOINT_URL`, and its absence otherwise), and repo-root validation
+failure modes. Also `gco release validate-upgrade`, the same wrapper around the
+upgrade harness: its consent and KMS gates (every action past `prepare` implies
+deploy), resume and empty-action refusals, the derived harness argv with the
+`~/gco-upgrade-validation-reports/<run-id>` default, forwarded
+`--base-ref`/`--resume`/`--protected-stack`, and exit-code propagation.
 
 The command is a no-prompt wrapper around the live-validation harness: it
 derives commit/branch/run-id/report-dir, demands unambiguous consent flags,

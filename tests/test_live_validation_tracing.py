@@ -1,5 +1,18 @@
 """
 Tests for the live-validation ``tracing`` action and ``checks/tracing.py``.
+`scripts/live_release_validation/actions/tracing.py` + `checks/tracing.py` +
+`models.RunSettings`: The `tracing` action: the run-scoped `tracing_overrides`
+context (canonical JSON threaded through `RunSettings.extra_cdk_context` into
+the resume identity), the effective configuration (the `cdk.json` `tracing`
+defaults merged with the override, fail-closed on a malformed value), traffic
+sizing for a sampling ratio below one, the Transaction Search destination gate
+(`ACTIVE` required, `PENDING` waited out, an `XRay` destination a skip only
+when the operator opted out), the authenticated traffic driven per Region, the
+Logs Insights queries on `aws/spans` (per-service span counts, the
+manifest-processor/cost-monitor trace join, transient and fatal query failures,
+bounded polling), which services are expected (cost-monitor only with cost
+monitoring, inference-proxy only where the `inference` action sent requests),
+and counts-only evidence.
 
 Covers the run-scoped ``tracing_overrides`` context (canonical JSON, threaded
 through ``RunSettings.extra_cdk_context`` into the resume identity), the
@@ -32,6 +45,7 @@ from botocore.exceptions import ClientError
 from scripts.live_release_validation.actions import tracing as action_module
 from scripts.live_release_validation.checks import tracing as checks
 from scripts.live_release_validation.models import RunSettings
+from tests._aws import client_error
 
 REGION = "us-east-1"
 OTHER_REGION = "eu-west-1"
@@ -176,10 +190,6 @@ _JOINED = _complete(
     {"traceId": TRACE_A, "service": "cost-monitor", "spans": "1"},
     {"traceId": TRACE_B, "service": "cost-monitor", "spans": "1"},
 )
-
-
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, "StartQuery")
 
 
 def _response(status_code: int = 200) -> SimpleNamespace:
@@ -462,7 +472,7 @@ class TestQueries:
     def test_a_query_that_never_completes_is_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_clock(monkeypatch, step=checks._QUERY_WAIT_SECONDS)
         logs = _FakeLogs(counts=[{"statuses": ["Running"]}])
-        logs.stop_error = _client_error("InvalidParameterException")
+        logs.stop_error = client_error("InvalidParameterException")
         with pytest.raises(checks._TransientQueryError, match="did not complete within 120s"):
             checks._run_query(logs, "fields x", start_s=1, end_s=2)
         assert logs.stopped == ["q1"]
@@ -478,13 +488,13 @@ class TestQueries:
     )
     def test_transient_start_errors(self, monkeypatch: pytest.MonkeyPatch, code: str) -> None:
         _install_clock(monkeypatch)
-        logs = _FakeLogs(counts=[{"start_error": _client_error(code)}])
+        logs = _FakeLogs(counts=[{"start_error": client_error(code)}])
         with pytest.raises(checks._TransientQueryError, match=f"StartQuery failed with {code}"):
             checks._run_query(logs, "fields x", start_s=1, end_s=2)
 
     def test_a_malformed_query_fails_at_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_clock(monkeypatch)
-        logs = _FakeLogs(counts=[{"start_error": _client_error("MalformedQueryException")}])
+        logs = _FakeLogs(counts=[{"start_error": client_error("MalformedQueryException")}])
         with pytest.raises(ClientError, match="MalformedQueryException"):
             checks._run_query(logs, "fields x", start_s=1, end_s=2)
 
@@ -572,7 +582,7 @@ class TestWaitForSpans:
         clock = _install_clock(monkeypatch)
         logs = _FakeLogs(
             counts=[
-                {"start_error": _client_error("ResourceNotFoundException")},
+                {"start_error": client_error("ResourceNotFoundException")},
                 _all_counts("health-monitor"),
                 _all_counts(*self.EXPECTED),
             ],

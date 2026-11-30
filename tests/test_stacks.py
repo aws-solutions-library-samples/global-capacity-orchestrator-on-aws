@@ -1,6 +1,18 @@
 """
-Tests for cli/stacks.py — the stack management helpers used by
-`gco stacks` commands.
+Tests for cli/stacks/ — the stack management helpers used by `gco stacks`
+commands. `cli.stacks.deploy._detect_container_runtime` — `CDK_DOCKER` env
+override, docker selected when on PATH and `docker info` returns 0, finch
+fallback when docker isn't running, `None` when nothing is available, and
+`docker info` timeout handling. Autouse fixture resets the module-level runtime
+cache so tests run in any order. Also the Lambda asset locks with real `flock`
+contention: consumers never see a publish's rename gap, fresh assets are
+validated under shared locks only, a publisher waiting for the exclusive lock
+behind a session-long shared lock returns once another process has published a
+fresh build (and still times out when none does), and the warning and timeout
+name the lock file. `StackManager.get_stack_status` returns `None` only for
+CloudFormation's "does not exist" answer and raises every other failure
+(denied, throttled, malformed), so an unreadable stack is never taken for an
+absent one.
 
 Focuses on _detect_container_runtime: CDK_DOCKER env override takes
 priority, docker is selected when the binary is on PATH and
@@ -129,7 +141,7 @@ import cli.stacks  # noqa: F401
 
         with (
             lock_path.open("a+b") as lock_file,
-            patch.object(stacks_module.os, "name", "nt"),
+            patch.object(stacks_module.file_locks.os, "name", "nt"),
             patch.dict(sys.modules, {"msvcrt": fake_msvcrt}),
             caplog.at_level(logging.WARNING, logger="cli.stacks"),
             pytest.raises(TimeoutError, match="GCO_CONFIG_LOCK_TIMEOUT_SECONDS"),
@@ -153,11 +165,9 @@ class TestContainerRuntimeDetection:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
         yield
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
 
     def test_detect_cdk_docker_env_var(self):
         """Test that CDK_DOCKER env var is respected."""
@@ -406,7 +416,7 @@ class TestCdkAssetConsumerLocking:
         def publish() -> None:
             try:
                 with (
-                    patch.object(stacks_module.os, "replace", side_effect=pausing_replace),
+                    patch.object(stacks_module.assets.os, "replace", side_effect=pausing_replace),
                     stacks_module._lambda_asset_lock(build_dir, exclusive=True),
                 ):
                     stacks_module._publish_staged_asset(staging_dir, build_dir)
@@ -601,7 +611,7 @@ class TestAssetLockSharedFirst:
         )
         with (
             patch.object(
-                stacks_module,
+                stacks_module.asset_builds,
                 "prepare_cdk_assets",
                 side_effect=AssertionError("must not prepare"),
             ),
@@ -671,7 +681,7 @@ class TestAssetLockSharedFirst:
         import cli.stacks as stacks_module
 
         monkeypatch.setenv("GCO_ASSET_LOCK_TIMEOUT_SECONDS", "10")
-        monkeypatch.setattr(stacks_module, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
+        monkeypatch.setattr(stacks_module.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
         source_dir, build_dir = TestCdkAssetConsumerLocking._write_fresh_helm_asset(
             stacks_module, tmp_path, "old-version"
         )
@@ -725,7 +735,7 @@ class TestAssetLockSharedFirst:
         import cli.stacks as stacks_module
 
         monkeypatch.setenv("GCO_ASSET_LOCK_TIMEOUT_SECONDS", "0.5")
-        monkeypatch.setattr(stacks_module, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
+        monkeypatch.setattr(stacks_module.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.05)
         source_dir, build_dir = TestCdkAssetConsumerLocking._write_fresh_helm_asset(
             stacks_module, tmp_path, "old-version"
         )
@@ -733,10 +743,16 @@ class TestAssetLockSharedFirst:
         real_is_fresh = stacks_module._asset_build_is_fresh_unlocked
         checks: list[Path] = []
 
-        def counted_is_fresh(source: Path, build: Path, *, source_inputs, project_inputs):
+        def counted_is_fresh(
+            source: Path, build: Path, *, source_inputs, project_inputs, copied_files=()
+        ):
             checks.append(build)
             return real_is_fresh(
-                source, build, source_inputs=source_inputs, project_inputs=project_inputs
+                source,
+                build,
+                source_inputs=source_inputs,
+                project_inputs=project_inputs,
+                copied_files=copied_files,
             )
 
         def forbidden_builder(staging_dir: Path) -> None:
@@ -746,7 +762,9 @@ class TestAssetLockSharedFirst:
         try:
             with (
                 patch.object(
-                    stacks_module, "_asset_build_is_fresh_unlocked", side_effect=counted_is_fresh
+                    stacks_module.assets,
+                    "_asset_build_is_fresh_unlocked",
+                    side_effect=counted_is_fresh,
                 ),
                 pytest.raises(TimeoutError, match="GCO_ASSET_LOCK_TIMEOUT_SECONDS"),
             ):
@@ -773,7 +791,7 @@ class TestAssetLockSharedFirst:
 
         import cli.stacks as stacks_module
 
-        monkeypatch.setattr(stacks_module, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.0)
+        monkeypatch.setattr(stacks_module.assets, "_ASSET_PUBLISHED_RECHECK_SECONDS", 0.0)
         source_dir, build_dir = TestCdkAssetConsumerLocking._write_fresh_helm_asset(
             stacks_module, tmp_path, "fresh-version"
         )
@@ -784,7 +802,7 @@ class TestAssetLockSharedFirst:
         with lock_path.open("a+b") as publisher_lock:
             fcntl.flock(publisher_lock.fileno(), fcntl.LOCK_EX)
             with patch.object(
-                stacks_module,
+                stacks_module.assets,
                 "_asset_build_is_fresh_unlocked",
                 side_effect=AssertionError("must not read during a publish"),
             ):
@@ -870,7 +888,7 @@ class TestFsxConfig:
             }
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_fsx_config()
                 assert result["enabled"] is True
                 assert result["storage_capacity_gib"] == 2400
@@ -884,7 +902,7 @@ class TestFsxConfig:
             cdk_config = {"context": {}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 result = get_fsx_config()
                 assert result["enabled"] is False
                 assert result["storage_capacity_gib"] == 1200
@@ -894,7 +912,7 @@ class TestFsxConfig:
         from cli.stacks import get_fsx_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             get_fsx_config()
@@ -908,7 +926,7 @@ class TestFsxConfig:
             cdk_config = {"context": {"fsx_lustre": {"enabled": False}}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True, "storage_capacity_gib": 2400})
 
             # Verify the file was updated
@@ -926,7 +944,7 @@ class TestFsxConfig:
             cdk_config = {"context": {"fsx_lustre": {"enabled": True}}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": False})
 
             with open(cdk_path, encoding="utf-8") as f:
@@ -942,7 +960,7 @@ class TestFsxConfig:
             cdk_config = {"context": {}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 update_fsx_config({"enabled": True})
 
             with open(cdk_path, encoding="utf-8") as f:
@@ -955,7 +973,7 @@ class TestFsxConfig:
         from cli.stacks import update_fsx_config
 
         with (
-            patch("cli.stacks._find_cdk_json", return_value=None),
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
             pytest.raises(RuntimeError, match=re.escape("cdk.json not found")),
         ):
             update_fsx_config({"enabled": True})
@@ -976,7 +994,7 @@ class TestFsxConfig:
             }
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 # Global config
                 global_config = get_fsx_config()
                 assert global_config["enabled"] is False
@@ -1002,7 +1020,7 @@ class TestFsxConfig:
             cdk_config = {"context": {"fsx_lustre": {"enabled": False}}}
             cdk_path.write_text(json.dumps(cdk_config))
 
-            with patch("cli.stacks._find_cdk_json", return_value=cdk_path):
+            with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
                 # Enable for specific region
                 update_fsx_config({"enabled": True, "storage_capacity_gib": 2400}, "us-east-1")
 
@@ -1121,7 +1139,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             result = manager._run_cdk(["list"], capture_output=True)
 
@@ -1148,7 +1166,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True)
 
@@ -1176,7 +1194,7 @@ class TestStackManagerOperations:
             with (
                 patch.object(manager, "_ensure_cdk_toolchain"),
                 patch.object(manager, "_ensure_lambda_build"),
-                patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+                patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
             ):
                 manager._run_cdk(subcommand, capture_output=True)
             argv = mock_popen.call_args.args[0]
@@ -1196,7 +1214,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True, env={"CDK_DEBUG": "0"})
         child_env = mock_popen.call_args.kwargs["env"]
@@ -1209,7 +1227,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["list"], capture_output=True)
         assert mock_popen.call_args.kwargs["env"]["TMPDIR"] == "/tmp/process"
@@ -1228,7 +1246,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(["bootstrap"], capture_output=True)
         assert "--context" not in mock_popen.call_args.args[0]
@@ -1257,7 +1275,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             manager._run_cdk(command, capture_output=True)
 
@@ -1273,7 +1291,7 @@ class TestStackManagerOperations:
         manager._cdk_path = "cdk"
         process = _FakePopenProcess(stdout="", stderr="")
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(manager, "ensure_asset_sources_readable"),
             patch.object(manager, "_sync_lambda_sources"),
             patch.object(manager, "_check_and_fix_stuck_stack"),
@@ -1281,7 +1299,7 @@ class TestStackManagerOperations:
             patch.object(manager, "_get_stack_status", return_value="UPDATE_COMPLETE"),
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             assert manager.deploy("gco-global", require_approval=False) is True
 
@@ -1299,7 +1317,7 @@ class TestStackManagerOperations:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build") as mock_prepare,
-            patch("cli.stacks.subprocess.Popen", return_value=process) as mock_popen,
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process) as mock_popen,
         ):
             assert getattr(manager, method)("gco-global") == "out"
 
@@ -1436,7 +1454,7 @@ class TestStackManagerOperations:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
@@ -1452,7 +1470,7 @@ class TestStackManagerOperations:
 
         config = MagicMock()
 
-        with patch("cli.stacks._detect_container_runtime", return_value=None):
+        with patch("cli.stacks.deploy._detect_container_runtime", return_value=None):
             manager = StackManager(config)
 
             with pytest.raises(RuntimeError, match="container runtime"):
@@ -1465,7 +1483,7 @@ class TestStackManagerOperations:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_get_stack_status", return_value=None),
             patch.object(StackManager, "_diagnose_deploy_failure"),
@@ -1533,7 +1551,7 @@ class TestCdkCliMismatchHint:
         with (
             patch.object(manager, "_ensure_cdk_toolchain"),
             patch.object(manager, "_ensure_lambda_build"),
-            patch("cli.stacks.subprocess.Popen", return_value=process),
+            patch("cli.stacks.cdk_cli.subprocess.Popen", return_value=process),
         ):
             result = manager._run_cdk(command, capture_output=capture_output)
         return manager, result
@@ -1542,7 +1560,7 @@ class TestCdkCliMismatchHint:
         process = _FakePopenProcess(returncode=1, stdout="", stderr=self._MISMATCH)
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value="2.1130.0") as version,
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value="2.1147.0"),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value="2.1147.0"),
         ):
             _manager, result = self._run(["list"], process=process)
 
@@ -1566,7 +1584,7 @@ class TestCdkCliMismatchHint:
         process = _FakePopenProcess(returncode=1, stdout=self._MISMATCH, stderr="")
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value=None),
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value=None),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value=None),
         ):
             _manager, result = self._run(["synth"], process=process)
 
@@ -1587,7 +1605,7 @@ class TestCdkCliMismatchHint:
         local_cli = str(StackManager(MagicMock()).project_root / "node_modules" / ".bin" / "cdk")
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value="2.1130.0"),
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value="2.1147.0"),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value="2.1147.0"),
         ):
             _manager, result = self._run(
                 ["deploy", "gco-us-east-1"],
@@ -1616,7 +1634,7 @@ class TestCdkCliMismatchHint:
     ):
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value=cli_version),
-            patch("cli.stacks._cdk_library_minimum_cli_version", return_value=minimum),
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version", return_value=minimum),
         ):
             self._run(
                 ["destroy", "gco-us-east-1"],
@@ -1629,7 +1647,7 @@ class TestCdkCliMismatchHint:
     def test_a_streamed_failure_whose_cli_version_is_unknown_skips_the_library(self, capsys):
         with (
             patch("cli.stacks.StackManager._cdk_cli_version", return_value=None),
-            patch("cli.stacks._cdk_library_minimum_cli_version") as minimum,
+            patch("cli.stacks.cdk_cli._cdk_library_minimum_cli_version") as minimum,
         ):
             self._run(
                 ["deploy", "gco-us-east-1"],
@@ -1657,7 +1675,7 @@ class TestCdkCliMismatchHint:
         from cli.stacks import StackManager
 
         completed = subprocess.CompletedProcess([], 0, stdout="2.1130.0 (build a7a40e0)\n")
-        with patch("cli.stacks.subprocess.run", return_value=completed) as run:
+        with patch("cli.stacks.cdk_cli.subprocess.run", return_value=completed) as run:
             assert StackManager._cdk_cli_version("/bin/cdk", {"PATH": "/bin"}) == "2.1130.0"
 
         assert run.call_args.args[0] == ["/bin/cdk", "--version"]
@@ -1683,7 +1701,7 @@ class TestCdkCliMismatchHint:
         from cli.stacks import StackManager
 
         kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {}
-        with patch("cli.stacks.subprocess.run", return_value=outcome, **kwargs):
+        with patch("cli.stacks.cdk_cli.subprocess.run", return_value=outcome, **kwargs):
             assert StackManager._cdk_cli_version("/bin/cdk", {}) is None
 
     def test_reads_the_minimum_cli_version_from_the_library(self):
@@ -1910,7 +1928,7 @@ class TestStackManagerOrchestrated:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -1940,7 +1958,7 @@ class TestStackManagerOrchestrated:
             "gco-us-west-2",
         ]
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks", return_value=stacks),
             patch.object(StackManager, "deploy", return_value=True) as mock_deploy,
         ):
@@ -1979,7 +1997,7 @@ class TestStackManagerOrchestrated:
             "gco-us-west-2",
         ]
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks", return_value=stacks),
             patch.object(StackManager, "deploy", return_value=True) as mock_deploy,
         ):
@@ -2041,7 +2059,7 @@ class TestStackManagerOrchestrated:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2077,7 +2095,7 @@ class TestStackManagerOrchestrated:
             completed.append((name, success))
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2112,7 +2130,7 @@ class TestStackManagerOrchestrated:
         config.project_name = "gco"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2157,7 +2175,7 @@ class TestStackManagerOrchestrated:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_ensure_lambda_build"),
@@ -2278,7 +2296,7 @@ class TestParallelDeployment:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
             patch("shutil.rmtree"),  # Mock cleanup
@@ -2330,7 +2348,7 @@ class TestParallelDeployment:
             return list(stacks), []
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks", return_value=stacks),
             patch.object(StackManager, "deploy", return_value=True),
             patch.object(StackManager, "_deploy_stacks_parallel", side_effect=deploy_batch),
@@ -2416,7 +2434,7 @@ class TestParallelDeployment:
             return stack_name != "gco-us-west-2"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
             patch("shutil.rmtree"),
@@ -2447,7 +2465,7 @@ class TestParallelDeployment:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2552,7 +2570,7 @@ class TestParallelDeployment:
             return True
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
             patch("shutil.rmtree"),
@@ -2589,7 +2607,7 @@ class TestParallelDeployment:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -2612,7 +2630,7 @@ class TestParallelDeployment:
 
 
 # =============================================================================
-# Additional coverage tests for cli/stacks.py
+# Additional coverage tests for cli/stacks/
 # =============================================================================
 
 
@@ -2624,20 +2642,18 @@ class TestStackManagerContainerRuntimeExtended:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
         yield
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
 
     def test_detect_container_runtime_docker(self):
         """Test container runtime detection finds docker."""
         from cli.stacks import _detect_container_runtime
 
         with (
-            patch("cli.stacks.os.environ.get", return_value=None),
-            patch("cli.stacks.shutil.which", return_value="/usr/bin/docker"),
-            patch("cli.stacks.subprocess.run") as mock_run,
+            patch("cli._container_runtime.os.environ.get", return_value=None),
+            patch("cli._container_runtime.shutil.which", return_value="/usr/bin/docker"),
+            patch("cli._container_runtime.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
             runtime = _detect_container_runtime()
@@ -2655,9 +2671,9 @@ class TestStackManagerContainerRuntimeExtended:
             return None
 
         with (
-            patch("cli.stacks.os.environ.get", return_value=None),
-            patch("cli.stacks.shutil.which", side_effect=which_side_effect),
-            patch("cli.stacks.subprocess.run") as mock_run,
+            patch("cli._container_runtime.os.environ.get", return_value=None),
+            patch("cli._container_runtime.shutil.which", side_effect=which_side_effect),
+            patch("cli._container_runtime.subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)
             runtime = _detect_container_runtime()
@@ -2683,8 +2699,8 @@ class TestStackManagerDeploymentExtended:
         (tmp_path / "cdk.json").write_text('{"app": "python app.py"}')
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value=None),
-            patch("cli.stacks.subprocess.run") as mock_run,
+            patch("cli.stacks.deploy._detect_container_runtime", return_value=None),
+            patch("cli.stacks.cdk_cli.subprocess.run") as mock_run,
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "ensure_bootstrapped", return_value=True),
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
@@ -2768,7 +2784,7 @@ class TestStackDeploymentOrderExtended:
 
 
 # =============================================================================
-# Additional coverage tests for uncovered lines in cli/stacks.py
+# Additional coverage tests for uncovered lines in cli/stacks/
 # =============================================================================
 
 
@@ -3288,6 +3304,7 @@ class TestBuildLambdaPackages:
         source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
         source_dir.mkdir(parents=True)
         (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "eks_bearer_token.py").write_text("# token")
         (source_dir / "requirements.txt").write_text("pyyaml\n")
         (tmp_path / "requirements-lock.txt").write_text("pyyaml==6.0.3\n")
         manifests = source_dir / "manifests"
@@ -3306,6 +3323,7 @@ class TestBuildLambdaPackages:
         build_dir = tmp_path / "lambda" / "kubectl-applier-simple-build"
         assert build_dir.exists()
         assert (build_dir / "handler.py").read_text() == "# handler"
+        assert (build_dir / "eks_bearer_token.py").read_text() == "# token"
         assert (build_dir / "manifests" / "01-test.yaml").exists()
         mock_run.assert_called_once()
 
@@ -3316,6 +3334,7 @@ class TestBuildLambdaPackages:
         source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
         (source_dir / "manifests").mkdir(parents=True)
         (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "eks_bearer_token.py").write_text("# token")
         (source_dir / "requirements.txt").write_text("PyYAML==6.0.3\n")
         lock = tmp_path / "requirements-lock.txt"
         lock.write_text("pyyaml==6.0.3\n")
@@ -3359,6 +3378,99 @@ class TestBuildLambdaPackages:
         mock_run.assert_not_called()
         assert not (tmp_path / "lambda" / "kubectl-applier-simple-build").exists()
 
+    @staticmethod
+    def _kubectl_source(tmp_path, *, token: bool = True):
+        from cli.stacks import StackManager
+
+        source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
+        (source_dir / "manifests").mkdir(parents=True)
+        (source_dir / "manifests" / "01-test.yaml").write_text("kind: Test")
+        (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "requirements.txt").write_text("PyYAML==6.0.3\n")
+        if token:
+            (source_dir / "eks_bearer_token.py").write_text("# token")
+        (tmp_path / "requirements-lock.txt").write_text("pyyaml==6.0.3\n")
+        manager = StackManager.__new__(StackManager)
+        manager.project_root = tmp_path
+        return manager, source_dir, tmp_path / "lambda" / "kubectl-applier-simple-build"
+
+    @staticmethod
+    def _v9_4_0_finds_fresh(source_dir, build_dir) -> bool:
+        """The kubectl completion check of v9.4.0, which digests only these inputs."""
+        import cli.stacks as stacks_module
+
+        manifest = stacks_module._read_build_manifest(build_dir)
+        inputs = stacks_module._asset_input_digests(
+            source_dir,
+            source_inputs=("handler.py", "requirements.txt", "manifests"),
+            project_inputs=("requirements-lock.txt",),
+        )
+        return (
+            manifest is not None
+            and inputs is not None
+            and manifest.get("schema_version") == 1
+            and manifest.get("source_digest") == inputs.source
+            and manifest.get("project_digest") == inputs.project
+            and manifest.get("build_digest") == stacks_module._asset_tree_digest(build_dir)
+            and stacks_module._asset_tree_is_world_readable(build_dir)
+        )
+
+    def test_the_token_module_is_packaged_and_tracked_apart_from_the_source_digest(self, tmp_path):
+        """gco upgrade runs the earlier release's CLI before this release's app.
+
+        Both prepare the package, so each must find the other's build current.
+        v9.4.0 digests handler.py, requirements.txt and manifests; the package
+        now also carries eks_bearer_token.py, which is compared as a copy
+        instead of digested. An edit to it, or a v9.4.0 build without it, is
+        stale here, and every build this release publishes is current for
+        v9.4.0.
+        """
+        import cli.stacks as stacks_module
+
+        manager, source_dir, build_dir = self._kubectl_source(tmp_path)
+        with patch("subprocess.run", return_value=MagicMock(returncode=0)) as mock_run:
+            manager._build_kubectl_lambda()
+            assert (build_dir / "eks_bearer_token.py").read_text() == "# token"
+            assert manager._kubectl_build_is_fresh(source_dir, build_dir)
+            assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+
+            (source_dir / "eks_bearer_token.py").write_text("# token, edited")
+            assert not manager._kubectl_build_is_fresh(source_dir, build_dir)
+            manager._build_kubectl_lambda()
+            assert (build_dir / "eks_bearer_token.py").read_text() == "# token, edited"
+            assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+
+            # Publish the build again as v9.4.0 does: no copy of the module.
+            (build_dir / "eks_bearer_token.py").unlink()
+            (build_dir / stacks_module._LAMBDA_BUILD_MANIFEST).unlink()
+            inputs = stacks_module._asset_input_digests(
+                source_dir,
+                source_inputs=stacks_module._KUBECTL_CDK_ASSET.source_inputs,
+                project_inputs=stacks_module._KUBECTL_CDK_ASSET.project_inputs,
+            )
+            assert inputs is not None
+            stacks_module._write_build_manifest(build_dir, inputs.source, inputs.project)
+            assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+            assert not manager._kubectl_build_is_fresh(source_dir, build_dir)
+            manager._build_kubectl_lambda()
+            manager._build_kubectl_lambda()  # current now: nothing to install
+
+        assert mock_run.call_count == 3
+        assert manager._kubectl_build_is_fresh(source_dir, build_dir)
+        assert self._v9_4_0_finds_fresh(source_dir, build_dir)
+
+    def test_a_missing_token_module_fails_the_build(self, tmp_path):
+        """The handler imports it, so a package without it would fail at its first call."""
+        manager, _source_dir, build_dir = self._kubectl_source(tmp_path, token=False)
+
+        with (
+            patch("subprocess.run") as mock_run,
+            pytest.raises(RuntimeError, match="source inputs are incomplete or unreadable"),
+        ):
+            manager._build_kubectl_lambda()
+        mock_run.assert_not_called()
+        assert not build_dir.exists()
+
     def test_skips_when_source_missing(self, tmp_path):
         from cli.stacks import StackManager
 
@@ -3392,6 +3504,7 @@ class TestBuildLambdaPackages:
         source_dir = tmp_path / "lambda" / "kubectl-applier-simple"
         source_dir.mkdir(parents=True)
         (source_dir / "handler.py").write_text("# handler")
+        (source_dir / "eks_bearer_token.py").write_text("# token")
         (source_dir / "requirements.txt").write_text("pyyaml\n")
         (tmp_path / "requirements-lock.txt").write_text("pyyaml==6.0.3\n")
         manifests = source_dir / "manifests"
@@ -3631,7 +3744,7 @@ class TestStackManagerDeployWithOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_sync_lambda_sources"),
         ):
@@ -3663,7 +3776,7 @@ class TestStackManagerDeployWithOptions:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_sync_lambda_sources"),
         ):
@@ -3974,8 +4087,8 @@ class TestRemoveApiGatewayAnalyticsDependency:
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=True),
             patch.object(StackManager, "_api_gateway_imports_from_analytics", return_value=True),
             patch.object(StackManager, "deploy", return_value=False),
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-            patch("cli.stacks.update_analytics_config"),
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+            patch("cli.stacks.destroy.update_analytics_config"),
         ):
             manager = StackManager(config)
             result = manager._remove_api_gateway_analytics_dependency()
@@ -4001,8 +4114,8 @@ class TestRemoveApiGatewayAnalyticsDependency:
                 side_effect=lambda: next(import_results),
             ),
             patch.object(StackManager, "deploy", return_value=False),
-            patch("cli.stacks.get_analytics_config", return_value={"enabled": True}),
-            patch("cli.stacks.update_analytics_config"),
+            patch("cli.stacks.destroy.get_analytics_config", return_value={"enabled": True}),
+            patch("cli.stacks.destroy.update_analytics_config"),
         ):
             manager = StackManager(config)
             result = manager._remove_api_gateway_analytics_dependency()
@@ -4123,7 +4236,7 @@ class TestStackManagerDeployAnalyticsAutoApiGateway:
         config.api_gateway_region = "us-east-2"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-2"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
@@ -4152,7 +4265,7 @@ class TestStackManagerDeployAnalyticsAutoApiGateway:
         config.api_gateway_region = "us-east-2"
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "_get_deploy_region", return_value="us-east-1"),
             patch.object(StackManager, "_run_cdk") as mock_run,
             patch.object(StackManager, "_check_and_fix_stuck_stack"),
@@ -4182,7 +4295,7 @@ class TestStackManagerOrchestratedParallel:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -4242,7 +4355,7 @@ class TestStackManagerOrchestratedParallel:
         config = MagicMock()
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "deploy") as mock_deploy,
         ):
@@ -4429,11 +4542,9 @@ class TestContainerRuntimeDetectionExtended:
         """Reset the container runtime cache before each test."""
         import cli.stacks as stacks_module
 
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
         yield
-        stacks_module._container_runtime_checked = False
-        stacks_module._container_runtime_cache = None
+        stacks_module.deploy._container_runtime_probe = None
 
     def test_detect_finch_when_docker_fails(self):
         """Test finch detection when docker command fails."""
@@ -4918,7 +5029,7 @@ class TestEksSgWatchdog:
             return t
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "destroy", return_value=True),
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=False),
@@ -4972,7 +5083,7 @@ class TestEksSgWatchdog:
             return t
 
         with (
-            patch("cli.stacks._detect_container_runtime", return_value="docker"),
+            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
             patch.object(StackManager, "list_stacks") as mock_list,
             patch.object(StackManager, "destroy", return_value=True),
             patch.object(StackManager, "_stack_exists_in_cloudformation", return_value=False),

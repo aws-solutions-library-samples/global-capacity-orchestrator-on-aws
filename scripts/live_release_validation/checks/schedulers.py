@@ -44,7 +44,7 @@ OPTIONAL_SCHEDULERS: tuple[str, ...] = ("yunikorn", "slurm")
 def effective_scheduler_enablement(ctx: RunContext) -> dict[str, dict[str, Any]]:
     """Resolve every probed scheduler's effective enablement and its source.
 
-    Mirrors ``gco.stacks.regional_stack._helm_chart_enabled`` semantics for
+    Mirrors ``gco.stacks.regional.helm_values._helm_chart_enabled`` semantics for
     the probed keys: a run override wins, then the cdk.json toggle, and a
     missing key defaults to enabled (the historical chart_map behavior). The
     toggle is read strictly, with the stacks' own
@@ -55,7 +55,7 @@ def effective_scheduler_enablement(ctx: RunContext) -> dict[str, dict[str, Any]]
         ConfigValidationError: If a probed scheduler's ``enabled`` is neither
             a JSON boolean nor the string ``"true"``.
     """
-    # The config loader imports the CDK library; only this read needs it.
+    # Imported here because only this read needs the config loader.
     from gco.config.config_loader import read_block_flag
 
     helm_config = ctx.cdk_context.get("helm")

@@ -11,11 +11,12 @@ CI/CD workflow definitions that run on every push, non-draft pull request, or on
 
 ## Primary Workflows
 
-Six primary workflows run on every push to `main` and every pull request that is not a draft. Draft PRs skip every job until they are marked ready for review — see [Draft pull requests](../CI.md#draft-pull-requests).
+Six primary workflows run on every push to `main` and every pull request that is not a draft.
+Draft PRs skip every job until they are marked ready for review — see [Draft pull requests](../CI.md#draft-pull-requests).
 
 | File | Badge | Description |
 |------|-------|-------------|
-| `unit-tests.yml` | Unit Tests | three dynamically balanced pytest shards with one stable combined-coverage gate (exact 100% line + branch floor), explicit offline accelerator catalog/NodePool/watch-list validation, BATS shell tests, [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) synth, config matrix, cdk-nag compliance, locked Linux installs, lockfile freshness, CLI smoke, and autopilot smoke |
+| `unit-tests.yml` | Unit Tests | dynamically balanced pytest shards with one stable combined-coverage gate (exact 100% line + branch floor), explicit offline accelerator catalog/NodePool/watch-list validation, BATS shell tests, [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) synth, config matrix, cdk-nag compliance, locked Linux installs, lockfile freshness, CLI smoke, autopilot smoke, and the [upgrade compatibility](../CI.md#upgrade-compatibility) check against the newest release |
 | `inference-streaming-proxy.yml` | — | Native Node.js 24 tests for the inference streaming [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) with exact 100% line/function/branch gates; renders the lcov tracefile into the HTML report `pages.yml` serves at `/nodejs-coverage/` |
 | `floci-tests.yml` | Floci Tests | Emulated-AWS layer ([Floci](https://github.com/floci-io/floci), digest-pinned service container, zero AWS credentials): production stores/queues/secrets/S3/CloudFormation code issuing real SDK requests against the emulator, plus the live-validation harness E2E through `gco release validate --emulator-endpoint` (verified emulator opt-in, full preflight incl. `cdk list` over the real cloud assembly, baseline capture, negative account-mismatch proof). See `docs/FLOCI_TESTING.md` |
 | `integration-tests.yml` | Integration Tests | Dockerfile builds + functional container tests (uvloop + httptools fast-path assertion for the uvicorn images, pod-equivalent boot, HTTP probe/auth contracts, SIGTERM shutdown, queue-processor exit codes against the Floci SQS emulator), dev-container smoke (pinned toolchain incl. uv/uvx + all three engine plans/configs + persisted Codex lazy install), kind cluster E2E with Calico and Metrics Server (5 service deployments, inference-proxy HPA `ScalingActive`, RBAC enforcement, NetworkPolicy blocking, ResourceQuota, PDB validation, server-side dry-run of the rendered vLLM/SGLang inference Deployments), kind cost pipeline (real cost-monitor against the pinned OpenCost + kube-prometheus-stack charts with Floci as the report bucket: data probe, ad-hoc Parquet report read back and column-checked, label-scoped OpenCost egress), K8s manifest validation, Lambda import checks, MCP server tests |
@@ -24,7 +25,8 @@ Six primary workflows run on every push to `main` and every pull request that is
 
 ## Satellite Workflows
 
-Eight workflows sit outside the four badged gates above. Most are schedule- or dispatch-driven; `mooncake-image.yml` also runs on push and PR but is a narrow, feature-specific contract test rather than a headline gate.
+Eight satellite workflows sit outside the primary workflows above.
+Most are schedule- or dispatch-driven; `mooncake-image.yml` also runs on push and PR but is a narrow, feature-specific contract test rather than a headline gate.
 
 | File | Trigger | Description |
 |------|---------|-------------|
@@ -37,7 +39,12 @@ Eight workflows sit outside the four badged gates above. Most are schedule- or d
 | `pr-type-label.yml` | `pull_request` (`opened`, `edited`, `reopened`, `ready_for_review`, `synchronize`) | Sync a pull request's type label to the "Type of change" box its author ticked, so `.github/release.yml` can group the generated notes without a second step anyone has to remember — v6.5.0 and v6.5.1 both shipped with every entry in "Other changes" for want of a label. Only the nine type labels are touched; ticking nothing is a no-op rather than a strip. Uses `pull_request`, never `pull_request_target`, and the body is fetched by the script through `gh` rather than interpolated into a `run:` script, so fork PRs get a read-only token and the job is skipped for them — fork contributions need the label applied at review time. A second job, `pr:live-validation-label`, runs `apply_live_validation_label.py` to add `live-validation-required` when the PR changes a deployed path (Dependabot PRs are skipped; the `runtime` group labels itself) |
 | `grafana-dashboards.yml` | `push`: `main`, PR, manual | Prove the exact Grafana image the pinned kube-prometheus-stack chart ships accepts the curated dashboard ConfigMaps: extract the payloads, resolve the image via `helm template` at the `charts.yaml` pin, boot it with sidecar-shaped file provisioning, and require every uid to answer with `meta.provisioned=true` and an error-free provisioning log. Not paths-filtered: its `gate:grafana-dashboards` job is a required check, and a filtered workflow never reports on a PR outside its paths |
 
-Every PR-triggered workflow except `pr-type-label.yml` ends in a `gate:<file>` job that `needs` every other job in the file and runs `../scripts/verify_gate_needs.py` under `always()`. Branch protection on `main` requires only those eight gates, so a job can be added, renamed or re-sharded without a ruleset edit — see [Required checks](../CI.md#required-checks).
+Every PR-triggered workflow except `pr-type-label.yml` ends in a `gate:<file>` job that `needs` every other job in the file and runs `../scripts/verify_gate_needs.py` under `always()`.
+Branch protection on `main` requires only those eight gates, so a job can be added, renamed or re-sharded without a ruleset edit — see [Required checks](../CI.md#required-checks).
+
+On pull requests, a `changes` job at the top of `unit-tests.yml`, `integration-tests.yml`, `floci-tests.yml`, `security.yml`, `mooncake-image.yml` and `grafana-dashboards.yml` classifies the changed paths, and the jobs their change cannot affect skip (a documentation-only pull request skips the image, kind, CDK and emulator jobs).
+The gate accepts only those skips; pushes and dispatched runs run everything.
+See [Path filters](../CI.md#path-filters).
 
 The accelerator check deliberately has two tiers: `unit-tests.yml` runs only the
 checked-in deterministic validator, while `deps-scan.yml` adds sequential,
@@ -56,6 +63,8 @@ failing the scheduled workflow.
 2. Set `permissions:` to the minimum required (default: `contents: read`)
 3. Add `concurrency` with `cancel-in-progress: true` for PR workflows
 4. For a PR workflow, add `types: [opened, synchronize, reopened, ready_for_review]` and gate **every** job on `github.event_name != 'pull_request' || github.event.pull_request.draft == false`, then add the file to `tests/test_workflow_draft_pr_gating_contract.py`
-5. For a PR workflow, end the file with a `gate-<file>` job named `gate:<file>` that `needs` every other job (alphabetically), carries the `always()` + draft-clause `if:`, and runs `../scripts/verify_gate_needs.py` — copy one from a sibling workflow; then add the file to `release.yml`'s dispatch list, the inventory in `tests/test_workflow_gate_contract.py`, the *Required checks* table in `../CI.md`, and the new `gate:<file>` context to the `main` ruleset. Never add a `paths` filter to a gated workflow
+5. For a PR workflow, end the file with a `gate-<file>` job named `gate:<file>` that `needs` every other job (alphabetically), carries the `always()` + draft-clause `if:`, and runs `../scripts/verify_gate_needs.py` — copy one from a sibling workflow;
+   then add the file to `release.yml`'s dispatch list, the inventory in `tests/test_workflow_gate_contract.py`, the *Required checks* table in `../CI.md`, and the new `gate:<file>` context to the `main` ruleset.
+   Never add a `paths` filter to a gated workflow; to skip a job on some pull requests, give it a [path filter](../CI.md#path-filters) instead
 6. Set `timeout-minutes` on every job
 7. Document the workflow in `../CI.md`

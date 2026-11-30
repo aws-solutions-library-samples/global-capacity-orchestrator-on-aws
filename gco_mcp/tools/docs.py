@@ -12,9 +12,9 @@ score descending then name ascending so callers iterating with ``limit`` always
 see a stable ordering.
 """
 
-from audit import audit_logged
-from resources.docs import DOC_METADATA, PACKAGE_DOC_METADATA, ROOT_DOC_METADATA
-from server import mcp
+from ..audit import audit_logged
+from ..resources.docs import DOC_METADATA, PACKAGE_DOC_METADATA, ROOT_DOC_METADATA
+from ..server import mcp
 
 
 def _catalog() -> dict[str, dict[str, str | list[str]]]:

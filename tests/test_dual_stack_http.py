@@ -1,4 +1,12 @@
-"""Tests for cli/_dual_stack_http.py: HTTPS connects that survive a broken IPv6 path.
+"""Tests for cli/_dual_stack_http.py: HTTPS connects that survive a broken IPv6
+path. `cli/_dual_stack_http` — the HTTPS connect the API client uses now that
+the GCO APIs are dual-stack by default. Pins that address families alternate
+(RFC 8305, section 4), that every address but the last gets
+`ADDRESS_ATTEMPT_SECONDS` while the last and the TLS handshake keep the whole
+connect timeout (a network that drops IPv6 cost a dual-stack host one 30-second
+timeout per IPv6 address), that a kernel without IPv6 moves on to IPv4, that
+failures map to urllib3's own `NameResolutionError`, `ConnectTimeoutError` and
+`NewConnectionError`, and that only `https://` pools use the connection.
 
 The GCO APIs are dual-stack by default, so their host names resolve to IPv6
 and IPv4 addresses. urllib3 tries the addresses in ``getaddrinfo`` order with

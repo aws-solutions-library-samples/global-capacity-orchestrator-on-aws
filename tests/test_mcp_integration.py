@@ -1,5 +1,11 @@
 """
 Integration tests for the MCP server through the FastMCP protocol layer.
+End-to-end MCP protocol tests via FastMCP `Client` — tool discovery, tool call
+round trips, resource reading, schema validation, stdio subprocess transport.
+The `test_list_tools_returns_all_registered_tools` test asserts against
+`mcp._list_tools()` (the underlying registry) rather than the public
+`client.list_tools()` so the BM25 catalog-replacement transform doesn't hide
+real tools from the assertion.
 
 Unlike test_mcp_server.py which mocks subprocess.run, this suite runs
 the real FastMCP server end-to-end via two transports: an in-process
@@ -17,10 +23,7 @@ from unittest.mock import patch
 
 import pytest
 
-# Ensure gco_mcp/ is importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "gco_mcp"))
-
-import run_mcp
+import gco_mcp.run_mcp as run_mcp
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -90,7 +93,7 @@ class TestMCPProtocolTools:
         from fastmcp import Client
 
         async with Client(run_mcp.mcp) as client:
-            with patch("cli_runner._run_cli", return_value='{"status": "ok"}'):
+            with patch("gco_mcp.cli_runner._run_cli", return_value='{"status": "ok"}'):
                 result = await client.call_tool("list_stacks", {}, raise_on_error=False)
                 assert result is not None
                 text = result.content[0].text if result.content else ""
@@ -103,7 +106,7 @@ class TestMCPProtocolTools:
         from fastmcp import Client
 
         async with Client(run_mcp.mcp) as client:
-            with patch("cli_runner._run_cli") as mock_cli:
+            with patch("gco_mcp.cli_runner._run_cli") as mock_cli:
                 mock_cli.return_value = '{"region": "us-east-1"}'
                 await client.call_tool(
                     "check_capacity",
@@ -123,7 +126,7 @@ class TestMCPProtocolTools:
         from fastmcp import Client
 
         async with Client(run_mcp.mcp) as client:
-            with patch("cli_runner._run_cli") as mock_cli:
+            with patch("gco_mcp.cli_runner._run_cli") as mock_cli:
                 mock_cli.return_value = '{"region": "us-west-2"}'
                 await client.call_tool(
                     "recommend_region",
@@ -154,7 +157,7 @@ class TestMCPProtocolTools:
         from fastmcp import Client
 
         async with Client(run_mcp.mcp) as client:
-            with patch("cli_runner._run_cli") as mock_cli:
+            with patch("gco_mcp.cli_runner._run_cli") as mock_cli:
                 mock_cli.return_value = '{"error": "Stack not found", "exit_code": 1}'
                 result = await client.call_tool(
                     "stack_status",
@@ -171,7 +174,7 @@ class TestMCPProtocolTools:
         from fastmcp import Client
 
         async with Client(run_mcp.mcp) as client:
-            with patch("cli_runner._run_cli") as mock_cli:
+            with patch("gco_mcp.cli_runner._run_cli") as mock_cli:
                 mock_cli.return_value = '{"prices": []}'
                 await client.call_tool(
                     "spot_prices",
@@ -190,7 +193,7 @@ class TestMCPProtocolTools:
         from fastmcp import Client
 
         async with Client(run_mcp.mcp) as client:
-            with patch("cli_runner._run_cli") as mock_cli:
+            with patch("gco_mcp.cli_runner._run_cli") as mock_cli:
                 mock_cli.return_value = '{"regions": []}'
                 await client.call_tool("capacity_status", {}, raise_on_error=False)
                 args = mock_cli.call_args[0]

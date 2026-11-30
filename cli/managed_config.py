@@ -17,8 +17,8 @@ every mutation flows through one engine that guarantees:
 - **Idempotency**: re-adding a present value or removing an absent one is a
   reported no-op — no bytes are written, no timestamps churn.
 - **Atomicity**: writes go through the same tmp-file + ``os.replace`` dance
-  as the feature toggles in ``cli/stacks.py``, preserving the file mode, so a
-  crash can never leave a torn file.
+  as the feature toggles in ``cli/stacks/feature_toggles.py``, preserving the
+  file mode, so a crash can never leave a torn file.
 - **Auditability**: every mutation attempt logs a structured line on the
   ``gco.cli.managed_config`` logger; MCP exposure adds ``@audit_logged`` on
   top of that.
@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from gco.cdk_json_paths import nearest_cdk_json
 from gco.stacks.constants import (
     validated_deployment_partition,
     validated_regional_deployment_regions,
@@ -50,7 +51,6 @@ from gco.stacks.constants import (
 from .stacks import (
     ConfigMutationLockError,
     _atomic_write_bytes,
-    _find_cdk_json,
     serialize_cdk_json,
 )
 from .stacks import (
@@ -335,7 +335,7 @@ def _resolve_config_path(config_path: Path | str | None) -> Path:
         if not path.is_file():
             raise ManagedConfigError(f"config path {path} does not exist or is not a file")
         return path
-    found = _find_cdk_json()
+    found = nearest_cdk_json()
     if found is None:
         raise ManagedConfigError(
             "cdk.json not found in the current directory or any parent. "

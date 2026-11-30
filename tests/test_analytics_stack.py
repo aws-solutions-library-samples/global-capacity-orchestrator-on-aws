@@ -1,5 +1,28 @@
 """
-Tests for ``GCOAnalyticsStack``.
+Core CDK template assertions for `GCOAnalyticsStack` — SageMaker Studio domain,
+[EMR
+Serverless](https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/emr-serverless.html)
+Spark application, Cognito user pool + client + hosted domain,
+`Analytics_KMS_Key`, VPC (private subnets, NAT-only public subnets) + nine
+interface endpoints + S3 gateway endpoint, `Studio_EFS` + dedicated SG,
+`SageMaker_Execution_Role` grants (including the cross-region
+`Cluster_Shared_Bucket` policy resolved via `AwsCustomResource`,
+`ssm:GetParameter` on exactly the three cluster-shared parameters, and the
+Studio UI actions on this stack's domain only), the cleanup Lambda's policy
+(exactly the API calls its handler makes, each scoped to the domain,
+`Studio_EFS`, the Region or the VPC), and IAM / cdk-nag compliance. Also
+asserts the `canvas` sub-toggle attaches `AmazonSageMakerCanvasFullAccess` when
+on and not when off, and that the domain never carries
+`DefaultUserSettings.CanvasAppSettings` (CloudFormation takes it on neither the
+domain nor a user profile). The `Studio_EFS` file system policy lets any client
+mount, write and use root through a mount target, as Studio mounts without IAM
+authorization; one access point roots `/home` for uid 0, the presigned-URL
+Lambda mounts it from the private subnets, and its role has root through that
+access point only plus `elasticfilesystem:DescribeMountTargets` and the VPC
+network-interface grants; the cleanup Lambda leaves that access point to
+CloudFormation; and the `gco_live_validation_disable_efs_automatic_backups`
+flag turns the file system's automatic backups off (on otherwise, an
+unparseable flag failing the synth).
 
 This suite covers:
 

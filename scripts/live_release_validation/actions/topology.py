@@ -15,7 +15,7 @@ from ..checks.topology import (
     _queue_counts,
 )
 from ..constants import (
-    _HEALTHY_STACK_STATUSES,
+    HEALTHY_STACK_STATUSES,
 )
 from ..context import effective_kubernetes_version
 from ..inventory import (
@@ -23,8 +23,8 @@ from ..inventory import (
 )
 from ..models import RunContext, utc_now
 from ..ownership.stacks import (
-    _reconcile_stack_ownership,
     _record_stack_identity,
+    reconcile_stack_ownership,
 )
 
 
@@ -40,7 +40,7 @@ def _expected_kubernetes_version(ctx: RunContext) -> str:
 
 def action_topology(ctx: RunContext) -> dict[str, Any]:
     """Verify deterministic add-on convergence before stable API and data-plane health."""
-    _reconcile_stack_ownership(ctx)
+    reconcile_stack_ownership(ctx)
     stack_details: dict[str, Any] = {}
     target_stack_regions = ctx.checkpoint.state["target_stack_regions"]
     for stack_name, region in target_stack_regions.items():
@@ -48,10 +48,10 @@ def action_topology(ctx: RunContext) -> dict[str, Any]:
         if stack is None:
             raise RuntimeError(f"Expected deployed stack is absent: {stack_name} ({region})")
         _record_stack_identity(ctx, stack_name, str(region), stack)
-        if stack["status"] not in _HEALTHY_STACK_STATUSES:
+        if stack["status"] not in HEALTHY_STACK_STATUSES:
             raise RuntimeError(
                 f"Stack {stack_name} is {stack['status']}, expected one of "
-                f"{sorted(_HEALTHY_STACK_STATUSES)}"
+                f"{sorted(HEALTHY_STACK_STATUSES)}"
             )
         stack_details[stack_name] = stack
 

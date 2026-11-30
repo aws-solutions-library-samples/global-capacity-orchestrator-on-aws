@@ -1,4 +1,13 @@
-"""Behaviour of ``FleetData``'s actions: submissions, deletes, the queue, endpoints, hooks.
+"""Behaviour of ``FleetData``'s actions: submissions, deletes, the queue,
+endpoints, hooks. `FleetData`'s actions against autospecs of the boundaries
+they call: Job submission over REST and SQS (private copies of the manifests,
+empty options left out), retry and the uid-guarded delete, bulk cleanup (one
+aggregator call, or summed across every Region's bridge in regional API mode
+with each failure named), central-queue submit and cancel (the namespace and
+the Spot price gate validated before any request), endpoint changes (a change
+the registry refuses becomes a `DashboardError`), webhooks and templates. Names
+and IDs are encoded as one path segment and refused when they would climb the
+path.
 
 Every action the dashboard can take goes through ``cli.dashboard.data``,
 which hands it to the CLI's job and inference managers or posts it through

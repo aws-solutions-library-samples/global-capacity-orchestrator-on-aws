@@ -1,4 +1,6 @@
-"""Python base-image pins stay consistent across service containers and root images.
+"""Python base-image pins stay consistent across the service containers and the
+root images (`Dockerfile.dev` and `Dockerfile.dashboard`), all found through
+the image discovery in `gco/service_images.py`.
 
 The platform's service containers and the root images (the dev image and the
 dashboard image) all build from a single pinned
@@ -26,29 +28,31 @@ _ROOT_IMAGES = {"Dockerfile.dev", "Dockerfile.dashboard"}
 
 
 def _service_dockerfiles() -> list[Path]:
-    """The service container Dockerfiles plus every root image (dev, dashboard).
+    """The service container Dockerfile plus every root image (dev, dashboard).
 
     Both halves come from ``gco.service_images``, the discovery the image
-    builds use, so a future service or root ``Dockerfile.<name>`` is covered
-    the moment it lands. Container Lambdas build from the Lambda base image
-    and are left out (see above).
+    builds use, so a future root ``Dockerfile.<name>`` is covered the moment
+    it lands (a future service is a stage of the one service Dockerfile).
+    Container Lambdas build from the Lambda base image and are left out (see
+    above).
     """
-    files = [
+    files = {
         REPO_ROOT / build.dockerfile
         for build in discover_image_builds(REPO_ROOT)
         if not build.dockerfile.startswith("lambda/")
-    ]
-    return [f for f in files if f.is_file()]
+    }
+    return sorted(f for f in files if f.is_file())
 
 
 def test_service_dockerfiles_are_discovered():
-    """Sanity: discovery finds the root images and the known service Dockerfiles."""
+    """Sanity: discovery finds the root images and the service Dockerfile."""
     names = {f.name for f in _service_dockerfiles()}
     assert names >= _ROOT_IMAGES, f"root images missing from {sorted(names)}"
+    assert names - _ROOT_IMAGES == {"Dockerfile.service"}
     # cost-monitor, health-monitor, inference-monitor, inference-proxy,
-    # manifest-processor, and queue-processor.
-    service = names - _ROOT_IMAGES
-    assert len(service) >= 6, f"expected >=6 service Dockerfiles, found {service}"
+    # manifest-processor, and queue-processor all build from it.
+    services = [b for b in discover_image_builds(REPO_ROOT) if b.target]
+    assert len(services) >= 6, f"expected >=6 service images, found {services}"
 
 
 def test_all_service_dockerfiles_share_one_pinned_python_tag():

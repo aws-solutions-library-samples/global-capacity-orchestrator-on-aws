@@ -14,11 +14,12 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["cli", "cli.*", "gco", "gco.*", "gco_mcp", "gco_mcp.*"]
-# gco_mcp ships as a PEP 420 namespace package (no root __init__.py) so its
-# modules import each other bare (e.g. `from server import mcp`) off sys.path,
-# exactly as they did under the old mcp/ name; namespaces=true lets find()
-# still discover and package it.
-namespaces = true
+# Every shipped package is a regular package with an __init__.py, gco_mcp
+# included, so namespace discovery stays off: a directory that loses its
+# __init__.py drops out of the wheel instead of shipping as a namespace
+# package. Data-only directories (cli/dashboard/assets/) ride in
+# package-data below.
+namespaces = false
 
 [tool.setuptools.data-files]
 "share/gco" = ["cdk.json"]
@@ -29,6 +30,9 @@ namespaces = true
 # when the live EC2 lookup fails, so an installed gco answers the same way a
 # checkout does.
 "gco.config" = ["accelerator_catalog.json"]
+# The default container image pins (gco/stacks/default_images.py), which the
+# CLI's inference and storage defaults read at import.
+"gco.stacks" = ["default_images.json"]
 # The dashboard's offline world map (Natural Earth land outlines) and its
 # Streamlit theme, which Streamlit reads from beside the entrypoint (app.py).
 "cli.dashboard" = ["assets/*.json", ".streamlit/config.toml"]
@@ -98,10 +102,22 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Each version is written once for each way the project is installed
+# (tests/test_dependency_pin_consistency.py enforces these rules):
+#   * A base dependency is pinned in [project] dependencies only. Installing
+#     an extra installs the base dependencies too, so an extra names it bare.
+#   * Any other group installed with pip (`pip install -e ".[<group>]"`) pins
+#     each package it adds, because it can be installed on its own. When two
+#     such groups add the same package, both pin it to the same version.
+#   * The image-* groups are installed only with requirements-lock.txt as the
+#     constraints file, so they name their packages bare and the lock fixes
+#     the versions. A package that no other group names keeps one pin, in the
+#     first image group that lists it, so that regenerating the lock cannot
+#     move it.
 cdk = [
     "aws-cdk-lib==2.275.0",
     "cdk-nag==3.0.2",
-    "constructs==10.8.1",
+    "constructs",
 ]
 diagrams = [
     # Dependencies for ``diagrams/code_diagrams/generate.py``. Pinned to
@@ -121,8 +137,12 @@ diagrams = [
     "ruff==0.17.3",
 ]
 # Direct runtime roots for the six production service images. Their Dockerfiles
-# read exactly one group with Python 3.14's tomllib and use requirements-lock.txt
-# only as the shared transitive constraint; they never install the project extra.
+# read exactly one group with Python 3.14's tomllib and install it with
+# requirements-lock.txt as the constraints file, which fixes the version of
+# every package they install, direct or transitive; they never install the
+# project extra. So the groups list names only, and each version is the one
+# pinned elsewhere in this file. The exceptions are botocore, httptools and
+# starlette, which no other group names: image-health-monitor pins them.
 # The four uvicorn-served images also carry uvloop and httptools: uvicorn's
 # default ``loop="auto"`` / ``http="auto"`` selection picks them up whenever
 # they are importable, and the TLS sidecar (gco.services.tls_proxy, same
@@ -135,95 +155,95 @@ diagrams = [
 # (dockerfiles/runtime_smoke.py). The inference-monitor and queue-processor
 # images do not trace and ship none of it.
 image-health-monitor = [
-    "boto3==1.43.123",
+    "boto3",
     "botocore==1.43.123",
-    "fastapi==0.162.0",
+    "fastapi",
     "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "kubernetes==37.0.1",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
+    "httpx2",
+    "kubernetes",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
     "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "uvicorn",
+    "uvloop",
 ]
 image-manifest-processor = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "fastapi==0.162.0",
-    "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "kubernetes==37.0.1",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
-    "pydantic==2.14.2",
-    "pyyaml==6.0.3",
-    "requests==2.34.2",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "boto3",
+    "botocore",
+    "fastapi",
+    "httptools",
+    "httpx2",
+    "kubernetes",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
+    "pydantic",
+    "pyyaml",
+    "requests",
+    "starlette",
+    "uvicorn",
+    "uvloop",
 ]
 image-inference-proxy = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "fastapi==0.162.0",
-    "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "boto3",
+    "botocore",
+    "fastapi",
+    "httptools",
+    "httpx2",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
+    "starlette",
+    "uvicorn",
+    "uvloop",
 ]
 image-inference-monitor = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "kubernetes==37.0.1",
-    "prometheus-client==0.26.0",
-    "pyyaml==6.0.3",
+    "boto3",
+    "botocore",
+    "kubernetes",
+    "prometheus-client",
+    "pyyaml",
 ]
 image-queue-processor = [
-    "boto3==1.43.123",
-    "kubernetes==37.0.1",
-    "pyyaml==6.0.3",
+    "boto3",
+    "kubernetes",
+    "pyyaml",
 ]
 image-cost-monitor = [
-    "boto3==1.43.123",
-    "botocore==1.43.123",
-    "fastapi==0.162.0",
-    "httptools==0.9.0",
-    "httpx2==2.16.0",
-    "opentelemetry-api==1.45.2",
-    "opentelemetry-exporter-otlp-proto-common==1.45.2",
-    "opentelemetry-instrumentation-fastapi==0.66b2",
-    "opentelemetry-instrumentation-httpx==0.66b2",
-    "opentelemetry-proto==1.45.2",
-    "opentelemetry-sdk==1.45.2",
-    "prometheus-client==0.26.0",
-    "protobuf==7.36.2",
-    "pyarrow==26.0.0",
-    "pydantic==2.14.2",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
-    "uvloop==0.23.0",
+    "boto3",
+    "botocore",
+    "fastapi",
+    "httptools",
+    "httpx2",
+    "opentelemetry-api",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-proto",
+    "opentelemetry-sdk",
+    "prometheus-client",
+    "protobuf",
+    "pyarrow",
+    "pydantic",
+    "starlette",
+    "uvicorn",
+    "uvloop",
 ]
 # Optional metric-reader file formats. The readers in
 # gco_mcp/metric_readers/files.py lazy-import these and, when they are
@@ -262,9 +282,8 @@ dashboard = [
 mcp = [
     # Kept as an alias of the base ``fastmcp[tasks,code-mode]`` dependency
     # so the documented ``pip install -e ".[mcp]"`` install path keeps
-    # working. Pinned to match the base ``dependencies`` entry exactly to
-    # avoid resolver thrash.
-    "fastmcp[tasks,code-mode]==4.1.4",
+    # working. The base entry carries the version.
+    "fastmcp[tasks,code-mode]",
 ]
 lint = [
     "ruff==0.17.3",
@@ -274,8 +293,8 @@ typecheck = [
     "mypy==2.4.1",
     # gco/services/tls_proxy.py imports uvloop (which ships py.typed) for its
     # loop factory; without the wheel installed mypy would see ``Any`` and
-    # warn_return_any would reject the factory's return. Same pin as the
-    # image-* groups.
+    # warn_return_any would reject the factory's return. This is the pin the
+    # image-* groups install through the lock.
     "uvloop==0.23.0",
     "types-requests==2.33.0.20261030",
     "types-PyYAML==6.0.12.20261030",
@@ -385,6 +404,11 @@ exclude = [
 # tests/test_mooncake_pd_proxy_transport.py parses it with the 3.12 grammar.
 [tool.ruff.per-file-target-version]
 "gco/services/mooncake_pd_proxy.py" = "py312"
+# The dependency scan runs the version-pin check with whatever python3 is on
+# PATH (the BATS shards' distribution Python, a contributor's `gco deps scan`),
+# whose floor is 3.11 (tomllib), so the file keeps to that grammar.
+# tests/test_check_version_pins.py parses it with the 3.11 grammar.
+".github/scripts/check_version_pins.py" = "py311"
 
 [tool.ruff.lint]
 select = [
@@ -419,6 +443,12 @@ select = [
     # datetime carries a tzinfo. A test that needs a naive value to exercise a
     # naive-input branch says so with a per-line noqa.
     "DTZ",      # flake8-datetimez
+    # A ratchet, not a style rule: no new function may exceed the McCabe limit
+    # in [tool.ruff.lint.mccabe]. The functions already above it carry
+    # `# noqa: C901 - predates the complexity limit` (RUF100 fails that noqa
+    # once a refactor brings its function under the limit), or sit in a file
+    # exempted below. CONTRIBUTING.md ("Complexity limit") has the rule.
+    "C901",     # mccabe: function too complex
 ]
 ignore = [
     "E501",   # line too long (handled by ruff format)
@@ -440,6 +470,13 @@ allowed-confusables = ["–", "×", "ℹ"]
 [tool.ruff.lint.isort]
 known-first-party = ["gco", "cli"]
 
+[tool.ruff.lint.mccabe]
+# When the rule arrived, 367 functions were above ruff's default of 10, 56
+# above 20 and 27 above 25. At 25 the grandfathered set is small enough to
+# list, and lowering the limit later is a one-line change plus the new noqa
+# comments it calls for.
+max-complexity = 25
+
 [tool.ruff.lint.per-file-ignores]
 # RUF012 (mutable class default) guards production classes against shared
 # state between instances. Test classes are pytest containers that are never
@@ -448,6 +485,14 @@ known-first-party = ["gco", "cli"]
 # is not in the enabled set, so it needs no exemption.
 "tests/*" = ["ARG", "RUF012"]
 "lambda/*" = ["ARG"]
+# C901 per file, not per function, where a `# noqa` comment would change a
+# deployed artifact (a Lambda bundle or a service image).
+# tests/test_complexity_ratchet.py holds each file to exactly the functions
+# listed here, so the exemption covers no new function.
+#   kubectl-applier-simple: plan_manifests, apply_manifests, _resource_readiness_failure
+#   helm-installer: _validate_resource_readiness, lambda_handler
+"lambda/kubectl-applier-simple/handler.py" = ["C901"]
+"lambda/helm-installer/handler.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.14"
@@ -480,18 +525,6 @@ strict_equality = true
 extra_checks = true
 warn_redundant_casts = true
 warn_unused_ignores = true
-# gco_mcp ships as a PEP 420 namespace package whose modules import each other
-# bare off sys.path (`from server import mcp`, `from mission.state import ...`),
-# so `mission`, `server`, and `cli_runner` are top-level modules that only
-# resolve when gco_mcp/ is on the search path. Without this, the result of a
-# mypy run depends on which paths you pass it: CI's
-# `mypy gco/ cli/ gco_mcp/ scripts/` resolves them to real types and is clean,
-# while a narrower `mypy cli/` leaves them Any and reports four *spurious*
-# unused-ignore/no-any-return errors in cli/commands/swarm_cmd.py — whose
-# `type: ignore[arg-type]` comments are in fact required. Pinning the path here
-# makes every invocation agree with CI, so nobody "fixes" a real suppression
-# and breaks the build.
-mypy_path = "gco_mcp"
 # Ignore missing imports from untyped third-party libraries (boto3, aws_cdk,
 # etc. don't ship type stubs we can rely on). This is NOT a license to skip
 # annotating our own code — it only suppresses errors from imports.
@@ -523,17 +556,6 @@ exclude = [
     "lambda/kubectl-applier-simple-build",
     "lambda/helm-installer-build",
 ]
-
-# gco_mcp is checked under its bare on-disk module names (see mypy_path above).
-# scripts/mcp_install_smoke.py deliberately imports the *installed* package by
-# its dotted name (`import gco_mcp.cli_runner`) — that is the whole point of
-# the smoke test. Following that spelling would load the same files a second
-# time under a second name and abort with "Source file found twice under
-# different module names", so the dotted spelling is treated as opaque here;
-# the modules themselves are still fully checked via their bare names.
-[[tool.mypy.overrides]]
-module = "gco_mcp.*"
-follow_imports = "skip"
 
 
 # gco/stacks/ is type-checked separately by lint:mypy:stacks (with CDK
@@ -657,9 +679,13 @@ omit = [
     "lambda/*-build/*",
     # Byte-identical copies of the shared Lambda sources (kept in lockstep by
     # tests/test_lambda_shared_sources.py). Only the canonical file counts:
-    # lambda/proxy-shared/proxy_utils.py and lambda/tls-shared/backend_tls.py.
+    # lambda/proxy-shared/proxy_utils.py, lambda/tls-shared/backend_tls.py and
+    # gco/eks_bearer_token.py.
     "lambda/api-gateway-proxy/backend_tls.py",
     "lambda/api-gateway-proxy/proxy_utils.py",
+    "lambda/ga-registration/eks_bearer_token.py",
+    "lambda/helm-installer/eks_bearer_token.py",
+    "lambda/kubectl-applier-simple/eks_bearer_token.py",
     "lambda/regional-api-proxy/backend_tls.py",
     "lambda/regional-api-proxy/proxy_utils.py",
     "lambda/proxy-shared/backend_tls.py",

@@ -1,4 +1,13 @@
-"""A health status without a cluster reading reports no utilization.
+"""A health status without a cluster reading (`gco/models/health_models.py`,
+`gco/services/health_api.py`, `gco/services/metrics_publisher.py`): its
+utilization, active Jobs and pending pods are None together (a partial reading
+or a healthy status without one is refused), it is never healthy and violates
+no threshold, `GET /api/v1/metrics` serves every utilization value and
+`active_jobs` as null, the background loop publishes only its health (no zeros
+reach the utilization metrics, where `gco capacity` read them as an idle
+Region), a reading publishes its GPU counts as `ClusterGpuAllocatable` and
+`ClusterGpuRequested`, and the monitor's own loop prints that it has no
+reading.
 
 When the health monitor's cluster reads fail and no recent reading can stand
 in, it reports ``unhealthy`` with the failed read named. Its utilization,

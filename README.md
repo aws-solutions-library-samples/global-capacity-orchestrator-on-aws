@@ -42,24 +42,34 @@
 
 </div>
 
-**Global Capacity Orchestrator (GCO)** runs accelerated workloads — LLM training and inference, batch ML, HPC — on [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) clusters in as many AWS Regions as you configure, behind one [IAM](https://aws.amazon.com/iam/)-authenticated [API](docs/API.md), [CLI](docs/CLI.md) and [MCP server](gco_mcp/README.md). It finds where NVIDIA GPU, [Trainium](https://aws.amazon.com/ai/machine-learning/trainium/), [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) and CPU capacity actually is, places jobs there, and serves inference endpoints with automatic cross-Region failover. [AWS Parallel Computing Service](docs/PCS.md) (Slurm) and [Amazon SageMaker HyperPod](docs/HYPERPOD.md) are available as optional additional compute backends.
+**Global Capacity Orchestrator (GCO)** runs accelerated workloads — LLM training and inference, batch ML, HPC — on [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) clusters in as many AWS Regions as you configure, behind one [IAM](https://aws.amazon.com/iam/)-authenticated [API](docs/API.md), [CLI](docs/CLI.md) and [MCP server](gco_mcp/README.md).
+It finds where NVIDIA GPU, [Trainium](https://aws.amazon.com/ai/machine-learning/trainium/), [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) and CPU capacity actually is, places jobs there, and serves inference endpoints with automatic cross-Region failover.
+[AWS Parallel Computing Service](docs/PCS.md) (Slurm) and [Amazon SageMaker HyperPod](docs/HYPERPOD.md) are available as optional additional compute backends.
 
-**In production:** Manifold Bio held **4,540 GPUs at once across nine AWS Regions** through GCO, and its protein design campaigns now finish in about a week instead of a month. [See the numbers](#in-production-at-manifold-bio).
+**In production:** Manifold Bio held **4,540 GPUs at once across nine AWS Regions** through GCO, and its protein design campaigns now finish in about a week instead of a month.
+[See the numbers](#in-production-at-manifold-bio).
 
 ![The GCO dashboard's Fleet page: every workload Region on a world map with its health and load, the fleet's headline numbers, and each Region's GPU, CPU and memory utilization](images/gco_dashboard_fleet.png)
 
-<sub>The [GCO dashboard](docs/DASHBOARD.md) (`gco dashboard start`) on a live three-Region deployment: the whole fleet on one map, with pages for Jobs, the central queue, inference endpoints and a chat playground, capacity and prices, costs and the platform. It runs on your machine with your AWS credentials. The live demo and the other terminal recordings are under [See it running](#see-it-running).</sub>
+<sub>The [GCO dashboard](docs/DASHBOARD.md) (`gco dashboard start`) on a live three-Region deployment: the whole fleet on one map, with pages for Jobs, the central queue, inference endpoints and a chat playground, capacity and prices, costs and the platform.
+It runs on your machine with your AWS credentials.
+The live demo and the other terminal recordings are under [See it running](#see-it-running).</sub>
 
 ## In production at Manifold Bio
 
-[Manifold Bio](https://manifold.bio/) designs protein therapeutics with AI and tests them at a scale where one experiment covered a million designs, so the GPUs that design candidates set the pace of its research. Its engineers built Regatta, a scheduler that sends each design run to GCO's API, and GCO places the work in a Region where accelerators are available. That system is GCO's first production deployment. The [AWS Startups case study](https://startups.aws.com/learn/manifold-bio-accelerates-protein-design-with-mber-2-using-global-capacity-orchestrator-on-aws) tells the story, and the numbers below are Manifold's.
+[Manifold Bio](https://manifold.bio/) designs protein therapeutics with AI and tests them at a scale where one experiment covered a million designs, so the GPUs that design candidates set the pace of its research.
+Its engineers built Regatta, a scheduler that sends each design run to GCO's API, and GCO places the work in a Region where accelerators are available.
+That system is GCO's first production deployment.
+The [AWS Startups case study](https://startups.aws.com/learn/manifold-bio-accelerates-protein-design-with-mber-2-using-global-capacity-orchestrator-on-aws) tells the story, and the numbers below are Manifold's.
 
 <p align="center">
   <img src="images/manifold-bio-gpus-across-regions.jpg" alt="World map of the 4,540 GPUs Manifold Bio held at one moment across nine AWS Regions: Oregon 407, Ohio 852, Virginia 460, London 457, Frankfurt 834, Stockholm 281, Mumbai 398, Seoul 145 and Tokyo 706. By GPU type: T4 54%, RTX PRO 6000 20%, L40S 16%, A10G 6% and A100 4%." width="49%">
   <img src="images/manifold-bio-regatta-scaling.jpg" alt="Stacked area chart of the GPUs Regatta held by Region during one campaign of about five hours, adding 2,018 GPUs in 28.5 minutes on the way to a peak of 4,540: Americas 1,719, Europe 1,572 and Asia Pacific 1,249." width="49%">
 </p>
 
-<sub>Left: the GPUs Manifold held at one moment, by Region and GPU type. Right: the GPUs held during one campaign, by Region. Charts from the AWS Startups case study [Manifold Bio accelerates protein design with mBER-2 using Global Capacity Orchestrator on AWS](https://startups.aws.com/learn/manifold-bio-accelerates-protein-design-with-mber-2-using-global-capacity-orchestrator-on-aws), reproduced with attribution.</sub>
+<sub>Left: the GPUs Manifold held at one moment, by Region and GPU type.
+Right: the GPUs held during one campaign, by Region.
+Charts from the AWS Startups case study [Manifold Bio accelerates protein design with mBER-2 using Global Capacity Orchestrator on AWS](https://startups.aws.com/learn/manifold-bio-accelerates-protein-design-with-mber-2-using-global-capacity-orchestrator-on-aws), reproduced with attribution.</sub>
 
 | | Before GCO and Regatta | With GCO and Regatta |
 |---|---|---|
@@ -71,23 +81,31 @@
 | Designs in the best hour¹ | 10,441 | **826,691** |
 | Designs in the best 24 hours¹ | 212,330 | **4.6 million** |
 
-One campaign added **2,018 GPUs in 28.5 minutes** on its way to that peak, and a production campaign reached **1.8 million new designs an hour**, counted without length adjustment. One scientist or engineer can now launch a multi-Region run on hundreds of GPUs in minutes, and increasingly hands that launch to an agent working under their direction.
+One campaign added **2,018 GPUs in 28.5 minutes** on its way to that peak, and a production campaign reached **1.8 million new designs an hour**, counted without length adjustment.
+One scientist or engineer can now launch a multi-Region run on hundreds of GPUs in minutes, and increasingly hands that launch to an agent working under their direction.
 
 > "We needed a clean engineering solution that could enable tens of millions of protein designs in a week."
 >
 > — Erik Swanson, AI/ML Team Lead, Manifold Bio
 
-<sub>¹ Length-adjusted (384-residue equivalents) and counted only on runs comparable with the earlier baseline. These two gains also include a newer mBER protocol that saves more designs per design task.</sub>
+<sub>¹ Length-adjusted (384-residue equivalents) and counted only on runs comparable with the earlier baseline.
+These two gains also include a newer mBER protocol that saves more designs per design task.</sub>
 
 ## Why GCO?
 
-Running accelerated workloads across Regions means finding capacity, standing up clusters, wiring authentication, handling failover, and keeping job outputs after the pods exit. GCO packages all of it as one platform you deploy with a single command:
+Running accelerated workloads across Regions means finding capacity, standing up clusters, wiring authentication, handling failover, and keeping job outputs after the pods exit.
+GCO packages all of it as one platform you deploy with a single command:
 
-- **Capacity-aware placement.** `gco capacity` reads spot placement scores, spot price history, On-Demand Capacity Reservations, Capacity Blocks for ML and SageMaker Training Plans, and auto-Region submission builds on them. For guaranteed capacity it buys a Capacity Block or creates an ODCR, and `gco nodepools` generates the NodePool that runs your pods on it; for GPU capacity with health monitoring and automatic node replacement, a [SageMaker HyperPod](docs/HYPERPOD.md) instance group joins the cluster as nodes.
-- **One authenticated front door.** A SigV4 [API](docs/API.md), the `gco` [CLI](docs/CLI.md) and an [MCP server](gco_mcp/README.md) reach every Region with the AWS credentials you already have, with no kubeconfig distribution.
+- **Capacity-aware placement.**
+  `gco capacity` reads spot placement scores, spot price history, On-Demand Capacity Reservations, Capacity Blocks for ML and SageMaker Training Plans, and auto-Region submission builds on them.
+  For guaranteed capacity it buys a Capacity Block or creates an ODCR, and `gco nodepools` generates the NodePool that runs your pods on it; for GPU capacity with health monitoring and automatic node replacement, a [SageMaker HyperPod](docs/HYPERPOD.md) instance group joins the cluster as nodes.
+- **One authenticated front door.**
+  A SigV4 [API](docs/API.md), the `gco` [CLI](docs/CLI.md) and an [MCP server](gco_mcp/README.md) reach every Region with the AWS credentials you already have, with no kubeconfig distribution.
 - **Accelerators on demand.** EKS Auto Mode NodePools for NVIDIA GPU (x86 and Arm), EFA, Trainium, Inferentia and CPU launch nodes only when a workload needs them.
-- **Inference in every Region.** One command deploys [vLLM](https://docs.vllm.ai/en/latest/), [SGLang](https://docs.sglang.ai/) or [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) endpoints everywhere, with automatic failover through [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) in the commercial `aws` partition.
-- **A curated ecosystem.** KEDA, Volcano, Kueue, KubeRay and Kubeflow Trainer are on by default and Slurm (on the EKS cluster with Slinky, or on AWS PCS), SageMaker HyperPod capacity, YuniKorn, Argo CD and Crossplane are opt-in; EFS ships with every cluster, and FSx for Lustre, Valkey and Aurora pgvector are a toggle away; Prometheus, Grafana, OpenCost and MLflow are on by default for observability and cost tracking.
+- **Inference in every Region.**
+  One command deploys [vLLM](https://docs.vllm.ai/en/latest/), [SGLang](https://docs.sglang.ai/) or [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) endpoints everywhere, with automatic failover through [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) in the commercial `aws` partition.
+- **A curated ecosystem.**
+  KEDA, Volcano, Kueue, KubeRay and Kubeflow Trainer are on by default and Slurm (on the EKS cluster with Slinky, or on AWS PCS), SageMaker HyperPod capacity, YuniKorn, Argo CD and Crossplane are opt-in; EFS ships with every cluster, and FSx for Lustre, Valkey and Aurora pgvector are a toggle away; Prometheus, Grafana, OpenCost and MLflow are on by default for observability and cost tracking.
 - **Agent-ready.** `gco autopilot` opens Claude Code, OpenAI Codex or OpenCode on Amazon Bedrock with the GCO MCP server already wired in.
 
 <details>
@@ -113,24 +131,35 @@ Running accelerated workloads across Regions means finding capacity, standing up
 - You need job outputs to persist after completion
 - You run Slurm workloads and want AWS to run the controller ([AWS PCS](docs/PCS.md)), or you want GPU nodes that are health-checked and replaced for you ([SageMaker HyperPod](docs/HYPERPOD.md)), behind the same API
 
-**What it does.** Spins up [EKS Auto Mode](docs/CONCEPTS.md#eks-auto-mode) clusters across any number of SDK-known [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) Regions in one [AWS partition](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/partitions.html). In commercial `aws`, [Global Accelerator](docs/CONCEPTS.md#global-routing) provides latency-aware [anycast routing](https://www.cloudflare.com/learning/cdn/glossary/anycast-network/) and automatic failover behind the global workload API; other partitions (`aws-cn` and `aws-us-gov`) use IAM-authenticated regional workload APIs while retaining the aggregate global API. Capacity tools and auto-region queue/CLI workflows select a target Region, EKS Auto Mode provisions matching nodes from the built-in `system` and `general-purpose` [NodePools](https://karpenter.sh/docs/concepts/nodepools/) plus project-managed GPU x86, GPU ARM, inference, [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html), [Mooncake](https://kvcache-ai.github.io/Mooncake/) EFA, [Neuron](https://awsdocs-neuron.readthedocs-hosted.com/en/latest/), and CPU NodePools, and shared storage persists workload outputs. Network routing never substitutes for live GPU-capacity placement.
+**What it does.**
+Spins up [EKS Auto Mode](docs/CONCEPTS.md#eks-auto-mode) clusters across any number of SDK-known [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) Regions in one [AWS partition](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/partitions.html).
+In commercial `aws`, [Global Accelerator](docs/CONCEPTS.md#global-routing) provides latency-aware [anycast routing](https://www.cloudflare.com/learning/cdn/glossary/anycast-network/) and automatic failover behind the global workload API; other partitions (`aws-cn` and `aws-us-gov`) use IAM-authenticated regional workload APIs while retaining the aggregate global API.
+Capacity tools and auto-region queue/CLI workflows select a target Region, EKS Auto Mode provisions matching nodes from the built-in `system` and `general-purpose` [NodePools](https://karpenter.sh/docs/concepts/nodepools/) plus project-managed GPU x86, GPU ARM,
+inference, [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html), [Mooncake](https://kvcache-ai.github.io/Mooncake/) EFA, [Neuron](https://awsdocs-neuron.readthedocs-hosted.com/en/latest/), and CPU NodePools, and shared storage persists workload outputs.
+Network routing never substitutes for live GPU-capacity placement.
 
 A Region can also attach an [AWS PCS](docs/PCS.md) cluster — Slurm's controller run by AWS, EC2 node groups launched from zero, reached through the same `gco slurm` surface as Slinky — and a [SageMaker HyperPod](docs/HYPERPOD.md) cluster whose instance groups join the EKS cluster as nodes with HyperPod's deep health checks and automatic node replacement.
 
-**Why it's different.** Capacity-aware placement tools and auto-region workflows, partition-aware authenticated routing, full-stack observability ([CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) dashboards, alarms, [SNS](https://docs.aws.amazon.com/sns/latest/dg/welcome.html)), and a [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) app validated across the full curated configuration matrix in CI. Read [Core Concepts](docs/CONCEPTS.md) for the ideas behind it, and follow the [Learning Path](docs/LEARNING_PATH.md) to learn it hands-on, Kubernetes included.
+**Why it's different.**
+Capacity-aware placement tools and auto-region workflows, partition-aware authenticated routing, full-stack observability ([CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) dashboards, alarms, [SNS](https://docs.aws.amazon.com/sns/latest/dg/welcome.html)),
+and a [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) app validated across the full curated configuration matrix in CI.
+Read [Core Concepts](docs/CONCEPTS.md) for the ideas behind it, and follow the [Learning Path](docs/LEARNING_PATH.md) to learn it hands-on, Kubernetes included.
 
 </details>
 
 ## Get started
 
-The steps below are the fast path. To learn GCO one idea at a time instead, follow the [Learning Path](docs/LEARNING_PATH.md): it starts with a level that costs nothing, then takes you through a first job, a GPU job, shared storage and pipelines, and on to tracks for ML engineers, operators, platform engineers and builders.
+The steps below are the fast path.
+To learn GCO one idea at a time instead, follow the [Learning Path](docs/LEARNING_PATH.md): it starts with a level that costs nothing, then takes you through a first job, a GPU job, shared storage and pipelines, and on to tracks for ML engineers, operators, platform engineers and builders.
 
 ### Prerequisites
 
-- An AWS account you can create infrastructure in, with credentials the AWS CLI can use. The commands that call the GCO API also need an IAM policy that allows `execute-api:Invoke` on it; administrator credentials have it ([Regional API Mode](docs/CLI.md#regional-api-mode))
+- An AWS account you can create infrastructure in, with credentials the AWS CLI can use.
+  The commands that call the GCO API also need an IAM policy that allows `execute-api:Invoke` on it; administrator credentials have it ([Regional API Mode](docs/CLI.md#regional-api-mode))
 - Git and a container runtime: [Docker](https://docs.docker.com/reference/), [Finch](https://runfinch.com/) or [Podman](https://podman.io/docs) ([Colima](https://github.com/abiosoft/colima) also works)
 
-The dev container brings everything else — Python 3.14, Node.js 24, CDK, [kubectl](https://kubernetes.io/docs/reference/kubectl/), the [AWS CLI](https://aws.amazon.com/cli/) with the Session Manager plugin, and Docker CLI + [Buildx](https://github.com/docker/buildx) — at pinned versions. A host install is possible but advanced; see *More ways to run GCO* below.
+The dev container brings everything else — Python 3.14, Node.js 24, CDK, [kubectl](https://kubernetes.io/docs/reference/kubectl/), the [AWS CLI](https://aws.amazon.com/cli/) with the Session Manager plugin, and Docker CLI + [Buildx](https://github.com/docker/buildx) — at pinned versions.
+A host install is possible but advanced; see *More ways to run GCO* below.
 
 ### Deploy
 
@@ -170,7 +199,8 @@ gco autopilot --engine codex      # or an OpenAI Codex session
 gco autopilot --engine opencode   # or an OpenCode session (Kimi K3)
 ```
 
-Every engine runs on [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) with your AWS credentials and the [GCO MCP server](gco_mcp/README.md) plus the [recommended companion MCP servers](gco_mcp/README.md#recommended-companion-mcp-servers) wired in, so you can simply ask: *"deploy everything"*, *"where is p5 capacity cheapest right now?"* The [Autopilot Guide](docs/AUTOPILOT.md) covers sessions, opt-in tool groups and dry runs.
+Every engine runs on [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) with your AWS credentials and the [GCO MCP server](gco_mcp/README.md) plus the [recommended companion MCP servers](gco_mcp/README.md#recommended-companion-mcp-servers) wired in, so you can simply ask: *"deploy everything"*, *"where is p5 capacity cheapest right now?"*
+The [Autopilot Guide](docs/AUTOPILOT.md) covers sessions, opt-in tool groups and dry runs.
 
 ### Clean up
 
@@ -178,12 +208,16 @@ Every engine runs on [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest
 gco stacks destroy-all -y   # destroys every stack, then sweeps known leftovers
 ```
 
-Teardown is not an account-wide emptiness guarantee: retained ECR repositories, resources configured for retention, and unexpected resources can remain. See [`gco stacks destroy-all`](docs/CLI.md#gco-stacks-destroy-all) for the exact cleanup scope.
+Teardown is not an account-wide emptiness guarantee: retained ECR repositories, resources configured for retention, and unexpected resources can remain.
+See [`gco stacks destroy-all`](docs/CLI.md#gco-stacks-destroy-all) for the exact cleanup scope.
 
 <details>
 <summary><b>More ways to run GCO</b>: the dev container in depth, an interactive shell, or a host install</summary>
 
-**The dev container.** GCO pins exact versions of a lot of Python packages ([CDK](https://docs.aws.amazon.com/cdk/v2/guide/work-with-cdk-python.html), [AWS SDKs](https://pypi.org/project/boto3/), [FastAPI](https://fastapi.tiangolo.com/), [mypy](https://mypy-lang.org/), [Ruff](https://docs.astral.sh/ruff/), etc.), and installing them on top of an existing Python environment is the most common source of "it doesn't install" reports. The dev container ships a fully resolved environment so you skip the whole problem, and [`scripts/setup-dev-alias.sh`](./scripts/setup-dev-alias.sh) means you never hand-write a `docker run …` or live inside an interactive container shell:
+**The dev container.**
+GCO pins exact versions of a lot of Python packages ([CDK](https://docs.aws.amazon.com/cdk/v2/guide/work-with-cdk-python.html), [AWS SDKs](https://pypi.org/project/boto3/), [FastAPI](https://fastapi.tiangolo.com/), [mypy](https://mypy-lang.org/), [Ruff](https://docs.astral.sh/ruff/), etc.),
+and installing them on top of an existing Python environment is the most common source of "it doesn't install" reports.
+The dev container ships a fully resolved environment so you skip the whole problem, and [`scripts/setup-dev-alias.sh`](./scripts/setup-dev-alias.sh) means you never hand-write a `docker run …` or live inside an interactive container shell:
 
 ```bash
 ./scripts/setup-dev-alias.sh   # builds gco-dev from Dockerfile.dev + installs the `gco` shell function
@@ -191,11 +225,21 @@ source ~/.zshrc                # or ~/.bashrc — the script prints which file i
 gco --help                     # every command now runs inside the container, against your checkout
 ```
 
-The script detects your container runtime, builds the `gco-dev` image from [Dockerfile.dev](./Dockerfile.dev) (re-running rebuilds it, so a stale image is refreshed automatically — pass `--no-build` to skip), wires up the correct socket pass-through, and installs an idempotent `gco` shell *function* (not a bare alias, so arguments and pipes forward correctly and a TTY is attached only when one is present) into your profile. Re-run it whenever you switch runtimes, or use `--print` to preview the function, `--runtime <name>` to force one, and `--rc <path>` to target a specific profile. To move an existing deployment to a newer release later, [`gco upgrade`](docs/UPGRADING.md) checks out the release tag, rebuilds this image, and cycles the stacks in one pass.
+The script detects your container runtime, builds the `gco-dev` image from [Dockerfile.dev](./Dockerfile.dev) (re-running rebuilds it, so a stale image is refreshed automatically — pass `--no-build` to skip),
+wires up the correct socket pass-through, and installs an idempotent `gco` shell *function* (not a bare alias, so arguments and pipes forward correctly and a TTY is attached only when one is present) into your profile.
+Re-run it whenever you switch runtimes, or use `--print` to preview the function, `--runtime <name>` to force one, and `--rc <path>` to target a specific profile.
+To move an existing deployment to a newer release later, [`gco upgrade`](docs/UPGRADING.md) checks out the release tag, rebuilds this image, and cycles the stacks in one pass.
 
-The function shares your container runtime's Docker-compatible socket with every `gco` call because `gco stacks deploy-all` needs it: through your host daemon it builds and bundles the [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) function assets (as `linux/amd64`, cross-built via Buildx so this works on Apple Silicon / arm64) and — when the [Volcano](https://volcano.sh/) image mirror is enabled in [cdk.json](./cdk.json) — mirrors third-party images from Docker Hub into your [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) before the Helm install runs. The same socket backs `gco images build` / `push`. This is host-socket pass-through, not Docker-in-Docker: anyone with access to the container has root-equivalent access to the host Docker daemon, so keep the container on a trusted host. The setup script finds that socket for Docker (including rootless Docker and Docker contexts), Podman and Finch by running the dev image with each likely path mounted, and prints which one it shares; `--socket PATH` names it yourself and `--no-socket` shares none. For Podman and Finch's finch-daemon, which have no BuildKit API, the function also sets `DOCKER_BUILDKIT=0`.
+The function shares your container runtime's Docker-compatible socket with every `gco` call because `gco stacks deploy-all` needs it: through your host daemon it builds and bundles the [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) function assets (as `linux/amd64`, cross-built via Buildx so this works on Apple Silicon / arm64) and —
+when the [Volcano](https://volcano.sh/) image mirror is enabled in [cdk.json](./cdk.json) — mirrors third-party images from Docker Hub into your [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) before the Helm install runs.
+The same socket backs `gco images build` / `push`.
+This is host-socket pass-through, not Docker-in-Docker: anyone with access to the container has root-equivalent access to the host Docker daemon, so keep the container on a trusted host.
+The setup script finds that socket for Docker (including rootless Docker and Docker contexts), Podman and Finch by running the dev image with each likely path mounted, and prints which one it shares; `--socket PATH` names it yourself and `--no-socket` shares none.
+For Podman and Finch's finch-daemon, which have no BuildKit API, the function also sets `DOCKER_BUILDKIT=0`.
 
-**An interactive container shell.** Build the image yourself and drop into it, running `gco` from inside — handy for ad-hoc tools and exploration. The `-v /var/run/docker.sock:/var/run/docker.sock` mount gives the container's [Docker CLI](https://www.docker.com/products/cli/) access to your host daemon for the asset builds and image mirroring described above (Colima users: see the header of `Dockerfile.dev` for the socket path):
+**An interactive container shell.**
+Build the image yourself and drop into it, running `gco` from inside — handy for ad-hoc tools and exploration.
+The `-v /var/run/docker.sock:/var/run/docker.sock` mount gives the container's [Docker CLI](https://www.docker.com/products/cli/) access to your host daemon for the asset builds and image mirroring described above (Colima users: see the header of `Dockerfile.dev` for the socket path):
 
 ```bash
 docker build -f Dockerfile.dev -t gco-dev .
@@ -207,7 +251,9 @@ docker run -it --rm \
   gco-dev
 ```
 
-**A host install (advanced).** Host installs are the advanced, non-recommended path: GCO's exact pins frequently fail to resolve on top of an existing Python environment (`ResolutionImpossible`). If you still want one, use a clean virtual environment or pipx — the [Quick Start](QUICKSTART.md) has both recipes:
+**A host install (advanced).**
+Host installs are the advanced, non-recommended path: GCO's exact pins frequently fail to resolve on top of an existing Python environment (`ResolutionImpossible`).
+If you still want one, use a clean virtual environment or pipx — the [Quick Start](QUICKSTART.md) has both recipes:
 
 ```bash
 pipx install -e .
@@ -217,22 +263,34 @@ A host install additionally needs:
 
 - Python 3.14+ and Node.js 24 (use `.nvmrc`)
 - npm 12.2.1 and the repository's locked tooling graph: run `npm ci --ignore-scripts --no-audit --no-fund` at the repository root; `gco` prefers its local `node_modules/.bin/cdk` over a global CLI
-- A **clean** Python virtual environment or pipx — GCO pins exact versions of many packages, so installing into an existing environment commonly fails with dependency-resolver errors. If you hit `ResolutionImpossible`, switch to the dev container instead of debugging your local environment.
+- A **clean** Python virtual environment or pipx — GCO pins exact versions of many packages, so installing into an existing environment commonly fails with dependency-resolver errors.
+  If you hit `ResolutionImpossible`, switch to the dev container instead of debugging your local environment.
 
 </details>
 
 <details>
 <summary><b>After you deploy</b>: add-ons converge in the background, <code>gco status</code> shows the whole fleet, and kubectl is optional</summary>
 
-> **Heads up — Helm charts finish installing in the background.** When `deploy-all` reports the cluster `CREATE_COMPLETE`, the scheduler/operator Helm charts (KEDA, Volcano, KubeRay, cert-manager, Kueue, …) have only been *kicked off*; they converge asynchronously and can take **10–30+ minutes** to all become ready. This is intentional — a slow chart never rolls back the cluster. Track progress with `gco stacks addons status -r <region>` and re-converge any failures with `gco stacks addons install -r <region>`. See [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md#helm-chart-configuration).
+> **Heads up — Helm charts finish installing in the background.**
+> When `deploy-all` reports the cluster `CREATE_COMPLETE`, the scheduler/operator Helm charts (KEDA, Volcano, KubeRay, cert-manager, Kueue, …) have only been *kicked off*; they converge asynchronously and can take **10–30+ minutes** to all become ready.
+> This is intentional — a slow chart never rolls back the cluster.
+> Track progress with `gco stacks addons status -r <region>` and re-converge any failures with `gco stacks addons install -r <region>`.
+> See [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md#helm-chart-configuration).
 
 <!-- -->
 
-> **The whole fleet in one view.** `gco status` gathers the stacks, add-on convergence, queue depth, jobs, capacity and inference endpoints of every Region into one report. Each section reports its own status, so one failed read doesn't hide the rest. Add `--watch 10` to keep it refreshing, or `--fail-on-findings` to make it exit non-zero when it finds an error. See [Status Commands](docs/CLI.md#status-commands).
+> **The whole fleet in one view.**
+> `gco status` gathers the stacks, add-on convergence, queue depth, jobs, capacity and inference endpoints of every Region into one report.
+> Each section reports its own status, so one failed read doesn't hide the rest.
+> Add `--watch 10` to keep it refreshing, or `--fail-on-findings` to make it exit non-zero when it finds an error.
+> See [Status Commands](docs/CLI.md#status-commands).
 
 <!-- -->
 
-> **Optional: kubectl access.** The EKS API endpoint is `PRIVATE` by default and most users never need kubectl — submit jobs through [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) or [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) instead. When you do, `gco cluster tunnel --via-ssm auto` reaches the private endpoint from your laptop over SSM and `gco stacks access -r <region>` grants your IAM principal an EKS access entry; `gco cluster doctor` checks both. See [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md#eks-cluster-configuration).
+> **Optional: kubectl access.**
+> The EKS API endpoint is `PRIVATE` by default and most users never need kubectl — submit jobs through [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) or [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) instead.
+> When you do, `gco cluster tunnel --via-ssm auto` reaches the private endpoint from your laptop over SSM and `gco stacks access -r <region>` grants your IAM principal an EKS access entry; `gco cluster doctor` checks both.
+> See [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md#eks-cluster-configuration).
 
 </details>
 
@@ -264,7 +322,10 @@ See [Templates](docs/CLI.md#templates-commands), [DAG](docs/CLI.md#dag-commands)
 <details>
 <summary><b>Every way to host inference</b>: a managed endpoint in every Region, Mooncake prefill/decode, a canary, an agent, a manifest in one Region, or a batch job</summary>
 
-`gco inference deploy` is the main path. It records the endpoint in a global DynamoDB table, and the inference monitor in each target Region creates the Deployment, Service and optional autoscaler, keeps them reconciled, and reports their state. [vLLM](https://docs.vllm.ai/en/latest/) and [SGLang](https://docs.sglang.ai/) get a strict adapter through `--framework`; [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) and any other containerized server deploy without one. The Triton image doesn't start the server on its own, so its `--extra-args` run `tritonserver` against the model repository uploaded to the model registry:
+`gco inference deploy` is the main path.
+It records the endpoint in a global DynamoDB table, and the inference monitor in each target Region creates the Deployment, Service and optional autoscaler, keeps them reconciled, and reports their state.
+[vLLM](https://docs.vllm.ai/en/latest/) and [SGLang](https://docs.sglang.ai/) get a strict adapter through `--framework`; [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) and any other containerized server deploy without one.
+The Triton image doesn't start the server on its own, so its `--extra-args` run `tritonserver` against the model repository uploaded to the model registry:
 
 ```bash
 gco inference deploy vllm-qwen -i vllm/vllm-openai:v0.32.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
@@ -274,15 +335,26 @@ gco inference deploy triton-models -i nvcr.io/nvidia/tritonserver:26.09-py3 --he
   --model-source $(gco models uri triton-repo) --extra-args tritonserver --extra-args=--model-repository=/models/triton-models
 ```
 
-- **Placement and scaling**: every deployed Region by default, or the ones you name with `-r`. `--gpu-type g5.xlarge` prefers an instance type, `--accelerator neuron` targets Trainium and Inferentia, `--capacity-type spot` runs on Spot capacity, and `--min-replicas`, `--max-replicas` and `--autoscale-metric` scale on CPU or memory through the HPA, or on GPU utilization through [KEDA](https://keda.sh/).
-- **Model weights**: downloaded from Hugging Face at startup (`-e MODEL=<model id>`, which vLLM receives as `--model`), or synced to every Region from the S3 model registry (`gco models upload ./weights --name qwen`, then `--model-source $(gco models uri qwen) -e MODEL=/models/<endpoint name>`). These examples use ungated models; for a gated one, upload the weights rather than passing a Hugging Face token with `-e`, which is stored in plain text. Other server flags go in `--extra-args`, one token each (`--extra-args=--max-model-len --extra-args 4096`).
-- **Mooncake**: `--mooncake-mode disaggregated` splits prefill and decode into separately sized roles (`--prefill-replicas`, `--decode-replicas`, and later `gco inference set-topology`). `store` adds a shared KV-cache store in each Region, which `gco inference configure-store --cold-tier` extends with an S3 cold tier and `gco inference populate-kv` pre-warms, and `both` combines the two. See [Disaggregated Inference](docs/INFERENCE.md#disaggregated-inference-mooncake).
+- **Placement and scaling**: every deployed Region by default, or the ones you name with `-r`.
+  `--gpu-type g5.xlarge` prefers an instance type, `--accelerator neuron` targets Trainium and Inferentia, `--capacity-type spot` runs on Spot capacity, and `--min-replicas`, `--max-replicas` and `--autoscale-metric` scale on CPU or memory through the HPA, or on GPU utilization through [KEDA](https://keda.sh/).
+- **Model weights**: downloaded from Hugging Face at startup (`-e MODEL=<model id>`, which vLLM receives as `--model`), or synced to every Region from the S3 model registry (`gco models upload ./weights --name qwen`, then `--model-source $(gco models uri qwen) -e MODEL=/models/<endpoint name>`).
+  These examples use ungated models; for a gated one, upload the weights rather than passing a Hugging Face token with `-e`, which is stored in plain text.
+  Other server flags go in `--extra-args`, one token each (`--extra-args=--max-model-len --extra-args 4096`).
+- **Mooncake**: `--mooncake-mode disaggregated` splits prefill and decode into separately sized roles (`--prefill-replicas`, `--decode-replicas`, and later `gco inference set-topology`).
+  `store` adds a shared KV-cache store in each Region, which `gco inference configure-store --cold-tier` extends with an S3 cold tier and `gco inference populate-kv` pre-warms, and `both` combines the two.
+  See [Disaggregated Inference](docs/INFERENCE.md#disaggregated-inference-mooncake).
 - **New versions**: `gco inference canary <name> -i <image> --weight 10` sends 10% of requests to the new image until you `promote` or `rollback` it, and `update-image` replaces the image outright.
 - **From an agent**: the [GCO MCP server](gco_mcp/README.md#inference-endpoints) has tools to deploy (Mooncake included), scale, canary and call endpoints, and `gco autopilot` drives them from a prompt.
-- **One Region, by hand**: `gco jobs submit-direct examples/inference-vllm.yaml -r us-east-1` (or `inference-sglang.yaml`, `inference-triton.yaml`) applies a plain Deployment and Service for a quick test. Each manifest uses the same name as the matching command above, so try one or the other in a Region. Nothing registers it with the inference monitor, so `gco inference` does not manage it and the `/inference/` route does not reach it; each example's header shows how to reach it with `kubectl port-forward` through the cluster tunnel.
-- **Batch inference**: an offline run over a dataset is an ordinary job, so submit it through any path in the block above. Its pods request `nvidia.com/gpu` or `aws.amazon.com/neuron` the way [`examples/gpu-job.yaml`](examples/gpu-job.yaml) and [`examples/inferentia-job.yaml`](examples/inferentia-job.yaml) do.
+- **One Region, by hand**: `gco jobs submit-direct examples/inference-vllm.yaml -r us-east-1` (or `inference-sglang.yaml`, `inference-triton.yaml`) applies a plain Deployment and Service for a quick test.
+  Each manifest uses the same name as the matching command above, so try one or the other in a Region.
+  Nothing registers it with the inference monitor, so `gco inference` does not manage it and the `/inference/` route does not reach it; each example's header shows how to reach it with `kubectl port-forward` through the cluster tunnel.
+- **Batch inference**: an offline run over a dataset is an ordinary job, so submit it through any path in the block above.
+  Its pods request `nvidia.com/gpu` or `aws.amazon.com/neuron` the way [`examples/gpu-job.yaml`](examples/gpu-job.yaml) and [`examples/inferentia-job.yaml`](examples/inferentia-job.yaml) do.
 
-Call a managed endpoint with `gco inference invoke vllm-qwen -p "Hello"` (add `--stream` to stream the reply), or send SigV4-signed requests to `<ApiEndpoint>/inference/vllm-qwen/v1/chat/completions`, signed for the Region in the `ApiEndpoint` host (see the [API reference](docs/API.md#invoking-an-endpoint)). Triton takes tensors rather than a prompt: `gco inference invoke triton-models --path /v2/models/<model>/infer -d '<KServe v2 request>'`. Outside the commercial `aws` partition, call the Region's regional API instead. The [Inference Guide](docs/INFERENCE.md) has the details for each path.
+Call a managed endpoint with `gco inference invoke vllm-qwen -p "Hello"` (add `--stream` to stream the reply), or send SigV4-signed requests to `<ApiEndpoint>/inference/vllm-qwen/v1/chat/completions`, signed for the Region in the `ApiEndpoint` host (see the [API reference](docs/API.md#invoking-an-endpoint)).
+Triton takes tensors rather than a prompt: `gco inference invoke triton-models --path /v2/models/<model>/infer -d '<KServe v2 request>'`.
+Outside the commercial `aws` partition, call the Region's regional API instead.
+The [Inference Guide](docs/INFERENCE.md) has the details for each path.
 
 </details>
 
@@ -324,7 +396,8 @@ Real terminal recordings, not mock-ups. Each one is reproducible from the script
 
 ![GCO Autopilot with Claude Code](demo/autopilot-claude-code.gif)
 
-*A real session: `gco autopilot` launches [Claude Code](https://code.claude.com/docs/en/overview) on [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) (GCO's default Claude Opus profile) with the [GCO MCP server](gco_mcp/README.md) + [companion MCPs](gco_mcp/README.md#recommended-companion-mcp-servers) wired in, and it answers from the project's own MCP tools ([docs](docs/AUTOPILOT.md) · [re-record](demo/record_autopilot.sh)).*
+*A real session: `gco autopilot` launches [Claude Code](https://code.claude.com/docs/en/overview) on [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) (GCO's default Claude Opus profile) with the [GCO MCP server](gco_mcp/README.md) + [companion MCPs](gco_mcp/README.md#recommended-companion-mcp-servers) wired in,
+and it answers from the project's own MCP tools ([docs](docs/AUTOPILOT.md) · [re-record](demo/record_autopilot.sh)).*
 
 </details>
 
@@ -333,7 +406,8 @@ Real terminal recordings, not mock-ups. Each one is reproducible from the script
 
 ![GCO Autopilot with OpenAI Codex](demo/autopilot-codex.gif)
 
-*A real Bedrock-backed `gco autopilot --engine codex --no-companions` session using a least-privilege recording profile: required GCO MCP, only `find_docs`/`read_resource`, no built-in shell, and no trust or approval prompts. A normal `gco autopilot --engine codex` launch includes the recommended companions ([docs](docs/AUTOPILOT.md) · [re-record](demo/record_autopilot.sh) with `DEMO_ENGINE=codex DEMO_MODE=live`).*
+*A real Bedrock-backed `gco autopilot --engine codex --no-companions` session using a least-privilege recording profile: required GCO MCP, only `find_docs`/`read_resource`, no built-in shell, and no trust or approval prompts.
+A normal `gco autopilot --engine codex` launch includes the recommended companions ([docs](docs/AUTOPILOT.md) · [re-record](demo/record_autopilot.sh) with `DEMO_ENGINE=codex DEMO_MODE=live`).*
 
 </details>
 
@@ -342,14 +416,19 @@ Real terminal recordings, not mock-ups. Each one is reproducible from the script
 
 ![GCO Autopilot with OpenCode](demo/autopilot-opencode.gif)
 
-*A real Bedrock-backed `gco autopilot --engine opencode --no-companions` session (Moonshot AI's Kimi K3) using a least-privilege recording profile: only the GCO MCP `find_docs`/`read_resource` tools, every built-in OpenCode tool denied, and no permission prompts. A normal `gco autopilot --engine opencode` launch includes the recommended companions and OpenCode's ordinary tool set behind an ask-first permission floor ([docs](docs/AUTOPILOT.md) · [re-record](demo/record_autopilot.sh) with `DEMO_ENGINE=opencode DEMO_MODE=live`).*
+*A real Bedrock-backed `gco autopilot --engine opencode --no-companions` session (Moonshot AI's Kimi K3) using a least-privilege recording profile: only the GCO MCP `find_docs`/`read_resource` tools, every built-in OpenCode tool denied, and no permission prompts.
+A normal `gco autopilot --engine opencode` launch includes the recommended companions and OpenCode's ordinary tool set behind an ask-first permission floor ([docs](docs/AUTOPILOT.md) · [re-record](demo/record_autopilot.sh) with `DEMO_ENGINE=opencode DEMO_MODE=live`).*
 
 </details>
 
 ## Install the MCP server
 
-GCO ships with the **GCO MCP server** — an [MCP server](gco_mcp/) exposing 155 tools by default (up to 216 with feature flags) that index the whole project: docs, examples, source code, K8s manifests, and scripts. Connect it to an AI-powered IDE with [MCP](https://modelcontextprotocol.io/) support and explore GCO conversationally — *"How does region recommendation work?"*, *"Walk me through the inference deployment flow"* — or let it drive real operations. One click adds it (pinned to the latest release, no clone needed) to your client; [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and AWS credentials are the only prerequisites. Other clients and options: [setup guide](gco_mcp/README.md#setup).
+GCO ships with the **GCO MCP server** — an [MCP server](gco_mcp/) exposing 155 tools by default (up to 216 with feature flags) that index the whole project: docs, examples, source code, K8s manifests, and scripts.
+Connect it to an AI-powered IDE with [MCP](https://modelcontextprotocol.io/) support and explore GCO conversationally — *"How does region recommendation work?"*, *"Walk me through the inference deployment flow"* — or let it drive real operations.
+One click adds it (pinned to the latest release, no clone needed) to your client; [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and AWS credentials are the only prerequisites.
+Other clients and options: [setup guide](gco_mcp/README.md#setup).
 
+<!-- markdownlint-disable MD013 -->
 <!-- BEGIN MCP INSTALL TABLE (generated by scripts/bump_version.py; edit there) -->
 <table>
   <tr>
@@ -364,6 +443,7 @@ GCO ships with the **GCO MCP server** — an [MCP server](gco_mcp/) exposing 155
   </tr>
 </table>
 <!-- END MCP INSTALL TABLE -->
+<!-- markdownlint-enable MD013 -->
 
 ## Architecture Overview
 
@@ -371,21 +451,28 @@ GCO ships with the **GCO MCP server** — an [MCP server](gco_mcp/) exposing 155
 
 *Figure 1: GCO multi-region reference architecture — global control plane and workload entry*
 
-One CDK app deploys a **global control plane** (the API Gateway entry point, Global Accelerator in `aws`, shared DynamoDB state, the model bucket and monitoring) and **one regional stack per Region**: an EKS Auto Mode cluster with GCO's platform services, NodePools, storage and job queue. [Architecture Details](docs/ARCHITECTURE.md) is the full deep dive, and the [AWS Solutions Guidance](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/) presents the reference architecture in the AWS Solutions Library.
+One CDK app deploys a **global control plane** (the API Gateway entry point, Global Accelerator in `aws`, shared DynamoDB state, the model bucket and monitoring) and **one regional stack per Region**: an EKS Auto Mode cluster with GCO's platform services, NodePools, storage and job queue.
+[Architecture Details](docs/ARCHITECTURE.md) is the full deep dive, and the [AWS Solutions Guidance](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/) presents the reference architecture in the AWS Solutions Library.
 
 <details>
 <summary><b>The multi-Region workflow</b>, step by step</summary>
 
-The generated reference architecture shows the commercial `aws` workload path. Other partitions retain the global aggregate API but route workload control and inference through each Region's IAM-authenticated bridge.
+The generated reference architecture shows the commercial `aws` workload path.
+Other partitions retain the global aggregate API but route workload control and inference through each Region's IAM-authenticated bridge.
 
 1. **DevOps / Platform engineers** own the deployment. They configure the platform through [cdk.json](./cdk.json) and drive everything from the `gco` CLI.
 2. The **[AWS CDK app](./app.py)** synthesises and deploys the GCO stacks with a single `gco stacks deploy-all`, provisioning the global control plane and one regional stack per target region.
 3. **Users** submit jobs and inference requests through the `gco` [CLI](./cli/), which signs every call with **AWS [SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)** credentials.
-4. In commercial `aws`, **Amazon [API Gateway](https://aws.amazon.com/api-gateway/)** is edge-optimized and is the global workload and aggregate entry point. In other partitions it is regional and aggregate-only. Every exposed method enforces **IAM (SigV4) authentication** before integration.
-5. In `aws`, route-specific **[AWS Lambda proxies](./lambda/api-gateway-proxy/)** sign workload requests with a short-lived [HMAC](https://www.okta.com/identity-101/hmac/) envelope derived from a rotating **AWS [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html)** key; `/api/v1/*` stays buffered while `/inference/*` streams. Other partitions omit these global workload proxies and use equivalent [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html) [proxies](./lambda/regional-api-proxy/) behind the regional APIs.
+4. In commercial `aws`, **Amazon [API Gateway](https://aws.amazon.com/api-gateway/)** is edge-optimized and is the global workload and aggregate entry point.
+   In other partitions it is regional and aggregate-only.
+   Every exposed method enforces **IAM (SigV4) authentication** before integration.
+5. In `aws`, route-specific **[AWS Lambda proxies](./lambda/api-gateway-proxy/)** sign workload requests with a short-lived [HMAC](https://www.okta.com/identity-101/hmac/) envelope derived from a rotating **AWS [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html)** key; `/api/v1/*` stays buffered while `/inference/*` streams.
+   Other partitions omit these global workload proxies and use equivalent [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html) [proxies](./lambda/regional-api-proxy/) behind the regional APIs.
 6. In `aws`, **AWS Global Accelerator** routes workload requests over the AWS backbone to a healthy registered Region. Other partitions create no accelerator resources.
-7. A regional internal **AWS [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html)** terminates deployment-local private-root TLS from either Global Accelerator (`aws`) or the regional VPC proxy, then re-encrypts to TLS-only proxy sidecars on the platform API pods. Each sidecar hot-reloads its projected certificate and forwards decrypted traffic only over pod loopback.
-8. Each region runs an **Amazon EKS Auto Mode cluster** with built-in `system` and `general-purpose` NodePools plus project-managed GPU, inference, EFA, Mooncake EFA, Neuron, and CPU NodePools. Platform services include the [Cost Monitor](./dockerfiles/Dockerfile.cost-monitor), [Health Monitor](./dockerfiles/Dockerfile.health-monitor), [Manifest Processor](./dockerfiles/Dockerfile.manifest-processor), [Queue Processor](./dockerfiles/Dockerfile.queue-processor), [Inference Monitor](./dockerfiles/Dockerfile.inference-monitor), and dedicated [Inference Proxy](./dockerfiles/Dockerfile.inference-proxy).
+7. A regional internal **AWS [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html)** terminates deployment-local private-root TLS from either Global Accelerator (`aws`) or the regional VPC proxy, then re-encrypts to TLS-only proxy sidecars on the platform API pods.
+   Each sidecar hot-reloads its projected certificate and forwards decrypted traffic only over pod loopback.
+8. Each region runs an **Amazon EKS Auto Mode cluster** with built-in `system` and `general-purpose` NodePools plus project-managed GPU, inference, EFA, Mooncake EFA, Neuron, and CPU NodePools.
+   Platform services include the Cost Monitor, Health Monitor, Manifest Processor, Queue Processor, Inference Monitor, and dedicated Inference Proxy, each built from its own stage of [`dockerfiles/Dockerfile.service`](./dockerfiles/Dockerfile.service).
 
 </details>
 
@@ -396,14 +483,21 @@ The generated reference architecture shows the commercial `aws` workload path. O
 
 *Figure 2: GCO regional reference architecture — EKS Auto Mode data plane and regional services*
 
-1. An internal **Application Load Balancer** created from the shared `gco-system/gco-gateway` Gateway API resources accepts only HTTPS/443 with a rotating regional ACM leaf, then re-encrypts target traffic to cert-manager-backed HTTPS listeners on the cluster API services. ALB target TLS provides confidentiality; HMAC proves trusted-proxy key possession and request integrity on protected paths, while API Gateway IAM authenticates the original caller.
+1. An internal **Application Load Balancer** created from the shared `gco-system/gco-gateway` Gateway API resources accepts only HTTPS/443 with a rotating regional ACM leaf, then re-encrypts target traffic to cert-manager-backed HTTPS listeners on the cluster API services.
+   ALB target TLS provides confidentiality; HMAC proves trusted-proxy key possession and request integrity on protected paths, while API Gateway IAM authenticates the original caller.
 2. The **Amazon EKS Auto Mode cluster** is the heart of the regional stack, hosting platform services and user workloads with a private API endpoint by default.
-3. **NodePools** provision capacity on demand: built-in `system` and `general-purpose`, plus [`gpu-x86-pool`](./lambda/kubectl-applier-simple/manifests/40-nodepool-gpu-x86.yaml), [`gpu-keep-warm-pool`](./lambda/kubectl-applier-simple/manifests/47-nodepool-gpu-keep-warm.yaml), [`gpu-arm-pool`](./lambda/kubectl-applier-simple/manifests/41-nodepool-gpu-arm.yaml), [`gpu-inference-pool`](./lambda/kubectl-applier-simple/manifests/42-nodepool-inference.yaml), [`gpu-efa-pool`](./lambda/kubectl-applier-simple/manifests/43-nodepool-efa.yaml), [`mooncake-efa-pool`](./lambda/kubectl-applier-simple/manifests/46-nodepool-mooncake-efa.yaml), [`neuron-pool`](./lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml), and [`cpu-general-pool`](./lambda/kubectl-applier-simple/manifests/45-nodepool-cpu-general.yaml).
-4. **Workloads and platform services** run across [namespaces](./lambda/kubectl-applier-simple/manifests/00-namespaces.yaml): `gco-system` ([Health Monitor](./gco/services/health_monitor.py), [Manifest Processor](./gco/services/manifest_processor.py), [Queue Processor](./gco/services/queue_processor.py), [Inference Monitor](./gco/services/inference_monitor.py), [Inference Proxy](./gco/services/inference_api.py), and the [Cost Monitor](./gco/services/cost_monitor.py) when cost monitoring is on, as it is by default) and `gco-jobs` / `gco-inference` (training and batch jobs, inference endpoints, and job DAG pipelines).
-5. **Storage and data services** back workloads: Amazon EFS, optional FSx for Lustre, optional Valkey, optional [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html) [pgvector](https://github.com/pgvector/pgvector), and [KMS](https://aws.amazon.com/kms/)-encrypted [Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) shared buckets: the Region's own regional-shared bucket, plus the cluster-shared and model-weights buckets the global stack owns.
-6. An always-deployed **Regional API Gateway bridge** gives the aggregator a SigV4-authenticated path to the VPC Lambda and internal ALB. Region-pinned commands use it too, and it is the required workload ingress outside `aws`; every caller needs `execute-api:Invoke` in its own IAM policy.
+3. **NodePools** provision capacity on demand: built-in `system` and `general-purpose`, plus [`gpu-x86-pool`](./lambda/kubectl-applier-simple/manifests/40-nodepool-gpu-x86.yaml), [`gpu-keep-warm-pool`](./lambda/kubectl-applier-simple/manifests/47-nodepool-gpu-keep-warm.yaml),
+   [`gpu-arm-pool`](./lambda/kubectl-applier-simple/manifests/41-nodepool-gpu-arm.yaml), [`gpu-inference-pool`](./lambda/kubectl-applier-simple/manifests/42-nodepool-inference.yaml), [`gpu-efa-pool`](./lambda/kubectl-applier-simple/manifests/43-nodepool-efa.yaml),
+   [`mooncake-efa-pool`](./lambda/kubectl-applier-simple/manifests/46-nodepool-mooncake-efa.yaml), [`neuron-pool`](./lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml), and [`cpu-general-pool`](./lambda/kubectl-applier-simple/manifests/45-nodepool-cpu-general.yaml).
+4. **Workloads and platform services** run across [namespaces](./lambda/kubectl-applier-simple/manifests/00-namespaces.yaml): `gco-system` ([Health Monitor](./gco/services/health_monitor.py), [Manifest Processor](./gco/services/manifest_processor.py), [Queue Processor](./gco/services/queue_processor.py),
+   [Inference Monitor](./gco/services/inference_monitor.py), [Inference Proxy](./gco/services/inference_api.py), and the [Cost Monitor](./gco/services/cost_monitor.py) when cost monitoring is on, as it is by default) and `gco-jobs` / `gco-inference` (training and batch jobs, inference endpoints, and job DAG pipelines).
+5. **Storage and data services** back workloads: Amazon EFS, optional FSx for Lustre, optional Valkey, optional [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html) [pgvector](https://github.com/pgvector/pgvector),
+   and [KMS](https://aws.amazon.com/kms/)-encrypted [Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) shared buckets: the Region's own regional-shared bucket, plus the cluster-shared and model-weights buckets the global stack owns.
+6. An always-deployed **Regional API Gateway bridge** gives the aggregator a SigV4-authenticated path to the VPC Lambda and internal ALB.
+   Region-pinned commands use it too, and it is the required workload ingress outside `aws`; every caller needs `execute-api:Invoke` in its own IAM policy.
 7. The bridge's **[regional API proxy Lambda](./lambda/regional-api-proxy/)** runs in the VPC's private subnets and forwards each authenticated call to the internal ALB.
-8. **Regional AWS services** complete the stack: [Amazon SQS](https://aws.amazon.com/sqs/) for job ingestion, the shared [DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html) tables, which live in the global Region, and [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/) [metrics](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/working_with_metrics.html) and [logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html).
+8. **Regional AWS services** complete the stack: [Amazon SQS](https://aws.amazon.com/sqs/) for job ingestion, the shared [DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html) tables, which live in the global Region,
+   and [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/) [metrics](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/working_with_metrics.html) and [logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html).
 
 </details>
 
@@ -414,11 +508,19 @@ The generated reference architecture shows the commercial `aws` workload path. O
 
 *Figure 3: Generated CDK architecture for the global control plane and regional EKS data planes*
 
-Regenerate the full architecture and every per-stack view with [`python diagrams/infra_diagrams/generate.py`](./diagrams/infra_diagrams/generate.py). The generator synthesizes the current CDK app through [cdk-dia](https://github.com/pistazie/cdk-dia) so the committed diagrams track the deployed resource graph. See [`diagrams/infra_diagrams/README.md`](diagrams/infra_diagrams/README.md) for per-stack flags (`--stack global|api-gateway|regional|regional-api|monitoring|analytics|all`).
+Regenerate the full architecture and every per-stack view with [`python diagrams/infra_diagrams/generate.py`](./diagrams/infra_diagrams/generate.py).
+The generator synthesizes the current CDK app through [cdk-dia](https://github.com/pistazie/cdk-dia) so the committed diagrams track the deployed resource graph.
+See [`diagrams/infra_diagrams/README.md`](diagrams/infra_diagrams/README.md) for per-stack flags (`--stack global|api-gateway|regional|regional-api|monitoring|analytics|all`).
 
-Flowcharts of Lambda handlers, CLI commands, stack constructors, and MCP control paths live under [`diagrams/code_diagrams/`](diagrams/code_diagrams/README.md). Regenerate them through the [canonical two-commit workflow](diagrams/README.md#quick-reference), which records an exact source commit without creating a self-referential SHA. Add newly charted functions to [`diagrams/code_diagrams/_targets.py`](./diagrams/code_diagrams/_targets.py).
+Flowcharts of Lambda handlers, CLI commands, stack constructors, and MCP control paths live under [`diagrams/code_diagrams/`](diagrams/code_diagrams/README.md).
+After changing a charted function, regenerate its charts with `python diagrams/generate.py --code-only` and commit them with the change; edits elsewhere in a charted file need no regeneration ([how freshness works](diagrams/code_diagrams/README.md#freshness)).
+Add newly charted functions to [`diagrams/code_diagrams/_targets.py`](./diagrams/code_diagrams/_targets.py).
 
-The HTTP API surface has its own catalogue: [`diagrams/api_specs/`](diagrams/api_specs/README.md) holds one spec sheet per surface — the two AWS API Gateways, the in-cluster Gateway (the internal ALB) and the four FastAPI services — with endpoint tables, parameters, request bodies, responses, component schemas and, for the gateways, each route's Lambda backend and the hops to the Service that answers; all rendered from generated OpenAPI documents ([`docs/openapi/`](docs/openapi/README.md): the services' own exports, the API Gateway stacks read at CDK synthesis, and the HTTPRoute composed with the service documents). The catalogue index embeds an [interaction diagram](diagrams/api_specs/README.md#how-the-surfaces-fit-together) of how the gateways, the Lambda proxies and the services fit together, drawn from the same documents. The sheets are also the wiki's [API reference](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/api/), and a Swagger UI console for each document is published at [`/swagger/`](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/swagger/). Regenerate with `python diagrams/generate.py --api-only` after refreshing the documents (`python scripts/generate_openapi.py`, `python scripts/generate_api_gateway_openapi.py`, `python scripts/generate_cluster_gateway_openapi.py`); `python diagrams/generate.py --check` fails when a route, rule or model changed without the sheets.
+The HTTP API surface has its own catalogue: [`diagrams/api_specs/`](diagrams/api_specs/README.md) holds one spec sheet per surface — the two AWS API Gateways, the in-cluster Gateway (the internal ALB) and the four FastAPI services —
+with endpoint tables, parameters, request bodies, responses, component schemas and, for the gateways, each route's Lambda backend and the hops to the Service that answers; all rendered from generated OpenAPI documents ([`docs/openapi/`](docs/openapi/README.md): the services' own exports, the API Gateway stacks read at CDK synthesis, and the HTTPRoute composed with the service documents).
+The catalogue index embeds an [interaction diagram](diagrams/api_specs/README.md#how-the-surfaces-fit-together) of how the gateways, the Lambda proxies and the services fit together, drawn from the same documents.
+The sheets are also the wiki's [API reference](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/api/), and a Swagger UI console for each document is published at [`/swagger/`](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/swagger/).
+Regenerate with `python diagrams/generate.py --api-only` after refreshing the documents (`python scripts/generate_openapi.py`, `python scripts/generate_api_gateway_openapi.py`, `python scripts/generate_cluster_gateway_openapi.py`); `python diagrams/generate.py --check` fails when a route, rule or model changed without the sheets.
 
 </details>
 
@@ -432,8 +534,10 @@ Six complementary controls protect every backend request: IAM authentication at 
 Six complementary controls protect backend requests:
 
 1. **IAM authentication** — API Gateway validates AWS credentials with SigV4.
-2. **TLS trust separation** — API Gateway uses AWS-managed TLS; proxy-to-ALB traffic uses a deployment-local private root and explicit `backend.<project>.gco.internal` SNI/hostname verification; the in-cluster hops behind the ALB (cost monitor, OpenCost, model endpoints, metrics scrapes) use a cluster-local cert-manager CA that every client verifies against ([In-cluster TLS](docs/ARCHITECTURE.md#in-cluster-tls)).
-3. **Request-bound HMAC** — a trusted Lambda signs the version, timestamp, nonce, method, exact target, and body digest with a rotating key that is never transmitted. HMAC provides integrity/freshness/replay defense, not encryption.
+2. **TLS trust separation** — API Gateway uses AWS-managed TLS; proxy-to-ALB traffic uses a deployment-local private root and explicit `backend.<project>.gco.internal` SNI/hostname verification;
+   the in-cluster hops behind the ALB (cost monitor, OpenCost, model endpoints, metrics scrapes) use a cluster-local cert-manager CA that every client verifies against ([In-cluster TLS](docs/ARCHITECTURE.md#in-cluster-tls)).
+3. **Request-bound HMAC** — a trusted Lambda signs the version, timestamp, nonce, method, exact target, and body digest with a rotating key that is never transmitted.
+   HMAC provides integrity/freshness/replay defense, not encryption.
 4. **Private backend exposure** — regional ALBs are internal and the EKS API endpoint is private by default.
 5. **Freshness and integrity validation** — backend [middleware](./gco/services/auth_middleware.py) rejects stale, altered, or replayed envelopes.
 6. **[IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) / [EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html)** — pods receive scoped AWS permissions without static workload credentials.
@@ -475,21 +579,32 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 <summary><b>Compute and orchestration</b>: NodePools for every accelerator, Slurm on AWS PCS, SageMaker HyperPod capacity, four submission paths, distributed training, pipelines and Helm-managed schedulers</summary>
 
 - **EKS Auto Mode** with automatic node provisioning — no pre-scaling needed
-- **GPU and accelerator support** through [`gpu-x86-pool`](./lambda/kubectl-applier-simple/manifests/40-nodepool-gpu-x86.yaml), [`gpu-keep-warm-pool`](./lambda/kubectl-applier-simple/manifests/47-nodepool-gpu-keep-warm.yaml) (keeps a GPU node between short Jobs submitted with `--keep-warm`; see [GPU_KEEP_WARM.md](docs/GPU_KEEP_WARM.md)), [`gpu-arm-pool`](./lambda/kubectl-applier-simple/manifests/41-nodepool-gpu-arm.yaml), [`gpu-inference-pool`](./lambda/kubectl-applier-simple/manifests/42-nodepool-inference.yaml), [`gpu-efa-pool`](./lambda/kubectl-applier-simple/manifests/43-nodepool-efa.yaml), [`mooncake-efa-pool`](./lambda/kubectl-applier-simple/manifests/46-nodepool-mooncake-efa.yaml), and [`neuron-pool`](./lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml), plus built-in and [project-scoped CPU pools](./lambda/kubectl-applier-simple/manifests/45-nodepool-cpu-general.yaml). Only families on the [EKS Auto Mode supported instance list](https://docs.aws.amazon.com/eks/latest/userguide/automode-learn-instances.html#auto-supported-instances) can launch at any one time; the pools deliberately list newer families (such as `g7`/`g7e`) ahead of that support so they come online without a GCO release — see [which instance types can actually launch](docs/CUSTOMIZATION.md#which-instance-types-can-actually-launch)
-- **Reserved capacity**: `gco capacity find-blocks` ranks Capacity Block offerings across Regions and `gco capacity reserve` buys one; `gco capacity create-reservation` creates an On-Demand Capacity Reservation; `gco capacity find-training-plans` ranks SageMaker Training Plan offerings (the reserved capacity a [HyperPod](docs/HYPERPOD.md) instance group launches into) and `gco capacity training-plans` lists the plans you hold. `gco nodepools create-capacity-block` and `gco nodepools create-odcr` then generate an EKS Auto Mode NodeClass bound to the reservation and a NodePool that launches into it, for you to apply with kubectl; pods reach it with the `karpenter.sh/nodepool: <name>` node selector — see [Nodepools Commands](docs/CLI.md#nodepools-commands)
-- **Slurm on AWS PCS**: the `pcs` block has the regional stack create a managed [AWS Parallel Computing Service](docs/PCS.md) cluster (node groups with EFA, placement groups, Spot and Capacity Blocks, queues, a login node over SSM, shared EFS home) or connect to one you run; `gco slurm <command> --backend pcs`, the `/api/v1/slurm/*` routes and the `slurm_*` MCP tools work against it exactly as against Slinky
-- **SageMaker HyperPod capacity**: the `hyperpod` block has the regional stack create an EKS-orchestrated [HyperPod](docs/HYPERPOD.md) cluster whose instance groups join the cluster as labelled, tainted GPU nodes with deep health checks, a health-monitoring agent and automatic node replacement; work reaches them through the `gco-hyperpod` Kueue queue or `gco inference deploy --capacity-type hyperpod`, and `gco capacity find-training-plans` finds the reserved capacity they can launch into
+- **GPU and accelerator support** through [`gpu-x86-pool`](./lambda/kubectl-applier-simple/manifests/40-nodepool-gpu-x86.yaml), [`gpu-keep-warm-pool`](./lambda/kubectl-applier-simple/manifests/47-nodepool-gpu-keep-warm.yaml) (keeps a GPU node between short Jobs submitted with `--keep-warm`; see [GPU_KEEP_WARM.md](docs/GPU_KEEP_WARM.md)),
+  [`gpu-arm-pool`](./lambda/kubectl-applier-simple/manifests/41-nodepool-gpu-arm.yaml), [`gpu-inference-pool`](./lambda/kubectl-applier-simple/manifests/42-nodepool-inference.yaml), [`gpu-efa-pool`](./lambda/kubectl-applier-simple/manifests/43-nodepool-efa.yaml),
+  [`mooncake-efa-pool`](./lambda/kubectl-applier-simple/manifests/46-nodepool-mooncake-efa.yaml), and [`neuron-pool`](./lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml), plus built-in and [project-scoped CPU pools](./lambda/kubectl-applier-simple/manifests/45-nodepool-cpu-general.yaml).
+  Only families on the [EKS Auto Mode supported instance list](https://docs.aws.amazon.com/eks/latest/userguide/automode-learn-instances.html#auto-supported-instances) can launch at any one time;
+  the pools deliberately list newer families (such as `g7`/`g7e`) ahead of that support so they come online without a GCO release — see [which instance types can actually launch](docs/CUSTOMIZATION.md#which-instance-types-can-actually-launch)
+- **Reserved capacity**: `gco capacity find-blocks` ranks Capacity Block offerings across Regions and `gco capacity reserve` buys one; `gco capacity create-reservation` creates an On-Demand Capacity Reservation;
+  `gco capacity find-training-plans` ranks SageMaker Training Plan offerings (the reserved capacity a [HyperPod](docs/HYPERPOD.md) instance group launches into) and `gco capacity training-plans` lists the plans you hold.
+  `gco nodepools create-capacity-block` and `gco nodepools create-odcr` then generate an EKS Auto Mode NodeClass bound to the reservation and a NodePool that launches into it, for you to apply with kubectl; pods reach it with the `karpenter.sh/nodepool: <name>` node selector — see [Nodepools Commands](docs/CLI.md#nodepools-commands)
+- **Slurm on AWS PCS**: the `pcs` block has the regional stack create a managed [AWS Parallel Computing Service](docs/PCS.md) cluster (node groups with EFA, placement groups, Spot and Capacity Blocks, queues, a login node over SSM, shared EFS home) or connect to one you run;
+  `gco slurm <command> --backend pcs`, the `/api/v1/slurm/*` routes and the `slurm_*` MCP tools work against it exactly as against Slinky
+- **SageMaker HyperPod capacity**: the `hyperpod` block has the regional stack create an EKS-orchestrated [HyperPod](docs/HYPERPOD.md) cluster whose instance groups join the cluster as labelled, tainted GPU nodes with deep health checks, a health-monitoring agent and automatic node replacement;
+  work reaches them through the `gco-hyperpod` Kueue queue or `gco inference deploy --capacity-type hyperpod`, and `gco capacity find-training-plans` finds the reserved capacity they can launch into
 - **Multiple submission methods**: API Gateway, SQS queues, DynamoDB job queue, or direct kubectl
 - **Distributed training** via [Kubeflow Trainer v2](https://github.com/kubeflow/trainer) (on by default): multi-node PyTorch through the `TrainJob` API against platform-shipped runtimes, validated end to end by the same security pipeline as every other submission, with optional Kueue gang admission — see the [Distributed Training Guide](docs/DISTRIBUTED_TRAINING.md)
 - **Job pipelines (DAGs)**: Multi-step ML pipelines with dependency ordering and failure handling
-- **Helm-managed ecosystem**: mandatory KEDA; [EFA](https://docs.aws.amazon.com/eks/latest/userguide/device-management-efa.html) and [Neuron](https://docs.aws.amazon.com/eks/latest/userguide/device-management-neuron.html) device plugins; Volcano, [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html), [Kubeflow Trainer](https://github.com/kubeflow/trainer), [cert-manager](https://cert-manager.io/docs/), [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) (on by default with cluster observability), and Kueue; opt-in Slurm/Slinky, YuniKorn, [Argo CD](docs/GITOPS.md), [Crossplane](docs/CROSSPLANE.md) with its Crossview dashboard, and the NVIDIA device plugin that comes with HyperPod
+- **Helm-managed ecosystem**: mandatory KEDA; [EFA](https://docs.aws.amazon.com/eks/latest/userguide/device-management-efa.html) and [Neuron](https://docs.aws.amazon.com/eks/latest/userguide/device-management-neuron.html) device plugins; Volcano, [KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html), [Kubeflow Trainer](https://github.com/kubeflow/trainer),
+  [cert-manager](https://cert-manager.io/docs/), [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) (on by default with cluster observability), and Kueue; opt-in Slurm/Slinky, YuniKorn, [Argo CD](docs/GITOPS.md), [Crossplane](docs/CROSSPLANE.md) with its Crossview dashboard, and the NVIDIA device plugin that comes with HyperPod
 
 </details>
 
 <details>
 <summary><b>Inference serving</b>: multi-Region vLLM, SGLang and Triton endpoints, canaries, model weights, Spot and autoscaling</summary>
 
-- **Multi-region inference**: Deploy endpoints across regions with a single command. Each supported framework has an example whose header carries the `gco inference deploy` command, plus a single-Region manifest for a quick test: [vLLM](https://docs.vllm.ai/en/latest/) ([example](examples/inference-vllm.yaml)), [SGLang](https://docs.sglang.ai/) ([example](examples/inference-sglang.yaml)), and [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) ([example](examples/inference-triton.yaml))
+- **Multi-region inference**: Deploy endpoints across regions with a single command.
+  Each supported framework has an example whose header carries the `gco inference deploy` command, plus a single-Region manifest for a quick test:
+  [vLLM](https://docs.vllm.ai/en/latest/) ([example](examples/inference-vllm.yaml)), [SGLang](https://docs.sglang.ai/) ([example](examples/inference-sglang.yaml)), and [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) ([example](examples/inference-triton.yaml))
 - **Canary deployments**: A/B test new model versions with weighted traffic routing
 - **Model weight management**: [Central S3 bucket](docs/INFERENCE.md#model-weight-management) with [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) encryption, automatic sync to each region
 - **Spot instance support**: Run inference on spot GPUs for significant cost savings
@@ -513,7 +628,10 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 <summary><b>Storage and data</b>: EFS, two shared S3 buckets, FSx for Lustre, Valkey, Aurora pgvector and a globally replicated vector store</summary>
 
 - **EFS**: Shared elastic storage for job outputs that persist after pod termination
-- **Shared S3 buckets**: two always-on, KMS-encrypted buckets that every job pod can read and write. The [Regional Shared Bucket](docs/REGIONAL_SHARED_BUCKET.md) lives in each cluster's own Region, so checkpoints and other large writes never cross a Region. The single [Cluster Shared Bucket](docs/CLUSTER_SHARED_BUCKET.md) is reachable from every Region and from SageMaker Studio. `gco storage list` shows each bucket's alias, and `gco storage sync regional-shared:us-east-1 ./data --direction upload` copies files in
+- **Shared S3 buckets**: two always-on, KMS-encrypted buckets that every job pod can read and write.
+  The [Regional Shared Bucket](docs/REGIONAL_SHARED_BUCKET.md) lives in each cluster's own Region, so checkpoints and other large writes never cross a Region.
+  The single [Cluster Shared Bucket](docs/CLUSTER_SHARED_BUCKET.md) is reachable from every Region and from SageMaker Studio.
+  `gco storage list` shows each bucket's alias, and `gco storage sync regional-shared:us-east-1 ./data --direction upload` copies files in
 - **FSx for Lustre**: Optional high-performance parallel file system for ML training (toggle on/off)
 - **Valkey cache**: Optional serverless key-value cache for prompt caching and session state
 - **Aurora pgvector**: Optional serverless vector database for RAG, semantic search, and embedding storage
@@ -526,13 +644,15 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 
 - **[Multi-engine Autopilot](docs/AUTOPILOT.md)**: launch Claude Code by default with `gco autopilot`, OpenAI Codex with `gco autopilot --engine codex`, or OpenCode with `gco autopilot --engine opencode`; every engine uses Amazon Bedrock with the GCO MCP server and recommended companion MCPs preconfigured
 - **Cost visibility**: Track spend by service, region, and workload via [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) integration
-- **Cost monitoring & analytics** (on by default): per-cluster [OpenCost](https://opencost.io/) with a [Grafana](https://grafana.com/docs/grafana/latest/) cost dashboard, scheduled [Parquet](https://parquet.apache.org/docs/) cost reports to a central S3 bucket, and cross-region [Athena](https://docs.aws.amazon.com/athena/latest/ug/what-is.html) analytics via `gco costs k8s` — see [Cost Monitoring Guide](docs/COST_MONITORING.md)
+- **Cost monitoring & analytics** (on by default): per-cluster [OpenCost](https://opencost.io/) with a [Grafana](https://grafana.com/docs/grafana/latest/) cost dashboard, scheduled [Parquet](https://parquet.apache.org/docs/) cost reports to a central S3 bucket, and cross-region [Athena](https://docs.aws.amazon.com/athena/latest/ug/what-is.html) analytics via `gco costs k8s` —
+  see [Cost Monitoring Guide](docs/COST_MONITORING.md)
 - **Spot price-aware scheduling**: central-queue jobs can set a max spot price per instance type and dispatch only when the market clears it
 - **MLflow experiment tracking** (on by default with observability): an in-cluster [MLflow](https://mlflow.org/) tracking server per region — run artifacts to S3 via a prefix-scoped IAM role, metadata on EBS, reached with `gco monitoring open --service mlflow` — see [MONITORING.md](docs/MONITORING.md#mlflow-experiment-tracking)
 - **Auto-bootstrap**: CDK bootstrap runs automatically for new regions during deploy
 - **Multi-region monitoring**: the `gco-monitoring` stack's cross-region CloudWatch dashboard, CloudWatch alarms with SNS alerts in every Region that has them, complemented by per-cluster Prometheus/Grafana [cluster observability](./docs/MONITORING.md)
 - **Distributed tracing** (on by default, 5% sampled): the four API services export OpenTelemetry spans straight to [AWS X-Ray](https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html) with no collector, searchable in CloudWatch Transaction Search, and every service log line carries the matching trace id — see [Distributed tracing](docs/MONITORING.md#distributed-tracing)
-- **GitOps with Argo CD** (off by default): a self-managed [Argo CD](https://argo-cd.readthedocs.io/en/stable/) per regional cluster, installed from the upstream chart in namespaced mode and fenced to the job namespaces by a `gco-tenants` `AppProject` and matching RBAC; point it at a repository path per cluster from `cdk.json`, let the repo server autoscale, and open the UI over the private endpoint with `gco gitops open` — see [GitOps with Argo CD](docs/GITOPS.md)
+- **GitOps with Argo CD** (off by default): a self-managed [Argo CD](https://argo-cd.readthedocs.io/en/stable/) per regional cluster, installed from the upstream chart in namespaced mode and fenced to the job namespaces by a `gco-tenants` `AppProject` and matching RBAC;
+  point it at a repository path per cluster from `cdk.json`, let the repo server autoscale, and open the UI over the private endpoint with `gco gitops open` — see [GitOps with Argo CD](docs/GITOPS.md)
 - **Crossplane** (off by default): a self-managed [Crossplane](https://docs.crossplane.io/) v2 and the Crossview dashboard, whose namespaced composite resources compose tenant workloads in the job namespaces only (`gco crossplane open`) — see [Crossplane](docs/CROSSPLANE.md)
 - **EKS Capabilities** (off by default): attach the AWS-managed [ACK](https://aws-controllers-k8s.github.io/docs/) and [kro](https://kro.run/) capabilities per regional cluster from `cdk.json`, with IAM roles that carry only the permissions you configure and the tenant RBAC kro composes with; `gco stacks capabilities status` reports drift — see [EKS Capabilities](docs/EKS_CAPABILITIES.md)
 
@@ -541,31 +661,46 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 <details>
 <summary><b>ML and analytics environment</b>: SageMaker Studio, EMR Serverless and Cognito for notebook analytics</summary>
 
-- **ML & Analytics Environment**: Optional [SageMaker](https://docs.aws.amazon.com/sagemaker/latest/dg/whatis.html) Studio domain + [EMR Serverless](https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/emr-serverless.html) + [Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html) user pool for interactive notebook analytics, with an always-on `Cluster_Shared_Bucket` that all cluster jobs can read and write. Off by default — enable with `gco analytics enable`. See [Analytics Guide](docs/ANALYTICS.md).
+- **ML & Analytics Environment**: Optional [SageMaker](https://docs.aws.amazon.com/sagemaker/latest/dg/whatis.html) Studio domain + [EMR Serverless](https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/emr-serverless.html) + [Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html) user pool for interactive notebook analytics,
+  with an always-on `Cluster_Shared_Bucket` that all cluster jobs can read and write.
+  Off by default — enable with `gco analytics enable`.
+  See [Analytics Guide](docs/ANALYTICS.md).
 
 </details>
 
 <details>
 <summary><b>Mission and Swarm</b>: goal-directed iteration loops, and supervised fleets of them, with deterministic verdicts and budget caps</summary>
 
-Goal-directed iteration loop for orchestrated workflows. The operator declares a natural-language directive plus machine-checkable success criteria, a tool allowlist, and a budget; Mission runs five-phase iterations (propose → execute → observe → evaluate → decide) until a verdict is reached. Off by default — enable with `GCO_ENABLE_MISSION=true`. See [Mission Guide](docs/MISSION.md).
+Goal-directed iteration loop for orchestrated workflows.
+The operator declares a natural-language directive plus machine-checkable success criteria, a tool allowlist, and a budget; Mission runs five-phase iterations (propose → execute → observe → evaluate → decide) until a verdict is reached.
+Off by default — enable with `GCO_ENABLE_MISSION=true`.
+See [Mission Guide](docs/MISSION.md).
 
-- **Deterministic verdict cascade** with optional advisory LLM sampling (MCP host or Amazon [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html)). Sampling shapes only the next strategy; it never moves the verdict.
+- **Deterministic verdict cascade** with optional advisory LLM sampling (MCP host or Amazon [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html)).
+  Sampling shapes only the next strategy; it never moves the verdict.
 - **Budget caps** on iterations and wall clock — the engine terminates cleanly when any cap fires. Cost guardrails live out-of-band via AWS Budgets and Cost Anomaly Detection at the account level.
 - **Scripted strategies** opt-in: an AST-validated Python sandbox with bounded duration and memory limits.
 - **CLI + MCP surface**: the `gco mission` command group (including the chained `gco mission run` that scaffolds criteria and drives a session to completion in one call, and `gco mission memory` for the session-memory index) with matching MCP tools, plus three `mission://sessions/{id}` resource templates.
 
-**Swarm** runs a supervised fleet of Missions. One orchestrator session spawns concurrent child Missions and finishes when its own criteria, evaluated over the children's results, reach a verdict. Off by default — enable with `GCO_ENABLE_SWARM=true`. See [Swarm Guide](docs/SWARM.md).
+**Swarm** runs a supervised fleet of Missions.
+One orchestrator session spawns concurrent child Missions and finishes when its own criteria, evaluated over the children's results, reach a verdict.
+Off by default — enable with `GCO_ENABLE_SWARM=true`.
+See [Swarm Guide](docs/SWARM.md).
 
-- **Hard limits on the fleet**: a cap on live children (`--max-children`, default 3), a shared pool of child iterations (`--child-iteration-pool`, default 15), a bound on how many advance at once, and a finite iteration and wall-clock budget for every child. Children can't spawn children, and two live children can't share a tool that changes state unless you allow it.
-- **The same deterministic verdicts**: orchestrator and child verdicts come from the unchanged Mission cascade. Sampling is advisory: it suggests which children to propose and how to reword a failed child's directive, and every spawn still passes the full admission checks.
-- **Review, then run**: `gco swarm scaffold-plan` drafts a validated plan without starting anything, `gco swarm run --directive "..."` scaffolds, starts and drives the fleet in one call, and `gco swarm status` and `gco swarm abort` follow or stop it. The six `swarm_*` MCP tools mirror these. The [quickstart](docs/SWARM.md#quickstart-no-aws-required) completes a whole fleet with no AWS credentials.
+- **Hard limits on the fleet**: a cap on live children (`--max-children`, default 3), a shared pool of child iterations (`--child-iteration-pool`, default 15), a bound on how many advance at once, and a finite iteration and wall-clock budget for every child.
+  Children can't spawn children, and two live children can't share a tool that changes state unless you allow it.
+- **The same deterministic verdicts**: orchestrator and child verdicts come from the unchanged Mission cascade.
+  Sampling is advisory: it suggests which children to propose and how to reword a failed child's directive, and every spawn still passes the full admission checks.
+- **Review, then run**: `gco swarm scaffold-plan` drafts a validated plan without starting anything, `gco swarm run --directive "..."` scaffolds, starts and drives the fleet in one call, and `gco swarm status` and `gco swarm abort` follow or stop it.
+  The six `swarm_*` MCP tools mirror these.
+  The [quickstart](docs/SWARM.md#quickstart-no-aws-required) completes a whole fleet with no AWS credentials.
 
 </details>
 
 ## AWS Services in this Guidance
 
-GCO is published in the AWS Solutions Library as the [Guidance for EKS AutoMode Clusters with Global Capacity Orchestrator on AWS](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/). It is built from 32 AWS services.
+GCO is published in the AWS Solutions Library as the [Guidance for EKS AutoMode Clusters with Global Capacity Orchestrator on AWS](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/).
+It is built from 32 AWS services.
 
 <details>
 <summary><b>Every AWS service GCO uses, and what for</b></summary>
@@ -609,7 +744,11 @@ GCO is published in the AWS Solutions Library as the [Guidance for EKS AutoMode 
 
 ## Sample Cost Table
 
-A single-Region deployment with default settings costs roughly **$565 a month** (about $0.77 an hour) before any workload runs. About $210 of that is managed services, mainly the EKS control plane, two NAT gateways, the internal ALB and Global Accelerator. The rest is the EC2 capacity that runs GCO's own services, schedulers and observability stack: their pods request about 7 vCPU and 12 GiB, which EKS Auto Mode places on about five `c6a.large` nodes. GPU instances dominate real spend and scale with the hours they run (one On-Demand `g5.xlarge` around the clock is about $792 a month in `us-east-1`, with its EKS Auto Mode fee), and multi-Region deployments scale linearly. `gco costs summary` tracks what you actually spend.
+A single-Region deployment with default settings costs roughly **$565 a month** (about $0.77 an hour) before any workload runs.
+About $210 of that is managed services, mainly the EKS control plane, two NAT gateways, the internal ALB and Global Accelerator.
+The rest is the EC2 capacity that runs GCO's own services, schedulers and observability stack: their pods request about 7 vCPU and 12 GiB, which EKS Auto Mode places on about five `c6a.large` nodes.
+GPU instances dominate real spend and scale with the hours they run (one On-Demand `g5.xlarge` around the clock is about $792 a month in `us-east-1`, with its EKS Auto Mode fee), and multi-Region deployments scale linearly.
+`gco costs summary` tracks what you actually spend.
 
 <details>
 <summary><b>Itemized monthly estimate</b>, US East (N. Virginia) pricing</summary>
@@ -640,7 +779,8 @@ The following estimates are for a single-region deployment with default settings
 **Notes:**
 
 - The platform subtotal (~$565/month) is what an idle deployment costs. It grows only a little with load, when the API services scale out.
-- The platform node count follows from the resource requests of the default services and add-ons. Optional schedulers and features add nodes: a deployment with every optional scheduler enabled ran eight.
+- The platform node count follows from the resource requests of the default services and add-ons.
+  Optional schedulers and features add nodes: a deployment with every optional scheduler enabled ran eight.
 - GPU costs dominate and scale with the number of instances and hours run. Use `gco costs summary` to track actual spend.
 - GPU estimates assume a g5.xlarge in us-east-1: $1.006/hr On-Demand, $0.68 to $0.89/hr on Spot depending on the Availability Zone (Spot prices change hourly), plus $0.0785/hr of EKS Auto Mode management, over 730 hours.
 - Optional services (FSx, Valkey, Aurora, EKS Capabilities — billed per capability-hour) add additional cost depending on configuration.
@@ -650,7 +790,8 @@ The following estimates are for a single-region deployment with default settings
 
 ## Supported AWS Regions
 
-GCO deploys to any AWS Region in the `aws`, `aws-cn` or [GovCloud](https://aws.amazon.com/govcloud-us/) partitions, as many as you list in `cdk.json` under `deployment_regions.regional`. GPU availability varies by Region, so `gco capacity recommend-region --gpu` is a good first stop.
+GCO deploys to any AWS Region in the `aws`, `aws-cn` or [GovCloud](https://aws.amazon.com/govcloud-us/) partitions, as many as you list in `cdk.json` under `deployment_regions.regional`.
+GPU availability varies by Region, so `gco capacity recommend-region --gpu` is a good first stop.
 
 <details>
 <summary><b>Adding a Region</b></summary>
@@ -666,13 +807,18 @@ GCO deploys to any AWS Region in the `aws`, `aws-cn` or [GovCloud](https://aws.a
 }
 ```
 
-Then redeploy: `gco stacks deploy-all -y` (or run `gco stacks regions add <region> -y` first instead of editing the file). CDK bootstrap runs automatically for new regions. Inference endpoints you already deployed keep their Region lists; `gco inference add-region <name> <region>` serves one from the new Region too. Retiring a Region is covered in [Removing a Region](docs/CUSTOMIZATION.md#removing-a-region).
+Then redeploy: `gco stacks deploy-all -y` (or run `gco stacks regions add <region> -y` first instead of editing the file).
+CDK bootstrap runs automatically for new regions.
+Inference endpoints you already deployed keep their Region lists; `gco inference add-region <name> <region>` serves one from the new Region too.
+Retiring a Region is covered in [Removing a Region](docs/CUSTOMIZATION.md#removing-a-region).
 
-GPU instance availability varies by region. Use `gco capacity check -i <instance-type> -r <region>` or `gco capacity recommend-region --gpu` to find regions with available GPU capacity before deploying workloads.
+GPU instance availability varies by region.
+Use `gco capacity check -i <instance-type> -r <region>` or `gco capacity recommend-region --gpu` to find regions with available GPU capacity before deploying workloads.
 
 [AWS PCS](docs/PCS.md) and [SageMaker HyperPod](docs/HYPERPOD.md) are offered in a subset of Regions; `gco stacks pcs preflight` and `gco stacks hyperpod preflight` (which `gco stacks deploy` runs for a Region with either on) report a Region that cannot host them before anything is created.
 
-> A regional stack can be deployed to any CloudFormation Region known to the installed AWS SDK. Add or remove Regions in `deployment_regions.regional`; all configured Regions must belong to one AWS partition, and GCO imposes no count limit.
+> A regional stack can be deployed to any CloudFormation Region known to the installed AWS SDK.
+> Add or remove Regions in `deployment_regions.regional`; all configured Regions must belong to one AWS partition, and GCO imposes no count limit.
 
 </details>
 
@@ -760,6 +906,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ├── cdk.json                             # CDK configuration (regions, features, thresholds)
 ├── pyproject.toml                       # Project metadata, dependencies, and CLI installation
 │
+├── .github/                             # CI workflows, composite actions, CI-only scripts and scanner configs (AUTOMATION.md maps it)
 ├── cli/                                 # GCO CLI (jobs, stacks, capacity, inference, costs, DAGs)
 ├── demo/                                # Recorded CLI demos (GIFs + asciinema sources) with walkthroughs and re-record scripts
 ├── diagrams/                            # Auto-generated architecture diagrams (infra_diagrams/), code flowcharts (code_diagrams/), API spec sheets (api_specs/)
@@ -788,12 +935,14 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 │   ├── inference-streaming-proxy/       # Node.js response-streaming proxy for global and regional inference routes
 │   ├── kubectl-applier-simple/          # Applies K8s manifests during deployment
 │   │   └── manifests/                   # Kubernetes manifests (nodepools, RBAC, services, storage)
+│   ├── pcs-lookup/                      # AWS PCS custom resources: node AMI, controller endpoint and subnet lookups
 │   ├── proxy-shared/                    # Shared utilities for proxy Lambdas
 │   ├── regional-api-proxy/              # Regional API Gateway → internal ALB proxy
 │   ├── secret-rotation/                 # Daily secret rotation
 │   ├── tls-certificate-manager/         # Private TLS root, regional ACM leaves, and trust publication
 │   ├── tls-shared/                      # Strict private-root TLS client shared by the proxy Lambdas
 │   ├── traffic-dial-controller/         # Health-driven Global Accelerator traffic dials
+│   ├── transaction-search/              # Custom resource that turns on CloudWatch Transaction Search for span export
 │   └── vector-ingest/                   # S3-triggered chunking + Bedrock embeddings for the vector store
 │
 ├── gco_mcp/                             # MCP server for LLM interaction (155 tools default, up to 216 with feature flags)
@@ -808,7 +957,8 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing, the GitHub Actions CI/CD layout, the release process, and dependency scanning schedules. The whole test-suite runs from the same dev container [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds:
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing, the GitHub Actions CI/CD layout, the release process, and dependency scanning schedules.
+The whole test-suite runs from the same dev container [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds:
 
 ```bash
 docker run --rm -v $(pwd):/workspace -w /workspace gco-dev pytest tests/ -v
@@ -848,9 +998,12 @@ GCO implements defense in depth across the six controls of its [Security Model](
 
 - Data at rest: S3 (KMS), EFS (KMS), EBS (KMS), DynamoDB (AWS-managed), and Secrets Manager (KMS)
 - Client-to-global/regional API traffic uses AWS-managed TLS and IAM SigV4. Cross-region aggregation also uses AWS-managed TLS plus SigV4 from the aggregator to each regional API bridge.
-- The normal global proxy → Global Accelerator → ALB path and each regional VPC proxy → ALB path use authenticated private-root TLS on TCP/HTTPS 443. Global Accelerator is a Layer 4 pass-through and does not terminate TLS.
-- Every ALB leaf is issued for `backend.<project>.gco.internal`; clients send that identity through SNI and assert it while connecting to dynamic accelerator or ALB DNS names. The ALB then re-encrypts to TLS-only pod proxy sidecars on port 8443; decrypted bytes travel only over pod loopback to the application process.
-- The root private key exists only in a customer-managed-KMS-encrypted Secrets Manager secret readable by the certificate-manager role. Proxy roles read only the public SSM trust bundle; rotating leaves are reimported into stable regional ACM ARNs.
+- The normal global proxy → Global Accelerator → ALB path and each regional VPC proxy → ALB path use authenticated private-root TLS on TCP/HTTPS 443.
+  Global Accelerator is a Layer 4 pass-through and does not terminate TLS.
+- Every ALB leaf is issued for `backend.<project>.gco.internal`; clients send that identity through SNI and assert it while connecting to dynamic accelerator or ALB DNS names.
+  The ALB then re-encrypts to TLS-only pod proxy sidecars on port 8443; decrypted bytes travel only over pod loopback to the application process.
+- The root private key exists only in a customer-managed-KMS-encrypted Secrets Manager secret readable by the certificate-manager role.
+  Proxy roles read only the public SSM trust bundle; rotating leaves are reimported into stable regional ACM ARNs.
 - The request-bound HMAC envelope adds integrity, freshness, and replay defense; it is not encryption and is independent of TLS confidentiality and server authentication.
 - EFS mount encryption in transit is enabled by the deployed storage configuration.
 - Kubernetes secrets are encrypted in etcd (EKS-managed encryption).

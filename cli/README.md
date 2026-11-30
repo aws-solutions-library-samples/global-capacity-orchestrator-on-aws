@@ -17,11 +17,11 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `aws_client.py` | AWS SDK client wrapper with region discovery and credential handling |
 | `config.py` | CLI configuration loader (cdk.json, env vars, user config) |
 | `output.py` | Output formatting (table, JSON, YAML) |
+| `errors.py` | `GCOError`, the exception a command raises for an expected failure: Click prints it as `✗ <message>` on stderr and exits 1 |
 | `jobs.py` | Job submission, listing, logs, and lifecycle management |
 | `inference.py` | Inference endpoint deployment, scaling, canary, and invocation |
 | `models.py` | Model weight upload, listing, and [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) URI management |
 | `storage.py` | Human-friendly GCO S3 bucket discovery (including each Region's persistent bucket) and incremental download/upload sync |
-| `stacks.py` | [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack deployment, destruction, and status |
 | `ecr_replication.py` | Guard around the global stack's ECR replication configuration: refuses deploys and destroys that would delete or overwrite replication rules GCO did not create, and removes only GCO's rule after the global stack is destroyed |
 | `status.py` | Fleet-wide status document assembly: independent section gathers, findings, degradation model |
 | `costs.py` | Cost tracking via AWS [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) |
@@ -112,7 +112,8 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 
 ### dashboard/
 
-The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): a Streamlit app that reaches the fleet through the same managers and API client as the commands. Streamlit, Altair, pydeck and pandas come from the optional `dashboard` extra; no module imports Streamlit at package import, so `gco` loads `server.py` and `container.py` without it.
+The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): a Streamlit app that reaches the fleet through the same managers and API client as the commands.
+Streamlit, Altair, pydeck and pandas come from the optional `dashboard` extra; no module imports Streamlit at package import, so `gco` loads `server.py` and `container.py` without it.
 
 | File | Description |
 |------|-------------|
@@ -128,6 +129,40 @@ The local web dashboard behind `gco dashboard` ([guide](../docs/DASHBOARD.md)): 
 | `container.py` | The dashboard container (`gco dashboard start`, `stop`, `status`, `logs`): builds `Dockerfile.dashboard`, runs it locked down, and keeps the state file `~/.gco/dashboard.json` |
 | `brand.py`, `regions.py` | Colours and the icon; Region names and map coordinates |
 | `assets/`, `.streamlit/` | The offline world map, derived from the public-domain 1:110m land polygons of [Natural Earth](https://www.naturalearthdata.com/), and the light and dark themes |
+
+### stacks/
+
+[CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) stack deployment, destruction, and status: `StackManager`, which runs the `gco stacks` lifecycle, and the functions around it.
+`from cli.stacks import ...` works for every name other code uses.
+
+| File | Description |
+|------|-------------|
+| `__init__.py` | `StackManager`, assembled from the mixins below, `get_stack_manager`, and the re-exports |
+| `base.py` | `StackManagerBase`: the manager's configuration, project root and run-scoped CDK settings; the strict-mode callback types; the package logger |
+| `file_locks.py` | Interprocess file locks (`flock` on POSIX, `msvcrt` on Windows) with an announced, bounded wait |
+| `assets.py` | The generated Lambda assets: their build manifest and digests, published file modes, per-asset locks and atomic publication; the checkout readability preflight |
+| `asset_builds.py` | Building each generated Lambda asset (pip, a Docker context, `npm ci`) and syncing the shared Lambda sources; `prepare_cdk_assets` and `cdk_asset_consumer` |
+| `cdk_json.py` | The cdk.json transaction lock, `serialize_cdk_json` and atomic writes |
+| `feature_toggles.py` | `get_*_config` and `update_*_config` for the cdk.json feature blocks (FSx, PCS, HyperPod, EKS endpoint, Valkey, Aurora, analytics, cluster observability) |
+| `ordering.py` | Stack classification by name, `get_stack_deployment_order`, `get_stack_destroy_order` and the destroy phases |
+| `addons.py` | Add-on status records read from SSM (`read_addon_status`) |
+| `regions.py` | The Region each stack is deployed to and destroyed in; orphaned regional API bridges |
+| `cdk_cli.py` | Finding, running and stopping the CDK CLI; `list_stacks`, `synth` and `diff`; the CDK version-mismatch hint |
+| `cloudformation.py` | Stack state reads, settle and delete waits, deletion by stack ID, `StackInfo` |
+| `deploy_diagnostics.py` | The stuck-stack pre-check and the report of a failed deploy |
+| `bootstrap.py` | CDK bootstrap: the `CDKToolkit` stack of each Region |
+| `change_sets.py` | Strict deployments through prepared, checkpointed change sets |
+| `ecr.py` | ECR replication-rule fences and the pre-deploy image mirror |
+| `deploy.py` | Deploying one stack, reconciled with CloudFormation |
+| `destroy.py` | Destroying one stack, the analytics stack included |
+| `cleanup_backup.py` | Teardown: the recovery points in the global stack's backup vault |
+| `cleanup_iam.py` | Teardown: the bastion IAM role and profile, and stack roles held in instance profiles |
+| `cleanup_logs.py` | Teardown: the log groups services create outside CloudFormation |
+| `cleanup_network.py` | Teardown: bastions, orphaned network interfaces and EKS security groups |
+| `cleanup_parameters.py` | Teardown: the SSM parameters no stack owns (traffic dial, add-on bookkeeping) |
+| `cleanup_volumes.py` | Teardown: the EBS volumes a destroyed cluster left behind |
+| `orchestrated_deploy.py` | `gco stacks deploy-all`: every stack in dependency order |
+| `orchestrated_destroy.py` | `gco stacks destroy-all` and the teardown of `gco upgrade`: every stack in reverse order, with the cleanup sweeps |
 
 ## Installation
 
@@ -149,6 +184,5 @@ The generated [flowchart index](../diagrams/code_diagrams/README.md#cli) is
 the complete, always-current list; this README deliberately does not
 repeat it.
 
-Regenerate through the
-[canonical two-commit diagram workflow](../diagrams/README.md#quick-reference)
-after editing any charted control flow.
+Regenerate with `python diagrams/generate.py --code-only` after editing a
+charted function (see the [quick reference](../diagrams/README.md#quick-reference)).
