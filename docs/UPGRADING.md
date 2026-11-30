@@ -68,6 +68,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
+  - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
   - [Errors the CLI's Python modules raise](#errors-the-clis-python-modules-raise)
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
@@ -1851,6 +1852,21 @@ The message, the stream and the exit status are as before.
 - Every `gco mission` subcommand while `GCO_ENABLE_MISSION` (or `GCO_ENABLE_ALL_TOOLS`) is unset prints `✗ Mission tools are gated. Set GCO_ENABLE_MISSION=true (or GCO_ENABLE_ALL_TOOLS=true) to enable.`, and `gco swarm` prints the same line for Swarm and `GCO_ENABLE_SWARM`; both exit 2.
 
 A script that compares the whole line needs the prefix; one that looks for the message in the line does not.
+
+### AWS calls that give up sooner on an unreachable endpoint
+
+Since the release after v9.4.0.
+
+These calls used botocore's defaults, 60-second connect and read timeouts and up to ten attempts, so against an unreachable AWS endpoint each could hold its caller for 5 to 10 minutes.
+They now use bounded settings from `gco/aws_client_config.py`, with standard retries:
+
+- `gco inference` commands read and write the inference endpoints table with 3-second connect and 10-second read timeouts and four attempts, so a call to an unreachable DynamoDB fails after about 16 to 44 seconds instead of about ten minutes.
+  These settings take the place of the retry mode and attempt count that `AWS_RETRY_MODE`, `AWS_MAX_ATTEMPTS` or the shared AWS config file set, for these calls only.
+- In the cluster, the inference monitor's endpoint store does the same.
+  The API services' signing-key lookup in Secrets Manager and the inference monitor's Mooncake bucket lookup in SSM give up after three attempts.
+  The queue processor's SQS calls (a 15-second read timeout, above its 5-second long poll) now finish inside its Job's 300-second deadline, which the default retries could exceed.
+
+Nothing needs to change in a deployment or a script, unless one relied on such a call waiting minutes for an endpoint to come back.
 
 ### Errors the CLI's Python modules raise
 
