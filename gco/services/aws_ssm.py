@@ -23,11 +23,12 @@ Architectural rationale. ``gco_mcp/`` is forbidden from importing ``cli/``
 directly (the runtime tool surface shells out via subprocess instead),
 but ``gco_mcp/`` already imports ``gco/services/...`` for shared service
 helpers. Putting these helpers under ``gco/services/`` lets the CLI
-(:class:`cli.models.ModelManager`, :mod:`cli.storage`,
-:mod:`cli.vector_store`, and the analytics checks in
+(:class:`cli.models.ModelManager`, :class:`cli.models.RegionalBucketManager`,
+:mod:`cli.storage`, :mod:`cli.vector_store`, and the analytics checks in
 :mod:`cli.analytics_user_mgmt`), the inference monitor's bucket lookup in
-:mod:`gco.services.inference_monitor_mooncake`, and
-:class:`gco_mcp.mission.state.DynamoDBBackend` share one implementation
+:mod:`gco.services.inference_monitor_mooncake`,
+:class:`gco_mcp.mission.state.DynamoDBBackend` and
+:class:`gco_mcp.mission.memory.MissionMemoryStore` share one implementation
 without re-introducing the ``gco_mcp -> cli`` import edge.
 
 Client settings. :func:`get_ssm_parameter` and
