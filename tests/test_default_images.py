@@ -707,13 +707,15 @@ def test_every_other_tags_entry_names_its_images_and_is_still_needed(
 
 #: A RayCluster's ``spec.rayVersion``, quoted or not.
 _RAY_VERSION_RE = re.compile(r"""\brayVersion:\s*['"]?(?P<version>[^'"\s]+)""")
+#: The release number at the start of an image tag: ``2.59.0`` of ``2.59.0-py312``.
+_TAG_RELEASE_RE = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
 
 def test_every_ray_version_names_the_ray_pin_release() -> None:
     # KubeRay needs spec.rayVersion to name the release the head and worker
     # images run. The sync script moves only the image references, so this
     # catches a rayVersion a Ray bump leaves behind.
-    release = re.match(r"[0-9]+(?:\.[0-9]+)*", DEFAULT_IMAGES["ray"].tag)
+    release = _TAG_RELEASE_RE.match(DEFAULT_IMAGES["ray"].tag)
     assert release is not None, DEFAULT_IMAGES["ray"].tag
     versions = {}
     for path in tracked_files(REPO_ROOT):
