@@ -1786,6 +1786,46 @@ def test_new_authenticated_pins_are_in_monthly_drift_inventory() -> None:
     assert 'check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE"' in scanner
     assert "scripts/live_release_validation/manifests/" in scanner
     assert 'if [ "$committed" != "$published" ]; then' in scanner
+    # The TLS sidecar's image gets the same check, read the same way.
+    assert "ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py" in scanner
+    assert (
+        'check_pinned_digest "$TLS_PROXY_IMAGE" "gco/services/inference_monitor_tls.py"' in scanner
+    )
+
+
+def test_every_digest_pin_the_platform_ships_gets_the_scans_digest_check() -> None:
+    """Each file in gco/, cli/ or lambda/ holding a ``repo:tag@sha256:`` pin names a scan pass.
+
+    A digest pin names the build its tag pointed at when it was written; only
+    the monthly scan's ``check_pinned_digest`` notices the tag moving on. The
+    TLS sidecar's image went unchecked because no pass named its file, so
+    every such file must be the origin of a ``check_pinned_digest`` call.
+    """
+    scanner = _read(".github/scripts/dependency-scan.sh")
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", "gco", "cli", "lambda"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    pinned = re.compile(r"[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}")
+    holders = []
+    for path in filter(None, tracked):
+        try:
+            text = (ROOT / path).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        # A long reference is written as two adjacent string literals.
+        if pinned.search(re.sub(r"@[\"'][\s,]*[\"']sha256:", "@sha256:", text)):
+            holders.append(path)
+    assert "gco/services/inference_monitor_tls.py" in holders, holders
+    unchecked = [
+        path
+        for path in holders
+        if not re.search(rf'^\s*check_pinned_digest "\S+" "{re.escape(path)}"', scanner, re.M)
+    ]
+    assert not unchecked, f"no dependency-scan.sh check_pinned_digest pass names {unchecked}"
 
 
 def _scan_completeness_arguments(scanner: str) -> str:

@@ -1654,6 +1654,24 @@ EOF
     [[ "$output" =~ ^public\.ecr\.aws/aws-cli/aws-cli:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
 }
 
+@test "extract_python_string_constant: reads the immutable TLS sidecar image" {
+    run extract_python_string_constant ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ ^public\.ecr\.aws/docker/library/python:[0-9]+\.[0-9]+\.[0-9]+-slim@sha256:[0-9a-f]{64}$ ]]
+    # ...in the shape the digest check takes apart.
+    run split_pinned_image_ref "$output"
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ ^public\.ecr\.aws/docker/library/python\|[0-9]+\.[0-9]+\.[0-9]+-slim\|sha256:[0-9a-f]{64}$ ]]
+}
+
+@test "extract_python_string_constant: reads the TLS sidecar image with the system Python" {
+    [ -x /usr/bin/python3 ] || skip "/usr/bin/python3 is unavailable"
+    run env PATH="/usr/bin:/bin" /bin/bash -c \
+        'source .github/scripts/lib_dependency_scan.sh; extract_python_string_constant ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py'
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ ^public\.ecr\.aws/docker/library/python:[0-9]+\.[0-9]+\.[0-9]+-slim@sha256:[0-9a-f]{64}$ ]]
+}
+
 @test "extract_python_string_constant: ignores unrelated unparsable source" {
     tmpfile="$(mktemp)"
     cat > "$tmpfile" <<'EOF'
