@@ -622,7 +622,7 @@ Command changes that go with it:
 
 ### Mission reads `mission_memory.top_k` and `retention_days`
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 Earlier releases validated `mission_memory.top_k` and `mission_memory.retention_days` but never read them: Mission searched for 3 similar past missions and gave every memory item a 365-day TTL, whatever `cdk.json` said.
 The global stack now publishes both as SSM parameters, `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days`, next to the table and index names, and Mission reads them there.
@@ -654,7 +654,7 @@ Up to v9.4.0 a count above 100 was sent, and the rejection read as mission memor
 
 ### `mission_memory.dimensions` is retired
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 Mission embeds directives, and the queries it searches with, at 1024 dimensions, and a vector index cannot change width after it is created, so `mission_memory.dimensions` had one working value.
 The global stack now creates the mission-memory index at 1024 whatever the key says, and a `cdk.json` that still has the key, as the one v9.4.0 shipped does, validates with this warning:
@@ -675,7 +675,7 @@ To get memory working, recreate the table:
 
 ### `cluster_observability.grafana.admin_user` is retired
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 Nothing passed `cluster_observability.grafana.admin_user` to Grafana, and Grafana creates its admin account only on its first start, when its database on the persistent volume is empty, so the key never changed the real admin.
 A `cdk.json` that still has the key, as the one v9.4.0 shipped does, validates with this warning:
@@ -1805,7 +1805,7 @@ Prompts, namespaces, Regions and permissions:
 
 ### `gco` runs from the checkout's root
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 - **BREAKING (scripts that ran `gco` from a subdirectory of a checkout): every command refuses there.**
   In a directory below a GCO checkout's root (where `cdk.json` sits beside `app.py` and the `gco/` package) that has no `cdk.json` of its own, `gco` now exits 1 before doing any work and prints `✗ <dir> is inside the GCO checkout at <root>; run gco from <root>, where its cdk.json is.`
@@ -1834,7 +1834,7 @@ Since the release after v9.4.0.
 
 ### `gco stacks synth --no-quiet`
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 `gco stacks synth` always ran `cdk synth --quiet`: its `--quiet` (`-q`) was on by default and had no off switch, so passing it changed nothing.
 It is now the flag pair `--quiet/--no-quiet`, still on by default, and `-q` keeps working.
@@ -1843,7 +1843,7 @@ The `stack_synth` MCP tool passes `--no-quiet` for `quiet=False`, so that call n
 
 ### `gco tasks`, `gco mission` and `gco swarm` error lines
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 These errors went to stderr without the `✗` prefix that starts every other `gco` error line, and now start with it.
 The message, the stream and the exit status are as before.
@@ -1855,7 +1855,7 @@ A script that compares the whole line needs the prefix; one that looks for the m
 
 ### AWS calls that give up sooner on an unreachable endpoint
 
-Since the release after v9.4.0.
+Since v9.5.0.
 
 These calls used botocore's defaults, 60-second connect and read timeouts and up to ten attempts, so against an unreachable AWS endpoint each could hold its caller for 5 to 10 minutes.
 They now use bounded settings from `gco/aws_client_config.py`, with standard retries:
