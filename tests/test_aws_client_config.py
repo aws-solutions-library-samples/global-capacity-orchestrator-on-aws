@@ -300,6 +300,14 @@ def _checker(method: str) -> Callable[[], Config]:
     return drive
 
 
+def _cli_inference_store() -> Config:
+    from cli.config import GCOConfig
+    from cli.inference import InferenceManager
+
+    manager = InferenceManager(GCOConfig(default_region="us-east-1"))
+    return _passed_to("boto3.resource", manager._get_store)
+
+
 def _teardown_pricing() -> Config:
     from cli.stacks.cleanup_volumes import VolumeCleanupMixin
 
@@ -357,6 +365,14 @@ def _mooncake_bucket_lookup() -> Config:
     monitor = SimpleNamespace(region="us-east-1")
     return _passed_to(
         "boto3.client", lambda: MooncakeMixin._resolve_regional_shared_bucket(monitor)
+    )
+
+
+def _inference_store() -> Config:
+    from gco.services.inference_store import InferenceEndpointStore
+
+    return _passed_to(
+        "boto3.resource", lambda: InferenceEndpointStore(table_name="t", region="us-east-1")
     )
 
 
@@ -482,6 +498,13 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         aws_client_config.capacity_block_search_config,
     ),
     (
+        # gco inference gets the services' bounds too; the setting's
+        # docstring has the trade-off.
+        "cli/inference.py InferenceManager._get_store",
+        _cli_inference_store,
+        aws_client_config.in_cluster_store_config,
+    ),
+    (
         "cli/stacks/cleanup_volumes.py VolumeCleanupMixin._volume_storage_price_per_gib_month",
         _teardown_pricing,
         aws_client_config.teardown_price_lookup_config,
@@ -510,6 +533,11 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "gco/services/inference_monitor_mooncake.py MooncakeMixin._resolve_regional_shared_bucket",
         _mooncake_bucket_lookup,
         aws_client_config.in_cluster_lookup_config,
+    ),
+    (
+        "gco/services/inference_store.py InferenceEndpointStore",
+        _inference_store,
+        aws_client_config.in_cluster_store_config,
     ),
     (
         "gco/services/metrics_publisher.py MetricsPublisher",

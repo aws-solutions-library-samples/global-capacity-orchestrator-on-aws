@@ -343,6 +343,37 @@ class TestSerialization:
         assert result["nested"]["x"] == 10
 
 
+# ---- client settings ----
+
+
+class TestClientSettings:
+    def test_each_store_bounds_its_dynamodb_client_with_a_config_of_its_own(self):
+        """3-second connect and 10-second read timeouts and four attempts in standard mode.
+
+        The monitor's reconcile passes, the inference API's requests and every
+        ``gco inference`` command go through this client. With botocore's
+        defaults (ten legacy attempts for DynamoDB, 60-second timeouts) a call
+        to an unreachable endpoint took more than ten minutes to fail.
+        """
+        from gco.services.inference_store import InferenceEndpointStore
+
+        with patch("boto3.resource") as resource:
+            InferenceEndpointStore(table_name="test-table", region="us-east-1")
+            InferenceEndpointStore(table_name="test-table", region="us-east-1")
+
+        calls = resource.call_args_list
+        assert [call.args for call in calls] == [("dynamodb",), ("dynamodb",)]
+        assert [call.kwargs["region_name"] for call in calls] == ["us-east-1"] * 2
+        first, second = (call.kwargs["config"] for call in calls)
+        assert (first.connect_timeout, first.read_timeout, first.retries) == (
+            3,
+            10,
+            {"max_attempts": 3, "mode": "standard"},
+        )
+        assert second is not first
+        assert second.retries is not first.retries
+
+
 # ---- factory ----
 
 

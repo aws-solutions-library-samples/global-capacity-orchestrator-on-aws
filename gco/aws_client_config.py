@@ -9,7 +9,8 @@ Pass the result as ``config=`` where the client is created::
 A client created without ``config=`` gets botocore's defaults: 60-second
 connect and read timeouts, and the retry mode and attempt count that
 ``AWS_RETRY_MODE`` and ``AWS_MAX_ATTEMPTS`` or the shared AWS config file set
-(``legacy`` mode with five attempts in all when nothing sets them).
+(``legacy`` mode with five attempts in all when nothing sets them, ten for
+DynamoDB).
 
 In ``retries``, ``max_attempts`` counts the retries after the first attempt and
 ``total_max_attempts`` counts every attempt, so ``{"max_attempts": 2}`` and
@@ -188,13 +189,28 @@ def in_cluster_store_config() -> Config:
 
     Used by the DynamoDB stores behind job templates, webhooks and the global
     job queue (``TemplateStore``, ``WebhookStore`` and ``JobStore``, which
-    share one object, ``_DYNAMODB_CONFIG``, in ``gco/services/template_store.py``)
-    and by ``MetricsPublisher`` (``gco/services/metrics_publisher.py``). The
-    calls run inside an API request or a queue worker pass, or beside the
-    services' request handling, where botocore's 60-second timeouts and legacy
-    retries would hold the caller for minutes on an unreachable endpoint:
-    3-second connect and 10-second read timeouts, and four attempts in standard
-    mode.
+    share one object, ``_DYNAMODB_CONFIG``, in ``gco/services/template_store.py``),
+    by the store of inference endpoints (``InferenceEndpointStore``, a new
+    object per store, ``gco/services/inference_store.py``), which the inference
+    monitor reconciles from and the inference API reads in every proxied
+    request, and by ``MetricsPublisher`` (``gco/services/metrics_publisher.py``).
+    The calls run inside an API request or a queue worker or reconcile pass, or
+    beside the services' request handling, where botocore's 60-second timeouts
+    and legacy retries would hold the caller for minutes on an unreachable
+    endpoint (more than ten for DynamoDB, which gets ten attempts in legacy
+    mode): 3-second connect and 10-second read timeouts, and four attempts in
+    standard mode.
+
+    ``InferenceEndpointStore`` also serves every ``gco inference`` command
+    (``InferenceManager._get_store``, ``cli/inference.py``), and the CLI gets
+    the same bounds. A command that cannot reach DynamoDB then fails in under
+    20 seconds instead of more than ten minutes, inside the 120 seconds the
+    MCP server's inference tools give a ``gco`` command
+    (``gco_mcp/cli_runner.py``), and DynamoDB answers each of the store's calls
+    (one item, or one ``Scan`` page of at most 1 MB) well inside the read
+    timeout. The cost is that the retry settings of the user's environment
+    (``AWS_RETRY_MODE``, ``AWS_MAX_ATTEMPTS``, the AWS config file) do not
+    reach this client.
     """
     return Config(
         connect_timeout=3,
