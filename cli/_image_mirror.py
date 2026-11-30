@@ -28,7 +28,7 @@ returns a flat list of fully-qualified upstream refs
 
 1. **Static ref** — append a literal, e.g.::
 
-       refs.append("docker.io/bitnami/redis:7.4.1")
+       refs.append("docker.io/library/busybox:1.38.0")
 
 2. **Chart-derived ref** — derive the name/tag from
    ``lambda/helm-installer/charts.yaml`` so the mirror never drifts from the
@@ -219,7 +219,7 @@ def collect_source_refs(charts_config: dict[str, Any] | None = None) -> list[str
     refs.extend(_volcano_source_refs(charts_config))
 
     # ── ADD MORE IMAGES HERE ──────────────────────────────────────────────
-    # e.g. refs.append("docker.io/bitnami/redis:7.4.1")          # static, or
+    # e.g. refs.append("docker.io/library/busybox:1.38.0")       # static, or
     #      refs.extend(_my_chart_source_refs(charts_config))     # chart-derived
     # Then wire the consumer to <ecr_namespace>/<repo> (see module docstring).
 

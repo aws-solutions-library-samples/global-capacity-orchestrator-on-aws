@@ -165,7 +165,7 @@ The authoritative how-to lives in the module docstring of [`cli/_image_mirror.py
 
    ```python
    # Static literal:
-   refs.append("docker.io/bitnami/redis:7.4.1")
+   refs.append("docker.io/library/busybox:1.38.0")
 
    # Or chart-derived, so the mirrored tag tracks the deployed chart version
    # (use _volcano_source_refs as the template):
