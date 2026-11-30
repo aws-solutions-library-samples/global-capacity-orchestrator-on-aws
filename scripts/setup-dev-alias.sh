@@ -153,8 +153,9 @@ Working directory: the function mounts the current directory at /workspace,
 and gco reads the cdk.json there. Run it from a GCO checkout's root, or
 outside any checkout for the defaults. In a directory below a checkout's root
 that has no cdk.json of its own, it refuses before starting a container, as
-gco does, and names the root to run from; gco --help and gco --version still
-run.
+gco does, and names the root to run from. Help still runs there, as in gco:
+gco --help, gco --version, and a command's --help before any -- (gco stacks
+deploy --help).
 
 Autopilot controls are also forwarded by name: GCO_AUTOPILOT_ENGINE,
 GCO_AUTOPILOT_MODEL, GCO_AUTOPILOT_CODEX_MODEL, GCO_AUTOPILOT_OPENCODE_MODEL,
@@ -481,16 +482,26 @@ $MARKER_BEGIN
 # directory below a GCO checkout's root (cdk.json beside app.py and the gco
 # package) that has none of its own. The container sees only \$PWD, so the
 # function applies that rule here first, with gco's message and exit status,
-# for every command; --help or --version before the command still runs.
+# for every command that does not ask for help. As in gco, --help or
+# --version before the command, and --help after it but before a --, still
+# run. After the command the loop cannot tell an option's value from an
+# option, so a --help given as a value (--name --help) counts as help, as it
+# does in gco.
 gco() {
     local _gco_publish="" _gco_word _gco_value="" _gco_dashboard="" _gco_command="" _gco_eager=""
     local _gco_here _gco_root
     for _gco_word in "\$@"; do
         if [ -n "\$_gco_value" ]; then
             _gco_value=""
-        elif [ -n "\$_gco_dashboard" ]; then
-            case "\$_gco_word" in start|serve) _gco_publish="127.0.0.1:\${GCO_DASHBOARD_PORT:-8501}:8501" ;; esac
-            break
+        elif [ -n "\$_gco_command" ]; then
+            if [ -n "\$_gco_dashboard" ]; then
+                case "\$_gco_word" in start|serve) _gco_publish="127.0.0.1:\${GCO_DASHBOARD_PORT:-8501}:8501" ;; esac
+                _gco_dashboard=""
+            fi
+            case "\$_gco_word" in
+                --) break ;;
+                --help) _gco_eager=1; break ;;
+            esac
         else
             case "\$_gco_word" in
                 --config|--region|--output) _gco_value=1 ;;
@@ -499,7 +510,7 @@ gco() {
                 -*[cro]) case "\${_gco_word%?}" in *[!v-]*) ;; *) _gco_value=1 ;; esac ;;
                 -*) ;;
                 dashboard) _gco_dashboard=1; _gco_command=1 ;;
-                *) _gco_command=1; break ;;
+                *) _gco_command=1 ;;
             esac
         fi
     done

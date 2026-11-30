@@ -11,12 +11,12 @@ help option names Click gives that command (``cli.output.asks_for_help``);
 outside any checkout, beside an unrelated project's ``cdk.json``, and in a
 directory the MCP server names with ``set_project_root``, nothing is
 refused. The ``gco`` function ``scripts/setup-dev-alias.sh`` writes repeats
-the rule in shell, and its files and message are pinned to these. The last
-tests pin which lookup each command family uses: the CLI configuration, the
-status commands, the preflights, the offline policy check, the stack manager
-and the config edits all read the working directory's ``cdk.json`` (an
-explicit ``--config-path`` as given), and only the MCP server's project root
-walks up to the nearest one.
+the rule in shell, and its files, message and help option are pinned to
+these. The last tests pin which lookup each command family uses: the CLI
+configuration, the status commands, the preflights, the offline policy
+check, the stack manager and the config edits all read the working
+directory's ``cdk.json`` (an explicit ``--config-path`` as given), and only
+the MCP server's project root walks up to the nearest one.
 """
 
 from __future__ import annotations
@@ -206,6 +206,33 @@ def test_the_dev_container_function_applies_the_same_rule() -> None:
     assert " && ".join(f'[ -f "\\$_gco_root/{name}" ]' for name in CHECKOUT_ROOT_FILES) in script
     line = f"✗ {run_from_checkout_root(Path('%s'), Path('%s'))}\\n"
     assert f'printf \'{line}\' "\\$_gco_here" "\\$_gco_root" "\\$_gco_root" >&2' in script
+
+
+def _help_option_names(command: click.Command, ctx: click.Context) -> set[tuple[str, ...]]:
+    """The help option names Click gives ``command`` and each command below it."""
+    names = {tuple(command.get_help_option_names(ctx)) if command.add_help_option else ()}
+    if isinstance(command, click.Group):
+        for name in command.list_commands(ctx):
+            subcommand = command.get_command(ctx, name)
+            assert subcommand is not None
+            sub_ctx = subcommand.context_class(
+                subcommand, parent=ctx, info_name=name, **subcommand.context_settings
+            )
+            names |= _help_option_names(subcommand, sub_ctx)
+    return names
+
+
+def test_every_command_takes_help_as_its_only_help_option() -> None:
+    """No command sets help option names of its own, so the dev-container function looks for ``--help``.
+
+    The CLI reads each command's names from Click (``cli.output.asks_for_help``);
+    the shell function cannot, and skips its refusal for ``--help`` alone.
+    """
+    root_ctx = cli.context_class(cli, info_name="gco", **cli.context_settings)
+    assert _help_option_names(cli, root_ctx) == {("--help",)}
+    script = (ROOT / "scripts" / "setup-dev-alias.sh").read_text(encoding="utf-8")
+    assert "--help|--version) _gco_eager=1 ;;" in script
+    assert "--help) _gco_eager=1; break ;;" in script
 
 
 def test_the_refusal_is_one_line_naming_the_root() -> None:

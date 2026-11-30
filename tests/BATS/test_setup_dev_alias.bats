@@ -607,8 +607,9 @@ assert_publishes() {
 # package, gco/cdk_json_paths.py) that has none of its own. The container sees
 # only $PWD, mounted at /workspace, so it would find no parent and use the
 # defaults: the function applies the rule on the host before it starts the
-# container, with gco's message and exit status. tests/test_cdk_json_paths.py
-# pins the files and the message to the Python rule.
+# container, with gco's message and exit status, and lets help through where
+# gco does. tests/test_cdk_json_paths.py pins the files, the message and the
+# help option (--help, every command's only one) to the Python rule.
 
 # Source the printed function as source_dashboard_block does, and make
 # CHECKOUT (a physical path, as `pwd -P` prints it) a checkout's root with an
@@ -638,8 +639,11 @@ refusal() {
     source_checkout_block
     cd "$CHECKOUT/docs/deep"
     local command
-    for command in "status" "stacks deploy-all -y" "-o json jobs list" "stacks --help" \
-        "dashboard start" "--config --help status"; do
+    # A --help after a -- is an argument, and one given as a global option's
+    # value is that value; --version after the command is not gco's.
+    for command in "status" "stacks deploy-all -y" "-o json jobs list" "stacks" \
+        "dashboard start" "--config --help status" "-c --help status" \
+        "stacks status -- --help" "jobs submit job.yaml -- --help" "stacks --version"; do
         : > "$SHIMDIR/calls.log"
         # shellcheck disable=SC2086  # each entry is a gco command line
         run gco $command
@@ -703,6 +707,25 @@ refusal() {
         run gco $command
         [ "$status" -eq 0 ]
         grep -q -- "-w /workspace gco-dev gco${command:+ $command}\$" "$SHIMDIR/calls.log"
+    done
+}
+
+@test "a command's --help before any -- reaches the container below the root, as gco answers it" {
+    source_checkout_block
+    cd "$CHECKOUT/docs/deep"
+    local command
+    # A group, a nested group, a leaf after its arguments and options, after
+    # the global options and the -- that ends them, the dashboard, and a
+    # --help given as an option's value, which gco counts as help too.
+    for command in "stacks --help" "stacks regions --help" "stacks regions add us-west-2 --help" \
+        "stacks deploy gco-us-east-1 -y --help" "-o json stacks synth --help" \
+        "-r us-east-1 -- jobs list --help" "jobs submit job.yaml --help -- x" \
+        "dashboard --help" "dashboard start --help" "jobs list --namespace --help"; do
+        : > "$SHIMDIR/calls.log"
+        # shellcheck disable=SC2086  # each entry is a gco command line
+        run gco $command
+        [ "$status" -eq 0 ]
+        grep -q -- "-w /workspace gco-dev gco $command\$" "$SHIMDIR/calls.log"
     done
 }
 
