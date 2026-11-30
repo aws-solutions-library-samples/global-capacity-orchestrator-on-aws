@@ -179,7 +179,7 @@ def upgrade(  # noqa: C901 - predates the complexity limit
 ) -> None:
     """Upgrade this GCO deployment to the latest tagged release.
 
-    Runs inside a git checkout of the repository and, in one pass:
+    Runs from the root of a git checkout of the repository and, in one pass:
 
     \b
       1. fetches the release tags and checks out the latest vMAJOR.MINOR.PATCH
@@ -371,11 +371,10 @@ def upgrade(  # noqa: C901 - predates the complexity limit
         # run_stack_cycle checks this before its teardown, so no stack has been
         # touched; the checkout and local install have already moved.
         formatter.print_error(str(e))
-        formatter.print_error(
+        raise GCOError(
             "No stack was changed. Once the modes are fixed, run "
             "'gco upgrade --skip-checkout' to cycle the stacks on this checkout."
-        )
-        sys.exit(1)
+        ) from e
     except UpgradeError as e:
         raise GCOError(str(e)) from e
     except Exception as e:

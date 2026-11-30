@@ -535,7 +535,6 @@ class _BothIndexFeaturesConfig(_EnabledConfig):
         return {
             "enabled": True,
             "retention_days": 365,
-            "dimensions": 1024,
             "distance_function": "COSINE",
             "top_k": 3,
         }

@@ -449,10 +449,14 @@ class TestMainArgs:
         import sys
         from unittest.mock import patch
 
-        from scripts.example_job_validation.__main__ import main
+        import scripts.example_job_validation.__main__ as main_module
 
-        with patch.object(sys, "argv", ["prog", "--static-only", "--examples", "simple-job"]):
-            assert main() == 0
+        with (
+            patch.object(sys, "argv", ["prog", "--static-only", "--examples", "simple-job"]),
+            # main() points fd 0 at /dev/null first; leave this process's own alone.
+            patch.object(main_module, "redirect_stdin_to_devnull"),
+        ):
+            assert main_module.main() == 0
         out = capsys.readouterr().out
         assert "0 failed" in out
 
@@ -1246,7 +1250,9 @@ class TestVectorDemoCorpusDriver:
 def _fake_repo(tmp_path: Path) -> Path:
     """A directory that satisfies repository_root() without touching git."""
     root = tmp_path / "checkout"
-    root.mkdir()
+    (root / "gco").mkdir(parents=True)
+    (root / "gco" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("", encoding="utf-8")
     (root / ".git").mkdir()
     (root / "cdk.json").write_text("{}", encoding="utf-8")
     return root
@@ -1440,6 +1446,64 @@ class TestMainEntryPoint:
         import scripts.example_job_validation.__main__ as main_module
 
         return main_module
+
+    @pytest.fixture(autouse=True)
+    def events(self, monkeypatch) -> list[str]:
+        """What main() did, in order; its stdin redirect is recorded, not applied to pytest's fd 0."""
+        recorded: list[str] = []
+        monkeypatch.setattr(
+            self._main_module(), "redirect_stdin_to_devnull", lambda: recorded.append("stdin")
+        )
+        return recorded
+
+    def test_stdin_points_at_devnull_before_a_live_run_starts_anything(
+        self, monkeypatch, tmp_path, events
+    ) -> None:
+        """Before the arguments, the local-only check and the runner, so before any child."""
+        from types import SimpleNamespace
+
+        main_module = self._main_module()
+        build_parser = main_module._build_parser
+
+        def parser():
+            events.append("arguments")
+            return build_parser()
+
+        class FakeRunner:
+            def __init__(self, settings, registry=None):
+                events.append("runner")
+                self.report = SimpleNamespace(title="", report_stem="")
+
+            def run(self) -> int:
+                events.append("run")
+                return 0
+
+        monkeypatch.setattr(main_module, "_build_parser", parser)
+        monkeypatch.setattr(main_module, "require_local_execution", lambda: events.append("local"))
+        monkeypatch.setattr(main_module, "LiveValidationRunner", FakeRunner)
+        self._argv(
+            monkeypatch,
+            *_IDENTITY_ARGS,
+            "--repo-root",
+            str(_fake_repo(tmp_path)),
+            "--report-dir",
+            str(tmp_path / "report"),
+        )
+
+        assert main_module.main() == 0
+        assert events == ["stdin", "arguments", "local", "runner", "run"]
+
+    def test_stdin_points_at_devnull_before_the_static_checks_too(
+        self, monkeypatch, events
+    ) -> None:
+        main_module = self._main_module()
+        monkeypatch.setattr(
+            main_module, "run_static_checks", lambda root, names: events.append("static") or []
+        )
+        self._argv(monkeypatch, "--static-only", "--repo-root", str(REPO_ROOT))
+
+        assert main_module.main() == 0
+        assert events == ["stdin", "static"]
 
     def test_list_actions_prints_registry_and_exits_zero(self, monkeypatch, capsys) -> None:
         self._argv(monkeypatch, "--list-actions")

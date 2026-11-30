@@ -5,7 +5,10 @@ from the global block or a Region's overlay), `gco stacks fsx enable` writing
 exactly the settings its summary shows into a real cdk.json, the shared on-disk
 format (`serialize_cdk_json`) and the committed cdk.json being byte for byte in
 it, Valkey config (get/update/enable/disable), Aurora config
-(get/update/enable/disable), FSx refactor regression
+(get/update/enable/disable), FSx refactor regression, and every block's
+defaults agreeing with `ConfigLoader`'s (a key left out is listed with the
+reason), so the blocks the commands show and write deploy what an absent
+block does
 
 Covers the generic _get_feature_config / _update_feature_config helpers,
 the Valkey and Aurora config functions, and verifies the FSx refactor
@@ -20,6 +23,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from click.testing import CliRunner
+
+from cli.main import cli
+from cli.stacks import feature_toggles
+from gco.config.config_loader import ConfigLoader
+from tests._config_fakes import ContextApp
+from tests._minimal_cdk_context import minimal_context
 
 
 class TestGenericFeatureConfig:
@@ -83,6 +93,34 @@ class TestGenericFeatureConfig:
                 assert result["enabled"] is True
                 assert result["size"] == 20
                 assert result["is_region_specific"] is True
+
+    def test_a_region_override_keeps_the_defaults_the_global_block_leaves_out(
+        self, tmp_path: Path
+    ) -> None:
+        """``gco stacks fsx status -r`` used to show only the keys the two blocks write."""
+        from cli.stacks import get_fsx_config
+
+        cdk_path = tmp_path / "cdk.json"
+        cdk_path.write_text(
+            json.dumps(
+                {
+                    "context": {
+                        "fsx_lustre": {"enabled": True},
+                        "fsx_lustre_regions": {"us-west-2": {"storage_capacity_gib": 2400}},
+                    }
+                }
+            )
+        )
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
+            in_the_region = get_fsx_config("us-west-2")
+            everywhere_else = get_fsx_config()
+        assert in_the_region == {
+            **everywhere_else,
+            "storage_capacity_gib": 2400,
+            "region": "us-west-2",
+            "is_region_specific": True,
+        }
+        assert in_the_region["deployment_type"] == "SCRATCH_2"
 
     def test_get_feature_config_no_region_override_falls_back(self):
         from cli.stacks import _get_feature_config
@@ -610,3 +648,195 @@ class TestFsxEnableWritesWhatItShows:
             "data_compression_type": "LZ4",
         }
         assert context["fsx_lustre"] == {"enabled": False}
+
+
+# =============================================================================
+# The defaults are ConfigLoader's
+# =============================================================================
+
+#: Each block's CLI defaults, and the ConfigLoader getter that resolves the block.
+_LOADER_GETTERS = {
+    "_FSX_DEFAULTS": "get_fsx_lustre_config",
+    "_PCS_DEFAULTS": "get_pcs_config",
+    "_HYPERPOD_DEFAULTS": "get_hyperpod_config",
+    "_EKS_CLUSTER_DEFAULTS": "get_eks_cluster_config",
+    "_VALKEY_DEFAULTS": "get_valkey_config",
+    "_AURORA_DEFAULTS": "get_aurora_pgvector_config",
+    "_ANALYTICS_DEFAULTS": "get_analytics_config",
+    "_CLUSTER_OBSERVABILITY_DEFAULTS": "get_cluster_observability_config",
+}
+
+_VALIDATED_WHOLE = (
+    "{module} gives it its default when status, enable and the preflight validate "
+    "the whole block, so the block enable writes holds only what it sets"
+)
+
+#: The keys a getter resolves that the CLI's defaults leave out, and why.
+_LEFT_OUT = {
+    "_FSX_DEFAULTS": {
+        "per_unit_storage_throughput": (
+            "the default SCRATCH_2 type takes none, so none is written; "
+            "gco stacks fsx enable writes a PERSISTENT type's"
+        ),
+    },
+    "_PCS_DEFAULTS": dict.fromkeys(
+        ("identity", "managed"), _VALIDATED_WHOLE.format(module="gco.pcs_config")
+    ),
+    "_HYPERPOD_DEFAULTS": dict.fromkeys(
+        ("instance_groups", "node_recovery", "queue", "removal_policy"),
+        _VALIDATED_WHOLE.format(module="gco.hyperpod_config"),
+    ),
+}
+
+#: Stands for a key the getter does not resolve.
+_ABSENT = "<not resolved by ConfigLoader>"
+
+#: The cdk.json key of each block whose defaults hold sub-blocks, which ConfigLoader
+#: merges over the default sub-blocks one by one.
+_SUB_BLOCK_KEYS = {
+    "_ANALYTICS_DEFAULTS": "analytics_environment",
+    "_CLUSTER_OBSERVABILITY_DEFAULTS": "cluster_observability",
+}
+
+
+def _sub_blocks() -> list[object]:
+    """``(defaults, block, sub-block)`` for every sub-block of ``_SUB_BLOCK_KEYS``."""
+    return [
+        pytest.param(defaults, block, key, id=f"{block}.{key}")
+        for defaults, block in sorted(_SUB_BLOCK_KEYS.items())
+        for key, value in getattr(feature_toggles, defaults).items()
+        if isinstance(value, dict)
+    ]
+
+
+def _loader(**blocks: object) -> ConfigLoader:
+    """A ConfigLoader on the smallest context it accepts, with ``blocks`` set over it."""
+    return ConfigLoader(ContextApp(minimal_context(**blocks)))
+
+
+class TestDefaultsAreTheConfigLoaders:
+    """What ``gco stacks`` and ``gco monitoring`` show and write for a missing block is what deploys.
+
+    A loader on a context without the block resolves it from its own
+    defaults: every key a CLI default has holds the loader's value, and every
+    key the loader resolves is a CLI default or in ``_LEFT_OUT`` with the
+    reason it is left out.
+    """
+
+    def test_every_block_with_cli_defaults_is_compared(self) -> None:
+        names = {name for name in vars(feature_toggles) if name.endswith("_DEFAULTS")}
+        assert names == set(_LOADER_GETTERS)
+
+    @pytest.mark.parametrize("defaults", sorted(_LOADER_GETTERS))
+    def test_each_cli_default_is_the_loaders(self, defaults: str) -> None:
+        cli_defaults = getattr(feature_toggles, defaults)
+        resolved = getattr(_loader(), _LOADER_GETTERS[defaults])()
+        assert {key: resolved.get(key, _ABSENT) for key in cli_defaults} == cli_defaults
+        assert set(resolved) - set(cli_defaults) == set(_LEFT_OUT.get(defaults, {}))
+
+    def test_every_block_with_sub_blocks_is_compared_sub_block_by_sub_block(self) -> None:
+        holding = {
+            name
+            for name in _LOADER_GETTERS
+            if any(isinstance(value, dict) for value in getattr(feature_toggles, name).values())
+        }
+        assert holding == set(_SUB_BLOCK_KEYS)
+
+    @pytest.mark.parametrize(("defaults", "block", "sub_block"), _sub_blocks())
+    def test_a_sub_block_written_in_part_keeps_the_defaults_it_leaves_out(
+        self, defaults: str, block: str, sub_block: str, tmp_path: Path
+    ) -> None:
+        """``gco monitoring status`` used to show ``prometheus: {retention: 30d}`` alone, without
+        the 50Gi volume the deployment gives Prometheus.
+        """
+        cli_defaults = getattr(feature_toggles, defaults)
+        default_sub_block = cli_defaults[sub_block]
+        last = list(default_sub_block)[-1]
+        written = {sub_block: {last: default_sub_block[last]}}
+        cdk_path = tmp_path / "cdk.json"
+        cdk_path.write_text(json.dumps({"context": {block: written}}), encoding="utf-8")
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_path):
+            shown = feature_toggles._get_feature_config(block, cli_defaults)
+        resolved = getattr(_loader(**{block: written}), _LOADER_GETTERS[defaults])()
+        assert shown[sub_block] == resolved[sub_block] == default_sub_block
+
+    @pytest.mark.parametrize(
+        ("command", "getter", "new_key"),
+        [
+            pytest.param(
+                ["stacks", "fsx", "status"],
+                "get_fsx_lustre_config",
+                "file_system_type_version",
+                id="gco stacks fsx status",
+            ),
+            pytest.param(
+                ["monitoring", "status"],
+                "get_cluster_observability_config",
+                "mlflow",
+                id="gco monitoring status",
+            ),
+        ],
+    )
+    def test_a_status_command_shows_the_loaders_default(
+        self,
+        command: list[str],
+        getter: str,
+        new_key: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """For a cdk.json without the block, the default the deployment uses."""
+        (tmp_path / "cdk.json").write_text(json.dumps({"context": {}}), encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        result = CliRunner().invoke(cli, ["-o", "json", *command])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)[new_key] == getattr(_loader(), getter)()[new_key]
+
+    @pytest.mark.parametrize(
+        ("command", "block", "getter", "new_key", "changed"),
+        [
+            pytest.param(
+                ["stacks", "fsx", "enable", "-y"],
+                "fsx_lustre",
+                "get_fsx_lustre_config",
+                "file_system_type_version",
+                {"enabled": True},
+                id="gco stacks fsx enable",
+            ),
+            pytest.param(
+                ["stacks", "eks", "endpoint", "set", "PRIVATE", "-y"],
+                "eks_cluster",
+                "get_eks_cluster_config",
+                "network_policy_enforcement",
+                {},
+                id="gco stacks eks endpoint set",
+            ),
+            pytest.param(
+                ["monitoring", "enable", "-y"],
+                "cluster_observability",
+                "get_cluster_observability_config",
+                "mlflow",
+                {},
+                id="gco monitoring enable",
+            ),
+        ],
+    )
+    def test_a_block_a_command_writes_deploys_what_no_block_did(
+        self,
+        command: list[str],
+        block: str,
+        getter: str,
+        new_key: str,
+        changed: dict[str, object],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Into a cdk.json without the block, the command writes the defaults it does not set."""
+        (tmp_path / "cdk.json").write_text(json.dumps({"context": {}}), encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        result = CliRunner().invoke(cli, command)
+        assert result.exit_code == 0, result.output
+        written = json.loads((tmp_path / "cdk.json").read_text(encoding="utf-8"))["context"][block]
+        resolved = getattr(_loader(), getter)()
+        assert written[new_key] == resolved[new_key]
+        assert getattr(_loader(**{block: written}), getter)() == {**resolved, **changed}

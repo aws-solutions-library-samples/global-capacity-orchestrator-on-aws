@@ -18,7 +18,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from gco.cdk_json_paths import nearest_cdk_json
+from gco.cdk_json_paths import enclosing_checkout_root, nearest_cdk_json
 
 from .iam import child_environment
 
@@ -26,13 +26,19 @@ from .iam import child_environment
 def _resolve_project_root() -> Path:
     """Resolve the directory every ``gco`` subprocess runs from.
 
-    The CLI discovers ``cdk.json`` (and the rest of the checkout) by walking
-    up from its working directory, so this choice decides whether config- and
-    stack-aware tools see the user's project. Resolution order:
+    The CLI reads the ``cdk.json`` in its working directory, and in a
+    directory below a GCO checkout's root that has none of its own it refuses
+    to run (:mod:`gco.cdk_json_paths`). So this choice decides whether the
+    ``gco`` children run at all, and whether config- and stack-aware tools see
+    the user's project. Resolution order:
 
     1. ``GCO_PROJECT_ROOT`` environment variable — explicit override for MCP
        clients that cannot set a server working directory. Ignored (with a
-       stderr warning) when it does not point at an existing directory.
+       stderr warning) when it does not point at an existing directory. A
+       directory below a checkout's root that has no ``cdk.json`` of its own,
+       such as the checkout's ``gco_mcp/``, means that checkout's root
+       (:func:`gco.cdk_json_paths.enclosing_checkout_root`), with a stderr
+       warning that names both; any other directory is used as given.
     2. The package's parent directory, when it is a checkout (has
        ``cdk.json``) — the clone / editable-install / dev-container layout,
        where the historical ``Path(__file__).parent.parent`` was correct.
@@ -48,7 +54,17 @@ def _resolve_project_root() -> Path:
     if env_root:
         candidate = Path(env_root).expanduser()
         if candidate.is_dir():
-            return candidate.resolve()
+            directory = candidate.resolve()
+            checkout_root = enclosing_checkout_root(directory)
+            if checkout_root is None:
+                return directory
+            print(
+                f"gco-mcp: GCO_PROJECT_ROOT names {directory}, which is inside the GCO "
+                f"checkout at {checkout_root} and has no cdk.json, so gco would refuse "
+                f"to run there; using {checkout_root}.",
+                file=sys.stderr,
+            )
+            return checkout_root
         print(
             f"gco-mcp: GCO_PROJECT_ROOT={env_root!r} is not a directory; ignoring it.",
             file=sys.stderr,

@@ -384,8 +384,7 @@ test refuses a value above 25.
 
 ### CLI Errors
 
-A command that cannot do what it was asked, for a reason the user can act on,
-raises `GCOError` from `cli/errors.py` with the message for the user:
+A command that cannot do what it was asked, for a reason the user can act on, raises `GCOError` from `cli/errors.py` with the message for the user:
 
 ```python
 from ..errors import GCOError
@@ -394,17 +393,27 @@ if not endpoint:
     raise GCOError(f"Endpoint '{endpoint_name}' not found")
 ```
 
-Click catches it at the top of the call stack, prints `✗ <message>` to stderr
-(the line `OutputFormatter.print_error` prints) and exits with status 1, in
-table, JSON and YAML output alike. Raise it from the command or from any
-helper the command calls, and inside an `except` block chain it with
-`raise GCOError(...) from exc`. A failure that needs another exit status is a
-subclass that sets its own `exit_code`. Keep `GCOError` for expected
-failures: an unexpected exception should still end in a traceback.
+Click catches it at the top of the call stack, prints `✗ <message>` to stderr (the line `OutputFormatter.print_error` prints) and exits with status 1, in table, JSON and YAML output alike.
+Raise it from the command or from any helper the command calls, and inside an `except` block chain it with `raise GCOError(...) from exc`.
+Keep `GCOError` for expected failures: an unexpected exception should still end in a traceback.
 
-A `GCOError` is an `Exception`, so an `except Exception` between the `raise`
-and Click catches it and prints its own message instead. Let it through
-first:
+A failure that exits with another status raises a subclass named for the reason.
+It prints the same line and exits with the subclass's `exit_code`:
+
+- `GCOUsageError`, also in `cli/errors.py`, exits 2 when the command cannot run as it was invoked: options that conflict, an environment setting the command cannot use, a command group whose feature flag is off.
+  Click's own usage errors exit 2 as well, but print the usage line and a `--help` hint; `GCOUsageError` prints the message alone.
+- A status that one command documents gets its own subclass, defined beside the command.
+  `gco jobs submit --wait` exits 3 for a failed job and 4 for a timeout by raising `JobFailedError` and `JobWaitTimeoutError` from `cli/commands/jobs_cmd.py`, and `gco analytics studio login` exits 2 for a failed `/studio/login` call by raising `StudioLoginError`:
+
+```python
+class JobFailedError(GCOError):
+    """``--wait``: the job ran and finished with status ``failed``; exits ``EXIT_JOB_FAILED``."""
+
+    exit_code = EXIT_JOB_FAILED
+```
+
+A `GCOError` is an `Exception`, so an `except Exception` between the `raise` and Click catches it and prints its own message instead.
+Let it through first:
 
 ```python
 try:
@@ -416,14 +425,9 @@ except Exception as exc:
 ```
 
 Do not print the error and call `sys.exit()` yourself.
-`tests/test_print_then_exit_ratchet.py` counts the blocks in `cli/` that print
-an error line (`print_error`, `print_warning`, `click.echo(..., err=True)` or
-`print(..., file=sys.stderr)`) and exit with a failing status on the next
-line, and fails when a module has more than the test records. The ones left
-print more than the error, exit with another status, or are not `✗` lines;
-when you rewrite one, lower its module's count. A test that mocks the
-command's `OutputFormatter` reads the errors with
-`tests._cli_results.error_messages`, which also returns a raised `GCOError`.
+`tests/test_print_then_exit_ratchet.py` fails on any block in `cli/` that prints an error line (`print_error`, `print_warning`, `click.echo(..., err=True)` or `print(..., file=sys.stderr)`) with a failing exit as its next statement.
+A failure reported on more than one line prints the first lines with `print_error` and raises the last.
+A test that mocks the command's `OutputFormatter` reads the errors with `tests._cli_results.error_messages`, which also returns a raised `GCOError`.
 
 ### Code the Previous Release Loads During an Upgrade
 
@@ -608,7 +612,10 @@ reference say the same thing.
    sentence says what it does. `tests/test_generate_cli_reference.py` fails
    when a visible option has no help text, or when help text that states a
    default disagrees with the option's real default.
-2. For a new command, add a heading where it belongs in `docs/CLI.md`, a
+2. In a docstring, put `\b` alone on a line, at the docstring's left margin, right before each block whose line breaks matter: examples, lists, tables.
+   Click rewraps every other paragraph into running text, and a block split by blank lines needs a `\b` before each part.
+   `tests/test_cli_help_layout.py` fails when `--help` would run a block's lines together.
+3. For a new command, add a heading where it belongs in `docs/CLI.md`, a
    hand-written description, and an empty pair of markers under it:
 
    ```markdown
@@ -619,10 +626,10 @@ reference say the same thing.
    A new top-level group also needs its own `### ... Commands` section and a
    table-of-contents entry (see
    [cli/commands/README.md](cli/commands/README.md#adding-a-new-command)).
-3. Run `python scripts/generate_cli_reference.py --write` to fill the blocks.
+4. Run `python scripts/generate_cli_reference.py --write` to fill the blocks.
    Keep notes and examples outside the markers; the next run overwrites
    anything inside them.
-4. `python scripts/generate_cli_reference.py --check` exits 1 with a short
+5. `python scripts/generate_cli_reference.py --check` exits 1 with a short
    diff while `docs/CLI.md` is stale. The test suite runs it, so a changed
    option fails CI until the reference is regenerated.
 
@@ -1045,7 +1052,9 @@ Paragraphs already wrapped at a fixed width can stay as they are.
 Text a generator writes, between a pair of BEGIN and END marker comments or in a file whose header says it is generated, is changed in the generator's source and then regenerated.
 
 A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
-Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag.
+Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag, and leave it: `scripts/bump_version.py` rewrites that line to `Since v<new version>.` when the release is cut.
+A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names and writes that release instead.
+It rewrites only that first line of a note, so the phrase in a note's prose stays as written.
 `tests/test_upgrade_notes_versioned.py` fails for a note without the line.
 
 ## Code Review Guidelines
@@ -1098,9 +1107,12 @@ including the release automation, pushes to it directly.
 2. Click "Run workflow" on `main`, pick the bump type (`patch`, `minor`, or
    `major`), and run it.
 3. Stage 1 (`release.yml`) bumps the version files on a `release/vX.Y.Z`
-   branch, opens a pull request titled `Release vX.Y.Z`, and dispatches the
-   PR-gating CI workflows against that branch (required checks appear on the
-   PR as those runs finish).
+   branch, dates the upgrade notes written for the release (in
+   `docs/UPGRADING.md`, a note's first line
+   `Since the release after v<latest tag>.` becomes `Since vX.Y.Z.`), opens
+   a pull request titled `Release vX.Y.Z`, and dispatches the PR-gating CI
+   workflows against that branch (required checks appear on the PR as those
+   runs finish).
 4. Review, approve, and **squash-merge** the release PR. Squash keeps the
    merge commit subject `Release vX.Y.Z (#N)`, which stage 2 verifies before
    tagging.
@@ -1126,7 +1138,7 @@ git checkout -b release/v1.2.3 main
 python scripts/bump_version.py patch  # or minor/major
 
 # Commit and open the PR (title must stay "Release v1.2.3")
-git add VERSION README.md gco/_version.py cli/__init__.py gco_mcp/README.md docs/ANALYTICS.md
+git add VERSION README.md gco/_version.py cli/__init__.py gco_mcp/README.md docs/ANALYTICS.md docs/UPGRADING.md
 git commit -m "Release v1.2.3"
 git push -u origin release/v1.2.3
 gh pr create --base main --title "Release v1.2.3" \
@@ -1190,24 +1202,54 @@ Dependency drift is tracked through three layers:
 
 #### Bumping a default container image
 
-The images that code, examples, docs and the demo repeat are pinned once in
-`gco/stacks/default_images.json`: the vLLM, SGLang and Triton serving images
-(the vLLM one is also the Mooncake default), and the Python, BusyBox, CUDA and
-Neuron monitor images of the example Jobs. Code reads the pins through
-`gco/stacks/default_images.py`. To bump one:
+The images that code, examples, manifests, docs and the demo repeat are pinned
+once in `gco/stacks/default_images.json`: the vLLM, SGLang and Triton serving
+images (the vLLM one is also the Mooncake default); the Python, BusyBox, CUDA
+and Neuron monitor images of the example Jobs; the PyTorch image of the shipped
+Kubeflow Trainer runtime and the training examples; the Ray image of the
+RayCluster example; and the MariaDB image of the Slurm accounting database and
+its backup. Code reads the pins through `gco/stacks/default_images.py`. To bump
+one:
 
 1. Change its `tag` in `gco/stacks/default_images.json`.
 2. Run `python scripts/sync_image_refs.py --write`. It moves every copy in the
-   YAML examples, the Markdown, the demo and client scripts, and the docstrings
-   and help text to the new tag.
+   YAML examples and kubectl-applier manifests, the Markdown, the demo and
+   client scripts, and the docstrings and help text to the new tag.
 3. Commit both. `tests/test_default_images.py` runs
    `python scripts/sync_image_refs.py --check` and fails while a copy is on
    another tag, and the dashboard presets and the demo tests read the pins.
+
+Three pins need a step more:
+
+- `pytorch` is the image of the `torch-distributed` runtime that
+  `post-helm-kubeflow-trainer-runtimes.yaml` extracts from the pinned
+  `kubeflow-trainer` chart, and `.github/scripts/validate_helm_charts.py`
+  fails while the two differ. Move it with a chart bump: re-extract the
+  runtime, then set the pin to its image. The pin is also the image of the
+  job template API's request example in `gco/services/api_shared.py`, which
+  `--write` moves with its copies in `docs/openapi/`, so the bump rebuilds
+  the service images. The API spec sheets quote the example too, and
+  `--write` leaves generated diagrams alone: regenerate them with
+  `python diagrams/generate.py --api-only`.
+- `ray` also names its release in `spec.rayVersion`, in
+  `examples/ray-cluster.yaml` and `docs/KUBERAY.md`. Set those by hand;
+  `tests/test_default_images.py` fails while one names another release.
+- `mariadb` is the server of the deployed Slurm accounting database
+  (`29-slurm-accounting-db.yaml`) and the dump client of its backup
+  (`post-helm-slurm-accounting-backup.yaml`). A bump upgrades the database of
+  every cluster that runs one, so test the upgrade before moving to a new
+  release line.
 
 Dockerfile `FROM` lines are not copies: Dependabot bumps them. Neither are
 references pinned by digest (`<tag>@sha256:...`), tests (fixtures, where any tag
 is valid), CI configuration and the release history in `docs/UPGRADING.md`. A
 copy that must keep its tag gets an `ALLOWED` entry, with its reason, in
+`scripts/sync_image_refs.py`.
+
+A reference to a pinned image on a tag that is not a copy of the pin (another
+variant, a shorter release number or none) fails the check as well. `--write`
+cannot move it, because such a tag may name another build on purpose: put it
+on the pinned tag, or give its path an `OTHER_TAGS` entry, with its reason, in
 `scripts/sync_image_refs.py`.
 
 #### Running the Dependency Check Manually

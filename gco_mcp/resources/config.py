@@ -59,7 +59,7 @@ def env_vars_resource() -> str:
         "## MCP Server\n",
         "| Variable | Default | Description |",
         "|----------|---------|-------------|",
-        "| `GCO_PROJECT_ROOT` | (checkout, else nearest `cdk.json` above the working directory) | Project every `gco` child runs from; in-process tools and resources read its `cdk.json` too. |",
+        "| `GCO_PROJECT_ROOT` | (checkout, else nearest `cdk.json` above the working directory) | Project every `gco` child runs from; in-process tools and resources read its `cdk.json` too. A directory below a GCO checkout's root without a `cdk.json` of its own means that root. |",
         "| `GCO_MCP_AUDIT_LOG` | (stderr) | File the audit records (one JSON line per tool call, resource read, startup and role assumption) are appended to; created with mode 0600. |",
         "| `GCO_MCP_AUDIT_LOG_LEVEL` | `INFO` | Lowest level written to the audit output; unknown names keep INFO. |",
         "| `GCO_MCP_ROLE_ARN` | (unset) | IAM role ARN assumed when the server starts; applies to the default boto3 session and to every `gco`/kubectl child (container credentials endpoint on 127.0.0.1), and refreshes before it expires. |",

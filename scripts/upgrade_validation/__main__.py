@@ -19,6 +19,7 @@ from pathlib import Path
 from cli.upgrade import RELEASE_TAG_RE, parse_release_tags
 from scripts.live_release_validation.cli_args import (
     path_from_root,
+    redirect_stdin_to_devnull,
     repository_root,
     split_csv_names,
 )
@@ -48,7 +49,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "only sanitized summaries."
         ),
     )
-    parser.add_argument("--repo-root", help="GCO checkout (default: current Git root)")
+    parser.add_argument("--repo-root", help="GCO checkout's root (default: the working directory)")
     parser.add_argument(
         "--expected-account",
         default=os.environ.get("GCO_LIVE_EXPECTED_ACCOUNT"),
@@ -205,6 +206,8 @@ def _remove_finished_workspace(settings: UpgradeRunSettings, runner: LiveValidat
 
 
 def main() -> int:
+    # Before anything starts a child: no child may inherit a terminal here.
+    redirect_stdin_to_devnull()
     parser = _build_parser()
     args = parser.parse_args()
     if args.list_actions:

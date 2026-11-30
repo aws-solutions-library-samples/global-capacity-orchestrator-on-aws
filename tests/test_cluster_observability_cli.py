@@ -220,10 +220,35 @@ class TestToggleCommands:
     def test_status_prints_config(self, runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             "cli.stacks.get_cluster_observability_config",
-            lambda: {"enabled": True, "grafana": {"admin_user": "admin"}},
+            lambda: {"enabled": True, "grafana": {"persistence_size": "10Gi"}},
         )
         result = runner.invoke(cli, ["monitoring", "status"])
         assert result.exit_code == 0, result.output
+
+    def test_status_and_enable_no_longer_show_admin_user(
+        self, runner: CliRunner, tmp_path: Any
+    ) -> None:
+        # grafana.admin_user is retired: a cdk.json without the block shows,
+        # and gco monitoring enable writes, the defaults without it.
+        from unittest.mock import patch
+
+        cdk_json = tmp_path / "cdk.json"
+        cdk_json.write_text(json.dumps({"context": {}}), encoding="utf-8")
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=cdk_json):
+            status = runner.invoke(cli, ["--output", "json", "monitoring", "status"])
+            enable = runner.invoke(cli, ["monitoring", "enable", "-y"])
+
+        assert status.exit_code == 0, status.output
+        assert json.loads(status.output)["grafana"] == {
+            "persistence_size": "10Gi",
+            "admin_password_rotation_schedule": "0 4 1 * *",
+        }
+        assert enable.exit_code == 0, enable.output
+        written = json.loads(cdk_json.read_text(encoding="utf-8"))
+        assert written["context"]["cluster_observability"]["grafana"] == {
+            "persistence_size": "10Gi",
+            "admin_password_rotation_schedule": "0 4 1 * *",
+        }
 
     def test_enable_flips_toggle(self, runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
         captured: dict[str, object] = {}
@@ -256,6 +281,21 @@ class TestToggleCommands:
         result = runner.invoke(cli, ["monitoring", "disable"], input="y\n")
         assert result.exit_code == 0, result.output
         assert captured == {"enabled": False}
+
+    def test_disable_warns_that_mlflow_and_its_run_metadata_go_too(
+        self, runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """MLflow runs only while observability does, and its metadata volume goes with it."""
+        monkeypatch.setattr(
+            "cli.stacks.update_cluster_observability_config",
+            lambda settings: pytest.fail("cdk.json was edited"),
+        )
+        result = runner.invoke(cli, ["monitoring", "disable"], input="n\n")
+        assert result.exit_code == 1, result.output
+        assert (
+            "Prometheus/Grafana/Alertmanager, the MLflow tracking server and their EBS "
+            "volumes are removed on next deploy (MLflow's run artifacts in S3 stay)."
+        ) in result.output
 
 
 # ---------------------------------------------------------------------------

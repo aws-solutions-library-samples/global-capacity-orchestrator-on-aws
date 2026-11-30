@@ -7,8 +7,14 @@ taxonomy: absent table/index, backfilling index, missing SSM parameters, and
 missing credentials all raise `MissionMemoryUnavailableError`, while write-path
 `ValidationException` stays a hard `MissionMemoryError`. Also covers the
 Bedrock FTU escalation, malformed-embedding responses, SSM-lazy name caching,
-the `DYNAMODB_REGION` → `GLOBAL_REGION` → `AWS_REGION` resolution order, the
-runtime-defaults-mirror-cdk.json agreement test, and a skip-marked Floci
+the `mission_memory.top_k` / `retention_days` settings the global stack
+publishes (each read once on first need, an explicit count winning, 3 and 365
+when a parameter is missing or the caller may not read it, a malformed value a
+hard error), search counts held to 1-100, the most results one `SearchVectors`
+request returns (a count a caller passes is refused before any call, a
+published `top_k` above 100 like a malformed value), the
+`DYNAMODB_REGION` → `GLOBAL_REGION` → `AWS_REGION` resolution order, the
+runtime defaults agreeing with the config loader's, and a skip-marked Floci
 placeholder (the emulator does not implement `SearchVectors`).
 
 Covers ``gco_mcp/mission/embeddings.py`` and ``gco_mcp/mission/memory.py``
@@ -30,7 +36,9 @@ in ``tests/test_mission_state.py``.
 from __future__ import annotations
 
 import json
+import logging
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -40,14 +48,16 @@ from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from botocore.exceptions import NoCredentialsError
 
 from gco.bedrock import (
+    MISSION_MEMORY_EMBEDDING_DIMENSIONS,
     BedrockFTUFormNotAcceptedError,
     get_default_embedding_model_id,
 )
+from gco.config.config_loader import ConfigLoader
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 from gco_mcp.mission import embeddings as embeddings_module
 from gco_mcp.mission import memory as memory_module
 from gco_mcp.mission.embeddings import EmbeddingError, embed_text
 from gco_mcp.mission.memory import (
-    DEFAULT_DIMENSIONS,
     DEFAULT_RETENTION_DAYS,
     DEFAULT_TOP_K,
     MEMORY_SCHEMA_VERSION,
@@ -56,9 +66,6 @@ from gco_mcp.mission.memory import (
     MissionMemoryUnavailableError,
 )
 from tests._aws import client_error
-
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-
 
 # ---------------------------------------------------------------------------
 # Fakes and helpers
@@ -148,19 +155,47 @@ class _FakeDynamoClient:
         return self._scan_responses[min(len(self.scan_calls) - 1, len(self._scan_responses) - 1)]
 
 
+def _fake_ssm(
+    monkeypatch: pytest.MonkeyPatch, values: Mapping[str, str] | None = None
+) -> list[str]:
+    """Answer the store's SSM reads from ``values``, keyed by parameter suffix.
+
+    Any other parameter is ``ParameterNotFound``, as on a global stack
+    deployed before it published the ``mission_memory`` settings. Returns the
+    names read, in order.
+    """
+    served = dict(values or {})
+    reads: list[str] = []
+
+    def _get(name: str, **kwargs: Any) -> str:
+        reads.append(name)
+        suffix = name.rsplit("/", 1)[-1]
+        if suffix in served:
+            return served[suffix]
+        raise client_error("ParameterNotFound", operation="GetParameter")
+
+    monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _get)
+    return reads
+
+
 def _make_store(
     client: _FakeDynamoClient,
     monkeypatch: pytest.MonkeyPatch,
     vector: list[float] | None = None,
     **kwargs: Any,
 ) -> MissionMemoryStore:
-    """A store with injected names, a fake client, and a stubbed embedder."""
+    """A store with injected names, a fake client, and a stubbed embedder.
+
+    Its SSM publishes no settings (see :func:`_fake_ssm`), so searches and
+    writes use the defaults unless a test serves values or passes them.
+    """
     resolved_vector = vector if vector is not None else [0.1, -0.2, 0.3]
     kwargs.setdefault("dimensions", len(resolved_vector))
     kwargs.setdefault("embedding_model_id", "unit-test-embed-model")
     store = MissionMemoryStore("memory-table", "memory-index", **kwargs)
     store._client = client
     monkeypatch.setattr(memory_module, "embed_text", lambda text, **_: list(resolved_vector))
+    _fake_ssm(monkeypatch)
     return store
 
 
@@ -455,20 +490,41 @@ class TestSearchSimilar:
         with pytest.raises(MissionMemoryUnavailableError, match="unreachable"):
             store.search_similar("directive")
 
-    def test_top_k_guard_fires_before_embedding(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("bad", [0, -1, SEARCH_VECTORS_MAX_TOP_K + 1, 500])
+    def test_top_k_guard_fires_before_any_call(
+        self, bad: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A count SearchVectors would reject never reaches SSM, Bedrock or DynamoDB.
+
+        DynamoDB rejects a TopK above 100 with the ValidationException a
+        backfilling index answers, so sent, it would read as "unavailable".
+        """
         client = _FakeDynamoClient()
-        store = MissionMemoryStore(
-            "memory-table", "memory-index", embedding_model_id="m", dimensions=3
-        )
+        store = MissionMemoryStore(project_name="widget", embedding_model_id="m", dimensions=3)
         store._client = client
+        reads = _fake_ssm(monkeypatch, {"mission-memory-table-name": "t"})
         monkeypatch.setattr(
             memory_module,
             "embed_text",
             lambda *a, **k: pytest.fail("embed_text must not be called"),
         )
-        with pytest.raises(MissionMemoryError, match="top_k"):
-            store.search_similar("directive", top_k=0)
+        with pytest.raises(MissionMemoryError) as excinfo:
+            store.search_similar("directive", top_k=bad)
+        assert str(excinfo.value) == (
+            f"top_k must be from 1 to 100, got {bad}: DynamoDB's SearchVectors returns at "
+            "most 100 results per request"
+        )
+        assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+        assert reads == []
         assert client.search_calls == []
+
+    def test_the_largest_count_search_vectors_takes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch)
+
+        store.search_similar("directive", top_k=SEARCH_VECTORS_MAX_TOP_K)
+
+        assert client.search_calls[0]["TopK"] == 100
 
     def test_embedding_error_propagates_untouched(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = _FakeDynamoClient()
@@ -485,9 +541,29 @@ class TestSearchSimilar:
     def test_dimension_mismatch_guard(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = _FakeDynamoClient()
         store = _make_store(client, monkeypatch, vector=[0.1, 0.2], dimensions=3)
-        with pytest.raises(MissionMemoryError, match="does not match"):
+        with pytest.raises(MissionMemoryError, match="does not match") as excinfo:
             store.search_similar("directive")
+        assert "needs an embedding model that returns 3-wide vectors" in str(excinfo.value)
         assert client.search_calls == []
+
+    def test_embeds_at_the_width_the_global_stack_creates_the_index_at(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        requested: list[int | None] = []
+
+        def _embed(text: str, *, model_id: str, dimensions: int | None = None) -> list[float]:
+            requested.append(dimensions)
+            return [0.25] * MISSION_MEMORY_EMBEDDING_DIMENSIONS
+
+        client = _FakeDynamoClient()
+        store = MissionMemoryStore("memory-table", "memory-index", embedding_model_id="m", top_k=1)
+        store._client = client
+        monkeypatch.setattr(memory_module, "embed_text", _embed)
+
+        store.search_similar("directive")
+
+        assert requested == [MISSION_MEMORY_EMBEDDING_DIMENSIONS] == [1024]
+        assert len(client.search_calls[0]["SearchVector"]) == 1024
 
 
 # ---------------------------------------------------------------------------
@@ -643,21 +719,306 @@ class TestResolution:
 
 
 # ---------------------------------------------------------------------------
-# Runtime defaults mirror cdk.json
+# Settings the global stack publishes
+# ---------------------------------------------------------------------------
+
+
+class TestSettings:
+    def test_a_search_without_a_count_uses_the_published_top_k(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        reads = _fake_ssm(monkeypatch, {"mission-memory-top-k": "7"})
+
+        store.search_similar("directive")
+        store.search_similar("another directive")
+
+        assert [call["TopK"] for call in client.search_calls] == [7, 7]
+        assert reads == ["/widget/mission-memory-top-k"]  # read once, then cached
+
+    def test_an_explicit_count_wins_and_skips_the_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch)
+        reads = _fake_ssm(monkeypatch, {"mission-memory-top-k": "7"})
+
+        store.search_similar("directive", top_k=2)
+
+        assert client.search_calls[0]["TopK"] == 2
+        assert reads == []
+
+    def test_a_write_expires_after_the_published_retention_days(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        reads = _fake_ssm(monkeypatch, {"mission-memory-retention-days": "30"})
+
+        before = int(time.time())
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        store.write_memory(_session(session_id="mission-0002"), "complete", "criteria_met", "L", [])
+        after = int(time.time())
+
+        for call in client.put_calls:
+            ttl = int(call["Item"]["ttl"]["N"])
+            assert before + 30 * 86400 <= ttl <= after + 30 * 86400
+        assert reads == ["/widget/mission-memory-retention-days"]  # read once, then cached
+
+    def test_a_global_stack_without_the_settings_gets_the_values_mission_always_used(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch)  # its SSM publishes no settings
+
+        before = int(time.time())
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        store.search_similar("directive")
+        after = int(time.time())
+
+        assert client.search_calls[0]["TopK"] == 3
+        ttl = int(client.put_calls[0]["Item"]["ttl"]["N"])
+        assert before + 365 * 86400 <= ttl <= after + 365 * 86400
+
+    def test_constructor_settings_bypass_ssm(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, top_k=4, retention_days=10)
+        monkeypatch.setattr(
+            "gco.services.aws_ssm.get_ssm_parameter",
+            lambda *a, **k: pytest.fail("SSM must not be called"),
+        )
+
+        before = int(time.time())
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        store.search_similar("directive")
+        after = int(time.time())
+
+        assert client.search_calls[0]["TopK"] == 4
+        ttl = int(client.put_calls[0]["Item"]["ttl"]["N"])
+        assert before + 10 * 86400 <= ttl <= after + 10 * 86400
+
+    @pytest.mark.parametrize("raw", ["0", "-3", "three", "2.5", ""])
+    def test_a_malformed_setting_is_a_hard_error_before_embedding(
+        self, raw: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        _fake_ssm(monkeypatch, {"mission-memory-top-k": raw, "mission-memory-retention-days": raw})
+        monkeypatch.setattr(
+            memory_module,
+            "embed_text",
+            lambda *a, **k: pytest.fail("embed_text must not be called"),
+        )
+
+        with pytest.raises(MissionMemoryError) as search_error:
+            store.search_similar("directive")
+        with pytest.raises(MissionMemoryError) as write_error:
+            store.write_memory(_session(), "complete", "criteria_met", "L", [])
+
+        assert str(search_error.value) == (
+            f"SSM parameter /widget/mission-memory-top-k holds {raw!r}, "
+            "not an integer from 1 to 100"
+        )
+        assert str(write_error.value) == (
+            f"SSM parameter /widget/mission-memory-retention-days holds {raw!r}, "
+            "not a positive integer"
+        )
+        for excinfo in (search_error, write_error):
+            assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+        assert client.search_calls == []
+        assert client.put_calls == []
+
+    @pytest.mark.parametrize("raw", [str(SEARCH_VECTORS_MAX_TOP_K + 1), "200"])
+    def test_a_published_top_k_above_the_search_vectors_limit_is_a_hard_error(
+        self, raw: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Sent, DynamoDB would reject every search that names no count as "unavailable".
+
+        The global stack cannot publish such a value (the config loader
+        refuses it), but the parameter can be written by hand.
+        """
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        _fake_ssm(monkeypatch, {"mission-memory-top-k": raw})
+        embedded: list[str] = []
+
+        def _embed(text: str, **_: Any) -> list[float]:
+            embedded.append(text)
+            return [0.1, -0.2, 0.3]
+
+        monkeypatch.setattr(memory_module, "embed_text", _embed)
+
+        with pytest.raises(MissionMemoryError) as excinfo:
+            store.search_similar("directive")
+
+        assert str(excinfo.value) == (
+            f"SSM parameter /widget/mission-memory-top-k holds {raw!r}, "
+            "not an integer from 1 to 100"
+        )
+        assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+        assert embedded == []
+        assert client.search_calls == []
+        # A count the caller names still searches: only the default is bad.
+        store.search_similar("named count", top_k=4)
+        assert embedded == ["named count"]
+        assert client.search_calls[0]["TopK"] == 4
+
+    def test_published_settings_at_and_above_100(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The limit is top_k's alone: a retention of 3650 days is a TTL like any other."""
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch)
+        _fake_ssm(
+            monkeypatch,
+            {"mission-memory-top-k": "100", "mission-memory-retention-days": "3650"},
+        )
+
+        before = int(time.time())
+        store.search_similar("directive")
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        after = int(time.time())
+
+        assert client.search_calls[0]["TopK"] == 100
+        ttl = int(client.put_calls[0]["Item"]["ttl"]["N"])
+        assert before + 3650 * 86400 <= ttl <= after + 3650 * 86400
+
+    @pytest.mark.parametrize("bad", [0, SEARCH_VECTORS_MAX_TOP_K + 1])
+    def test_a_constructor_count_outside_the_range_is_refused(self, bad: int) -> None:
+        with pytest.raises(MissionMemoryError, match=f"top_k must be from 1 to 100, got {bad}:"):
+            MissionMemoryStore(top_k=bad)
+
+    @pytest.mark.parametrize("code", ["AccessDeniedException", "NotAuthorized"])
+    def test_a_caller_not_allowed_to_read_the_settings_gets_the_defaults(
+        self, code: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A policy that grants the table and index names only, as earlier releases needed.
+
+        Searches and writes keep working with 3 and 365, each setting is read
+        once, and each refusal is one warning that names the parameter and the
+        default.
+        """
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        reads: list[str] = []
+
+        def _not_allowed(name: str, **kwargs: Any) -> str:
+            reads.append(name)
+            raise client_error(code, operation="GetParameter")
+
+        monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _not_allowed)
+        caplog.set_level(logging.WARNING, logger=memory_module.__name__)
+
+        before = int(time.time())
+        store.search_similar("directive")
+        store.search_similar("another directive")
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        store.write_memory(_session(session_id="mission-0002"), "complete", "criteria_met", "L", [])
+        after = int(time.time())
+
+        assert [call["TopK"] for call in client.search_calls] == [3, 3]
+        for call in client.put_calls:
+            ttl = int(call["Item"]["ttl"]["N"])
+            assert before + 365 * 86400 <= ttl <= after + 365 * 86400
+        assert reads == ["/widget/mission-memory-top-k", "/widget/mission-memory-retention-days"]
+        warnings = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == memory_module.__name__ and record.levelno == logging.WARNING
+        ]
+        assert warnings == [
+            f"Not allowed to read SSM parameter /widget/mission-memory-top-k ({code}); "
+            "mission memory uses the default, 3. Allow ssm:GetParameter on it for the "
+            "configured value to take effect.",
+            f"Not allowed to read SSM parameter /widget/mission-memory-retention-days ({code}); "
+            "mission memory uses the default, 365. Allow ssm:GetParameter on it for the "
+            "configured value to take effect.",
+        ]
+
+    def test_a_name_the_caller_may_not_read_still_fails_the_lookup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The table and index names are required, so only the settings fall back."""
+        store = MissionMemoryStore(project_name="widget")
+
+        def _denied(name: str, **kwargs: Any) -> str:
+            raise client_error("AccessDeniedException", operation="GetParameter")
+
+        monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _denied)
+        for resolve, suffix in (
+            (store._resolve_table_name, "mission-memory-table-name"),
+            (store._resolve_index_name, "mission-memory-index-name"),
+        ):
+            with pytest.raises(
+                MissionMemoryError, match=f"SSM lookup for /widget/{suffix} failed"
+            ) as excinfo:
+                resolve()
+            assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+
+    def test_other_setting_lookup_failures_map_like_name_lookups(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = MissionMemoryStore("memory-table", "memory-index", project_name="widget")
+
+        def _throttled(name: str, **kwargs: Any) -> str:
+            raise client_error("ThrottlingException", operation="GetParameter")
+
+        monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _throttled)
+        with pytest.raises(
+            MissionMemoryError, match="SSM lookup for /widget/mission-memory-top-k failed"
+        ) as excinfo:
+            store._resolve_top_k()
+        assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+
+        def _unreachable(name: str, **kwargs: Any) -> str:
+            raise BotocoreConnectionError(error="host unreachable")
+
+        monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _unreachable)
+        with pytest.raises(
+            MissionMemoryUnavailableError,
+            match="SSM unreachable resolving /widget/mission-memory-retention-days",
+        ):
+            store._resolve_retention_days()
+
+    def test_a_deployment_without_the_feature_never_reads_a_setting(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = MissionMemoryStore(project_name="widget", embedding_model_id="m", dimensions=3)
+        reads = _fake_ssm(monkeypatch)  # no table name either
+
+        with pytest.raises(
+            MissionMemoryUnavailableError, match="/widget/mission-memory-table-name"
+        ):
+            store.search_similar("directive")
+        with pytest.raises(
+            MissionMemoryUnavailableError, match="/widget/mission-memory-table-name"
+        ):
+            store.write_memory(_session(), "complete", "criteria_met", "L", [])
+
+        assert reads == ["/widget/mission-memory-table-name"] * 2
+
+
+# ---------------------------------------------------------------------------
+# Runtime defaults mirror the config loader's
 # ---------------------------------------------------------------------------
 
 
 class TestDefaultsMirrorConfig:
-    def test_runtime_defaults_agree_with_cdk_json(self) -> None:
-        # cdk.json's mission_memory block drives the deployed index; the
-        # runtime constants drive the vectors sent to it. Drift between
-        # them is the "meaningless results" failure mode the design's
-        # one-way-door warning is about, so it fails here.
-        cdk_json = json.loads((_REPO_ROOT / "cdk.json").read_text())
-        documented = cdk_json["context"]["mission_memory"]
-        assert documented["dimensions"] == DEFAULT_DIMENSIONS
-        assert documented["top_k"] == DEFAULT_TOP_K
-        assert documented["retention_days"] == DEFAULT_RETENTION_DAYS
+    def test_runtime_defaults_agree_with_the_config_loader(
+        self, valid_cdk_context: dict[str, Any]
+    ) -> None:
+        # A missing settings parameter must behave like a missing cdk.json
+        # key, so the fallbacks are the loader's defaults (also the values
+        # Mission used before the global stack published them).
+        context = {
+            key: value for key, value in valid_cdk_context.items() if key != "mission_memory"
+        }
+        defaults = ConfigLoader.from_context(context).get_mission_memory_config()
+        assert defaults["top_k"] == DEFAULT_TOP_K
+        assert defaults["retention_days"] == DEFAULT_RETENTION_DAYS
+        # The vector width is not configuration: the store embeds at the one
+        # width the global stack creates the index at.
+        assert "dimensions" not in defaults
+        assert MissionMemoryStore()._dimensions == MISSION_MEMORY_EMBEDDING_DIMENSIONS
 
 
 # ---------------------------------------------------------------------------

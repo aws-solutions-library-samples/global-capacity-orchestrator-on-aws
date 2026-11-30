@@ -38,6 +38,7 @@ import yaml
 
 from gco.config.config_loader import ConfigLoader
 from gco.services.manifest_processor import TRAINJOB_API_VERSION
+from gco.stacks.default_images import default_image
 from gco.stacks.regional_stack import (
     _HELM_CHART_CONFIG_KEYS,
     _compute_kubectl_scheduler_replacements,
@@ -326,7 +327,7 @@ class TestTrainerRuntimeManifest:
         ]["spec"]
         (container,) = pod_spec["containers"]
         image = container["image"]
-        assert image == "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"
+        assert image == default_image("pytorch")
         assert image.split("/")[0] in DEFAULT_TRUSTED_DOCKERHUB_ORGS
 
     def test_runtime_pods_do_not_automount_the_sa_token(self, manifest_text):

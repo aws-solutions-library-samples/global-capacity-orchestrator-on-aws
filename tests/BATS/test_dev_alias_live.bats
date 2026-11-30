@@ -93,6 +93,12 @@ make_live_fixture() {
     # The setup script builds <its checkout>/Dockerfile.dev; the fake runtime
     # never reads it, but the setup script checks that it exists.
     printf 'FROM scratch\n' > "$FIXTURE/Dockerfile.dev"
+    # The generated function starts a container only in a GCO checkout's root:
+    # cdk.json beside app.py and the gco package.
+    mkdir -p "$FIXTURE/gco"
+    : > "$FIXTURE/cdk.json"
+    : > "$FIXTURE/app.py"
+    : > "$FIXTURE/gco/__init__.py"
     write_stub "$FAKE_BIN" docker <<'FAKE_RUNTIME'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$RT_CALLS"

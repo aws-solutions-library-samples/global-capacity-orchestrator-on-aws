@@ -400,6 +400,12 @@ class _StdoutCapture:
             raise cleanup_error
 
 
+#: The ``ctx.meta`` key under which :class:`StructuredOutputGroup` keeps the
+#: arguments after the root options, the command's name first, for
+#: :func:`asks_for_help`.
+_COMMAND_ARGS_META_KEY = "gco.command_args"
+
+
 class StructuredOutputGroup(click.Group):
     """Root group that commits exactly one document for JSON/YAML success.
 
@@ -407,7 +413,20 @@ class StructuredOutputGroup(click.Group):
     warnings and errors. Non-zero exits and exceptions replay stdout unchanged,
     preserving existing diagnostics and exit codes. Table mode bypasses the
     transaction entirely, including its streaming behavior.
+
+    It also keeps the arguments after the root options in ``ctx.meta``, so
+    the root callback can tell whether the command line asks for a help page
+    (:func:`asks_for_help`).
     """
+
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        # Click resolves the command, runs this group's callback, and only then
+        # makes the command's context, which parses the command's own options
+        # (its --help among them). Kept here, the callback can see them first.
+        ctx.meta[_COMMAND_ARGS_META_KEY] = tuple(args)
+        return super().resolve_command(ctx, args)
 
     def invoke(self, ctx: click.Context) -> Any:
         try:
@@ -486,6 +505,47 @@ class StructuredOutputGroup(click.Group):
                 _structured_emissions_var.reset(emissions_token)
             finally:
                 _STDOUT_CAPTURE_LOCK.release()
+
+
+def asks_for_help(ctx: click.Context) -> bool:
+    """Whether the command line of the root context ``ctx`` asks a command for its help page.
+
+    That is when one of the arguments after the root options, which
+    :class:`StructuredOutputGroup` keeps, is a help option of the command it
+    is given to, the last group or command named before it: ``gco stacks
+    --help``, ``gco stacks regions --help``, ``gco stacks deploy gco-us-east-1
+    --help``. A ``--`` ends the options, so ``--help`` after it does not
+    count. Each command's help option names are the ones Click gives it: those
+    of its ``context_settings`` or else its parent's (``--help`` alone unless
+    a command sets others), less any name another of its options takes, and
+    none with ``add_help_option=False``. ``gco --help`` and ``gco --version``
+    never reach the callback: Click answers them while it parses the root
+    options.
+
+    The walk does not parse options, so it cannot tell an option's value from
+    an option. A help option given as a value (``--name --help``) counts as a
+    help request, although Click then runs the command with that value; a
+    ``--`` given as a value (``--name -- --help``) ends the walk, although
+    Click then prints the help.
+    """
+    command = ctx.command
+    command_ctx = ctx
+    for arg in ctx.meta.get(_COMMAND_ARGS_META_KEY, ()):
+        if arg == "--":
+            return False
+        if command.add_help_option and arg in command.get_help_option_names(command_ctx):
+            return True
+        if isinstance(command, click.Group):
+            subcommand = command.get_command(command_ctx, arg)
+            if subcommand is not None:
+                # The context Click would make for the subcommand, minus the
+                # parsing: it carries the help option names the subcommand
+                # sets or inherits.
+                command_ctx = subcommand.context_class(
+                    subcommand, parent=command_ctx, info_name=arg, **subcommand.context_settings
+                )
+                command = subcommand
+    return False
 
 
 class OutputFormatter:

@@ -43,6 +43,9 @@ What it compares, one finding per set of copies that disagree:
 * ``[build-system] requires``: every entry an exact ``==`` pin.
 * every pin in a ``lambda/*/requirements.txt`` against the version the
   repository resolves centrally.
+* the TLS sidecar's image (``ENDPOINT_TLS_PROXY_IMAGE`` in
+  ``gco/services/inference_monitor_tls.py``) against each copy of that image in
+  the live-validation smoke manifests, tag and digest.
 * every ``repo:tag`` pinned to two different ``@sha256:`` digests.
 
 One finding is a reminder, not drift: a kubernetes client one minor behind the
@@ -85,6 +88,8 @@ INSTALLER_DOCKERFILE = "lambda/helm-installer/Dockerfile"
 PRECOMMIT_CONFIG = ".pre-commit-config.yaml"
 PYPROJECT = "pyproject.toml"
 LOCKFILE = "requirements-lock.txt"
+TLS_PROXY_MODULE = "gco/services/inference_monitor_tls.py"
+SMOKE_MANIFESTS_DIR = "scripts/live_release_validation/manifests"
 
 #: Directory names that never hold a pin this repository owns: tool caches,
 #: build output, vendored packages and other checkouts. Directories whose name
@@ -139,6 +144,11 @@ _IMAGE_REFERENCE = re.compile(
     r"(?:@sha256:([0-9a-f]{64}))?"
 )
 _DIGEST_SCANNED_SUFFIXES = frozenset({".py", ".yaml", ".yml", ".md", ".sh", ".txt", ".toml"})
+#: The value of an ``image:`` key in a manifest, quoted or not.
+_MANIFEST_IMAGE = re.compile(r"""^\s*(?:-\s+)?image:\s*["']?([^\s"'#]+)""", re.MULTILINE)
+#: Amazon ECR Public's mirror of the Docker Official Images, which serves
+#: Docker Hub's tags under the same digests.
+_ECR_PUBLIC_LIBRARY = "public.ecr.aws/docker/library/"
 
 
 @dataclass(frozen=True)
@@ -197,6 +207,20 @@ def requirement_pins(text: str) -> list[tuple[str, str]]:
 def is_pinned_by_digest(reference: str) -> bool:
     """Whether ``reference`` is exactly ``repository:tag@sha256:<64 hex>``."""
     return _PINNED_IMAGE.fullmatch(reference) is not None
+
+
+def image_name(repository: str) -> str:
+    """The name Docker Hub gives ``repository``, or ``repository`` when it is elsewhere.
+
+    ``python``, ``library/python``, ``docker.io/library/python`` and Amazon ECR
+    Public's mirror ``public.ecr.aws/docker/library/python`` are all
+    ``python``; ``docker.io/pytorch/pytorch`` is ``pytorch/pytorch``.
+    """
+    name = repository.removeprefix(_ECR_PUBLIC_LIBRARY)
+    if name != repository:
+        return name
+    name = repository.removeprefix("docker.io/")
+    return name.removeprefix("library/") if name.count("/") == 1 else name
 
 
 def describe(copies: Sequence[Copy], missing: Sequence[str] = ()) -> str:
@@ -396,10 +420,21 @@ class Checkout:
         return [_mapping(entry) for entry in _list(repos) if isinstance(entry, dict)]
 
     def python_constant(self, relative: str, name: str) -> str | None:
-        """A top-level string constant, read as text rather than imported."""
-        pattern = rf'^{re.escape(name)}(?:\s*:[^=\n]+)?\s*=\s*"([^"]+)"'
+        """A top-level string constant, read as text rather than imported.
+
+        The value is one literal, or adjacent literals in parentheses (how a
+        long image reference is written), joined.
+        """
+        pattern = (
+            rf"^{re.escape(name)}(?:\s*:[^=\n]+)?\s*=\s*"
+            r'(?:"([^"]+)"|\(((?:\s*"[^"\n]+")+)\s*\))'
+        )
         match = re.search(pattern, self.text(relative) or "", re.MULTILINE)
-        return match.group(1) if match else None
+        if match is None:
+            return None
+        if match.group(1) is not None:
+            return match.group(1)
+        return "".join(re.findall(r'"([^"\n]+)"', match.group(2)))
 
     def dockerfile_arg(self, relative: str, name: str) -> str | None:
         """The default of ``ARG <name>=<value>`` in a Dockerfile."""
@@ -815,6 +850,42 @@ def check_lambda_requirements(checkout: Checkout) -> list[Finding]:
     return findings
 
 
+def check_tls_proxy_image(checkout: Checkout) -> list[Finding]:
+    """The TLS sidecar's image against its copies in the live-validation smoke manifests.
+
+    ``ENDPOINT_TLS_PROXY_IMAGE`` pins the Python image the TLS sidecar of every
+    managed model pod runs, by tag and image-index digest, from Amazon ECR
+    Public's mirror of the Docker Official Images, which serves Docker Hub's
+    tags under the same digests. The Slurm smoke Job pins the same image from
+    Docker Hub. Each copy is refreshed by hand, so refreshing one alone leaves
+    the deployed sidecar on another build than the one a validation run
+    pulls. Every smoke-manifest image with the sidecar's Docker Hub name is a
+    copy, whichever registry it names.
+    """
+    what = "ENDPOINT_TLS_PROXY_IMAGE (TLS sidecar / smoke manifests)"
+    source = f"{TLS_PROXY_MODULE} ENDPOINT_TLS_PROXY_IMAGE"
+    constant = checkout.python_constant(TLS_PROXY_MODULE, "ENDPOINT_TLS_PROXY_IMAGE")
+    sidecar = _IMAGE_REFERENCE.fullmatch(constant or "")
+    if sidecar is None:
+        return [Finding(what, f"missing from {source}")]
+    name = image_name(sidecar.group(1))
+
+    def reference(match: re.Match[str]) -> str:
+        digest = f"@sha256:{match.group(3)}" if match.group(3) else ""
+        return f"{name}:{match.group(2)}{digest}"
+
+    copies = [Copy(source, reference(sidecar))]
+    for path in checkout.files():
+        if not path.startswith(f"{SMOKE_MANIFESTS_DIR}/") or not path.endswith((".yaml", ".yml")):
+            continue
+        for image in _MANIFEST_IMAGE.findall(checkout.text(path) or ""):
+            match = _IMAGE_REFERENCE.fullmatch(image)
+            if match and image_name(match.group(1)) == name:
+                copies.append(Copy(path, reference(match)))
+    missing = [] if len(copies) > 1 else [f"{SMOKE_MANIFESTS_DIR} (no {name} image)"]
+    return compare(what, copies, missing)
+
+
 def _scans_for_digests(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
     suffix = Path(name).suffix
@@ -878,6 +949,7 @@ CHECKS: tuple[Callable[[Checkout], list[Finding]], ...] = (
     check_kubernetes_client,
     check_build_system,
     check_lambda_requirements,
+    check_tls_proxy_image,
     check_image_digests,
 )
 

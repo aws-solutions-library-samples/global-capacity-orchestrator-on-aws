@@ -147,6 +147,10 @@ def repo(tmp_path: Path) -> Repo:
     root.mkdir()
     _git(root, "init", "--quiet", "-b", "main")
     (root / "cdk.json").write_text(_cdk_json(), encoding="utf-8")
+    # With cdk.json, what marks a GCO checkout's root (gco.cdk_json_paths).
+    (root / "app.py").write_text("", encoding="utf-8")
+    (root / "gco").mkdir()
+    (root / "gco" / "__init__.py").write_text("", encoding="utf-8")
     (root / "requirements-lock.txt").write_text("boto3==1.40.0\n", encoding="utf-8")
     (root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
     _git(root, "add", "-A")
@@ -2470,6 +2474,51 @@ def _identity_args(repo: Repo, tmp_path: Path) -> tuple[str, ...]:
 
 
 class TestMain:
+    @pytest.fixture(autouse=True)
+    def events(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """What main() did, in order; its stdin redirect is recorded, not applied to pytest's fd 0."""
+        recorded: list[str] = []
+        monkeypatch.setattr(
+            _main_module(), "redirect_stdin_to_devnull", lambda: recorded.append("stdin")
+        )
+        return recorded
+
+    def test_stdin_points_at_devnull_before_anything_else_runs(
+        self, tmp_path: Path, repo: Repo, monkeypatch: pytest.MonkeyPatch, events: list[str]
+    ) -> None:
+        """Before the arguments, the local-only check, the first git child and the runner."""
+        main_module = _main_module()
+        build_parser = main_module._build_parser
+        git_output = main_module._git_output
+
+        def parser() -> Any:
+            events.append("arguments")
+            return build_parser()
+
+        def git(root: Path, *arguments: str) -> str:
+            events.append("git")
+            return str(git_output(root, *arguments))
+
+        class FakeRunner:
+            def __init__(self, settings: Any, registry: Any = None) -> None:
+                events.append("runner")
+                self.report = SimpleNamespace(title="", report_stem="")
+                self.checkpoint = SimpleNamespace(destroyed=False)
+
+            def run(self) -> int:
+                events.append("run")
+                return 0
+
+        monkeypatch.setattr(main_module, "_build_parser", parser)
+        monkeypatch.setattr(main_module, "require_local_execution", lambda: events.append("local"))
+        monkeypatch.setattr(main_module, "_git_output", git)
+        monkeypatch.setattr(main_module, "LiveValidationRunner", FakeRunner)
+        _argv(monkeypatch, *_identity_args(repo, tmp_path))
+
+        assert main_module.main() == 0
+        assert events[:4] == ["stdin", "arguments", "local", "git"]
+        assert events[-2:] == ["runner", "run"]
+
     def test_list_actions_prints_the_registry(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

@@ -49,7 +49,6 @@ def clean_auth_middleware(monkeypatch):
 
     monkeypatch.setattr(auth, "_cached_tokens", set())
     monkeypatch.setattr(auth, "_token_expirations", {})
-    monkeypatch.setattr(auth, "_cache_timestamp", 0.0)
     monkeypatch.setattr(auth, "_last_successful_refresh", 0.0)
     monkeypatch.setattr(auth, "_last_refresh_attempt", 0.0)
     # The lazy client must be rebuilt inside the session env so it signs for

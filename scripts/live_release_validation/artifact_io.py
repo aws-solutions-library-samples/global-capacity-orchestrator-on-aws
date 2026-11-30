@@ -13,6 +13,9 @@ from typing import TextIO
 
 _PRIVATE_DIRECTORY_MODE = 0o700
 _PRIVATE_FILE_MODE = 0o600
+#: Where a run's standard output and standard error go once its terminal is
+#: gone (``console.py``). A resumed run appends to the interrupted run's file.
+CONSOLE_LOG_FILENAME = "console-after-hangup.log"
 REPORT_FILENAMES = frozenset(
     {
         "live-release-validation.json",
@@ -22,6 +25,7 @@ REPORT_FILENAMES = frozenset(
         "upgrade-validation.json",
         "upgrade-validation.md",
         "kubeconfig",
+        CONSOLE_LOG_FILENAME,
     }
 )
 # The one subdirectory a run writes next to its reports: the generated Triton
@@ -164,6 +168,44 @@ def read_private_text(path: Path) -> str:
         finally:
             if descriptor_to_close is not None:
                 os.close(descriptor_to_close)
+
+
+def open_private_append(path: Path) -> int:
+    """Open an owner-only regular file for appending and return its descriptor (POSIX).
+
+    The file is created with mode 0600, relative to the pinned private
+    directory as the atomic writes are, and an existing one must already be
+    an owner-only regular file of this user: a link, a FIFO or another
+    special file, another owner or a wider mode is refused. The descriptor
+    is close-on-exec and blocking; the caller closes it.
+    """
+    flags = (
+        os.O_WRONLY
+        | os.O_APPEND
+        | os.O_NOFOLLOW
+        # A FIFO in the file's place fails to open instead of waiting for a reader.
+        | os.O_NONBLOCK
+        | os.O_CLOEXEC
+    )
+    with _open_private_directory(path.parent) as descriptor:
+        if descriptor is None:
+            raise RuntimeError("Appending to a private file needs POSIX directory descriptors")
+        try:
+            opened = os.open(
+                path.name, flags | os.O_CREAT | os.O_EXCL, _PRIVATE_FILE_MODE, dir_fd=descriptor
+            )
+        except FileExistsError:
+            opened = os.open(path.name, flags, dir_fd=descriptor)
+        else:
+            # The umask may have narrowed the new file's mode.
+            os.fchmod(opened, _PRIVATE_FILE_MODE)
+        try:
+            _validate_private_regular_metadata(os.fstat(opened), path)
+            os.set_blocking(opened, True)
+        except BaseException:
+            os.close(opened)
+            raise
+        return opened
 
 
 def atomic_write_text(path: Path, content: str) -> None:

@@ -54,6 +54,8 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+from gco.cdk_json_paths import enclosing_checkout_root, is_checkout_root, run_from_checkout_root
+
 from . import __version__
 from ._container_runtime import container_runtime_error_message, detect_container_runtime
 
@@ -259,20 +261,27 @@ def run_git(root: Path, *args: str) -> str:
 
 
 def find_checkout_root(start: Path | None = None) -> Path:
-    """Locate the GCO checkout: the nearest ancestor holding both ``cdk.json`` and ``.git``.
+    """The GCO checkout to upgrade: ``start`` (default: the working directory), its root.
 
-    Deploying needs the CDK app (``cdk.json``/``app.py``) and moving between
-    releases needs git history, so an installed-only CLI (``uv tool``, ``pipx``
-    from a git URL) running outside a clone is refused with the fix spelled out.
+    The root holds ``.git`` beside the files that mark a GCO checkout's root
+    (``cdk.json``, ``app.py`` and the ``gco`` package,
+    :func:`gco.cdk_json_paths.is_checkout_root`): deploying needs the CDK app
+    and moving between releases needs git history. Below a checkout's root
+    the error names the root to run from, as every ``gco`` command's does; an
+    installed-only CLI (``uv tool``, ``pipx`` from a git URL) running outside
+    a clone is refused with the fix spelled out.
     """
     current = (start or Path.cwd()).resolve()
-    for candidate in (current, *current.parents):
-        if (candidate / "cdk.json").is_file() and (candidate / ".git").exists():
-            return candidate
+    if is_checkout_root(current) and (current / ".git").exists():
+        return current
+    enclosing = enclosing_checkout_root(current)
+    if enclosing is not None:
+        raise UpgradeError(run_from_checkout_root(current, enclosing))
     raise UpgradeError(
-        "gco upgrade must run inside a git checkout of the GCO repository (a directory tree "
-        "holding cdk.json and .git). Clone the repository, cd into it, and run the command "
-        "again; the CLI you are running does not need to come from that checkout."
+        "gco upgrade must run from the root of a git checkout of the GCO repository (the "
+        "directory holding cdk.json, app.py, the gco package and .git). Clone the repository, "
+        "cd into it, and run the command again; the CLI you are running does not need to come "
+        "from that checkout."
     )
 
 

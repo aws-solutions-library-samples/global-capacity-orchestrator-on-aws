@@ -57,6 +57,7 @@ def storage(config: Any) -> None:
 def storage_list(config: Any, region: str | None) -> None:
     """List deployed buckets and the aliases accepted by `storage sync`.
 
+    \b
     Examples:
         gco storage list
         gco storage list --region us-east-1
@@ -97,7 +98,7 @@ def storage_s3_inventory(config: Any, region: str | None) -> None:
     bucket, the optional analytics Studio bucket, and every server-access-log
     sink — each with the deployment-contract facts:
 
-      \b
+    \b
       - which stack owns it, and in which region
       - what it is for, and which object-key prefixes are already reserved
       - whether job pods can read/write it, and how they discover its name
@@ -111,6 +112,7 @@ def storage_s3_inventory(config: Any, region: str | None) -> None:
     This inventories buckets and their deployment contract. It is unrelated to
     the AWS "S3 Inventory" feature, which reports the objects inside a bucket.
 
+    \b
     Examples:
         gco -o json storage s3-inventory
         gco -o json storage s3-inventory --region us-east-1
@@ -221,6 +223,7 @@ def storage_sync(
     local file or directory to S3. Neither direction deletes destination-only
     files or objects; there is no automatic two-way conflict resolution.
 
+    \b
     Examples:
         gco storage sync cluster-shared ./cluster-data
         gco storage sync regional-shared:us-east-1 ./regional-data

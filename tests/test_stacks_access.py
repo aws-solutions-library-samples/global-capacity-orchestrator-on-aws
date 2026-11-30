@@ -116,6 +116,15 @@ class TestStacksAccessFailures:
         assert result.exit_code == 1, result.output
         assert "You must be logged in to the server (Unauthorized)" in result.output
         assert "no nodes found" not in result.output
+        # Both lines are the command's own: the handler for unexpected errors
+        # does not reword the second as a failed setup.
+        assert result.stderr == (
+            "✗ kubectl get nodes failed: error: You must be logged in to the server "
+            "(Unauthorized)\n"
+            "✗ The access entry and the admin policy association were applied, but kubectl "
+            "cannot use them yet. A new access entry can take a minute to reach the cluster: "
+            "rerun 'gco stacks access', and run 'gco cluster doctor' if it still fails.\n"
+        )
 
     def test_a_kubectl_failure_without_output_names_its_exit_status(self, runner):
         side_effect, _calls = _access_run(kubectl=(2, "", ""))

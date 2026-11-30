@@ -36,9 +36,10 @@
 #     HyperPod team's chart in aws/sagemaker-hyperpod-cli (public raw files,
 #     no AWS creds, no GitHub API quota)
 #   - Dockerfile.dev ARG pins (Node LTS major, npm, CDK CLI, kubectl,
-#     AWS CLI v2, Docker CLI, Docker Buildx, uv) and the immutable AWS CLI
-#     runtime image in gco/services/inference_monitor_deployments.py — public
-#     registries, no AWS creds needed
+#     AWS CLI v2, Docker CLI, Docker Buildx, uv), the immutable AWS CLI
+#     runtime image in gco/services/inference_monitor_deployments.py and the
+#     immutable TLS sidecar image in gco/services/inference_monitor_tls.py —
+#     public registries, no AWS creds needed
 #   - GCO Autopilot pins from cli/autopilot.py: CLAUDE_CODE_VERSION,
 #     CODEX_VERSION and OPENCODE_VERSION install pins vs their npm latest
 #     dist-tags, plus companion MCP server liveness (missing/deprecated/yanked
@@ -492,7 +493,8 @@ else
 fi
 
 # Default images — the vLLM (also the Mooncake default), SGLang and Triton
-# serving images and the example Jobs' base images, pinned once in
+# serving images, the example Jobs' base images and the PyTorch, Ray and
+# MariaDB images, pinned once in
 # gco/stacks/default_images.json. That file is invisible to Dependabot (docker
 # ecosystem) and to the manifest/workflow sweeps above, and the examples only
 # hold copies of it, so read the pins here: a newer upstream release shows up
@@ -549,6 +551,21 @@ if [[ "$AWS_CLI_RUNTIME_IMAGE" =~ ^[^@]+:[^@]+@sha256:[0-9a-f]{64}$ ]]; then
   check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE" "gco/services/inference_monitor_deployments.py"
 else
   mark_scan_incomplete "Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor_deployments.py."
+fi
+
+# The TLS sidecar of every managed model pod runs the official Python image
+# from Amazon ECR Public's mirror, pinned by tag and image-index digest the
+# same way. The Slurm smoke Job pins the same tag and digest from Docker Hub
+# (check_version_pins.py fails a pull request that moves one copy alone), but
+# the pods pull the mirror's, so the digest is checked against the mirror's
+# tag, and that tag joins the sweep like the AWS CLI image's.
+echo "Checking the endpoint TLS sidecar image (gco/services/inference_monitor_tls.py)..."
+TLS_PROXY_IMAGE="$(extract_python_string_constant \
+  ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py)"
+if [[ "$TLS_PROXY_IMAGE" =~ ^[^@]+:[^@]+@sha256:[0-9a-f]{64}$ ]]; then
+  check_pinned_digest "$TLS_PROXY_IMAGE" "gco/services/inference_monitor_tls.py"
+else
+  mark_scan_incomplete "Could not parse an immutable ENDPOINT_TLS_PROXY_IMAGE from gco/services/inference_monitor_tls.py."
 fi
 
 # The live-validation smoke manifests pin every image by tag AND manifest-list
@@ -2398,8 +2415,9 @@ CI_TOOLING_COUNT="$(wc -l < "$CI_TOOLING_RESULTS" 2>/dev/null | tr -d ' ')"
 # ruff and the other pre-commit hooks against their package pins, the Python
 # series and the Node.js major, npm, the CDK CLI, workflow env pins, Helm and
 # kubectl, the kind steps, the kubernetes client against cdk.json, exact
-# [build-system] requires, per-Lambda requirements and image digests (its
-# docstring names every source). lint:pins:consistency runs the same script
+# [build-system] requires, per-Lambda requirements, the TLS sidecar's image
+# against its smoke-manifest copy, and image digests (its docstring names
+# every source). lint:pins:consistency runs the same script
 # on every pull request, so a row here is a standing reminder (the client
 # one minor behind the cluster) or drift that reached the branch without
 # that job. --format rows prints what|pinned values and exits 0 whenever it

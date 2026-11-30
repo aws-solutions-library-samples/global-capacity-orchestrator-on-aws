@@ -20,6 +20,8 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
+from gco.aws_client_config import in_cluster_store_config
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_TABLE_NAME = "gco-inference-endpoints"
@@ -121,14 +123,30 @@ def _validate_endpoint_spec(spec: dict[str, Any]) -> None:
 
 
 class InferenceEndpointStore:
-    """DynamoDB store for inference endpoint desired state."""
+    """DynamoDB store for inference endpoint desired state.
+
+    The inference monitor reconciles from it, the inference API reads the
+    endpoint each proxied request names (``gco/services/api_routes/inference_proxy.py``),
+    and the CLI reads and writes it for the ``gco inference`` commands
+    (``InferenceManager._get_store``, ``cli/inference.py``). Each store builds
+    its client with a new :func:`gco.aws_client_config.in_cluster_store_config`,
+    the CLI's included. With botocore's defaults a call to an unreachable
+    DynamoDB took more than ten minutes to fail (ten attempts in legacy mode,
+    each with a 60-second timeout), longer than the 120 seconds the MCP
+    server's inference tools give a ``gco`` command; with the setting it fails
+    in under 20 seconds. In exchange the retry settings of the CLI user's
+    environment do not reach this client; the setting's docstring has the
+    trade-off.
+    """
 
     def __init__(self, table_name: str | None = None, region: str | None = None):
         self.table_name = table_name or os.getenv(
             "INFERENCE_ENDPOINTS_TABLE_NAME", DEFAULT_TABLE_NAME
         )
         self._region = region or os.getenv("DYNAMODB_REGION") or os.getenv("REGION", "us-east-1")
-        self._dynamodb = boto3.resource("dynamodb", region_name=self._region)
+        self._dynamodb = boto3.resource(
+            "dynamodb", region_name=self._region, config=in_cluster_store_config()
+        )
         self._table = self._dynamodb.Table(self.table_name)
 
     def create_endpoint(

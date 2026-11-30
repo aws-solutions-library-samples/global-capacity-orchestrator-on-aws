@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from gco.cdk_json_paths import nearest_cdk_json
+from gco.cdk_json_paths import working_directory_cdk_json
 from gco.stacks.constants import (
     validated_deployment_partition,
     validated_regional_deployment_regions,
@@ -329,17 +329,21 @@ OPENCODE_DEFAULT_MODEL = ManagedScalarKey(
 
 
 def _resolve_config_path(config_path: Path | str | None) -> Path:
-    """Return the cdk.json to edit, refusing unusable resolutions early."""
+    """Return the cdk.json to edit, refusing unusable resolutions early.
+
+    An explicit ``config_path`` is used as given; otherwise the working
+    directory's cdk.json, the one the stack manager deploys.
+    """
     if config_path is not None:
         path = Path(config_path)
         if not path.is_file():
             raise ManagedConfigError(f"config path {path} does not exist or is not a file")
         return path
-    found = nearest_cdk_json()
-    if found is None:
+    found = working_directory_cdk_json()
+    if not found.exists():
         raise ManagedConfigError(
-            "cdk.json not found in the current directory or any parent. "
-            "Run from a GCO checkout, or pass an explicit --config-path. "
+            "cdk.json not found in the current directory. "
+            "Run from a GCO checkout's root, or pass an explicit --config-path. "
             "Installed (uvx/pip) distributions do not carry a writable "
             "deployment config."
         )

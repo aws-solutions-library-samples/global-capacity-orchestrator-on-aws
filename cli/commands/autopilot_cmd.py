@@ -66,7 +66,7 @@ from ..autopilot import (
     write_opencode_config,
 )
 from ..config import GCOConfig
-from ..errors import GCOError
+from ..errors import GCOError, GCOUsageError
 from ..output import confirm, emit_structured_document, get_output_formatter
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
@@ -790,11 +790,10 @@ def autopilot(  # noqa: C901 - predates the complexity limit
         raise GCOError("Pass either --continue or --resume, not both.")
 
     if config.output_format != "table" and not (dry_run or print_config):
-        formatter.print_error(
+        raise GCOUsageError(
             "Live Autopilot sessions require terminal output. Use `--output table`, "
             "or combine machine output with `--dry-run` or `--print-config`."
         )
-        sys.exit(2)
 
     try:
         resolved_engine = resolve_engine(engine)

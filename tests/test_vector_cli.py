@@ -1,7 +1,9 @@
 """Tests for the `gco vector` CLI: the `VectorStoreClient` core
 (`cli/vector_store.py`) with stubbed clients — SearchVectors request shape
 (plain N-attr `SearchVector`, `--source` inline condition) and response parse,
-the building-index/absent-table → unavailable taxonomy, status describe walk
+the building-index/absent-table → unavailable taxonomy, search counts held to
+1-100, the most results one `SearchVectors` request returns (the client refuses
+another before any call, `--top-k` as a usage error), status describe walk
 (defensive vector-index key scan), ingest
 upload/suffix-refusal/duplicate-file-name refusal (case-sensitive
 keys)/`--wait` polling with real pagination cursors, cached SSM resolution with
@@ -52,6 +54,7 @@ from cli.vector_store import (
     VectorStoreUnavailableError,
     demo_corpus_paths,
 )
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 from tests._aws import client_error
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -204,10 +207,28 @@ class TestSearch:
         with pytest.raises(VectorStoreUnavailableError, match="unreachable"):
             store.search("q")
 
-    def test_rejects_nonpositive_top_k_before_any_call(self):
+    @pytest.mark.parametrize("bad", [0, -1, SEARCH_VECTORS_MAX_TOP_K + 1, 500])
+    def test_rejects_a_top_k_outside_the_range_before_any_call(self, bad):
+        # SearchVectors returns at most 100 results and answers a larger TopK
+        # with the ValidationException of a building index, which would read
+        # as "unavailable".
         store = _client()
-        with pytest.raises(VectorStoreError, match="top_k"):
-            store.search("q", top_k=0)
+        store._dynamodb_client = _FakeDynamo()
+        with pytest.raises(VectorStoreError) as exc_info:
+            store.search("q", top_k=bad)
+        assert str(exc_info.value) == (
+            f"top_k must be from 1 to 100, got {bad}: DynamoDB's SearchVectors returns at "
+            "most 100 results per request"
+        )
+        assert not isinstance(exc_info.value, VectorStoreUnavailableError)
+        assert store._bedrock_client.bodies == []
+        assert store._dynamodb_client.search_requests == []
+
+    def test_the_largest_count_search_vectors_takes(self):
+        store = _client()
+        store._dynamodb_client = _FakeDynamo()
+        store.search("q", top_k=SEARCH_VECTORS_MAX_TOP_K)
+        assert store._dynamodb_client.search_requests[0]["TopK"] == 100
 
     def test_width_mismatch_is_a_hard_error_with_remediation(self):
         store = _client()
@@ -893,6 +914,37 @@ class TestVectorCommands:
 
         assert result.exit_code == 0
         assert json.loads(result.output) == {"results": []}
+
+    @pytest.mark.parametrize("bad", ["0", str(SEARCH_VECTORS_MAX_TOP_K + 1)])
+    def test_search_top_k_outside_the_range_is_a_usage_error(self, bad, monkeypatch):
+        """Refused before the client is built, so no AWS call is made."""
+
+        class _Unbuilt:
+            def __init__(self, **kwargs):
+                pytest.fail("the command must not build a client for a count it refuses")
+
+        monkeypatch.setattr("cli.vector_store.VectorStoreClient", _Unbuilt)
+        result = self._invoke("search", "anything", "--top-k", bad)
+        assert result.exit_code == 2, result.output
+        assert f"Invalid value for '--top-k': {bad} is not in the range 1<=x<=100." in (
+            result.output
+        )
+
+    def test_search_top_k_goes_up_to_the_limit(self, monkeypatch):
+        captured = {}
+
+        class _Fake:
+            def __init__(self, **kwargs):
+                pass
+
+            def search(self, query, top_k, source):
+                captured["top_k"] = top_k
+                return []
+
+        monkeypatch.setattr("cli.vector_store.VectorStoreClient", _Fake)
+        result = self._invoke("search", "anything", "--top-k", str(SEARCH_VECTORS_MAX_TOP_K))
+        assert result.exit_code == 0, result.output
+        assert captured == {"top_k": 100}
 
     def test_ingest_requires_files_or_demo(self):
         result = self._invoke("ingest")

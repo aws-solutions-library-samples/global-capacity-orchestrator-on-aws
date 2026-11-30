@@ -90,6 +90,18 @@ EXIT_JOB_FAILED = 3
 EXIT_WAIT_TIMEOUT = 4
 
 
+class JobFailedError(GCOError):
+    """``--wait``: the job ran and finished with status ``failed``; exits ``EXIT_JOB_FAILED``."""
+
+    exit_code = EXIT_JOB_FAILED
+
+
+class JobWaitTimeoutError(GCOError):
+    """``--wait``: the job had not finished by ``--timeout``; exits ``EXIT_WAIT_TIMEOUT``."""
+
+    exit_code = EXIT_WAIT_TIMEOUT
+
+
 def _wait_for_submitted_job(
     formatter: Any,
     job_manager: Any,
@@ -115,14 +127,12 @@ def _wait_for_submitted_job(
             timeout_seconds=timeout,
         )
     except TimeoutError as e:
-        formatter.print_error(f"Job {job_name} was submitted but is not finished: {e}")
-        sys.exit(EXIT_WAIT_TIMEOUT)
+        raise JobWaitTimeoutError(f"Job {job_name} was submitted but is not finished: {e}") from e
     except Exception as e:
         raise GCOError(f"Job {job_name} was submitted, but waiting for it failed: {e}") from e
 
     if str(final_job.status).lower() == "failed":
-        formatter.print_error(f"Job {job_name} finished with status: {final_job.status}")
-        sys.exit(EXIT_JOB_FAILED)
+        raise JobFailedError(f"Job {job_name} finished with status: {final_job.status}")
     formatter.print_success(f"Job completed with status: {final_job.status}")
 
 
@@ -312,11 +322,13 @@ def submit_job_direct(
 
     This bypasses the API Gateway and submits directly to the EKS cluster.
 
+    \b
     REQUIREMENTS:
     - kubectl installed and in PATH
     - EKS access entry configured for your IAM principal
     - AWS credentials with eks:DescribeCluster permission
 
+    \b
     To configure EKS access, run:
         aws eks create-access-entry --cluster-name gco-REGION --principal-arn YOUR_ARN
         aws eks associate-access-policy --cluster-name gco-REGION \\
@@ -328,6 +340,7 @@ def submit_job_direct(
     --via-ssm auto (or an SSM-managed instance id): the command then tunnels
     to the endpoint for the submission and closes the tunnel afterwards.
 
+    \b
     Examples:
         gco jobs submit-direct job.yaml --region us-east-1
         gco jobs submit-direct job.yaml -r us-west-2 -n gco-jobs --wait
@@ -468,6 +481,7 @@ def submit_job_sqs(
 ) -> None:
     """Submit a job to a regional SQS queue for processing.
 
+    \b
     This is the recommended way to submit jobs as it:
     - Decouples submission from processing
     - Enables KEDA-based autoscaling
@@ -481,6 +495,7 @@ def submit_job_sqs(
     pool fits the GPUs the manifest requests; the command fails when no such
     Region exists rather than queueing the job where it could never start.
 
+    \b
     Examples:
         gco jobs submit-sqs job.yaml --region us-east-1
         gco jobs submit-sqs job.yaml --auto-region
@@ -562,6 +577,7 @@ def queue_status(config: Any, region: Any, all_regions: Any) -> None:
     that cannot be read fails the command (exit 1): the other regions are
     still printed and each unreadable region is named on stderr.
 
+    \b
     Examples:
         gco jobs queue-status --region us-east-1
         gco jobs queue-status --all-regions
@@ -653,6 +669,7 @@ def list_jobs(
     printed and each unreadable region is listed under "errors" (named on
     stderr in table mode).
 
+    \b
     Examples:
         gco jobs list --region us-east-1
         gco jobs list --all-regions
@@ -836,6 +853,7 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
     have no node yet are listed with the scheduler's own reason, so a Job that
     is waiting on capacity is distinguishable from one that is training.
 
+    \b
     Examples:
         gco jobs get my-job --region us-east-1
         gco jobs get training-job -r us-west-2 -n ml-jobs
@@ -900,6 +918,7 @@ def get_logs(
     Kubeflow TrainJobs are resolved automatically; use --node to pick a
     node rank other than 0.
 
+    \b
     Examples:
         gco jobs logs my-job --region us-east-1
         gco jobs logs training-job -r us-west-2 -n ml-jobs --tail 500
@@ -933,6 +952,7 @@ def get_logs(
 def delete_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any) -> None:
     """Delete a job.
 
+    \b
     Examples:
         gco jobs delete my-job --region us-east-1
         gco jobs delete old-job -r us-west-2 -n ml-jobs -y
@@ -980,6 +1000,7 @@ def get_job_events(config: Any, job_name: Any, namespace: Any, region: Any) -> N
     Useful for debugging scheduling issues, resource problems, startup
     failures, and interrupted runs.
 
+    \b
     Examples:
         gco jobs events my-job --region us-east-1
         gco jobs events training-job -n ml-jobs -r us-west-2
@@ -1050,6 +1071,7 @@ def get_job_pods(config: Any, job_name: Any, namespace: Any, region: Any) -> Non
     Shows all pods created by the job with their status, node placement,
     the instance type each node is, and container information.
 
+    \b
     Examples:
         gco jobs pods my-job -r us-east-1
         gco jobs pods training-job -n ml-jobs -r us-west-2
@@ -1129,6 +1151,7 @@ def get_pod_logs_cmd(
     Use 'gco jobs pods' first to list available pods, then use this
     command to get logs from a specific pod.
 
+    \b
     Examples:
         gco jobs pod-logs my-job my-job-abc123 -r us-east-1
         gco jobs pod-logs training-job training-job-xyz789 -r us-west-2 --tail 500
@@ -1169,6 +1192,7 @@ def get_job_metrics(config: Any, job_name: Any, namespace: Any, region: Any) -> 
     Shows CPU and memory usage for all pods in the job. Requires
     metrics-server to be installed in the cluster.
 
+    \b
     Examples:
         gco jobs metrics my-job --region us-east-1
         gco jobs metrics training-job -n ml-jobs -r us-west-2
@@ -1216,6 +1240,7 @@ def retry_job(config: Any, job_name: Any, namespace: Any, region: Any, yes: Any)
     Creates a new job from the failed job's spec with a new name.
     The original job is preserved for debugging.
 
+    \b
     Examples:
         gco jobs retry failed-job --region us-east-1
         gco jobs retry training-job -n ml-jobs -r us-west-2 -y
@@ -1272,6 +1297,7 @@ def bulk_delete_jobs(
 
     By default runs in dry-run mode. Use --execute to actually delete.
 
+    \b
     Examples:
         gco jobs bulk-delete --region us-east-1 --status completed --older-than-days 7
         gco jobs bulk-delete -r us-west-2 -n gco-jobs -s failed --execute -y
@@ -1340,6 +1366,7 @@ def job_health(config: Any, region: Any, all_regions: Any) -> None:
     You must specify either --region for a specific cluster or --all-regions
     to get health status across all clusters.
 
+    \b
     Examples:
         gco jobs health --region us-east-1
         gco jobs health --all-regions
@@ -1402,6 +1429,7 @@ def job_policy(config: Any, region: Any) -> None:
     ceilings (the namespace LimitRange for CPU and memory, the GPU cap
     admission policy for GPUs), and the namespace ResourceQuota (aggregate).
 
+    \b
     Examples:
         gco jobs policy --region us-east-1
         gco -o json jobs policy -r us-east-1
@@ -1750,6 +1778,7 @@ def check_policy(
     Regions are read in parallel; one that has not answered after 45 seconds
     is reported as unreadable instead of holding up the others.
 
+    \b
     Examples:
         gco jobs check-policy examples/gpu-job.yaml
         gco jobs check-policy examples/gpu-job.yaml -r us-east-1 -r us-east-2

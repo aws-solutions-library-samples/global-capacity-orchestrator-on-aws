@@ -35,6 +35,7 @@ def webhooks(config: Any) -> None:
 def webhooks_list(config: Any, namespace: Any, region: Any) -> None:
     """List all registered webhooks.
 
+    \b
     Examples:
         gco webhooks list
         gco webhooks list --namespace gco-jobs
@@ -93,6 +94,7 @@ def webhooks_get(config: Any, webhook_id: Any, region: Any) -> None:
     The webhooks API exposes list/create/delete but no fetch-by-id endpoint, so
     this lists the region's webhooks and returns the one whose id matches.
 
+    \b
     Examples:
         gco webhooks get abc12345
         gco webhooks get abc12345 -r us-east-1
@@ -166,6 +168,7 @@ def webhooks_create(
     is a terminal and neither is set, a hidden prompt. Without a terminal
     (scripts, CI, the MCP server) the command never asks.
 
+    \b
     Examples:
         gco webhooks create --url https://example.com/webhook -e job.completed -e job.failed
         gco webhooks create -u https://slack.com/webhook -e job.failed -n gco-jobs
@@ -219,6 +222,7 @@ def webhooks_create(
 def webhooks_delete(config: Any, webhook_id: Any, region: Any, yes: Any) -> None:
     """Delete a webhook.
 
+    \b
     Examples:
         gco webhooks delete abc123
         gco webhooks delete abc123 -y

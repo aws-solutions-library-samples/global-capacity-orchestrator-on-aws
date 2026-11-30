@@ -4,18 +4,25 @@ Tests for scripts/bump_version.py.
 Exercises the SemVer version bumper that reads the source of truth from
 the top-level ``VERSION`` file and keeps ``gco/_version.py``,
 ``cli/__init__.py``, exact MCP launch refs, and the top-level README's
-generated one-click MCP install table in sync: reading the current version,
-patch/minor/major bumps with correct field resets, dry-run mode that prints
-but doesn't write, invalid-input error paths, and the main() CLI dispatcher
-including case-insensitive bump arguments. Uses a tmp_path-backed fixture
-that patches the module's ``PROJECT_ROOT``, ``VERSION_FILE``, ``VERSION_PY``,
-``CLI_INIT_FILE``, ``MCP_README_FILE``, ``ANALYTICS_DOC_FILE``, and
-``ROOT_README_FILE`` constants so the real repo files are never touched.
+generated one-click MCP install table in sync, and dates the upgrade notes
+written for the release (``Since the release after vX.Y.Z.`` becomes
+``Since v<new version>.`` on the first line of a note in docs/UPGRADING.md's
+"Release notes for running deployments", and nowhere else): reading the
+current version, patch/minor/major bumps with correct field resets, dry-run
+mode that prints but doesn't write, invalid-input error paths, and the main()
+CLI dispatcher including case-insensitive bump arguments and a ``git add``
+that names every file the bump changed. Uses a tmp_path-backed fixture that
+patches the module's ``PROJECT_ROOT``, ``VERSION_FILE``, ``VERSION_PY``,
+``CLI_INIT_FILE``, ``MCP_README_FILE``, ``ANALYTICS_DOC_FILE``,
+``ROOT_README_FILE`` and ``UPGRADING_FILE`` constants so the real repo files
+are never touched.
 """
 
 import base64
 import json
+import os
 import re
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -26,6 +33,59 @@ import pytest
 # Import the module under test
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 import bump_version
+
+REAL_UPGRADING = Path(__file__).resolve().parent.parent / "docs" / "UPGRADING.md"
+
+#: An UPGRADING.md with every shape the dating must tell apart: the phrase as a
+#: note's first line inside the section (dated), as a released note's line or in
+#: a sentence (kept), in a code block, and under headings outside the section.
+UPGRADING_SAMPLE = "\n".join(
+    [
+        "# Upgrading",
+        "",
+        "### A heading before the section",
+        "",
+        "Since the release after v1.2.3.",
+        "",
+        "## Release notes for running deployments",
+        "",
+        "Each note opens with the release it first shipped in.",
+        "",
+        "### Shipped earlier",
+        "",
+        "Since v1.2.0.",
+        "",
+        "From the release after v1.1.0, this sentence names a release and stays.",
+        "",
+        "### Written for this release",
+        "",
+        "Since the release after v1.2.3.",
+        "",
+        "```text",
+        "### a code comment, not a heading",
+        "Since the release after v1.2.3.",
+        "```",
+        "",
+        "### Written before the last release was cut",
+        "Since the release after v1.1.0.",
+        "",
+        "## After the section",
+        "",
+        "### Not a note",
+        "",
+        "Since the release after v1.2.3.",
+        "",
+    ]
+)
+
+
+def _dated(text: str, version: str) -> str:
+    """``UPGRADING_SAMPLE`` as the bump to ``version`` must leave it."""
+    lines = text.split("\n")
+    for index in (18, 26):
+        assert lines[index].startswith("Since the release after v"), lines[index]
+        lines[index] = f"Since v{version}."
+    return "\n".join(lines)
 
 
 @pytest.fixture
@@ -69,6 +129,8 @@ def version_files(tmp_path):
         + "\n\ntrailing prose\n",
         encoding="utf-8",
     )
+    upgrading = tmp_path / "docs" / "UPGRADING.md"
+    upgrading.write_text(UPGRADING_SAMPLE, encoding="utf-8")
 
     with (
         patch.object(bump_version, "PROJECT_ROOT", tmp_path),
@@ -78,6 +140,8 @@ def version_files(tmp_path):
         patch.object(bump_version, "MCP_README_FILE", mcp_readme),
         patch.object(bump_version, "ANALYTICS_DOC_FILE", analytics_doc),
         patch.object(bump_version, "ROOT_README_FILE", root_readme),
+        patch.object(bump_version, "UPGRADING_FILE", upgrading),
+        patch.object(bump_version, "released_versions", return_value=[]),
     ):
         yield tmp_path, version_file, version_py, cli_init
 
@@ -287,6 +351,215 @@ class TestUpdateRootReadmeInstallTable:
             bump_version.update_root_readme_install_table("2.0.0")
 
 
+class TestUpdateUpgradeNotes:
+    """A release names itself in the notes written for it, not "the release after" the last one."""
+
+    def test_dates_only_the_first_line_of_each_unreleased_note(self, version_files, capsys):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+
+        bump_version.update_upgrade_notes("2.0.0")
+
+        assert guide.read_text(encoding="utf-8") == _dated(UPGRADING_SAMPLE, "2.0.0")
+        out = capsys.readouterr().out
+        assert 'Updated docs/UPGRADING.md (2 upgrade notes now open "Since v2.0.0.")' in out
+
+    def test_one_note_is_counted_in_the_singular(self, version_files, capsys):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_text(
+            "## Release notes for running deployments\n\n### Note\n\n"
+            "Since the release after v1.2.3.\n",
+            encoding="utf-8",
+        )
+
+        bump_version.update_upgrade_notes("1.3.0")
+
+        assert guide.read_text(encoding="utf-8").endswith("### Note\n\nSince v1.3.0.\n")
+        assert '(1 upgrade note now open "Since v1.3.0.")' in capsys.readouterr().out
+
+    def test_dry_run_counts_the_notes_and_writes_nothing(self, version_files, capsys):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+
+        bump_version.update_upgrade_notes("2.0.0", dry_run=True)
+
+        assert guide.read_text(encoding="utf-8") == UPGRADING_SAMPLE
+        out = capsys.readouterr().out
+        assert (
+            '[dry-run] Would update docs/UPGRADING.md (2 upgrade notes to open "Since v2.0.0.")'
+            in out
+        )
+
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_with_every_note_dated_the_file_is_left_alone(self, version_files, capsys, dry_run):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        released = _dated(UPGRADING_SAMPLE, "1.2.3")
+        guide.write_text(released, encoding="utf-8")
+        before = guide.stat().st_mtime_ns
+
+        bump_version.update_upgrade_notes("2.0.0", dry_run=dry_run)
+
+        assert guide.read_text(encoding="utf-8") == released
+        assert guide.stat().st_mtime_ns == before
+        out = capsys.readouterr().out
+        assert 'docs/UPGRADING.md: no upgrade note opens "Since the release after vX.Y.Z."' in out
+
+    def test_line_endings_are_kept(self, version_files):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_bytes(UPGRADING_SAMPLE.replace("\n", "\r\n").encode("utf-8"))
+
+        bump_version.update_upgrade_notes("2.0.0")
+
+        assert guide.read_bytes() == (
+            _dated(UPGRADING_SAMPLE, "2.0.0").replace("\n", "\r\n").encode("utf-8")
+        )
+
+    def test_a_guide_without_the_section_fails_the_bump(self, version_files):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_text(
+            "# Upgrading\n\n### A note\n\nSince the release after v1.2.3.\n", encoding="utf-8"
+        )
+
+        with pytest.raises(ValueError, match="cannot be dated") as raised:
+            bump_version.update_upgrade_notes("2.0.0")
+
+        assert str(raised.value) == (
+            "docs/UPGRADING.md: no '## Release notes for running deployments' line; "
+            "its upgrade notes cannot be dated."
+        )
+        assert "Since the release after v1.2.3." in guide.read_text(encoding="utf-8")
+
+    def test_the_real_guide_changes_only_the_unreleased_first_lines(self):
+        text = REAL_UPGRADING.read_text(encoding="utf-8")
+        unreleased = {
+            first
+            for _heading, first in bump_version.release_notes(text)
+            if first.startswith("Since the release after ")
+        }
+
+        dated, counts = bump_version.date_unreleased_upgrade_notes(text, "99.0.0")
+        count = sum(counts.values())
+
+        changed = [
+            (before, after)
+            for before, after in zip(text.splitlines(), dated.splitlines(), strict=True)
+            if before != after
+        ]
+        assert len(changed) == count
+        assert {before for before, _ in changed} <= unreleased
+        assert {after for _, after in changed} <= {"Since v99.0.0."}
+        notes = bump_version.release_notes(dated)
+        assert all(bump_version.SINCE_LINE.fullmatch(first) for _heading, first in notes)
+        assert not any(first.startswith("Since the release after") for _heading, first in notes)
+        # The phrase inside a sentence is prose, not a note's first line.
+        assert "From\n  the release after v8.13.0, `invoke` also names" in text
+        assert "From\n  the release after v8.13.0, `invoke` also names" in dated
+
+
+class TestReleaseTags:
+    """Which release a "Since the release after vX.Y.Z." note shipped in, from the release tags."""
+
+    def test_a_note_merged_while_its_release_was_cut_gets_that_release(self, version_files):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+
+        with patch.object(
+            bump_version, "released_versions", return_value=["1.1.0", "1.2.0", "1.2.3"]
+        ):
+            bump_version.update_upgrade_notes("1.3.0")
+
+        lines = guide.read_text(encoding="utf-8").split("\n")
+        # "after v1.2.3": no later tag, so the release being cut.
+        assert lines[18] == "Since v1.3.0."
+        # "after v1.1.0": v1.2.0 was cut after it and shipped the note.
+        assert lines[26] == "Since v1.2.0."
+
+    def test_the_summary_names_every_release_it_dated_notes_to(self, version_files, capsys):
+        with patch.object(bump_version, "released_versions", return_value=["1.1.0", "1.2.0"]):
+            bump_version.update_upgrade_notes("1.3.0", dry_run=True)
+
+        out = capsys.readouterr().out
+        assert (
+            '[dry-run] Would update docs/UPGRADING.md (1 upgrade note to open "Since v1.3.0.", '
+            '1 "Since v1.2.0.")'
+        ) in out
+
+    def test_notes_dated_only_to_earlier_releases_name_the_newest_first(
+        self, version_files, capsys
+    ):
+        root, _, _, _ = version_files
+        (root / "docs" / "UPGRADING.md").write_text(
+            "## Release notes for running deployments\n\n"
+            "### One\n\nSince the release after v1.0.0.\n\n"
+            "### Two\n\nSince the release after v1.1.0.\n",
+            encoding="utf-8",
+        )
+
+        with patch.object(
+            bump_version, "released_versions", return_value=["1.0.0", "1.1.0", "1.2.0"]
+        ):
+            bump_version.update_upgrade_notes("1.3.0")
+
+        out = capsys.readouterr().out
+        assert (
+            'Updated docs/UPGRADING.md (1 upgrade note now open "Since v1.2.0.", 1 "Since v1.1.0.")'
+        ) in out
+
+    @pytest.mark.parametrize(
+        ("named", "released", "shipped"),
+        [
+            ("1.2.3", [], "2.0.0"),
+            ("1.2.3", ["1.2.3"], "2.0.0"),
+            ("1.2.3", ["1.10.0", "1.3.0", "1.2.3"], "1.3.0"),
+            ("1.9.0", ["1.10.0", "1.9.0"], "1.10.0"),
+        ],
+    )
+    def test_release_shipping(self, named, released, shipped):
+        assert bump_version.release_shipping(named, "2.0.0", released) == shipped
+
+    def test_released_versions_reads_the_release_tags(self, tmp_path):
+        env = {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+        }
+        for args in (
+            ["init", "-q"],
+            ["commit", "-q", "--allow-empty", "-m", "c"],
+            ["tag", "v1.2.3"],
+            ["tag", "v1.10.0"],
+            ["tag", "vnext"],
+            ["tag", "1.0.0"],
+        ):
+            subprocess.run(["git", *args], cwd=tmp_path, env=env, check=True)
+
+        assert sorted(bump_version.released_versions(tmp_path)) == ["1.10.0", "1.2.3"]
+
+    def test_released_versions_is_empty_when_git_cannot_list_tags(self, tmp_path):
+        with patch.object(bump_version.subprocess, "run") as run:
+            run.return_value.returncode = 128
+            run.return_value.stdout = ""
+            assert bump_version.released_versions(tmp_path) == []
+
+    def test_released_versions_is_empty_without_git(self, tmp_path):
+        with patch.object(bump_version.subprocess, "run", side_effect=FileNotFoundError("git")):
+            assert bump_version.released_versions(tmp_path) == []
+
+    def test_released_versions_defaults_to_the_project(self):
+        with patch.object(bump_version.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "v9.4.0\nv9.3.0\n"
+            assert bump_version.released_versions() == ["9.4.0", "9.3.0"]
+        assert run.call_args.kwargs["cwd"] == bump_version.PROJECT_ROOT
+
+
 class TestSetVersion:
     def test_updates_all_version_surfaces(self, version_files):
         root, version_file, version_py, cli_init = version_files
@@ -301,12 +574,15 @@ class TestSetVersion:
         assert bump_version.render_mcp_install_table("5.0.0") in root_readme
         analytics_doc = (root / "docs" / "ANALYTICS.md").read_text(encoding="utf-8")
         assert "GCO_REF=v5.0.0" in analytics_doc
+        upgrading = (root / "docs" / "UPGRADING.md").read_text(encoding="utf-8")
+        assert upgrading == _dated(UPGRADING_SAMPLE, "5.0.0")
 
-    def test_dry_run_updates_nothing(self, version_files):
+    def test_dry_run_updates_nothing(self, version_files, capsys):
         root, version_file, version_py, cli_init = version_files
         mcp_readme = root / "gco_mcp" / "README.md"
         analytics_doc = root / "docs" / "ANALYTICS.md"
         root_readme = root / "README.md"
+        upgrading = root / "docs" / "UPGRADING.md"
         orig_version = version_file.read_text()
         orig_py = version_py.read_text()
         orig_cli = cli_init.read_text()
@@ -320,6 +596,10 @@ class TestSetVersion:
         assert mcp_readme.read_text(encoding="utf-8") == orig_mcp
         assert analytics_doc.read_text(encoding="utf-8") == orig_analytics
         assert root_readme.read_text(encoding="utf-8") == orig_root
+        assert upgrading.read_text(encoding="utf-8") == UPGRADING_SAMPLE
+        assert "[dry-run] Would update docs/UPGRADING.md (2 upgrade notes" in (
+            capsys.readouterr().out
+        )
 
 
 class TestMain:
@@ -333,6 +613,26 @@ class TestMain:
         assert "cli/__init__.py" in out
         assert "README.md  (MCP install buttons)" in out
         assert "docs/ANALYTICS.md  (Studio CLI install ref)" in out
+        assert 'docs/UPGRADING.md  (upgrade notes\' "Since the release after" lines)' in out
+
+    def test_the_git_add_names_every_file_the_bump_changed(self, version_files, capsys):
+        """The manual release stages what the bump wrote, and nothing it did not."""
+        root, _, _, _ = version_files
+        before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        with patch.object(sys, "argv", ["bump_version.py", "minor"]):
+            bump_version.main()
+        changed = {
+            path.relative_to(root).as_posix()
+            for path, content in before.items()
+            if path.read_bytes() != content
+        }
+        (git_add,) = [line for line in capsys.readouterr().out.splitlines() if "git add " in line]
+        staged = git_add.split("git add ", 1)[1].split()
+        assert set(staged) == changed
+        assert "docs/UPGRADING.md" in staged
+        assert staged == [
+            path.relative_to(root).as_posix() for path, _ in bump_version.version_locations()
+        ]
 
     def test_patch_bump(self, version_files, capsys):
         _, version_file, version_py, cli_init = version_files

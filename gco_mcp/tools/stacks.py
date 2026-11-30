@@ -164,13 +164,14 @@ async def stack_synth(stack_name: str | None = None, quiet: bool = True) -> str:
 
     Args:
         stack_name: Stack to synthesize. If omitted, synthesizes all stacks.
-        quiet: When True, pass ``--quiet`` to suppress verbose CDK output.
+        quiet: When True, pass ``--quiet`` to suppress verbose CDK output;
+            when False, pass ``--no-quiet`` to return it, such as the named
+            stack's template.
     """
     args = ["stacks", "synth"]
     if stack_name:
         args.append(stack_name)
-    if quiet:
-        args.append("--quiet")
+    args.append("--quiet" if quiet else "--no-quiet")
     return await asyncio.to_thread(cli_runner._run_cli, *args)
 
 

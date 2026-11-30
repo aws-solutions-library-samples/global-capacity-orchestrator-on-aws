@@ -31,7 +31,8 @@ docs/UPGRADE_VALIDATION.md).
 
 Both commands, and ``gco examples validate``, run their harness through
 ``_run_harness``, which passes Ctrl-C, ``SIGTERM`` and ``SIGHUP`` on to the
-harness and waits for the cleanup they start instead of killing it.
+harness and waits for the cleanup they start instead of killing it, and
+starts the harness with ``/dev/null`` as its standard input.
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ from typing import Any, NoReturn
 
 import click
 
+from gco.cdk_json_paths import is_checkout_root
 from gco.eks_capabilities_config import EKS_CAPABILITY_TYPES
 
 from .._image_reference import immutable_sha256_digest
@@ -102,11 +104,19 @@ def _run_git(repo_root: Path | None, *args: str) -> str:
 
 
 def _repo_root() -> Path:
-    root = Path(_run_git(None, "rev-parse", "--show-toplevel"))
-    if not (root / "cdk.json").is_file() or not (root / "scripts").is_dir():
+    """The checkout the harness validates: the working directory, a GCO git checkout's root.
+
+    It holds the files that mark a GCO checkout's root
+    (:func:`gco.cdk_json_paths.is_checkout_root`), ``scripts/`` and ``.git``.
+    ``gco`` has already refused a working directory below a checkout's root
+    (:func:`cli.config.refuse_below_checkout_root`), and a directory with a
+    cdk.json of its own inside a checkout is not the checkout.
+    """
+    root = Path.cwd().resolve()
+    if not (is_checkout_root(root) and (root / "scripts").is_dir() and (root / ".git").exists()):
         _fail(
-            f"{root} is not a GCO checkout (cdk.json or scripts/ missing); "
-            "run from inside the repository"
+            f"{root} is not the root of a GCO git checkout (cdk.json, app.py, gco/, scripts/ "
+            "and .git); run from the checkout's root"
         )
     return root
 
@@ -123,6 +133,15 @@ def _notice(message: str) -> None:
     # A closed terminal (the SIGHUP case) must not end the wait for the harness.
     with suppress(OSError):
         click.echo(f"gco: {message}", err=True)
+
+
+def _stop_teardown_signal(first: int) -> int:
+    """The signal that stops the teardown ``first`` started: ``first`` again, SIGTERM after SIGHUP.
+
+    A harness ignores SIGHUP once one has arrived: a closing terminal sends
+    two, and the second must not stop the teardown the first started.
+    """
+    return signal.SIGTERM if first == getattr(signal, "SIGHUP", None) else first
 
 
 def _signal_harness(process: subprocess.Popen[bytes], signum: int) -> None:
@@ -164,8 +183,14 @@ def _run_harness(
     it. A signal ignored when the command started (``nohup`` ignores SIGHUP)
     stays ignored and is not passed on. The wait after the first interrupt is
     bounded: ``interrupt_timeout`` seconds later the harness is interrupted
-    once more, and ``report_timeout`` seconds after that it is killed.
+    once more (with SIGTERM when the first was SIGHUP, which never stops a
+    teardown), and ``report_timeout`` seconds after that it is killed.
     ``resume_hint`` tells the operator how to finish the teardown then.
+
+    The harness's standard input is ``/dev/null``: it reads none, and a
+    terminal there, which it and every child it starts would inherit, is
+    revoked when the terminal closes, after which no Python child can start
+    (see ``scripts.live_release_validation.cli_args.redirect_stdin_to_devnull``).
     """
     received: list[int] = []
 
@@ -178,7 +203,9 @@ def _run_harness(
             previous[signum] = signal.signal(signum, record)
     try:
         # nosemgrep: dangerous-subprocess-use-audit - argv built by the commands in this package; list form, no shell
-        process = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+        process = subprocess.Popen(
+            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True
+        )
         passed_on = 0
         stop_cleanup_at: float | None = None
         kill_at: float | None = None
@@ -205,7 +232,7 @@ def _run_harness(
                 _notice(f"the validation harness did not exit, so it was killed. {resume_hint}")
                 return _exit_status(process.wait())
             if kill_at is None and stop_cleanup_at is not None and now >= stop_cleanup_at:
-                _signal_harness(process, received[0])
+                _signal_harness(process, _stop_teardown_signal(received[0]))
                 kill_at = now + report_timeout
                 _notice(
                     "the validation harness is still running "

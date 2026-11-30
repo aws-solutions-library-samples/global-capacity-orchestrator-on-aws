@@ -40,6 +40,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -1785,6 +1786,46 @@ def test_new_authenticated_pins_are_in_monthly_drift_inventory() -> None:
     assert 'check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE"' in scanner
     assert "scripts/live_release_validation/manifests/" in scanner
     assert 'if [ "$committed" != "$published" ]; then' in scanner
+    # The TLS sidecar's image gets the same check, read the same way.
+    assert "ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py" in scanner
+    assert (
+        'check_pinned_digest "$TLS_PROXY_IMAGE" "gco/services/inference_monitor_tls.py"' in scanner
+    )
+
+
+def test_every_digest_pin_the_platform_ships_gets_the_scans_digest_check() -> None:
+    """Each file in gco/, cli/ or lambda/ holding a ``repo:tag@sha256:`` pin names a scan pass.
+
+    A digest pin names the build its tag pointed at when it was written; only
+    the monthly scan's ``check_pinned_digest`` notices the tag moving on. The
+    TLS sidecar's image went unchecked because no pass named its file, so
+    every such file must be the origin of a ``check_pinned_digest`` call.
+    """
+    scanner = _read(".github/scripts/dependency-scan.sh")
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", "gco", "cli", "lambda"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    pinned = re.compile(r"[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}")
+    holders = []
+    for path in filter(None, tracked):
+        try:
+            text = (ROOT / path).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        # A long reference is written as two adjacent string literals.
+        if pinned.search(re.sub(r"@[\"'][\s,]*[\"']sha256:", "@sha256:", text)):
+            holders.append(path)
+    assert "gco/services/inference_monitor_tls.py" in holders, holders
+    unchecked = [
+        path
+        for path in holders
+        if not re.search(rf'^\s*check_pinned_digest "\S+" "{re.escape(path)}"', scanner, re.M)
+    ]
+    assert not unchecked, f"no dependency-scan.sh check_pinned_digest pass names {unchecked}"
 
 
 def _scan_completeness_arguments(scanner: str) -> str:
@@ -2108,21 +2149,44 @@ def test_incomplete_reports_do_not_claim_zero_count_surfaces_are_current() -> No
     assert "Zero-count surfaces are provisional, not confirmed current." in scanner
 
 
+def _version_bump_outputs() -> set[str]:
+    """Every tracked file ``scripts/bump_version.py`` writes, as a release stages it."""
+    from scripts import bump_version
+
+    return {
+        path.relative_to(bump_version.PROJECT_ROOT).as_posix()
+        for path, _holds in bump_version.version_locations()
+    }
+
+
 def test_release_stage_one_commits_every_version_bump_output() -> None:
-    """The workflow must stage every tracked file the bumper maintains."""
+    """The workflow must stage every tracked file the bumper maintains, each by name, so
+    ``git diff --exit-code`` still fails on a file the bumper changed and nothing staged."""
     step = _workflow_step(".github/workflows/release.yml", "Push release branch")
     matches = re.findall(r"^\s*git add (.+)$", step, re.MULTILINE)
 
     assert len(matches) == 1
-    assert set(matches[0].split()) == {
+    assert set(matches[0].split()) == _version_bump_outputs()
+    assert _version_bump_outputs() == {
         "VERSION",
         "README.md",
         "gco/_version.py",
         "cli/__init__.py",
         "gco_mcp/README.md",
         "docs/ANALYTICS.md",
+        "docs/UPGRADING.md",
     }
     assert step.index("git add ") < step.index("git diff --exit-code") < step.index("git commit ")
+
+
+def test_the_manual_release_stages_every_version_bump_output() -> None:
+    """CONTRIBUTING.md's release without stage 1 commits everything the bumper wrote."""
+    manual = _read("CONTRIBUTING.md").split("#### Manual Release (Alternative)", 1)[1]
+    section = re.split(r"\n#{2,} ", manual, maxsplit=1)[0]
+    staged = re.findall(r"^git add (.+)$", section, re.MULTILINE)
+
+    assert len(staged) == 1
+    assert set(staged[0].split()) == _version_bump_outputs()
 
 
 def test_release_stage_one_never_writes_to_main() -> None:
@@ -2873,6 +2937,167 @@ def test_gate_image_walk_reads_containers_services_and_pre_pulls() -> None:
         "own/image:2",
     ]
     assert _gate_job_images({}, {"container": "string/container:6"}) == ["string/container:6"]
+
+
+def _kics_scan_argv() -> list[str]:
+    """The shell words of ``security:kics:iac``'s ``Run KICS`` step."""
+    run = _workflow_job_step(".github/workflows/security.yml", "security-kics-iac", "Run KICS")[
+        "run"
+    ]
+    return shlex.split(run.replace("\\\n", " "), comments=True)
+
+
+def test_kics_fails_on_critical_and_high_findings() -> None:
+    """KICS fails only on the severities ``--fail-on`` lists, and a flag on the command
+    line replaces ``.kics.yaml``'s ``fail-on`` list (its BindFlags reads the config only
+    for flags not given), so ``--fail-on high`` let a CRITICAL finding pass; KICS v2.1.20
+    has CRITICAL CloudFormation queries, such as S3 Bucket Access to Any Principal."""
+    argv = _kics_scan_argv()
+    config = yaml.safe_load(_read(".github/config/.kics.yaml"))
+
+    assert argv[argv.index("--config") + 1] == ".github/config/.kics.yaml"
+    assert set(argv[argv.index("--fail-on") + 1].split(",")) == {"critical", "high"}
+    assert set(config["fail-on"]) == {"critical", "high"}
+
+
+_KICS_STAGING_STEP = "Stage every tracked Dockerfile for KICS"
+#: Every Dockerfile in the repository: the service images, the dev container,
+#: the dashboard and the two container Lambdas.
+_TRACKED_DOCKERFILES = {
+    "Dockerfile.dashboard",
+    "Dockerfile.dev",
+    "dockerfiles/Dockerfile.service",
+    "lambda/helm-installer/Dockerfile",
+    "lambda/tls-certificate-manager/Dockerfile",
+}
+
+
+def _kics_staging_script() -> str:
+    return str(
+        _workflow_job_step(
+            ".github/workflows/security.yml", "security-kics-iac", _KICS_STAGING_STEP
+        )["run"]
+    )
+
+
+def _kics_reads_as_a_dockerfile(name: str) -> bool:
+    """KICS v2.1.20's rule for a file it can tell is a Dockerfile from its name alone.
+
+    ``pkg/utils/get_extension.go`` takes Go's ``filepath.Ext`` (from the last dot
+    of the base name), and ``pkg/analyzer/analyzer.go`` reads ``Dockerfile``,
+    ``.dockerfile``, ``.ubi8`` and ``.debian`` as Dockerfiles; an extensionless
+    file is read as one only if it starts with ``FROM``, which no staged name relies on.
+    """
+    base = name.rsplit("/", 1)[-1]
+    extension = base[base.rfind(".") :] if "." in base else ""
+    return extension in {".dockerfile", ".ubi8", ".debian"} if extension else base == "Dockerfile"
+
+
+def _stage_dockerfiles(checkout: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir(exist_ok=True)
+    return subprocess.run(
+        ["bash", "-c", _kics_staging_script()],
+        cwd=checkout,
+        env={**os.environ, "RUNNER_TEMP": str(runner_temp)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_kics_scans_cdk_out_and_the_staged_dockerfiles() -> None:
+    steps = [
+        step.get("name")
+        for step in yaml.safe_load(_read(".github/workflows/security.yml"))["jobs"][
+            "security-kics-iac"
+        ]["steps"]
+    ]
+    argv = _kics_scan_argv()
+
+    assert steps.index("cdk synth") < steps.index("Run KICS")
+    assert steps.index(_KICS_STAGING_STEP) < steps.index("Run KICS")
+    assert set(argv[argv.index("-p") + 1].split(",")) == {"cdk.out", "kics-dockerfiles"}
+
+
+def test_kics_skips_the_service_and_dev_dockerfiles_by_their_names() -> None:
+    """Why the job stages copies: only the container Lambdas' files keep a name KICS reads."""
+    assert {name for name in _TRACKED_DOCKERFILES if _kics_reads_as_a_dockerfile(name)} == {
+        "lambda/helm-installer/Dockerfile",
+        "lambda/tls-certificate-manager/Dockerfile",
+    }
+    assert all(_kics_reads_as_a_dockerfile(f"{name}.dockerfile") for name in _TRACKED_DOCKERFILES)
+    assert _kics_reads_as_a_dockerfile("images/Dockerfile.ubi8")
+    assert not _kics_reads_as_a_dockerfile("dockerfiles/README.md")
+
+
+def test_the_kics_staging_selects_every_tracked_dockerfile() -> None:
+    """The step's pathspec, run in this checkout, names every tracked Dockerfile, and
+    only those: the files whose name starts with Dockerfile, as hadolint lints them."""
+    pathspec = re.search(r"git ls-files -z -- (\S+)", _kics_staging_script())
+    assert pathspec is not None
+    selected = subprocess.run(
+        ["git", "ls-files", "-z", "--", *shlex.split(pathspec.group(1))],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+
+    assert set(filter(None, selected)) == {
+        path for path in tracked if path.rsplit("/", 1)[-1].startswith("Dockerfile")
+    }
+    assert set(selected) >= _TRACKED_DOCKERFILES
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
+def test_the_kics_staging_copies_each_tracked_dockerfile_under_a_name_kics_reads(
+    tmp_path: Path,
+) -> None:
+    checkout = tmp_path / "checkout"
+    tracked = sorted({*_TRACKED_DOCKERFILES, "odd dir/Dockerfile.with space"})
+    others = ["dockerfiles/README.md", "docs/dockerfile.md", ".dockerignore"]
+    for index, path in enumerate([*tracked, *others, "lambda/helm-installer-build/Dockerfile"]):
+        (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / path).write_text(f"# {index}\nFROM scratch\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    # The build directory's copy stays untracked, as build-lambda-package leaves it.
+    subprocess.run(["git", "-C", str(checkout), "add", "--", *tracked, *others], check=True)
+
+    result = _stage_dockerfiles(checkout, tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    staged_root = checkout / "kics-dockerfiles"
+    staged = sorted(
+        path.relative_to(staged_root).as_posix()
+        for path in staged_root.rglob("*")
+        if path.is_file()
+    )
+    assert staged == sorted(f"{path}.dockerfile" for path in tracked)
+    for path in tracked:
+        copy = staged_root / f"{path}.dockerfile"
+        assert copy.read_bytes() == (checkout / path).read_bytes()
+        assert _kics_reads_as_a_dockerfile(copy.name)
+        assert f"Staged {path} as kics-dockerfiles/{path}.dockerfile" in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
+def test_the_kics_staging_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> None:
+    """An empty selection is a broken step, not a clean scan."""
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "README.md").write_text("no Dockerfile here\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(["git", "-C", str(checkout), "add", "README.md"], check=True)
+
+    result = _stage_dockerfiles(checkout, tmp_path)
+
+    assert result.returncode == 1
+    assert "No tracked Dockerfile found; failing instead of scanning none." in result.stderr
+    assert not (checkout / "kics-dockerfiles").exists()
 
 
 def test_npm_audit_retries_a_registry_operational_error() -> None:

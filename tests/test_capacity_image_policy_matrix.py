@@ -22,6 +22,7 @@ from cli.capacity.advisor import BedrockCapacityAdvisor
 from cli.capacity.models import InstanceTypeInfo
 from cli.images import ImageManager
 from gco.stacks.default_images import default_image
+from tests._cli_results import error_messages
 
 
 def _advisor() -> BedrockCapacityAdvisor:
@@ -706,7 +707,7 @@ class TestCapacityHistoryAndPredictionEdges:
                 ],
             )
         assert failed.exit_code == 1
-        assert "history corrupt" in formatter.print_error.call_args.args[0]
+        assert "history corrupt" in error_messages(failed, formatter)[-1]
 
     def test_prediction_table_all_regions_raw_and_structured(self) -> None:
         from cli.capacity.advisor import CapacityPredictionResult
@@ -803,7 +804,7 @@ class TestCapacityHistoryAndPredictionEdges:
             formatter.print_warning.assert_called()
         else:
             assert result.exit_code == 1
-            assert "bedrock denied" in formatter.print_error.call_args.args[0]
+            assert "bedrock denied" in error_messages(result, formatter)[-1]
 
 
 class TestImageCollisionAndPruneEdges:

@@ -322,37 +322,6 @@ def test_analytics_doctor_reports_all_failed_checks_and_remediation(runner: CliR
     assert "Doctor checks failed" in result.output
 
 
-def test_dependency_repo_root_uses_git_checkout_when_scanner_exists(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        deps_cmd.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="/repo\n"),
-    )
-    monkeypatch.setattr(
-        Path,
-        "is_file",
-        lambda self: str(self).endswith(str(deps_cmd._SCAN_SCRIPT)),
-    )
-
-    assert deps_cmd._repo_root() == Path("/repo")
-
-
-def test_dependency_repo_root_rejects_checkout_without_scanner(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        deps_cmd.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="/repo\n"),
-    )
-    monkeypatch.setattr(Path, "is_file", lambda _self: False)
-
-    with pytest.raises(click.ClickException, match="not a GCO checkout"):
-        deps_cmd._repo_root()
-
-
 def test_parse_github_output_ignores_malformed_rows(tmp_path: Path) -> None:
     output = tmp_path / "output"
     output.write_text(" good = value \nno-separator\nempty=\n", encoding="utf-8")

@@ -137,6 +137,11 @@ NAMED_SETTINGS: dict[Callable[[], Config], dict[str, Any]] = {
         "read_timeout": 10,
         "retries": {"max_attempts": 3, "mode": "standard"},
     },
+    aws_client_config.job_queue_consumer_config: {
+        "connect_timeout": 3,
+        "read_timeout": 15,
+        "retries": {"max_attempts": 3, "mode": "standard"},
+    },
     aws_client_config.live_validation_retry_config: {
         "retries": {"mode": "adaptive", "max_attempts": 12},
     },
@@ -295,6 +300,14 @@ def _checker(method: str) -> Callable[[], Config]:
     return drive
 
 
+def _cli_inference_store() -> Config:
+    from cli.config import GCOConfig
+    from cli.inference import InferenceManager
+
+    manager = InferenceManager(GCOConfig(default_region="us-east-1"))
+    return _passed_to("boto3.resource", manager._get_store)
+
+
 def _teardown_pricing() -> Config:
     from cli.stacks.cleanup_volumes import VolumeCleanupMixin
 
@@ -302,6 +315,15 @@ def _teardown_pricing() -> Config:
         "boto3.client",
         lambda: VolumeCleanupMixin._volume_storage_price_per_gib_month("eu-west-1", "gp3"),
     )
+
+
+def _auth_secrets_client() -> Config:
+    from gco.services import auth_middleware
+
+    with patch.object(auth_middleware, "_secrets_client", None):
+        return _passed_to(
+            "gco.services.auth_middleware.boto3.client", auth_middleware.get_secrets_client
+        )
 
 
 def _cost_bucket_locator() -> Config:
@@ -337,6 +359,23 @@ def _alb_hostname_sync() -> Config:
     return _passed_to("boto3.client", lambda: HealthMonitor._sync_alb_registration(monitor))
 
 
+def _mooncake_bucket_lookup() -> Config:
+    from gco.services.inference_monitor_mooncake import MooncakeMixin
+
+    monitor = SimpleNamespace(region="us-east-1")
+    return _passed_to(
+        "boto3.client", lambda: MooncakeMixin._resolve_regional_shared_bucket(monitor)
+    )
+
+
+def _inference_store() -> Config:
+    from gco.services.inference_store import InferenceEndpointStore
+
+    return _passed_to(
+        "boto3.resource", lambda: InferenceEndpointStore(table_name="t", region="us-east-1")
+    )
+
+
 def _metrics_publisher() -> Config:
     from gco.services.metrics_publisher import MetricsPublisher
 
@@ -352,6 +391,25 @@ def _pcs_backend(method: str) -> Callable[[], Config]:
 
         backend = PcsBackend("pcs_abc", {"name": "user"}, region="us-east-1")
         return _passed_to("boto3.client", getattr(backend, method))
+
+    return drive
+
+
+def _queue_processor(function: str) -> Callable[[], Config]:
+    def drive() -> Config:
+        from gco.services import queue_processor
+
+        calls: dict[str, Callable[[], object]] = {
+            "process_one_message": queue_processor.process_one_message,
+            "drain_one_message_after_config_failure": lambda: (
+                queue_processor.drain_one_message_after_config_failure("no token")
+            ),
+        }
+        with (
+            patch.object(queue_processor, "QUEUE_URL", "https://queue.example/jobs"),
+            patch.object(queue_processor, "JOBS_TABLE_NAME", "jobs"),
+        ):
+            return _passed_to("gco.services.queue_processor.boto3.client", calls[function])
 
     return drive
 
@@ -440,9 +498,21 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         aws_client_config.capacity_block_search_config,
     ),
     (
+        # gco inference gets the services' bounds too; the setting's
+        # docstring has the trade-off.
+        "cli/inference.py InferenceManager._get_store",
+        _cli_inference_store,
+        aws_client_config.in_cluster_store_config,
+    ),
+    (
         "cli/stacks/cleanup_volumes.py VolumeCleanupMixin._volume_storage_price_per_gib_month",
         _teardown_pricing,
         aws_client_config.teardown_price_lookup_config,
+    ),
+    (
+        "gco/services/auth_middleware.py get_secrets_client",
+        _auth_secrets_client,
+        aws_client_config.in_cluster_lookup_config,
     ),
     (
         "gco/services/cost_monitor.py CostReportBucketLocator",
@@ -460,6 +530,16 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         aws_client_config.alb_hostname_sync_config,
     ),
     (
+        "gco/services/inference_monitor_mooncake.py MooncakeMixin._resolve_regional_shared_bucket",
+        _mooncake_bucket_lookup,
+        aws_client_config.in_cluster_lookup_config,
+    ),
+    (
+        "gco/services/inference_store.py InferenceEndpointStore",
+        _inference_store,
+        aws_client_config.in_cluster_store_config,
+    ),
+    (
         "gco/services/metrics_publisher.py MetricsPublisher",
         _metrics_publisher,
         aws_client_config.in_cluster_store_config,
@@ -473,6 +553,16 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "gco/services/pcs_backend.py PcsBackend._secrets_client",
         _pcs_backend("_secrets_client"),
         aws_client_config.in_cluster_lookup_config,
+    ),
+    (
+        "gco/services/queue_processor.py process_one_message",
+        _queue_processor("process_one_message"),
+        aws_client_config.job_queue_consumer_config,
+    ),
+    (
+        "gco/services/queue_processor.py drain_one_message_after_config_failure",
+        _queue_processor("drain_one_message_after_config_failure"),
+        aws_client_config.job_queue_consumer_config,
     ),
     (
         "gco/services/spot_price_gate.py SpotPriceGate._client",

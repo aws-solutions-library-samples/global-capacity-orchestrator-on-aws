@@ -4828,6 +4828,13 @@ class TestCheckpointPersistence:
 
 
 class TestLocalOnlyRuntime:
+    @pytest.fixture(autouse=True)
+    def _keep_pytest_stdin(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """main() points fd 0 at /dev/null first; leave this process's own fd 0 alone."""
+        from scripts.live_release_validation import __main__ as live_main
+
+        monkeypatch.setattr(live_main, "redirect_stdin_to_devnull", lambda: None)
+
     @pytest.mark.skipif(os.name == "nt", reason="POSIX permission model only")
     def test_fallback_report_does_not_bypass_dedicated_directory_rejection(
         self,

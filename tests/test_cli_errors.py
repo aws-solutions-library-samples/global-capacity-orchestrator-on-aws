@@ -6,14 +6,19 @@ them and `click.echo` would not); a command that raises it and one that prints
 and exits produce the same stdout, stderr, interleaved output and exit status
 through `CliRunner` in table, JSON and YAML mode, including the stdout a JSON
 run replays on failure; the exit status is 1 and a subclass can set another.
+`GCOUsageError` prints the same line and exits 2, as printing the error and
+exiting 2 did, with none of the usage text `click.UsageError` adds.
 A real `gco` command that raises it (`gco queue submit` refusing a spot price
 cap without an instance type) shows it the same way under `CliRunner`, run as
 the console script and as `python -m cli.main`. A "not found" raised inside a
 `try` that ends in `except Exception` (the inference endpoint commands,
-`stacks status`, `webhooks get`) keeps its own message, as the
-`except GCOError: raise` ahead of that handler lets it through. Unexpected
-exceptions are left alone: they reach `CliRunner` as the exception, with
-nothing printed for them.
+`capacity instance-info`, `stacks status`, `webhooks get`) keeps its own
+message, as the `except GCOError: raise` ahead of that handler lets it
+through. `gco tasks show`, `gco tasks tail` and the switched-off `gco mission`
+and `gco swarm` groups, which printed their errors without the `✗` prefix,
+print that line now, with the same exit statuses. Unexpected exceptions are
+left alone: they reach `CliRunner` as the exception, with nothing printed for
+them.
 Also pins `tests/_cli_results.error_messages`, which tests that mock the
 formatter use to read both kinds of error.
 """
@@ -34,7 +39,7 @@ import pytest
 from click.testing import CliRunner
 
 from cli.config import GCOConfig
-from cli.errors import GCOError
+from cli.errors import GCOError, GCOUsageError
 from cli.output import OutputFormatter, StructuredOutputGroup, print_error_line
 from tests._cli_results import error_messages
 
@@ -138,6 +143,41 @@ def test_the_exit_status_is_one_and_a_subclass_can_set_another() -> None:
     assert isinstance(error, click.ClickException)
     assert (error.exit_code, error.message, str(error)) == (1, "failed", "failed")
     assert Refused("refused").exit_code == 3
+
+
+def test_the_usage_error_is_a_gco_error_that_exits_2() -> None:
+    error = GCOUsageError("Pass either --a or --b, not both.")
+    assert isinstance(error, GCOError)
+    assert not isinstance(error, click.UsageError)
+    assert (error.exit_code, error.message) == (2, "Pass either --a or --b, not both.")
+
+
+@pytest.mark.parametrize("message", MESSAGES)
+@pytest.mark.parametrize("mode", OUTPUT_MODES, ids=["table", "json", "yaml"])
+def test_a_usage_error_matches_printing_and_exiting_2(message: str, mode: list[str]) -> None:
+    """The message alone, exit status 2: no usage line, no ``--help`` hint."""
+    root = _root(message)
+
+    @root.command("printed-2")
+    @click.pass_obj
+    def printed_2(config: GCOConfig) -> None:
+        click.echo("partial result")
+        OutputFormatter(config).print_error(message)
+        sys.exit(2)
+
+    @root.command("raised-2")
+    def raised_2() -> None:
+        click.echo("partial result")
+        raise GCOUsageError(message)
+
+    before = CliRunner().invoke(root, [*mode, "printed-2"])
+    after = CliRunner().invoke(root, [*mode, "raised-2"])
+    assert _observed(after) == _observed(before)
+    assert (after.exit_code, after.stdout, after.stderr) == (
+        2,
+        "partial result\n",
+        f"✗ {message}\n",
+    )
 
 
 @pytest.mark.parametrize("message", MESSAGES)
@@ -314,6 +354,7 @@ NOT_FOUND_INSIDE_A_BROAD_TRY = [
     (["inference", "models", "ep"], _NOT_FOUND),
     (["inference", "set-topology", "ep", "--prefill", "1", "--decode", "1"], _NOT_FOUND),
     (["inference", "configure-store", "ep", "--cold-tier"], _NOT_FOUND),
+    (["inference", "delete", "ep", "-y"], _NOT_FOUND),
     (
         ["inference", "start", "ep"],
         "Endpoint 'ep' is not a stopped endpoint. If it was deleted or purged, "
@@ -324,6 +365,12 @@ NOT_FOUND_INSIDE_A_BROAD_TRY = [
         "Stack gco-us-east-1 not found in us-east-1",
     ),
     (["webhooks", "get", "abc12345"], "Webhook 'abc12345' not found"),
+    (
+        ["capacity", "instance-info", "p5.48xlarge", "-r", "us-east-1"],
+        "Could not describe instance type 'p5.48xlarge' in us-east-1. It may not exist, "
+        "or may not be offered in that region — try --region, or "
+        "'gco capacity recommend-region'.",
+    ),
 ]
 
 
@@ -343,6 +390,71 @@ def test_a_not_found_inside_a_broad_try_keeps_its_own_message(
         patch("cli.inference.get_inference_manager", return_value=_NothingFound()),
         patch("cli.stacks.get_stack_manager", return_value=_NothingFound()),
         patch("cli.aws_client.get_aws_client", return_value=aws),
+        patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=_NothingFound()),
     ):
         result = CliRunner().invoke(cli, argv)
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", f"✗ {message}\n")
+
+
+#: Errors these commands printed with ``click.echo(..., err=True)``, without the
+#: ``✗`` prefix, until they raised GCOError; the exit statuses are unchanged.
+FORMERLY_UNPREFIXED = [
+    (["tasks", "show", "ghost"], 1, "Task not found: ghost"),
+    (["tasks", "tail", "ghost"], 1, "No log for task: ghost"),
+    (
+        ["mission", "list"],
+        2,
+        "Mission tools are gated. Set GCO_ENABLE_MISSION=true (or GCO_ENABLE_ALL_TOOLS=true) "
+        "to enable.",
+    ),
+    (
+        ["swarm", "list"],
+        2,
+        "Swarm tools are gated. Set GCO_ENABLE_SWARM=true (or GCO_ENABLE_ALL_TOOLS=true) "
+        "to enable.",
+    ),
+]
+
+
+@pytest.fixture
+def no_tasks_and_no_feature_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty task status directory, and Mission and Swarm switched off."""
+    monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path))
+    for flag in ("GCO_ENABLE_MISSION", "GCO_ENABLE_SWARM", "GCO_ENABLE_ALL_TOOLS"):
+        monkeypatch.delenv(flag, raising=False)
+    return tmp_path
+
+
+@pytest.mark.usefixtures("no_tasks_and_no_feature_flags")
+@pytest.mark.parametrize("mode", OUTPUT_MODES, ids=["table", "json", "yaml"])
+@pytest.mark.parametrize(
+    ("argv", "status", "message"),
+    FORMERLY_UNPREFIXED,
+    ids=[" ".join(argv[:2]) for argv, _, _ in FORMERLY_UNPREFIXED],
+)
+def test_errors_printed_without_the_prefix_are_error_lines_now(
+    argv: list[str], status: int, message: str, mode: list[str]
+) -> None:
+    from cli.main import cli
+
+    result = CliRunner().invoke(cli, [*mode, *argv])
+    assert (result.exit_code, result.stdout, result.stderr) == (status, "", f"✗ {message}\n")
+
+
+@pytest.mark.parametrize("mode", OUTPUT_MODES, ids=["table", "json", "yaml"])
+def test_an_unreadable_task_log_is_an_error_line(
+    no_tasks_and_no_feature_flags: Path, mode: list[str]
+) -> None:
+    from cli.main import cli
+
+    log = no_tasks_and_no_feature_flags / "t-dir.log"
+    log.mkdir()
+    with pytest.raises(IsADirectoryError) as unreadable:
+        log.open(encoding="utf-8")
+
+    result = CliRunner().invoke(cli, [*mode, "tasks", "tail", "t-dir"])
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        1,
+        "",
+        f"✗ Failed to read log: {unreadable.value}\n",
+    )

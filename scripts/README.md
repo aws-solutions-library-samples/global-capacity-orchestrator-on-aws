@@ -25,7 +25,7 @@ Utility scripts for development, testing, and operations.
 |--------|-------------|
 | `accelerator_catalog.py` | Validates and refreshes the reviewed NVIDIA GPU/AWS Neuron catalog, NodePool families, capacity-history watch lists, and capacity pools. |
 | `build_wiki.py` | Stages the orientation wiki's source tree into `build/wiki` — `wiki/*.md` (minus the directory README), `images/` as `assets/images/`, the generated API spec sheets and their diagram from `diagrams/api_specs/` as `api/` — then builds it with Zensical (`build`: `zensical build --clean --strict`, the exact command `lint:zensical:strict` and `pages.yml` run) or serves it with live reload (`serve`, re-staging whenever a source changes). Zensical has no build hooks or `exclude_docs`, so this is the explicit, tested replacement for both. |
-| `bump_version.py` | Bumps `VERSION` and every maintained version mirror used by packages and release documentation. |
+| `bump_version.py` | Bumps `VERSION` and every maintained version mirror used by packages and release documentation, and dates the upgrade notes written for the release (`Since the release after vX.Y.Z.` becomes `Since v<new version>.` in `docs/UPGRADING.md`). |
 | `capture_monitoring_screenshots.py` | Uses Playwright against a live Grafana/OpenCost port-forward to refresh monitoring screenshots under `images/`. |
 | `capture_scaffold_fixtures.py` | Captures model output for the Mission scaffolder fixture-replay corpus. |
 | `dump_nag_findings.py` | Runs the cdk-nag harness and prints findings grouped by rule and resource path. |
@@ -40,7 +40,7 @@ Utility scripts for development, testing, and operations.
 | `setup-dev-alias.sh` | Builds the dev image and installs the shell function that runs `gco` through the containerized toolchain. |
 | `split_bats.py` | Deterministically balances the BATS suite across CI shards: each suite's `@test` count times a per-suite cost (`SUITE_WEIGHTS`, with the measurement behind each entry), packed with `split_tests.py`'s greedy algorithm. Standard library only. |
 | `split_tests.py` | Collects and deterministically balances the core pytest suite across CI shards. |
-| `sync_image_refs.py` | Checks or rewrites the copies of the default container images (examples, docs, demo, docstrings) to the tags pinned in `gco/stacks/default_images.json`. |
+| `sync_image_refs.py` | Checks or rewrites the copies of the default container images (examples, manifests, docs, demo, docstrings) to the tags pinned in `gco/stacks/default_images.json`, and fails on a reference to one of the images on a tag that is not a copy of its pin. |
 | `sync_lambda_requirements.py` | Copies each `lambda/*/requirements.txt` pin's version from `requirements-lock.txt`: `--check` lists stale pins, `--write` rewrites them. Run `--write` after regenerating the lock. Standard library only. |
 | `test_webhook_delivery.py` | Sends sample lifecycle events and verifies webhook delivery, signatures, and retries. |
 | `update_cdk_logical_id_snapshot.py` | Synthesizes the configurations `tests/_cdk_logical_ids.SNAPSHOT_CONFIGS` names and writes or checks `tests/snapshots/cdk_logical_ids.json`, every stack's logical IDs and resource types, printing each difference with stateful resources first. |
@@ -79,10 +79,12 @@ source ~/.zshrc   # or ~/.bashrc — the script prints which file it updated
 ./scripts/setup-dev-alias.sh --no-build
 ```
 
-Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory — no interactive session needed, and no separate build step.
+Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory, a GCO checkout's root — no interactive session needed, and no separate build step.
 Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it).
 Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file).
 This is the onboarding path recommended in the [main README](../README.md).
+The function mounts the current directory over the checkout the image installed the CLI from, so it runs `gco` only from a checkout's root, where `cdk.json` sits beside `app.py` and the `gco/` package.
+Anywhere else the container could not import the CLI, so the function refuses on the host before starting one, for `gco --help` and `gco --version` too: below a checkout's root with `gco`'s own message, which names the root to run from, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
 
 The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build.
 It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.
@@ -102,11 +104,14 @@ The default container images are pinned once, in
 
 ```bash
 python scripts/sync_image_refs.py --write   # rewrite the copies on another tag
-python scripts/sync_image_refs.py --check   # list them and exit 1 (CI runs this)
+python scripts/sync_image_refs.py --check   # list what differs from the pins, exit 1 (CI runs this)
 ```
 
-The script's docstring defines what counts as a copy and which paths it leaves
-alone (tests, CI configuration, Dockerfiles, generated diagrams, history).
+The script's docstring defines what counts as a copy, which paths it leaves
+alone (tests, CI configuration, Dockerfiles, generated diagrams, history), and
+why a reference to a pinned image on a tag that is not a copy (another variant,
+a shorter release number or none) fails the check unless its path has an
+`OTHER_TAGS` entry.
 
 ### Test CDK Synthesis
 

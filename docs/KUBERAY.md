@@ -42,8 +42,8 @@ The operator watches all namespaces for Ray custom resources.
 
 ### Version Compatibility
 
-KubeRay 1.7.x supports current Ray releases. GCO's examples use Ray 2.59.0; keep
-`spec.rayVersion` and every head/worker image tag identical when upgrading.
+KubeRay 1.7.x supports current Ray releases. GCO's examples run `rayproject/ray:2.59.0`; keep
+`spec.rayVersion` and every head/worker image tag on the same release when upgrading.
 
 See the [KubeRay upgrade guide](https://docs.ray.io/en/latest/cluster/kubernetes/user-guides/upgrade-guide.html) for compatibility details and known-bad Ray release ranges.
 

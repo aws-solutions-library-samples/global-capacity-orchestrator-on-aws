@@ -55,9 +55,9 @@ from .commands import (
     vector,
     webhooks,
 )
-from .config import get_config
+from .config import get_config, refuse_below_checkout_root
 from .log_redaction import CredentialRedactionFilter
-from .output import StructuredOutputGroup
+from .output import StructuredOutputGroup, asks_for_help
 
 #: The AWS SDK and HTTP-stack loggers the CLI pins. At DEBUG they print
 #: material a user must never paste anywhere: the SigV4 CanonicalRequest with
@@ -182,6 +182,14 @@ def cli(
     regional_api: bool | None,
 ) -> None:
     """GCO CLI - Manage multi-region EKS clusters for AI/ML workloads."""
+    # Every command passes here before it runs, and its configuration is built
+    # here, so a working directory below a checkout's root is refused first.
+    # A help page reads no configuration and answers anywhere: gco --help and
+    # gco --version exit while Click parses the root options, before this, and
+    # a command's --help (gco stacks deploy --help) exits after this, when
+    # Click parses the command's options, so it is let through here.
+    if not asks_for_help(ctx):
+        refuse_below_checkout_root()
     config = get_config(config_file)
 
     if default_region:

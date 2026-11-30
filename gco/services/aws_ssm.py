@@ -23,12 +23,22 @@ Architectural rationale. ``gco_mcp/`` is forbidden from importing ``cli/``
 directly (the runtime tool surface shells out via subprocess instead),
 but ``gco_mcp/`` already imports ``gco/services/...`` for shared service
 helpers. Putting these helpers under ``gco/services/`` lets the CLI
-(:class:`cli.models.ModelManager`, :mod:`cli.storage`,
-:mod:`cli.vector_store`, and the analytics checks in
+(:class:`cli.models.ModelManager`, :class:`cli.models.RegionalBucketManager`,
+:mod:`cli.storage`, :mod:`cli.vector_store`, and the analytics checks in
 :mod:`cli.analytics_user_mgmt`), the inference monitor's bucket lookup in
-:mod:`gco.services.inference_monitor_mooncake`, and
-:class:`gco_mcp.mission.state.DynamoDBBackend` share one implementation
+:mod:`gco.services.inference_monitor_mooncake`,
+:class:`gco_mcp.mission.state.DynamoDBBackend` and
+:class:`gco_mcp.mission.memory.MissionMemoryStore` share one implementation
 without re-introducing the ``gco_mcp -> cli`` import edge.
+
+Client settings. :func:`get_ssm_parameter` and
+:func:`get_ssm_parameter_optional` take an optional ``config``, a botocore
+``Config`` from :mod:`gco.aws_client_config`, for the client they create.
+The CLI and the MCP server pass none and keep botocore's defaults. An
+in-cluster caller passes a bounded setting: the inference monitor's bucket
+lookup runs inside a reconcile pass, which botocore's 60-second timeouts and
+five legacy attempts would hold for five minutes on an unreachable endpoint,
+so it passes :func:`gco.aws_client_config.in_cluster_lookup_config`.
 
 Each function lazy-imports ``boto3`` so the helper module's import
 surface stays free of SDK dependencies; tests that don't exercise SSM
@@ -37,7 +47,10 @@ can monkeypatch ``boto3.client`` without dragging the whole CLI in.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from botocore.config import Config
 
 __all__ = [
     "check_ssm_parameter",
@@ -46,7 +59,7 @@ __all__ = [
 ]
 
 
-def _ssm_client(region: str | None) -> Any:
+def _ssm_client(region: str | None, config: Config | None = None) -> Any:
     """Construct a fresh ``ssm`` boto3 client.
 
     ``boto3`` is imported inside the function so a caller that monkey-
@@ -54,21 +67,30 @@ def _ssm_client(region: str | None) -> Any:
     module-level cached client. The fresh client is also free of
     cross-test leakage: a permission-denied response in one test does
     not poison the credential cache for the next.
+
+    ``region`` and ``config`` reach ``boto3.client`` only when they are
+    given, so a call without them builds the client it always built.
     """
     import boto3
 
-    if region is None:
-        return boto3.client("ssm")
-    return boto3.client("ssm", region_name=region)
+    options: dict[str, Any] = {}
+    if region is not None:
+        options["region_name"] = region
+    if config is not None:
+        options["config"] = config
+    return boto3.client("ssm", **options)
 
 
-def get_ssm_parameter(name: str, *, region: str | None = None) -> str:
+def get_ssm_parameter(name: str, *, region: str | None = None, config: Config | None = None) -> str:
     """Fetch an SSM parameter value; propagate errors verbatim.
 
     Args:
         name: Fully-qualified parameter name (e.g. ``"/gco/foo"``).
         region: Optional AWS region. ``None`` lets boto3's default
             chain (env var, config file, instance metadata) decide.
+        config: Optional botocore settings for the client, from
+            :mod:`gco.aws_client_config`. ``None`` leaves botocore's
+            defaults.
 
     Returns:
         The parameter's ``Value`` field as a string.
@@ -84,11 +106,13 @@ def get_ssm_parameter(name: str, *, region: str | None = None) -> str:
     underlying ``Code`` field that callers wanting domain-specific
     messages can match on.
     """
-    response = _ssm_client(region).get_parameter(Name=name)
+    response = _ssm_client(region, config).get_parameter(Name=name)
     return str(response["Parameter"]["Value"])
 
 
-def get_ssm_parameter_optional(name: str, *, region: str | None = None) -> str | None:
+def get_ssm_parameter_optional(
+    name: str, *, region: str | None = None, config: Config | None = None
+) -> str | None:
     """Fetch an SSM parameter value or return ``None`` if absent.
 
     Distinguishes the ``ParameterNotFound`` case (returns ``None``)
@@ -98,6 +122,8 @@ def get_ssm_parameter_optional(name: str, *, region: str | None = None) -> str |
     Args:
         name: Fully-qualified parameter name.
         region: Optional AWS region.
+        config: Optional botocore settings for the client, as for
+            :func:`get_ssm_parameter`.
 
     Returns:
         The parameter's ``Value`` as a string, or ``None`` if the
@@ -111,7 +137,7 @@ def get_ssm_parameter_optional(name: str, *, region: str | None = None) -> str |
     """
     from botocore.exceptions import ClientError
 
-    client = _ssm_client(region)
+    client = _ssm_client(region, config)
     try:
         response = client.get_parameter(Name=name)
     except ClientError as exc:

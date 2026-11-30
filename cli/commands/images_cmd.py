@@ -50,6 +50,7 @@ def images(config: Any) -> None:
 def images_init(config: Any, name: Any, retain: Any) -> None:
     """Create a project repository with the default lifecycle policy.
 
+    \b
     Examples:
         gco images init my-app
         gco images init my-app --retain
@@ -185,6 +186,7 @@ def images_build(
 ) -> None:
     """Build a container image and push it to the project's ECR repo.
 
+    \b
     Examples:
         gco images build ./my-app --name my-app --tag v1
         gco images build ./svc --name svc --build-arg VERSION=1.2.3
@@ -313,6 +315,7 @@ def images_mirror(
     version. Wraps the shared ``cli._image_mirror`` core (also used by the deploy
     auto-mirror and the ``images_mirror`` MCP tool).
 
+    \b
     Examples:
         gco images mirror --region us-east-1
         gco images mirror --region us-east-1 --dry-run

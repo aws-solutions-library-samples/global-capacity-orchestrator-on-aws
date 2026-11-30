@@ -6,7 +6,7 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import DEVNULL, CompletedProcess
 from unittest.mock import Mock, call
 
 import pytest
@@ -51,6 +51,8 @@ def test_static_validation_forwards_selection_and_propagates_harness_exit(
             "pipeline-dag",
         ],
         cwd=repo_root,
+        # The harness reads no stdin; a terminal there breaks its children once it closes.
+        stdin=DEVNULL,
         check=False,
     )
 

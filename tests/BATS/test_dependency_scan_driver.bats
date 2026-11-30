@@ -778,6 +778,7 @@ PY
                 extract_chart_value_images lambda/helm-installer/charts.yaml
                 extract_default_images gco/stacks/default_images.json
                 extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py | sed 's/@sha256:.*//'
+                extract_python_string_constant ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py | sed 's/@sha256:.*//'
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null \
                     | sed 's/^image: //; s/@sha256:.*//'
                 grep -rhoE "[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" .github/workflows 2>/dev/null \
@@ -789,6 +790,7 @@ PY
             done
             {
                 extract_python_string_constant AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py
+                extract_python_string_constant ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py
                 grep -rhoE "image: [a-zA-Z0-9_./-]+:[a-zA-Z0-9._-]+@sha256:[0-9a-f]{64}" scripts/live_release_validation/manifests/ 2>/dev/null | sed 's/^image: //'
                 extract_crossplane_function_packages lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml function-go-templating
                 extract_kind_pins .github/workflows/integration-tests.yml | awk -F'|' '$1=="kind-node"{print $2}'
@@ -966,6 +968,9 @@ LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"
 PY
     printf '# the stack reads its pins from constants.py\n' > "$root/gco/stacks/regional_stack.py"
     printf 'AWS_CLI_IMAGE = "public.ecr.aws/aws-cli/aws-cli:2.36.41@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
+    # The TLS sidecar's image, split across two literals as the real constant
+    # is; the Slurm smoke Job below carries its Docker Hub copy.
+    printf 'ENDPOINT_TLS_PROXY_IMAGE = (\n    "public.ecr.aws/docker/library/python:3.14.9-slim@"\n    "sha256:%s"\n)\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_tls.py"
     printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\n' > "$root/gco/slurm_config.py"
     # The AWS PCS pins the scan reads without importing: the lifecycle
     # scripts beside CDK code, the annotated tuple and nested default, and
@@ -1137,6 +1142,7 @@ YAML
     printf 'kind: Function\nspec:\n  package:\n    xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5@sha256:%s\n' "$DIGEST_B" > "$root/lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml"
     printf 'kind: Job\nspec:\n  containers:\n    - image: rayproject/ray:2.58.0\n    - image: busybox:latest\n' > "$root/examples/ray-job.yaml"
     printf 'kind: Pod\nspec:\n  containers:\n    - image: public.ecr.aws/docker/library/busybox:1.38.0@sha256:%s\n' "$DIGEST_B" > "$root/scripts/live_release_validation/manifests/smoke.yaml"
+    printf 'kind: Job\nspec:\n  containers:\n    - image: docker.io/library/python:3.14.9-slim@sha256:%s\n' "$DIGEST_A" > "$root/scripts/live_release_validation/manifests/slurm-smoke.yaml"
     cat > "$root/.pre-commit-config.yaml" <<'YAML'
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -1225,6 +1231,12 @@ findings_path() {
     grep -q '^curl https://dl.k8s.io/release/stable-1.37.txt' "$CALLS"
     grep -q '^skopeo list-tags --retry-times 3 docker://docker.io/library/busybox' "$CALLS"
     grep -q '^skopeo inspect --retry-times 3 --raw docker://public.ecr.aws/aws-cli/aws-cli:2.36.41' "$CALLS"
+    # The TLS sidecar's digest is bound to its tag on the registry its pods
+    # pull from, Amazon ECR Public's mirror, and that tag joins the sweep
+    # beside the Docker Hub tag of the smoke Job's copy.
+    grep -q '^skopeo inspect --retry-times 3 --raw docker://public.ecr.aws/docker/library/python:3.14.9-slim$' "$CALLS"
+    grep -q '^skopeo list-tags --retry-times 3 docker://public.ecr.aws/docker/library/python$' "$CALLS"
+    grep -q '^skopeo list-tags --retry-times 3 docker://docker.io/library/python$' "$CALLS"
     # The Crossplane Function package's digest is bound to its tag, but the
     # package stays out of the image sweep: its release drift is the GitHub
     # release check's, and the sweep would report the same release twice.
@@ -1287,6 +1299,8 @@ findings_path() {
     [[ "$output" == *"  - lmsysorg/sglang:v0.5.21 -> v1.5.21"* ]]
     [[ "$output" == *"  - nvcr.io/nvidia/tritonserver:26.01-py3 -> 27.01-py3"* ]]
     [[ "$output" == *"  - public.ecr.aws/aws-cli/aws-cli:2.36.41: committed digest does not match the tag"* ]]
+    [[ "$output" == *"  - public.ecr.aws/docker/library/python:3.14.9-slim: committed digest does not match the tag (gco/services/inference_monitor_tls.py)"* ]]
+    [[ "$output" == *"  - public.ecr.aws/docker/library/python:3.14.9-slim -> 4.14.9-slim"* ]]
     [[ "$output" == *"  - xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5: committed digest does not match the tag (lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml)"* ]]
     [[ "$output" == *"  - kindest/node:v1.37.0: committed digest does not match the tag (.github/workflows/integration-tests.yml KIND_NODE_IMAGE)"* ]]
     [[ "$output" == *"  - hadolint/hadolint:v2.14.0-debian: committed digest does not match the tag (.github/workflows)"* ]]
@@ -1533,6 +1547,7 @@ STUB
     [[ "$output" == *"INCOMPLETE: npm registry lookup failed or returned an invalid version for aws-cdk."* ]]
     [[ "$output" == *"INCOMPLETE: Container registry tag lookup failed for docker.io/library/busybox."* ]]
     [[ "$output" == *"INCOMPLETE: Container manifest lookup failed for public.ecr.aws/aws-cli/aws-cli:2.36.41."* ]]
+    [[ "$output" == *"INCOMPLETE: Container manifest lookup failed for public.ecr.aws/docker/library/python:3.14.9-slim."* ]]
     [[ "$output" == *"INCOMPLETE: Container manifest lookup failed for xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5."* ]]
     [[ "$output" == *"INCOMPLETE: Helm repository refresh failed for keda (https://kedacore.github.io/charts)."* ]]
     [[ "$output" == *"INCOMPLETE: Helm OCI lookup failed for oci://registry.k8s.io/kueue/charts/kueue."* ]]
@@ -1739,6 +1754,7 @@ YAML
     # installer; KUBECTL_VERSION disagreeing between Dockerfile.dev and installer;
     # CALICO_VERSION pinned twice; a non-exact build-system pin; a Lambda
     # requirements copy behind pyproject; the same digest tag pinned twice;
+    # the Slurm smoke Job's Python image refreshed without the TLS sidecar's;
     # a kubernetes Python client one minor behind cdk.json (in the lock too,
     # so only the skew row fires, not lockfile freshness).
     sed -i.bak 's/rev: v0.16.5/rev: v0.17.0/' "$root/.pre-commit-config.yaml"
@@ -1758,7 +1774,8 @@ YAML
     printf 'boto3==1.40.0\nkubernetes==36.0.3\nruff==0.16.5\n' > "$root/requirements-lock.txt"
     printf 'boto3==1.39.0\n' > "$root/lambda/helm-installer/requirements.txt"
     printf 'kind: Pod\nspec:\n  containers:\n    - image: public.ecr.aws/docker/library/busybox:1.38.0@sha256:%s\n' "$DIGEST_A" > "$root/scripts/live_release_validation/manifests/second.yaml"
-    rm -f "$root"/*.bak "$root"/.pre-commit-config.yaml.bak
+    sed -i.bak "s/@sha256:${DIGEST_A}/@sha256:${DIGEST_B}/" "$root/scripts/live_release_validation/manifests/slurm-smoke.yaml"
+    rm -f "$root"/*.bak "$root"/.pre-commit-config.yaml.bak "$root"/scripts/live_release_validation/manifests/*.bak
     build_catalog "$root"
     run_scan "$root"
 
@@ -1779,13 +1796,14 @@ YAML
     grep -qF -- "| kubernetes Python client (pyproject.toml / cdk.json) | kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI |" "$(report_path)"
     [[ "$output" == *"  - Lambda runtime pins: lambda/helm-installer/requirements.txt: boto3==1.39.0 must match pyproject.toml 1.40.0"* ]]
     [[ "$output" == *"  - Image digest copies: public.ecr.aws/docker/library/busybox: tag 1.38.0 has 2 digests: 11111111… in scripts/live_release_validation/manifests/second.yaml, 22222222… in scripts/live_release_validation/manifests/smoke.yaml"* ]]
+    [[ "$output" == *"  - ENDPOINT_TLS_PROXY_IMAGE (TLS sidecar / smoke manifests): python:3.14.9-slim@sha256:${DIGEST_A} in gco/services/inference_monitor_tls.py ENDPOINT_TLS_PROXY_IMAGE; python:3.14.9-slim@sha256:${DIGEST_B} in scripts/live_release_validation/manifests/slurm-smoke.yaml"* ]]
     grep -qx 'has_drift=true' "$GITHUB_OUTPUT"
     grep -qF -- "## Version Consistency" "$(report_path)"
     grep -qF -- "| Lambda runtime pins | lambda/helm-installer/requirements.txt: boto3==1.39.0 must match pyproject.toml 1.40.0 |" "$(report_path)"
-    [[ "$output" == *"Version consistency:      12"* ]]
+    [[ "$output" == *"Version consistency:      13"* ]]
     local findings
     findings="$(findings_path)"
-    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "12" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "13" ]
     [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / dev container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.dev ARG NPM_VERSION" ]
 }
 
@@ -1859,6 +1877,7 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart value images."* ]]
     [[ "$output" == *"INCOMPLETE: Could not read the default images from gco/stacks/default_images.json."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse an immutable AWS_CLI_IMAGE from gco/services/inference_monitor_deployments.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse an immutable ENDPOINT_TLS_PROXY_IMAGE from gco/services/inference_monitor_tls.py."* ]]
     [[ "$output" == *"INCOMPLETE: No digest-pinned smoke images found under scripts/live_release_validation/manifests/."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse the Crossplane function-go-templating package from post-helm-crossplane.yaml."* ]]
     [[ "$output" == *"INCOMPLETE: lambda/helm-installer/charts.yaml is missing."* ]]
@@ -1990,8 +2009,9 @@ YAML
     printf 'repos: []\n' > "$root/.pre-commit-config.yaml"
     printf 'not_charts: {}\n' > "$root/lambda/helm-installer/charts.yaml"
     printf 'COMPANION_MCP_SERVERS = ()\n' > "$root/cli/autopilot.py"
-    # A digest-pinned reference the tag/digest splitter cannot take apart.
+    # Digest-pinned references the tag/digest splitter cannot take apart.
     printf 'AWS_CLI_IMAGE = ":x:2.0@sha256:%s"\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_deployments.py"
+    printf 'ENDPOINT_TLS_PROXY_IMAGE = (\n    ":x:3.14@"\n    "sha256:%s"\n)\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_tls.py"
     build_catalog "$root"
     run_scan "$root" FAKE_SKOPEO=unlisted FAKE_PIP_FILTER=fail
 
@@ -1999,6 +2019,7 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not parse or filter pip's outdated-package response."* ]]
     [[ "$output" == *"INCOMPLETE: Pinned tag 1.38.0 is no longer listed by docker.io/library/busybox."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor_deployments.py."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor_tls.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart pins from lambda/helm-installer/charts.yaml."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse tooling pins from Dockerfile.dev."* ]]
     [[ "$output" == *"CLAUDE_CODE_VERSION not found in cli/autopilot.py."* ]]

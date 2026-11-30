@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="6b42891e698bf3c9a20ee6bf255011cb13a2c16f1c702ff609242ecfadf9067a">
+        <meta name="gco-source-digest" content="376f116ce13a899dab3ceed678025907274e7bfdfdac5e0386e8ba0b1328c495">
         <title>Backend authentication gate (health bypass, HMAC validation, fail-closed paths)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -210,7 +210,7 @@ function base64ToSvgDocument(base64) {
 cond5=>condition: if request.url.path in UNAUTHENTICATED_PATHS
 io12=>inputoutput: output: await call_next(request)
 e10=>end: end function return
-op18=>operation: valid_tokens = get_valid_tokens()
+op18=>operation: valid_tokens = await get_valid_tokens_async()
 cond21=>condition: if not valid_tokens
 op25=>operation: secret_arn = os.environ.get('AUTH_SECRET_ARN')
 cond28=>condition: if not secret_arn

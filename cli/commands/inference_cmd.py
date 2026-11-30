@@ -325,14 +325,17 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
     others), so a name that overlaps another endpoint's object names, such as
     llama-canary beside llama, is refused.
 
+    \b
     Examples:
         gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0
 
+    \b
         gco inference deploy qwen \\
             -i vllm/vllm-openai:v0.32.0 \\
             -e MODEL=Qwen/Qwen2.5-1.5B-Instruct \\
             --extra-args=--max-model-len --extra-args 4096
 
+    \b
         gco inference deploy llama3-70b \\
             -i vllm/vllm-openai:v0.32.0 \\
             -r us-east-1 -r eu-west-1 \\
@@ -548,6 +551,7 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
 def inference_list(config: Any, state: Any, region: Any) -> None:
     """List inference endpoints.
 
+    \b
     Examples:
         gco inference list
         gco inference list --state running
@@ -594,6 +598,7 @@ def inference_list(config: Any, state: Any, region: Any) -> None:
 def inference_status(config: Any, endpoint_name: Any) -> None:
     """Show detailed status of an inference endpoint.
 
+    \b
     Examples:
         gco inference status my-llm
     """
@@ -659,6 +664,7 @@ def inference_status(config: Any, endpoint_name: Any) -> None:
 def inference_scale(config: Any, endpoint_name: Any, replicas: Any) -> None:
     """Scale an inference endpoint.
 
+    \b
     Examples:
         gco inference scale my-llm --replicas 4
     """
@@ -694,6 +700,7 @@ def inference_stop(config: Any, endpoint_name: Any, yes: Any) -> None:
     configure-store, canary, promote, rollback) are kept and take effect when
     it starts.
 
+    \b
     Examples:
         gco inference stop my-llm -y
     """
@@ -726,6 +733,7 @@ def inference_stop(config: Any, endpoint_name: Any, yes: Any) -> None:
 def inference_start(config: Any, endpoint_name: Any) -> None:
     """Start a stopped inference endpoint.
 
+    \b
     Examples:
         gco inference start my-llm
     """
@@ -785,6 +793,7 @@ def inference_add_region(config: Any, endpoint_name: Any, region: Any) -> None:
     the inference monitor in REGION then creates the endpoint from its stored
     spec on its next pass. REGION must already run a GCO regional stack.
 
+    \b
     Examples:
         gco inference add-region my-llm us-west-2
     """
@@ -843,6 +852,7 @@ def inference_remove_region(config: Any, endpoint_name: Any, region: Any, yes: A
     last Region is refused; use 'gco inference stop' or 'gco inference delete'
     instead.
 
+    \b
     Examples:
         gco inference remove-region my-llm us-west-2 -y
     """
@@ -931,6 +941,7 @@ def inference_delete(
 
     The inference_monitor in each region will clean up the K8s resources.
 
+    \b
     Examples:
         gco inference delete my-llm -y
     """
@@ -973,9 +984,10 @@ def inference_delete(
             _print_record(config, formatter, result)
         else:
             suffix = " or ownership/lifecycle condition failed" if owner_condition else ""
-            formatter.print_error(f"Endpoint '{endpoint_name}' not found{suffix}")
-            sys.exit(1)
+            raise GCOError(f"Endpoint '{endpoint_name}' not found{suffix}")
 
+    except GCOError:
+        raise
     except Exception as e:
         raise GCOError(f"Failed to delete endpoint: {e}") from e
 
@@ -1013,6 +1025,7 @@ def inference_update_image(config: Any, endpoint_name: Any, image: Any) -> None:
     endpoint the prefill, decode and store-role pods roll onto the new image;
     the prefill-decode proxy keeps its own proxy image.
 
+    \b
     Examples:
         gco inference update-image my-llm -i vllm/vllm-openai:v0.32.0
     """
@@ -1205,13 +1218,17 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
     ``ingress_path`` record field) and routes the request through API Gateway
     with SigV4 authentication.
 
+    \b
     Examples:
         gco inference invoke my-llm -p "What is GPU orchestration?"
 
+    \b
         gco inference invoke my-llm -d '{"prompt": "Hello", "max_tokens": 50}'
 
+    \b
         gco inference invoke my-llm -p "Explain K8s" --path /v1/completions
 
+    \b
         gco inference invoke d1-decisions --path /v1/systemone \\
             -d '{"state": "Shipped 9 days late", "questions": {"late": {"type": "noul"}}}'
     """
@@ -1462,6 +1479,7 @@ def inference_canary(
     continues serving the rest. Use 'promote' to make the canary
     the new primary, or 'rollback' to remove it.
 
+    \b
     Examples:
         gco inference canary my-llm -i vllm/vllm-openai:v0.32.0 --weight 10
         gco inference canary my-llm -i new-image:latest -w 25 -r 2
@@ -1504,6 +1522,7 @@ def inference_promote(config: Any, endpoint_name: Any, yes: Any) -> None:
     Replaces the primary image with the canary image and removes
     the canary deployment. All traffic goes to the new image.
 
+    \b
     Examples:
         gco inference promote my-llm -y
     """
@@ -1557,6 +1576,7 @@ def inference_rollback(config: Any, endpoint_name: Any, yes: Any) -> None:
 
     All traffic returns to the primary deployment.
 
+    \b
     Examples:
         gco inference rollback my-llm -y
     """
@@ -1608,9 +1628,11 @@ def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
 
     Hits the endpoint's health check path and reports status and latency.
 
+    \b
     Examples:
         gco inference health my-llm
 
+    \b
         gco inference health my-llm -r us-east-1
     """
     import time as _time
@@ -1789,6 +1811,7 @@ def inference_set_topology(config: Any, endpoint_name: Any, prefill: Any, decode
     re-triggers reconciliation so each region's monitor adjusts the role
     replica counts. Both counts must be integers in the range 1..1000.
 
+    \b
     Examples:
         gco inference set-topology llama-pd --prefill 3 --decode 2
     """
@@ -1873,6 +1896,7 @@ def inference_configure_store(
     extends. At least one setting is required; without one nothing is changed.
     Use 'gco inference populate-kv' to pre-warm the cold tier.
 
+    \b
     Examples:
         gco inference configure-store my-llm --cold-tier
         gco inference configure-store my-llm --offload cpu --local-buffer-size 2147483648
@@ -1959,6 +1983,7 @@ def inference_populate_kv(config: Any, endpoint_name: Any, local_path: Any, regi
     'gco inference configure-store <name> --cold-tier') for its pods to read the
     uploaded data.
 
+    \b
     Examples:
         gco inference populate-kv my-llm ./kv-warm-set/ --region us-east-1
     """

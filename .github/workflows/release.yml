@@ -4,8 +4,9 @@
 #
 # Triggered from Actions → Release → Run workflow, with a `bump` input
 # (patch/minor/major). Stage 1 never writes to main: it bumps the version
-# files on a `release/vX.Y.Z` branch, opens a pull request, and pre-dispatches
-# the PR-gating CI workflows against that branch. The release lands on main
+# files, and dates the upgrade notes written for the release, on a
+# `release/vX.Y.Z` branch, opens a pull request, and pre-dispatches the
+# PR-gating CI workflows against that branch. The release lands on main
 # through the same review-and-required-checks gate as every other change.
 #
 # Stage 2 — release-publish.yml — fires on the merge commit (push to main
@@ -130,10 +131,12 @@ jobs:
             exit 1
           fi
           git checkout -b "$BRANCH"
-          git add VERSION README.md gco_mcp/README.md docs/ANALYTICS.md gco/_version.py cli/__init__.py
-          # The bumper owns this complete tracked output set. If it gains a
-          # target without this workflow staging it, fail before opening a
-          # release PR whose VERSION disagrees with its maintained mirrors.
+          git add VERSION README.md gco_mcp/README.md docs/ANALYTICS.md gco/_version.py cli/__init__.py docs/UPGRADING.md
+          # The bumper owns this complete tracked output set (its
+          # version_locations(); docs/UPGRADING.md carries the upgrade notes it
+          # dates). If it gains a target without this workflow staging it,
+          # fail before opening a release PR whose VERSION disagrees with its
+          # maintained mirrors.
           git diff --exit-code
           git commit -m "Release v${NEW_VERSION}"
           git push origin "HEAD:refs/heads/${BRANCH}"

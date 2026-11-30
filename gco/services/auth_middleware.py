@@ -18,6 +18,15 @@ Secret Rotation Support:
     AWSPENDING signing keys for zero-downtime rotation. Successful refreshes
     are cached with a bounded stale grace period; expired caches fail closed.
 
+Key Refresh:
+    The middleware reads the keys again once their TTL has passed, in a thread
+    of its own (:func:`get_valid_tokens_async`): the request that finds them
+    due starts the read, and the requests that arrive while it runs wait for
+    that read instead of starting another. They wait without holding the
+    event loop, so the service keeps answering its health probes and every
+    request already past authentication. A failed read is tried again once
+    ``AUTH_CACHE_RETRY_SECONDS`` have passed since it ended.
+
 Environment Variables:
     AUTH_SECRET_ARN: ARN of the Secrets Manager secret containing the signing key
     GCO_DEV_MODE: Set to "true" to allow unauthenticated requests when no
@@ -28,7 +37,11 @@ Environment Variables:
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import contextvars
 import hashlib
+import heapq
 import hmac
 import json
 import logging
@@ -44,6 +57,8 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
+
+from gco.aws_client_config import in_cluster_lookup_config
 
 # Re-exported: callers and tests import the set from this module.
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS as UNAUTHENTICATED_PATHS
@@ -61,12 +76,28 @@ logger = logging.getLogger(__name__)
 # Module-level cache for secret signing keys and replay nonces.
 _cached_tokens: set[str] = set()
 _token_expirations: dict[str, float] = {}
-_cache_timestamp = 0.0
 _last_successful_refresh = 0.0
 _last_refresh_attempt = 0.0
 _secrets_client = None
+#: Guards the replacement and the reads of the key cache, and
+#: ``_refresh_in_flight.future``. Held for a few assignments at a time and never
+#: across a Secrets Manager call, so taking it on the event loop cannot stall it.
+_keys_lock = threading.Lock()
+
+
+class _RefreshInFlight:
+    """The key refresh that is running, if any (see :func:`_claim_refresh`)."""
+
+    future: concurrent.futures.Future[None] | None = None
+
+
+_refresh_in_flight = _RefreshInFlight()
 _nonce_lock = threading.Lock()
+#: Each nonce seen in the replay window, with the time it may be forgotten.
 _seen_nonces: dict[str, float] = {}
+#: ``(expiry, nonce)`` for every entry of ``_seen_nonces``, as a heap, so the
+#: check finds the expired entries and the one to evict without a scan.
+_nonce_expiries: list[tuple[float, str]] = []
 _NONCE_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 #: A lowercase SHA-256 hex digest, as both signers emit. Checked before any
 #: ``hmac.compare_digest``, which raises ``TypeError`` for a ``str`` holding a
@@ -103,6 +134,11 @@ def get_secrets_client() -> Any:
 
     The client is configured to use the region from the AUTH_SECRET_ARN
     environment variable, which may be different from the default region.
+    Every authenticated request that arrives while the keys are read waits
+    for the read, so the client gets
+    :func:`gco.aws_client_config.in_cluster_lookup_config`: with botocore's
+    defaults an unreachable Secrets Manager would hold those requests for
+    five minutes at each refresh.
 
     Returns:
         boto3 Secrets Manager client instance
@@ -117,7 +153,9 @@ def get_secrets_client() -> Any:
             parts = secret_arn.split(":")
             if len(parts) >= 4:
                 region = parts[3]
-        _secrets_client = boto3.client("secretsmanager", region_name=region)
+        _secrets_client = boto3.client(
+            "secretsmanager", region_name=region, config=in_cluster_lookup_config()
+        )
     return _secrets_client
 
 
@@ -149,9 +187,14 @@ def _previous_token_valid_until(secrets_client: Any, secret_arn: str) -> float |
 
 
 def _refresh_cache() -> bool:
-    """Refresh current and overlap keys without extending stale lifetime on failure."""
+    """Refresh current and overlap keys without extending stale lifetime on failure.
+
+    A failed attempt records when it ended: the retry interval counts from
+    there, so a Secrets Manager outage costs one attempt per interval however
+    long each attempt takes.
+    """
     global _cached_tokens, _token_expirations
-    global _cache_timestamp, _last_successful_refresh, _last_refresh_attempt
+    global _last_successful_refresh, _last_refresh_attempt
 
     secret_arn = os.environ.get("AUTH_SECRET_ARN")
     if not secret_arn:
@@ -201,30 +244,152 @@ def _refresh_cache() -> bool:
                 logger.debug("%s signing key is unavailable", version_stage)
     except Exception:
         logger.exception("Failed to refresh authentication signing keys")
+        # Counted from the attempt's start, the interval had already passed
+        # when an attempt that outlasted it failed (three timed-out tries take
+        # about 11 seconds, the interval is 5), so the next request started
+        # another attempt at once.
+        _last_refresh_attempt = time.monotonic()
         return False
 
-    _cached_tokens = new_tokens
-    _token_expirations = new_token_expirations
-    _last_successful_refresh = now
-    _cache_timestamp = now
+    with _keys_lock:
+        _cached_tokens = new_tokens
+        _token_expirations = new_token_expirations
+        _last_successful_refresh = now
     logger.info("Authentication signing-key cache refreshed")
     return True
 
 
-def get_valid_tokens() -> set[str]:
-    """Return current signing keys with a strictly bounded stale grace period."""
-    now = time.monotonic()
-    if not _is_cache_valid() and now - _last_refresh_attempt >= CACHE_RETRY_SECONDS:
+def _refresh_due() -> bool:
+    """Whether the keys should be read again now; the caller holds ``_keys_lock``.
+
+    They should when a secret is configured, the cached keys are missing or
+    past ``CACHE_TTL_SECONDS``, and ``CACHE_RETRY_SECONDS`` have passed since
+    the last attempt (since its end, when it failed).
+    """
+    return (
+        bool(os.environ.get("AUTH_SECRET_ARN"))
+        and not _is_cache_valid()
+        and time.monotonic() - _last_refresh_attempt >= CACHE_RETRY_SECONDS
+    )
+
+
+def _claim_refresh() -> tuple[concurrent.futures.Future[None], bool] | None:
+    """Join the key refresh that is running, or claim a new one when the keys are due.
+
+    Returns ``None`` when there is nothing to wait for, ``(refresh, False)``
+    when another caller's refresh is running, and ``(refresh, True)`` when the
+    caller must now run the refresh it claimed (:func:`_run_refresh`). A
+    caller that finds a refresh running never starts another, so concurrent
+    callers make one set of Secrets Manager reads between them.
+
+    ``refresh`` is a :class:`concurrent.futures.Future`, not an asyncio
+    primitive, so callers on any event loop (``asyncio.wrap_future``) and in
+    any thread (``result()``) can wait for it. It is marked running before
+    any caller sees it, which means a waiter that is cancelled cannot cancel
+    it for the others.
+    """
+    with _keys_lock:
+        if _refresh_in_flight.future is not None:
+            return _refresh_in_flight.future, False
+        if not _refresh_due():
+            return None
+        refresh: concurrent.futures.Future[None] = concurrent.futures.Future()
+        refresh.set_running_or_notify_cancel()
+        _refresh_in_flight.future = refresh
+        return refresh, True
+
+
+def _finish_refresh(refresh: concurrent.futures.Future[None]) -> None:
+    """End a claimed refresh: the next caller may claim another, and its waiters resume."""
+    with _keys_lock:
+        _refresh_in_flight.future = None
+    refresh.set_result(None)
+
+
+def _run_refresh(refresh: concurrent.futures.Future[None]) -> None:
+    """Read the keys for a claimed refresh, then end it, whatever the read did."""
+    try:
         _refresh_cache()
-    age = time.monotonic() - _last_successful_refresh
-    if _cached_tokens and age <= CACHE_MAX_STALE_SECONDS:
+    finally:
+        _finish_refresh(refresh)
+
+
+def _start_refresh_thread(refresh: concurrent.futures.Future[None]) -> None:
+    """Run a claimed refresh in a thread of its own.
+
+    A thread of its own rather than the event loop's default executor, which
+    other blocking calls share: there the refresh could wait behind them, and
+    every authenticated request with it. The thread runs in a copy of the
+    caller's context, so the refresh's log lines and spans carry the trace of
+    the request that started it, as when the refresh ran inside that request.
+    When the interpreter has no room for another thread (``RuntimeError``),
+    the refresh runs in the caller, on the event loop, as every refresh did
+    before: the request gets the answer it would have got then, not a 500.
+    """
+    context = contextvars.copy_context()
+    thread = threading.Thread(
+        target=context.run,
+        args=(_run_refresh, refresh),
+        name="auth-key-refresh",
+        daemon=True,
+    )
+    try:
+        thread.start()
+    except RuntimeError:
+        logger.warning("No thread for the signing-key refresh; reading the keys on the event loop")
+        _run_refresh(refresh)
+
+
+def _usable_tokens() -> set[str]:
+    """The cached keys inside the stale grace period, less AWSPREVIOUS keys past their deadline."""
+    with _keys_lock:
+        tokens = _cached_tokens
+        expirations = _token_expirations
+        last_successful_refresh = _last_successful_refresh
+    age = time.monotonic() - last_successful_refresh
+    if tokens and age <= CACHE_MAX_STALE_SECONDS:
         wall_clock = time.time()
         return {
             token
-            for token in _cached_tokens
-            if token not in _token_expirations or wall_clock <= _token_expirations[token]
+            for token in tokens
+            if token not in expirations or wall_clock <= expirations[token]
         }
     return set()
+
+
+def get_valid_tokens() -> set[str]:
+    """Return current signing keys with a strictly bounded stale grace period.
+
+    A refresh that is due runs in the calling thread, and one that is already
+    running (another thread's, or one the middleware started) is waited for.
+    The middleware calls :func:`get_valid_tokens_async`, which keeps the
+    refresh off the event loop.
+    """
+    claim = _claim_refresh()
+    if claim is not None:
+        refresh, run_here = claim
+        if run_here:
+            _run_refresh(refresh)
+        else:
+            refresh.result()
+    return _usable_tokens()
+
+
+async def get_valid_tokens_async() -> set[str]:
+    """:func:`get_valid_tokens` for the event loop, with the refresh in a thread of its own.
+
+    The request that finds the keys due starts the refresh; the requests that
+    arrive while it runs wait for it and start none of their own. They wait
+    without holding the loop, and once the refresh has ended each is answered
+    from the keys exactly as :func:`get_valid_tokens` answers.
+    """
+    claim = _claim_refresh()
+    if claim is not None:
+        refresh, start_it = claim
+        if start_it:
+            _start_refresh_thread(refresh)
+        await asyncio.wrap_future(refresh)
+    return _usable_tokens()
 
 
 def get_secret_token() -> str | None:
@@ -238,16 +403,21 @@ def get_secret_token() -> str | None:
 
 
 def clear_token_cache() -> None:
-    """Clear signing-key and replay caches, forcing a refresh."""
+    """Clear signing-key and replay caches, forcing a refresh.
+
+    A refresh that is already running still finishes and fills the cache, and
+    the next caller waits for it rather than starting another.
+    """
     global _cached_tokens, _token_expirations
-    global _cache_timestamp, _last_successful_refresh, _last_refresh_attempt
-    _cached_tokens = set()
-    _token_expirations = {}
-    _cache_timestamp = 0.0
-    _last_successful_refresh = 0.0
-    _last_refresh_attempt = 0.0
+    global _last_successful_refresh, _last_refresh_attempt
+    with _keys_lock:
+        _cached_tokens = set()
+        _token_expirations = {}
+        _last_successful_refresh = 0.0
+        _last_refresh_attempt = 0.0
     with _nonce_lock:
         _seen_nonces.clear()
+        _nonce_expiries.clear()
     logger.info("Authentication signing-key cache cleared")
 
 
@@ -259,19 +429,39 @@ def _request_target(request: Request) -> str:
     return path + (f"?{query}" if query else "")
 
 
-def _accept_nonce(nonce: str, now: float) -> bool:
-    """Reject process-local replays and keep the nonce cache strictly bounded."""
-    expires_at = now + SIGNATURE_MAX_AGE_SECONDS
+def _accept_nonce(nonce: str, now: float, signed_at: float) -> bool:
+    """Reject process-local replays and keep the nonce cache strictly bounded.
+
+    ``signed_at`` is the envelope's timestamp, which the caller has already
+    found within ``SIGNATURE_MAX_AGE_SECONDS`` of ``now``. A replay passes
+    that check until ``signed_at + SIGNATURE_MAX_AGE_SECONDS``, so the nonce is
+    kept at least that long: for a signer whose clock runs ahead of this
+    service's, keeping it for ``SIGNATURE_MAX_AGE_SECONDS`` from ``now`` left a
+    replay window of the difference.
+
+    Every expired entry is dropped, and a full cache evicts the entry that
+    expires first, as a scan of the whole cache did; the ``_nonce_expiries``
+    heap finds them instead, so a request costs a logarithmic step per entry
+    it adds or removes. The scan cost about 0.7 ms per signed request on the
+    event loop with the cache full (10,000 nonces, which a process tracks
+    above about 333 signed requests per second).
+    """
+    expires_at = max(now, signed_at) + SIGNATURE_MAX_AGE_SECONDS
     with _nonce_lock:
-        expired = [key for key, expiry in _seen_nonces.items() if expiry < now]
-        for key in expired:
-            _seen_nonces.pop(key, None)
+        if len(_nonce_expiries) != len(_seen_nonces):
+            # The cache was changed without the heap (only tests do that):
+            # index it again.
+            _nonce_expiries[:] = [(expiry, key) for key, expiry in _seen_nonces.items()]
+            heapq.heapify(_nonce_expiries)
+        while _nonce_expiries and _nonce_expiries[0][0] < now:
+            _seen_nonces.pop(heapq.heappop(_nonce_expiries)[1], None)
         if nonce in _seen_nonces:
             return False
         if len(_seen_nonces) >= _MAX_TRACKED_NONCES:
-            oldest = min(_seen_nonces, key=_seen_nonces.__getitem__)
-            _seen_nonces.pop(oldest, None)
+            # Full, so the heap holds an entry for each of the cached nonces.
+            _seen_nonces.pop(heapq.heappop(_nonce_expiries)[1], None)
         _seen_nonces[nonce] = expires_at
+        heapq.heappush(_nonce_expiries, (expires_at, nonce))
     return True
 
 
@@ -323,7 +513,7 @@ async def _has_valid_signature(request: Request, signing_keys: set[str]) -> bool
         )
         for key in signing_keys
     )
-    return valid and _accept_nonce(nonce, now)
+    return valid and _accept_nonce(nonce, now, timestamp)
 
 
 class AuthenticationMiddleware(BaseHTTPMiddleware):
@@ -369,7 +559,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         if request.url.path in UNAUTHENTICATED_PATHS:
             return await call_next(request)
 
-        valid_tokens = get_valid_tokens()
+        valid_tokens = await get_valid_tokens_async()
 
         # No tokens available — determine whether to fail open or closed
         if not valid_tokens:

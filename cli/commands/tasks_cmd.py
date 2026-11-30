@@ -28,6 +28,7 @@ from typing import Any
 import click
 
 from ..config import GCOConfig
+from ..errors import GCOError
 from ..output import confirm, emit_structured_document
 
 
@@ -233,8 +234,7 @@ def tasks_show(task_id: str) -> None:
     path = _status_dir() / f"{task_id}.json"
     record = _read_status(path)
     if record is None:
-        click.echo(f"Task not found: {task_id}", err=True)
-        sys.exit(1)
+        raise GCOError(f"Task not found: {task_id}")
     emit_structured_document(
         record,
         output_format="json",
@@ -270,8 +270,7 @@ def tasks_tail(task_id: str, lines: int, follow: bool) -> None:
     """
     log_path = _status_dir() / f"{task_id}.log"
     if not log_path.exists():
-        click.echo(f"No log for task: {task_id}", err=True)
-        sys.exit(1)
+        raise GCOError(f"No log for task: {task_id}")
 
     # Initial tail.
     from collections import deque
@@ -280,8 +279,7 @@ def tasks_tail(task_id: str, lines: int, follow: bool) -> None:
         with open(log_path, encoding="utf-8", errors="replace") as fp:
             buf: deque[str] = deque(fp, maxlen=lines if lines > 0 else 0)
     except OSError as e:
-        click.echo(f"Failed to read log: {e}", err=True)
-        sys.exit(1)
+        raise GCOError(f"Failed to read log: {e}") from e
 
     for line in buf:
         click.echo(line.rstrip("\n"))

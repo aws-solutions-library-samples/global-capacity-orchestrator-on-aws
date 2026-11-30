@@ -144,9 +144,10 @@ def monitoring_disable(config: Any, yes: bool) -> None:
     """Disable cluster observability in cdk.json.
 
     Flips ``cluster_observability.enabled`` to ``false``; the grafana /
-    prometheus / alertmanager sub-blocks (sizes, retention, rotation schedule)
-    are left untouched so preferences survive a disable/enable cycle. The
-    in-cluster stack is removed on the next deploy.
+    prometheus / alertmanager / mlflow sub-blocks (sizes, retention, rotation
+    schedule) are left untouched so preferences survive a disable/enable
+    cycle. The in-cluster stack, the MLflow tracking server with it, is
+    removed on the next deploy.
     """
     from ..stacks import update_cluster_observability_config
 
@@ -154,7 +155,8 @@ def monitoring_disable(config: Any, yes: bool) -> None:
     if not yes:
         formatter.print_warning("This will disable cluster observability.")
         formatter.print_warning(
-            "Prometheus/Grafana/Alertmanager and their EBS volumes are removed on next deploy."
+            "Prometheus/Grafana/Alertmanager, the MLflow tracking server and their EBS "
+            "volumes are removed on next deploy (MLflow's run artifacts in S3 stay)."
         )
         confirm("Are you sure?", abort=True)
 

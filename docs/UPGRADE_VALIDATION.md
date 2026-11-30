@@ -212,6 +212,12 @@ Killing it outright (`kill -9`) cannot, so the command keeps
 going on its own; `--resume` then refuses to continue until it has finished or
 been stopped, and names its process ID.
 
+As the release harness does, the harness points its standard input at `/dev/null` before it starts anything, and `gco release validate-upgrade` starts it with `/dev/null` there, so every command it runs, the base release's `gco` included, still starts after the terminal the run was launched from has closed.
+Start a run with its output redirected to a file, as [the release harness's guide](LIVE_RELEASE_VALIDATION.md#run-the-script-locally) explains: writing to a closed terminal fails.
+The harness shares the release harness's runner, so a run whose terminal closes anyway behaves as that guide says.
+`SIGHUP`, or a write that fails as on a closed terminal, moves its output to `console-after-hangup.log` in the report directory, which the report's `cleanup.console_log` names, and a second `SIGHUP` never stops the teardown.
+Under `nohup`, `SIGHUP` stays ignored, while `SIGTERM` and Ctrl-C still start the cleanup.
+
 The workspace is deleted once teardown completes. A run that stops before then
 keeps it, and the report names its path; delete it yourself when the run is
 torn down (it holds no AWS state).

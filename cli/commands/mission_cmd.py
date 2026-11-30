@@ -39,6 +39,9 @@ from typing import TYPE_CHECKING, Any, cast
 import click
 
 from gco.bedrock import BedrockFTUFormNotAcceptedError
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
+
+from ..errors import GCOUsageError
 
 # Mission and Swarm live in the ``gco_mcp`` package. The commands import it
 # lazily, inside each function, so ``gco --help`` and every other command
@@ -72,10 +75,9 @@ def _flag_enabled() -> bool:
 
 
 def _check_feature_flag() -> None:
-    """Print the hint and exit with code 2 when the gating flag is unset."""
+    """Refuse with the hint, exit status 2, when the gating flag is unset."""
     if not _flag_enabled():
-        click.echo(_FEATURE_FLAG_HINT, err=True)
-        raise SystemExit(2)
+        raise GCOUsageError(_FEATURE_FLAG_HINT)
 
 
 def configure_mission_deployment() -> None:
@@ -1671,10 +1673,15 @@ def mission_memory_cmd() -> None:
 @click.argument("directive")
 @click.option(
     "--top-k",
-    type=int,
-    default=3,
-    show_default=True,
-    help="Number of similar past missions to return.",
+    # DynamoDB's SearchVectors returns at most this many results, and the
+    # service rejects a larger count the way it rejects a backfilling index.
+    type=click.IntRange(1, SEARCH_VECTORS_MAX_TOP_K),
+    default=None,
+    help=(
+        "Number of similar past missions to return (default: mission_memory.top_k "
+        "of the deployed global stack, or 3 when that stack does not publish it or "
+        "your credentials may not read it)."
+    ),
 )
 @click.option(
     "--verdict",
@@ -1689,7 +1696,9 @@ def mission_memory_cmd() -> None:
     show_default=True,
     help="Output format.",
 )
-def mission_memory_search_cmd(directive: str, top_k: int, verdict: str | None, output: str) -> None:
+def mission_memory_search_cmd(
+    directive: str, top_k: int | None, verdict: str | None, output: str
+) -> None:
     """Search mission memory for missions similar to DIRECTIVE."""
     from gco_mcp.mission.memory import MissionMemoryUnavailableError
 

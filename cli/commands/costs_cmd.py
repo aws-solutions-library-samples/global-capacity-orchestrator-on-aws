@@ -78,6 +78,7 @@ def _print_query_result(config: Any, result: Any, title: str) -> None:
 def costs_summary(config: Any, days: Any, show_all: Any) -> None:
     """Show total GCO spend by service.
 
+    \b
     Examples:
         gco costs summary
         gco costs summary --days 7
@@ -134,6 +135,7 @@ def costs_summary(config: Any, days: Any, show_all: Any) -> None:
 def costs_regions(config: Any, days: Any) -> None:
     """Show cost breakdown by region.
 
+    \b
     Examples:
         gco costs regions
         gco costs regions --days 7
@@ -177,6 +179,7 @@ def costs_regions(config: Any, days: Any) -> None:
 def costs_trend(config: Any, days: Any, show_all: Any) -> None:
     """Show daily cost trend.
 
+    \b
     Examples:
         gco costs trend
         gco costs trend --days 7
@@ -227,6 +230,7 @@ def costs_workloads(config: Any, region: Any) -> None:
     named on stderr and the command exits 1; the other regions are still
     printed.
 
+    \b
     Examples:
         gco costs workloads
         gco costs workloads -r us-east-1
@@ -319,6 +323,7 @@ def _report_workloads(
 def costs_forecast(config: Any, days: Any) -> None:
     """Forecast GCO costs for the next N days.
 
+    \b
     Examples:
         gco costs forecast
         gco costs forecast --days 60
@@ -390,6 +395,7 @@ def costs_allocation(config: Any) -> None:
 def costs_allocation_status(config: Any, extra_tags: Any) -> None:
     """Show activation status for GCO's cost allocation tag keys.
 
+    \b
     Examples:
         gco costs allocation status
         gco costs allocation status -t Environment -t Owner
@@ -482,6 +488,7 @@ def costs_allocation_activate(
     console and only affects billing data from now on; pass
     --backfill-from to also re-tag past usage.
 
+    \b
     Examples:
         gco costs allocation activate
         gco costs allocation activate --backfill-from 2026-01-01
@@ -565,6 +572,7 @@ def costs_k8s(config: Any) -> None:
 def costs_k8s_namespaces(config: Any, days: Any, region: Any) -> None:
     """Show Kubernetes cost by namespace across all regions.
 
+    \b
     Examples:
         gco costs k8s namespaces
         gco costs k8s namespaces --days 30
@@ -587,6 +595,7 @@ def costs_k8s_namespaces(config: Any, days: Any, region: Any) -> None:
 def costs_k8s_regions(config: Any, days: Any) -> None:
     """Show Kubernetes allocation cost by deployment region.
 
+    \b
     Examples:
         gco costs k8s regions
         gco costs k8s regions --days 30
@@ -615,6 +624,7 @@ def costs_k8s_regions(config: Any, days: Any) -> None:
 def costs_k8s_trend(config: Any, days: Any, granularity: Any, namespace: Any) -> None:
     """Show Kubernetes cost over time.
 
+    \b
     Examples:
         gco costs k8s trend
         gco costs k8s trend --days 30 --granularity daily
@@ -647,6 +657,7 @@ def costs_k8s_trend(config: Any, days: Any, granularity: Any, namespace: Any) ->
 def costs_k8s_top(config: Any, top_n: Any, by: Any, days: Any) -> None:
     """Show the top-N spenders by namespace, region, or cluster.
 
+    \b
     Examples:
         gco costs k8s top
         gco costs k8s top -n 5 --by region
@@ -700,6 +711,7 @@ def costs_report(config: Any) -> None:
 def costs_report_generate(config: Any, region: Any, window_hours: Any, show_rows: Any) -> None:
     """Generate an ad-hoc cost report now (written under adhoc/ in S3).
 
+    \b
     Examples:
         gco costs report generate
         gco costs report generate -r us-east-1 --window-hours 48
@@ -733,6 +745,7 @@ def costs_report_generate(config: Any, region: Any, window_hours: Any, show_rows
 def costs_report_list(config: Any, region: Any, adhoc: Any, limit: Any) -> None:
     """List recent cost report objects in the cost report bucket.
 
+    \b
     Examples:
         gco costs report list
         gco costs report list -r us-east-1 --limit 50
@@ -776,6 +789,7 @@ def costs_report_list(config: Any, region: Any, adhoc: Any, limit: Any) -> None:
 def costs_report_status(config: Any, region: Any) -> None:
     """Show cost monitoring health, including OpenCost status.
 
+    \b
     Examples:
         gco costs report status
         gco costs report status -r us-east-1
@@ -874,6 +888,7 @@ def costs_dashboard(
     private-endpoint cluster (the default) pass ``--via-ssm <instance-id>``
     or ``--via-ssm auto`` exactly like ``gco monitoring open``.
 
+    \b
     Examples:
         gco costs dashboard
         gco costs dashboard --service opencost --region us-east-1

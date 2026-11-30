@@ -53,6 +53,9 @@ pins = _load()
 DIGEST_A = "a" * 64
 DIGEST_B = "b" * 64
 
+TLS_MODULE = "gco/services/inference_monitor_tls.py"
+SMOKE_JOB = "scripts/live_release_validation/manifests/slurm-smoke-job.yaml"
+
 
 def _write(root: Path, relative: str, text: str) -> Path:
     path = root / relative
@@ -258,6 +261,20 @@ def build_checkout(root: Path) -> Path:
     image = f"public.ecr.aws/docker/library/busybox:1.38.0@sha256:{DIGEST_A}"
     _write(root, "scripts/smoke.yaml", f"image: {image}\n")
     _write(root, "docs/notes.md", f"The smoke image is `{image}`.\n")
+    _write(
+        root,
+        TLS_MODULE,
+        "ENDPOINT_TLS_PROXY_IMAGE = (\n"
+        '    "public.ecr.aws/docker/library/python:3.14.9-slim@"\n'
+        f'    "sha256:{DIGEST_A}"\n'
+        ")\n",
+    )
+    _write(
+        root,
+        SMOKE_JOB,
+        "spec:\n  containers:\n    - name: probe\n"
+        f"      image: docker.io/library/python:3.14.9-slim@sha256:{DIGEST_A}\n",
+    )
     return root
 
 
@@ -294,6 +311,7 @@ def test_every_check_runs_in_the_documented_order() -> None:
         "check_kubernetes_client",
         "check_build_system",
         "check_lambda_requirements",
+        "check_tls_proxy_image",
         "check_image_digests",
     ]
 
@@ -841,6 +859,122 @@ def test_requirement_pins_reads_exact_pins_in_every_file_shape(
     assert pins.requirement_pins(text) == expected
 
 
+# --- the TLS sidecar's image ----------------------------------------------------
+
+TLS_WHAT = "ENDPOINT_TLS_PROXY_IMAGE (TLS sidecar / smoke manifests)"
+TLS_SOURCE = f"{TLS_MODULE} ENDPOINT_TLS_PROXY_IMAGE"
+
+
+def test_a_smoke_copy_on_another_digest_names_both_builds(checkout: Path) -> None:
+    _edit(checkout, SMOKE_JOB, f"sha256:{DIGEST_A}", f"sha256:{DIGEST_B}")
+    assert rows(checkout, pins.check_tls_proxy_image) == [
+        f"{TLS_WHAT}|python:3.14.9-slim@sha256:{DIGEST_A} in {TLS_SOURCE}; "
+        f"python:3.14.9-slim@sha256:{DIGEST_B} in {SMOKE_JOB}"
+    ]
+
+
+def test_a_smoke_copy_on_another_tag_is_reported(checkout: Path) -> None:
+    _edit(checkout, SMOKE_JOB, "python:3.14.9-slim@", "python:3.14.10-slim@")
+    assert rows(checkout, pins.check_tls_proxy_image) == [
+        f"{TLS_WHAT}|python:3.14.9-slim@sha256:{DIGEST_A} in {TLS_SOURCE}; "
+        f"python:3.14.10-slim@sha256:{DIGEST_A} in {SMOKE_JOB}"
+    ]
+
+
+def test_a_sidecar_pinned_by_tag_alone_differs_from_its_copy(checkout: Path) -> None:
+    _write(
+        checkout,
+        TLS_MODULE,
+        'ENDPOINT_TLS_PROXY_IMAGE: str = "public.ecr.aws/docker/library/python:3.14.9-slim"\n',
+    )
+    assert rows(checkout, pins.check_tls_proxy_image) == [
+        f"{TLS_WHAT}|python:3.14.9-slim in {TLS_SOURCE}; "
+        f"python:3.14.9-slim@sha256:{DIGEST_A} in {SMOKE_JOB}"
+    ]
+
+
+def test_every_spelling_of_the_image_in_a_smoke_manifest_is_a_copy(checkout: Path) -> None:
+    manifests = "scripts/live_release_validation/manifests"
+    _write(
+        checkout,
+        f"{manifests}/more.yml",
+        "containers:\n"
+        f'  - image: "public.ecr.aws/docker/library/python:3.14.9-slim@sha256:{DIGEST_A}"\n'
+        f"  - image: 'library/python:3.14.9-slim@sha256:{DIGEST_A}'  # quoted\n"
+        f"  - image: docker.io/python:3.14.9-slim@sha256:{DIGEST_B}\n"
+        # Other images, and another registry's python, are not copies.
+        f"  - image: docker.io/library/busybox:1.38.0@sha256:{DIGEST_B}\n"
+        f"  - image: ghcr.io/example/python:3.14.9-slim@sha256:{DIGEST_B}\n",
+    )
+    # Only manifests are read.
+    _write(checkout, f"{manifests}/README.md", f"image: docker.io/python:9.9.9@sha256:{DIGEST_B}\n")
+    _write(checkout, "scripts/other.yaml", f"image: docker.io/python:9.9.9@sha256:{DIGEST_B}\n")
+    assert rows(checkout, pins.check_tls_proxy_image) == [
+        f"{TLS_WHAT}|python:3.14.9-slim@sha256:{DIGEST_A} in {TLS_SOURCE}, "
+        f"{manifests}/more.yml, {SMOKE_JOB}; python:3.14.9-slim@sha256:{DIGEST_B} in "
+        f"{manifests}/more.yml"
+    ]
+
+
+def test_a_sidecar_without_a_smoke_copy_is_missing_one(checkout: Path) -> None:
+    _write(checkout, SMOKE_JOB, f"image: docker.io/library/busybox:1.38.0@sha256:{DIGEST_A}\n")
+    assert rows(checkout, pins.check_tls_proxy_image) == [
+        f"{TLS_WHAT}|python:3.14.9-slim@sha256:{DIGEST_A} in {TLS_SOURCE}; "
+        "missing from scripts/live_release_validation/manifests (no python image)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        None,
+        'ENDPOINT_TLS_PROXY_IMAGE = os.environ["ENDPOINT_TLS_PROXY_IMAGE"]\n',
+        'ENDPOINT_TLS_PROXY_IMAGE = "python"\n',
+    ],
+)
+def test_a_sidecar_pin_that_cannot_be_read_is_a_finding(checkout: Path, module: str | None) -> None:
+    if module is None:
+        (checkout / TLS_MODULE).unlink()
+    else:
+        _write(checkout, TLS_MODULE, module)
+    assert rows(checkout, pins.check_tls_proxy_image) == [f"{TLS_WHAT}|missing from {TLS_SOURCE}"]
+
+
+@pytest.mark.parametrize(
+    ("repository", "name"),
+    [
+        ("python", "python"),
+        ("library/python", "python"),
+        ("docker.io/python", "python"),
+        ("docker.io/library/python", "python"),
+        ("public.ecr.aws/docker/library/python", "python"),
+        ("docker.io/pytorch/pytorch", "pytorch/pytorch"),
+        ("pytorch/pytorch", "pytorch/pytorch"),
+        ("public.ecr.aws/aws-cli/aws-cli", "public.ecr.aws/aws-cli/aws-cli"),
+        ("localhost:5000/library/python", "localhost:5000/library/python"),
+    ],
+)
+def test_image_name_is_the_docker_hub_name(repository: str, name: str) -> None:
+    assert pins.image_name(repository) == name
+
+
+def test_python_constant_joins_adjacent_literals_in_parentheses(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "module.py",
+        'ONE: str = "a"\nTWO = (\n    "b"\n    "c"\n)\nTHREE = ("d" "e")\n'
+        'FOUR = (\n    "f"  # a comment is not a literal\n)\nFIVE = call("x")\n',
+    )
+    tree = pins.Checkout(tmp_path)
+    assert [tree.python_constant("module.py", name) for name in ("ONE", "TWO", "THREE")] == [
+        "a",
+        "bc",
+        "de",
+    ]
+    assert tree.python_constant("module.py", "FOUR") is None
+    assert tree.python_constant("module.py", "FIVE") is None
+
+
 # --- image digests --------------------------------------------------------------
 
 
@@ -1051,6 +1185,7 @@ _COPIED = (
     "gco/stacks/constants.py",
     "cdk.json",
     "lambda/helm-installer/Dockerfile",
+    TLS_MODULE,
 )
 
 
@@ -1066,6 +1201,10 @@ def repository_copy(tmp_path: Path) -> Path:
     ]
     sources += [
         p.relative_to(REPO_ROOT).as_posix() for p in REPO_ROOT.glob(".github/actions/*/action.yml")
+    ]
+    sources += [
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in REPO_ROOT.glob("scripts/live_release_validation/manifests/*.yaml")
     ]
     for relative in sources:
         if "-build/" in relative:
@@ -1165,6 +1304,19 @@ def _move(root: Path, relative: str, pattern: str, replacement: str) -> None:
             r'(KIND_NODE_IMAGE: "kindest/node:v[\d.]+)@sha256:[0-9a-f]{64}',
             r"\g<1>",
             "kind node image (integration-tests.yml)",
+        ),
+        (TLS_MODULE, r'("sha256:)[0-9a-f]{64}', r"\g<1>" + "0" * 64, "ENDPOINT_TLS_PROXY_IMAGE ("),
+        (
+            SMOKE_JOB,
+            r"(image: docker\.io/library/python:[^@\s]+@sha256:)[0-9a-f]{64}",
+            r"\g<1>" + "0" * 64,
+            "ENDPOINT_TLS_PROXY_IMAGE (",
+        ),
+        (
+            SMOKE_JOB,
+            r"(image: docker\.io/library/python:)\d+\.\d+\.\d+",
+            r"\g<1>3.0.0",
+            "ENDPOINT_TLS_PROXY_IMAGE (",
         ),
     ],
 )

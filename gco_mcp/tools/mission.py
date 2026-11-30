@@ -605,7 +605,7 @@ if is_enabled(FLAG_MISSION):
     @audit_logged
     async def mission_memory_search(
         directive: str,
-        top_k: int = 3,
+        top_k: int | None = None,
         final_verdict: str | None = None,
     ) -> str:
         """[gated by GCO_ENABLE_MISSION] Search mission memory for similar past missions.
@@ -618,8 +618,11 @@ if is_enabled(FLAG_MISSION):
 
         Args:
             directive: Natural-language mission goal to search by.
-            top_k: Number of similar missions to return (default 3,
-                mirroring the ``mission_memory.top_k`` config default).
+            top_k: Number of similar missions to return, from 1 to 100
+                (DynamoDB's SearchVectors returns at most 100 results per
+                request). Omitted, the deployment's ``mission_memory.top_k``
+                applies (3 when its global stack does not publish the
+                setting or the server's credentials may not read it).
             final_verdict: Optional inline filter on the stored
                 terminal verdict — ``"complete"`` or ``"terminate"``.
 
@@ -627,14 +630,31 @@ if is_enabled(FLAG_MISSION):
         carries ``session_id``, ``directive``, ``lessons``,
         ``recommended_followups``, ``final_verdict``, ``verdict_reason``,
         ``iteration_count``, ``completed_at``, and a similarity
-        ``score``), or an error envelope: ``mission_memory_unavailable``
-        when the table/index is absent or still backfilling,
+        ``score``), or an error envelope: ``invalid_argument`` for a
+        ``top_k`` outside 1 to 100, ``mission_memory_unavailable`` when
+        the table/index is absent or still backfilling,
         ``mission_memory_search_failed`` for anything else.
         """
+        from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
+
         from ..mission.memory import (
             MissionMemoryStore,
             MissionMemoryUnavailableError,
         )
+
+        if top_k is not None and not 1 <= top_k <= SEARCH_VECTORS_MAX_TOP_K:
+            return json.dumps(
+                {
+                    "code": "invalid_argument",
+                    "details": {
+                        "reason": (
+                            f"top_k must be from 1 to {SEARCH_VECTORS_MAX_TOP_K}, got {top_k}: "
+                            "DynamoDB's SearchVectors returns at most "
+                            f"{SEARCH_VECTORS_MAX_TOP_K} results per request"
+                        )
+                    },
+                }
+            )
 
         try:
             results = MissionMemoryStore().search_similar(

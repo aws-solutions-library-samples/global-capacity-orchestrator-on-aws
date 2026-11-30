@@ -226,6 +226,10 @@ HTTP API rather than Cognito. These commands talk to Grafana over an active
 credential is read from the chart-generated `kube-prometheus-stack-grafana`
 Secret, or passed with `--admin-password` / `$GCO_GRAFANA_ADMIN_PASSWORD`.
 
+The admin account is `admin`, as the chart creates it, and `cdk.json` has no setting for it.
+Nothing passed the `cluster_observability.grafana.admin_user` key of earlier releases to Grafana, and Grafana creates the account only on its first start, when its database on the persistent volume is empty, so the key never changed the admin; it is now retired and ignored.
+`gco monitoring users list`, which reads the admin credential from the Grafana Secret, shows the real users.
+
 ```bash
 # In one terminal:
 gco monitoring open --region us-east-1 --via-ssm i-0123456789abcdef0

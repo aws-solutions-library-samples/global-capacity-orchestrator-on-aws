@@ -31,6 +31,7 @@ def show_config(config: Any) -> None:
 def get_config(config: Any, key: Any) -> None:
     """Read a configuration value by KEY (dotted path), or the full config.
 
+    \b
     Examples:
         gco config-cmd get
         gco config-cmd get default_region

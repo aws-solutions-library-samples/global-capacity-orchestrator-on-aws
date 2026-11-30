@@ -161,7 +161,10 @@ class JobTemplateRequest(BaseModel):
                     "kind": "Job",
                     "metadata": {"name": "{{name}}"},
                 },
-                "parameters": {"image": "pytorch/pytorch:latest"},
+                # The pinned PyTorch image, as text: the service images leave
+                # out gco/stacks/, so scripts/sync_image_refs.py keeps it on
+                # the pin in gco/stacks/default_images.json.
+                "parameters": {"image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"},
             }
         }
     }

@@ -114,6 +114,7 @@ from gco.stacks.constants import (
     validated_request_body_limit,
 )
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +175,21 @@ DEPRECATED_BLOCK_KEYS: dict[str, str] = {
         "it was never applied: the presigned-URL Lambda names each SageMaker Studio user "
         "profile after the Cognito username. Remove it (and the then empty studio block) "
         "from cdk.json."
+    ),
+    # The width is gco.bedrock.MISSION_MEMORY_EMBEDDING_DIMENSIONS, written out:
+    # gco upgrade loads this module next to the previous release's gco.bedrock,
+    # which lacks the constant (CONTRIBUTING.md, "Code the Previous Release Loads
+    # During an Upgrade"). tests/test_mission_memory_config.py keeps them equal.
+    "mission_memory.dimensions": (
+        "Mission embeds directives and queries at 1024 dimensions, and the global stack "
+        "creates the vector index at that width, whatever this says. Remove it from "
+        "cdk.json. An index created at another width never fit Mission's vectors; "
+        "docs/UPGRADING.md (mission_memory.dimensions is retired) says how to recreate it."
+    ),
+    "cluster_observability.grafana.admin_user": (
+        "it was never applied: nothing passes it to Grafana, which creates its admin account "
+        "from the chart's Secret (user admin) the first time it starts on an empty database. "
+        "Remove it from cdk.json; 'gco monitoring users list' shows the real Grafana users."
     ),
 }
 
@@ -333,7 +349,13 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
     "regional_shared_bucket": frozenset({"removal_policy"}),
     "regional_persistent_bucket": frozenset({"enabled", "expiration_days"}),
     "mission_memory": frozenset(
-        {"enabled", "retention_days", "dimensions", "distance_function", "top_k"}
+        {
+            "enabled",
+            "retention_days",
+            "distance_function",
+            "top_k",
+            "dimensions",  # deprecated (DEPRECATED_BLOCK_KEYS)
+        }
     ),
     "vector_store": frozenset(
         {
@@ -358,7 +380,11 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
         {"enabled", "grafana", "prometheus", "alertmanager", "mlflow"}
     ),
     "cluster_observability.grafana": frozenset(
-        {"persistence_size", "admin_user", "admin_password_rotation_schedule"}
+        {
+            "persistence_size",
+            "admin_password_rotation_schedule",
+            "admin_user",  # deprecated (DEPRECATED_BLOCK_KEYS)
+        }
     ),
     "cluster_observability.prometheus": frozenset({"persistence_size", "retention"}),
     "cluster_observability.alertmanager": frozenset({"enabled", "persistence_size"}),
@@ -2591,7 +2617,8 @@ class ConfigLoader:
     #: immutable after index creation, so a typo must fail at synth time.
     MISSION_MEMORY_DISTANCE_FUNCTIONS = frozenset({"COSINE", "DOT_PRODUCT", "EUCLIDEAN"})
 
-    #: DynamoDB vector-index maximum dimensionality (service quota).
+    #: DynamoDB vector-index maximum dimensionality (service quota), the bound
+    #: of ``vector_store.dimensions``.
     MISSION_MEMORY_MAX_DIMENSIONS = 4096
 
     def _validate_mission_memory_config(self) -> None:
@@ -2599,14 +2626,20 @@ class ConfigLoader:
 
         The block is optional; absence means the shipped defaults apply
         (feature on). When present, types are validated so a typo fails fast
-        at synth time — especially the one-way-door fields (``dimensions``,
-        ``distance_function``) that cannot be corrected after the vector
-        index exists:
+        at synth time — especially the one-way-door ``distance_function``,
+        which cannot be corrected after the vector index exists:
 
         - ``enabled``: bool if present.
-        - ``retention_days`` / ``top_k``: positive ints if present.
-        - ``dimensions``: positive int <= 4096 if present.
+        - ``retention_days``: positive int if present.
+        - ``top_k``: int from 1 to
+          :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K` (100) if present,
+          the most results a DynamoDB ``SearchVectors`` request returns; the
+          service rejects a larger count.
         - ``distance_function``: one of COSINE / DOT_PRODUCT / EUCLIDEAN.
+
+        ``dimensions`` is deprecated (:data:`DEPRECATED_BLOCK_KEYS`) and not
+        validated: the index width is
+        :data:`gco.bedrock.MISSION_MEMORY_EMBEDDING_DIMENSIONS`.
         """
         mission_memory_ctx = self.app.node.try_get_context("mission_memory")
         if not isinstance(mission_memory_ctx, dict):
@@ -2627,22 +2660,14 @@ class ConfigLoader:
                 raise ConfigValidationError(
                     f"mission_memory.{int_field} must be a positive integer, got {value!r}"
                 )
-
-        if "dimensions" in mission_memory_ctx:
-            dimensions = mission_memory_ctx["dimensions"]
-            if (
-                not isinstance(dimensions, int)
-                or isinstance(dimensions, bool)
-                or dimensions <= 0
-                or dimensions > self.MISSION_MEMORY_MAX_DIMENSIONS
-            ):
-                raise ConfigValidationError(
-                    "mission_memory.dimensions must be a positive integer <= "
-                    f"{self.MISSION_MEMORY_MAX_DIMENSIONS} (DynamoDB vector-index "
-                    f"limit), got {dimensions!r}. This is a one-way door: it is "
-                    "immutable after index creation and must match the "
-                    "bedrock.embedding_model_id output width."
-                )
+        top_k = mission_memory_ctx.get("top_k")
+        if isinstance(top_k, int) and top_k > SEARCH_VECTORS_MAX_TOP_K:
+            raise ConfigValidationError(
+                f"mission_memory.top_k must be at most {SEARCH_VECTORS_MAX_TOP_K}, got "
+                f"{top_k!r}. DynamoDB's SearchVectors returns at most "
+                f"{SEARCH_VECTORS_MAX_TOP_K} results per request, a service quota that "
+                "cannot be raised."
+            )
 
         if "distance_function" in mission_memory_ctx:
             distance = mission_memory_ctx["distance_function"]
@@ -3673,9 +3698,6 @@ class ConfigLoader:
             - grafana: Grafana sub-block
               - persistence_size: EBS PVC size for Grafana's user database
                 and dashboards (default: "10Gi")
-              - admin_user: Grafana admin username; the password is
-                chart-generated in the <release>-grafana Secret, never
-                authored here (default: "admin")
               - admin_password_rotation_schedule: 5-field cron for the
                 in-cluster CronJob that rotates the chart-generated admin
                 password (default: "0 4 1 * *", monthly)
@@ -3693,12 +3715,16 @@ class ConfigLoader:
               - persistence_size: EBS PVC size for the tracking server's
                 SQLite run-metadata store (default: "10Gi"); artifacts go
                 to S3, not this volume
+
+        A ``grafana.admin_user`` key is deprecated (:data:`DEPRECATED_BLOCK_KEYS`)
+        and passed through as written; nothing reads it. The chart creates the
+        admin account, ``admin``, and keeps its credentials in the
+        ``<release>-grafana`` Secret.
         """
         default_config: dict[str, Any] = {
             "enabled": True,
             "grafana": {
                 "persistence_size": "10Gi",
-                "admin_user": "admin",
                 # Monthly (04:00 on the 1st) rotation of the chart-generated
                 # Grafana admin password, run by an in-cluster CronJob.
                 "admin_password_rotation_schedule": "0 4 1 * *",  # nosec B105  # cron schedule, not a password
@@ -4018,19 +4044,24 @@ class ConfigLoader:
         Keys:
             - enabled: provision the mission-memory table + vector index and
               activate best-effort write/retrieval in the engine (default True)
-            - retention_days: DynamoDB TTL window for memory items (default 365)
-            - dimensions: embedding vector width (default 1024). ONE-WAY DOOR:
-              immutable after index creation and must match the configured
-              ``bedrock.embedding_model_id`` output width.
+            - retention_days: DynamoDB TTL window for memory items (default
+              365). The global stack publishes it to SSM, and Mission gives
+              each item it writes that TTL.
             - distance_function: vector distance metric (default COSINE);
               immutable after index creation.
-            - top_k: similar past missions retrieved into the sampling prompt
-              (default 3)
+            - top_k: similar past missions a search returns when it does not
+              ask for a count, such as the retrieval into the sampling prompt
+              (default 3, at most
+              :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K`). Published
+              to SSM like ``retention_days``.
+
+        A ``dimensions`` key is deprecated (:data:`DEPRECATED_BLOCK_KEYS`) and
+        passed through as written; nothing reads it. The vector index width is
+        :data:`gco.bedrock.MISSION_MEMORY_EMBEDDING_DIMENSIONS`.
         """
         default_config: dict[str, Any] = {
             "enabled": True,
             "retention_days": 365,
-            "dimensions": 1024,
             "distance_function": "COSINE",
             "top_k": 3,
         }

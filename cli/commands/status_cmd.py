@@ -400,6 +400,7 @@ def status(
     rest. Reads that bill per request or need cluster reachability are
     opt-in flags.
 
+    \b
     Examples:
         gco status
         gco status -r us-east-1

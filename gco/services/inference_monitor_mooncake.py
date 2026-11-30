@@ -1016,13 +1016,17 @@ class MooncakeMixin(
         always-on general-purpose regional bucket. Returns ``None`` when the
         value is absent (the region's stack is not yet deployed) or cannot be
         read, so the caller can drop the cold tier without disturbing the
-        hot-path store.
+        hot-path store. The read runs inside a reconcile pass, so its client
+        gets :func:`gco.aws_client_config.in_cluster_lookup_config`.
         """
+        from gco.aws_client_config import in_cluster_lookup_config
         from gco.services.aws_ssm import get_ssm_parameter_optional
 
         param_name = f"{_regional_shared_ssm_parameter_prefix()}/name"
         try:
-            bucket = get_ssm_parameter_optional(param_name, region=self.region)
+            bucket = get_ssm_parameter_optional(
+                param_name, region=self.region, config=in_cluster_lookup_config()
+            )
             return bucket if isinstance(bucket, str) and bucket else None
         except Exception as e:  # any read failure means "unresolved"
             logger.warning(

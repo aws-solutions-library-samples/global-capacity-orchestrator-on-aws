@@ -2311,6 +2311,7 @@ class TestStacksReadOnlyTools:
 
     @pytest.mark.asyncio
     async def test_stack_synth_explicit_no_quiet_with_name(self):
+        """quiet=False turns the CLI's default --quiet off; leaving the flag out kept it on."""
         with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
             await run_mcp.stack_synth(stack_name="gco-us-east-1", quiet=False)
@@ -2319,6 +2320,7 @@ class TestStacksReadOnlyTools:
             assert "synth" in cmd
             assert "gco-us-east-1" in cmd
             assert "--quiet" not in cmd
+            assert cmd[-1] == "--no-quiet"
 
     @pytest.mark.asyncio
     async def test_valkey_status(self):

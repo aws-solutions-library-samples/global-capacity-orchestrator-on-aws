@@ -196,7 +196,6 @@ class MockConfigLoader:
         return {
             "enabled": False,
             "retention_days": 365,
-            "dimensions": 1024,
             "distance_function": "COSINE",
             "top_k": 3,
         }
@@ -234,7 +233,6 @@ class MockConfigLoader:
             "enabled": True,
             "grafana": {
                 "persistence_size": "10Gi",
-                "admin_user": "admin",
                 "admin_password_rotation_schedule": "0 4 1 * *",
             },
             "prometheus": {"persistence_size": "50Gi", "retention": "15d"},

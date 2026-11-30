@@ -1369,7 +1369,7 @@ def test_stacks_expected_count_swallows_loader_failure() -> None:
         ),
         ("stack_diff", (), {}, ("stacks", "diff")),
         ("stack_diff", ("gco-global",), {}, ("stacks", "diff", "gco-global")),
-        ("stack_synth", (), {"quiet": False}, ("stacks", "synth")),
+        ("stack_synth", (), {"quiet": False}, ("stacks", "synth", "--no-quiet")),
         (
             "stack_synth",
             ("gco-global",),

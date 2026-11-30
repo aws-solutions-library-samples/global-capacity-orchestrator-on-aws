@@ -42,6 +42,8 @@ import click
 
 from gco.bedrock import BedrockFTUFormNotAcceptedError
 
+from ..errors import GCOUsageError
+
 # The Mission package is ``gco_mcp.mission``. The functions below import it
 # lazily, so the other gco commands never load the MCP server's modules.
 
@@ -60,10 +62,9 @@ def _flag_enabled() -> bool:
 
 
 def _check_feature_flag() -> None:
-    """Print the hint and exit with code 2 when the gating flag is unset."""
+    """Refuse with the hint, exit status 2, when the gating flag is unset."""
     if not _flag_enabled():
-        click.echo(_FEATURE_FLAG_HINT, err=True)
-        raise SystemExit(2)
+        raise GCOUsageError(_FEATURE_FLAG_HINT)
 
 
 def _emit_json(payload: Any, *, err: bool = False) -> None:

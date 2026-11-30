@@ -9,7 +9,8 @@ Pass the result as ``config=`` where the client is created::
 A client created without ``config=`` gets botocore's defaults: 60-second
 connect and read timeouts, and the retry mode and attempt count that
 ``AWS_RETRY_MODE`` and ``AWS_MAX_ATTEMPTS`` or the shared AWS config file set
-(``legacy`` mode with five attempts in all when nothing sets them).
+(``legacy`` mode with five attempts in all when nothing sets them, ten for
+DynamoDB).
 
 In ``retries``, ``max_attempts`` counts the retries after the first attempt and
 ``total_max_attempts`` counts every attempt, so ``{"max_attempts": 2}`` and
@@ -51,6 +52,7 @@ __all__ = [
     "cost_report_bucket_config",
     "in_cluster_lookup_config",
     "in_cluster_store_config",
+    "job_queue_consumer_config",
     "live_validation_retry_config",
     "synth_availability_zone_lookup_config",
     "teardown_price_lookup_config",
@@ -156,13 +158,24 @@ def in_cluster_lookup_config() -> Config:
 
     Used for AWS PCS ``GetCluster`` and the cluster's Slurm JWT signing key in
     Secrets Manager (``PcsBackend._pcs_client`` and ``PcsBackend._secrets_client``,
-    ``gco/services/pcs_backend.py``) and for EC2 Spot prices
-    (``SpotPriceGate._client``, ``gco/services/spot_price_gate.py``). The calls
-    run inside an API request or a queue worker pass, and their callers have an
-    answer for a failed lookup (the PCS backend reports Slurm as unavailable,
-    the Spot gate defers the job), so a call gives up after three attempts
+    ``gco/services/pcs_backend.py``), for EC2 Spot prices
+    (``SpotPriceGate._client``, ``gco/services/spot_price_gate.py``), for the
+    API services' request-signing keys in Secrets Manager
+    (``get_secrets_client``, ``gco/services/auth_middleware.py``) and for the
+    SSM read of the Region's general-purpose bucket that the inference monitor
+    makes for a Mooncake cold tier
+    (``MooncakeMixin._resolve_regional_shared_bucket``,
+    ``gco/services/inference_monitor_mooncake.py``, through
+    ``gco/services/aws_ssm.py``). The calls run inside an API request, a queue
+    worker pass or a reconcile pass, and their callers have an answer for a
+    failed lookup (the PCS backend reports Slurm as unavailable, the Spot gate
+    defers the job, the authentication middleware keeps using the keys it read
+    last for up to ``AUTH_CACHE_MAX_STALE_SECONDS`` and then answers 503, the
+    monitor leaves the cold tier out), so a call gives up after three attempts
     (standard mode) with 3-second connect and 10-second read timeouts instead
-    of botocore's 60-second timeouts.
+    of botocore's 60-second timeouts. The middleware reads the keys in a
+    thread of its own, and every authenticated request that arrives while it
+    reads waits for the read.
     """
     return Config(
         connect_timeout=3,
@@ -176,17 +189,57 @@ def in_cluster_store_config() -> Config:
 
     Used by the DynamoDB stores behind job templates, webhooks and the global
     job queue (``TemplateStore``, ``WebhookStore`` and ``JobStore``, which
-    share one object, ``_DYNAMODB_CONFIG``, in ``gco/services/template_store.py``)
-    and by ``MetricsPublisher`` (``gco/services/metrics_publisher.py``). The
-    calls run inside an API request or a queue worker pass, or beside the
-    services' request handling, where botocore's 60-second timeouts and legacy
-    retries would hold the caller for minutes on an unreachable endpoint:
-    3-second connect and 10-second read timeouts, and four attempts in standard
-    mode.
+    share one object, ``_DYNAMODB_CONFIG``, in ``gco/services/template_store.py``),
+    by the store of inference endpoints (``InferenceEndpointStore``, a new
+    object per store, ``gco/services/inference_store.py``), which the inference
+    monitor reconciles from and the inference API reads in every proxied
+    request, and by ``MetricsPublisher`` (``gco/services/metrics_publisher.py``).
+    The calls run inside an API request or a queue worker or reconcile pass, or
+    beside the services' request handling, where botocore's 60-second timeouts
+    and legacy retries would hold the caller for minutes on an unreachable
+    endpoint (more than ten for DynamoDB, which gets ten attempts in legacy
+    mode): 3-second connect and 10-second read timeouts, and four attempts in
+    standard mode.
+
+    ``InferenceEndpointStore`` also serves every ``gco inference`` command
+    (``InferenceManager._get_store``, ``cli/inference.py``), and the CLI gets
+    the same bounds. A command that cannot reach DynamoDB then fails in under
+    20 seconds instead of more than ten minutes, inside the 120 seconds the
+    MCP server's inference tools give a ``gco`` command
+    (``gco_mcp/cli_runner.py``), and DynamoDB answers each of the store's calls
+    (one item, or one ``Scan`` page of at most 1 MB) well inside the read
+    timeout. The cost is that the retry settings of the user's environment
+    (``AWS_RETRY_MODE``, ``AWS_MAX_ATTEMPTS``, the AWS config file) do not
+    reach this client.
     """
     return Config(
         connect_timeout=3,
         read_timeout=10,
+        retries={"max_attempts": 3, "mode": "standard"},
+    )
+
+
+def job_queue_consumer_config() -> Config:
+    """The queue processor's SQS calls on its Region's job queue.
+
+    ``process_one_message`` and ``drain_one_message_after_config_failure``
+    (``gco/services/queue_processor.py``) run in a pod of the KEDA ScaledJob,
+    whose Job has 300 seconds for all its pods (``activeDeadlineSeconds`` in
+    ``lambda/kubectl-applier-simple/manifests/post-helm-sqs-consumer.yaml``):
+    one ``ReceiveMessage`` that long-polls for up to 5 seconds
+    (``WaitTimeSeconds``), then a ``DeleteMessage`` once the job is applied or
+    recorded. With botocore's defaults (five attempts with 60-second timeouts)
+    one call to an unreachable endpoint outlasted the Job. The read timeout is
+    the long poll plus the 10 seconds the other in-cluster calls get, so an
+    empty poll is answered well before it: a receive that stops waiting before
+    SQS answers leaves any message SQS returned invisible until the visibility
+    timeout ends, and counts that receive toward the dead-letter limit. The
+    3-second connect timeout and four attempts in standard mode let a pod that
+    cannot reach SQS fail in under 20 seconds, and the Job start another.
+    """
+    return Config(
+        connect_timeout=3,
+        read_timeout=15,
         retries={"max_attempts": 3, "mode": "standard"},
     )
 

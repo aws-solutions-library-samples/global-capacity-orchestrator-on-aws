@@ -29,6 +29,9 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Clusters first deployed with v4.1.0 or earlier](#clusters-first-deployed-with-v410-or-earlier)
   - [vLLM endpoints deployed with MODEL](#vllm-endpoints-deployed-with-model)
   - [Stricter cdk.json validation](#stricter-cdkjson-validation)
+  - [Mission reads `mission_memory.top_k` and `retention_days`](#mission-reads-mission_memorytop_k-and-retention_days)
+  - [`mission_memory.dimensions` is retired](#mission_memorydimensions-is-retired)
+  - [`cluster_observability.grafana.admin_user` is retired](#cluster_observabilitygrafanaadmin_user-is-retired)
   - [API calls need an IAM permission](#api-calls-need-an-iam-permission)
   - [The APIs answer over IPv6 too](#the-apis-answer-over-ipv6-too)
   - [A persistent bucket in each Region](#a-persistent-bucket-in-each-region)
@@ -62,6 +65,10 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The keep-warm GPU pool](#the-keep-warm-gpu-pool)
   - [Log groups earlier upgrades left behind](#log-groups-earlier-upgrades-left-behind)
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
+  - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
+  - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
+  - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
+  - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
   - [Errors the CLI's Python modules raise](#errors-the-clis-python-modules-raise)
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
@@ -612,6 +619,76 @@ Command changes that go with it:
   throughput from an earlier run no longer carries over.
 - The committed `cdk.json` is stored exactly as the CLI writes it, so the
   first `gco stacks ... enable` changes only the keys it touches.
+
+### Mission reads `mission_memory.top_k` and `retention_days`
+
+Since the release after v9.4.0.
+
+Earlier releases validated `mission_memory.top_k` and `mission_memory.retention_days` but never read them: Mission searched for 3 similar past missions and gave every memory item a 365-day TTL, whatever `cdk.json` said.
+The global stack now publishes both as SSM parameters, `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days`, next to the table and index names, and Mission reads them there.
+
+- `top_k` is the count of every search that does not ask for one: the engine's retrieval into the sampling prompt, `gco mission memory search` without `--top-k`, and the `mission_memory_search` MCP tool without `top_k`.
+  An explicit count still wins.
+- `retention_days` is the DynamoDB TTL of the items Mission writes from then on, including those `gco mission memory backfill` writes.
+  Items already in the table keep the expiry they were written with.
+
+With the shipped values, 3 and 365, nothing changes.
+Other values take effect once the global stack is deployed with this release (`gco stacks deploy <project>-global`, `gco stacks deploy-all` or `gco upgrade`).
+Until then Mission finds neither parameter and uses 3 and 365.
+Mission reads the parameters with the caller's credentials, as it reads the table and index names.
+A caller whose IAM policy grants `ssm:GetParameter` on the table and index names alone is not allowed to read the new parameters, so Mission uses 3 and 365 for it and logs a warning that names each parameter; its searches and writes keep working.
+Grant the two new names as well for the configured values to take effect.
+The MCP server role's `/<project>/*` grant already covers them.
+
+`top_k` must be from 1 to 100.
+DynamoDB returns at most 100 results per vector search (a [`SearchVectors` quota](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html#limits-vector-indexes) that cannot be raised) and rejects a search that asks for more, so a larger `top_k` would make every search that names no count fail, and Mission would report memory as unavailable.
+Earlier releases accepted a larger value and ignored it; a `cdk.json` with `top_k` above 100 now fails validation (`gco stacks synth` and `deploy`, and `gco upgrade`'s configuration check, which stops the upgrade before any stack changes) with this message:
+
+```text
+mission_memory.top_k must be at most 100, got 200. DynamoDB's SearchVectors returns at most 100 results per request, a service quota that cannot be raised.
+```
+
+Set it to 100 or less.
+A count a search asks for has the same range: for a count outside 1 to 100, `gco mission memory search --top-k` and `gco vector search --top-k` exit 2 with a usage error, and the `mission_memory_search` tool returns `invalid_argument`, before any AWS call.
+Up to v9.4.0 a count above 100 was sent, and the rejection read as mission memory or the vector store being unavailable; a count below 1 exited 1, or returned `mission_memory_search_failed` from the tool.
+
+### `mission_memory.dimensions` is retired
+
+Since the release after v9.4.0.
+
+Mission embeds directives, and the queries it searches with, at 1024 dimensions, and a vector index cannot change width after it is created, so `mission_memory.dimensions` had one working value.
+The global stack now creates the mission-memory index at 1024 whatever the key says, and a `cdk.json` that still has the key, as the one v9.4.0 shipped does, validates with this warning:
+
+```text
+mission_memory.dimensions is deprecated and ignored: Mission embeds directives and queries at 1024 dimensions, and the global stack creates the vector index at that width, whatever this says. Remove it from cdk.json. An index created at another width never fit Mission's vectors; docs/UPGRADING.md (mission_memory.dimensions is retired) says how to recreate it.
+```
+
+Remove the key from `cdk.json`.
+At 1024, the shipped value, the deployed stacks do not change.
+If your `cdk.json` set another width, the index was created at that width and Mission got no memory from it, and deploying this release leaves the index as it is: the custom resource that creates the index makes no call on an update.
+To get memory working, recreate the table:
+
+1. Set `mission_memory.enabled` to `false` and deploy the global stack (`gco stacks deploy <project>-global`).
+   CloudFormation deletes the `<project>-mission-memory` table and every item in it.
+2. Set `mission_memory.enabled` back to `true` and deploy the global stack again; the new index is 1024 wide.
+3. Run `gco mission memory backfill` to write memory again from the Final_Reports under `~/.gco/missions`.
+
+### `cluster_observability.grafana.admin_user` is retired
+
+Since the release after v9.4.0.
+
+Nothing passed `cluster_observability.grafana.admin_user` to Grafana, and Grafana creates its admin account only on its first start, when its database on the persistent volume is empty, so the key never changed the real admin.
+A `cdk.json` that still has the key, as the one v9.4.0 shipped does, validates with this warning:
+
+```text
+cluster_observability.grafana.admin_user is deprecated and ignored: it was never applied: nothing passes it to Grafana, which creates its admin account from the chart's Secret (user admin) the first time it starts on an empty database. Remove it from cdk.json; 'gco monitoring users list' shows the real Grafana users.
+```
+
+Remove the key from `cdk.json`; the deployed stacks do not change.
+The admin account is `admin`, as the chart creates it, and `gco monitoring users list`, which reads the Grafana Secret, shows the real users.
+`gco monitoring status` prints the block as `cdk.json` has it, so it shows the key until you remove it; the defaults it prints for a `cdk.json` without the block, and the block `gco monitoring enable` writes into one, no longer carry it.
+They carry the `mlflow` sub-block now (`enabled: true`, `persistence_size: 10Gi`), which they lacked although the deployment installs MLflow by default.
+The `--admin-user` option of `gco monitoring users list`, `add` and `remove` is unchanged.
 
 ### API calls need an IAM permission
 
@@ -1725,6 +1802,71 @@ Prompts, namespaces, Regions and permissions:
 - **`gco upgrade` checks the preserved `cdk.json` before its teardown** from
   the next upgrade on, and stops when the check cannot run
   ([step 4](#how-an-upgrade-works)).
+
+### `gco` runs from the checkout's root
+
+Since the release after v9.4.0.
+
+- **BREAKING (scripts that ran `gco` from a subdirectory of a checkout): every command refuses there.**
+  In a directory below a GCO checkout's root (where `cdk.json` sits beside `app.py` and the `gco/` package) that has no `cdk.json` of its own, `gco` now exits 1 before doing any work and prints `✗ <dir> is inside the GCO checkout at <root>; run gco from <root>, where its cdk.json is.`
+  Up to v9.4.0, the stack commands (`gco stacks deploy`, `destroy`, the feature toggles) and the `cdk.json` edits (`gco stacks regions`, `gco stacks bedrock`) walked up to the root's `cdk.json` there.
+  The CLI configuration (project name, Regions, tags), the PCS and HyperPod preflights and the status commands read only the working directory, so they used the defaults or skipped their checks.
+  Run such scripts from the checkout's root, with the paths they pass to `gco` relative to it.
+  Help still answers there: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
+  Outside any checkout, the stack commands and the `cdk.json` edits now read only the working directory's `cdk.json` too.
+  Up to v9.4.0 they walked up to the nearest parent directory's `cdk.json` there as well, so below another project's `cdk.json` they read that project's file, and the commands that edit `cdk.json` wrote to it; the rest of the CLI already read only the working directory.
+- **The dev-container `gco` function runs only from a checkout's root, and says so anywhere else.**
+  It mounts the working directory over the checkout the `gco-dev` image installed the CLI from, so mounted from anywhere else the container cannot import the CLI: there a function installed earlier fails with `ModuleNotFoundError: No module named 'cli'`, for `gco --help` and `gco --version` too.
+  The function now refuses there before it starts the container and exits 1: below a checkout's root with `gco`'s line naming the root, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
+  Rerun `./scripts/setup-dev-alias.sh` to install it.
+- **`gco upgrade`, the release harnesses and `gco deps scan` run from the root too.**
+  `gco upgrade` no longer walks up to the checkout, and `gco release validate`, `validate-upgrade`, `gco examples validate` and `gco deps scan` take the working directory as the checkout instead of git's top level.
+  The harnesses (`python -m scripts.live_release_validation`, `scripts.upgrade_validation` and `scripts.example_job_validation`) default `--repo-root` to the working directory and name the root to run from when it is below one.
+  Each requires `cdk.json`, `app.py` and the `gco` package in the checkout's root, and `.git` beside them, except `gco deps scan`, which requires its scanner (`.github/scripts/dependency-scan.sh`) instead.
+  A copy of the checkout inside another git repository now scans itself, where `gco deps scan` used to look for the scanner in the other repository and fail.
+- **`--config-path` defaults to the working directory's `cdk.json`** for `gco stacks regions` and `gco stacks bedrock`.
+  An explicit path is used as given, and the "not found" message no longer says "or any parent".
+- **The MCP server runs `gco` from the checkout's root when `GCO_PROJECT_ROOT` names a directory below it.**
+  A `GCO_PROJECT_ROOT` that names a directory below a GCO checkout's root with no `cdk.json` of its own, such as the checkout's `gco_mcp/`, means the checkout's root, and the server prints a warning at startup that names both directories.
+  Up to v9.4.0 the server used that directory as given: its `gco` children ran there, where only the stack commands and the `cdk.json` edits found the root's `cdk.json`, and its resources (`docs://`, `source://` and the others) and in-process tools read that directory instead of the checkout.
+  Path arguments are now confined to the checkout's root, and a relative one resolves against it, as with `GCO_PROJECT_ROOT` set to the root.
+  Any other value is used as given.
+
+### `gco stacks synth --no-quiet`
+
+Since the release after v9.4.0.
+
+`gco stacks synth` always ran `cdk synth --quiet`: its `--quiet` (`-q`) was on by default and had no off switch, so passing it changed nothing.
+It is now the flag pair `--quiet/--no-quiet`, still on by default, and `-q` keeps working.
+`--no-quiet` runs `cdk synth` without `--quiet` and prints what cdk writes, such as the named stack's template.
+The `stack_synth` MCP tool passes `--no-quiet` for `quiet=False`, so that call now returns this output too; it used to run the same quiet synth as `quiet=True`.
+
+### `gco tasks`, `gco mission` and `gco swarm` error lines
+
+Since the release after v9.4.0.
+
+These errors went to stderr without the `✗` prefix that starts every other `gco` error line, and now start with it.
+The message, the stream and the exit status are as before.
+
+- `gco tasks show` for a task it has no record of prints `✗ Task not found: <task id>`, and `gco tasks tail` for a task without a log, or with a log it cannot read, prints `✗ No log for task: <task id>` or `✗ Failed to read log: <error>`; both exit 1.
+- Every `gco mission` subcommand while `GCO_ENABLE_MISSION` (or `GCO_ENABLE_ALL_TOOLS`) is unset prints `✗ Mission tools are gated. Set GCO_ENABLE_MISSION=true (or GCO_ENABLE_ALL_TOOLS=true) to enable.`, and `gco swarm` prints the same line for Swarm and `GCO_ENABLE_SWARM`; both exit 2.
+
+A script that compares the whole line needs the prefix; one that looks for the message in the line does not.
+
+### AWS calls that give up sooner on an unreachable endpoint
+
+Since the release after v9.4.0.
+
+These calls used botocore's defaults, 60-second connect and read timeouts and up to ten attempts, so against an unreachable AWS endpoint each could hold its caller for 5 to 10 minutes.
+They now use bounded settings from `gco/aws_client_config.py`, with standard retries:
+
+- `gco inference` commands read and write the inference endpoints table with 3-second connect and 10-second read timeouts and four attempts, so a call to an unreachable DynamoDB fails after about 16 to 44 seconds instead of about ten minutes.
+  These settings take the place of the retry mode and attempt count that `AWS_RETRY_MODE`, `AWS_MAX_ATTEMPTS` or the shared AWS config file set, for these calls only.
+- In the cluster, the inference monitor's endpoint store does the same.
+  The API services' signing-key lookup in Secrets Manager and the inference monitor's Mooncake bucket lookup in SSM give up after three attempts.
+  The queue processor's SQS calls (a 15-second read timeout, above its 5-second long poll) now finish inside its Job's 300-second deadline, which the default retries could exceed.
+
+Nothing needs to change in a deployment or a script, unless one relied on such a call waiting minutes for an endpoint to come back.
 
 ### Errors the CLI's Python modules raise
 

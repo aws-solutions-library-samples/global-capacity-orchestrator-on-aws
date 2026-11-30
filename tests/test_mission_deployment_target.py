@@ -2,7 +2,8 @@
 project and global Region (moto: an `acme` deployment whose global stack is in
 us-east-2, operator default us-west-2): `DynamoDBBackend` and
 `MissionMemoryStore` read `/acme/...` parameters and tables in us-east-2 from
-cdk.json in the project root, explicit arguments and
+cdk.json in the project root (memory's `top_k` and `retention_days` settings
+too, 3 and 365 on a global stack that predates them), explicit arguments and
 `GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION` override it, memory keeps
 `DYNAMODB_REGION`/`GLOBAL_REGION` first and `AWS_REGION` last, `gco mission
 memory list` and `gco swarm list` pass the CLI's project and global Region, the
@@ -23,6 +24,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,7 @@ from moto import mock_aws
 
 from cli.main import cli
 from gco_mcp.mission import deployment, state
+from gco_mcp.mission import memory as memory_module
 from gco_mcp.mission.memory import MissionMemoryStore
 from gco_mcp.mission.state import DynamoDBBackend
 
@@ -220,6 +223,48 @@ def test_memory_project_override(aws: None, acme_root: Path) -> None:
     store = MissionMemoryStore(project_name="beta", region="us-east-2")
     with pytest.raises(Exception, match="/beta/mission-memory-table-name"):
         store._resolve_table_name()
+
+
+def _write_one_memory(store: MissionMemoryStore, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Write one item through the store (embedding stubbed); return its TTL."""
+    monkeypatch.setattr(memory_module, "embed_text", lambda text, **_: [0.5, -0.25, 0.125])
+    session = {"session_id": "mission-0001", "directive_text": "reduce loss"}
+    store.write_memory(session, "complete", "criteria_met", "lessons", [])
+    item = boto3.client("dynamodb", region_name="us-east-2").get_item(
+        TableName="acme-mission-memory", Key={"session_id": {"S": "mission-0001"}}
+    )["Item"]
+    return int(item["ttl"]["N"])
+
+
+def test_memory_reads_the_projects_settings_in_the_global_region(
+    aws: None, acme_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _acme_global_stack(memory=True)
+    ssm = boto3.client("ssm", region_name="us-east-2")
+    ssm.put_parameter(Name="/acme/mission-memory-top-k", Value="5", Type="String")
+    ssm.put_parameter(Name="/acme/mission-memory-retention-days", Value="30", Type="String")
+    deployment.configure(project_root=acme_root)
+    store = MissionMemoryStore(embedding_model_id="embed-model", dimensions=3)
+
+    before = int(time.time())
+    ttl = _write_one_memory(store, monkeypatch)
+
+    assert before + 30 * 86400 <= ttl <= int(time.time()) + 30 * 86400
+    assert store._resolve_top_k() == 5
+
+
+def test_memory_settings_default_on_a_global_stack_that_predates_them(
+    aws: None, acme_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _acme_global_stack(memory=True)  # table and name parameters only
+    deployment.configure(project_root=acme_root)
+    store = MissionMemoryStore(embedding_model_id="embed-model", dimensions=3)
+
+    before = int(time.time())
+    ttl = _write_one_memory(store, monkeypatch)
+
+    assert before + 365 * 86400 <= ttl <= int(time.time()) + 365 * 86400
+    assert store._resolve_top_k() == 3
 
 
 # ---------------------------------------------------------------------------

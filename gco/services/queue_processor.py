@@ -98,6 +98,7 @@ from kubernetes import client, config, dynamic
 from kubernetes.client.exceptions import ApiException
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
+from gco.aws_client_config import job_queue_consumer_config
 from gco.job_admission import (
     JobValidationPolicy,
     admit_manifest,
@@ -514,7 +515,7 @@ def process_one_message() -> bool:
         log.error("JOB_QUEUE_URL not set")
         return False
 
-    sqs = boto3.client("sqs", region_name=REGION)
+    sqs = boto3.client("sqs", region_name=REGION, config=job_queue_consumer_config())
 
     resp = sqs.receive_message(
         QueueUrl=QUEUE_URL,
@@ -737,7 +738,7 @@ def drain_one_message_after_config_failure(reason: str) -> bool:
         log.error("JOBS_TABLE_NAME not set; cannot record failures, leaving the queue untouched")
         return False
 
-    sqs = boto3.client("sqs", region_name=REGION)
+    sqs = boto3.client("sqs", region_name=REGION, config=job_queue_consumer_config())
     resp = sqs.receive_message(
         QueueUrl=QUEUE_URL,
         MaxNumberOfMessages=1,

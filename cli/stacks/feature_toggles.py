@@ -19,14 +19,17 @@ from .cdk_json import _atomic_write_bytes, _config_mutation_lock, _find_cdk_json
 # Feature toggle helpers
 # =============================================================================
 
-# The block ``gco stacks fsx enable`` creates when cdk.json has none. The
-# default SCRATCH_2 type takes no per-unit storage throughput, so none is
-# written; PERSISTENT types get theirs from the command (see
-# gco/fsx_lustre_config.py).
+# The defaults ``gco stacks fsx status`` shows and the block
+# ``gco stacks fsx enable`` creates when cdk.json has none. Each is
+# ConfigLoader's default for its key, as for the other blocks here
+# (tests/test_feature_toggles.py checks they agree). The default SCRATCH_2
+# type takes no per-unit storage throughput, so none is written; PERSISTENT
+# types get theirs from the command (see gco/fsx_lustre_config.py).
 _FSX_DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "storage_capacity_gib": 1200,
     "deployment_type": "SCRATCH_2",
+    "file_system_type_version": "2.15",
     "data_compression_type": "LZ4",
     "import_path": None,
     "export_path": None,
@@ -71,8 +74,12 @@ _PCS_DEFAULTS: dict[str, Any] = {
 def get_pcs_config(region: str | None = None) -> dict[str, Any]:
     """Get the raw AWS PCS block from cdk.json (``pcs`` with the region's ``pcs_regions`` overlay).
 
-    The top-level keys only, as written; ``gco stacks pcs status`` and the
-    preflight validate the whole block through :mod:`gco.pcs_config`.
+    The block as written, over defaults for ``enabled`` and the settings
+    ``gco stacks pcs enable`` has options for (``mode``, ``cluster_id``,
+    ``endpoint_cidr``). The ``identity`` and ``managed`` blocks take their
+    defaults from :mod:`gco.pcs_config` when ``gco stacks pcs status``,
+    ``enable`` and the preflight validate the whole block, so the block
+    ``enable`` writes holds only what it sets.
     """
     return _get_feature_config("pcs", _PCS_DEFAULTS, region)
 
@@ -92,8 +99,13 @@ _HYPERPOD_DEFAULTS: dict[str, Any] = {
 def get_hyperpod_config(region: str | None = None) -> dict[str, Any]:
     """Get the raw SageMaker HyperPod block from cdk.json (``hyperpod`` with the region's overlay).
 
-    The top-level keys only, as written; ``gco stacks hyperpod status`` and
-    the preflight validate the whole block through :mod:`gco.hyperpod_config`.
+    The block as written, over defaults for ``enabled`` and the cluster
+    settings ``gco stacks hyperpod enable`` has options for
+    (``cluster_name``, ``availability_zone``). ``node_recovery``,
+    ``instance_groups``, ``queue`` and ``removal_policy`` take their defaults
+    from :mod:`gco.hyperpod_config` when ``gco stacks hyperpod status``,
+    ``enable`` and the preflight validate the whole block, so the block
+    ``enable`` writes holds only what it sets.
     """
     return _get_feature_config("hyperpod", _HYPERPOD_DEFAULTS, region)
 
@@ -107,10 +119,13 @@ def update_hyperpod_config(settings: dict[str, Any], region: str | None = None) 
 # EKS cluster access configuration (endpoint mode + CIDR allowlist)
 # =============================================================================
 
+#: ConfigLoader.get_eks_cluster_config's defaults: the block
+#: ``gco stacks eks endpoint set`` writes into a cdk.json without one.
 _EKS_CLUSTER_DEFAULTS: dict[str, Any] = {
     "endpoint_access": "PRIVATE",
     "public_access_cidrs": [],
     "developer_access": [],
+    "network_policy_enforcement": True,
 }
 
 
@@ -141,6 +156,11 @@ def _get_feature_config(
 ) -> dict[str, Any]:
     """Get configuration for a toggleable feature from cdk.json.
 
+    The global block over ``default_config``, as ConfigLoader layers them:
+    a sub-block the block writes (``cluster_observability.prometheus``) is
+    merged over its default one, so a nested key it leaves out keeps its
+    default. A Region's overlay patches the result.
+
     Args:
         feature_key: The cdk.json context key (e.g. "valkey", "aurora_pgvector").
         default_config: Default configuration values when the key is missing.
@@ -159,17 +179,22 @@ def _get_feature_config(
         cdk_config = json.load(f)
 
     global_config = cdk_config.get("context", {}).get(feature_key, default_config)
+    over_defaults = {**default_config, **global_config}
+    for key, default in default_config.items():
+        if isinstance(default, dict) and isinstance(global_config.get(key), dict):
+            over_defaults[key] = {**default, **global_config[key]}
 
     if region:
         region_key = f"{feature_key}_regions"
         region_overrides = cdk_config.get("context", {}).get(region_key, {})
         if region in region_overrides:
-            merged = {**global_config, **region_overrides[region]}
+            # The overlay patches the global block, which keeps its defaults.
+            merged = {**over_defaults, **region_overrides[region]}
             merged["region"] = region
             merged["is_region_specific"] = True
             return merged
 
-    result = {**default_config, **global_config}
+    result = over_defaults
     result["is_region_specific"] = False
     return result
 
@@ -298,11 +323,12 @@ def get_analytics_config() -> dict[str, Any]:
 def update_analytics_config(settings: dict[str, Any]) -> None:
     """Update the analytics environment configuration in cdk.json.
 
-    Mirrors ``update_valkey_config`` / ``update_aurora_config``. Nested
-    keys under ``analytics_environment`` (``hyperpod``, ``canvas``,
-    ``cognito``, ``efs``) are merged one level deep rather
-    than replaced wholesale — ``enable --hyperpod`` must not clobber
-    ``cognito.removal_policy``.
+    Mirrors ``update_valkey_config`` / ``update_aurora_config``: only the
+    top-level keys in ``settings`` are written, and a sub-block among them
+    (``hyperpod``, ``canvas``, ``cognito``, ``efs``) replaces the one in
+    cdk.json whole. So ``gco analytics enable`` passes ``hyperpod`` and
+    ``canvas`` rebuilt from the current ones and leaves ``cognito`` and
+    ``efs`` out, which keeps ``cognito.removal_policy`` as it is.
     """
     _update_feature_config("analytics_environment", settings, _ANALYTICS_DEFAULTS)
 
@@ -313,18 +339,19 @@ def update_analytics_config(settings: dict[str, Any]) -> None:
 
 # Mirrors the on-by-default cdk.json cluster_observability block. Unlike the
 # other feature toggles this one defaults to enabled=True: a stock deploy
-# installs kube-prometheus-stack on every regional cluster and operators opt
-# out. The CDK side reads/validates the same block via
+# installs kube-prometheus-stack and the MLflow tracking server on every
+# regional cluster and operators opt out. The CDK side reads/validates the
+# same block, with the same defaults, via
 # ConfigLoader.get_cluster_observability_config.
 _CLUSTER_OBSERVABILITY_DEFAULTS: dict[str, Any] = {
     "enabled": True,
     "grafana": {
         "persistence_size": "10Gi",
-        "admin_user": "admin",
         "admin_password_rotation_schedule": "0 4 1 * *",  # nosec B105  # cron schedule, not a password
     },
     "prometheus": {"persistence_size": "50Gi", "retention": "15d"},
     "alertmanager": {"enabled": True, "persistence_size": "5Gi"},
+    "mlflow": {"enabled": True, "persistence_size": "10Gi"},
 }
 
 
@@ -343,8 +370,8 @@ def update_cluster_observability_config(settings: dict[str, Any]) -> None:
     """Update the cluster observability toggle in cdk.json.
 
     ``gco monitoring enable`` / ``disable`` pass ``{"enabled": True/False}``;
-    the grafana/prometheus/alertmanager sub-blocks are left untouched so an
-    operator's sizing/retention/rotation overrides survive a disable/enable
-    cycle.
+    the grafana, prometheus, alertmanager and mlflow sub-blocks are left
+    untouched so an operator's sizing/retention/rotation overrides survive a
+    disable/enable cycle.
     """
     _update_feature_config("cluster_observability", settings, _CLUSTER_OBSERVABILITY_DEFAULTS)

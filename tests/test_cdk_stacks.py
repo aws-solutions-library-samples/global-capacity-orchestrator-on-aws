@@ -263,7 +263,6 @@ class MockConfigLoader:
         return {
             "enabled": False,
             "retention_days": 365,
-            "dimensions": 1024,
             "distance_function": "COSINE",
             "top_k": 3,
         }

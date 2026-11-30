@@ -26,6 +26,7 @@
 #                                          scan matrix builds (from the tree)
 #   - security:gitleaks:secrets          — gitleaks on current files (no git history)
 #   - security:kics:iac                  — KICS on cdk.out (needs CDK synth first)
+#                                          and every tracked Dockerfile
 #   - security:npm-audit:all-packages    — npm audit on every locked npm graph
 #   - security:pip-audit:deps            — pip-audit on requirements-lock.txt
 #   - security:semgrep:sast              — semgrep scan --config auto
@@ -805,14 +806,42 @@ jobs:
         uses: ./.github/actions/docker-pull-with-retry
         with:
           images: ${{ env.KICS_IMAGE }}
+      - name: Stage every tracked Dockerfile for KICS
+        # KICS picks a file's parser by its extension (v2.1.20,
+        # pkg/utils/get_extension.go): a file is a Dockerfile only when it is
+        # named Dockerfile, ends in .dockerfile, .ubi8 or .debian, or has no
+        # extension and starts with FROM. Dockerfile.service (the six service
+        # images), Dockerfile.dev and Dockerfile.dashboard end in extensions it
+        # does not know, so it skips them wherever it scans, and cdk.out holds
+        # only the container Lambdas' files named Dockerfile. Copy every
+        # tracked Dockerfile (the files lint:hadolint:dockerfile lints) to
+        # kics-dockerfiles/<path>.dockerfile, which KICS reads as a Dockerfile
+        # and whose report path names the original.
+        run: |
+          set -euo pipefail
+          git ls-files -z -- ':(glob)**/Dockerfile*' > "${RUNNER_TEMP}/kics-dockerfiles"
+          staged=0
+          while IFS= read -r -d '' path; do
+            mkdir -p "kics-dockerfiles/$(dirname "$path")"
+            cp -- "$path" "kics-dockerfiles/$path.dockerfile"
+            echo "Staged $path as kics-dockerfiles/$path.dockerfile"
+            staged=$((staged + 1))
+          done < "${RUNNER_TEMP}/kics-dockerfiles"
+          if [ "$staged" -eq 0 ]; then
+            echo "No tracked Dockerfile found; failing instead of scanning none." >&2
+            exit 1
+          fi
       - name: Run KICS
+        # KICS fails only on the severities --fail-on lists, and the flag
+        # replaces the fail-on list in .kics.yaml, so both name critical and
+        # high: `--fail-on high` alone let a CRITICAL finding pass.
         run: |
           docker run --rm -v "$PWD":/repo -w /repo \
             "$KICS_IMAGE" \
-            scan -p cdk.out -o . \
+            scan -p cdk.out,kics-dockerfiles -o . \
             --report-formats json,html \
             --output-name kics-report \
-            --config .github/config/.kics.yaml --fail-on high
+            --config .github/config/.kics.yaml --fail-on critical,high
       - name: Upload KICS report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry

@@ -213,7 +213,7 @@ def main() -> None:
                     "containers": [
                         {
                             "name": "gpu-example",
-                            "image": "nvidia/cuda:12.0-base",
+                            "image": "nvidia/cuda:13.4.3-base-ubuntu24.04",
                             "command": ["nvidia-smi"],
                             "resources": {"limits": {"nvidia.com/gpu": "1"}},
                         }

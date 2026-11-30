@@ -69,7 +69,6 @@ def _seed_auth_cache(monkeypatch):
     auth_module.clear_token_cache()
     now = time.monotonic()
     auth_module._cached_tokens = {_TEST_SIGNING_KEY}
-    auth_module._cache_timestamp = now
     auth_module._last_successful_refresh = now
     auth_module._last_refresh_attempt = now
     auth_module._secrets_client = None

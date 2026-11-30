@@ -117,7 +117,7 @@ structured audit event, so a run is fully reconstructable from its audit trail.
 | Module | Description |
 |--------|-------------|
 | [`embeddings.py`](embeddings.py) | Embeds a directive through the configured [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) embedding model, returning the vector the mission-memory index stores and queries. Every failure raises a typed `EmbeddingError` so callers decide whether to swallow. |
-| [`memory.py`](memory.py) | `MissionMemoryStore` — writes one memory item per completed session and searches the `directive-embedding-index` [DynamoDB vector index](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/VectorSearch.html) for similar past missions. Table and index names resolve lazily from SSM; absent or backfilling infrastructure degrades to a typed "unavailable" error, never a failed mission. |
+| [`memory.py`](memory.py) | `MissionMemoryStore` — writes one memory item per completed session and searches the `directive-embedding-index` [DynamoDB vector index](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/VectorSearch.html) for similar past missions. Table and index names, and the `mission_memory.top_k` and `retention_days` settings the global stack publishes, resolve lazily from SSM; absent or backfilling infrastructure degrades to a typed "unavailable" error, never a failed mission. |
 
 ### Swarm Supervision
 
