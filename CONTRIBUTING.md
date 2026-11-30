@@ -425,14 +425,9 @@ except Exception as exc:
 ```
 
 Do not print the error and call `sys.exit()` yourself.
-`tests/test_print_then_exit_ratchet.py` counts the blocks in `cli/` that print
-an error line (`print_error`, `print_warning`, `click.echo(..., err=True)` or
-`print(..., file=sys.stderr)`) and exit with a failing status on the next
-line, and fails when a module has more than the test records. The ones left
-print more than the error, exit with another status, or are not `✗` lines;
-when you rewrite one, lower its module's count. A test that mocks the
-command's `OutputFormatter` reads the errors with
-`tests._cli_results.error_messages`, which also returns a raised `GCOError`.
+`tests/test_print_then_exit_ratchet.py` fails on any block in `cli/` that prints an error line (`print_error`, `print_warning`, `click.echo(..., err=True)` or `print(..., file=sys.stderr)`) with a failing exit as its next statement.
+A failure reported on more than one line prints the first lines with `print_error` and raises the last.
+A test that mocks the command's `OutputFormatter` reads the errors with `tests._cli_results.error_messages`, which also returns a raised `GCOError`.
 
 ### Code the Previous Release Loads During an Upgrade
 

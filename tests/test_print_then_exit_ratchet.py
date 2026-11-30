@@ -1,16 +1,16 @@
-"""The print-then-exit ratchet: `cli/` code that prints an error and then exits only shrinks.
+"""The print-then-exit ratchet, at zero: no `cli/` code prints an error and then exits.
 
 A command reports an expected failure with `raise GCOError(message)`
-(`cli/errors.py`), from wherever the failure is found; Click prints
-`✗ <message>` to stderr and exits 1. The shape it replaced, an error line
-printed by hand and an exit right after it (`formatter.print_error(...)` then
-`sys.exit(1)`, `click.echo(..., err=True)` then `raise SystemExit(2)`), is
-left where the block does more than that or exits with another status. This
-module counts those pairs in every `cli/` module and requires each count to
-equal the one recorded here: a new pair fails, with the fix in the message,
-and a removed pair fails until its count is lowered. A sample module with an
-example of every shape the counter reports, and of the near misses it leaves
-alone, shows that it still finds what it looks for.
+(`cli/errors.py`), from wherever the failure is found: Click prints
+`✗ <message>` to stderr and exits 1, or with the `exit_code` of the subclass
+raised (`GCOUsageError` exits 2). Raising replaced an error line printed by
+hand with a failing exit as the next statement (`formatter.print_error(...)`
+then `sys.exit(1)`, `click.echo(..., err=True)` then `raise SystemExit(2)`).
+The ratchet counted the pairs each module had left until the last one was
+converted; now this module fails on any pair in a `cli/` module, with the fix
+in the message. A sample module with an example of every shape the counter
+reports, and of the near misses it leaves alone, shows that it still finds
+what it looks for.
 """
 
 from __future__ import annotations
@@ -21,17 +21,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-#: Print-then-exit pairs per module, as counted by ``_pairs``. A count may only
-#: come down: raise ``GCOError`` instead of adding a pair.
-RECORDED: dict[str, int] = {}
-
 #: What a test failure tells the author.
 ADVICE = (
     "report an expected failure with `raise GCOError(message)` from cli/errors.py "
     "instead of printing the error and exiting: Click prints it as `✗ <message>` on "
-    "stderr and exits 1 (a subclass sets another `exit_code`). Inside a try whose "
-    "`except Exception` would catch it, add `except GCOError: raise` before that "
-    "handler. See CONTRIBUTING.md (CLI Errors)."
+    "stderr and exits 1. For another exit status, raise a subclass named for the "
+    "reason that sets its own `exit_code`, such as `GCOUsageError` (2). Inside a "
+    "try whose `except Exception` would catch it, add `except GCOError: raise` "
+    "before that handler. See CONTRIBUTING.md (CLI Errors)."
 )
 
 
@@ -104,27 +101,9 @@ def _counted() -> dict[str, list[int]]:
     return found
 
 
-def test_no_module_prints_an_error_and_exits_more_than_recorded() -> None:
-    grown = {
-        path: lines for path, lines in _counted().items() if len(lines) > RECORDED.get(path, 0)
-    }
-    assert not grown, (
-        "new print-then-exit pairs (module: lines of the pairs in it): "
-        f"{grown}. {ADVICE} Do not raise the counts in RECORDED."
-    )
-
-
-def test_the_recorded_counts_come_down_with_the_code() -> None:
-    counted = {path: len(lines) for path, lines in _counted().items()}
-    shrunk = {
-        path: (recorded, counted.get(path, 0))
-        for path, recorded in RECORDED.items()
-        if counted.get(path, 0) < recorded
-    }
-    assert not shrunk, (
-        "these modules have fewer print-then-exit pairs than RECORDED says "
-        f"(module: (recorded, now)); lower or drop their entries: {shrunk}"
-    )
+def test_no_module_prints_an_error_and_then_exits() -> None:
+    found = _counted()
+    assert not found, f"print-then-exit pairs (module: lines of the pairs in it): {found}. {ADVICE}"
 
 
 SAMPLE = """
@@ -176,8 +155,3 @@ def test_the_counter_finds_every_shape_it_names_and_nothing_else() -> None:
     ]
     assert len(reported) == 5
     assert _pairs(SAMPLE) == reported
-
-
-def test_every_recorded_module_exists() -> None:
-    missing = sorted(path for path in RECORDED if not (ROOT / path).is_file())
-    assert not missing, f"RECORDED names modules that no longer exist: {missing}"
