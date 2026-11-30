@@ -251,15 +251,17 @@ def test_the_refusal_is_one_line_naming_the_root() -> None:
 
 
 #: A command from several families: configuration, the stack manager, a
-#: config edit (with an explicit --config-path too), a status command, the
-#: upgrade, and a group invoked without its subcommand. The last ask for no
-#: help page: a --help after a -- is an argument, one given as a root option's
-#: value is that value, and --version is the root group's option alone.
+#: config edit (with an explicit --config-path too), the dashboard with an
+#: explicit --project-dir, a status command, the upgrade, and a group invoked
+#: without its subcommand. The last ask for no help page: a --help after a --
+#: is an argument, one given as a root option's value is that value, and
+#: --version is the root group's option alone.
 _COMMANDS = [
     ["config-cmd", "show"],
     ["stacks", "deploy-all", "-y"],
     ["stacks", "regions", "add", "us-west-2", "-y"],
     ["stacks", "regions", "list", "--config-path", "../../cdk.json"],
+    ["dashboard", "start", "--project-dir", "../.."],
     ["status"],
     ["upgrade", "--check"],
     ["-o", "json", "jobs", "list"],
