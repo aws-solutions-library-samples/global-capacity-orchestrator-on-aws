@@ -56,6 +56,27 @@ _QP_ENV_VARS = (
 
 
 @pytest.fixture(autouse=True)
+def _restore_queue_processor_module():
+    """Put the module's globals back as they were before each test.
+
+    Tests here reload the module and replace its clients and functions on it
+    directly (``qp.apply_manifest = MagicMock(...)``). Without this, the last
+    test's replacements stayed on the module for whatever ran next in the same
+    worker, here or in another file:
+    ``tests/test_job_submission_and_service_api_edge_cases.py`` calls the real
+    ``apply_manifest`` and failed under some xdist orderings.
+    """
+    import gco.services.queue_processor as qp
+
+    saved = dict(vars(qp))
+    yield
+    for name in set(vars(qp)) - set(saved):
+        delattr(qp, name)
+    for name, value in saved.items():
+        setattr(qp, name, value)
+
+
+@pytest.fixture(autouse=True)
 def _scrub_qp_env(monkeypatch):
     """Delete queue-processor env vars before each test for hermeticity."""
     for name in _QP_ENV_VARS:
