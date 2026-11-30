@@ -1011,8 +1011,7 @@ named by `context.bedrock.embedding_model_id` (stock value:
 [Bedrock Model Selection](CUSTOMIZATION.md#bedrock-model-selection).
 
 **How recall feeds the loop.**
-On sampling sessions, the strategy-revision prompt gains a `=== Prior similar missions (institutional memory) ===` section: the three closest past missions by directive similarity, with their lessons, follow-ups, and verdicts, most similar first.
-The three is fixed in the engine, which does not read `mission_memory.top_k` from `cdk.json`; `gco mission memory search --top-k` and the `top_k` argument of the `mission_memory_search` tool set their own count, also 3 by default.
+On sampling sessions, the strategy-revision prompt gains a `=== Prior similar missions (institutional memory) ===` section: the closest past missions by directive similarity, `mission_memory.top_k` of them (3 by default), with their lessons, follow-ups, and verdicts, most similar first.
 Like the environment-context block it is advisory input only — the deterministic verdict cascade never reads it — and it has its own 4 KB truncation domain (least-similar missions dropped first, oversize lessons field-truncated) so retrieval can never crowd out the rest of the prompt.
 Retrieval happens once per session wiring and only when `use_sampling` is on: the deterministic Propose path stays free of network calls, which is exactly the property the determinism suite pins down.
 
@@ -1026,17 +1025,25 @@ deliberate escalation is the Anthropic first-time-use gate, which is a
 permanent account misconfiguration and surfaces its remediation instead of
 being absorbed.
 
+**Settings.**
+Two keys of the `mission_memory` block in `cdk.json` reach Mission at run time.
+`top_k` (default 3) is how many past missions a search returns when it does not ask for a count: the engine's retrieval, `gco mission memory search` without `--top-k`, and the `mission_memory_search` tool without `top_k`.
+`retention_days` (default 365) is the DynamoDB TTL of each item Mission writes, so memory ages out on its own.
+The global stack publishes both as SSM parameters next to the table and index names, `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days`, and Mission reads them when it searches or writes.
+A change takes effect when you deploy the global stack (`gco stacks deploy <project>-global`): searches from then on return the new count, and items written from then on get the new TTL, while items already in the table keep the expiry they were written with.
+A global stack deployed by an earlier release publishes neither parameter, and Mission then uses 3 and 365, the values it used before it read the settings.
+
 **One-way doors.**
-The global stack sets three index properties when it creates the index, and they are immutable after that: the vector width, `mission_memory.dimensions` (default 1024); the similarity metric, `mission_memory.distance_function` (default `COSINE`, the safe choice for text-embedding similarity); and the projected attribute set.
-A redeploy with a changed value leaves an existing index as it is, so changing one means deleting and recreating the index (existing items re-index automatically, but plan for the backfill window).
-Mission embeds directives, and the queries it searches with, at 1024 dimensions whatever `mission_memory.dimensions` says, so the key has to stay at 1024: an index created at another width does not fit those vectors, and Mission gets no memory from it (memory is best-effort, so missions still run).
+The global stack sets three index properties when it creates the index, and they are immutable after that: the vector width, 1024 (the width Mission embeds directives and queries at); the similarity metric, `mission_memory.distance_function` (default `COSINE`, the safe choice for text-embedding similarity); and the projected attribute set.
+A redeploy with a changed `distance_function` leaves an existing index as it is, so changing it means deleting and recreating the index (existing items re-index automatically, but plan for the backfill window).
+The width is not configurable.
+`mission_memory.dimensions` is retired: a `cdk.json` that still sets it validates with a warning, and the value is ignored, because an index at any width other than 1024 never fit Mission's vectors.
 Query vectors must also come from the same model as the stored ones, or results are meaningless.
 If the embedding model ever changes, stored items keep their `embedding_model_id` provenance so drift is detectable, and a re-embed via `gco mission memory backfill` refreshes them.
 
 **Surfaces.**
 `gco mission memory search DIRECTIVE` runs the same similarity query the engine uses (`--top-k`, `--verdict`, json/table output); `gco mission memory list` shows what memory holds; `gco mission memory backfill` seeds memory from existing `~/.gco/missions/*.report.json` Final_Reports so recall is useful on day one — see [CLI.md](CLI.md#gco-mission-memory-search-directive).
 The MCP surface mirrors it with the `mission_memory_search` tool (gated by `GCO_ENABLE_MISSION` like the rest of the family).
-Every item gets a DynamoDB TTL 365 days after it is written, so memory ages out on its own; Mission does not read `mission_memory.retention_days`, and changing it changes nothing.
 
 ## Scripted Strategies
 
@@ -1237,7 +1244,7 @@ The session in memory and the filesystem backend keep everything, so an old iter
 A session that still does not fit (an enormous directive or criteria list) fails its save with `SessionTooLargeError` before anything is written; complete or abort it, or use the filesystem backend.
 Before this, a session past the limit failed every save, and every later `mission iterate` ran the same iteration's tool calls again.
 
-The DynamoDB state table, the mission-memory table and their SSM name parameters (`/<project>/missions-table-name`, `/<project>/mission-memory-*`) belong to the global stack, so Mission looks them up with the deployment's project name in the global Region.
+The DynamoDB state table, the mission-memory table and their SSM parameters (`/<project>/missions-table-name`, `/<project>/mission-memory-*`, which also hold mission memory's settings) belong to the global stack, so Mission looks them up with the deployment's project name in the global Region.
 The project name is, highest precedence first: the CLI's configuration (cdk.json `project_name`, the config file, `GCO_PROJECT_NAME`) for `gco mission` and `gco swarm`; `GCO_PROJECT_NAME`; cdk.json `project_name` in the project root (the MCP server uses the root its `gco` commands run from, `GCO_PROJECT_ROOT` included); then `gco`.
 The Region is, in the same order, the CLI's `global_region`, `GCO_GLOBAL_REGION`, cdk.json `deployment_regions.global`, then the AWS SDK's default Region.
 Mission memory reads `DYNAMODB_REGION` and `GLOBAL_REGION` first and `AWS_REGION` last, as before.

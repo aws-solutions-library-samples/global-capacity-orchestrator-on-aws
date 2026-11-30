@@ -29,6 +29,9 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Clusters first deployed with v4.1.0 or earlier](#clusters-first-deployed-with-v410-or-earlier)
   - [vLLM endpoints deployed with MODEL](#vllm-endpoints-deployed-with-model)
   - [Stricter cdk.json validation](#stricter-cdkjson-validation)
+  - [Mission reads `mission_memory.top_k` and `retention_days`](#mission-reads-mission_memorytop_k-and-retention_days)
+  - [`mission_memory.dimensions` is retired](#mission_memorydimensions-is-retired)
+  - [`cluster_observability.grafana.admin_user` is retired](#cluster_observabilitygrafanaadmin_user-is-retired)
   - [API calls need an IAM permission](#api-calls-need-an-iam-permission)
   - [The APIs answer over IPv6 too](#the-apis-answer-over-ipv6-too)
   - [A persistent bucket in each Region](#a-persistent-bucket-in-each-region)
@@ -612,6 +615,61 @@ Command changes that go with it:
   throughput from an earlier run no longer carries over.
 - The committed `cdk.json` is stored exactly as the CLI writes it, so the
   first `gco stacks ... enable` changes only the keys it touches.
+
+### Mission reads `mission_memory.top_k` and `retention_days`
+
+Since the release after v9.4.0.
+
+Earlier releases validated `mission_memory.top_k` and `mission_memory.retention_days` but never read them: Mission searched for 3 similar past missions and gave every memory item a 365-day TTL, whatever `cdk.json` said.
+The global stack now publishes both as SSM parameters, `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days`, next to the table and index names, and Mission reads them there.
+
+- `top_k` is the count of every search that does not ask for one: the engine's retrieval into the sampling prompt, `gco mission memory search` without `--top-k`, and the `mission_memory_search` MCP tool without `top_k`.
+  An explicit count still wins.
+- `retention_days` is the DynamoDB TTL of the items Mission writes from then on, including those `gco mission memory backfill` writes.
+  Items already in the table keep the expiry they were written with.
+
+With the shipped values, 3 and 365, nothing changes.
+Other values take effect once the global stack is deployed with this release (`gco stacks deploy <project>-global`, `gco stacks deploy-all` or `gco upgrade`).
+Until then Mission finds neither parameter and uses 3 and 365.
+Mission reads the parameters with the caller's credentials, as it reads the table and index names, so an IAM policy that grants `ssm:GetParameter` on those two names alone needs the two new names as well.
+The MCP server role's `/<project>/*` grant already covers them.
+
+### `mission_memory.dimensions` is retired
+
+Since the release after v9.4.0.
+
+Mission embeds directives, and the queries it searches with, at 1024 dimensions, and a vector index cannot change width after it is created, so `mission_memory.dimensions` had one working value.
+The global stack now creates the mission-memory index at 1024 whatever the key says, and a `cdk.json` that still has the key, as the one v9.4.0 shipped does, validates with this warning:
+
+```text
+mission_memory.dimensions is deprecated and ignored: Mission embeds directives and queries at 1024 dimensions, and the global stack creates the vector index at that width, whatever this says. Remove it from cdk.json. An index created at another width never fit Mission's vectors; docs/UPGRADING.md (mission_memory.dimensions is retired) says how to recreate it.
+```
+
+Remove the key from `cdk.json`.
+At 1024, the shipped value, the deployed stacks do not change.
+If your `cdk.json` set another width, the index was created at that width and Mission got no memory from it, and deploying this release leaves the index as it is: the custom resource that creates the index makes no call on an update.
+To get memory working, recreate the table:
+
+1. Set `mission_memory.enabled` to `false` and deploy the global stack (`gco stacks deploy <project>-global`).
+   CloudFormation deletes the `<project>-mission-memory` table and every item in it.
+2. Set `mission_memory.enabled` back to `true` and deploy the global stack again; the new index is 1024 wide.
+3. Run `gco mission memory backfill` to write memory again from the Final_Reports under `~/.gco/missions`.
+
+### `cluster_observability.grafana.admin_user` is retired
+
+Since the release after v9.4.0.
+
+Nothing passed `cluster_observability.grafana.admin_user` to Grafana, and Grafana creates its admin account only on its first start, when its database on the persistent volume is empty, so the key never changed the real admin.
+A `cdk.json` that still has the key, as the one v9.4.0 shipped does, validates with this warning:
+
+```text
+cluster_observability.grafana.admin_user is deprecated and ignored: it was never applied: nothing passes it to Grafana, which creates its admin account from the chart's Secret (user admin) the first time it starts on an empty database. Remove it from cdk.json; 'gco monitoring users list' shows the real Grafana users.
+```
+
+Remove the key from `cdk.json`; the deployed stacks do not change.
+The admin account is `admin`, as the chart creates it, and `gco monitoring users list`, which reads the Grafana Secret, shows the real users.
+`gco monitoring status` prints the block as `cdk.json` has it, so it shows the key until you remove it; the defaults it prints for a `cdk.json` without the block, and the block `gco monitoring enable` writes into one, no longer carry it.
+The `--admin-user` option of `gco monitoring users list`, `add` and `remove` is unchanged.
 
 ### API calls need an IAM permission
 

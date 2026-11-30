@@ -1851,7 +1851,6 @@ its defaults, so a partial one keeps the rest:
   "enabled": true,
   "grafana": {
     "persistence_size": "10Gi",
-    "admin_user": "admin",
     "admin_password_rotation_schedule": "0 4 1 * *"
   },
   "prometheus": {"persistence_size": "50Gi", "retention": "15d"},
@@ -1865,7 +1864,7 @@ its defaults, so a partial one keeps the rest:
 | `enabled` | `true` | JSON boolean. Installs kube-prometheus-stack on every regional cluster. `false` also turns off OpenCost, the cost reports and MLflow. `gco monitoring enable` and `disable` set it |
 | `grafana.persistence_size` | `10Gi` | Grafana's EBS volume, which holds its user database and dashboards |
 | `grafana.admin_password_rotation_schedule` | `0 4 1 * *` | Five-field cron of the CronJob that rotates Grafana's generated admin password (see [Admin credential rotation](MONITORING.md#admin-credential-rotation)) |
-| `grafana.admin_user` | `admin` | Not passed to Grafana, so it does not set the admin login. The chart writes the login to the `kube-prometheus-stack-grafana` Secret, where `gco monitoring users` reads it |
+| `grafana.admin_user` | — | Retired: `cdk synth` warns and ignores it. Nothing ever passed it to Grafana, which creates its admin account only on its first start. The admin account is `admin`, as the chart creates it, and `gco monitoring users list`, which reads the Grafana Secret, shows the real users |
 | `prometheus.persistence_size` | `50Gi` | The Prometheus TSDB's EBS volume |
 | `prometheus.retention` | `15d` | How long Prometheus keeps samples, a non-empty duration string |
 | `alertmanager.enabled` | `true` | JSON boolean. Deploys Alertmanager |
@@ -2673,7 +2672,6 @@ who runs missions against the deployment. It is on by default:
 "mission_memory": {
   "enabled": true,
   "retention_days": 365,
-  "dimensions": 1024,
   "distance_function": "COSINE",
   "top_k": 3
 }
@@ -2682,14 +2680,14 @@ who runs missions against the deployment. It is on by default:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `enabled` | `true` | JSON boolean. `false` removes the table and its index from the global stack, and CloudFormation deletes the table with the memories in it |
-| `dimensions` | `1024` | Vector width of the index, 1-4096, fixed when the index is created. Mission embeds directives at 1024 dimensions whatever this key says, so another width gives an index its vectors do not fit |
 | `distance_function` | `COSINE` | `COSINE`, `DOT_PRODUCT` or `EUCLIDEAN`: the index's similarity metric, fixed when the index is created |
-| `retention_days` | `365` | Positive integer. Not read: Mission gives every memory a 365-day DynamoDB TTL whatever this key says |
-| `top_k` | `3` | Positive integer. Not read: the engine adds the 3 most similar past missions to its sampling prompt whatever this key says |
+| `retention_days` | `365` | Positive integer. The DynamoDB TTL, in days, of each memory item Mission writes; items already written keep theirs |
+| `top_k` | `3` | Positive integer. How many similar past missions a search returns when it does not ask for a count: the engine's sampling prompt, `gco mission memory search` without `--top-k`, and the `mission_memory_search` tool without `top_k` |
+| `dimensions` | — | Retired: `cdk synth` warns and ignores it. The index is 1024 dimensions wide, the width Mission embeds directives and queries at, whatever this says |
 
-Changing `dimensions` or `distance_function` after the index exists means
-deleting and recreating the index. The embedding model is
-`bedrock.embedding_model_id`; see [Bedrock Model Selection](#bedrock-model-selection).
+The global stack publishes `top_k` and `retention_days` as SSM parameters, and Mission reads them there, so a change takes effect when you deploy the global stack; see [Mission memory](MISSION.md#mission-memory).
+Changing `distance_function` after the index exists means deleting and recreating the index.
+The embedding model is `bedrock.embedding_model_id`; see [Bedrock Model Selection](#bedrock-model-selection).
 
 ## Infrastructure Version Constants
 
@@ -2896,13 +2894,8 @@ set both the Mission and the capacity-advisor model, is now
 file, Mission sampling and the capacity advisor stop with these rename
 instructions when they read their defaults, instead of ignoring the key.
 
-The embedding key carries a **one-way-door coupling**: the mission-memory
-vector index is created with `mission_memory.dimensions` (default 1024,
-matching Titan Text Embeddings V2's default width), that width is immutable
-after index creation, and query vectors must come from the same model at the
-same width or similarity results are meaningless. Changing the embedding
-model therefore means recreating the index and re-embedding stored items
-(`gco mission memory backfill`) — think once before repointing it.
+The embedding key carries a **one-way-door coupling**: Mission asks the model for 1024-dimension vectors (Titan Text Embeddings V2's default width), the mission-memory vector index is created at that width, which is immutable after index creation, and query vectors must come from the same model as the stored ones or similarity results are meaningless.
+A replacement model must therefore support 1024-dimension output, and changing the model means recreating the index and re-embedding stored items (`gco mission memory backfill`), so think once before repointing it.
 `tests/test_default_bedrock_model_consistency.py` guards the resolver,
 per-consumer accessors, package-data declaration, inference-profile shape,
 reasoning translation, and captured fixture.
@@ -3057,10 +3050,13 @@ instead of failing halfway through a deploy.
   they survive a destroy, and `gco images init` applies its own lifecycle
   policy), `api_gateway.regional_api_enabled` (callers reach the global
   API and every regional bridge with their own `execute-api:Invoke`
-  permission), and `analytics_environment.studio.user_profile_name_prefix`
+  permission), `analytics_environment.studio.user_profile_name_prefix`
   (never applied; each Studio user profile is named after its Cognito
-  username). A deprecated key set to `null` draws no warning, since CDK drops
-  `null` context values.
+  username), `mission_memory.dimensions` (Mission embeds at 1024 dimensions
+  and the index is created at that width, whatever it says), and
+  `cluster_observability.grafana.admin_user` (never passed to Grafana; the
+  admin account is `admin`). A deprecated key set to `null` draws no warning,
+  since CDK drops `null` context values.
 - The per-Region overlays (`fsx_lustre_regions`, `pcs_regions`,
   `hyperpod_regions`) are keyed by Region name. A name that is not an AWS
   Region fails; a real Region that is not in `deployment_regions.regional`
