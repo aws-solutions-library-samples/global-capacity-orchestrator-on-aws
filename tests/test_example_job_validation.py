@@ -1246,7 +1246,9 @@ class TestVectorDemoCorpusDriver:
 def _fake_repo(tmp_path: Path) -> Path:
     """A directory that satisfies repository_root() without touching git."""
     root = tmp_path / "checkout"
-    root.mkdir()
+    (root / "gco").mkdir(parents=True)
+    (root / "gco" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("", encoding="utf-8")
     (root / ".git").mkdir()
     (root / "cdk.json").write_text("{}", encoding="utf-8")
     return root

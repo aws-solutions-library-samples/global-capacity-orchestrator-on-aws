@@ -179,7 +179,7 @@ def upgrade(  # noqa: C901 - predates the complexity limit
 ) -> None:
     """Upgrade this GCO deployment to the latest tagged release.
 
-    Runs inside a git checkout of the repository and, in one pass:
+    Runs from the root of a git checkout of the repository and, in one pass:
 
     \b
       1. fetches the release tags and checks out the latest vMAJOR.MINOR.PATCH

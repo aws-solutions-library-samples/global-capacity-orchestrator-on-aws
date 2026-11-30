@@ -9831,7 +9831,7 @@ afterwards) is in [UPGRADING.md](UPGRADING.md); read it before the first run.
 
 #### `gco upgrade`
 
-Runs inside a git checkout of the repository and:
+Runs from the root of a git checkout of the repository and:
 
 1. fetches the release tags from the git remote and checks out the highest
    `vMAJOR.MINOR.PATCH` (or the tag named with `--ref`) as a detached HEAD.

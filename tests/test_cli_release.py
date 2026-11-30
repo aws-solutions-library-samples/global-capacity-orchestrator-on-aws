@@ -1,6 +1,6 @@
 """`gco release validate` — the no-prompt wrapper around the live-validation
 harness. Every subprocess is faked (git derivations answer canned
-SHA/branch/toplevel; the harness launch is captured, never executed) so the
+SHA/branch; the harness launch is captured, never executed) so the
 suite is hermetic on detached-HEAD CI checkouts. Covers the consent gates
 (missing `--i-understand-this-deploys-and-destroys-infrastructure`, malformed
 account, deploy without `--confirm-kms-key-deletion`, `--resume` without
@@ -13,7 +13,9 @@ failure modes. Also `gco release validate-upgrade`, the same wrapper around the
 upgrade harness: its consent and KMS gates (every action past `prepare` implies
 deploy), resume and empty-action refusals, the derived harness argv with the
 `~/gco-upgrade-validation-reports/<run-id>` default, forwarded
-`--base-ref`/`--resume`/`--protected-stack`, and exit-code propagation.
+`--base-ref`/`--resume`/`--protected-stack`, and exit-code propagation. Both
+run from the working directory, which must hold cdk.json, app.py, the gco
+package, scripts/ and .git.
 
 The command is a no-prompt wrapper around the live-validation harness: it
 derives commit/branch/run-id/report-dir, demands unambiguous consent flags,
@@ -43,13 +45,22 @@ from cli.commands.release_cmd import release
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+def _make_checkout_root(root: Path) -> Path:
+    """``root`` as a GCO git checkout's root: cdk.json beside app.py, gco/, scripts/ and .git."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "cdk.json").write_text("{}")
+    (root / "app.py").write_text("")
+    for directory in ("gco", "scripts", ".git"):
+        (root / directory).mkdir()
+    (root / "gco" / "__init__.py").write_text("")
+    return root
+
+
 class FakeProcesses:
     """Route git calls to canned answers and capture the harness launch."""
 
     def __init__(self, tmp_path: Path, harness_returncode: int = 0):
-        self.repo_root = tmp_path
-        (tmp_path / "cdk.json").write_text("{}")
-        (tmp_path / "scripts").mkdir()
+        self.repo_root = _make_checkout_root(tmp_path).resolve()
         self.harness_calls: list[dict] = []
         self.harness_returncode = harness_returncode
 
@@ -57,7 +68,6 @@ class FakeProcesses:
         if command[0] != "git":  # pragma: no cover - defensive
             raise AssertionError(f"the harness runs through _run_harness, not {command}")
         outputs = {
-            ("rev-parse", "--show-toplevel"): str(self.repo_root),
             ("rev-parse", "HEAD"): "a" * 40,
             ("symbolic-ref", "--short", "HEAD"): "test/floci-integration",
         }
@@ -73,6 +83,7 @@ class FakeProcesses:
     def install(self, monkeypatch) -> FakeProcesses:
         monkeypatch.setattr("cli.commands.release_cmd.subprocess.run", self)
         monkeypatch.setattr("cli.commands.release_cmd._run_harness", self.run_harness)
+        monkeypatch.chdir(self.repo_root)
         return self
 
 
@@ -397,23 +408,49 @@ class TestKubernetesVersionPassThrough:
 
 
 class TestRepoRootValidation:
-    def test_refuses_a_non_gco_checkout(self, tmp_path, monkeypatch):
-        bare = tmp_path / "bare"
-        bare.mkdir()
+    """The checkout is the working directory, which must be a GCO git checkout's root."""
 
-        def fake_run(command, **kwargs):
-            assert command[0] == "git"
-            return subprocess.CompletedProcess(command, 0, stdout=str(bare) + "\n", stderr="")
-
-        monkeypatch.setattr("cli.commands.release_cmd.subprocess.run", fake_run)
+    @pytest.mark.parametrize(
+        "missing", ["cdk.json", "app.py", "gco/__init__.py", "scripts", ".git", "everything"]
+    )
+    def test_refuses_a_directory_that_is_not_a_checkouts_root(self, missing, tmp_path, monkeypatch):
+        root = tmp_path / "bare"
+        if missing == "everything":
+            root.mkdir()
+        elif (_make_checkout_root(root) / missing).is_dir():
+            (root / missing).rmdir()
+        else:
+            (root / missing).unlink()
+        monkeypatch.chdir(root)
+        monkeypatch.setattr(
+            "cli.commands.release_cmd.subprocess.run",
+            lambda command, **kwargs: pytest.fail(f"ran {command}"),
+        )
         result = _invoke(*BASE)
-        assert result.exit_code != 0
-        assert "not a GCO checkout" in result.output
+        assert result.exit_code == 1
+        assert result.output == (
+            f"Error: {root.resolve()} is not the root of a GCO git checkout (cdk.json, app.py, "
+            "gco/, scripts/ and .git); run from the checkout's root\n"
+        )
+
+    def test_a_cdk_app_of_its_own_inside_a_checkout_is_not_the_checkout(
+        self, tmp_path, monkeypatch
+    ):
+        """Such as .github/oidc_provider: git's top level used to stand in for it."""
+        own = _make_checkout_root(tmp_path / "checkout") / ".github" / "oidc_provider"
+        own.mkdir(parents=True)
+        (own / "cdk.json").write_text("{}")
+        (own / "app.py").write_text("")
+        monkeypatch.chdir(own)
+        result = _invoke(*BASE)
+        assert result.exit_code == 1
+        assert f"{own.resolve()} is not the root of a GCO git checkout" in result.output
 
     def test_git_failure_is_reported_not_raised(self, tmp_path, monkeypatch):
         def fake_run(command, **kwargs):
             return subprocess.CompletedProcess(command, 128, stdout="", stderr="fatal: not a repo")
 
+        monkeypatch.chdir(_make_checkout_root(tmp_path / "checkout"))
         monkeypatch.setattr("cli.commands.release_cmd.subprocess.run", fake_run)
         result = _invoke(*BASE)
         assert result.exit_code != 0
@@ -790,6 +827,10 @@ def test_ctrl_c_on_gco_release_validate_waits_for_the_harness_cleanup(tmp_path):
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "__main__.py").write_text(_FAKE_HARNESS, encoding="utf-8")
     (checkout / "cdk.json").write_text("{}", encoding="utf-8")
+    (checkout / "app.py").write_text("", encoding="utf-8")
+    # The gco package marks a checkout's root, and `python -m` imports it from
+    # the working directory first, so it is this checkout's own.
+    (checkout / "gco").symlink_to(REPO_ROOT / "gco", target_is_directory=True)
     git = ["git", "-C", str(checkout)]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "checkout", "-q", "-b", "test/interrupts"], check=True)

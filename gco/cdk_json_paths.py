@@ -12,8 +12,11 @@ root to run from. The rule is here:
   so an unrelated project's ``cdk.json`` higher up does not count.
 - :func:`enclosing_checkout_root`: the checkout a directory without a
   ``cdk.json`` is below, and :func:`run_from_checkout_root`, the one-line
-  refusal. ``gco``'s group callback applies it
-  (``cli.config.refuse_below_checkout_root``).
+  refusal. ``gco``'s group callback (``cli.config.refuse_below_checkout_root``),
+  ``gco upgrade`` (``cli.upgrade.find_checkout_root``) and the release
+  harnesses (``scripts/live_release_validation/cli_args.py``) apply it;
+  ``gco release`` and ``gco examples`` (``cli/commands/release_cmd.py``)
+  validate the working directory's checkout.
 
 Two lookups are shared here:
 

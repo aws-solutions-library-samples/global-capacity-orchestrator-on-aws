@@ -57,7 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "identifiers; post only a sanitized summary publicly."
         ),
     )
-    parser.add_argument("--repo-root", help="GCO checkout (default: current Git root)")
+    parser.add_argument("--repo-root", help="GCO checkout's root (default: the working directory)")
     parser.add_argument(
         "--expected-account",
         default=os.environ.get("GCO_LIVE_EXPECTED_ACCOUNT"),

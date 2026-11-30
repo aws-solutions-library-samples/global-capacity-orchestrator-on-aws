@@ -1,34 +1,40 @@
 """Argument helpers shared by the validation harness CLIs.
 
-Used by ``scripts.live_release_validation.__main__`` and
+Used by ``scripts.live_release_validation.__main__``,
+``scripts.upgrade_validation.__main__`` and
 ``scripts.example_job_validation.__main__``. Lives outside ``__main__`` so
-the sibling harness never imports another package's entrypoint module.
+the sibling harnesses never import another package's entrypoint module.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 from pathlib import Path
+
+from gco.cdk_json_paths import enclosing_checkout_root, is_checkout_root, run_from_checkout_root
 
 
 def repository_root(value: str | None) -> Path:
-    """Resolve and sanity-check the GCO checkout root."""
+    """Resolve and sanity-check the GCO checkout root: ``--repo-root``, else the working directory.
+
+    The root holds ``.git`` beside the files that mark a GCO checkout's root
+    (:func:`gco.cdk_json_paths.is_checkout_root`). As ``gco`` does, the
+    default refuses a working directory below a checkout's root and names
+    the root to run from; an explicit ``--repo-root`` is used as given.
+    """
     if value:
         root = Path(value).expanduser().resolve()
     else:
-        result = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            raise ValueError("Run from a Git checkout or pass --repo-root")
-        root = Path(result.stdout.strip()).resolve()
-    if not (root / ".git").exists() or not (root / "cdk.json").is_file():
-        raise ValueError(f"Not a GCO repository root: {root}")
+        root = Path.cwd().resolve()
+        enclosing = enclosing_checkout_root(root)
+        if enclosing is not None:
+            raise ValueError(
+                f"{run_from_checkout_root(root, enclosing, 'the harness')} Or pass --repo-root."
+            )
+    if not (root / ".git").exists() or not is_checkout_root(root):
+        hint = "" if value else "; run from a GCO checkout's root or pass --repo-root"
+        raise ValueError(f"Not a GCO repository root: {root}{hint}")
     return root
 
 

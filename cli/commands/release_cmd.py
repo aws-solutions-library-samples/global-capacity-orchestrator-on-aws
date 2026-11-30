@@ -51,6 +51,7 @@ from typing import Any, NoReturn
 
 import click
 
+from gco.cdk_json_paths import is_checkout_root
 from gco.eks_capabilities_config import EKS_CAPABILITY_TYPES
 
 from .._image_reference import immutable_sha256_digest
@@ -102,11 +103,19 @@ def _run_git(repo_root: Path | None, *args: str) -> str:
 
 
 def _repo_root() -> Path:
-    root = Path(_run_git(None, "rev-parse", "--show-toplevel"))
-    if not (root / "cdk.json").is_file() or not (root / "scripts").is_dir():
+    """The checkout the harness validates: the working directory, a GCO git checkout's root.
+
+    It holds the files that mark a GCO checkout's root
+    (:func:`gco.cdk_json_paths.is_checkout_root`), ``scripts/`` and ``.git``.
+    ``gco`` has already refused a working directory below a checkout's root
+    (:func:`cli.config.refuse_below_checkout_root`), and a directory with a
+    cdk.json of its own inside a checkout is not the checkout.
+    """
+    root = Path.cwd().resolve()
+    if not (is_checkout_root(root) and (root / "scripts").is_dir() and (root / ".git").exists()):
         _fail(
-            f"{root} is not a GCO checkout (cdk.json or scripts/ missing); "
-            "run from inside the repository"
+            f"{root} is not the root of a GCO git checkout (cdk.json, app.py, gco/, scripts/ "
+            "and .git); run from the checkout's root"
         )
     return root
 

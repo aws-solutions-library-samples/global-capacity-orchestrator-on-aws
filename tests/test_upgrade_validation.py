@@ -147,6 +147,10 @@ def repo(tmp_path: Path) -> Repo:
     root.mkdir()
     _git(root, "init", "--quiet", "-b", "main")
     (root / "cdk.json").write_text(_cdk_json(), encoding="utf-8")
+    # With cdk.json, what marks a GCO checkout's root (gco.cdk_json_paths).
+    (root / "app.py").write_text("", encoding="utf-8")
+    (root / "gco").mkdir()
+    (root / "gco" / "__init__.py").write_text("", encoding="utf-8")
     (root / "requirements-lock.txt").write_text("boto3==1.40.0\n", encoding="utf-8")
     (root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
     _git(root, "add", "-A")

@@ -2463,46 +2463,76 @@ class TestArtifactIo:
 
 
 def _fake_repo(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
+    """``root`` as a GCO git checkout's root: cdk.json beside app.py, the gco package and .git."""
+    (root / "gco").mkdir(parents=True, exist_ok=True)
+    (root / "gco" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("", encoding="utf-8")
     (root / ".git").mkdir(exist_ok=True)
     _write_cdk_json(root)
     return root
 
 
 class TestCliArgs:
-    def test_repository_root_accepts_an_explicit_checkout(self, tmp_path: Path) -> None:
+    def test_repository_root_accepts_an_explicit_checkout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """From anywhere, a subdirectory of another checkout included."""
         root = _fake_repo(tmp_path / "checkout")
+        elsewhere = _fake_repo(tmp_path / "other") / "docs"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
 
         assert cli_args.repository_root(str(root)) == root.resolve()
 
-    def test_repository_root_discovers_the_git_toplevel(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_repository_root_defaults_to_the_working_directory(
+        self, value: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         root = _fake_repo(tmp_path / "checkout")
-        completed = subprocess.CompletedProcess(["git"], 0, stdout=f"{root}\n", stderr="")
+        monkeypatch.chdir(root)
 
-        with patch.object(cli_args.subprocess, "run", return_value=completed) as run:
-            assert cli_args.repository_root(None) == root.resolve()
+        assert cli_args.repository_root(value) == root.resolve()
 
-        run.assert_called_once_with(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=False,
+    def test_repository_root_below_a_checkouts_root_names_the_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """As gco does; git's top level used to stand in for the working directory."""
+        root = _fake_repo(tmp_path / "checkout").resolve()
+        (root / "docs").mkdir()
+        monkeypatch.chdir(root / "docs")
+
+        with pytest.raises(ValueError, match="is inside the GCO checkout at") as raised:
+            cli_args.repository_root(None)
+        assert str(raised.value) == (
+            f"{root / 'docs'} is inside the GCO checkout at {root}; run the harness from "
+            f"{root}, where its cdk.json is. Or pass --repo-root."
         )
 
-    def test_repository_root_requires_a_git_checkout(self) -> None:
-        completed = subprocess.CompletedProcess(["git"], 128, stdout="", stderr="fatal")
+    def test_repository_root_outside_a_checkout_says_where_to_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
 
-        with (
-            patch.object(cli_args.subprocess, "run", return_value=completed),
-            pytest.raises(ValueError, match="Run from a Git checkout or pass --repo-root"),
-        ):
-            cli_args.repository_root("")
+        with pytest.raises(ValueError, match="Not a GCO repository root") as raised:
+            cli_args.repository_root(None)
+        assert str(raised.value) == (
+            f"Not a GCO repository root: {tmp_path.resolve()}; run from a GCO checkout's root "
+            "or pass --repo-root"
+        )
 
-    def test_repository_root_requires_git_and_cdk_json(self, tmp_path: Path) -> None:
-        (tmp_path / ".git").mkdir()
+    @pytest.mark.parametrize("missing", [".git", "cdk.json", "app.py", "gco/__init__.py"])
+    def test_repository_root_requires_git_beside_a_checkouts_root(
+        self, missing: str, tmp_path: Path
+    ) -> None:
+        root = _fake_repo(tmp_path / "checkout")
+        if missing == ".git":
+            (root / missing).rmdir()
+        else:
+            (root / missing).unlink()
 
-        with pytest.raises(ValueError, match="Not a GCO repository root"):
-            cli_args.repository_root(str(tmp_path))
+        with pytest.raises(ValueError, match="Not a GCO repository root") as raised:
+            cli_args.repository_root(str(root))
+        assert str(raised.value) == f"Not a GCO repository root: {root.resolve()}"
 
     def test_split_csv_names_dedupes_and_requires_a_name(self) -> None:
         assert cli_args.split_csv_names(" api, sqs ,api,, ") == ("api", "sqs")
@@ -2762,8 +2792,7 @@ class TestMainSettings:
         match: str,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        (tmp_path / ".git").mkdir()
-        _write_cdk_json(tmp_path, cdk_payload)
+        _write_cdk_json(_fake_repo(tmp_path), cdk_payload)
 
         with pytest.raises(SystemExit):
             self._settings(

@@ -211,23 +211,51 @@ def release_repo(tmp_path: Path) -> Path:
     return root
 
 
-def test_find_checkout_root_walks_up_to_cdk_json_and_git(release_repo: Path) -> None:
-    nested = release_repo / "docs" / "deep"
+def _git_checkout_root(root: Path) -> Path:
+    """``root`` as the root of a GCO git checkout: cdk.json, app.py, the gco package and .git."""
+    (root / "gco").mkdir(parents=True)
+    (root / "gco" / "__init__.py").write_text("")
+    (root / "app.py").write_text("")
+    (root / "cdk.json").write_text("{}")
+    (root / ".git").mkdir()
+    return root
+
+
+def test_find_checkout_root_is_the_checkouts_root(tmp_path: Path) -> None:
+    root = _git_checkout_root(tmp_path / "checkout")
+    assert engine.find_checkout_root(root) == root.resolve()
+
+
+def test_find_checkout_root_below_the_root_names_it(tmp_path: Path) -> None:
+    """As every gco command does; it used to walk up to the root."""
+    root = _git_checkout_root(tmp_path / "checkout").resolve()
+    nested = root / "docs" / "deep"
     nested.mkdir(parents=True)
-    assert engine.find_checkout_root(nested) == release_repo.resolve()
+    with pytest.raises(UpgradeError) as raised:
+        engine.find_checkout_root(nested)
+    assert str(raised.value) == (
+        f"{nested} is inside the GCO checkout at {root}; run gco from {root}, where its "
+        "cdk.json is."
+    )
 
 
-def test_find_checkout_root_refuses_a_non_checkout(tmp_path: Path) -> None:
-    (tmp_path / "cdk.json").write_text("{}")  # cdk.json without .git is an installed copy
-    with pytest.raises(UpgradeError, match="must run inside a git checkout"):
-        engine.find_checkout_root(tmp_path)
+@pytest.mark.parametrize("missing", [".git", "cdk.json", "app.py", "gco/__init__.py"])
+def test_find_checkout_root_refuses_a_non_checkout(missing: str, tmp_path: Path) -> None:
+    """cdk.json without .git is an installed copy; without app.py and gco, another project."""
+    root = _git_checkout_root(tmp_path / "checkout")
+    target = root / missing
+    if target.is_dir():
+        target.rmdir()
+    else:
+        target.unlink()
+    with pytest.raises(UpgradeError, match="must run from the root of a git checkout"):
+        engine.find_checkout_root(root)
 
 
-def test_find_checkout_root_defaults_to_the_working_directory(
-    release_repo: Path, monkeypatch
-) -> None:
-    monkeypatch.chdir(release_repo)
-    assert engine.find_checkout_root() == release_repo.resolve()
+def test_find_checkout_root_defaults_to_the_working_directory(tmp_path: Path, monkeypatch) -> None:
+    root = _git_checkout_root(tmp_path / "checkout")
+    monkeypatch.chdir(root)
+    assert engine.find_checkout_root() == root.resolve()
 
 
 def test_inspect_checkout_reports_tag_version_and_local_changes(release_repo: Path) -> None:
