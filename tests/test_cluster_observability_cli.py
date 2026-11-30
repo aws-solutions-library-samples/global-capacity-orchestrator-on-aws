@@ -282,6 +282,21 @@ class TestToggleCommands:
         assert result.exit_code == 0, result.output
         assert captured == {"enabled": False}
 
+    def test_disable_warns_that_mlflow_and_its_run_metadata_go_too(
+        self, runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """MLflow runs only while observability does, and its metadata volume goes with it."""
+        monkeypatch.setattr(
+            "cli.stacks.update_cluster_observability_config",
+            lambda settings: pytest.fail("cdk.json was edited"),
+        )
+        result = runner.invoke(cli, ["monitoring", "disable"], input="n\n")
+        assert result.exit_code == 1, result.output
+        assert (
+            "Prometheus/Grafana/Alertmanager, the MLflow tracking server and their EBS "
+            "volumes are removed on next deploy (MLflow's run artifacts in S3 stay)."
+        ) in result.output
+
 
 # ---------------------------------------------------------------------------
 # gco monitoring open
