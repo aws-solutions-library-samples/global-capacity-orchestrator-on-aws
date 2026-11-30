@@ -669,6 +669,7 @@ cluster_observability.grafana.admin_user is deprecated and ignored: it was never
 Remove the key from `cdk.json`; the deployed stacks do not change.
 The admin account is `admin`, as the chart creates it, and `gco monitoring users list`, which reads the Grafana Secret, shows the real users.
 `gco monitoring status` prints the block as `cdk.json` has it, so it shows the key until you remove it; the defaults it prints for a `cdk.json` without the block, and the block `gco monitoring enable` writes into one, no longer carry it.
+They carry the `mlflow` sub-block now (`enabled: true`, `persistence_size: 10Gi`), which they lacked although the deployment installs MLflow by default.
 The `--admin-user` option of `gco monitoring users list`, `add` and `remove` is unchanged.
 
 ### API calls need an IAM permission
