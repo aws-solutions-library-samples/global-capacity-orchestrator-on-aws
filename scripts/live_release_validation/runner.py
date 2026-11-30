@@ -21,6 +21,7 @@ from cli.stacks import StackManager
 
 from .actions import action_final_inventory, destroy_deployment
 from .aws_session import ThrottleResilientSession, WafPatientApiClient
+from .console import RunConsole
 from .models import (
     ActionFailure,
     ActionResult,
@@ -217,6 +218,10 @@ class LiveValidationRunner:
         self._identity_verified = False
         self._received_signal: int | None = None
         self._previous_signal_handlers: dict[int, Any] = {}
+        #: Set once run() reaches its cleanup: a SIGHUP no longer interrupts.
+        self._cleanup_started = False
+        #: The run's standard output and standard error (see console.py).
+        self._console = RunConsole(settings.report_dir)
         #: The run's scratch directory (``TMPDIR`` for the CDK children) while ``run()`` is active.
         self._scratch_dir: Path | None = None
         #: The guaranteed post-run inventory when it ran *after* the
@@ -281,6 +286,18 @@ class LiveValidationRunner:
             self._scratch_dir = None
 
     def _handle_signal(self, signum: int, _frame: Any) -> None:
+        if signum == getattr(signal, "SIGHUP", None):
+            # The terminal is gone: what the run and the commands it starts
+            # from now on write goes to the console log instead.
+            self._console.hangup()
+            # A closing terminal sends SIGHUP twice, once from the shell and
+            # once from the system as the shell exits, and gco release
+            # validate passes both on. A hangup starts the cleanup but never
+            # stops it, and ignoring the rest also spares every command
+            # started from now on the second one.
+            signal.signal(signum, signal.SIG_IGN)
+            if self._received_signal is not None or self._cleanup_started:
+                return
         self._received_signal = signum
         raise _LiveValidationSignal(signum)
 
@@ -647,6 +664,7 @@ class LiveValidationRunner:
         interrupted = False
         interrupt_exit_code: int | None = None
         try:
+            self._console.install()
             self._install_signal_handlers()
             self._enter_run_scratch()
             try:
@@ -673,6 +691,10 @@ class LiveValidationRunner:
                     traceback.format_exception(type(exc), exc, exc.__traceback__)
                 )
             finally:
+                self._cleanup_started = True
+                # A terminal that closed without a SIGHUP reaching the run: its
+                # output moves before the cleanup starts any command.
+                self._console.check()
                 try:
                     if self.checkpoint.deployment_attempted:
                         # Always reconcile exact target-stack absence on resume, even
@@ -721,6 +743,11 @@ class LiveValidationRunner:
                     self.report.status = "failed"
                 else:
                     self.report.status = self._successful_status()
+                # The report names the console log when the run's output went there.
+                self._console.check()
+                console_log = self._console.record()
+                if console_log is not None:
+                    self.report.cleanup["console_log"] = console_log
                 self.report.ended_at = utc_now()
                 json_path, markdown_path = self._write_report()
                 print(f"JSON report: {json_path}")
@@ -728,6 +755,7 @@ class LiveValidationRunner:
         finally:
             self._restore_signal_handlers()
             self._leave_run_scratch()
+            self._console.uninstall()
             os.chdir(self._previous_cwd)
 
         if interrupt_exit_code is not None:

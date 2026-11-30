@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import errno
 import json
 import os
 import re
@@ -1012,8 +1013,8 @@ class TestRunnerGuaranteedCleanup:
 
     @pytest.mark.parametrize(
         "interruption",
-        [KeyboardInterrupt(), runner._LiveValidationSignal(signal.SIGHUP)],
-        ids=["keyboard-interrupt", "sighup"],
+        [KeyboardInterrupt(), runner._LiveValidationSignal(signal.SIGTERM)],
+        ids=["keyboard-interrupt", "sigterm"],
     )
     def test_final_inventory_interruptions_propagate(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interruption: BaseException
@@ -1342,21 +1343,101 @@ class TestRunnerRun:
         with patch.object(
             runner,
             "destroy_deployment",
-            side_effect=runner._LiveValidationSignal(signal.SIGHUP),
+            side_effect=runner._LiveValidationSignal(signal.SIGTERM),
+        ):
+            exit_code = instance.run()
+
+        assert exit_code == 128 + signal.SIGTERM
+        assert instance.report.status == "interrupted"
+        assert instance.report.fatal_error == "SIGTERM: validation interrupted during cleanup"
+        assert instance.report.cleanup == {
+            "needed": True,
+            "completed": False,
+            "runner_error": "_LiveValidationSignal: Received SIGTERM",
+            "workload_cleanup_attempts": [],
+            "attempts": [{"sequence": 1}],
+            "retained_cleanup_attempts": [],
+        }
+
+    def test_a_hangup_tears_down_although_the_terminal_hangs_up_again(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        default_termination_signals: None,
+    ) -> None:
+        """The terminal closes during an action: two SIGHUPs, the second during the teardown."""
+        holder: dict[str, runner.LiveValidationRunner] = {}
+        moved = {"path": "report/console-after-hangup.log", "streams": []}
+
+        def interrupted(ctx: RunContext) -> dict[str, Any]:
+            holder["instance"]._handle_signal(signal.SIGHUP, None)
+            raise AssertionError("signal handler must interrupt the action")
+
+        def teardown(ctx: RunContext) -> dict[str, Any]:
+            assert holder["instance"]._handle_signal(signal.SIGHUP, None) is None
+            return {"needed": True}
+
+        instance = _build_runner(
+            tmp_path, monkeypatch, registry=_fake_registry({"topology": interrupted})
+        )
+        holder["instance"] = instance
+        recording = _RecordingConsole(record=moved)
+        instance._console = recording  # type: ignore[assignment]
+
+        with (
+            patch.object(runner, "destroy_deployment", side_effect=teardown),
+            patch.object(runner, "action_final_inventory", return_value={"summary": {}}),
         ):
             exit_code = instance.run()
 
         assert exit_code == 128 + signal.SIGHUP
         assert instance.report.status == "interrupted"
-        assert instance.report.fatal_error == "SIGHUP: validation interrupted during cleanup"
-        assert instance.report.cleanup == {
-            "needed": True,
-            "completed": False,
-            "runner_error": "_LiveValidationSignal: Received SIGHUP",
-            "workload_cleanup_attempts": [],
-            "attempts": [{"sequence": 1}],
-            "retained_cleanup_attempts": [],
-        }
+        assert instance.report.fatal_error == (
+            "SIGHUP: validation interrupted; controlled cleanup started"
+        )
+        assert instance.report.cleanup["completed"] is True
+        assert instance.report.cleanup["console_log"] == moved
+        # The console is watched for the whole run and checked before the
+        # cleanup starts a command and before the report is written.
+        assert recording.calls == [
+            "install",
+            "hangup",
+            "check",
+            "hangup",
+            "check",
+            "record",
+            "uninstall",
+        ]
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_DFL
+        report, markdown = self._reports(instance)
+        assert report["cleanup"]["console_log"] == moved
+        assert "console-after-hangup.log" in markdown
+
+    def test_the_report_names_the_console_log_when_nothing_was_deployed(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        default_termination_signals: None,
+    ) -> None:
+        holder: dict[str, runner.LiveValidationRunner] = {}
+        moved = {"path": "report/console-after-hangup.log", "streams": []}
+
+        def interrupted(ctx: RunContext) -> dict[str, Any]:
+            holder["instance"]._handle_signal(signal.SIGHUP, None)
+            raise AssertionError("signal handler must interrupt the action")
+
+        instance = _build_runner(
+            tmp_path, monkeypatch, registry=_fake_registry({"baseline": interrupted})
+        )
+        holder["instance"] = instance
+        instance._console = _RecordingConsole(record=moved)  # type: ignore[assignment]
+
+        with patch.object(runner, "destroy_deployment") as destroy:
+            exit_code = instance.run()
+
+        assert exit_code == 128 + signal.SIGHUP
+        destroy.assert_not_called()
+        assert instance.report.cleanup == {"needed": False, "console_log": moved}
 
     def test_keyboard_interrupt_during_cleanup_exits_130(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1454,6 +1535,64 @@ class TestSignalPlumbing:
             instance._restore_signal_handlers()
 
         fake_signal.signal.assert_called_once_with(signal.SIGTERM, signal.SIG_DFL)
+
+    def test_a_hangup_moves_the_console_starts_the_cleanup_and_ignores_the_next_one(
+        self, default_termination_signals: None
+    ) -> None:
+        """A closing terminal sends SIGHUP twice; the second must not stop the teardown."""
+        instance = object.__new__(runner.LiveValidationRunner)
+        instance._console = _RecordingConsole()
+        instance._received_signal = None
+        instance._cleanup_started = False
+
+        with pytest.raises(runner._LiveValidationSignal, match="Received SIGHUP"):
+            instance._handle_signal(signal.SIGHUP, None)
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+        assert instance._received_signal == signal.SIGHUP
+
+        assert instance._handle_signal(signal.SIGHUP, None) is None
+        assert instance._console.calls == ["hangup", "hangup"]
+        # SIGTERM still stops the teardown.
+        with pytest.raises(runner._LiveValidationSignal, match="Received SIGTERM"):
+            instance._handle_signal(signal.SIGTERM, None)
+
+    def test_a_hangup_during_the_cleanup_lets_it_finish(
+        self, default_termination_signals: None
+    ) -> None:
+        instance = object.__new__(runner.LiveValidationRunner)
+        instance._console = _RecordingConsole()
+        instance._received_signal = None
+        instance._cleanup_started = True
+
+        assert instance._handle_signal(signal.SIGHUP, None) is None
+
+        assert instance._received_signal is None
+        assert instance._console.calls == ["hangup"]
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+
+
+class _RecordingConsole:
+    """A ``RunConsole`` stand-in: it records the runner's calls and returns ``record``."""
+
+    def __init__(self, record: dict[str, Any] | None = None) -> None:
+        self.calls: list[str] = []
+        self._record = record
+
+    def install(self) -> None:
+        self.calls.append("install")
+
+    def uninstall(self) -> None:
+        self.calls.append("uninstall")
+
+    def hangup(self) -> None:
+        self.calls.append("hangup")
+
+    def check(self) -> None:
+        self.calls.append("check")
+
+    def record(self) -> dict[str, Any] | None:
+        self.calls.append("record")
+        return self._record
 
 
 @pytest.fixture
@@ -2492,6 +2631,81 @@ class TestArtifactIo:
             "unrelated.txt",
         ]
         assert target.read_text(encoding="utf-8") == '{"generation": 1}'
+
+    def test_private_append_creates_an_owner_only_log_and_appends_to_it(
+        self, tmp_path: Path
+    ) -> None:
+        directory = self._private_dir(tmp_path)
+        log = directory / artifact_io.CONSOLE_LOG_FILENAME
+        previous_umask = os.umask(0o277)
+        try:
+            first = artifact_io.open_private_append(log)
+        finally:
+            os.umask(previous_umask)
+        try:
+            os.write(first, b"one\n")
+            assert not os.get_inheritable(first)
+            assert os.get_blocking(first)
+        finally:
+            os.close(first)
+        second = artifact_io.open_private_append(log)
+        try:
+            os.write(second, b"two\n")
+        finally:
+            os.close(second)
+
+        assert log.read_text(encoding="utf-8") == "one\ntwo\n"
+        assert stat.S_IMODE(log.stat().st_mode) == 0o600
+        # A resumed run accepts the log beside its reports.
+        artifact_io.ensure_private_run_directory(directory, directory / "checkpoint.json")
+
+    def test_private_append_refuses_a_loose_file_and_closes_it(self, tmp_path: Path) -> None:
+        directory = self._private_dir(tmp_path)
+        log = self._private_file(directory, artifact_io.CONSOLE_LOG_FILENAME)
+        # Deliberately loose: the production check must reject it.
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
+        os.chmod(log, 0o644)
+        closed: list[int] = []
+        real_close = os.close
+
+        def tracked_close(descriptor: int) -> None:
+            closed.append(descriptor)
+            real_close(descriptor)
+
+        with (
+            patch.object(artifact_io.os, "close", side_effect=tracked_close),
+            pytest.raises(PermissionError, match="must have mode 0600"),
+        ):
+            artifact_io.open_private_append(log)
+        assert len(closed) == 2, "both the pinned directory and the file descriptor close"
+
+    # O_NOFOLLOW refuses the link; O_NONBLOCK makes a FIFO without a reader
+    # fail instead of waiting for one.
+    @pytest.mark.parametrize(("kind", "code"), [("symlink", errno.ELOOP), ("fifo", errno.ENXIO)])
+    def test_private_append_refuses_a_link_or_fifo_without_waiting(
+        self, tmp_path: Path, kind: str, code: int
+    ) -> None:
+        directory = self._private_dir(tmp_path)
+        log = directory / artifact_io.CONSOLE_LOG_FILENAME
+        if kind == "symlink":
+            target = self._private_file(directory, "checkpoint.json")
+            log.symlink_to(target)
+        else:
+            os.mkfifo(log, 0o600)
+
+        with pytest.raises(OSError, match=re.escape(os.strerror(code))):
+            artifact_io.open_private_append(log)
+
+    def test_private_append_needs_directory_descriptors(self, tmp_path: Path) -> None:
+        directory = self._private_dir(tmp_path)
+
+        with (
+            patch.object(artifact_io, "os", _WindowsLikeOs()),
+            pytest.raises(RuntimeError, match="needs POSIX directory descriptors"),
+        ):
+            artifact_io.open_private_append(directory / artifact_io.CONSOLE_LOG_FILENAME)
+
+        assert list(directory.iterdir()) == []
 
     def test_run_directory_tolerates_in_flight_temporaries_only(self, tmp_path: Path) -> None:
         directory = self._private_dir(tmp_path)

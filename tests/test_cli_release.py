@@ -739,6 +739,21 @@ class TestHarnessInterrupts:
         assert "still running 0.5 seconds after the interrupt" in notice
         assert "waiting up to 5 minutes" in notice
 
+    def test_a_hangup_past_the_timeout_is_followed_by_sigterm(self, tmp_path, stray_signals):
+        """A harness ignores SIGHUP once one has arrived, so SIGTERM stops the teardown."""
+        command, log = self._harness(tmp_path, "until-second")
+        sender = _signal_self_after(log, "ready", signal.SIGHUP)
+
+        assert self._run(command, tmp_path, interrupt_timeout=0.5) == 128 + signal.SIGHUP
+        sender.join()
+        assert _lines(log) == [
+            "ready",
+            "signal SIGHUP",
+            "cleanup started",
+            "signal SIGTERM",
+            "report written",
+        ]
+
     def test_a_harness_that_never_exits_is_killed_with_the_resume_hint(
         self, tmp_path, stray_signals, capsys
     ):

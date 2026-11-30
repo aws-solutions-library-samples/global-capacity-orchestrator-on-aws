@@ -26,7 +26,8 @@ guide: how the code is organized and where a new check belongs.
 | `registry.py` | The ordered action registry: names, descriptions, dependencies, handlers. Single source of truth for `--actions`. |
 | `runner.py` | Executes selected actions, checkpoints after each, and guarantees cleanup + reporting once runtime construction succeeds; bootstrap failures report cleanup blocked with an exact recovery command (`write_startup_failure_report`, which the example and upgrade entry points use too). |
 | `models.py` | Main `RunSettings`, `RunCheckpoint`, `RunContext`, `ActionResult`, and `ValidationReport` types. |
-| `artifact_io.py` | Owner-only report/checkpoint directory validation (the reports, the checkpoint, the isolated `kubeconfig`, and the run's own `model-repositories/` directory are the only entries a resume accepts) and atomic text writes. |
+| `artifact_io.py` | Owner-only report/checkpoint directory validation (the reports, the checkpoint, the isolated `kubeconfig`, `console-after-hangup.log`, and the run's own `model-repositories/` directory are the only entries a resume accepts), atomic text writes, and the owner-only append the console log uses. |
+| `console.py` | `RunConsole`: moves the run's standard output and standard error to `console-after-hangup.log` in the report directory once its terminal is gone (see [How a run executes](#how-a-run-executes)). |
 | `inference_contract.py` | Strict vLLM/SGLang/Triton request, structured-decision (`/v1/systemone`), probe, endpoint, and resume-identity helpers used by main `RunSettings`. |
 | `actions/` | One module per action. This is the "test case" layer. |
 | `checks/` | Reusable validation helpers (polling, waiting, payload validation) shared by actions. |
@@ -258,6 +259,12 @@ both.
 Before anything else, `__main__.py` (and the upgrade and example harnesses' entry points) points standard input at `/dev/null` with `cli_args.redirect_stdin_to_devnull`.
 Nothing a run does may read standard input: every command it starts inherits it, and a terminal there is revoked when it closes, after which no Python child can start.
 A command that needs input gets it through a pipe (`subprocess.run(..., input=...)`).
+
+`runner.py` installs its `SIGTERM` and `SIGHUP` handlers for `run()` only, and leaves a signal that was ignored at startup ignored (`nohup` ignores `SIGHUP`).
+The first `SIGHUP` makes the harness ignore `SIGHUP` from then on, it and the commands it starts, because a closing terminal sends two and the second must not stop the teardown the first started; one that arrives once the cleanup has begun does not interrupt it.
+`console.py`'s `RunConsole` watches file descriptors 1 and 2 for the run: on `SIGHUP` it points those that were a terminal at `console-after-hangup.log` in the report directory with `dup2` (opened with `artifact_io.open_private_append`, mode 0600), and at any time it moves an output that a write fails on with `EIO`, `ENXIO`, `EBADF` or `EPIPE`, or a pipe that `poll` finds without a reader.
+It replaces `sys.stdout` and `sys.stderr`, when they are the interpreter's own, with streams whose failed write moves the descriptor and is made again in the log, so the runner's and the stack manager's prints never raise inside the cleanup, and every command started afterwards inherits the log.
+The runner checks both outputs before the cleanup and before the report, and records the move in the report's `cleanup.console_log`.
 
 `runner.py` resolves the requested actions (expanding dependencies), then for
 each one in registry order:

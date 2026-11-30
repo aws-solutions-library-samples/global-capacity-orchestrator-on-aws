@@ -89,6 +89,9 @@ regardless.
 
 The harness's standard input is `/dev/null`, for it and every command it runs, so the commands its cleanup starts still run after the terminal the run was launched from has closed.
 Start a live run with its output redirected to a file, as [Live Release Validation](LIVE_RELEASE_VALIDATION.md#run-the-script-locally) explains: writing to a closed terminal fails.
+The harness shares that guide's runner, so a run whose terminal closes anyway behaves as it says.
+`SIGHUP`, or a write that fails as on a closed terminal, moves its output to `console-after-hangup.log` in the report directory, which the report's `cleanup.console_log` names, and a second `SIGHUP` never stops the teardown.
+Under `nohup`, `SIGHUP` stays ignored, while `SIGTERM` and Ctrl-C still start the cleanup.
 
 Per-run enablement is **derived from the selection**: examples that need
 off-by-default charts thread `helm_enabled_overrides` (`argocd`,

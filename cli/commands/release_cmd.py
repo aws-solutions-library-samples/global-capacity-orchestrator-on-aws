@@ -135,6 +135,15 @@ def _notice(message: str) -> None:
         click.echo(f"gco: {message}", err=True)
 
 
+def _stop_teardown_signal(first: int) -> int:
+    """The signal that stops the teardown ``first`` started: ``first`` again, SIGTERM after SIGHUP.
+
+    A harness ignores SIGHUP once one has arrived: a closing terminal sends
+    two, and the second must not stop the teardown the first started.
+    """
+    return signal.SIGTERM if first == getattr(signal, "SIGHUP", None) else first
+
+
 def _signal_harness(process: subprocess.Popen[bytes], signum: int) -> None:
     """Send ``signum`` to the harness's process group, as a terminal would."""
     # killpg raises ProcessLookupError, or PermissionError on macOS when only
@@ -174,7 +183,8 @@ def _run_harness(
     it. A signal ignored when the command started (``nohup`` ignores SIGHUP)
     stays ignored and is not passed on. The wait after the first interrupt is
     bounded: ``interrupt_timeout`` seconds later the harness is interrupted
-    once more, and ``report_timeout`` seconds after that it is killed.
+    once more (with SIGTERM when the first was SIGHUP, which never stops a
+    teardown), and ``report_timeout`` seconds after that it is killed.
     ``resume_hint`` tells the operator how to finish the teardown then.
 
     The harness's standard input is ``/dev/null``: it reads none, and a
@@ -222,7 +232,7 @@ def _run_harness(
                 _notice(f"the validation harness did not exit, so it was killed. {resume_hint}")
                 return _exit_status(process.wait())
             if kill_at is None and stop_cleanup_at is not None and now >= stop_cleanup_at:
-                _signal_harness(process, received[0])
+                _signal_harness(process, _stop_teardown_signal(received[0]))
                 kill_at = now + report_timeout
                 _notice(
                     "the validation harness is still running "

@@ -278,12 +278,13 @@ Argo CD and Crossplane are Helm charts now, not capabilities: prove them with th
 
 Do not close the terminal merely because a validation action fails.
 The runner records the failure, then continues through its same-process cleanup path and writes the final report.
-`SIGTERM`, `SIGHUP`, and keyboard interruption also route through controlled cleanup when the process is still able to run: the first one tears down what the run deployed and writes the report, and a second one stops the teardown but still writes the report.
+`SIGTERM`, `SIGHUP`, and keyboard interruption also route through controlled cleanup when the process is still able to run: the first one tears down what the run deployed and writes the report, and a second Ctrl-C or `SIGTERM` stops the teardown but still writes the report.
+A `SIGHUP` never stops the teardown: a closing terminal sends it twice, once from its shell and once from the system, so after the first one the harness ignores `SIGHUP`, and so does every command it starts from then on, and a `SIGHUP` that arrives once the cleanup has begun leaves it running.
 A signal that was ignored when the harness started stays ignored: under `nohup`, `SIGHUP` leaves the run going, while `SIGTERM` and Ctrl-C still start the controlled cleanup.
 
 `gco release validate` runs the harness in its own session and passes each Ctrl-C, `SIGTERM` or `SIGHUP` it receives on to the harness exactly once, then waits for the cleanup.
 It used to let the terminal interrupt both processes and then kill the harness 0.25 seconds into its cleanup, which left the deployment up and wrote no report.
-The wait is bounded: 6 hours after the first interrupt the command interrupts the harness again, which stops the teardown and writes the report, and 5 minutes after that it kills the harness and prints the `--resume` command that finishes the teardown.
+The wait is bounded: 6 hours after the first interrupt the command interrupts the harness again (with `SIGTERM` when the first interrupt was `SIGHUP`), which stops the teardown and writes the report, and 5 minutes after that it kills the harness and prints the `--resume` command that finishes the teardown.
 The command exits with the harness's status, 130 after Ctrl-C (128 plus the signal number).
 A signal that was ignored when the command started, such as `SIGHUP` under `nohup`, stays ignored.
 
@@ -292,7 +293,12 @@ Every command the harness runs inherits its standard input, and a terminal there
 A run whose terminal closed during `destroy` lost every AWS CLI call its cleanup made afterwards, those that remove the bastion's IAM role and instance profile included.
 
 A full run takes hours, so start it with both output streams redirected to a file outside the checkout (the preflight requires a clean worktree), for example `gco release validate ... > "$REPORT_DIR.log" 2>&1`.
-Output left on a terminal goes with it: once the terminal is closed, writing to it fails, for the harness and for every command it starts.
+Output left on a terminal goes with it: once the terminal is closed, writing to it fails with `EIO`, and on macOS no Python program can start with it as its output.
+The harness's own `[fail]` line and the stack manager's progress lines then raised inside the cleanup, which recorded the cleanup as failed or stopped it, and the deployment stayed up.
+So when the harness receives `SIGHUP`, it points standard output and standard error (file descriptors 1 and 2) that were a terminal at `console-after-hangup.log` in the report directory, appended to with mode 0600 like the other report files, and carries on.
+It does the same at any time for an output that a write fails on as on a closed terminal or a pipe without a reader (`EIO`, `ENXIO`, `EBADF` or `EPIPE`), and checks both outputs before the cleanup starts and before the report is written.
+What the harness and every command it starts afterwards print goes to the log, and the report's `cleanup.console_log` names the file and, for each output it took over, when and why.
+A command already running when the terminal closed keeps the terminal it started with.
 Standard input needs no redirection.
 To keep `gco release validate` running after its terminal closes, start it under `nohup`; otherwise the terminal's `SIGHUP` reaches the harness and starts the controlled cleanup above.
 
