@@ -173,9 +173,9 @@ def in_cluster_lookup_config() -> Config:
     last for up to ``AUTH_CACHE_MAX_STALE_SECONDS`` and then answers 503, the
     monitor leaves the cold tier out), so a call gives up after three attempts
     (standard mode) with 3-second connect and 10-second read timeouts instead
-    of botocore's 60-second timeouts. The middleware reads the keys on the
-    event loop, in the request that finds them expired, so while it waits the
-    service answers no other request.
+    of botocore's 60-second timeouts. The middleware reads the keys in a
+    thread of its own, and every authenticated request that arrives while it
+    reads waits for the read.
     """
     return Config(
         connect_timeout=3,

@@ -24,7 +24,7 @@
     "cli/upgrade.py::run_stack_cycle": "0e3c84380869ab9c52eba712ed7d8e56d577c6ac1c7b7e957eee226a105361da",
     "gco/services/api_routes/inference_proxy.py::_proxy": "3086c17957c24f079f1e93106ae31c99c4fb754d2fcceabaad9df2107aba5c59",
     "gco/services/api_routes/inference_proxy.py::_resolve_upstream": "f3111ac3d35788efeccd4a49634790bfd53d827c701d071e63e576d0b2206f06",
-    "gco/services/auth_middleware.py::AuthenticationMiddleware.dispatch": "6b42891e698bf3c9a20ee6bf255011cb13a2c16f1c702ff609242ecfadf9067a",
+    "gco/services/auth_middleware.py::AuthenticationMiddleware.dispatch": "376f116ce13a899dab3ceed678025907274e7bfdfdac5e0386e8ba0b1328c495",
     "gco/services/central_queue_worker.py::process_queued_jobs_once": "190b81b2d1ad5102090dfff8d8c795e15a1697e18590b1a8a19f1807f1df9731",
     "gco/services/central_queue_worker.py::reconcile_active_jobs_once": "20a76ebae222e0ed141c3727ec9b6fb09b150272fe33a8ec5c3b3d0afbd1b148",
     "gco/services/health_monitor.py::HealthMonitor.get_health_status": "76f86ecf46ca0ddb17c368a4681a0e545bec70ea43196981b94dd853c853b819",

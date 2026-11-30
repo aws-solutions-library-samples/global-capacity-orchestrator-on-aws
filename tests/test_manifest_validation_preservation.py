@@ -517,7 +517,7 @@ class TestAuthEnvelopePreservation:
     def test_valid_signature_accepted(self, app_with_middleware):
         """A fresh envelope signed by a cached key is accepted."""
         with patch(
-            "gco.services.auth_middleware.get_valid_tokens",
+            "gco.services.auth_middleware.get_valid_tokens_async",
             return_value={"valid-key"},
         ):
             client = TestClient(app_with_middleware, raise_server_exceptions=False)
@@ -530,7 +530,7 @@ class TestAuthEnvelopePreservation:
     def test_signature_from_unknown_key_returns_403(self, app_with_middleware):
         """A fresh envelope signed by an unknown key still gets 403."""
         with patch(
-            "gco.services.auth_middleware.get_valid_tokens",
+            "gco.services.auth_middleware.get_valid_tokens_async",
             return_value={"valid-key"},
         ):
             client = TestClient(app_with_middleware, raise_server_exceptions=False)
@@ -543,7 +543,7 @@ class TestAuthEnvelopePreservation:
     def test_missing_signature_returns_403(self, app_with_middleware):
         """Requests without an envelope still get 403."""
         with patch(
-            "gco.services.auth_middleware.get_valid_tokens",
+            "gco.services.auth_middleware.get_valid_tokens_async",
             return_value={"valid-key"},
         ):
             client = TestClient(app_with_middleware, raise_server_exceptions=False)
@@ -558,7 +558,7 @@ class TestAuthEnvelopePreservation:
                 {"AUTH_SECRET_ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:test"},
             ),
             patch(
-                "gco.services.auth_middleware.get_valid_tokens",
+                "gco.services.auth_middleware.get_valid_tokens_async",
                 return_value={"secret-token"},
             ),
         ):
@@ -574,7 +574,7 @@ class TestAuthEnvelopePreservation:
                 {"AUTH_SECRET_ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:test"},
             ),
             patch(
-                "gco.services.auth_middleware.get_valid_tokens",
+                "gco.services.auth_middleware.get_valid_tokens_async",
                 return_value={"secret-token"},
             ),
         ):
@@ -590,7 +590,7 @@ class TestAuthEnvelopePreservation:
                 {"AUTH_SECRET_ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:test"},
             ),
             patch(
-                "gco.services.auth_middleware.get_valid_tokens",
+                "gco.services.auth_middleware.get_valid_tokens_async",
                 return_value={"secret-token"},
             ),
         ):
@@ -606,7 +606,7 @@ class TestAuthEnvelopePreservation:
                 {"AUTH_SECRET_ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:test"},
             ),
             patch(
-                "gco.services.auth_middleware.get_valid_tokens",
+                "gco.services.auth_middleware.get_valid_tokens_async",
                 return_value={"secret-token"},
             ),
         ):
@@ -617,7 +617,7 @@ class TestAuthEnvelopePreservation:
     def test_cached_rotation_keys_sign_distinct_requests(self, app_with_middleware):
         """Either cached rotation key can authenticate its own unique envelope."""
         with patch(
-            "gco.services.auth_middleware.get_valid_tokens",
+            "gco.services.auth_middleware.get_valid_tokens_async",
             return_value={"key-a", "key-b"},
         ):
             client = TestClient(app_with_middleware)

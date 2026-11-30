@@ -9,7 +9,7 @@ The HTTP applications are `health_api.py`, `manifest_api.py`, `inference_api.py`
 |------|-------------|
 | `__init__.py` | Package marker for the service modules; runtime entry points import concrete modules directly. |
 | `api_shared.py` | Shared Pydantic response models, pagination helpers, and API error utilities. |
-| `auth_middleware.py` | Validates short-lived HMAC request envelopes, including timestamp, nonce, method, target, and body digest; a signature or digest header that is not 64 lowercase hex characters is a 403 before any comparison. |
+| `auth_middleware.py` | Validates short-lived HMAC request envelopes, including timestamp, nonce, method, target, and body digest; a signature or digest header that is not 64 lowercase hex characters is a 403 before any comparison. The signing keys are re-read from Secrets Manager in a thread of their own, one read at a time, which the requests that arrive meanwhile wait for while the event loop keeps serving; a failed read is retried `AUTH_CACHE_RETRY_SECONDS` after it ended. |
 | `aws_ssm.py` | Shared required/optional read and existence-check helpers for SSM Parameter Store. |
 | `central_queue_worker.py` | Lease-fenced worker that claims global queue records and adopts or creates deterministic Kubernetes Jobs. |
 | `cost_api.py` | Internal FastAPI surface and scheduled reporting loop for the cost-monitor Deployment; traced as `cost-monitor`, and its lifespan stops the scheduled reporter and flushes spans at shutdown. |
