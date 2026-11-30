@@ -101,6 +101,13 @@ _XAI_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature"})
 _MOONSHOT_RESTRICTED_SAMPLING_MODELS = frozenset({"moonshotai.kimi-k3"})
 _MOONSHOT_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature"})
 BEDROCK_READ_TIMEOUT_SECONDS = 3600
+#: Width of every mission-memory vector. Mission asks the embedding model
+#: (``bedrock.embedding_model_id``) for vectors this wide, both for the
+#: directives it stores and for the queries it searches with, and the global
+#: stack creates the ``directive-embedding-index`` at this width. A DynamoDB
+#: vector index cannot change width after creation, so the value is fixed
+#: rather than configurable. 1024 is Titan Text Embeddings V2's default width.
+MISSION_MEMORY_EMBEDDING_DIMENSIONS = 1024
 _DISTRIBUTION_NAME = "gco-cli"
 _SOURCE_ROOT = Path(__file__).resolve().parent.parent
 _SOURCE_CDK_JSON = _SOURCE_ROOT / "cdk.json"
@@ -415,9 +422,11 @@ def get_default_embedding_model_id(cdk_json_path: Path | None = None) -> str:
     different model families, and validation is equally independent — a
     malformed generation ``generation_reasoning`` block cannot fail this accessor.
 
-    The model's output dimensionality is a one-way door: the vector index is
-    created with ``mission_memory.dimensions`` and query vectors must come
-    from the same model at the same width, or search results are meaningless.
+    Mission asks the model for vectors of
+    :data:`MISSION_MEMORY_EMBEDDING_DIMENSIONS`, the width the vector index is
+    created at, so the model must support that width. Query vectors must also
+    come from the same model as the stored ones, or search results are
+    meaningless.
     Path selection and trust boundaries match
     :func:`get_default_bedrock_configuration`.
     """
@@ -782,6 +791,7 @@ __all__ = [
     "BEDROCK_FTU_REMEDIATION",
     "BEDROCK_READ_TIMEOUT_SECONDS",
     "BEDROCK_TRUNCATION_REMEDIATION",
+    "MISSION_MEMORY_EMBEDDING_DIMENSIONS",
     "BedrockDefaultConfiguration",
     "BedrockFTUFormNotAcceptedError",
     "BedrockModelConfigurationError",

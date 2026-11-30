@@ -1,14 +1,16 @@
 """Tests for the `mission_memory.*` config getters and validation in
 gco/config/config_loader.py — shipped defaults (feature ON), cdk.json/code
-default agreement, partial-override merging, and every validation error path
-including the one-way-door `dimensions` / `distance_function` fields.
+default agreement, partial-override merging, every validation error path
+including the one-way-door `distance_function`, and the retired `dimensions`
+key: any value warns, passes through unread and never fails validation.
 
 Tests for gco/config/config_loader.py mission-memory config block. Covers the
 shipped defaults (feature ON — resolved design decision: memory is cheap and
 silently missing recall is the worse failure mode), partial override merging,
 and every validation error path, with special attention to the one-way-door
-fields (dimensions, distance_function) that cannot be corrected after the
-vector index exists.
+field (distance_function) that cannot be corrected after the vector index
+exists. ``dimensions`` is retired: Mission embeds at one width, so the key
+had one working value.
 """
 
 import re
@@ -16,7 +18,17 @@ import re
 import aws_cdk as cdk
 import pytest
 
-from gco.config.config_loader import ConfigLoader, ConfigValidationError
+from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS
+from gco.config.config_loader import DEPRECATED_BLOCK_KEYS, ConfigLoader, ConfigValidationError
+
+#: What the loader says about a cdk.json that still sets mission_memory.dimensions.
+_RETIRED_DIMENSIONS_WARNING = (
+    "mission_memory.dimensions is deprecated and ignored: Mission embeds directives and "
+    "queries at 1024 dimensions, and the global stack creates the vector index at that width, "
+    "whatever this says. Remove it from cdk.json. An index created at another width never fit "
+    "Mission's vectors; docs/UPGRADING.md (mission_memory.dimensions is retired) says how to "
+    "recreate it."
+)
 
 
 def _loader(valid_cdk_context, mission_memory=None):
@@ -34,7 +46,6 @@ class TestDefaults:
         assert cfg == {
             "enabled": True,
             "retention_days": 365,
-            "dimensions": 1024,
             "distance_function": "COSINE",
             "top_k": 3,
         }
@@ -62,7 +73,6 @@ class TestOverrides:
         cfg = _loader(valid_cdk_context, {"top_k": 5}).get_mission_memory_config()
         assert cfg["top_k"] == 5
         assert cfg["enabled"] is True
-        assert cfg["dimensions"] == 1024
         assert cfg["distance_function"] == "COSINE"
         assert cfg["retention_days"] == 365
 
@@ -72,9 +82,28 @@ class TestOverrides:
         ).get_mission_memory_config()
         assert cfg["distance_function"] == "EUCLIDEAN"
 
-    def test_max_dimensions_accepted(self, valid_cdk_context):
-        cfg = _loader(valid_cdk_context, {"dimensions": 4096}).get_mission_memory_config()
-        assert cfg["dimensions"] == 4096
+
+class TestRetiredDimensions:
+    @pytest.mark.parametrize("value", [1024, 512, 4096, 5000, 0, "1024", True])
+    def test_any_value_warns_and_never_fails(self, valid_cdk_context, value):
+        # Earlier releases rejected 0, 5000, "1024" and True; a retired key is
+        # not validated, so none of them can stop a synth now.
+        loader = _loader(valid_cdk_context, {"dimensions": value})
+        assert _RETIRED_DIMENSIONS_WARNING in loader.warnings
+        # Passed through as written, like every deprecated key; nothing reads
+        # it (tests/test_mission_memory_stack.py pins the index at 1024).
+        assert loader.get_mission_memory_config()["dimensions"] == value
+
+    def test_the_warning_names_the_width_mission_embeds_at(self):
+        # The loader writes the width out (gco upgrade loads it next to the
+        # previous release's gco.bedrock, which lacks the constant), so this
+        # keeps the two equal.
+        advice = DEPRECATED_BLOCK_KEYS["mission_memory.dimensions"]
+        assert f" at {MISSION_MEMORY_EMBEDDING_DIMENSIONS} dimensions," in advice
+
+    def test_a_block_without_it_draws_no_warning(self, valid_cdk_context):
+        warnings = _loader(valid_cdk_context, {"enabled": True}).warnings
+        assert not any(w.startswith("mission_memory.") for w in warnings)
 
 
 class TestValidationErrors:
@@ -87,15 +116,6 @@ class TestValidationErrors:
     def test_positive_int_fields(self, valid_cdk_context, field, bad):
         with pytest.raises(ConfigValidationError, match=f"mission_memory.{field}"):
             _loader(valid_cdk_context, {field: bad})
-
-    @pytest.mark.parametrize("bad", [0, -1, 4097, "1024", True])
-    def test_dimensions_bounds(self, valid_cdk_context, bad):
-        with pytest.raises(ConfigValidationError, match=re.escape("mission_memory.dimensions")):
-            _loader(valid_cdk_context, {"dimensions": bad})
-
-    def test_dimensions_error_names_the_one_way_door(self, valid_cdk_context):
-        with pytest.raises(ConfigValidationError, match="one-way door"):
-            _loader(valid_cdk_context, {"dimensions": 5000})
 
     @pytest.mark.parametrize("bad", ["cosine", "L2", "", 3])
     def test_distance_function_membership(self, valid_cdk_context, bad):

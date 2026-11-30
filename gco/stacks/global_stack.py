@@ -33,6 +33,7 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
+from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS
 from gco.config.config_loader import ConfigLoader, read_block_flag
 from gco.stacks.constants import (
     LAMBDA_PYTHON_RUNTIME,
@@ -781,7 +782,9 @@ class GCOGlobalStack(Stack):
 
         project_name = self.config.get_project_name()
         memory_config = self.config.get_mission_memory_config()
-        dimensions = int(memory_config["dimensions"])
+        # The width Mission embeds at, not a setting: cdk.json's retired
+        # mission_memory.dimensions is ignored.
+        dimensions = MISSION_MEMORY_EMBEDDING_DIMENSIONS
         distance_function = str(memory_config["distance_function"])
         index_name = "directive-embedding-index"
 

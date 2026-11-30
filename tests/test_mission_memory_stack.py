@@ -38,6 +38,7 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk import assertions
 
+from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS
 from gco.stacks.global_stack import GCOGlobalStack
 from gco_mcp.mission import memory
 from tests.test_regional_stack import MockConfigLoader
@@ -53,7 +54,6 @@ class _EnabledConfig(MockConfigLoader):
         return {
             "enabled": True,
             "retention_days": 365,
-            "dimensions": 1024,
             "distance_function": "COSINE",
             "top_k": 3,
         }
@@ -124,7 +124,7 @@ class TestMissionMemoryEnabled:
         # three required members below.
         assert spec["IndexName"] == "directive-embedding-index"
         assert spec["VectorAttribute"] == {"AttributeName": "directive_embedding"}
-        assert spec["Dimensions"] == 1024
+        assert spec["Dimensions"] == MISSION_MEMORY_EMBEDDING_DIMENSIONS == 1024
         assert spec["DistanceFunction"] == "COSINE"
         assert spec["SearchSchema"] == [
             {"AttributeName": "final_verdict", "SearchSchemaElementType": "INLINE_FILTER"}
@@ -140,6 +140,17 @@ class TestMissionMemoryEnabled:
             "iteration_count",
             "completed_at",
         }
+
+    def test_a_retired_dimensions_key_does_not_change_the_index_width(self):
+        # mission_memory.dimensions is deprecated and passed through unread: an
+        # index at any other width would not fit the vectors Mission sends.
+        class _RetiredKey(_EnabledConfig):
+            def get_mission_memory_config(self):
+                return {**super().get_mission_memory_config(), "dimensions": 512}
+
+        custom = _index_custom_resources(_synth(_RetiredKey()))
+        create = json.loads(_resolve_joins(next(iter(custom.values()))["Properties"]["Create"]))
+        assert create["parameters"]["VectorIndexUpdates"][0]["Create"]["Dimensions"] == 1024
 
     def test_no_index_delete_call_so_teardown_cannot_deadlock(self):
         """Teardown must NOT delete the vector index.

@@ -44,6 +44,7 @@ from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from botocore.exceptions import NoCredentialsError
 
 from gco.bedrock import (
+    MISSION_MEMORY_EMBEDDING_DIMENSIONS,
     BedrockFTUFormNotAcceptedError,
     get_default_embedding_model_id,
 )
@@ -52,7 +53,6 @@ from gco_mcp.mission import embeddings as embeddings_module
 from gco_mcp.mission import memory as memory_module
 from gco_mcp.mission.embeddings import EmbeddingError, embed_text
 from gco_mcp.mission.memory import (
-    DEFAULT_DIMENSIONS,
     DEFAULT_RETENTION_DAYS,
     DEFAULT_TOP_K,
     MEMORY_SCHEMA_VERSION,
@@ -515,9 +515,29 @@ class TestSearchSimilar:
     def test_dimension_mismatch_guard(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = _FakeDynamoClient()
         store = _make_store(client, monkeypatch, vector=[0.1, 0.2], dimensions=3)
-        with pytest.raises(MissionMemoryError, match="does not match"):
+        with pytest.raises(MissionMemoryError, match="does not match") as excinfo:
             store.search_similar("directive")
+        assert "needs an embedding model that returns 3-wide vectors" in str(excinfo.value)
         assert client.search_calls == []
+
+    def test_embeds_at_the_width_the_global_stack_creates_the_index_at(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        requested: list[int | None] = []
+
+        def _embed(text: str, *, model_id: str, dimensions: int | None = None) -> list[float]:
+            requested.append(dimensions)
+            return [0.25] * MISSION_MEMORY_EMBEDDING_DIMENSIONS
+
+        client = _FakeDynamoClient()
+        store = MissionMemoryStore("memory-table", "memory-index", embedding_model_id="m", top_k=1)
+        store._client = client
+        monkeypatch.setattr(memory_module, "embed_text", _embed)
+
+        store.search_similar("directive")
+
+        assert requested == [MISSION_MEMORY_EMBEDDING_DIMENSIONS] == [1024]
+        assert len(client.search_calls[0]["SearchVector"]) == 1024
 
 
 # ---------------------------------------------------------------------------
@@ -831,18 +851,17 @@ class TestDefaultsMirrorConfig:
     ) -> None:
         # A missing settings parameter must behave like a missing cdk.json
         # key, so the fallbacks are the loader's defaults (also the values
-        # Mission used before the global stack published them). The
-        # dimensions default drives the vectors sent to the index the
-        # loader's default creates: drift between the two is the
-        # "meaningless results" failure mode the one-way-door warning is
-        # about, so it fails here.
+        # Mission used before the global stack published them).
         context = {
             key: value for key, value in valid_cdk_context.items() if key != "mission_memory"
         }
         defaults = ConfigLoader.from_context(context).get_mission_memory_config()
-        assert defaults["dimensions"] == DEFAULT_DIMENSIONS
         assert defaults["top_k"] == DEFAULT_TOP_K
         assert defaults["retention_days"] == DEFAULT_RETENTION_DAYS
+        # The vector width is not configuration: the store embeds at the one
+        # width the global stack creates the index at.
+        assert "dimensions" not in defaults
+        assert MissionMemoryStore()._dimensions == MISSION_MEMORY_EMBEDDING_DIMENSIONS
 
 
 # ---------------------------------------------------------------------------

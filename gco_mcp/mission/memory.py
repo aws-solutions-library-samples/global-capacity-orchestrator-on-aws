@@ -55,11 +55,11 @@ surfaces the message.
 
 The runtime defaults below mirror the config loader's ``mission_memory``
 defaults, and ``tests/test_mission_memory_runtime.py`` asserts they
-agree. The ``mission_memory`` block in ``cdk.json`` drives the *deployed
-index* and the settings the global stack publishes;
-:data:`DEFAULT_DIMENSIONS` drives the *vectors sent to the index*. Their
-width is a one-way door: immutable after index creation, and query
-vectors must come from the same model at the same width.
+agree. The vector width has one home,
+:data:`gco.bedrock.MISSION_MEMORY_EMBEDDING_DIMENSIONS`: the global stack
+creates the index at it and the store embeds at it. It is a one-way door:
+immutable after index creation, and query vectors must come from the
+same model at the same width.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from gco.bedrock import get_default_embedding_model_id
+from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS, get_default_embedding_model_id
 
 from . import deployment
 from .embeddings import embed_text
@@ -79,7 +79,6 @@ from .embeddings import embed_text
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "DEFAULT_DIMENSIONS",
     "DEFAULT_RETENTION_DAYS",
     "DEFAULT_TOP_K",
     "MEMORY_SCHEMA_VERSION",
@@ -92,8 +91,6 @@ __all__ = [
 #: session ``SCHEMA_VERSION`` — the two payloads evolve separately.
 MEMORY_SCHEMA_VERSION = "1"
 
-#: Runtime mirror of the ``mission_memory.dimensions`` default.
-DEFAULT_DIMENSIONS = 1024
 #: The ``mission_memory`` settings Mission uses when the global stack does
 #: not publish them (one deployed by an earlier release, which always used
 #: these): the config loader's defaults.
@@ -200,9 +197,9 @@ class MissionMemoryStore:
             ``AWS_REGION``, then the SDK default chain.
         embedding_model_id: Embedding model override; ``None`` resolves
             the checked-in default lazily on first embed.
-        dimensions: Requested embedding width. Must match the deployed
-            index width (one-way door); the default mirrors the
-            ``mission_memory.dimensions`` default in ``cdk.json``.
+        dimensions: Requested embedding width. The default is the width
+            the global stack creates the index at, the only one that fits
+            it (one-way door); tests pass short widths.
         top_k: How many past missions a search returns when its caller
             names no count; ``None`` resolves ``mission_memory.top_k``
             from SSM on the first such search.
@@ -219,7 +216,7 @@ class MissionMemoryStore:
         project_name: str | None = None,
         region: str | None = None,
         embedding_model_id: str | None = None,
-        dimensions: int = DEFAULT_DIMENSIONS,
+        dimensions: int = MISSION_MEMORY_EMBEDDING_DIMENSIONS,
         top_k: int | None = None,
         retention_days: int | None = None,
     ) -> None:
@@ -342,8 +339,9 @@ class MissionMemoryStore:
                 f"embedding width {len(vector)} does not match the configured "
                 f"index width {self._dimensions}; the model "
                 f"{self._resolved_embedding_model_id()!r} ignored the requested "
-                "dimensions — align mission_memory.dimensions with the model's "
-                "output width (both are one-way doors on the deployed index)"
+                "dimensions — mission memory needs an embedding model that "
+                f"returns {self._dimensions}-wide vectors (the deployed index "
+                "cannot change width)"
             )
         return vector
 
