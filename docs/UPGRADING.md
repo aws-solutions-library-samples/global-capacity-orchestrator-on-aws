@@ -1791,6 +1791,7 @@ Since the release after v9.4.0.
 `gco stacks synth` always ran `cdk synth --quiet`: its `--quiet` (`-q`) was on by default and had no off switch, so passing it changed nothing.
 It is now the flag pair `--quiet/--no-quiet`, still on by default, and `-q` keeps working.
 `--no-quiet` runs `cdk synth` without `--quiet` and prints what cdk writes, such as the named stack's template.
+The `stack_synth` MCP tool passes `--no-quiet` for `quiet=False`, so that call now returns this output too; it used to run the same quiet synth as `quiet=True`.
 
 ### Errors the CLI's Python modules raise
 
