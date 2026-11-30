@@ -1237,6 +1237,12 @@ is valid), CI configuration and the release history in `docs/UPGRADING.md`. A
 copy that must keep its tag gets an `ALLOWED` entry, with its reason, in
 `scripts/sync_image_refs.py`.
 
+A reference to a pinned image on a tag that is not a copy of the pin (another
+variant, a shorter release number or none) fails the check as well. `--write`
+cannot move it, because such a tag may name another build on purpose: put it
+on the pinned tag, or give its path an `OTHER_TAGS` entry, with its reason, in
+`scripts/sync_image_refs.py`.
+
 #### Running the Dependency Check Manually
 
 The monthly scan is also wired to `workflow_dispatch`:

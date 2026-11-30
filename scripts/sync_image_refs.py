@@ -3,12 +3,12 @@
 
 ``gco/stacks/default_images.json`` pins each default image (see
 ``gco/stacks/default_images.py``). Code reads the pins. The copies that
-cannot (the YAML examples, the Markdown, the demo and client scripts, and the
-docstrings and help text that show an image) are text, and this script keeps
-them in step::
+cannot (the YAML examples and manifests, the Markdown, the demo and client
+scripts, and the docstrings and help text that show an image) are text, and
+this script keeps them in step::
 
-    python scripts/sync_image_refs.py --check   # list the copies on another tag
-    python scripts/sync_image_refs.py --write   # move them to the pinned tag
+    python scripts/sync_image_refs.py --check   # list what differs from the pins
+    python scripts/sync_image_refs.py --write   # move the copies to the pinned tag
 
 ``tests/test_default_images.py`` runs the check, so a bump without
 ``--write`` fails CI.
@@ -29,14 +29,23 @@ lists, outside the paths in ``ALLOWED``, where:
   ``1.38.0-musl`` (another build) are other images;
 * the release number has at least as many parts as the pin's, in any values:
   ``v0.31.0``, ``v0.10.1.1`` and ``v0.6.1.post1`` are copies of a ``v0.32.0``
-  pin. A shorter one is a floating tag that follows its own release line and
-  is never stale, so ``python:3.14-slim`` is not a copy of ``3.14.9-slim``;
+  pin. A shorter one is a floating tag that follows its own release line, so
+  ``3.14-slim`` is not a copy of ``3.14.9-slim``;
 * the tag is not pinned by digest. Moving the tag of ``<tag>@sha256:...``
-  would break the reference; the dependency scan keeps those digests bound to
-  their tags instead.
+  would break the reference, so a digest pin is a pin of its own (the
+  dependency scan compares the smoke manifests' digests with their tags).
 
 A copy that must keep its tag (history, or a pin of its own) gets an
 ``ALLOWED`` entry with the reason, rather than a spelling that hides it.
+
+Every other reference to a pinned repository outside ``ALLOWED`` that is not
+pinned by digest fails the check as well: one whose tag is another variant,
+or has a shorter release number or none. Such a tag names another build on
+purpose or by mistake (``12.0-base`` beside a ``13.4.3-base-ubuntu24.04`` pin
+is a tag Docker Hub never published), and ``--write`` cannot tell which, so
+it leaves the reference to a person: put it on the pinned tag, or give its
+path an ``OTHER_TAGS`` entry with the reason. Copies in such a path still
+follow their pins.
 """
 
 from __future__ import annotations
@@ -60,11 +69,13 @@ WRITE_COMMAND = "python scripts/sync_image_refs.py --write"
 
 @dataclass(frozen=True)
 class Allowed:
-    """Paths the check leaves alone, and why.
+    """Paths that an ``ALLOWED`` or ``OTHER_TAGS`` entry covers, and why.
 
-    ``glob`` is matched against the repository-relative POSIX path with
+    The check leaves ``ALLOWED`` paths alone, and lets ``OTHER_TAGS`` paths name
+    a pinned image on a tag that is not a copy of its pin. ``glob`` is matched
+    against the repository-relative POSIX path with
     :meth:`pathlib.PurePath.full_match` (``**`` spans directories). With
-    ``images`` empty every pinned image is left alone; otherwise only the
+    ``images`` empty the entry covers every pinned image; otherwise only the
     images it names.
     """
 
@@ -89,6 +100,34 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("**/*.cast", "Recorded terminal sessions."),
     Allowed("docs/UPGRADING.md", "Upgrade notes name the tags of past releases."),
     Allowed(PINS_FILE, "The pins themselves."),
+)
+
+#: The paths that name a pinned image on a tag that is not a copy of its pin
+#: on purpose, each with the images it names that way. Anywhere else outside
+#: ``ALLOWED`` such a reference fails the check.
+OTHER_TAGS: tuple[Allowed, ...] = (
+    Allowed(
+        "docs/TROUBLESHOOTING.md",
+        "Advice that compares the slim and the full Python image by their floating tags.",
+        frozenset({"python"}),
+    ),
+    Allowed(
+        "dockerfiles/**",
+        "The service images' README and rootfs builder name their Python base by the "
+        "tag pattern X.Y.Z-slim; Dependabot moves the Dockerfile's FROM line.",
+        frozenset({"python"}),
+    ),
+    Allowed(
+        "gco/services/api_shared.py",
+        "The job template API's request example, part of the OpenAPI documents the services serve.",
+        frozenset({"pytorch"}),
+    ),
+    Allowed(
+        "docs/openapi/*.json",
+        "Generated from the services' OpenAPI schemas, gco/services/api_shared.py's "
+        "examples among them.",
+        frozenset({"pytorch"}),
+    ),
 )
 
 #: A release number at the start of a tag: ``v0.32.0``, ``3.14.9``,
@@ -146,8 +185,8 @@ def spellings(repository: str) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
-class Copy:
-    """A reference in a file to a pinned image, on the pinned tag or not."""
+class _Reference:
+    """A ``<repository>:<tag>`` reference in a file to a pinned image."""
 
     path: str
     line: int
@@ -155,6 +194,11 @@ class Copy:
     repository: str
     tag: str
     image: DefaultImage
+
+
+@dataclass(frozen=True)
+class Copy(_Reference):
+    """A reference in a file to a pinned image, on the pinned tag or not."""
 
     @property
     def stale(self) -> bool:
@@ -165,8 +209,24 @@ class Copy:
         return f"{self.path}:{self.line}: {self.repository}:{self.tag} (pinned: {self.image.tag})"
 
 
+@dataclass(frozen=True)
+class OtherTag(_Reference):
+    """A reference in a file to a pinned image on a tag that is not a copy of the pin."""
+
+    def __str__(self) -> str:
+        return (
+            f"{self.path}:{self.line}: {self.repository}:{self.tag} "
+            f"(pinned: {self.image.tag}; not a copy of it)"
+        )
+
+
+def _line(text: str, match: re.Match[str]) -> int:
+    """The 1-based line of ``text`` that ``match`` starts on."""
+    return text.count("\n", 0, match.start()) + 1
+
+
 class ReferenceFinder:
-    """Finds the copies of pinned images in a file's text."""
+    """Finds the references to pinned images in a file's text, copies or not."""
 
     def __init__(self, pins: Mapping[str, DefaultImage]) -> None:
         self._images: dict[str, DefaultImage] = {}
@@ -196,8 +256,25 @@ class ReferenceFinder:
             image = self._copy_of(match)
             if image is None or image.name in allowed:
                 continue
-            line = text.count("\n", 0, match.start()) + 1
-            found.append(Copy(path, line, match["repository"], match["tag"], image))
+            found.append(Copy(path, _line(text, match), match["repository"], match["tag"], image))
+        return found
+
+    def other_tags(
+        self, path: str, text: str, allowed: frozenset[str] = frozenset()
+    ) -> list[OtherTag]:
+        """Every reference in ``text`` on a tag that is not a copy of its pin.
+
+        References pinned by digest and those of the images named in
+        ``allowed`` are left out.
+        """
+        found = []
+        for match in self._pattern.finditer(text):
+            image = self._images[match["repository"]]
+            if match["digest"] or image.name in allowed or is_copy(match["tag"], image.tag):
+                continue
+            found.append(
+                OtherTag(path, _line(text, match), match["repository"], match["tag"], image)
+            )
         return found
 
     def fix(self, text: str, allowed: frozenset[str] = frozenset()) -> str:
@@ -212,10 +289,12 @@ class ReferenceFinder:
         return self._pattern.sub(replace, text)
 
 
-def allowed_images(path: str, pins: Iterable[str]) -> frozenset[str]:
-    """The pinned images whose copies in ``path`` the check leaves alone."""
+def allowed_images(
+    path: str, pins: Iterable[str], entries: Iterable[Allowed] | None = None
+) -> frozenset[str]:
+    """The pinned images that ``entries`` (``ALLOWED`` by default) cover in ``path``."""
     names: set[str] = set()
-    for entry in ALLOWED:
+    for entry in ALLOWED if entries is None else entries:
         if PurePosixPath(path).full_match(entry.glob):
             names.update(entry.images or pins)
     return frozenset(names)
@@ -272,6 +351,23 @@ def find_stale_copies(
     return [copy for copy in find_copies(root, pins, paths) if copy.stale]
 
 
+def find_other_tags(
+    root: Path, pins: Mapping[str, DefaultImage], paths: Sequence[str] | None = None
+) -> list[OtherTag]:
+    """Every reference under ``root`` to a pinned image on a tag that is not a copy.
+
+    Reads ``paths`` or every tracked file, and leaves out the images that
+    ``ALLOWED`` or ``OTHER_TAGS`` cover in each.
+    """
+    finder = ReferenceFinder(pins)
+    found = []
+    checked = tracked_files(root) if paths is None else paths
+    for path, text, allowed in _checked_texts(root, checked, pins):
+        other_tags = allowed_images(path, pins, OTHER_TAGS)
+        found.extend(finder.other_tags(path, text, allowed | other_tags))
+    return found
+
+
 def write_pinned_tags(
     root: Path, pins: Mapping[str, DefaultImage], paths: Sequence[str] | None = None
 ) -> dict[str, int]:
@@ -296,16 +392,35 @@ def load_pins() -> Mapping[str, DefaultImage]:
     return DEFAULT_IMAGES
 
 
+def _report_other_tags(other_tags: Sequence[OtherTag]) -> bool:
+    """Print each reference ``--write`` cannot move and what to do; whether there was one."""
+    for other in other_tags:
+        print(other)
+    if other_tags:
+        print(
+            f"\n{len(other_tags)} reference(s) name a default image on a tag that is not a "
+            "copy of its pin (another variant, a shorter release number or none), which "
+            f"{WRITE_COMMAND} cannot move. Put each on the pinned tag, or give its path an "
+            "OTHER_TAGS entry with the reason in scripts/sync_image_refs.py.",
+            file=sys.stderr,
+        )
+    return bool(other_tags)
+
+
 def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--check",
         action="store_true",
-        help="List the copies on another tag and exit 1 if there are any. Writes nothing.",
+        help="List the copies on another tag and the references on a tag that is not a "
+        "copy, and exit 1 if there are any. Writes nothing.",
     )
     mode.add_argument(
-        "--write", action="store_true", help="Move every such copy to its pinned tag."
+        "--write",
+        action="store_true",
+        help="Move every copy on another tag to its pinned tag, then list the references "
+        "it cannot move and exit 1 if there are any.",
     )
     args = parser.parse_args(argv)
     pins = load_pins()
@@ -314,7 +429,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
         for path, count in sorted(updated.items()):
             print(f"{path}: {count} reference(s) moved to the pinned tag")
         print(f"Updated {sum(updated.values())} reference(s) in {len(updated)} file(s).")
-        return 0
+        return 1 if _report_other_tags(find_other_tags(root, pins)) else 0
     stale = find_stale_copies(root, pins)
     for copy in stale:
         print(copy)
@@ -325,6 +440,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
             "scripts/sync_image_refs.py.",
             file=sys.stderr,
         )
+    if _report_other_tags(find_other_tags(root, pins)) or stale:
         return 1
     print(f"Every copy of the {len(pins)} default images is on its pinned tag ({PINS_FILE}).")
     return 0

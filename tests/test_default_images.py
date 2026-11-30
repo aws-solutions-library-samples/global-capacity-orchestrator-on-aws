@@ -3,11 +3,13 @@
 ``gco/stacks/default_images.json`` pins each default image once. This module
 covers the loader in ``gco/stacks/default_images.py`` (what it accepts and
 each error it raises), ``scripts/sync_image_refs.py`` (which references are
-copies of a pin, the paths it leaves alone, ``--check`` and ``--write``) and
-the repository itself: every copy outside the allowed paths is on its pinned
-tag, every pin and every allowed path is still in use, every RayCluster's
-``spec.rayVersion`` names the Ray pin's release, the code defaults read the
-pins, and the pins ship in the wheel.
+copies of a pin and which are on a tag that is not a copy, the paths it
+leaves alone, ``--check`` and ``--write``) and the repository itself: every
+copy outside the allowed paths is on its pinned tag, every other reference
+to a pinned image is in an ``OTHER_TAGS`` path, every pin and every allowed
+path is still in use, every RayCluster's ``spec.rayVersion`` names the Ray
+pin's release, the code defaults read the pins, and the pins ship in the
+wheel.
 """
 
 from __future__ import annotations
@@ -34,11 +36,13 @@ from gco.stacks.default_images import (
 from scripts import sync_image_refs
 from scripts.sync_image_refs import (
     ALLOWED,
+    OTHER_TAGS,
     WRITE_COMMAND,
     Allowed,
     ReferenceFinder,
     allowed_images,
     find_copies,
+    find_other_tags,
     find_stale_copies,
     is_copy,
     spellings,
@@ -312,6 +316,47 @@ def test_fix_moves_only_copies_keeping_their_spelling() -> None:
     assert ReferenceFinder(PINS).fix(text, allowed=frozenset(PINS)) == text
 
 
+#: One line per case: the text, then its references on a tag that is not a
+#: copy of the pin. Copies, stale or not, digest pins and other repositories
+#: are not among them.
+OTHER_TAG_CASES = [
+    ("image: python:3.14-slim", ["python:3.14-slim"]),
+    ("FROM python:3.14-slim instead of python:3.14", ["python:3.14-slim", "python:3.14"]),
+    ("image: vllm/vllm-openai:latest", ["vllm/vllm-openai:latest"]),
+    ("image: vllm/vllm-openai:v0.32.0-cu129", ["vllm/vllm-openai:v0.32.0-cu129"]),
+    (
+        "image: nvcr.io/nvidia/tritonserver:26.09-py3-sdk",
+        ["nvcr.io/nvidia/tritonserver:26.09-py3-sdk"],
+    ),
+    ("image: busybox:1.38.0-musl", ["busybox:1.38.0-musl"]),
+    ("the docker.io/library/python:X.Y.Z-slim base", ["docker.io/library/python:X.Y.Z-slim"]),
+    ("image: vllm/vllm-openai:v0.31.0", []),
+    ("image: vllm/vllm-openai:v0.32.0", []),
+    ("image: busybox:1.38.0-musl@sha256:" + "a" * 64, []),
+    ("image: my-busybox:latest", []),
+    ("image: public.ecr.aws/lambda/python:3.13", []),
+    ("image: vllm/vllm-openai:<tag>", []),
+]
+
+
+@pytest.mark.parametrize(("text", "others"), OTHER_TAG_CASES)
+def test_the_finder_lists_the_references_on_a_tag_that_is_not_a_copy(
+    text: str, others: list[str]
+) -> None:
+    found = ReferenceFinder(PINS).other_tags("f", text)
+    assert [f"{other.repository}:{other.tag}" for other in found] == others
+
+
+def test_other_tags_report_their_line_and_leave_out_allowed_images() -> None:
+    text = "a: busybox:1.38.0\nb: busybox:latest\n\nc: python:3.14\n"
+    others = ReferenceFinder(PINS).other_tags("docs/x.md", text)
+    assert [(other.line, other.tag) for other in others] == [(2, "latest"), (4, "3.14")]
+    assert str(others[1]) == "docs/x.md:4: python:3.14 (pinned: 3.14.9-slim; not a copy of it)"
+    assert others[0].image is PINS["busybox"]
+    allowed = ReferenceFinder(PINS).other_tags("f", text, allowed=frozenset({"busybox"}))
+    assert [other.image.name for other in allowed] == ["python"]
+
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -346,8 +391,19 @@ def test_an_allowed_entry_can_name_some_images(monkeypatch: pytest.MonkeyPatch) 
     assert allowed_images("docs/other.md", PINS) == set()
 
 
-def test_every_allowed_entry_has_a_reason() -> None:
-    assert all(entry.reason.strip() for entry in ALLOWED)
+def test_allowed_images_reads_the_entries_it_is_given() -> None:
+    entries = (
+        Allowed("docs/advice.md", "Compares two builds.", frozenset({"python"})),
+        Allowed("docs/**", "Every image."),
+    )
+    assert allowed_images("docs/advice.md", PINS, entries) == set(PINS)
+    assert allowed_images("docs/advice.md", PINS, entries[:1]) == {"python"}
+    assert allowed_images("examples/job.yaml", PINS, entries) == set()
+    assert allowed_images("docs/advice.md", PINS, ()) == set()
+
+
+def test_every_allowed_and_other_tags_entry_has_a_reason() -> None:
+    assert all(entry.reason.strip() for entry in (*ALLOWED, *OTHER_TAGS))
 
 
 def test_tracked_files_lists_what_git_tracks(tmp_path: Path) -> None:
@@ -429,6 +485,57 @@ def test_write_pinned_tags_defaults_to_the_tracked_files(
     assert sorted(write_pinned_tags(tmp_path, PINS)) == ["docs/guide.md", "examples/job.yaml"]
 
 
+#: TREE plus references on a tag that is not a copy: the full Python image
+#: beside a copy in a doc, a floating vLLM tag beside a stale copy in an
+#: example, a doc that an OTHER_TAGS entry covers for Python (but not vLLM),
+#: and the same tags in an allowed test and a binary file.
+OTHER_TREE: Mapping[str, str | bytes] = {
+    **TREE,
+    "docs/build.md": "FROM python:3.14 or python:3.14.9-slim\n",
+    "examples/serve.yaml": "image: vllm/vllm-openai:v0.31.0\nimage: vllm/vllm-openai:latest\n",
+    "docs/advice.md": "Prefer python:3.14-slim to python:3.14, or vllm/vllm-openai:nightly.\n",
+    "tests/test_other.py": 'IMAGE = "python:3.14"\n',
+    "images/other.png": b"\x89PNG\r\n\x1a\n\xff\xfe python:3.14",
+}
+#: The OTHER_TAGS the tests scan OTHER_TREE with.
+ADVICE = (
+    Allowed("docs/advice.md", "Compares the slim and the full image.", frozenset({"python"})),
+)
+
+
+def test_find_other_tags_leaves_out_copies_and_the_covered_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sync_image_refs, "OTHER_TAGS", ADVICE)
+    paths = [*_tree(tmp_path, OTHER_TREE), "docs", "docs/deleted.md"]
+    assert [str(other) for other in find_other_tags(tmp_path, PINS, paths)] == [
+        "docs/build.md:1: python:3.14 (pinned: 3.14.9-slim; not a copy of it)",
+        "examples/serve.yaml:2: vllm/vllm-openai:latest (pinned: v0.32.0; not a copy of it)",
+        "docs/advice.md:1: vllm/vllm-openai:nightly (pinned: v0.32.0; not a copy of it)",
+    ]
+    # The covered doc's copies still follow their pins.
+    (tmp_path / "docs/advice.md").write_text("python:3.13.4-slim and python:3.14\n")
+    assert [copy.path for copy in find_stale_copies(tmp_path, PINS, ["docs/advice.md"])] == [
+        "docs/advice.md"
+    ]
+    assert find_other_tags(tmp_path, PINS, ["docs/advice.md"]) == []
+
+
+def test_find_other_tags_defaults_to_the_tracked_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _tree(tmp_path, OTHER_TREE)
+    monkeypatch.setattr(sync_image_refs, "OTHER_TAGS", ())
+    monkeypatch.setattr(sync_image_refs, "tracked_files", lambda root: paths)
+    assert [other.path for other in find_other_tags(tmp_path, PINS)] == [
+        "docs/build.md",
+        "examples/serve.yaml",
+        "docs/advice.md",
+        "docs/advice.md",
+        "docs/advice.md",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # The command line
 # ---------------------------------------------------------------------------
@@ -473,6 +580,66 @@ def test_write_then_check_passes(tree: Path, capsys: pytest.CaptureFixture[str])
     )
 
 
+@pytest.fixture
+def other_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """OTHER_TREE as a checkout, scanned with ``PINS`` and ``ADVICE`` as OTHER_TAGS."""
+    paths = _tree(tmp_path, OTHER_TREE)
+    monkeypatch.setattr(sync_image_refs, "load_pins", lambda: PINS)
+    monkeypatch.setattr(sync_image_refs, "tracked_files", lambda root: paths)
+    monkeypatch.setattr(sync_image_refs, "OTHER_TAGS", ADVICE)
+    return tmp_path
+
+
+#: What --check and --write print for OTHER_TREE's references on another tag.
+OTHER_TAG_LINES = [
+    "docs/build.md:1: python:3.14 (pinned: 3.14.9-slim; not a copy of it)",
+    "examples/serve.yaml:2: vllm/vllm-openai:latest (pinned: v0.32.0; not a copy of it)",
+    "docs/advice.md:1: vllm/vllm-openai:nightly (pinned: v0.32.0; not a copy of it)",
+]
+
+
+def test_check_also_lists_the_references_on_a_tag_that_is_not_a_copy(
+    other_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = {path: (other_tree / path).read_bytes() for path in OTHER_TREE}
+    assert sync_image_refs.main(["--check"], root=other_tree) == 1
+    out, err = capsys.readouterr()
+    assert out.splitlines() == [
+        "docs/guide.md:1: vllm/vllm-openai:v0.31.0 (pinned: v0.32.0)",
+        "examples/job.yaml:1: python:3.13.4-slim (pinned: 3.14.9-slim)",
+        "examples/serve.yaml:1: vllm/vllm-openai:v0.31.0 (pinned: v0.32.0)",
+        *OTHER_TAG_LINES,
+    ]
+    assert "3 reference(s) differ from gco/stacks/default_images.json" in err
+    assert "3 reference(s) name a default image on a tag that is not a copy of its pin" in err
+    assert f"which {WRITE_COMMAND} cannot move" in err
+    assert "give its path an OTHER_TAGS entry with the reason" in err
+    assert {path: (other_tree / path).read_bytes() for path in OTHER_TREE} == before
+
+
+def test_write_moves_the_copies_and_lists_what_it_cannot_move(
+    other_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert sync_image_refs.main(["--write"], root=other_tree) == 1
+    out, err = capsys.readouterr()
+    assert out.splitlines() == [
+        "docs/guide.md: 1 reference(s) moved to the pinned tag",
+        "examples/job.yaml: 1 reference(s) moved to the pinned tag",
+        "examples/serve.yaml: 1 reference(s) moved to the pinned tag",
+        "Updated 3 reference(s) in 3 file(s).",
+        *OTHER_TAG_LINES,
+    ]
+    assert f"which {WRITE_COMMAND} cannot move" in err
+    assert (other_tree / "examples/serve.yaml").read_text() == (
+        "image: vllm/vllm-openai:v0.32.0\nimage: vllm/vllm-openai:latest\n"
+    )
+    # What is left for a person is what --check still reports.
+    assert sync_image_refs.main(["--check"], root=other_tree) == 1
+    out, err = capsys.readouterr()
+    assert out.splitlines() == OTHER_TAG_LINES
+    assert "differ from" not in err
+
+
 @pytest.mark.parametrize("argv", [[], ["--check", "--write"]])
 def test_exactly_one_mode_is_required(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as excinfo:
@@ -512,6 +679,30 @@ def test_every_pin_has_a_copy_and_every_allowed_path_exists() -> None:
     tracked = tracked_files(REPO_ROOT)
     for entry in ALLOWED:
         assert any(PurePosixPath(path).full_match(entry.glob) for path in tracked), entry.glob
+
+
+def test_every_reference_to_a_default_image_on_another_kind_of_tag_is_allowed() -> None:
+    others = find_other_tags(REPO_ROOT, DEFAULT_IMAGES)
+    assert not others, (
+        "These references name a default image on a tag that is not a copy of its pin "
+        "(another variant, a shorter release number or none):\n"
+        + "\n".join(f"  {other}" for other in others)
+        + "\nPut each on the pinned tag, or give its path an OTHER_TAGS entry with the "
+        "reason in scripts/sync_image_refs.py."
+    )
+
+
+def test_every_other_tags_entry_names_its_images_and_is_still_needed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sync_image_refs, "OTHER_TAGS", ())
+    others = find_other_tags(REPO_ROOT, DEFAULT_IMAGES)
+    for entry in OTHER_TAGS:
+        assert entry.images, f"{entry.glob}: an OTHER_TAGS entry names its images"
+        assert any(
+            PurePosixPath(other.path).full_match(entry.glob) and other.image.name in entry.images
+            for other in others
+        ), f"{entry.glob} names no {sorted(entry.images)} image on another tag; drop its entry"
 
 
 #: A RayCluster's ``spec.rayVersion``, quoted or not.
