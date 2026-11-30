@@ -15,6 +15,6 @@
     "aws-cdk": "2.1147.0",
     "cdk-dia": "0.12.4",
     "markdownlint-cli2": "0.24.2",
-    "swagger-ui-dist": "5.35.1"
+    "swagger-ui-dist": "5.36.0"
   }
 }
