@@ -55,7 +55,11 @@ async def submit_manifests(request: ManifestSubmissionAPIRequest) -> Response:
                     for r in response.resources
                     if r.status == "failed" and "validation" in (r.message or "").lower()
                 )
-                manifest_metrics.publish_submission_metrics(
+                # A blocking CloudWatch PutMetricData: in a worker thread, so a
+                # slow or unreachable CloudWatch holds this response only, not
+                # every request the API is serving.
+                await asyncio.to_thread(
+                    manifest_metrics.publish_submission_metrics,
                     total_submissions=len(response.resources),
                     successful_submissions=successful,
                     failed_submissions=failed,

@@ -1544,6 +1544,64 @@ async def test_manifest_route_dry_run_skips_metrics_and_metric_failure_is_nonfat
     metrics.publish_submission_metrics.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_manifest_route_publishes_its_metrics_off_the_event_loop() -> None:
+    """PutMetricData blocks; on the loop, a slow CloudWatch stalled every request the API served.
+
+    The publish is held open on an event in its worker thread. The test's own
+    coroutine still runs meanwhile (it could not on a blocked loop), the
+    submission waits for the publish, and its answer is unchanged.
+    """
+    import gco.services.api_routes.manifests as routes
+    import gco.services.manifest_api as api
+    from gco.models import ManifestSubmissionResponse, ResourceStatus
+    from gco.services.api_shared import ManifestSubmissionAPIRequest
+
+    processor = _api_processor()
+    processor.process_manifest_submission = AsyncMock(
+        return_value=ManifestSubmissionResponse(
+            True,
+            "cluster",
+            "us-east-1",
+            [ResourceStatus("batch/v1", "Job", "trainer", "gco-jobs", "created")],
+        )
+    )
+    loop_thread = threading.get_ident()
+    publishing = threading.Event()
+    release = threading.Event()
+    published_from: list[int] = []
+
+    def publish(**_counts: int) -> bool:
+        published_from.append(threading.get_ident())
+        publishing.set()
+        return release.wait(30)
+
+    metrics = MagicMock()
+    metrics.publish_submission_metrics.side_effect = publish
+    with (
+        patch.object(routes, "_check_processor", return_value=processor),
+        patch.object(api, "manifest_metrics", metrics),
+    ):
+        submission = asyncio.create_task(
+            routes.submit_manifests(ManifestSubmissionAPIRequest(manifests=[_base_job()]))
+        )
+        try:
+            assert await asyncio.to_thread(publishing.wait, 30)
+            assert not submission.done()
+        finally:
+            release.set()
+        response = await asyncio.wait_for(submission, 30)
+
+    assert response.status_code == 200
+    assert published_from and published_from[0] != loop_thread
+    metrics.publish_submission_metrics.assert_called_once_with(
+        total_submissions=1,
+        successful_submissions=1,
+        failed_submissions=0,
+        validation_failures=0,
+    )
+
+
 # ---------------------------------------------------------------------------
 # API lifecycle, health, auth, webhooks, and request middleware
 # ---------------------------------------------------------------------------
