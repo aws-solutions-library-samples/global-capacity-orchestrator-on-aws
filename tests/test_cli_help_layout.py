@@ -1,7 +1,7 @@
 """Every command's ``--help`` prints the examples, lists and tables of its docstring line for line.
 Walking the whole ``gco`` Click tree, the checks fail on a docstring block that
 Click would rewrap into running text because no line holding only ``\\b``
-precedes it.
+precedes it, and on a ``\\b`` that is not at the docstring's left margin.
 
 Click rewraps each paragraph of a help text (the lines between blank lines)
 unless the paragraph starts with a line that holds only ``\\b``. Without that
@@ -121,6 +121,21 @@ def test_every_preformatted_block_prints_as_written(entries: list[gen.Entry]) ->
     assert len(entries) > 250, f"sanity floor: only walked {len(entries)} commands"
     assert not garbled, _HINT + "\n\n" + "\n\n".join(garbled)
     assert len(marked) > 150, f"sanity floor: only {len(marked)} blocks start with \\b"
+
+
+def test_every_no_rewrap_marker_is_at_the_left_margin(entries: list[gen.Entry]) -> None:
+    """Click indents a block by its marker line's indentation on top of each line's own."""
+    indented = [
+        f"{entry.path}: a \\b indented by {len(line) - len(line.lstrip(' '))}"
+        for entry in entries
+        for text in help_texts(entry.command)
+        for line in text.splitlines()
+        if line.strip() == NO_REWRAP and line != NO_REWRAP
+    ]
+    assert not indented, (
+        "Click indents a \\b block by the indentation of its \\b line as well as each "
+        "line's own. Move these \\b lines to the docstring's left margin:\n " + "\n ".join(indented)
+    )
 
 
 # ---------------------------------------------------------------------------

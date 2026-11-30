@@ -98,7 +98,7 @@ def storage_s3_inventory(config: Any, region: str | None) -> None:
     bucket, the optional analytics Studio bucket, and every server-access-log
     sink — each with the deployment-contract facts:
 
-      \b
+    \b
       - which stack owns it, and in which region
       - what it is for, and which object-key prefixes are already reserved
       - whether job pods can read/write it, and how they discover its name
