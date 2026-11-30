@@ -1,5 +1,5 @@
 {
-  "_comment": "The one pin of each default container image. After a bump, run python scripts/sync_image_refs.py --write to update the copies in examples, docs, the demo and docstrings. See gco/stacks/default_images.py.",
+  "_comment": "The one pin of each default container image. After a bump, run python scripts/sync_image_refs.py --write to update the copies in examples, manifests, docs, the demo and docstrings. See gco/stacks/default_images.py.",
   "images": {
     "vllm": {
       "repository": "vllm/vllm-openai",
