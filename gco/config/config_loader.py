@@ -185,6 +185,11 @@ DEPRECATED_BLOCK_KEYS: dict[str, str] = {
         "cdk.json. An index created at another width never fit Mission's vectors; "
         "docs/UPGRADING.md (mission_memory.dimensions is retired) says how to recreate it."
     ),
+    "cluster_observability.grafana.admin_user": (
+        "it was never applied: nothing passes it to Grafana, which creates its admin account "
+        "from the chart's Secret (user admin) the first time it starts on an empty database. "
+        "Remove it from cdk.json; 'gco monitoring users list' shows the real Grafana users."
+    ),
 }
 
 #: The charts of the ``helm`` block that take nothing but ``enabled``.
@@ -374,7 +379,11 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
         {"enabled", "grafana", "prometheus", "alertmanager", "mlflow"}
     ),
     "cluster_observability.grafana": frozenset(
-        {"persistence_size", "admin_user", "admin_password_rotation_schedule"}
+        {
+            "persistence_size",
+            "admin_password_rotation_schedule",
+            "admin_user",  # deprecated (DEPRECATED_BLOCK_KEYS)
+        }
     ),
     "cluster_observability.prometheus": frozenset({"persistence_size", "retention"}),
     "cluster_observability.alertmanager": frozenset({"enabled", "persistence_size"}),
@@ -3676,9 +3685,6 @@ class ConfigLoader:
             - grafana: Grafana sub-block
               - persistence_size: EBS PVC size for Grafana's user database
                 and dashboards (default: "10Gi")
-              - admin_user: Grafana admin username; the password is
-                chart-generated in the <release>-grafana Secret, never
-                authored here (default: "admin")
               - admin_password_rotation_schedule: 5-field cron for the
                 in-cluster CronJob that rotates the chart-generated admin
                 password (default: "0 4 1 * *", monthly)
@@ -3696,12 +3702,16 @@ class ConfigLoader:
               - persistence_size: EBS PVC size for the tracking server's
                 SQLite run-metadata store (default: "10Gi"); artifacts go
                 to S3, not this volume
+
+        A ``grafana.admin_user`` key is deprecated (:data:`DEPRECATED_BLOCK_KEYS`)
+        and passed through as written; nothing reads it. The chart creates the
+        admin account, ``admin``, and keeps its credentials in the
+        ``<release>-grafana`` Secret.
         """
         default_config: dict[str, Any] = {
             "enabled": True,
             "grafana": {
                 "persistence_size": "10Gi",
-                "admin_user": "admin",
                 # Monthly (04:00 on the 1st) rotation of the chart-generated
                 # Grafana admin password, run by an in-cluster CronJob.
                 "admin_password_rotation_schedule": "0 4 1 * *",  # nosec B105  # cron schedule, not a password

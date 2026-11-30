@@ -233,7 +233,6 @@ class MockConfigLoader:
             "enabled": True,
             "grafana": {
                 "persistence_size": "10Gi",
-                "admin_user": "admin",
                 "admin_password_rotation_schedule": "0 4 1 * *",
             },
             "prometheus": {"persistence_size": "50Gi", "retention": "15d"},

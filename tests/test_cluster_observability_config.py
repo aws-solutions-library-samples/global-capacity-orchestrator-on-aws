@@ -3,8 +3,9 @@
 `_validate_cluster_observability_config`
 (enabled/persistence/retention/rotation-schedule validation, every
 `persistence_size` a positive Kubernetes quantity, and the `mlflow` sub-block:
-an object of known keys, its flag read as written), with a Hypothesis toggle
-round-trip.
+an object of known keys, its flag read as written), the retired
+`grafana.admin_user` (a warning, passed through unread, absent from the
+defaults), with a Hypothesis toggle round-trip.
 
 Drives ``ConfigLoader.get_cluster_observability_config`` /
 ``get_cluster_observability_enabled`` and the synth-time validator against a
@@ -104,9 +105,10 @@ def test_absent_block_defaults_to_enabled() -> None:
 
 def test_absent_block_returns_full_default_shape() -> None:
     cfg = _loader().get_cluster_observability_config()
-    assert cfg["grafana"]["persistence_size"] == "10Gi"
-    assert cfg["grafana"]["admin_user"] == "admin"
-    assert cfg["grafana"]["admin_password_rotation_schedule"] == "0 4 1 * *"
+    assert cfg["grafana"] == {
+        "persistence_size": "10Gi",
+        "admin_password_rotation_schedule": "0 4 1 * *",
+    }
     assert cfg["prometheus"]["persistence_size"] == "50Gi"
     assert cfg["prometheus"]["retention"] == "15d"
     assert cfg["alertmanager"]["enabled"] is True
@@ -199,7 +201,31 @@ def test_custom_rotation_schedule_passes_validation() -> None:
     ).get_cluster_observability_config()
     assert cfg["grafana"]["admin_password_rotation_schedule"] == "30 2 * * 0"
     # Partial override keeps the other grafana defaults.
-    assert cfg["grafana"]["admin_user"] == "admin"
+    assert cfg["grafana"]["persistence_size"] == "10Gi"
+
+
+#: What the loader says about a cdk.json that still sets grafana.admin_user.
+_RETIRED_ADMIN_USER_WARNING = (
+    "cluster_observability.grafana.admin_user is deprecated and ignored: it was never "
+    "applied: nothing passes it to Grafana, which creates its admin account from the chart's "
+    "Secret (user admin) the first time it starts on an empty database. Remove it from "
+    "cdk.json; 'gco monitoring users list' shows the real Grafana users."
+)
+
+
+@pytest.mark.parametrize("value", ["admin", "ops-admin", "", 7])
+def test_retired_admin_user_warns_and_is_passed_through_unread(value: object) -> None:
+    loader = _loader({"grafana": {"admin_user": value}})
+    assert _RETIRED_ADMIN_USER_WARNING in loader.warnings
+    grafana = loader.get_cluster_observability_config()["grafana"]
+    # As written, like every deprecated key; the defaults no longer carry it.
+    assert grafana["admin_user"] == value
+    assert grafana["persistence_size"] == "10Gi"
+
+
+def test_a_grafana_block_without_admin_user_draws_no_warning() -> None:
+    loader = _loader({"grafana": {"persistence_size": "20Gi"}})
+    assert not any(w.startswith("cluster_observability.") for w in loader.warnings)
 
 
 def test_non_five_field_rotation_schedule_is_rejected() -> None:
