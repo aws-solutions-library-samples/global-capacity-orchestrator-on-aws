@@ -612,7 +612,10 @@ reference say the same thing.
    sentence says what it does. `tests/test_generate_cli_reference.py` fails
    when a visible option has no help text, or when help text that states a
    default disagrees with the option's real default.
-2. For a new command, add a heading where it belongs in `docs/CLI.md`, a
+2. In a docstring, put `\b` alone on a line, at the docstring's left margin, right before each block whose line breaks matter: examples, lists, tables.
+   Click rewraps every other paragraph into running text, and a block split by blank lines needs a `\b` before each part.
+   `tests/test_cli_help_layout.py` fails when `--help` would run a block's lines together.
+3. For a new command, add a heading where it belongs in `docs/CLI.md`, a
    hand-written description, and an empty pair of markers under it:
 
    ```markdown
@@ -623,10 +626,10 @@ reference say the same thing.
    A new top-level group also needs its own `### ... Commands` section and a
    table-of-contents entry (see
    [cli/commands/README.md](cli/commands/README.md#adding-a-new-command)).
-3. Run `python scripts/generate_cli_reference.py --write` to fill the blocks.
+4. Run `python scripts/generate_cli_reference.py --write` to fill the blocks.
    Keep notes and examples outside the markers; the next run overwrites
    anything inside them.
-4. `python scripts/generate_cli_reference.py --check` exits 1 with a short
+5. `python scripts/generate_cli_reference.py --check` exits 1 with a short
    diff while `docs/CLI.md` is stale. The test suite runs it, so a changed
    option fails CI until the reference is regenerated.
 
