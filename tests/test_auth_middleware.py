@@ -624,7 +624,6 @@ class TestGetSecretToken:
 
         auth_module._cached_tokens = {"old-key"}
         auth_module._token_expirations = {"old-key": time.time() + 60}
-        auth_module._cache_timestamp = 999999.0
         auth_module._last_successful_refresh = 999999.0
         auth_module._last_refresh_attempt = 999999.0
         auth_module._seen_nonces["0" * 32] = time.time() + 30
@@ -633,7 +632,6 @@ class TestGetSecretToken:
 
         assert auth_module._cached_tokens == set()
         assert auth_module._token_expirations == {}
-        assert auth_module._cache_timestamp == 0.0
         assert auth_module._last_successful_refresh == 0.0
         assert auth_module._last_refresh_attempt == 0.0
         assert auth_module._seen_nonces == {}
@@ -1074,7 +1072,6 @@ class TestAuthMiddlewareStaleCacheFallback:
         now = time.monotonic()
         original_refresh = now - auth_module.CACHE_TTL_SECONDS - 1
         auth_module._cached_tokens = {"stale-key"}
-        auth_module._cache_timestamp = original_refresh
         auth_module._last_successful_refresh = original_refresh
         auth_module._last_refresh_attempt = 0.0
 
@@ -1091,7 +1088,6 @@ class TestAuthMiddlewareStaleCacheFallback:
             assert get_valid_tokens() == {"stale-key"}
 
         assert auth_module._last_successful_refresh == original_refresh
-        assert auth_module._cache_timestamp == original_refresh
         assert auth_module._last_refresh_attempt >= now
 
     def test_refresh_failure_is_throttled(self):
@@ -1100,8 +1096,7 @@ class TestAuthMiddlewareStaleCacheFallback:
 
         now = time.monotonic()
         auth_module._cached_tokens = {"stale-key"}
-        auth_module._cache_timestamp = now - auth_module.CACHE_TTL_SECONDS - 1
-        auth_module._last_successful_refresh = auth_module._cache_timestamp
+        auth_module._last_successful_refresh = now - auth_module.CACHE_TTL_SECONDS - 1
         auth_module._last_refresh_attempt = now
 
         # A secret is configured, so only the retry interval holds the refresh back.
@@ -1119,8 +1114,7 @@ class TestAuthMiddlewareStaleCacheFallback:
 
         now = time.monotonic()
         auth_module._cached_tokens = {"expired-key"}
-        auth_module._cache_timestamp = now - auth_module.CACHE_MAX_STALE_SECONDS - 1
-        auth_module._last_successful_refresh = auth_module._cache_timestamp
+        auth_module._last_successful_refresh = now - auth_module.CACHE_MAX_STALE_SECONDS - 1
         auth_module._last_refresh_attempt = now
 
         assert get_valid_tokens() == set()
@@ -1156,7 +1150,6 @@ class TestAuthMiddlewareStaleCacheFallback:
         assert auth_module._cached_tokens == {"new-key"}
         assert auth_module._last_successful_refresh >= before
         assert auth_module._last_refresh_attempt == auth_module._last_successful_refresh
-        assert auth_module._cache_timestamp == auth_module._last_successful_refresh
 
 
 # =============================================================================
@@ -1290,7 +1283,7 @@ def slow_secrets(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(auth_module, "get_secrets_client", lambda: secrets_manager)
     yield secrets_manager
     secrets_manager.release()
-    running = auth_module._refresh_in_flight
+    running = auth_module._refresh_in_flight.future
     if running is not None:
         running.result(timeout=_HANG_GUARD_SECONDS)
     assert not secrets_manager.held_too_long, "a key read was held for the whole hang guard"
@@ -1318,7 +1311,6 @@ def _seed_keys(*keys: str, age: float) -> None:
     read_at = auth_module.time.monotonic() - age
     auth_module._cached_tokens = set(keys)
     auth_module._token_expirations = {}
-    auth_module._cache_timestamp = read_at
     auth_module._last_successful_refresh = read_at
     auth_module._last_refresh_attempt = read_at
 
@@ -1514,7 +1506,7 @@ class TestKeyRefreshOffTheEventLoop:
 
         assert answer == expected
         assert slow_secrets.reads == []
-        assert auth_module._refresh_in_flight is None
+        assert auth_module._refresh_in_flight.future is None
 
     async def test_requests_during_a_refresh_are_answered_from_its_result(
         self, app_with_middleware, slow_secrets, claims
@@ -1649,7 +1641,7 @@ class TestKeyRefreshOffTheEventLoop:
 
         assert answer == expected
         assert slow_secrets.refreshes == 1
-        assert auth_module._refresh_in_flight is None
+        assert auth_module._refresh_in_flight.future is None
         warning.assert_any_call(
             "No thread for the signing-key refresh; reading the keys on the event loop"
         )

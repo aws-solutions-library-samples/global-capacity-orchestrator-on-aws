@@ -49,19 +49,16 @@ def _seed_auth_cache():
     import gco.services.auth_middleware as auth_module
 
     original_tokens = auth_module._cached_tokens
-    original_timestamp = auth_module._cache_timestamp
     original_successful_refresh = auth_module._last_successful_refresh
     original_refresh_attempt = auth_module._last_refresh_attempt
     original_nonces = dict(auth_module._seen_nonces)
     now = time.monotonic()
     auth_module._cached_tokens = {_TEST_SIGNING_KEY}
-    auth_module._cache_timestamp = now
     auth_module._last_successful_refresh = now
     auth_module._last_refresh_attempt = now
     auth_module._seen_nonces.clear()
     yield
     auth_module._cached_tokens = original_tokens
-    auth_module._cache_timestamp = original_timestamp
     auth_module._last_successful_refresh = original_successful_refresh
     auth_module._last_refresh_attempt = original_refresh_attempt
     auth_module._seen_nonces.clear()

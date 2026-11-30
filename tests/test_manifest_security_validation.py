@@ -383,7 +383,6 @@ class TestStartupLogging:
 
         # Reset module state
         auth_module._cached_tokens = set()
-        auth_module._cache_timestamp = 0
         auth_module._secrets_client = None
 
         with (
@@ -420,7 +419,6 @@ class TestStartupLogging:
 
         # Reset module state
         auth_module._cached_tokens = set()
-        auth_module._cache_timestamp = 0
         auth_module._secrets_client = None
 
         with (

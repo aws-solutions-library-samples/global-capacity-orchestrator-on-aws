@@ -76,16 +76,22 @@ logger = logging.getLogger(__name__)
 # Module-level cache for secret signing keys and replay nonces.
 _cached_tokens: set[str] = set()
 _token_expirations: dict[str, float] = {}
-_cache_timestamp = 0.0
 _last_successful_refresh = 0.0
 _last_refresh_attempt = 0.0
 _secrets_client = None
 #: Guards the replacement and the reads of the key cache, and
-#: ``_refresh_in_flight``. Held for a few assignments at a time and never
+#: ``_refresh_in_flight.future``. Held for a few assignments at a time and never
 #: across a Secrets Manager call, so taking it on the event loop cannot stall it.
 _keys_lock = threading.Lock()
-#: The key refresh that is running, if any (see :func:`_claim_refresh`).
-_refresh_in_flight: concurrent.futures.Future[None] | None = None
+
+
+class _RefreshInFlight:
+    """The key refresh that is running, if any (see :func:`_claim_refresh`)."""
+
+    future: concurrent.futures.Future[None] | None = None
+
+
+_refresh_in_flight = _RefreshInFlight()
 _nonce_lock = threading.Lock()
 #: Each nonce seen in the replay window, with the time it may be forgotten.
 _seen_nonces: dict[str, float] = {}
@@ -188,7 +194,7 @@ def _refresh_cache() -> bool:
     long each attempt takes.
     """
     global _cached_tokens, _token_expirations
-    global _cache_timestamp, _last_successful_refresh, _last_refresh_attempt
+    global _last_successful_refresh, _last_refresh_attempt
 
     secret_arn = os.environ.get("AUTH_SECRET_ARN")
     if not secret_arn:
@@ -249,7 +255,6 @@ def _refresh_cache() -> bool:
         _cached_tokens = new_tokens
         _token_expirations = new_token_expirations
         _last_successful_refresh = now
-        _cache_timestamp = now
     logger.info("Authentication signing-key cache refreshed")
     return True
 
@@ -283,23 +288,21 @@ def _claim_refresh() -> tuple[concurrent.futures.Future[None], bool] | None:
     any caller sees it, which means a waiter that is cancelled cannot cancel
     it for the others.
     """
-    global _refresh_in_flight
     with _keys_lock:
-        if _refresh_in_flight is not None:
-            return _refresh_in_flight, False
+        if _refresh_in_flight.future is not None:
+            return _refresh_in_flight.future, False
         if not _refresh_due():
             return None
         refresh: concurrent.futures.Future[None] = concurrent.futures.Future()
         refresh.set_running_or_notify_cancel()
-        _refresh_in_flight = refresh
+        _refresh_in_flight.future = refresh
         return refresh, True
 
 
 def _finish_refresh(refresh: concurrent.futures.Future[None]) -> None:
     """End a claimed refresh: the next caller may claim another, and its waiters resume."""
-    global _refresh_in_flight
     with _keys_lock:
-        _refresh_in_flight = None
+        _refresh_in_flight.future = None
     refresh.set_result(None)
 
 
@@ -406,11 +409,10 @@ def clear_token_cache() -> None:
     the next caller waits for it rather than starting another.
     """
     global _cached_tokens, _token_expirations
-    global _cache_timestamp, _last_successful_refresh, _last_refresh_attempt
+    global _last_successful_refresh, _last_refresh_attempt
     with _keys_lock:
         _cached_tokens = set()
         _token_expirations = {}
-        _cache_timestamp = 0.0
         _last_successful_refresh = 0.0
         _last_refresh_attempt = 0.0
     with _nonce_lock:
