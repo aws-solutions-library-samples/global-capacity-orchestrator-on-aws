@@ -226,17 +226,28 @@ class LiveValidationRunner:
         self._final_inventory_recheck: ActionResult | None = None
 
     def _install_signal_handlers(self) -> None:
-        """Route termination signals through the normal cleanup/report path."""
+        """Route termination signals through the normal cleanup/report path.
+
+        A signal ignored when the harness started stays ignored, as
+        ``gco release validate`` keeps it: ``nohup`` ignores SIGHUP so that
+        closing the terminal leaves the run going, and a handler installed
+        over it turned that hangup into a teardown. (Python itself leaves an
+        ignored SIGINT ignored.)
+        """
         for signal_name in ("SIGTERM", "SIGHUP"):
             signum = getattr(signal, signal_name, None)
             if signum is None:
                 continue
-            self._previous_signal_handlers[signum] = signal.getsignal(signum)
+            previous = signal.getsignal(signum)
+            if previous == signal.SIG_IGN:
+                continue
+            self._previous_signal_handlers[signum] = previous
             signal.signal(signum, self._handle_signal)
 
     def _restore_signal_handlers(self) -> None:
         for signum, previous in self._previous_signal_handlers.items():
-            signal.signal(signum, previous)
+            # ``None`` is a handler installed outside Python; the default is the closest.
+            signal.signal(signum, previous if previous is not None else signal.SIG_DFL)
         self._previous_signal_handlers.clear()
 
     def _enter_run_scratch(self) -> Path:

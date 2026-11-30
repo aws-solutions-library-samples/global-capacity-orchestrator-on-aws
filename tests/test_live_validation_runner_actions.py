@@ -1409,6 +1409,8 @@ class TestSignalPlumbing:
         instance._received_signal = None
         fake_signal = SimpleNamespace(
             SIGTERM=signal.SIGTERM,
+            SIG_IGN=signal.SIG_IGN,
+            SIG_DFL=signal.SIG_DFL,
             Signals=signal.Signals,
             signal=MagicMock(),
             getsignal=MagicMock(return_value="previous-handler"),
@@ -1425,6 +1427,50 @@ class TestSignalPlumbing:
 
         fake_signal.signal.assert_called_with(signal.SIGTERM, "previous-handler")
         assert instance._previous_signal_handlers == {}
+
+    def test_a_signal_ignored_when_the_harness_started_stays_ignored(
+        self, default_termination_signals: None
+    ) -> None:
+        """``nohup`` ignores SIGHUP so a closed terminal leaves the run going; SIGTERM still works."""
+        instance = object.__new__(runner.LiveValidationRunner)
+        instance._previous_signal_handlers = {}
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+        instance._install_signal_handlers()
+
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+        assert signal.getsignal(signal.SIGTERM) == instance._handle_signal
+        assert instance._previous_signal_handlers == {signal.SIGTERM: signal.SIG_DFL}
+        instance._restore_signal_handlers()
+        assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+
+    def test_a_handler_installed_outside_python_comes_back_as_the_default(self) -> None:
+        instance = object.__new__(runner.LiveValidationRunner)
+        instance._previous_signal_handlers = {signal.SIGTERM: None}
+        fake_signal = SimpleNamespace(SIG_DFL=signal.SIG_DFL, signal=MagicMock())
+
+        with patch.object(runner, "signal", fake_signal):
+            instance._restore_signal_handlers()
+
+        fake_signal.signal.assert_called_once_with(signal.SIGTERM, signal.SIG_DFL)
+
+
+@pytest.fixture
+def default_termination_signals() -> Iterator[None]:
+    """SIGTERM and SIGHUP at their default actions for the test, whatever pytest started with.
+
+    Under ``nohup`` SIGHUP arrives ignored. Nothing sends either signal here;
+    the tests call the handler.
+    """
+    saved = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGHUP)}
+    for signum in saved:
+        signal.signal(signum, signal.SIG_DFL)
+    try:
+        yield
+    finally:
+        for signum, handler in saved.items():
+            signal.signal(signum, handler if handler is not None else signal.SIG_DFL)
 
 
 # ---------------------------------------------------------------------------

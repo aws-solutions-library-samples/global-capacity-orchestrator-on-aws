@@ -279,6 +279,7 @@ Argo CD and Crossplane are Helm charts now, not capabilities: prove them with th
 Do not close the terminal merely because a validation action fails.
 The runner records the failure, then continues through its same-process cleanup path and writes the final report.
 `SIGTERM`, `SIGHUP`, and keyboard interruption also route through controlled cleanup when the process is still able to run: the first one tears down what the run deployed and writes the report, and a second one stops the teardown but still writes the report.
+A signal that was ignored when the harness started stays ignored: under `nohup`, `SIGHUP` leaves the run going, while `SIGTERM` and Ctrl-C still start the controlled cleanup.
 
 `gco release validate` runs the harness in its own session and passes each Ctrl-C, `SIGTERM` or `SIGHUP` it receives on to the harness exactly once, then waits for the cleanup.
 It used to let the terminal interrupt both processes and then kill the harness 0.25 seconds into its cleanup, which left the deployment up and wrote no report.
