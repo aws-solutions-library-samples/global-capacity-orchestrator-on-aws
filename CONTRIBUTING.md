@@ -1053,6 +1053,7 @@ Text a generator writes, between a pair of BEGIN and END marker comments or in a
 
 A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
 Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag, and leave it: `scripts/bump_version.py` rewrites that line to `Since v<new version>.` when the release is cut.
+A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names and writes that release instead.
 It rewrites only that first line of a note, so the phrase in a note's prose stays as written.
 `tests/test_upgrade_notes_versioned.py` fails for a note without the line.
 

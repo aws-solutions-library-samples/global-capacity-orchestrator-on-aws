@@ -20,7 +20,9 @@ are never touched.
 
 import base64
 import json
+import os
 import re
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -139,6 +141,7 @@ def version_files(tmp_path):
         patch.object(bump_version, "ANALYTICS_DOC_FILE", analytics_doc),
         patch.object(bump_version, "ROOT_README_FILE", root_readme),
         patch.object(bump_version, "UPGRADING_FILE", upgrading),
+        patch.object(bump_version, "released_versions", return_value=[]),
     ):
         yield tmp_path, version_file, version_py, cli_init
 
@@ -438,7 +441,8 @@ class TestUpdateUpgradeNotes:
             if first.startswith("Since the release after ")
         }
 
-        dated, count = bump_version.date_unreleased_upgrade_notes(text, "99.0.0")
+        dated, counts = bump_version.date_unreleased_upgrade_notes(text, "99.0.0")
+        count = sum(counts.values())
 
         changed = [
             (before, after)
@@ -454,6 +458,106 @@ class TestUpdateUpgradeNotes:
         # The phrase inside a sentence is prose, not a note's first line.
         assert "From\n  the release after v8.13.0, `invoke` also names" in text
         assert "From\n  the release after v8.13.0, `invoke` also names" in dated
+
+
+class TestReleaseTags:
+    """Which release a "Since the release after vX.Y.Z." note shipped in, from the release tags."""
+
+    def test_a_note_merged_while_its_release_was_cut_gets_that_release(self, version_files):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+
+        with patch.object(
+            bump_version, "released_versions", return_value=["1.1.0", "1.2.0", "1.2.3"]
+        ):
+            bump_version.update_upgrade_notes("1.3.0")
+
+        lines = guide.read_text(encoding="utf-8").split("\n")
+        # "after v1.2.3": no later tag, so the release being cut.
+        assert lines[18] == "Since v1.3.0."
+        # "after v1.1.0": v1.2.0 was cut after it and shipped the note.
+        assert lines[26] == "Since v1.2.0."
+
+    def test_the_summary_names_every_release_it_dated_notes_to(self, version_files, capsys):
+        with patch.object(bump_version, "released_versions", return_value=["1.1.0", "1.2.0"]):
+            bump_version.update_upgrade_notes("1.3.0", dry_run=True)
+
+        out = capsys.readouterr().out
+        assert (
+            '[dry-run] Would update docs/UPGRADING.md (1 upgrade note to open "Since v1.3.0.", '
+            '1 "Since v1.2.0.")'
+        ) in out
+
+    def test_notes_dated_only_to_earlier_releases_name_the_newest_first(
+        self, version_files, capsys
+    ):
+        root, _, _, _ = version_files
+        (root / "docs" / "UPGRADING.md").write_text(
+            "## Release notes for running deployments\n\n"
+            "### One\n\nSince the release after v1.0.0.\n\n"
+            "### Two\n\nSince the release after v1.1.0.\n",
+            encoding="utf-8",
+        )
+
+        with patch.object(
+            bump_version, "released_versions", return_value=["1.0.0", "1.1.0", "1.2.0"]
+        ):
+            bump_version.update_upgrade_notes("1.3.0")
+
+        out = capsys.readouterr().out
+        assert (
+            'Updated docs/UPGRADING.md (1 upgrade note now open "Since v1.2.0.", 1 "Since v1.1.0.")'
+        ) in out
+
+    @pytest.mark.parametrize(
+        ("named", "released", "shipped"),
+        [
+            ("1.2.3", [], "2.0.0"),
+            ("1.2.3", ["1.2.3"], "2.0.0"),
+            ("1.2.3", ["1.10.0", "1.3.0", "1.2.3"], "1.3.0"),
+            ("1.9.0", ["1.10.0", "1.9.0"], "1.10.0"),
+        ],
+    )
+    def test_release_shipping(self, named, released, shipped):
+        assert bump_version.release_shipping(named, "2.0.0", released) == shipped
+
+    def test_released_versions_reads_the_release_tags(self, tmp_path):
+        env = {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+        }
+        for args in (
+            ["init", "-q"],
+            ["commit", "-q", "--allow-empty", "-m", "c"],
+            ["tag", "v1.2.3"],
+            ["tag", "v1.10.0"],
+            ["tag", "vnext"],
+            ["tag", "1.0.0"],
+        ):
+            subprocess.run(["git", *args], cwd=tmp_path, env=env, check=True)
+
+        assert sorted(bump_version.released_versions(tmp_path)) == ["1.10.0", "1.2.3"]
+
+    def test_released_versions_is_empty_when_git_cannot_list_tags(self, tmp_path):
+        with patch.object(bump_version.subprocess, "run") as run:
+            run.return_value.returncode = 128
+            run.return_value.stdout = ""
+            assert bump_version.released_versions(tmp_path) == []
+
+    def test_released_versions_is_empty_without_git(self, tmp_path):
+        with patch.object(bump_version.subprocess, "run", side_effect=FileNotFoundError("git")):
+            assert bump_version.released_versions(tmp_path) == []
+
+    def test_released_versions_defaults_to_the_project(self):
+        with patch.object(bump_version.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "v9.4.0\nv9.3.0\n"
+            assert bump_version.released_versions() == ["9.4.0", "9.3.0"]
+        assert run.call_args.kwargs["cwd"] == bump_version.PROJECT_ROOT
 
 
 class TestSetVersion:

@@ -986,6 +986,7 @@ Semantic Versioning (`MAJOR.MINOR.PATCH`). `VERSION` is the source of truth;
 version, so there is no second number to bump.
 
 The bump also dates the upgrade notes written for the release: in `docs/UPGRADING.md`, a note's first line `Since the release after v<latest tag>.` becomes `Since v<new version>.`.
+A line that names an older release belongs to a note merged while the release after it was being cut, so it becomes that release's version, read from the release tags (the release workflow checks out the whole history).
 `python scripts/bump_version.py` with no argument lists every file it writes.
 
 ### Cadence
