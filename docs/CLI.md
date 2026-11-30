@@ -6029,7 +6029,7 @@ gco mission memory search [OPTIONS] DIRECTIVE
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--top-k` |  | Number of similar past missions to return (default: mission_memory.top_k of the deployed global stack, or 3 when that stack does not publish it or your credentials may not read it). |
+| `--top-k` |  | Number of similar past missions to return (default: mission_memory.top_k of the deployed global stack, or 3 when that stack does not publish it or your credentials may not read it). Range: `1<=x<=100`. |
 | `--verdict` |  | Only return missions that ended with this terminal verdict. One of: `complete`, `terminate`. |
 | `--output` |  | Output format. One of: `json`, `table`. Default: `json`. |
 
@@ -10095,7 +10095,7 @@ gco vector search [OPTIONS] QUERY
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--top-k` |  | Number of similar chunks to return. Default: `5`. |
+| `--top-k` |  | Number of similar chunks to return. Range: `1<=x<=100`. Default: `5`. |
 | `--source` |  | Only return chunks from this source document (full S3 key). |
 | `--region` |  | Region whose replica to query (default: the global region). |
 | `--output` |  | Output format. One of: `json`, `table`. Default: `json`. |

@@ -16,6 +16,8 @@ from typing import Any
 
 import click
 
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
+
 _VECTOR_UNAVAILABLE_HINT = (
     "The vector store is not available. The table, index, and ingest pipeline "
     "ship with the global stack when vector_store.enabled is true in cdk.json "
@@ -221,7 +223,9 @@ def vector_ingest_cmd(files: tuple[Path, ...], demo: bool, wait: bool, output: s
 @click.argument("query")
 @click.option(
     "--top-k",
-    type=int,
+    # DynamoDB's SearchVectors returns at most this many results, and the
+    # service rejects a larger count the way it rejects an index still building.
+    type=click.IntRange(1, SEARCH_VECTORS_MAX_TOP_K),
     default=5,
     show_default=True,
     help="Number of similar chunks to return.",

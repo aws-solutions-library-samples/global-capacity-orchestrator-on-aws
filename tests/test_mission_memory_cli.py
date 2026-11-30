@@ -1,7 +1,9 @@
 """CLI tests for the `gco mission memory` subcommand group (`search` / `list` /
 `backfill`) through `CliRunner`, with `MissionMemoryStore` patched at its
 import site so no AWS is reached. Pins the `GCO_ENABLE_MISSION` gate (exit 2 +
-hint), argument forwarding and JSON/table output shapes, the deployment hint +
+hint), argument forwarding and JSON/table output shapes, `search --top-k` held
+to 1-100, the most results a DynamoDB `SearchVectors` request returns (a
+usage error, exit 2, before any search), the deployment hint +
 structured envelope + exit 1 on `MissionMemoryUnavailableError`, and the
 backfill contract: terminal reports written, non-terminal shapes skipped,
 unreadable files and per-report write failures isolated (run continues, exit
@@ -34,6 +36,7 @@ import pytest
 from click.testing import CliRunner
 
 from cli.main import cli
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 from gco_mcp.mission.memory import (
     MissionMemoryError,
     MissionMemoryUnavailableError,
@@ -182,6 +185,23 @@ class TestSearch:
         result = _invoke("search", "reduce loss")
         assert result.exit_code == 0, result.output
         assert _StubStore.search_calls == [("reduce loss", None, None)]
+
+    def test_top_k_goes_up_to_the_search_vectors_limit(self) -> None:
+        result = _invoke("search", "reduce loss", "--top-k", str(SEARCH_VECTORS_MAX_TOP_K))
+        assert result.exit_code == 0, result.output
+        assert _StubStore.search_calls == [("reduce loss", 100, None)]
+
+    @pytest.mark.parametrize("bad", ["0", "-1", str(SEARCH_VECTORS_MAX_TOP_K + 1), "500"])
+    def test_a_top_k_outside_the_range_is_a_usage_error_before_searching(self, bad: str) -> None:
+        # DynamoDB's SearchVectors returns at most 100 results and rejects a
+        # larger count the way it rejects a backfilling index, which this
+        # command would report as memory being unavailable.
+        result = _invoke("search", "reduce loss", "--top-k", bad)
+        assert result.exit_code == 2, result.output
+        assert f"Invalid value for '--top-k': {bad} is not in the range 1<=x<=100." in (
+            result.output
+        )
+        assert _StubStore.search_calls == []
 
     def test_table_output(self) -> None:
         _StubStore.search_results = [

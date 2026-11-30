@@ -639,6 +639,18 @@ A caller whose IAM policy grants `ssm:GetParameter` on the table and index names
 Grant the two new names as well for the configured values to take effect.
 The MCP server role's `/<project>/*` grant already covers them.
 
+`top_k` must be from 1 to 100.
+DynamoDB returns at most 100 results per vector search (a [`SearchVectors` quota](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html#limits-vector-indexes) that cannot be raised) and rejects a search that asks for more, so a larger `top_k` would make every search that names no count fail, and Mission would report memory as unavailable.
+Earlier releases accepted a larger value and ignored it; a `cdk.json` with `top_k` above 100 now fails validation (`gco stacks synth` and `deploy`, and `gco upgrade`'s configuration check, which stops the upgrade before any stack changes) with this message:
+
+```text
+mission_memory.top_k must be at most 100, got 200. DynamoDB's SearchVectors returns at most 100 results per request, a service quota that cannot be raised.
+```
+
+Set it to 100 or less.
+A count a search asks for has the same range: for a count outside 1 to 100, `gco mission memory search --top-k` and `gco vector search --top-k` exit 2 with a usage error, and the `mission_memory_search` tool returns `invalid_argument`, before any AWS call.
+Up to v9.4.0 a count above 100 was sent, and the rejection read as mission memory or the vector store being unavailable; a count below 1 exited 1, or returned `mission_memory_search_failed` from the tool.
+
 ### `mission_memory.dimensions` is retired
 
 Since the release after v9.4.0.

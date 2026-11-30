@@ -2682,7 +2682,7 @@ who runs missions against the deployment. It is on by default:
 | `enabled` | `true` | JSON boolean. `false` removes the table and its index from the global stack, and CloudFormation deletes the table with the memories in it |
 | `distance_function` | `COSINE` | `COSINE`, `DOT_PRODUCT` or `EUCLIDEAN`: the index's similarity metric, fixed when the index is created |
 | `retention_days` | `365` | Positive integer. The DynamoDB TTL, in days, of each memory item Mission writes; items already written keep theirs |
-| `top_k` | `3` | Positive integer. How many similar past missions a search returns when it does not ask for a count: the engine's sampling prompt, `gco mission memory search` without `--top-k`, and the `mission_memory_search` tool without `top_k` |
+| `top_k` | `3` | Integer from 1 to 100. How many similar past missions a search returns when it does not ask for a count: the engine's sampling prompt, `gco mission memory search` without `--top-k`, and the `mission_memory_search` tool without `top_k`. DynamoDB returns at most 100 results per vector search (a [`SearchVectors` quota](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html#limits-vector-indexes) that cannot be raised), so a larger value fails validation |
 | `dimensions` | — | Retired: `cdk synth` warns and ignores it. The index is 1024 dimensions wide, the width Mission embeds directives and queries at, whatever this says |
 
 The global stack publishes `top_k` and `retention_days` as SSM parameters, and Mission reads them there, so a change takes effect when you deploy the global stack; see [Mission memory](MISSION.md#mission-memory).

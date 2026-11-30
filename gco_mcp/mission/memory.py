@@ -57,6 +57,14 @@ read is neither: the default applies. Callers on the engine path swallow
 both (memory is best-effort and must never fail a mission); the CLI
 surfaces the message.
 
+Search counts run from 1 to :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K`
+(100), the most results one ``SearchVectors`` request returns. The service
+rejects a larger ``TopK`` with the ``ValidationException`` a backfilling index
+answers, which would read as "unavailable", so a count a caller passes outside
+that range raises :class:`MissionMemoryError` before any SSM or embedding
+call, and a published ``top_k`` outside it raises it like any other malformed
+setting.
+
 The runtime defaults below mirror the config loader's ``mission_memory``
 defaults, and ``tests/test_mission_memory_runtime.py`` asserts they
 agree. The vector width has one home,
@@ -76,6 +84,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS, get_default_embedding_model_id
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 
 from . import deployment
 from .embeddings import embed_text
@@ -183,13 +192,34 @@ def _number_attr(value: float) -> dict[str, str]:
     return {"N": repr(float(value))}
 
 
-def _positive_int(text: str) -> int | None:
-    """Return ``text`` as a positive integer, or ``None`` when it is not one."""
+def _positive_int(text: str, maximum: int | None = None) -> int | None:
+    """Return ``text`` as a positive integer, or ``None`` when it is not one.
+
+    With ``maximum``, an integer above it is ``None`` too.
+    """
     try:
         value = int(text)
     except ValueError:
         return None
-    return value if value > 0 else None
+    if value < 1 or (maximum is not None and value > maximum):
+        return None
+    return value
+
+
+def _search_count(top_k: int) -> int:
+    """Return ``top_k`` as the ``TopK`` of a search, or raise :class:`MissionMemoryError`.
+
+    ``SearchVectors`` returns at most :data:`SEARCH_VECTORS_MAX_TOP_K` results
+    and rejects a larger ``TopK`` with the error a backfilling index answers,
+    so a count outside 1 to that limit is refused here, before any call.
+    """
+    count = int(top_k)
+    if not 1 <= count <= SEARCH_VECTORS_MAX_TOP_K:
+        raise MissionMemoryError(
+            f"top_k must be from 1 to {SEARCH_VECTORS_MAX_TOP_K}, got {top_k!r}: DynamoDB's "
+            f"SearchVectors returns at most {SEARCH_VECTORS_MAX_TOP_K} results per request"
+        )
+    return count
 
 
 class MissionMemoryStore:
@@ -214,13 +244,18 @@ class MissionMemoryStore:
             the global stack creates the index at, the only one that fits
             it (one-way door); tests pass short widths.
         top_k: How many past missions a search returns when its caller
-            names no count; ``None`` resolves ``mission_memory.top_k``
-            from SSM on the first such search (:data:`DEFAULT_TOP_K` when the
-            parameter is missing or the caller may not read it).
+            names no count, from 1 to :data:`SEARCH_VECTORS_MAX_TOP_K`;
+            ``None`` resolves ``mission_memory.top_k`` from SSM on the first
+            such search (:data:`DEFAULT_TOP_K` when the parameter is missing
+            or the caller may not read it).
         retention_days: TTL window, in days, written on new memory items;
             ``None`` resolves ``mission_memory.retention_days`` from SSM
             on the first write (:data:`DEFAULT_RETENTION_DAYS` when the
             parameter is missing or the caller may not read it).
+
+    Raises:
+        MissionMemoryError: ``top_k`` is outside 1 to
+            :data:`SEARCH_VECTORS_MAX_TOP_K`.
     """
 
     def __init__(
@@ -241,7 +276,7 @@ class MissionMemoryStore:
         self._region = region
         self._embedding_model_id = embedding_model_id
         self._dimensions = int(dimensions)
-        self._top_k = None if top_k is None else int(top_k)
+        self._top_k = None if top_k is None else _search_count(top_k)
         self._retention_days = None if retention_days is None else int(retention_days)
         self._client: Any = None
 
@@ -283,7 +318,7 @@ class MissionMemoryStore:
             self._index_name = self._resolve_ssm_name(_INDEX_NAME_PARAM_SUFFIX)
         return self._index_name
 
-    def _resolve_ssm_setting(self, suffix: str, default: int) -> int:
+    def _resolve_ssm_setting(self, suffix: str, default: int, maximum: int | None = None) -> int:
         """Return the positive integer at ``/{project}/{suffix}``, or ``default``.
 
         A parameter that does not exist reads as ``default``: a global stack
@@ -293,8 +328,8 @@ class MissionMemoryStore:
         written for an earlier release grants ``ssm:GetParameter`` on the table
         and index names only. The caller caches the result, so a store warns
         once per setting. Other SSM failures map as in
-        :meth:`_resolve_ssm_name`, and a value that is not a positive integer
-        raises :class:`MissionMemoryError`.
+        :meth:`_resolve_ssm_name`, and a value that is not a positive integer,
+        or is above ``maximum``, raises :class:`MissionMemoryError`.
         """
         from botocore.exceptions import BotoCoreError, ClientError
 
@@ -323,17 +358,24 @@ class MissionMemoryStore:
             raise MissionMemoryUnavailableError(
                 f"SSM unreachable resolving {param_name} — {_UNAVAILABLE_HINT}"
             ) from err
-        value = _positive_int(raw)
+        value = _positive_int(raw, maximum)
         if value is None:
-            raise MissionMemoryError(
-                f"SSM parameter {param_name} holds {raw!r}, not a positive integer"
+            expected = (
+                "a positive integer" if maximum is None else f"an integer from 1 to {maximum}"
             )
+            raise MissionMemoryError(f"SSM parameter {param_name} holds {raw!r}, not {expected}")
         return value
 
     def _resolve_top_k(self) -> int:
-        """Return the cached default search count, fetching from SSM on first call."""
+        """Return the cached default search count, fetching from SSM on first call.
+
+        The published value must be a count ``SearchVectors`` accepts, from 1
+        to :data:`SEARCH_VECTORS_MAX_TOP_K`.
+        """
         if self._top_k is None:
-            self._top_k = self._resolve_ssm_setting(_TOP_K_PARAM_SUFFIX, DEFAULT_TOP_K)
+            self._top_k = self._resolve_ssm_setting(
+                _TOP_K_PARAM_SUFFIX, DEFAULT_TOP_K, maximum=SEARCH_VECTORS_MAX_TOP_K
+            )
         return self._top_k
 
     def _resolve_retention_days(self) -> int:
@@ -481,7 +523,8 @@ class MissionMemoryStore:
         Args:
             directive: Query text; embedded with the same model and
                 width the index was built for.
-            top_k: Number of results to request. ``None`` requests the
+            top_k: Number of results to request, from 1 to
+                :data:`SEARCH_VECTORS_MAX_TOP_K`. ``None`` requests the
                 deployment's ``mission_memory.top_k`` (see
                 :meth:`_resolve_top_k`).
             final_verdict: When set, an inline equality filter on the
@@ -500,7 +543,9 @@ class MissionMemoryStore:
             MissionMemoryUnavailableError: Table/index absent, index
                 still backfilling, no credentials, or endpoint
                 unreachable.
-            MissionMemoryError: ``top_k`` < 1 or any other failure.
+            MissionMemoryError: ``top_k`` outside 1 to
+                :data:`SEARCH_VECTORS_MAX_TOP_K`, before any call, or any
+                other failure.
             EmbeddingError: Propagated from the embedding call.
         """
         from botocore.exceptions import (
@@ -510,15 +555,14 @@ class MissionMemoryStore:
             PartialCredentialsError,
         )
 
-        if top_k is not None and int(top_k) < 1:
-            raise MissionMemoryError(f"top_k must be a positive integer, got {top_k!r}")
+        requested_count = None if top_k is None else _search_count(top_k)
 
         # Resolve names before embedding — same rationale as write_memory:
         # a deployment without the feature fails fast on the SSM lookup
         # instead of paying an embedding call first.
         table_name = self._resolve_table_name()
         index_name = self._resolve_index_name()
-        result_count = self._resolve_top_k() if top_k is None else int(top_k)
+        result_count = self._resolve_top_k() if requested_count is None else requested_count
 
         vector = self._embed(directive)
 

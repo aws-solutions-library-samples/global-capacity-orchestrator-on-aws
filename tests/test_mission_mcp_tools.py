@@ -1,7 +1,10 @@
 """Tool gating tests for the Mission tool surface. Gating tests for the ten
 `mission_*` MCP tools plus functional `mission_memory_search` tests over the
 FastMCP Client with a stubbed store (results + argument forwarding,
-unavailable-infrastructure envelope, unexpected-failure envelope). Mirrors the
+unavailable-infrastructure envelope, unexpected-failure envelope, a `top_k`
+outside 1-100, the most results a DynamoDB `SearchVectors` request returns,
+refused as `invalid_argument` before any store is built, and that range in the
+`top_k` description the input schema carries). Mirrors the
 precedent in `test_mcp_destructive_gating.py`: snapshots the registry via the
 async `mcp._list_tools()` and asserts the expected names appear or are absent
 depending on `GCO_ENABLE_MISSION` (or the umbrella `GCO_ENABLE_ALL_TOOLS`). The
@@ -289,6 +292,7 @@ class TestMissionToolGating:
 import json  # noqa: E402
 
 import gco_mcp.mission.state as mission_state  # noqa: E402
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K  # noqa: E402
 from gco_mcp.mission.state import FilesystemBackend  # noqa: E402
 
 
@@ -1170,3 +1174,69 @@ class TestMissionMemorySearchTool:
         payload = json.loads(result.content[0].text)
         assert payload["code"] == "mission_memory_search_failed"
         assert "embedding exploded" in payload["details"]["message"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", [0, -1, SEARCH_VECTORS_MAX_TOP_K + 1, 500])
+    @patch.dict(os.environ, {"GCO_ENABLE_MISSION": "true"})
+    async def test_a_top_k_outside_the_range_is_refused_before_searching(self, bad):
+        """DynamoDB's SearchVectors returns at most 100 results.
+
+        It rejects a larger count the way it rejects a backfilling index, so
+        sent, the count came back as ``mission_memory_unavailable``.
+        """
+        _reload_run_mcp_fresh()
+        from fastmcp import Client
+
+        class _UnbuiltStore:
+            def __init__(self) -> None:
+                pytest.fail("the tool must not build a store for a count it refuses")
+
+        with patch("gco_mcp.mission.memory.MissionMemoryStore", _UnbuiltStore):
+            async with Client(run_mcp.mcp) as client:
+                result = await client.call_tool(
+                    "mission_memory_search", {"directive": "reduce loss", "top_k": bad}
+                )
+
+        assert json.loads(result.content[0].text) == {
+            "code": "invalid_argument",
+            "details": {
+                "reason": (
+                    f"top_k must be from 1 to 100, got {bad}: DynamoDB's SearchVectors "
+                    "returns at most 100 results per request"
+                )
+            },
+        }
+
+    @pytest.mark.asyncio
+    @patch.dict(os.environ, {"GCO_ENABLE_MISSION": "true"})
+    async def test_the_largest_count_is_forwarded(self):
+        _reload_run_mcp_fresh()
+        from fastmcp import Client
+
+        calls: list = []
+
+        class _StubStore:
+            def search_similar(self, directive, top_k=None, final_verdict=None):
+                calls.append((directive, top_k, final_verdict))
+                return []
+
+        with patch("gco_mcp.mission.memory.MissionMemoryStore", _StubStore):
+            async with Client(run_mcp.mcp) as client:
+                await client.call_tool(
+                    "mission_memory_search",
+                    {"directive": "reduce loss", "top_k": SEARCH_VECTORS_MAX_TOP_K},
+                )
+
+        assert calls == [("reduce loss", 100, None)]
+
+    @patch.dict(os.environ, {"GCO_ENABLE_MISSION": "true"})
+    def test_the_schema_gives_the_range(self):
+        """What an MCP client reads about ``top_k`` (its docstring entry) names the range."""
+        _reload_run_mcp_fresh()
+        tools = {tool.name: tool for tool in asyncio.run(run_mcp.mcp._list_tools())}
+        top_k = tools["mission_memory_search"].parameters["properties"]["top_k"]
+        assert " ".join(top_k["description"].split()).startswith(
+            f"Number of similar missions to return, from 1 to {SEARCH_VECTORS_MAX_TOP_K} "
+            f"(DynamoDB's SearchVectors returns at most {SEARCH_VECTORS_MAX_TOP_K} results per "
+            "request)."
+        )

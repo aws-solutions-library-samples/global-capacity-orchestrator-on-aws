@@ -10,7 +10,9 @@ Bedrock FTU escalation, malformed-embedding responses, SSM-lazy name caching,
 the `mission_memory.top_k` / `retention_days` settings the global stack
 publishes (each read once on first need, an explicit count winning, 3 and 365
 when a parameter is missing or the caller may not read it, a malformed value a
-hard error), the
+hard error), search counts held to 1-100, the most results one `SearchVectors`
+request returns (a count a caller passes is refused before any call, a
+published `top_k` above 100 like a malformed value), the
 `DYNAMODB_REGION` → `GLOBAL_REGION` → `AWS_REGION` resolution order, the
 runtime defaults agreeing with the config loader's, and a skip-marked Floci
 placeholder (the emulator does not implement `SearchVectors`).
@@ -51,6 +53,7 @@ from gco.bedrock import (
     get_default_embedding_model_id,
 )
 from gco.config.config_loader import ConfigLoader
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 from gco_mcp.mission import embeddings as embeddings_module
 from gco_mcp.mission import memory as memory_module
 from gco_mcp.mission.embeddings import EmbeddingError, embed_text
@@ -487,20 +490,41 @@ class TestSearchSimilar:
         with pytest.raises(MissionMemoryUnavailableError, match="unreachable"):
             store.search_similar("directive")
 
-    def test_top_k_guard_fires_before_embedding(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("bad", [0, -1, SEARCH_VECTORS_MAX_TOP_K + 1, 500])
+    def test_top_k_guard_fires_before_any_call(
+        self, bad: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A count SearchVectors would reject never reaches SSM, Bedrock or DynamoDB.
+
+        DynamoDB rejects a TopK above 100 with the ValidationException a
+        backfilling index answers, so sent, it would read as "unavailable".
+        """
         client = _FakeDynamoClient()
-        store = MissionMemoryStore(
-            "memory-table", "memory-index", embedding_model_id="m", dimensions=3
-        )
+        store = MissionMemoryStore(project_name="widget", embedding_model_id="m", dimensions=3)
         store._client = client
+        reads = _fake_ssm(monkeypatch, {"mission-memory-table-name": "t"})
         monkeypatch.setattr(
             memory_module,
             "embed_text",
             lambda *a, **k: pytest.fail("embed_text must not be called"),
         )
-        with pytest.raises(MissionMemoryError, match="top_k"):
-            store.search_similar("directive", top_k=0)
+        with pytest.raises(MissionMemoryError) as excinfo:
+            store.search_similar("directive", top_k=bad)
+        assert str(excinfo.value) == (
+            f"top_k must be from 1 to 100, got {bad}: DynamoDB's SearchVectors returns at "
+            "most 100 results per request"
+        )
+        assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+        assert reads == []
         assert client.search_calls == []
+
+    def test_the_largest_count_search_vectors_takes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch)
+
+        store.search_similar("directive", top_k=SEARCH_VECTORS_MAX_TOP_K)
+
+        assert client.search_calls[0]["TopK"] == 100
 
     def test_embedding_error_propagates_untouched(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = _FakeDynamoClient()
@@ -787,17 +811,81 @@ class TestSettings:
             lambda *a, **k: pytest.fail("embed_text must not be called"),
         )
 
-        with pytest.raises(MissionMemoryError, match="not a positive integer") as search_error:
+        with pytest.raises(MissionMemoryError) as search_error:
             store.search_similar("directive")
-        with pytest.raises(MissionMemoryError, match="not a positive integer") as write_error:
+        with pytest.raises(MissionMemoryError) as write_error:
             store.write_memory(_session(), "complete", "criteria_met", "L", [])
 
-        assert "/widget/mission-memory-top-k" in str(search_error.value)
-        assert "/widget/mission-memory-retention-days" in str(write_error.value)
+        assert str(search_error.value) == (
+            f"SSM parameter /widget/mission-memory-top-k holds {raw!r}, "
+            "not an integer from 1 to 100"
+        )
+        assert str(write_error.value) == (
+            f"SSM parameter /widget/mission-memory-retention-days holds {raw!r}, "
+            "not a positive integer"
+        )
         for excinfo in (search_error, write_error):
             assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
         assert client.search_calls == []
         assert client.put_calls == []
+
+    @pytest.mark.parametrize("raw", [str(SEARCH_VECTORS_MAX_TOP_K + 1), "200"])
+    def test_a_published_top_k_above_the_search_vectors_limit_is_a_hard_error(
+        self, raw: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Sent, DynamoDB would reject every search that names no count as "unavailable".
+
+        The global stack cannot publish such a value (the config loader
+        refuses it), but the parameter can be written by hand.
+        """
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        _fake_ssm(monkeypatch, {"mission-memory-top-k": raw})
+        embedded: list[str] = []
+
+        def _embed(text: str, **_: Any) -> list[float]:
+            embedded.append(text)
+            return [0.1, -0.2, 0.3]
+
+        monkeypatch.setattr(memory_module, "embed_text", _embed)
+
+        with pytest.raises(MissionMemoryError) as excinfo:
+            store.search_similar("directive")
+
+        assert str(excinfo.value) == (
+            f"SSM parameter /widget/mission-memory-top-k holds {raw!r}, "
+            "not an integer from 1 to 100"
+        )
+        assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+        assert embedded == []
+        assert client.search_calls == []
+        # A count the caller names still searches: only the default is bad.
+        store.search_similar("named count", top_k=4)
+        assert embedded == ["named count"]
+        assert client.search_calls[0]["TopK"] == 4
+
+    def test_published_settings_at_and_above_100(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The limit is top_k's alone: a retention of 3650 days is a TTL like any other."""
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch)
+        _fake_ssm(
+            monkeypatch,
+            {"mission-memory-top-k": "100", "mission-memory-retention-days": "3650"},
+        )
+
+        before = int(time.time())
+        store.search_similar("directive")
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        after = int(time.time())
+
+        assert client.search_calls[0]["TopK"] == 100
+        ttl = int(client.put_calls[0]["Item"]["ttl"]["N"])
+        assert before + 3650 * 86400 <= ttl <= after + 3650 * 86400
+
+    @pytest.mark.parametrize("bad", [0, SEARCH_VECTORS_MAX_TOP_K + 1])
+    def test_a_constructor_count_outside_the_range_is_refused(self, bad: int) -> None:
+        with pytest.raises(MissionMemoryError, match=f"top_k must be from 1 to 100, got {bad}:"):
+            MissionMemoryStore(top_k=bad)
 
     @pytest.mark.parametrize("code", ["AccessDeniedException", "NotAuthorized"])
     def test_a_caller_not_allowed_to_read_the_settings_gets_the_defaults(

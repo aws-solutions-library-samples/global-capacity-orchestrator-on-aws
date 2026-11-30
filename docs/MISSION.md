@@ -1028,6 +1028,8 @@ being absorbed.
 **Settings.**
 Two keys of the `mission_memory` block in `cdk.json` reach Mission at run time.
 `top_k` (default 3) is how many past missions a search returns when it does not ask for a count: the engine's retrieval, `gco mission memory search` without `--top-k`, and the `mission_memory_search` tool without `top_k`.
+It runs from 1 to 100, and so does a count a search asks for: DynamoDB returns at most 100 results per vector search (a [`SearchVectors` quota](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html#limits-vector-indexes) that cannot be raised).
+DynamoDB rejects a larger count with the error it gives while the index is backfilling, which Mission would report as memory being unavailable, so `cdk synth` refuses a `top_k` above 100, and `gco mission memory search --top-k` and the tool's `top_k` refuse a count outside 1 to 100 before searching.
 `retention_days` (default 365) is the DynamoDB TTL of each item Mission writes, so memory ages out on its own.
 The global stack publishes both as SSM parameters next to the table and index names, `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days`, and Mission reads them when it searches or writes.
 A change takes effect when you deploy the global stack (`gco stacks deploy <project>-global`): searches from then on return the new count, and items written from then on get the new TTL, while items already in the table keep the expiry they were written with.

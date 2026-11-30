@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, cast
 import click
 
 from gco.bedrock import BedrockFTUFormNotAcceptedError
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 
 from ..errors import GCOUsageError
 
@@ -1672,7 +1673,9 @@ def mission_memory_cmd() -> None:
 @click.argument("directive")
 @click.option(
     "--top-k",
-    type=int,
+    # DynamoDB's SearchVectors returns at most this many results, and the
+    # service rejects a larger count the way it rejects a backfilling index.
+    type=click.IntRange(1, SEARCH_VECTORS_MAX_TOP_K),
     default=None,
     help=(
         "Number of similar past missions to return (default: mission_memory.top_k "

@@ -424,7 +424,8 @@ class VectorStoreClient:
         Args:
             query: Query text; embedded with the same model and width
                 the index was built for.
-            top_k: Number of results to request.
+            top_k: Number of results to request, from 1 to
+                :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K`.
             source: When set, an inline equality filter on the chunk's
                 ``source`` (the full S3 object key) — the one attribute
                 the index declares as an ``INLINE_FILTER``.
@@ -438,7 +439,9 @@ class VectorStoreClient:
         Raises:
             VectorStoreUnavailableError: Table/index absent, index still
                 building, no credentials, or endpoint unreachable.
-            VectorStoreError: ``top_k`` < 1 or any other failure.
+            VectorStoreError: ``top_k`` outside 1 to
+                :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K`, before any
+                call, or any other failure.
         """
         from botocore.exceptions import (
             BotoCoreError,
@@ -447,8 +450,15 @@ class VectorStoreClient:
             PartialCredentialsError,
         )
 
-        if int(top_k) < 1:
-            raise VectorStoreError(f"top_k must be a positive integer, got {top_k!r}")
+        from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
+
+        # SearchVectors rejects a larger TopK with the ValidationException a
+        # building index answers, which would read as "unavailable" below.
+        if not 1 <= int(top_k) <= SEARCH_VECTORS_MAX_TOP_K:
+            raise VectorStoreError(
+                f"top_k must be from 1 to {SEARCH_VECTORS_MAX_TOP_K}, got {top_k!r}: DynamoDB's "
+                f"SearchVectors returns at most {SEARCH_VECTORS_MAX_TOP_K} results per request"
+            )
 
         # Resolve names before embedding: a deployment without the feature
         # fails fast on the SSM lookup instead of paying a Bedrock call.

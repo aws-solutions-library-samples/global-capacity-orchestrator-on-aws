@@ -114,6 +114,7 @@ from gco.stacks.constants import (
     validated_request_body_limit,
 )
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS
+from gco.vector_search import SEARCH_VECTORS_MAX_TOP_K
 
 logger = logging.getLogger(__name__)
 
@@ -2629,7 +2630,11 @@ class ConfigLoader:
         which cannot be corrected after the vector index exists:
 
         - ``enabled``: bool if present.
-        - ``retention_days`` / ``top_k``: positive ints if present.
+        - ``retention_days``: positive int if present.
+        - ``top_k``: int from 1 to
+          :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K` (100) if present,
+          the most results a DynamoDB ``SearchVectors`` request returns; the
+          service rejects a larger count.
         - ``distance_function``: one of COSINE / DOT_PRODUCT / EUCLIDEAN.
 
         ``dimensions`` is deprecated (:data:`DEPRECATED_BLOCK_KEYS`) and not
@@ -2655,6 +2660,14 @@ class ConfigLoader:
                 raise ConfigValidationError(
                     f"mission_memory.{int_field} must be a positive integer, got {value!r}"
                 )
+        top_k = mission_memory_ctx.get("top_k")
+        if isinstance(top_k, int) and top_k > SEARCH_VECTORS_MAX_TOP_K:
+            raise ConfigValidationError(
+                f"mission_memory.top_k must be at most {SEARCH_VECTORS_MAX_TOP_K}, got "
+                f"{top_k!r}. DynamoDB's SearchVectors returns at most "
+                f"{SEARCH_VECTORS_MAX_TOP_K} results per request, a service quota that "
+                "cannot be raised."
+            )
 
         if "distance_function" in mission_memory_ctx:
             distance = mission_memory_ctx["distance_function"]
@@ -4038,7 +4051,9 @@ class ConfigLoader:
               immutable after index creation.
             - top_k: similar past missions a search returns when it does not
               ask for a count, such as the retrieval into the sampling prompt
-              (default 3). Published to SSM like ``retention_days``.
+              (default 3, at most
+              :data:`gco.vector_search.SEARCH_VECTORS_MAX_TOP_K`). Published
+              to SSM like ``retention_days``.
 
         A ``dimensions`` key is deprecated (:data:`DEPRECATED_BLOCK_KEYS`) and
         passed through as written; nothing reads it. The vector index width is
