@@ -24,6 +24,8 @@ from typing import Any
 
 import yaml
 
+from gco.cdk_json_paths import enclosing_checkout_root, run_from_checkout_root
+
 logger = logging.getLogger(__name__)
 
 _project_root: Path | None = None
@@ -45,6 +47,29 @@ def set_project_root(path: Path | None) -> None:
 
 def _project_dir() -> Path:
     return _project_root if _project_root is not None else Path.cwd()
+
+
+def refuse_below_checkout_root() -> None:
+    """Refuse to run in a directory below a GCO checkout's root that has no cdk.json.
+
+    ``gco``'s group callback calls this before it reads any configuration,
+    so every command refuses there before doing any work. In such a
+    directory this module would read no cdk.json and fall back to the
+    defaults, while the checkout's deployment is described one or more
+    levels up. Raises :class:`cli.errors.GCOError` naming the checkout's
+    root (:func:`gco.cdk_json_paths.enclosing_checkout_root`). Outside any
+    checkout nothing is refused, and a directory named with
+    :func:`set_project_root` is used as given.
+    """
+    if _project_root is not None:
+        return
+    directory = Path.cwd()
+    root = enclosing_checkout_root(directory)
+    if root is not None:
+        # cli.errors imports this module (through cli.output), so not at the top.
+        from .errors import GCOError
+
+        raise GCOError(run_from_checkout_root(directory, root))
 
 
 def project_cdk_json() -> Path:

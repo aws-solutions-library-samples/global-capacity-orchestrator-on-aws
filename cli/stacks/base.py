@@ -15,8 +15,6 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from gco.cdk_json_paths import nearest_cdk_json
-
 if TYPE_CHECKING:
     from ..config import GCOConfig
 
@@ -113,6 +111,11 @@ class StackManagerBase:
         self._extra_cdk_context = validated
 
     def _find_project_root(self) -> Path:
-        """Find the project root by looking for cdk.json."""
-        found = nearest_cdk_json()
-        return found.parent if found is not None else Path.cwd()
+        """The directory the CDK app runs from: the working directory, whose cdk.json it reads.
+
+        ``gco`` refuses to run below a checkout's root
+        (:func:`cli.config.refuse_below_checkout_root`), so for a command this
+        holds a cdk.json of its own, as a checkout's root does, or is outside
+        any checkout.
+        """
+        return Path.cwd()

@@ -20,7 +20,7 @@ from pathlib import Path
 from threading import Lock, RLock, local
 from typing import Any, BinaryIO
 
-from gco.cdk_json_paths import nearest_cdk_json
+from gco.cdk_json_paths import working_directory_cdk_json
 
 from .file_locks import _acquire_file_lock, _acquire_posix_flock, _release_file_lock
 
@@ -168,5 +168,11 @@ def _config_mutation_lock(path: Path) -> Iterator[None]:
 
 
 def _find_cdk_json() -> Path | None:
-    """Find cdk.json in current or parent directories."""
-    return nearest_cdk_json()
+    """The working directory's cdk.json, the one the CDK app reads; ``None`` when it has none.
+
+    ``gco`` refuses to run below a checkout's root
+    (:func:`cli.config.refuse_below_checkout_root`), so a command finds none
+    only outside any checkout.
+    """
+    path = working_directory_cdk_json()
+    return path if path.exists() else None

@@ -8021,7 +8021,7 @@ gco stacks regions list [OPTIONS]
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 
 <!-- END CLI REFERENCE: gco stacks regions list -->
 
@@ -8039,7 +8039,7 @@ gco stacks regions add [OPTIONS] REGION
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks regions add -->
@@ -8060,7 +8060,7 @@ gco stacks regions remove [OPTIONS] REGION
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks regions remove -->
@@ -8080,7 +8080,7 @@ gco stacks regions set [OPTIONS] {global|api_gateway|monitoring} REGION
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks regions set -->
@@ -8138,7 +8138,7 @@ gco stacks bedrock show [OPTIONS]
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 
 <!-- END CLI REFERENCE: gco stacks bedrock show -->
 
@@ -8157,7 +8157,7 @@ gco stacks bedrock set-mission-model [OPTIONS] MODEL_ID
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks bedrock set-mission-model -->
@@ -8176,7 +8176,7 @@ gco stacks bedrock set-capacity-advisor-model [OPTIONS] MODEL_ID
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks bedrock set-capacity-advisor-model -->
@@ -8195,7 +8195,7 @@ gco stacks bedrock set-claude-code-model [OPTIONS] MODEL_ID
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks bedrock set-claude-code-model -->
@@ -8215,7 +8215,7 @@ gco stacks bedrock set-codex-model [OPTIONS] MODEL_ID
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks bedrock set-codex-model -->
@@ -8234,7 +8234,7 @@ gco stacks bedrock set-codex-reasoning-effort [OPTIONS] {minimal|low|medium|high
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks bedrock set-codex-reasoning-effort -->
@@ -8255,7 +8255,7 @@ gco stacks bedrock set-opencode-model [OPTIONS] MODEL_ID
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--config-path` |  | Explicit cdk.json to use (default: nearest in cwd/parents). |
+| `--config-path` |  | Explicit cdk.json to use (default: the working directory's). |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks bedrock set-opencode-model -->

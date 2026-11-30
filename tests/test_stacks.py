@@ -1051,22 +1051,17 @@ class TestFindCdkJson:
                 result = _find_cdk_json()
                 assert result == cdk_path
 
-    def test_find_cdk_json_in_parent_dir(self):
-        """Test finding cdk.json in parent directory."""
+    def test_a_cdk_json_in_a_parent_dir_is_not_read(self):
+        """Only the working directory's counts; gco refuses below a checkout's root."""
         from cli.stacks import _find_cdk_json
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            # Create cdk.json in parent
-            cdk_path = Path(tmpdir) / "cdk.json"
-            cdk_path.write_text("{}")
-
-            # Create subdirectory
+            (Path(tmpdir) / "cdk.json").write_text("{}")
             subdir = Path(tmpdir) / "subdir"
             subdir.mkdir()
 
             with patch("pathlib.Path.cwd", return_value=subdir):
-                result = _find_cdk_json()
-                assert result == cdk_path
+                assert _find_cdk_json() is None
 
     def test_find_cdk_json_not_found(self):
         """Test when cdk.json is not found."""

@@ -169,20 +169,27 @@ class TestEngineResolution:
         with pytest.raises(ManagedConfigError, match="does not exist"):
             get_deployment_regions_status(config_path=tmp_path / "missing.json")
 
-    def test_no_cdk_json_found_names_the_remedies(self):
-        with (
-            patch("cli.managed_config.nearest_cdk_json", return_value=None),
-            pytest.raises(ManagedConfigError) as excinfo,
-        ):
+    def test_no_cdk_json_found_names_the_remedies(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A cdk.json in a parent is not read: the working directory has none."""
+        (tmp_path / "cdk.json").write_text(json.dumps(BASE_CONFIG), encoding="utf-8")
+        (tmp_path / "sub").mkdir()
+        monkeypatch.chdir(tmp_path / "sub")
+        with pytest.raises(ManagedConfigError) as excinfo:
             get_deployment_regions_status()
         message = str(excinfo.value)
+        assert message.startswith("cdk.json not found in the current directory. ")
+        assert "Run from a GCO checkout's root" in message
         assert "--config-path" in message
         assert "uvx/pip" in message
 
-    def test_default_resolution_uses_the_nearest_cdk_json(self, cdk_json: Path):
-        with patch("cli.managed_config.nearest_cdk_json", return_value=cdk_json):
-            status = get_deployment_regions_status()
-        assert status["config_path"] == str(cdk_json)
+    def test_default_resolution_uses_the_working_directorys_cdk_json(
+        self, cdk_json: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.chdir(cdk_json.parent)
+        status = get_deployment_regions_status()
+        assert status["config_path"] == str(Path.cwd() / "cdk.json")
 
 
 # =============================================================================

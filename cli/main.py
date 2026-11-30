@@ -55,7 +55,7 @@ from .commands import (
     vector,
     webhooks,
 )
-from .config import get_config
+from .config import get_config, refuse_below_checkout_root
 from .log_redaction import CredentialRedactionFilter
 from .output import StructuredOutputGroup
 
@@ -182,6 +182,10 @@ def cli(
     regional_api: bool | None,
 ) -> None:
     """GCO CLI - Manage multi-region EKS clusters for AI/ML workloads."""
+    # Every command passes here before it runs, and its configuration is built
+    # here, so a working directory below a checkout's root is refused first.
+    # --help and --version exit while Click parses the options, before this.
+    refuse_below_checkout_root()
     config = get_config(config_file)
 
     if default_region:

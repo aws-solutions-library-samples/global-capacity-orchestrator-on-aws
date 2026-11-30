@@ -1,25 +1,45 @@
-"""Where the CLI and the MCP server look for `cdk.json` (`gco/cdk_json_paths.py`), and which lookup each caller uses.
+"""Where `gco` and the MCP server look for `cdk.json` (`gco/cdk_json_paths.py`): the working directory's, with every command refused below a GCO checkout's root.
 
-``working_directory_cdk_json`` (an explicit path, else the working
-directory's ``cdk.json``) and ``nearest_cdk_json`` (the working directory or
-the nearest parent holding one) replaced copies in the CLI, the stack manager
-(``cli.stacks._find_cdk_json`` and ``StackManager._find_project_root``) and
-the MCP server. The last tests pin which lookup each command family
-uses, because they differ: the status commands, preflights and offline policy
-check read only the working directory, while the config edits walk up.
+``is_checkout_root`` decides what marks a checkout's root (``cdk.json`` beside
+``app.py`` and the ``gco`` package, so an unrelated project's ``cdk.json``
+does not count) and ``enclosing_checkout_root`` finds the checkout a
+directory without a ``cdk.json`` is below. ``gco``'s group callback refuses
+such a directory with one line naming the root, for every command and before
+any of them does any work, while ``gco --help`` and ``gco --version`` still
+answer; outside any checkout, beside an unrelated project's ``cdk.json``, and
+in a directory the MCP server names with ``set_project_root``, nothing is
+refused. The last tests pin which lookup each command family uses: the CLI
+configuration, the status commands, the preflights, the offline policy
+check, the stack manager and the config edits all read the working
+directory's ``cdk.json`` (an explicit ``--config-path`` as given), and only
+the MCP server's project root walks up to the nearest one.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
+from click.testing import CliRunner
 
 from cli import cluster_ui, eks_capabilities, pcs_preflight, stacks
+from cli import config as cli_config
 from cli.commands import jobs_cmd, stacks_cmd
-from cli.managed_config import get_deployment_regions_status
-from gco.cdk_json_paths import CDK_JSON, nearest_cdk_json, working_directory_cdk_json
+from cli.config import get_config, refuse_below_checkout_root, set_project_root
+from cli.errors import GCOError
+from cli.main import cli
+from cli.managed_config import ManagedConfigError, get_deployment_regions_status
+from gco.cdk_json_paths import (
+    CDK_JSON,
+    CHECKOUT_ROOT_FILES,
+    enclosing_checkout_root,
+    is_checkout_root,
+    nearest_cdk_json,
+    run_from_checkout_root,
+    working_directory_cdk_json,
+)
 from gco_mcp import cli_runner
 
 _CONTEXT = {
@@ -34,12 +54,35 @@ _CONTEXT = {
 }
 
 
+def _write_cdk_json(directory: Path, context: dict[str, object]) -> Path:
+    path = directory / CDK_JSON
+    path.write_text(json.dumps({"context": context}), encoding="utf-8")
+    return path
+
+
+def _make_checkout(root: Path, context: dict[str, object] | None = None) -> Path:
+    """Make ``root`` a GCO checkout's root: cdk.json beside app.py and the gco package."""
+    (root / "gco").mkdir(parents=True, exist_ok=True)
+    (root / "gco" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("", encoding="utf-8")
+    _write_cdk_json(root, _CONTEXT if context is None else context)
+    return root
+
+
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """A directory holding a cdk.json, with an empty ``sub/dir`` below it."""
-    (tmp_path / CDK_JSON).write_text(json.dumps({"context": _CONTEXT}), encoding="utf-8")
-    (tmp_path / "sub" / "dir").mkdir(parents=True)
-    return tmp_path
+    """A GCO checkout's root holding ``_CONTEXT``, with an empty ``sub/dir`` below it."""
+    root = _make_checkout(tmp_path / "checkout")
+    (root / "sub" / "dir").mkdir(parents=True)
+    return root
+
+
+@pytest.fixture
+def clean_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No user config file and no ``GCO_*`` settings, so cdk.json alone sets the project."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for name in ("GCO_PROJECT_NAME", "GCO_DEFAULT_REGION", "GCO_GLOBAL_REGION"):
+        monkeypatch.delenv(name, raising=False)
 
 
 class TestWorkingDirectoryCdkJson:
@@ -80,6 +123,204 @@ class TestNearestCdkJson:
         assert nearest_cdk_json(tmp_path) == tmp_path / "cdk.json"
 
 
+class TestIsCheckoutRoot:
+    def test_cdk_json_beside_app_py_and_the_gco_package(self, checkout: Path) -> None:
+        assert CHECKOUT_ROOT_FILES == ("cdk.json", "app.py", "gco/__init__.py")
+        assert is_checkout_root(checkout)
+
+    @pytest.mark.parametrize("missing", CHECKOUT_ROOT_FILES)
+    def test_every_file_is_needed(self, missing: str, checkout: Path) -> None:
+        """An unrelated CDK app has a cdk.json and often an app.py, but no gco package."""
+        (checkout / missing).unlink()
+        assert not is_checkout_root(checkout)
+
+    @pytest.mark.parametrize("name", CHECKOUT_ROOT_FILES)
+    def test_a_directory_by_a_files_name_does_not_count(self, name: str, checkout: Path) -> None:
+        (checkout / name).unlink()
+        (checkout / name).mkdir()
+        assert not is_checkout_root(checkout)
+
+    def test_a_subdirectory_is_not_one(self, checkout: Path) -> None:
+        assert not is_checkout_root(checkout / "sub")
+
+
+class TestEnclosingCheckoutRoot:
+    def test_a_subdirectory_is_below_the_checkouts_root(self, checkout: Path) -> None:
+        assert enclosing_checkout_root(checkout / "sub" / "dir") == checkout
+        assert enclosing_checkout_root(checkout / "sub") == checkout
+
+    def test_defaults_to_the_working_directory(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(checkout / "sub")
+        assert enclosing_checkout_root() == checkout
+
+    def test_the_root_itself_is_not_below_it(self, checkout: Path) -> None:
+        assert enclosing_checkout_root(checkout) is None
+
+    def test_a_directory_with_its_own_cdk_json_is_not_refused(self, checkout: Path) -> None:
+        """Like the checkout's .github/oidc_provider, a CDK app of its own; a directory counts too."""
+        _write_cdk_json(checkout / "sub", {})
+        assert enclosing_checkout_root(checkout / "sub") is None
+        (checkout / "sub" / "dir" / "cdk.json").mkdir()
+        assert enclosing_checkout_root(checkout / "sub" / "dir") is None
+
+    def test_an_unrelated_projects_cdk_json_higher_up_does_not_count(self, tmp_path: Path) -> None:
+        project = tmp_path / "project"
+        (project / "src").mkdir(parents=True)
+        _write_cdk_json(project, {})
+        (project / "app.py").write_text("", encoding="utf-8")
+        assert enclosing_checkout_root(project / "src") is None
+
+    def test_the_walk_goes_past_an_unrelated_cdk_json_to_the_checkout(self, checkout: Path) -> None:
+        _write_cdk_json(checkout / "sub", {})
+        assert enclosing_checkout_root(checkout / "sub" / "dir") == checkout
+
+    def test_of_nested_checkouts_the_nearest_counts(self, checkout: Path) -> None:
+        inner = _make_checkout(checkout / "sub" / "worktree")
+        (inner / "docs").mkdir()
+        assert enclosing_checkout_root(inner / "docs") == inner
+        assert enclosing_checkout_root(inner) is None
+
+    def test_outside_any_checkout_there_is_none(self, tmp_path: Path) -> None:
+        assert enclosing_checkout_root(tmp_path) is None
+
+
+def test_the_refusal_is_one_line_naming_the_root() -> None:
+    assert run_from_checkout_root(Path("/work/gco/docs"), Path("/work/gco")) == (
+        "/work/gco/docs is inside the GCO checkout at /work/gco; "
+        "run gco from /work/gco, where its cdk.json is."
+    )
+    assert run_from_checkout_root(Path("/a/b"), Path("/a"), "the harness") == (
+        "/a/b is inside the GCO checkout at /a; run the harness from /a, where its cdk.json is."
+    )
+
+
+# =============================================================================
+# The refusal: gco's group callback, before any command does any work
+# =============================================================================
+
+
+#: A command from several families: configuration, the stack manager, a
+#: config edit (with an explicit --config-path too), a status command, the
+#: upgrade, and a group invoked without its subcommand.
+_COMMANDS = [
+    ["config-cmd", "show"],
+    ["stacks", "deploy-all", "-y"],
+    ["stacks", "regions", "add", "us-west-2", "-y"],
+    ["stacks", "regions", "list", "--config-path", "../../cdk.json"],
+    ["status"],
+    ["upgrade", "--check"],
+    ["-o", "json", "jobs", "list"],
+    ["stacks"],
+    ["stacks", "synth", "--help"],
+]
+
+
+class TestGcoRefusesBelowACheckoutRoot:
+    @pytest.mark.parametrize("command", _COMMANDS, ids=" ".join)
+    def test_every_command_refuses_before_doing_any_work(
+        self, command: list[str], checkout: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        here = checkout / "sub" / "dir"
+        monkeypatch.chdir(here)
+        before = (checkout / "cdk.json").read_bytes()
+        with patch("cli.main.get_config", side_effect=AssertionError("configuration was read")):
+            result = CliRunner().invoke(cli, command)
+        assert result.exit_code == 1, result.output
+        assert result.stdout == ""
+        assert result.stderr == (
+            f"✗ {Path.cwd()} is inside the GCO checkout at {checkout.resolve()}; "
+            f"run gco from {checkout.resolve()}, where its cdk.json is.\n"
+        )
+        assert (checkout / "cdk.json").read_bytes() == before
+
+    @pytest.mark.parametrize("option", ["--help", "--version"])
+    def test_help_and_version_answer_everywhere(
+        self, option: str, checkout: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(checkout / "sub" / "dir")
+        result = CliRunner().invoke(cli, [option])
+        assert result.exit_code == 0, result.output
+        assert "inside the GCO checkout" not in result.output
+        assert ("Usage: " if option == "--help" else "version") in result.stdout
+
+    def test_at_the_root_the_command_reads_the_checkouts_cdk_json(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch, clean_environment: None
+    ) -> None:
+        monkeypatch.chdir(checkout)
+        result = CliRunner().invoke(cli, ["-o", "json", "config-cmd", "get", "project_name"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == {"project_name": "research"}
+
+    @pytest.mark.parametrize("layout", ["outside-any-checkout", "below-an-unrelated-cdk-json"])
+    def test_elsewhere_the_defaults_apply_as_before(
+        self,
+        layout: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        clean_environment: None,
+    ) -> None:
+        here = tmp_path / "work" / "src"
+        here.mkdir(parents=True)
+        if layout == "below-an-unrelated-cdk-json":
+            _write_cdk_json(tmp_path / "work", {"project_name": "unrelated"})
+        monkeypatch.chdir(here)
+        result = CliRunner().invoke(cli, ["-o", "json", "config-cmd", "get", "project_name"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == {"project_name": "gco"}
+
+    def test_a_directory_with_its_own_cdk_json_reads_that_one(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch, clean_environment: None
+    ) -> None:
+        _write_cdk_json(checkout / "sub", {"project_name": "oidc"})
+        monkeypatch.chdir(checkout / "sub")
+        result = CliRunner().invoke(cli, ["-o", "json", "config-cmd", "get", "project_name"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == {"project_name": "oidc"}
+
+
+class TestRefuseBelowCheckoutRoot:
+    def test_raises_the_cli_error_naming_the_root(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(checkout / "sub")
+        with pytest.raises(GCOError) as raised:
+            refuse_below_checkout_root()
+        assert raised.value.exit_code == 1
+        assert raised.value.message == run_from_checkout_root(Path.cwd(), checkout.resolve())
+
+    def test_a_directory_the_mcp_server_names_is_used_as_given(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch, clean_environment: None
+    ) -> None:
+        """The server's working directory may be anywhere; it reads the root it resolved."""
+        monkeypatch.chdir(checkout / "sub" / "dir")
+        set_project_root(checkout / "sub")
+        try:
+            refuse_below_checkout_root()
+            assert get_config().project_name == "gco"
+            set_project_root(checkout)
+            refuse_below_checkout_root()
+            assert get_config().project_name == "research"
+        finally:
+            set_project_root(None)
+        assert cli_config._project_root is None
+
+    @pytest.mark.parametrize("where", ["root", "outside"])
+    def test_nothing_is_refused_at_the_root_or_outside_a_checkout(
+        self, where: str, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outside = tmp_path / "home"
+        outside.mkdir()
+        monkeypatch.chdir(checkout if where == "root" else outside)
+        refuse_below_checkout_root()
+
+
+# =============================================================================
+# Which lookup each caller uses
+# =============================================================================
+
+
 _LAYOUTS = ["in-the-working-directory", "in-a-parent", "nowhere"]
 
 
@@ -91,21 +332,21 @@ def _enter(layout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.parametrize("layout", _LAYOUTS)
-def test_the_stack_manager_finds_the_nearest_cdk_json(
+def test_the_stack_manager_reads_the_working_directorys_cdk_json(
     layout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stack manager deploys the cdk.json the shared walk finds."""
+    """The CDK app runs from the working directory and the toggles edit its cdk.json."""
     _enter(layout, tmp_path, monkeypatch)
-    nearest = nearest_cdk_json()
-    assert stacks._find_cdk_json() == nearest
-    root = stacks.StackManager._find_project_root(object())
-    assert root == (nearest.parent if nearest is not None else Path.cwd())
+    own = Path.cwd() / "cdk.json"
+    assert stacks._find_cdk_json() == (own if layout == "in-the-working-directory" else None)
+    assert stacks.StackManager._find_project_root(object()) == Path.cwd()
 
 
 @pytest.mark.parametrize("layout", _LAYOUTS)
 def test_the_mcp_server_roots_its_children_at_the_nearest_cdk_json(
     layout: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The server's own project-root resolution still walks up; its children run from the root."""
     _enter(layout, tmp_path, monkeypatch)
     monkeypatch.delenv("GCO_PROJECT_ROOT", raising=False)
     monkeypatch.setattr(cli_runner, "__file__", str(tmp_path / "site" / "gco_mcp" / "x.py"))
@@ -115,11 +356,12 @@ def test_the_mcp_server_roots_its_children_at_the_nearest_cdk_json(
 
 
 class TestWhichLookupEachCallerUses:
-    """From a subdirectory of a checkout, the readers miss cdk.json and the editors find it."""
+    """Every command reads the working directory's cdk.json; below a checkout's root none runs."""
 
-    def test_the_status_and_preflight_readers_read_only_the_working_directory(
-        self, checkout: Path, monkeypatch: pytest.MonkeyPatch
+    def test_from_a_subdirectory_every_reader_misses_the_checkouts_cdk_json(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch, clean_environment: None
     ) -> None:
+        """What the commands would read there, called past the group callback's refusal."""
         monkeypatch.chdir(checkout / "sub" / "dir")
         missing = str(Path.cwd() / "cdk.json")
         with pytest.raises(RuntimeError, match=r"cdk\.json not found at") as cluster:
@@ -133,9 +375,14 @@ class TestWhichLookupEachCallerUses:
         for raised in (cluster, capabilities, pcs, offline):
             assert missing in str(raised.value)
         assert stacks_cmd._project_name() == "gco"
+        assert get_config().project_name == "gco"
+        assert stacks._find_cdk_json() is None
+        assert stacks.StackManager._find_project_root(object()) == Path.cwd()
+        with pytest.raises(ManagedConfigError, match=r"not found in the current directory\. "):
+            get_deployment_regions_status()
 
-    def test_the_same_readers_find_it_in_the_checkout_root(
-        self, checkout: Path, monkeypatch: pytest.MonkeyPatch
+    def test_at_the_checkouts_root_every_reader_finds_it(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch, clean_environment: None
     ) -> None:
         monkeypatch.chdir(checkout)
         assert cluster_ui.load_cdk_context()["project_name"] == "research"
@@ -143,11 +390,24 @@ class TestWhichLookupEachCallerUses:
         assert pcs_preflight.load_pcs_config("us-east-1")["enabled"] is False
         assert jobs_cmd._cdk_job_validation_policy()[0] == _CONTEXT["job_validation_policy"]
         assert stacks_cmd._project_name() == "research"
-
-    def test_the_config_editors_walk_up(
-        self, checkout: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.chdir(checkout / "sub" / "dir")
+        assert get_config().project_name == "research"
+        assert stacks._find_cdk_json() == Path.cwd() / "cdk.json"
+        assert stacks.StackManager._find_project_root(object()) == Path.cwd()
         status = get_deployment_regions_status()
-        assert status["config_path"] == str(Path.cwd().parent.parent / "cdk.json")
+        assert status["config_path"] == str(Path.cwd() / "cdk.json")
         assert status["regional"] == ["us-east-1"]
+
+    def test_an_explicit_config_path_is_used_as_given(
+        self, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Wherever it is: here a cdk.json in a subdirectory, read from outside the checkout."""
+        regions = dict.fromkeys(("global", "api_gateway", "monitoring"), "eu-west-1")
+        explicit = _write_cdk_json(
+            checkout / "sub", {"deployment_regions": {**regions, "regional": ["eu-west-1"]}}
+        )
+        outside = tmp_path / "home"
+        outside.mkdir()
+        monkeypatch.chdir(outside)
+        status = get_deployment_regions_status(config_path=explicit)
+        assert status["config_path"] == str(explicit)
+        assert status["regional"] == ["eu-west-1"]

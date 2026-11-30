@@ -1338,7 +1338,7 @@ def regions_cmd(config: Any) -> None:
 
 
 @regions_cmd.command("list")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @pass_config
 def regions_list(config: Any, config_path: Any) -> None:
     """Show the configured deployment-region topology.
@@ -1365,7 +1365,7 @@ def regions_list(config: Any, config_path: Any) -> None:
 
 @regions_cmd.command("add")
 @click.argument("region")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def regions_add(config: Any, region: Any, config_path: Any, yes: Any) -> None:
@@ -1404,7 +1404,7 @@ def regions_add(config: Any, region: Any, config_path: Any, yes: Any) -> None:
 
 @regions_cmd.command("remove")
 @click.argument("region")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def regions_remove(config: Any, region: Any, config_path: Any, yes: Any) -> None:
@@ -1463,7 +1463,7 @@ def regions_remove(config: Any, region: Any, config_path: Any, yes: Any) -> None
 @regions_cmd.command("set")
 @click.argument("role", type=click.Choice(["global", "api_gateway", "monitoring"]))
 @click.argument("region")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def regions_set(config: Any, role: Any, region: Any, config_path: Any, yes: Any) -> None:
@@ -1521,7 +1521,7 @@ def bedrock_cmd(config: Any) -> None:
 
 
 @bedrock_cmd.command("show")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @pass_config
 def bedrock_show(config: Any, config_path: Any) -> None:
     """Show every managed Bedrock model/reasoning default and its path."""
@@ -1538,7 +1538,7 @@ def bedrock_show(config: Any, config_path: Any) -> None:
 
 @bedrock_cmd.command("set-mission-model")
 @click.argument("model_id")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def bedrock_set_mission_model(config: Any, model_id: Any, config_path: Any, yes: Any) -> None:
@@ -1579,7 +1579,7 @@ def bedrock_set_mission_model(config: Any, model_id: Any, config_path: Any, yes:
 
 @bedrock_cmd.command("set-capacity-advisor-model")
 @click.argument("model_id")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def bedrock_set_capacity_advisor_model(
@@ -1626,7 +1626,7 @@ def bedrock_set_capacity_advisor_model(
 
 @bedrock_cmd.command("set-claude-code-model")
 @click.argument("model_id")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def bedrock_set_claude_code_model(config: Any, model_id: Any, config_path: Any, yes: Any) -> None:
@@ -1669,7 +1669,7 @@ def bedrock_set_claude_code_model(config: Any, model_id: Any, config_path: Any, 
 
 @bedrock_cmd.command("set-codex-model")
 @click.argument("model_id")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def bedrock_set_codex_model(config: Any, model_id: Any, config_path: Any, yes: Any) -> None:
@@ -1715,7 +1715,7 @@ def bedrock_set_codex_model(config: Any, model_id: Any, config_path: Any, yes: A
     "reasoning_effort",
     type=click.Choice(["minimal", "low", "medium", "high", "xhigh"], case_sensitive=True),
 )
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def bedrock_set_codex_reasoning_effort(
@@ -1758,7 +1758,7 @@ def bedrock_set_codex_reasoning_effort(
 
 @bedrock_cmd.command("set-opencode-model")
 @click.argument("model_id")
-@click.option("--config-path", help="Explicit cdk.json to use (default: nearest in cwd/parents)")
+@click.option("--config-path", help="Explicit cdk.json to use (default: the working directory's)")
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def bedrock_set_opencode_model(config: Any, model_id: Any, config_path: Any, yes: Any) -> None:
