@@ -10259,7 +10259,7 @@ In a directory below a checkout's root that has no `cdk.json` of its own, every 
 ```
 
 Help still answers there, since a help page reads no configuration: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
-The dev-container `gco` function ([`scripts/setup-dev-alias.sh`](../scripts/setup-dev-alias.sh)) applies the same rule before it starts the container, which sees only the working directory.
+The dev-container `gco` function ([`scripts/setup-dev-alias.sh`](../scripts/setup-dev-alias.sh)) runs only from a checkout's root: it mounts the working directory over the checkout the image installed the CLI from, so anywhere else it refuses before it starts the container, for help too, and below a checkout's root it names the root.
 `gco upgrade`, `gco release` and `gco examples validate` need the root of a git checkout, and `gco deps scan` the root of a checkout, git or not.
 The commands that take `--config-path` edit the file it names, wherever that file is.
 Up to v9.4.0, the stack and `cdk.json`-editing commands walked up to the nearest parent's `cdk.json` while the rest of the CLI used the defaults ([UPGRADING.md](UPGRADING.md#gco-runs-from-the-checkouts-root)).

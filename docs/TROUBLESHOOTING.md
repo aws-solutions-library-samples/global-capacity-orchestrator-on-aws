@@ -132,7 +132,7 @@ If you're using the dev container, the CLI is always available — just exec int
 
 **Cause**: `gco` reads the `cdk.json` in its working directory, and this directory is below a GCO checkout's root (where `cdk.json` sits beside `app.py` and the `gco/` package) and has no `cdk.json` of its own.
 There the CLI would read no `cdk.json` and use the default project name and Regions, while the deployment is described in the checkout's root, so every command refuses before doing any work.
-The dev-container `gco` function refuses the same way before it starts the container, which sees only the working directory.
+The dev-container `gco` function refuses there too, before it starts the container and for help as well: the container runs the CLI from the directory it mounts, so the function runs only from a checkout's root.
 Up to v9.4.0, the stack and config-editing commands used the root's `cdk.json` from there and the rest of the CLI used the defaults.
 
 **Solution**: Change to the directory the message names and run the command again:
@@ -143,8 +143,9 @@ gco stacks deploy-all -y
 ```
 
 A script that ran `gco` from a subdirectory needs the same `cd`, and paths it passes to `gco` are then relative to the checkout's root.
-Help answers anywhere: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
+Help answers anywhere in an installed `gco`: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
 Outside any checkout `gco` runs with the defaults, as before.
+The dev-container function answers nothing outside a checkout's root; outside any checkout it prints `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`, so change to your checkout's root there too.
 See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
 
 ## Deployment Issues

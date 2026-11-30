@@ -1813,8 +1813,10 @@ Since the release after v9.4.0.
   Run such scripts from the checkout's root, with the paths they pass to `gco` relative to it.
   Help still answers there: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
   Outside any checkout nothing changes.
-- **The dev-container `gco` function refuses the same way.**
-  Rerun `./scripts/setup-dev-alias.sh` to install it: a function installed earlier mounts the subdirectory alone, so the CLI in the container finds no `cdk.json` and uses the defaults.
+- **The dev-container `gco` function runs only from a checkout's root, and says so anywhere else.**
+  It mounts the working directory over the checkout the `gco-dev` image installed the CLI from, so mounted from anywhere else the container cannot import the CLI: there a function installed earlier fails with `ModuleNotFoundError: No module named 'cli'`, for `gco --help` and `gco --version` too.
+  The function now refuses there before it starts the container and exits 1: below a checkout's root with `gco`'s line naming the root, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
+  Rerun `./scripts/setup-dev-alias.sh` to install it.
 - **`gco upgrade`, the release harnesses and `gco deps scan` run from the root too.**
   `gco upgrade` no longer walks up to the checkout, and `gco release validate`, `validate-upgrade`, `gco examples validate` and `gco deps scan` take the working directory as the checkout instead of git's top level.
   The harnesses (`python -m scripts.live_release_validation`, `scripts.upgrade_validation` and `scripts.example_job_validation`) default `--repo-root` to the working directory and name the root to run from when it is below one.

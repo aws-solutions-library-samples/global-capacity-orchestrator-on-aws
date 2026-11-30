@@ -79,12 +79,12 @@ source ~/.zshrc   # or ~/.bashrc — the script prints which file it updated
 ./scripts/setup-dev-alias.sh --no-build
 ```
 
-Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory — no interactive session needed, and no separate build step.
+Builds (or refreshes) the `gco-dev` image from `Dockerfile.dev`, then makes `gco` run inside the dev container against your current directory, a GCO checkout's root — no interactive session needed, and no separate build step.
 Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it).
 Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file).
 This is the onboarding path recommended in the [main README](../README.md).
-The container sees only the current directory, so the function applies `gco`'s own rule on the host first: in a directory below a GCO checkout's root that has no `cdk.json` of its own, it refuses with `gco`'s message and names the root to run from.
-Help still runs there, as in `gco`: `gco --help`, `gco --version` and a command's `--help` before any `--`.
+The function mounts the current directory over the checkout the image installed the CLI from, so it runs `gco` only from a checkout's root, where `cdk.json` sits beside `app.py` and the `gco/` package.
+Anywhere else the container could not import the CLI, so the function refuses on the host before starting one, for `gco --help` and `gco --version` too: below a checkout's root with `gco`'s own message, which names the root to run from, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
 
 The build starts by resolving the `Dockerfile.dev` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build.
 It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.

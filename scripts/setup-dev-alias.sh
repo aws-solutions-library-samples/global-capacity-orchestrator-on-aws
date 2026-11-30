@@ -150,12 +150,13 @@ assume-role session, static keys, and a plain ~/.aws/config all work the same
 way inside the container as they do on the host.
 
 Working directory: the function mounts the current directory at /workspace,
-and gco reads the cdk.json there. Run it from a GCO checkout's root, or
-outside any checkout for the defaults. In a directory below a checkout's root
-that has no cdk.json of its own, it refuses before starting a container, as
-gco does, and names the root to run from. Help still runs there, as in gco:
-gco --help, gco --version, and a command's --help before any -- (gco stacks
-deploy --help).
+over the checkout the image installed the CLI from, so gco runs that
+directory's code and reads its cdk.json. Run it from a GCO checkout's root
+(cdk.json beside app.py and the gco package). Mounted anywhere else, the
+container cannot find the CLI's code, so the function refuses before starting
+one, for gco --help and gco --version too: below a checkout's root with gco's
+own message, which names the root to run from, and elsewhere with one that
+says to run gco from a checkout's root.
 
 Autopilot controls are also forwarded by name: GCO_AUTOPILOT_ENGINE,
 GCO_AUTOPILOT_MODEL, GCO_AUTOPILOT_CODEX_MODEL, GCO_AUTOPILOT_OPENCODE_MODEL,
@@ -478,43 +479,21 @@ $MARKER_BEGIN
 # --config, --region and --output (-c, -r, -o, alone or after -v as in
 # \`-vo json\`) take the next word as their value, and every other word that
 # starts with - is a flag or carries its own value (--output=json, -ojson).
-# gco reads the cdk.json in its working directory and refuses to run in a
-# directory below a GCO checkout's root (cdk.json beside app.py and the gco
-# package) that has none of its own. The container sees only \$PWD, so the
-# function applies that rule here first, with gco's message and exit status,
-# for every command that does not ask for help. As in gco, --help or
-# --version before the command, and --help after it but before a --, still
-# run. After the command the loop cannot tell an option's value from an
-# option, so a --help given as a value (--name --help) counts as help, as it
-# does in gco.
+# The container mounts \$PWD at /workspace, over the checkout the image
+# installed the CLI from (Dockerfile.dev), so gco runs only from a GCO
+# checkout's root (cdk.json beside app.py and the gco package): mounted from
+# anywhere else, the CLI's code is hidden and gco cannot start, not even for
+# --help or --version. So the function refuses first, before it starts a
+# container or creates anything, and returns 1: below a checkout's root with
+# gco's own message, which names the root to run from (the nearest, as a
+# physical path), and elsewhere with one that says to run from a checkout's
+# root. Below a root gco itself checks its arguments before it refuses, so
+# \`gco nosuchcmd\` and \`gco -o xml status\` report "No such command" and
+# "Invalid value" and exit 2 there; the function cannot know gco's commands
+# and option values, so it refuses those too.
 gco() {
-    local _gco_publish="" _gco_word _gco_value="" _gco_dashboard="" _gco_command="" _gco_eager=""
-    local _gco_here _gco_root
-    for _gco_word in "\$@"; do
-        if [ -n "\$_gco_value" ]; then
-            _gco_value=""
-        elif [ -n "\$_gco_command" ]; then
-            if [ -n "\$_gco_dashboard" ]; then
-                case "\$_gco_word" in start|serve) _gco_publish="127.0.0.1:\${GCO_DASHBOARD_PORT:-8501}:8501" ;; esac
-                _gco_dashboard=""
-            fi
-            case "\$_gco_word" in
-                --) break ;;
-                --help) _gco_eager=1; break ;;
-            esac
-        else
-            case "\$_gco_word" in
-                --config|--region|--output) _gco_value=1 ;;
-                --help|--version) _gco_eager=1 ;;
-                --*) ;;
-                -*[cro]) case "\${_gco_word%?}" in *[!v-]*) ;; *) _gco_value=1 ;; esac ;;
-                -*) ;;
-                dashboard) _gco_dashboard=1; _gco_command=1 ;;
-                *) _gco_command=1 ;;
-            esac
-        fi
-    done
-    if [ -n "\$_gco_command" ] && [ -z "\$_gco_eager" ] && [ ! -e "\$PWD/cdk.json" ]; then
+    local _gco_publish="" _gco_word _gco_value="" _gco_dashboard="" _gco_here _gco_root
+    if ! { [ -f "\$PWD/cdk.json" ] && [ -f "\$PWD/app.py" ] && [ -f "\$PWD/gco/__init__.py" ]; }; then
         _gco_here="\$(pwd -P)"
         _gco_root="\$_gco_here"
         while [ "\$_gco_root" != / ]; do
@@ -525,7 +504,26 @@ gco() {
                 return 1
             fi
         done
+        printf "✗ %s is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.\n" "\$_gco_here" >&2
+        return 1
     fi
+    for _gco_word in "\$@"; do
+        if [ -n "\$_gco_value" ]; then
+            _gco_value=""
+        elif [ -n "\$_gco_dashboard" ]; then
+            case "\$_gco_word" in start|serve) _gco_publish="127.0.0.1:\${GCO_DASHBOARD_PORT:-8501}:8501" ;; esac
+            break
+        else
+            case "\$_gco_word" in
+                --config|--region|--output) _gco_value=1 ;;
+                --*) ;;
+                -*[cro]) case "\${_gco_word%?}" in *[!v-]*) ;; *) _gco_value=1 ;; esac ;;
+                -*) ;;
+                dashboard) _gco_dashboard=1 ;;
+                *) break ;;
+            esac
+        fi
+    done
     mkdir -p "\$HOME/.aws" "\$HOME/.claude" "\$HOME/.gco"
     if [ -t 0 ] && [ -t 1 ]; then
         $rt_word run --rm -it -v "\$HOME/.aws:/root/.aws:${mount_opts}" -v "\$HOME/.claude:/root/.claude" -v "\$HOME/.gco:/root/.gco" -v gco-dev-tools:/root/.npm-global -v gco-dev-opencode:/root/.local/share/opencode -e CLAUDE_CONFIG_DIR=/root/.claude ${forwarded_env}\${_gco_publish:+-p} \${_gco_publish:+"\$_gco_publish"} -v "\$PWD:/workspace" ${socket}-w /workspace $image_word gco "\$@"

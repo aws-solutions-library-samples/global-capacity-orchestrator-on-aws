@@ -19,10 +19,12 @@ here:
   harnesses (``scripts/live_release_validation/cli_args.py``) apply it;
   ``gco release`` and ``gco examples`` (``cli/commands/release_cmd.py``)
   validate the working directory's checkout. The ``gco`` function
-  ``scripts/setup-dev-alias.sh`` writes repeats the rule in shell before it
-  starts the dev container, which sees only the working directory. The MCP
-  server (``gco_mcp/cli_runner.py``) takes a ``GCO_PROJECT_ROOT`` below a
-  checkout's root to mean that root, so its ``gco`` children run there.
+  ``scripts/setup-dev-alias.sh`` writes checks the same files in shell
+  before it starts the dev container, which runs the CLI from the directory
+  it mounts: it refuses anywhere but a checkout's root, naming the root
+  below one. The MCP server (``gco_mcp/cli_runner.py``) takes a
+  ``GCO_PROJECT_ROOT`` below a checkout's root to mean that root, so its
+  ``gco`` children run there.
 
 Two lookups are shared here:
 
