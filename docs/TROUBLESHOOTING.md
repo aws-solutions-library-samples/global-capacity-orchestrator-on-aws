@@ -124,7 +124,7 @@ If you're using the dev container, the CLI is always available — just exec int
 
 ### `gco` Refuses to Run Below the Checkout's Root
 
-**Symptom**: Every `gco` command, `gco <command> --help` included, exits 1 with a line like:
+**Symptom**: Every `gco` command exits 1 with a line like:
 
 ```text
 ✗ /home/me/gco/docs is inside the GCO checkout at /home/me/gco; run gco from /home/me/gco, where its cdk.json is.
@@ -143,7 +143,8 @@ gco stacks deploy-all -y
 ```
 
 A script that ran `gco` from a subdirectory needs the same `cd`, and paths it passes to `gco` are then relative to the checkout's root.
-`gco --help` and `gco --version` answer anywhere, and outside any checkout `gco` runs with the defaults, as before.
+Help answers anywhere: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
+Outside any checkout `gco` runs with the defaults, as before.
 See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
 
 ## Deployment Issues

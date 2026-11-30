@@ -5,7 +5,9 @@ checkout's root, that is the checkout's; run outside any checkout (an
 installed CLI in a home directory), there is none and the defaults apply. A
 directory below a checkout's root that holds no ``cdk.json`` of its own is
 neither, so there every command refuses before doing any work and names the
-root to run from. The rule is here:
+root to run from; a help page, which reads no configuration, still answers
+(``gco --help``, ``gco --version``, ``gco <command> --help``). The rule is
+here:
 
 - :func:`is_checkout_root`: what marks a GCO checkout's root, ``cdk.json``
   beside ``app.py`` and the ``gco`` package (:data:`CHECKOUT_ROOT_FILES`),

@@ -59,7 +59,9 @@ def refuse_below_checkout_root() -> None:
     levels up. Raises :class:`cli.errors.GCOError` naming the checkout's
     root (:func:`gco.cdk_json_paths.enclosing_checkout_root`). Outside any
     checkout nothing is refused, and a directory named with
-    :func:`set_project_root` is used as given.
+    :func:`set_project_root` is used as given. The callback does not call
+    this for a command line that asks for a help page
+    (:func:`cli.output.asks_for_help`), which reads no configuration.
     """
     if _project_root is not None:
         return

@@ -10254,7 +10254,7 @@ In a directory below a checkout's root that has no `cdk.json` of its own, every 
 ✗ /home/me/gco/docs is inside the GCO checkout at /home/me/gco; run gco from /home/me/gco, where its cdk.json is.
 ```
 
-`gco --help` and `gco --version` still answer there, but `gco <command> --help` refuses too: `gco` checks the directory before it reads the command's options.
+Help still answers there, since a help page reads no configuration: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
 The dev-container `gco` function ([`scripts/setup-dev-alias.sh`](../scripts/setup-dev-alias.sh)) applies the same rule before it starts the container, which sees only the working directory.
 `gco upgrade`, `gco release` and `gco examples validate` need the root of a git checkout.
 The commands that take `--config-path` edit the file it names, wherever that file is.

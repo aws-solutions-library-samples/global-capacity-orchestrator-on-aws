@@ -1793,7 +1793,8 @@ Since the release after v9.4.0.
   Up to v9.4.0, the stack commands (`gco stacks deploy`, `destroy`, the feature toggles) and the `cdk.json` edits (`gco stacks regions`, `gco stacks bedrock`) walked up to the root's `cdk.json` there.
   The CLI configuration (project name, Regions, tags), the PCS and HyperPod preflights and the status commands read only the working directory, so they used the defaults or skipped their checks.
   Run such scripts from the checkout's root, with the paths they pass to `gco` relative to it.
-  `gco --help` and `gco --version` answer anywhere, `gco <command> --help` refuses there too, and outside any checkout nothing changes.
+  Help still answers there: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
+  Outside any checkout nothing changes.
 - **The dev-container `gco` function refuses the same way.**
   Rerun `./scripts/setup-dev-alias.sh` to install it: a function installed earlier mounts the subdirectory alone, so the CLI in the container finds no `cdk.json` and uses the defaults.
 - **`gco upgrade` and the release harnesses run from the root too.**

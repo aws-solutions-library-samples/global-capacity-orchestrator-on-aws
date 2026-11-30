@@ -1,13 +1,15 @@
-"""Where `gco` and the MCP server look for `cdk.json` (`gco/cdk_json_paths.py`): the working directory's, with every command refused below a GCO checkout's root.
+"""Where `gco` and the MCP server look for `cdk.json` (`gco/cdk_json_paths.py`): the working directory's, with every command but a help page refused below a GCO checkout's root.
 
 ``is_checkout_root`` decides what marks a checkout's root (``cdk.json`` beside
 ``app.py`` and the ``gco`` package, so an unrelated project's ``cdk.json``
 does not count) and ``enclosing_checkout_root`` finds the checkout a
 directory without a ``cdk.json`` is below. ``gco``'s group callback refuses
 such a directory with one line naming the root, for every command and before
-any of them does any work, while ``gco --help`` and ``gco --version`` still
-answer; outside any checkout, beside an unrelated project's ``cdk.json``, and
-in a directory the MCP server names with ``set_project_root``, nothing is
+any of them does any work, while help pages still answer: ``gco --help``,
+``gco --version`` and a command's ``--help`` before any ``--``, each with the
+help option names Click gives that command (``cli.output.asks_for_help``);
+outside any checkout, beside an unrelated project's ``cdk.json``, and in a
+directory the MCP server names with ``set_project_root``, nothing is
 refused. The ``gco`` function ``scripts/setup-dev-alias.sh`` writes repeats
 the rule in shell, and its files and message are pinned to these. The last
 tests pin which lookup each command family uses: the CLI configuration, the
@@ -23,6 +25,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -33,6 +36,7 @@ from cli.config import get_config, refuse_below_checkout_root, set_project_root
 from cli.errors import GCOError
 from cli.main import cli
 from cli.managed_config import ManagedConfigError, get_deployment_regions_status
+from cli.output import StructuredOutputGroup, asks_for_help
 from gco.cdk_json_paths import (
     CDK_JSON,
     CHECKOUT_ROOT_FILES,
@@ -221,7 +225,9 @@ def test_the_refusal_is_one_line_naming_the_root() -> None:
 
 #: A command from several families: configuration, the stack manager, a
 #: config edit (with an explicit --config-path too), a status command, the
-#: upgrade, and a group invoked without its subcommand.
+#: upgrade, and a group invoked without its subcommand. The last ask for no
+#: help page: a --help after a -- is an argument, one given as a root option's
+#: value is that value, and --version is the root group's option alone.
 _COMMANDS = [
     ["config-cmd", "show"],
     ["stacks", "deploy-all", "-y"],
@@ -231,7 +237,21 @@ _COMMANDS = [
     ["upgrade", "--check"],
     ["-o", "json", "jobs", "list"],
     ["stacks"],
-    ["stacks", "synth", "--help"],
+    ["stacks", "status", "gco-us-east-1", "--", "--help"],
+    ["--config", "--help", "status"],
+    ["stacks", "--version"],
+]
+
+#: Help pages: a group, a nested group, a leaf, a leaf after its arguments
+#: and options, after the root options and the -- that ends them, and a
+#: group's --help before its command's name.
+_HELP_PAGES = [
+    ["stacks", "--help"],
+    ["stacks", "regions", "--help"],
+    ["stacks", "regions", "add", "--help"],
+    ["stacks", "deploy", "gco-us-east-1", "-y", "--help"],
+    ["-v", "-r", "us-east-1", "--", "stacks", "synth", "--help"],
+    ["stacks", "--help", "deploy"],
 ]
 
 
@@ -262,6 +282,22 @@ class TestGcoRefusesBelowACheckoutRoot:
         assert result.exit_code == 0, result.output
         assert "inside the GCO checkout" not in result.output
         assert ("Usage: " if option == "--help" else "version") in result.stdout
+
+    @pytest.mark.parametrize("command", _HELP_PAGES, ids=" ".join)
+    def test_a_commands_help_answers_with_the_page_it_prints_at_the_root(
+        self, command: list[str], checkout: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A help page reads no configuration, so it answers anywhere, as ``gco --help`` does."""
+        monkeypatch.chdir(checkout)
+        at_the_root = CliRunner().invoke(cli, command)
+        monkeypatch.chdir(checkout / "sub" / "dir")
+        before = (checkout / "cdk.json").read_bytes()
+        result = CliRunner().invoke(cli, command)
+        assert result.exit_code == 0, result.output
+        assert result.stderr == ""
+        assert result.stdout.startswith("Usage: ")
+        assert result.stdout == at_the_root.stdout
+        assert (checkout / "cdk.json").read_bytes() == before
 
     def test_at_the_root_the_command_reads_the_checkouts_cdk_json(
         self, checkout: Path, monkeypatch: pytest.MonkeyPatch, clean_environment: None
@@ -332,6 +368,110 @@ class TestRefuseBelowCheckoutRoot:
         outside.mkdir()
         monkeypatch.chdir(checkout if where == "root" else outside)
         refuse_below_checkout_root()
+
+
+def _help_cli() -> tuple[click.Group, list[bool]]:
+    """A root group like gco's whose commands have help option names of their own.
+
+    The root sets ``-h`` and ``--help``, which ``inherits`` and its ``leaf``
+    take over; ``own`` sets ``--usage`` alone, ``bare`` has none, and ``host``
+    loses ``-h`` to its own option. The callback records what
+    :func:`asks_for_help` answers.
+    """
+    answers: list[bool] = []
+
+    @click.group(
+        cls=StructuredOutputGroup, context_settings={"help_option_names": ["-h", "--help"]}
+    )
+    @click.pass_context
+    def root(ctx: click.Context) -> None:
+        answers.append(asks_for_help(ctx))
+
+    @root.group()
+    @click.option("--profile")
+    def inherits(profile: str | None) -> None:
+        """A group with an option that takes a value."""
+
+    @inherits.command()
+    @click.argument("words", nargs=-1)
+    def leaf(words: tuple[str, ...]) -> None:
+        click.echo(f"leaf ran with {list(words)}")
+
+    @root.command(context_settings={"help_option_names": ["--usage"]})
+    def own() -> None:
+        click.echo("own ran")
+
+    @root.command(add_help_option=False)
+    @click.argument("words", nargs=-1)
+    def bare(words: tuple[str, ...]) -> None:
+        click.echo(f"bare ran with {list(words)}")
+
+    @root.command()
+    @click.option("-h", "--host")
+    def host(host: str | None) -> None:
+        click.echo(f"host ran with {host}")
+
+    return root, answers
+
+
+class TestAsksForHelp:
+    """``cli.output.asks_for_help`` takes each command's help option names from Click.
+
+    Where it answers yes, Click prints that command's help page; where it
+    answers no, Click runs the command or rejects the command line.
+    """
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["inherits", "-h"],
+            ["inherits", "--help"],
+            ["inherits", "leaf", "-h"],
+            ["inherits", "--profile", "dev", "leaf", "a", "--help"],
+            ["inherits", "-h", "leaf"],
+            ["own", "--usage"],
+            ["host", "-h", "example.com", "--help"],
+        ],
+        ids=" ".join,
+    )
+    def test_a_help_option_of_the_command_it_is_given_to_asks_for_help(
+        self, args: list[str]
+    ) -> None:
+        root, answers = _help_cli()
+        result = CliRunner().invoke(root, args)
+        assert answers == [True]
+        assert result.exit_code == 0, result.output
+        assert result.stdout.startswith("Usage: ")
+
+    @pytest.mark.parametrize(
+        ("args", "exit_code", "output"),
+        [
+            (["inherits", "leaf", "a"], 0, "leaf ran with ['a']"),
+            (["inherits", "leaf", "--", "-h"], 0, "leaf ran with ['-h']"),
+            (["own"], 0, "own ran"),
+            (["own", "-h"], 2, "No such option '-h'"),
+            (["bare", "--help"], 2, "No such option '--help'"),
+            (["bare", "--", "--help"], 0, "bare ran with ['--help']"),
+            (["host", "-h", "example.com"], 0, "host ran with example.com"),
+        ],
+        ids=lambda value: " ".join(value) if isinstance(value, list) else None,
+    )
+    def test_anything_else_does_not(self, args: list[str], exit_code: int, output: str) -> None:
+        root, answers = _help_cli()
+        result = CliRunner().invoke(root, args)
+        assert answers == [False]
+        assert result.exit_code == exit_code, result.output
+        assert output in result.output
+
+    def test_the_root_groups_own_help_never_reaches_the_callback(self) -> None:
+        root, answers = _help_cli()
+        result = CliRunner().invoke(root, ["-h"])
+        assert result.exit_code == 0
+        assert answers == []
+
+    def test_a_context_the_group_resolved_no_command_in_asks_for_none(self) -> None:
+        root, _answers = _help_cli()
+        assert asks_for_help(click.Context(root)) is False
 
 
 # =============================================================================
