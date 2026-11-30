@@ -6,14 +6,16 @@ parsing), drift/clean/incomplete report handling, the `-o json` envelope the
 MCP tool passes through, `--report` file output, missing-tool warnings, and
 scanner-failure surfacing; the `--nodepools-only` path covers offline
 pass/findings counting, the credential-gated online check (current, drift, and
-STS-skip), and operational-error mapping; plus the outside-a-checkout guard.
+STS-skip), and operational-error mapping; plus the checkout guard: the
+scanner runs in the working directory, which must be a GCO checkout's root
+holding the scanner, even inside another git repository.
 
 The scanner itself is a shell script exercised by CI and BATS; these tests
 pin the *wrapper* contract: GITHUB_OUTPUT plumbing and parsing, report
 handling for drift / clean / incomplete scans, the JSON envelope shape the
 MCP tool passes through, the nodepools-only fast path (offline + online +
 credential skip), and operational-failure surfacing. Every subprocess is
-faked — no network, no git, no bash.
+faked — no network, no bash.
 """
 
 from __future__ import annotations
@@ -24,19 +26,27 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import click
 import pytest
 import yaml
 from click.testing import CliRunner
 
 from cli.commands import deps_cmd
 from cli.commands.deps_cmd import deps
+from gco.cdk_json_paths import CHECKOUT_ROOT_FILES
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: The lookup itself; the autouse fixture below replaces it for every other test.
+_REAL_REPO_ROOT = deps_cmd._repo_root
+
+#: What a checkout's root must hold for the scan: its root files and the scanner.
+_ROOT_FILES = (*CHECKOUT_ROOT_FILES, ".github/scripts/dependency-scan.sh")
 
 
 @pytest.fixture(autouse=True)
 def _pin_repo_root(monkeypatch):
-    """Resolve the repo root without shelling out to git."""
+    """Scan this repository wherever a test runs; TestRepoRootGuard checks the real lookup."""
     monkeypatch.setattr(deps_cmd, "_repo_root", lambda: REPO_ROOT)
 
 
@@ -333,14 +343,77 @@ class TestNodepoolsOnly:
         assert "failed operationally" in result.output
 
 
-class TestRepoRootGuard:
-    def test_outside_checkout_fails_clearly(self, monkeypatch):
-        def fake_git(argv, **kwargs):
-            return subprocess.CompletedProcess(argv, 128, "", "fatal: not a git repository")
+def _make_checkout(root: Path) -> Path:
+    """Make ``root`` a GCO checkout's root as the scan needs it, each file empty."""
+    for name in _ROOT_FILES:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("", encoding="utf-8")
+    return root
 
-        monkeypatch.undo()  # drop the autouse _repo_root pin for this test
-        monkeypatch.setattr(deps_cmd.subprocess, "run", fake_git)
+
+class TestRepoRootGuard:
+    """The scan runs in the working directory, a GCO checkout's root, as the release commands do."""
+
+    def test_a_checkout_inside_another_git_repository_scans_itself(self, tmp_path, monkeypatch):
+        """git's top level would be the other repository; the scanner runs no git either."""
+        (tmp_path / ".git").mkdir()
+        checkout = _make_checkout(tmp_path / "vendor" / "gco")
+        monkeypatch.chdir(checkout)
+        monkeypatch.setattr(deps_cmd, "_repo_root", _REAL_REPO_ROOT)
+        scan = _FakeScan(has_drift=False)
+        directories = []
+
+        def run(argv, **kwargs):
+            directories.append(kwargs["cwd"])
+            return scan(argv, **kwargs)
+
+        monkeypatch.setattr(deps_cmd.subprocess, "run", run)
+        result = _invoke(["scan"])
+        assert result.exit_code == 0, result.output
+        assert scan.calls == [["bash", ".github/scripts/dependency-scan.sh"]]
+        assert directories == [checkout.resolve()]
+
+    @pytest.mark.parametrize("missing", _ROOT_FILES)
+    def test_each_file_is_needed_and_named(self, missing, tmp_path, monkeypatch):
+        checkout = _make_checkout(tmp_path)
+        (checkout / missing).unlink()
+        monkeypatch.chdir(checkout)
+        with pytest.raises(click.ClickException) as raised:
+            _REAL_REPO_ROOT()
+        assert raised.value.message == (
+            f"{checkout.resolve()} is not the root of a GCO checkout (it has no {missing}); "
+            "run gco deps scan from the checkout's root"
+        )
+
+    def test_a_cdk_app_of_its_own_inside_a_checkout_is_not_the_checkout(
+        self, tmp_path, monkeypatch
+    ):
+        """Like .github/oidc_provider, whose git top level is the checkout around it."""
+        checkout = _make_checkout(tmp_path)
+        (checkout / ".git").mkdir()
+        app = checkout / ".github" / "oidc_provider"
+        app.mkdir()
+        (app / "cdk.json").write_text("{}", encoding="utf-8")
+        (app / "app.py").write_text("", encoding="utf-8")
+        monkeypatch.chdir(app)
+        with pytest.raises(click.ClickException) as raised:
+            _REAL_REPO_ROOT()
+        assert "(it has no gco/__init__.py and .github/scripts/dependency-scan.sh)" in (
+            raised.value.message
+        )
+
+    def test_outside_a_checkout_the_scan_fails_naming_every_file(self, tmp_path, monkeypatch):
+        def run(argv, **kwargs):
+            raise AssertionError(f"ran {argv}")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(deps_cmd, "_repo_root", _REAL_REPO_ROOT)
+        monkeypatch.setattr(deps_cmd.subprocess, "run", run)
         runner = CliRunner()
         result = runner.invoke(deps, ["scan"], obj=SimpleNamespace(output_format="table"))
-        assert result.exit_code != 0
-        assert "GCO checkout" in result.output
+        assert result.exit_code == 1
+        assert result.output == (
+            f"Error: {tmp_path.resolve()} is not the root of a GCO checkout (it has no "
+            "cdk.json, app.py, gco/__init__.py and .github/scripts/dependency-scan.sh); "
+            "run gco deps scan from the checkout's root\n"
+        )

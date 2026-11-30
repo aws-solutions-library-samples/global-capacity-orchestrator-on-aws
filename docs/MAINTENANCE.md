@@ -471,7 +471,7 @@ dated resolution comment and closes it automatically only after a complete
 clean scan with no explicitly skipped checks.
 
 To generate that same list yourself — before the monthly run, or to confirm a
-bump landed — run [`gco deps scan`](CLI.md#gco-deps-scan) from a checkout
+bump landed — run [`gco deps scan`](CLI.md#gco-deps-scan) from a checkout's root
 (`--nodepools-only` for just the accelerator-catalog and NodePool freshness
 check, `--report <path>` to keep the markdown). It runs the same scanner the
 workflow does, so it needs the same tooling on `PATH` and AWS credentials for

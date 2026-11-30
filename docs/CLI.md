@@ -3145,7 +3145,10 @@ Run the repository's dependency scanner (`.github/scripts/dependency-scan.sh`
 — the script behind the rolling "[Automated] Dependency updates available"
 issue) and print its Markdown report. Surfaces that need AWS credentials or
 missing host tools (`skopeo`, `helm`, `aws`, …) are skipped and flagged as
-incomplete rather than failing, exactly as in CI. Requires a GCO checkout.
+incomplete rather than failing, exactly as in CI. Run it from a GCO
+checkout's root, which must hold `cdk.json`, `app.py`, the `gco/` package
+and the scanner; the scan reads that checkout, which need not be a git
+repository of its own.
 
 Heads-up: the full scan's Python surface runs `pip install -e ".[<extras>]"`
 into the active environment (that is how it asks pip for outdated direct
@@ -10256,7 +10259,7 @@ In a directory below a checkout's root that has no `cdk.json` of its own, every 
 
 Help still answers there, since a help page reads no configuration: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
 The dev-container `gco` function ([`scripts/setup-dev-alias.sh`](../scripts/setup-dev-alias.sh)) applies the same rule before it starts the container, which sees only the working directory.
-`gco upgrade`, `gco release` and `gco examples validate` need the root of a git checkout.
+`gco upgrade`, `gco release` and `gco examples validate` need the root of a git checkout, and `gco deps scan` the root of a checkout, git or not.
 The commands that take `--config-path` edit the file it names, wherever that file is.
 Up to v9.4.0, the stack and `cdk.json`-editing commands walked up to the nearest parent's `cdk.json` while the rest of the CLI used the defaults ([UPGRADING.md](UPGRADING.md#gco-runs-from-the-checkouts-root)).
 

@@ -48,6 +48,8 @@ from typing import NoReturn, cast
 
 import click
 
+from gco.cdk_json_paths import CHECKOUT_ROOT_FILES
+
 #: Tools the full scan shells out to, and the surfaces that go incomplete
 #: without them. Missing entries are warnings, not errors — the scanner
 #: records the gap and keeps going, exactly as it does in CI.
@@ -68,21 +70,28 @@ def _fail(message: str) -> NoReturn:
 
 
 def _repo_root() -> Path:
-    """Resolve the checkout root; the scanner only exists in a git checkout."""
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
+    """The checkout to scan: the working directory, a GCO checkout's root.
+
+    It holds the files that mark a GCO checkout's root
+    (:data:`gco.cdk_json_paths.CHECKOUT_ROOT_FILES`) and the scanner, which
+    runs there and calls no git, so the checkout need not be a git
+    repository's top level. ``gco`` has already refused a working directory
+    below a checkout's root (:func:`cli.config.refuse_below_checkout_root`),
+    and a directory with a cdk.json of its own inside a checkout is not the
+    checkout.
+    """
+    root = Path.cwd().resolve()
+    missing = [
+        name
+        for name in (*CHECKOUT_ROOT_FILES, _SCAN_SCRIPT.as_posix())
+        if not (root / name).is_file()
+    ]
+    if missing:
+        named = ", ".join(missing[:-1]) + " and " + missing[-1] if len(missing) > 1 else missing[0]
         _fail(
-            "gco deps scan must run from inside a GCO checkout "
-            "(the dependency scanner lives under .github/scripts/)"
+            f"{root} is not the root of a GCO checkout (it has no {named}); "
+            "run gco deps scan from the checkout's root"
         )
-    root = Path(result.stdout.strip())
-    if not (root / _SCAN_SCRIPT).is_file():
-        _fail(f"{root} has no {_SCAN_SCRIPT} — not a GCO checkout?")
     return root
 
 
