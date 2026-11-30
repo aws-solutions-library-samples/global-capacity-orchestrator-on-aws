@@ -21,6 +21,7 @@ import inspect
 import logging
 import os
 import ssl
+import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -552,6 +553,30 @@ async def test_resolve_upstream_rejects_invalid_name_before_store_access(
     assert raised.value.status_code == 404
     assert raised.value.detail == "Invalid inference name"
     store_factory.assert_not_called()
+
+
+async def test_resolve_upstream_builds_and_reads_the_store_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first lookup builds the DynamoDB store (a botocore model load from disk).
+
+    Neither that nor the read itself runs on the loop that serves every
+    proxied stream.
+    """
+    monkeypatch.setenv("REGION", "us-west-2")
+    monkeypatch.delenv("INFERENCE_NAMESPACE", raising=False)
+    loop_thread = threading.get_ident()
+    built_in: list[int] = []
+
+    def build_store() -> _FakeStore:
+        built_in.append(threading.get_ident())
+        return _FakeStore(_running_endpoint())
+
+    monkeypatch.setattr(proxy, "_get_inference_store", build_store)
+
+    assert await proxy._resolve_upstream("model") == ("model", "gco-inference", "/health")
+    assert len(built_in) == 1
+    assert built_in[0] != loop_thread
 
 
 async def test_resolve_upstream_returns_not_found_for_missing_endpoint(

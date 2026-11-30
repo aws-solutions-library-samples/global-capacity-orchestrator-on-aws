@@ -120,6 +120,15 @@ def _get_inference_store() -> InferenceEndpointStore:
     return get_inference_endpoint_store()
 
 
+def _read_endpoint(endpoint_name: str) -> dict[str, Any] | None:
+    """Read one endpoint record; it blocks, so the caller runs it in a worker thread.
+
+    The first read in the process also builds the store, which loads
+    botocore's DynamoDB models from disk, so that happens in the thread too.
+    """
+    return _get_inference_store().get_endpoint(endpoint_name)
+
+
 #: Upstream cleanups still running. The event loop holds only weak references
 #: to tasks, and a cleanup outlives its awaiter whenever the request that
 #: started it is cancelled, so each one is held here until it finishes.
@@ -206,7 +215,7 @@ def _target_service(endpoint: dict[str, Any], endpoint_name: str) -> str:
 async def _resolve_upstream(endpoint_name: str) -> tuple[str, str, str]:
     """Resolve the authorized Service, namespace, and configured health path."""
     endpoint_name = _validate_label(endpoint_name, "name")
-    endpoint = await asyncio.to_thread(_get_inference_store().get_endpoint, endpoint_name)
+    endpoint = await asyncio.to_thread(_read_endpoint, endpoint_name)
     if not endpoint:
         raise HTTPException(
             status_code=404, detail=f"Inference endpoint '{endpoint_name}' not found"

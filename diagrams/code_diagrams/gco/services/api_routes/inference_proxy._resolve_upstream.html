@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="f3111ac3d35788efeccd4a49634790bfd53d827c701d071e63e576d0b2206f06">
+        <meta name="gco-source-digest" content="b443e2e0b1baa43d9be6147c008fbdf1bb0804db3a640651c5c48ddcb213cb99">
         <title>Authenticated inference target resolution (region, readiness, namespace, canary)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,7 +208,7 @@ function base64ToSvgDocument(base64) {
     <body>
         <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: 'Resolve the authorized Service, namespace, and configured health path.'
 op4=>operation: endpoint_name = _validate_label(endpoint_name, 'name')
-op6=>operation: endpoint = await asyncio.to_thread(_get_inference_store().get_endpoint, endpoint_name)
+op6=>operation: endpoint = await asyncio.to_thread(_read_endpoint, endpoint_name)
 cond9=>operation: raise HTTPException(status_code=404, detail=f"Inference endpoint '{endpoint_name}' not found") if  not endpoint
 op19=>operation: namespace = _validate_label(endpoint.get('namespace', 'gco-inference'), 'namespace')
 op21=>operation: allowed_namespace = os.getenv('INFERENCE_NAMESPACE', 'gco-inference')
