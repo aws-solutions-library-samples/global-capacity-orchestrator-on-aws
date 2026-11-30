@@ -161,6 +161,7 @@ def slurm(config: Any) -> None:
 def slurm_backends(config: Any, region: str | None) -> None:
     """Which Slurm backends the region runs (slinky, pcs) and what each one is.
 
+    \b
     Examples:
         gco slurm backends -r us-east-1
         gco -o json -r us-east-1 slurm backends
@@ -186,6 +187,7 @@ def slurm_backends(config: Any, region: str | None) -> None:
 def slurm_status(config: Any, region: str | None, backend: str | None) -> None:
     """Controller reachability, partitions, node and job counts.
 
+    \b
     Examples:
         gco slurm status -r us-east-1
         gco slurm status -r us-east-1 --backend pcs
@@ -212,6 +214,7 @@ def slurm_status(config: Any, region: str | None, backend: str | None) -> None:
 def slurm_partitions(config: Any, region: str | None, backend: str | None) -> None:
     """Partitions with their state, time limit and node counts (sinfo).
 
+    \b
     Examples:
         gco slurm partitions -r us-east-1
     """
@@ -239,6 +242,7 @@ def slurm_nodes(
 ) -> None:
     """Slurm nodes (slurmd worker pods, or PCS compute instances) with state, resources and gres.
 
+    \b
     Examples:
         gco slurm nodes -r us-east-1
         gco slurm nodes -r us-east-1 --partition gpu
@@ -288,6 +292,7 @@ def slurm_queue(
 ) -> None:
     """The live queue as slurmctld sees it (squeue).
 
+    \b
     Examples:
         gco slurm queue -r us-east-1
         gco slurm queue -r us-east-1 --state PENDING --partition gpu
@@ -326,6 +331,7 @@ def slurm_queue(
 def slurm_job(config: Any, job_id: int, region: str | None, backend: str | None) -> None:
     """One job as slurmctld sees it (scontrol show job).
 
+    \b
     Examples:
         gco slurm job 42 -r us-east-1
     """
@@ -442,6 +448,7 @@ def slurm_submit(
     recommend-region --backend pcs) and submits to the best one; it fails
     when no Region runs PCS.
 
+    \b
     Examples:
         gco slurm submit hello.sbatch -r us-east-1
         gco slurm submit hello.sbatch -r us-east-1 --backend pcs
@@ -521,6 +528,7 @@ def slurm_cancel(
 ) -> None:
     """Cancel a job (scancel).
 
+    \b
     Examples:
         gco slurm cancel 42 -r us-east-1
         gco slurm cancel 42 -r us-east-1 --signal SIGUSR1 -y
@@ -580,6 +588,7 @@ def slurm_accounting(
 ) -> None:
     """Job history from slurmdbd (sacct).
 
+    \b
     Examples:
         gco slurm accounting -r us-east-1
         gco slurm accounting -r us-east-1 --since 7d --state COMPLETED,FAILED
@@ -689,6 +698,7 @@ def slurm_shell(
     Slurm identity, with the same /home and /scratch. Table output only: an
     interactive terminal cannot be captured as JSON.
 
+    \b
     Examples:
         gco slurm shell --via-ssm auto -y
         gco slurm shell -r us-west-2 --via-ssm i-0123456789abcdef0
@@ -779,6 +789,7 @@ def slurm_output(
     endpoint on Slinky, an SSM command (or an SSM session for --follow) on
     the PCS login instance.
 
+    \b
     Examples:
         gco slurm output 42 -r us-east-1 --via-ssm auto -y
         gco slurm output 42 -r us-east-1 --via-ssm i-0123456789abcdef0 --follow

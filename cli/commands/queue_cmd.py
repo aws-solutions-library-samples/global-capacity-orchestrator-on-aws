@@ -84,6 +84,7 @@ def _queue_namespace(manifest: dict[str, Any], namespace: str | None, default: s
 def queue(config: Any) -> None:
     """Manage the global job queue (DynamoDB-backed).
 
+    \b
     The job queue provides centralized job submission and tracking:
     - Submit jobs to any region from anywhere
     - Track job status globally
@@ -376,6 +377,7 @@ def queue_list(
 def queue_get(config: Any, job_id: Any, region: Any) -> None:
     """Get details of a queued job including status history.
 
+    \b
     Examples:
         gco queue get abc123-def456
         gco queue get abc123-def456 --region us-east-1
@@ -451,6 +453,7 @@ def queue_cancel(config: Any, job_id: Any, reason: Any, region: Any, yes: Any) -
     (`claimed`, `applying`, `pending`, `running`) or it has finished, the API
     refuses with 409 and the command exits 1.
 
+    \b
     Examples:
         gco queue cancel abc123-def456
         gco queue cancel abc123-def456 --reason "No longer needed"
@@ -490,6 +493,7 @@ def queue_cancel(config: Any, job_id: Any, reason: Any, region: Any, yes: Any) -
 def queue_stats(config: Any, region: Any) -> None:
     """Get job queue statistics by region and status.
 
+    \b
     Examples:
         gco queue stats
     """

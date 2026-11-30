@@ -43,6 +43,7 @@ def crossplane_status(config: Any) -> None:
     Reads cdk.json (helm.crossplane), charts.yaml and the shipped post-Helm
     manifest only — no AWS or cluster access.
 
+    \b
     Examples:
         gco crossplane status
         gco -o json crossplane status
@@ -84,6 +85,7 @@ def crossplane_open(
     Runs in the foreground; press Ctrl-C to stop. The dashboard runs without a
     login: the port-forward is the access control.
 
+    \b
     Examples:
         gco crossplane open --via-ssm auto -y
         gco crossplane open -r us-west-2 --local-port 13001 --via-ssm i-0123456789abcdef0
@@ -167,6 +169,7 @@ def crossplane_screenshot(
     page. Needs Playwright: pip install 'gco[diagrams]' && playwright install
     chromium.
 
+    \b
     Examples:
         gco crossplane screenshot --via-ssm auto -y
         gco crossplane screenshot --output images/crossview-dashboard.png

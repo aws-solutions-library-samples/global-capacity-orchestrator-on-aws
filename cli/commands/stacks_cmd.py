@@ -212,6 +212,7 @@ def deploy_stack(
 
     For deploying all stacks in the correct order, use 'deploy-all'.
 
+    \b
     Examples:
         gco stacks deploy gco-us-east-1
         gco stacks deploy gco-global -y
@@ -315,6 +316,7 @@ def destroy_stack(
     otherwise remain billable forever with nothing able to reattach them. Pass
     --retain-volumes to list them instead of deleting them.
 
+    \b
     Examples:
         gco stacks destroy gco-us-east-1
         gco stacks destroy gco-us-east-1 -y
@@ -386,6 +388,7 @@ def deploy_all_orchestrated(
 ) -> None:
     """Deploy all stacks in the correct order.
 
+    \b
     Deploys in four phases:
     1. Global stacks (gco-global, then gco-analytics when enabled, then
        gco-api-gateway, which imports the analytics stack's Studio wiring)
@@ -402,6 +405,7 @@ def deploy_all_orchestrated(
     ('gco stacks pcs preflight', 'gco stacks hyperpod preflight'); a failure
     stops the deploy before CloudFormation starts.
 
+    \b
     Examples:
         gco stacks deploy-all -y
         gco stacks deploy-all -y --parallel
@@ -513,6 +517,7 @@ def destroy_all_orchestrated(
 ) -> None:
     """Destroy all stacks in the correct order.
 
+    \b
     Destroys in four dependency phases:
     1. Monitoring stack (<project>-monitoring)
     2. Regional API bridges (<project>-regional-api-<region>)
@@ -553,6 +558,7 @@ def destroy_all_orchestrated(
     significantly reduce total teardown time when destroying multiple
     regional stacks.
 
+    \b
     Examples:
         gco stacks destroy-all -y
         gco stacks destroy-all -y --parallel
@@ -707,6 +713,7 @@ def bootstrap_cdk(config: Any, account: Any, region: Any) -> None:
 
     This is required before deploying stacks to a new account/region.
 
+    \b
     Example:
         gco stacks bootstrap --region us-east-1
         gco stacks bootstrap -a 123456789012 -r eu-west-1
@@ -840,6 +847,7 @@ def setup_access(config: Any, cluster: Any, region: Any) -> None:
     kubectl_error and warning. When kubectl reached the API server,
     kubectl_error and warning are null; when it could not, node_count is.
 
+    \b
     Examples:
         gco stacks access
         gco stacks access -r us-west-2
@@ -1182,6 +1190,7 @@ def eks_endpoint_set(config: Any, mode: str, cidrs: tuple[str, ...], yes: bool) 
     implied. The configured value appears in 'gco stacks status' as config
     drift until the deploy converges the live endpoint.
 
+    \b
     Examples:
         gco stacks eks endpoint set PUBLIC_AND_PRIVATE --cidr 203.0.113.7/32
         gco stacks eks endpoint set PRIVATE -y
@@ -1260,6 +1269,7 @@ def capabilities_status(config: Any, region: Any, all_regions: bool) -> None:
     capability missing, an attached one disabled in cdk.json, or a status
     other than ACTIVE).
 
+    \b
     Examples:
         gco stacks capabilities status
         gco stacks capabilities status -r us-west-2
@@ -1381,6 +1391,7 @@ def regions_add(config: Any, region: Any, config_path: Any, yes: Any) -> None:
     belong to the same AWS partition as the already-configured Regions.
     Re-adding a present Region is a reported no-op.
 
+    \b
     Examples:
         gco stacks regions add us-west-2
         gco stacks regions add eu-west-1 -y
@@ -1424,6 +1435,7 @@ def regions_remove(config: Any, region: Any, config_path: Any, yes: Any) -> None
     unknown/typo'd entry from a hand-edited config is allowed — validation
     applies to the result, so this is also the repair path.
 
+    \b
     Examples:
         gco stacks regions remove us-west-2
         gco stacks regions remove xx-typo-1 -y
@@ -1479,6 +1491,7 @@ def regions_set(config: Any, role: Any, region: Any, config_path: Any, yes: Any)
     scalars plus the workload list) in one AWS partition. Setting the
     current value is a reported no-op.
 
+    \b
     Examples:
         gco stacks regions set monitoring us-west-2
         gco stacks regions set global us-east-2 -y
@@ -1557,6 +1570,7 @@ def bedrock_set_mission_model(config: Any, model_id: Any, config_path: Any, yes:
     reader: a non-empty string without surrounding whitespace. Sibling
     settings (bedrock.generation_reasoning, the other model keys) are preserved.
 
+    \b
     Examples:
         gco stacks bedrock set-mission-model us.amazon.nova-pro-v1:0
         gco stacks bedrock set-mission-model us.amazon.nova-2-lite-v1:0 -y
@@ -1601,6 +1615,7 @@ def bedrock_set_capacity_advisor_model(
     whitespace. Sibling settings (bedrock.generation_reasoning, the other model keys)
     are preserved.
 
+    \b
     Examples:
         gco stacks bedrock set-capacity-advisor-model us.amazon.nova-pro-v1:0
         gco stacks bedrock set-capacity-advisor-model us.amazon.nova-2-lite-v1:0 -y
@@ -1644,6 +1659,7 @@ def bedrock_set_claude_code_model(config: Any, model_id: Any, config_path: Any, 
     repoints Mission sampling or the capacity advisor. Validation mirrors the runtime reader: a non-empty string
     without surrounding whitespace. Sibling settings are preserved.
 
+    \b
     Examples:
         gco stacks bedrock set-claude-code-model us.anthropic.claude-sonnet-4-6
         gco stacks bedrock set-claude-code-model us.anthropic.claude-opus-4-7 -y
@@ -1686,6 +1702,7 @@ def bedrock_set_codex_model(config: Any, model_id: Any, config_path: Any, yes: A
     review that pair together when changing model families. Explicit --model,
     GCO_AUTOPILOT_CODEX_MODEL, and GCO_AUTOPILOT_MODEL overrides still win.
 
+    \b
     Examples:
         gco stacks bedrock set-codex-model global.openai.<model-id>
         gco stacks bedrock set-codex-model global.openai.<model-id> -y
@@ -1733,6 +1750,7 @@ def bedrock_set_codex_reasoning_effort(
     explicit model override omits it. Allowed values are minimal, low, medium,
     high, and xhigh.
 
+    \b
     Examples:
         gco stacks bedrock set-codex-reasoning-effort high
         gco stacks bedrock set-codex-reasoning-effort xhigh -y
@@ -1775,6 +1793,7 @@ def bedrock_set_opencode_model(config: Any, model_id: Any, config_path: Any, yes
     default. Explicit --model, GCO_AUTOPILOT_OPENCODE_MODEL, and
     GCO_AUTOPILOT_MODEL overrides still win.
 
+    \b
     Examples:
         gco stacks bedrock set-opencode-model global.moonshotai.<model-id>
         gco stacks bedrock set-opencode-model us.moonshotai.<model-id> -y
@@ -1903,6 +1922,7 @@ def fsx_enable(
     is removed from the block, so an import path, export path or throughput
     from an earlier run does not carry over.
 
+    \b
     Examples:
         gco stacks fsx enable
         gco stacks fsx enable --region us-east-1
@@ -1990,6 +2010,7 @@ def fsx_disable(config: Any, region: Any, yes: Any) -> None:
     Note: This only updates the configuration. Run 'gco stacks deploy'
     to apply changes. Existing FSx file systems will be deleted.
 
+    \b
     Examples:
         gco stacks fsx disable
         gco stacks fsx disable --region us-east-1
@@ -2052,6 +2073,7 @@ def pcs_status(config: Any, region: Any, all_regions: bool) -> None:
     identity) and the regional stack's PCS outputs when the stack is deployed
     (cluster id, Slurm version, REST mode, login node group).
 
+    \b
     Examples:
         gco stacks pcs status
         gco -o json stacks pcs status --all-regions
@@ -2193,6 +2215,7 @@ def pcs_enable(
     home and the lifecycle actions. Existing mode points the API at a cluster
     you already run; 'gco stacks pcs preflight' then checks it.
 
+    \b
     Examples:
         gco stacks pcs enable
         gco stacks pcs enable --region us-east-1
@@ -2260,6 +2283,7 @@ def pcs_disable(config: Any, region: Any, yes: bool) -> None:
     queues (pcs.managed.removal_policy decides whether they are retained
     instead); the shared EFS home directory stays.
 
+    \b
     Examples:
         gco stacks pcs disable
         gco stacks pcs disable --region us-east-1
@@ -2304,6 +2328,7 @@ def pcs_preflight_command(config: Any, region: Any, all_regions: bool) -> None:
     exists when a group buys Spot. AWS errors are warnings, never failures.
     Exits 1 when a region has a failure.
 
+    \b
     Examples:
         gco stacks pcs preflight
         gco -o json stacks pcs preflight -r us-east-1
@@ -2516,6 +2541,7 @@ def hyperpod_status(config: Any, region: Any, all_regions: bool) -> None:
     with HyperPod on, the cluster SageMaker describes under the published
     name: its status and every instance group's current and target counts.
 
+    \b
     Examples:
         gco stacks hyperpod status
         gco -o json stacks hyperpod status --all-regions
@@ -2663,6 +2689,7 @@ def hyperpod_enable(
     cdk.json directly for several groups. 'gco stacks hyperpod preflight'
     then checks the account.
 
+    \b
     Examples:
         gco stacks hyperpod enable
         gco stacks hyperpod enable --instance-type ml.g5.8xlarge --instance-count 1
@@ -2754,6 +2781,7 @@ def hyperpod_disable(config: Any, region: Any, yes: bool) -> None:
     (hyperpod.removal_policy 'retain' keeps the cluster, its execution role
     and security group when the stack itself is deleted).
 
+    \b
     Examples:
         gco stacks hyperpod disable
         gco stacks hyperpod disable --region us-east-1
@@ -2797,6 +2825,7 @@ def hyperpod_preflight_command(config: Any, region: Any, all_regions: bool) -> N
     AWS errors are warnings, never failures. Exits 1 when a region has a
     failure.
 
+    \b
     Examples:
         gco stacks hyperpod preflight
         gco -o json stacks hyperpod preflight -r us-east-1
@@ -2862,6 +2891,7 @@ def valkey_enable(
     Valkey provides a serverless key-value cache for prompt caching,
     feature stores, session state, and low-latency data access.
 
+    \b
     Examples:
         gco stacks valkey enable
         gco stacks valkey enable --max-storage 10 --max-ecpu 10000
@@ -2902,6 +2932,7 @@ def valkey_disable(config: Any, yes: Any) -> None:
     Note: This only updates the configuration. Run 'gco stacks deploy-all -y'
     to apply changes. Existing Valkey caches will be deleted.
 
+    \b
     Examples:
         gco stacks valkey disable
     """
@@ -2974,6 +3005,7 @@ def aurora_enable(
     Aurora Serverless v2 with pgvector provides vector similarity search
     for RAG applications, semantic search, and embedding storage.
 
+    \b
     Examples:
         gco stacks aurora enable
         gco stacks aurora enable --min-acu 2 --max-acu 32 --deletion-protection
@@ -3024,6 +3056,7 @@ def aurora_disable(config: Any, yes: Any) -> None:
     to apply changes. Existing Aurora clusters will be deleted unless
     deletion protection is enabled.
 
+    \b
     Examples:
         gco stacks aurora disable
     """
@@ -3111,6 +3144,7 @@ def addons_status(config: Any, region: Any, all_regions: bool) -> None:
     status cannot be read contributes a row with status "error" and no name.
     Exits 1 when a Region cannot be read or any row is not healthy.
 
+    \b
     Examples:
         gco stacks addons status
         gco stacks addons status -r us-west-2
@@ -3191,6 +3225,7 @@ def addons_install(config: Any, region: Any, all_regions: bool) -> None:
     and IAM role wiring stay in one place. Use this to re-converge after a
     transient failure instead of a full stack redeploy.
 
+    \b
     Examples:
         gco stacks addons install
         gco stacks addons install -r us-west-2

@@ -277,6 +277,7 @@ def instance_info(config: Any, instance_type: Any, region: Any) -> None:
     offered. If it is missing, try another region or `gco capacity
     recommend-region`.
 
+    \b
     Examples:
         gco capacity instance-info p5.48xlarge
         gco capacity instance-info trn2.48xlarge -r us-east-1
@@ -393,6 +394,7 @@ def capacity_status(config: Any, region: Any, all_regions: Any) -> None:
     TELEMETRY column says so. A region whose check failed is named on stderr;
     when region discovery or every region failed, the command exits 1.
 
+    \b
     Examples:
         gco capacity status
         gco capacity status --region us-east-1
@@ -541,6 +543,7 @@ def recommend_region(
     node groups can launch, and Slurm's pending jobs. Either fails when no
     Region runs the backend instead of falling back to the default Region.
 
+    \b
     Examples:
         gco capacity recommend-region
         gco capacity recommend-region --gpu
@@ -900,6 +903,7 @@ def ai_recommend(
 ) -> None:
     """Get AI-powered capacity recommendation using Amazon Bedrock.
 
+    \b
     This command gathers comprehensive capacity data including:
     - Spot placement scores, pricing, and 7-day per-AZ price trends across regions
     - On-demand availability and pricing, and each type's GPUs and memory
@@ -929,20 +933,26 @@ def ai_recommend(
     before making production decisions. Capacity availability and pricing
     can change rapidly.
 
+    \b
     REQUIREMENTS:
     - AWS credentials with bedrock:InvokeModel permission
     - The specified Bedrock model must be enabled in your account
     - Default model: cdk.json context.bedrock.capacity_advisor_default_model_id
 
+    \b
     Examples:
         gco capacity ai-recommend --workload "Training a large language model"
 
+    \b
         gco capacity ai-recommend -w "Inference workload" --gpu --min-gpus 4
 
+    \b
         gco capacity ai-recommend -i g5.xlarge -i g5.2xlarge -r us-east-1 -r us-west-2
 
+    \b
         gco capacity ai-recommend --fault-tolerance high --max-cost 5.00
 
+    \b
         gco capacity ai-recommend -i p5 -r us-east-1 --min-gpus 16 --data-only
     """
     from ..capacity import get_bedrock_capacity_advisor
@@ -1033,6 +1043,7 @@ def list_reservations(config: Any, instance_type: Any, region: Any) -> None:
 
     Shows all active capacity reservations with utilization details.
 
+    \b
     Examples:
         gco capacity reservations
         gco capacity reservations -i p5.48xlarge
@@ -1156,6 +1167,7 @@ def reservation_check(
     bound when the block may begin. For a full duration-range sweep across
     many regions, use 'gco capacity find-blocks'.
 
+    \b
     Examples:
         gco capacity reservation-check -i p5.48xlarge
         gco capacity reservation-check -i p4d.24xlarge -c 2 --block-duration 48
@@ -1379,6 +1391,7 @@ def find_blocks(
     p6-b200.48xlarge, p6-b300 -> p6-b300.48xlarge); the Grace-Blackwell GB200/
     GB300 UltraServer families (P6e-GB200/P6e-GB300) are flagged as not standalone.
 
+    \b
     Examples:
         gco capacity find-blocks -i p6-b200.48xlarge \\
             -r us-east-1 -r us-east-2 -r us-west-2 -r eu-west-1 \\
@@ -1584,6 +1597,7 @@ def find_training_plans(
     'aws sagemaker create-training-plan' action, after which its ARN goes in
     hyperpod.instance_groups[].training_plan_arn (see docs/HYPERPOD.md).
 
+    \b
     Examples:
         gco capacity find-training-plans -i ml.p5.48xlarge -c 4 -r us-east-1 --duration-hours 168
         gco capacity find-training-plans -i p5 -r us-east-1 -r us-west-2 --start-after 2026-11-10
@@ -1643,6 +1657,7 @@ def list_training_plans(config: Any, instance_type: Any, regions: Any, status: A
     available instances, and window, soonest start first. A plan's ARN is
     what hyperpod.instance_groups[].training_plan_arn takes.
 
+    \b
     Examples:
         gco capacity training-plans
         gco capacity training-plans -r us-east-1 --status Active
@@ -1709,6 +1724,7 @@ def runai_capacity(
     certificate is signed by a private CA (see docs/RUNAI.md). Requires NVIDIA
     Run:ai 2.24 or later.
 
+    \b
     Examples:
         gco capacity runai
         gco capacity runai --gpu-count 4 --project team-a
@@ -1764,13 +1780,16 @@ def reserve_capacity(config: Any, offering_id: Any, region: Any, dry_run: Any, y
     the offering up, so it cannot tell you whether the offering still exists;
     only the purchase itself does.
 
+    \b
     Examples:
         # First, find offerings:
         gco capacity find-blocks -i p4d.24xlarge -r us-east-1
 
+    \b
         # Check the request and your permission without purchasing:
         gco capacity reserve -o cb-0123456789abcdef0 -r us-east-1 --dry-run
 
+    \b
         # Purchase (asks for confirmation; -y skips the prompt):
         gco capacity reserve -o cb-0123456789abcdef0 -r us-east-1
     """
@@ -1936,6 +1955,7 @@ def find_reservations(
     (p6-b200 -> p6-b200.48xlarge), enriches each reservation with On-Demand
     pricing, and ranks them most-available-first (then cheapest per-GPU-hour).
 
+    \b
     Examples:
         gco capacity find-reservations -i p5.48xlarge
         gco capacity find-reservations -i p6-b200 -r us-east-1 -r us-west-2
@@ -2063,6 +2083,7 @@ def create_reservation(
     check the request and your permission first; EC2's dry run does not check
     capacity or the Availability Zone.
 
+    \b
     Examples:
         gco capacity create-reservation -i p5.48xlarge -r us-east-1 -z us-east-1a -c 2 --dry-run
         gco capacity create-reservation -i p6-b200 -r us-east-1 -z us-east-1a -c 1
@@ -2187,6 +2208,7 @@ def cancel_reservation(
     running against the reservation are not terminated — they revert to normal
     On-Demand billing.
 
+    \b
     Examples:
         gco capacity cancel-reservation -o cr-0123456789abcdef0 -r us-east-1 --dry-run
         gco capacity cancel-reservation -o cr-0123456789abcdef0 -r us-east-1 -y

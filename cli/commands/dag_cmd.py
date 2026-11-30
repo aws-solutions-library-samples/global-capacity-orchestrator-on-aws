@@ -77,6 +77,7 @@ def dag_run(config: Any, dag_file: Any, region: Any, timeout: Any, dry_run: Any)
     failed), or for --dry-run and an invalid DAG the same document as
     `gco dag validate`.
 
+    \b
     Examples:
         gco dag run pipeline.yaml
         gco dag run pipeline.yaml -r us-east-1
@@ -158,6 +159,7 @@ def dag_validate(config: Any, dag_file: Any) -> None:
     With -o json/yaml it prints one document: name, valid, errors, region,
     namespace, steps and (when valid) execution_order; exit 1 when invalid.
 
+    \b
     Examples:
         gco dag validate pipeline.yaml
     """

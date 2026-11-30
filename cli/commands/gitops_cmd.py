@@ -48,6 +48,7 @@ def gitops_status(config: Any, region: str | None) -> None:
     access. The GitOps path is rendered for every regional deployment region
     (or just --region).
 
+    \b
     Examples:
         gco gitops status
         gco -o json gitops status -r us-west-2
@@ -87,6 +88,7 @@ def gitops_open(
     Runs in the foreground; press Ctrl-C to stop. Sign in as admin with the
     password from 'gco gitops password'.
 
+    \b
     Examples:
         gco gitops open --via-ssm auto -y
         gco gitops open -r us-west-2 --local-port 18080 --via-ssm i-0123456789abcdef0
@@ -154,6 +156,7 @@ def gitops_password(
     Argo CD writes it on first start. Once you change the admin password,
     delete that Secret; this command then says so.
 
+    \b
     Examples:
         gco gitops password --via-ssm auto -y
     """
@@ -220,6 +223,7 @@ def gitops_screenshot(
     screenshots /applications with the session cookie — no browser sign-in.
     Needs Playwright: pip install 'gco[diagrams]' && playwright install chromium.
 
+    \b
     Examples:
         gco gitops screenshot --via-ssm auto -y
         gco gitops screenshot --output images/argocd-ui.png

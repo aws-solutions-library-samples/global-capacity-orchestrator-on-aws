@@ -131,6 +131,7 @@ def list_storage_contents(
 
     REMOTE_PATH is relative to the storage root (default: / for root listing)
 
+    \b
     REQUIREMENTS:
     - kubectl installed and in PATH
     - EKS access entry configured for your IAM principal
@@ -139,6 +140,7 @@ def list_storage_contents(
     The EKS API endpoint is private by default, so from outside the VPC pass
     --via-ssm auto (or an SSM-managed instance id) to tunnel to it.
 
+    \b
     Examples:
         gco files ls -r us-east-1                    # List root of EFS
         gco files ls efs-output-example -r us-east-1 # List job output directory
@@ -226,6 +228,7 @@ def download_files(
 
     REMOTE_PATH is relative to the storage root (e.g., efs-output-example/results.json)
 
+    \b
     REQUIREMENTS:
     - kubectl installed and in PATH
     - EKS access entry configured for your IAM principal
@@ -234,6 +237,7 @@ def download_files(
     The EKS API endpoint is private by default, so from outside the VPC pass
     --via-ssm auto (or an SSM-managed instance id) to tunnel to it.
 
+    \b
     Examples:
         gco files download efs-output-example/results.json ./results.json -r us-east-1
         gco files download my-job/outputs ./outputs -r us-east-1

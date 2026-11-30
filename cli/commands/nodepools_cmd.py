@@ -95,13 +95,16 @@ def create_odcr_nodepool(
     Once any NodeClass selects capacity reservations, EKS Auto Mode stops
     launching into open ODCRs on its own for every NodeClass in the cluster.
 
+    \b
     Examples:
         gco nodepools create-odcr -n gpu-reserved -r us-east-1 \\
             -c cr-0123456789abcdef0 -i p4d.24xlarge
 
+    \b
         gco nodepools create-odcr -n ml-training -r us-west-2 \\
             -c cr-0123456789abcdef0 -i p5.48xlarge --fallback-on-demand
 
+    \b
         gco nodepools create-odcr -n efa-training -r us-east-1 \\
             -c cr-0123456789abcdef0 -i p4d.24xlarge --efa
 
@@ -182,10 +185,12 @@ def create_capacity_block_nodepool(
     prepaid for a fixed term, the NodePool defaults to holding that capacity
     rather than consolidating it away.
 
+    \b
     Examples:
         gco nodepools create-capacity-block -n cb-train -r us-east-1 \\
             -c cr-0123456789abcdef0 -i p5.48xlarge
 
+    \b
         gco nodepools create-capacity-block -n cb-efa -r us-east-1 \\
             -c cr-0123456789abcdef0 -i p4d.24xlarge --efa
 
@@ -292,6 +297,7 @@ def delete_nodepool(
     provisioned. Cannot be undone. The EKS endpoint is private by default:
     pass --via-ssm auto (or an SSM-managed instance id) to reach it.
 
+    \b
     Examples:
         gco nodepools delete gpu-reserved -r us-east-1 --via-ssm auto
         gco nodepools delete gpu-reserved -r us-east-1 --via-ssm auto -y
@@ -332,6 +338,7 @@ def list_nodepools(
     The EKS endpoint is private by default: pass --via-ssm auto (or an
     SSM-managed instance id) to reach it.
 
+    \b
     Examples:
         gco nodepools list --region us-east-1 --via-ssm auto -y
         gco nodepools list --cluster my-cluster --region us-east-1
@@ -387,6 +394,7 @@ def describe_nodepool(
     The EKS endpoint is private by default: pass --via-ssm auto (or an
     SSM-managed instance id) to reach it.
 
+    \b
     Examples:
         gco nodepools describe gpu-x86-pool --region us-east-1 --via-ssm auto -y
     """

@@ -27,6 +27,7 @@ def templates(config: Any) -> None:
 def templates_list(config: Any, region: Any) -> None:
     """List all job templates.
 
+    \b
     Examples:
         gco templates list
     """
@@ -73,6 +74,7 @@ def templates_list(config: Any, region: Any) -> None:
 def templates_get(config: Any, name: Any, region: Any) -> None:
     """Get details of a specific template.
 
+    \b
     Examples:
         gco templates get gpu-training-template
     """
@@ -131,6 +133,7 @@ def templates_create(
     The manifest can contain {{parameter}} placeholders that will be
     substituted when creating jobs from the template.
 
+    \b
     Examples:
         gco templates create job.yaml --name gpu-template -d "GPU training template"
         gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime -p gpus=4
@@ -183,6 +186,7 @@ def templates_create(
 def templates_delete(config: Any, name: Any, region: Any, yes: Any) -> None:
     """Delete a job template.
 
+    \b
     Examples:
         gco templates delete old-template
         gco templates delete old-template -y
@@ -226,6 +230,7 @@ def templates_run(
     A rendered manifest the API rejects (untrusted registry, namespace not
     allowed, over a resource cap) exits 1 with each validation error.
 
+    \b
     Examples:
         gco templates run gpu-template --name my-job --region us-east-1
         gco templates run gpu-template -n my-job -r us-east-1 -p image=custom:v1

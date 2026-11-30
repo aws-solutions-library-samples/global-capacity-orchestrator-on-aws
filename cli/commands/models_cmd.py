@@ -27,6 +27,7 @@ def models_upload(config: Any, local_path: Any, name: Any) -> None:
     Models uploaded here are available to inference endpoints in all regions.
     The inference_monitor syncs them to local EFS via an init container.
 
+    \b
     Examples:
         gco models upload ./my-model/ --name llama3-8b
         gco models upload ./weights.safetensors --name my-model
@@ -78,6 +79,7 @@ def models_upload_regional(config: Any, local_path: Any, region: Any, prefix: An
     SSM parameter (the bucket's name is CloudFormation-generated). The bucket is general purpose and usable by
     any in-region workload.
 
+    \b
     Examples:
         gco models upload-regional ./data/ --region us-east-1
         gco models upload-regional ./file.bin -r eu-west-1 --prefix datasets
@@ -108,6 +110,7 @@ def models_upload_regional(config: Any, local_path: Any, region: Any, prefix: An
 def models_list(config: Any) -> None:
     """List models in the central S3 bucket.
 
+    \b
     Examples:
         gco models list
     """
@@ -152,6 +155,7 @@ def models_delete(config: Any, model_name: Any, yes: Any) -> None:
     model prefix is removed. Successful batches cannot be restored if a later
     batch fails.
 
+    \b
     Examples:
         gco models delete llama3-8b -y
     """
@@ -189,6 +193,7 @@ def models_delete(config: Any, model_name: Any, yes: Any) -> None:
 def models_uri(config: Any, model_name: Any) -> None:
     """Get the S3 URI for a model (for use with --model-source).
 
+    \b
     Examples:
         gco models uri llama3-8b
     """
