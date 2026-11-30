@@ -67,6 +67,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
+  - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [Errors the CLI's Python modules raise](#errors-the-clis-python-modules-raise)
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
@@ -1818,6 +1819,18 @@ Since the release after v9.4.0.
 It is now the flag pair `--quiet/--no-quiet`, still on by default, and `-q` keeps working.
 `--no-quiet` runs `cdk synth` without `--quiet` and prints what cdk writes, such as the named stack's template.
 The `stack_synth` MCP tool passes `--no-quiet` for `quiet=False`, so that call now returns this output too; it used to run the same quiet synth as `quiet=True`.
+
+### `gco tasks`, `gco mission` and `gco swarm` error lines
+
+Since the release after v9.4.0.
+
+These errors went to stderr without the `✗` prefix that starts every other `gco` error line, and now start with it.
+The message, the stream and the exit status are as before.
+
+- `gco tasks show` for a task it has no record of prints `✗ Task not found: <task id>`, and `gco tasks tail` for a task without a log, or with a log it cannot read, prints `✗ No log for task: <task id>` or `✗ Failed to read log: <error>`; both exit 1.
+- Every `gco mission` subcommand while `GCO_ENABLE_MISSION` (or `GCO_ENABLE_ALL_TOOLS`) is unset prints `✗ Mission tools are gated. Set GCO_ENABLE_MISSION=true (or GCO_ENABLE_ALL_TOOLS=true) to enable.`, and `gco swarm` prints the same line for Swarm and `GCO_ENABLE_SWARM`; both exit 2.
+
+A script that compares the whole line needs the prefix; one that looks for the message in the line does not.
 
 ### Errors the CLI's Python modules raise
 

@@ -23,11 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: Print-then-exit pairs per module, as counted by ``_pairs``. A count may only
 #: come down: raise ``GCOError`` instead of adding a pair.
-RECORDED: dict[str, int] = {
-    "cli/commands/mission_cmd.py": 1,
-    "cli/commands/swarm_cmd.py": 1,
-    "cli/commands/tasks_cmd.py": 3,
-}
+RECORDED: dict[str, int] = {}
 
 #: What a test failure tells the author.
 ADVICE = (

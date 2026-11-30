@@ -14,8 +14,11 @@ the console script and as `python -m cli.main`. A "not found" raised inside a
 `try` that ends in `except Exception` (the inference endpoint commands,
 `capacity instance-info`, `stacks status`, `webhooks get`) keeps its own
 message, as the `except GCOError: raise` ahead of that handler lets it
-through. Unexpected exceptions are left alone: they reach `CliRunner` as the
-exception, with nothing printed for them.
+through. `gco tasks show`, `gco tasks tail` and the switched-off `gco mission`
+and `gco swarm` groups, which printed their errors without the `✗` prefix,
+print that line now, with the same exit statuses. Unexpected exceptions are
+left alone: they reach `CliRunner` as the exception, with nothing printed for
+them.
 Also pins `tests/_cli_results.error_messages`, which tests that mock the
 formatter use to read both kinds of error.
 """
@@ -391,3 +394,67 @@ def test_a_not_found_inside_a_broad_try_keeps_its_own_message(
     ):
         result = CliRunner().invoke(cli, argv)
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", f"✗ {message}\n")
+
+
+#: Errors these commands printed with ``click.echo(..., err=True)``, without the
+#: ``✗`` prefix, until they raised GCOError; the exit statuses are unchanged.
+FORMERLY_UNPREFIXED = [
+    (["tasks", "show", "ghost"], 1, "Task not found: ghost"),
+    (["tasks", "tail", "ghost"], 1, "No log for task: ghost"),
+    (
+        ["mission", "list"],
+        2,
+        "Mission tools are gated. Set GCO_ENABLE_MISSION=true (or GCO_ENABLE_ALL_TOOLS=true) "
+        "to enable.",
+    ),
+    (
+        ["swarm", "list"],
+        2,
+        "Swarm tools are gated. Set GCO_ENABLE_SWARM=true (or GCO_ENABLE_ALL_TOOLS=true) "
+        "to enable.",
+    ),
+]
+
+
+@pytest.fixture
+def no_tasks_and_no_feature_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty task status directory, and Mission and Swarm switched off."""
+    monkeypatch.setenv("GCO_TASK_STATUS_DIR", str(tmp_path))
+    for flag in ("GCO_ENABLE_MISSION", "GCO_ENABLE_SWARM", "GCO_ENABLE_ALL_TOOLS"):
+        monkeypatch.delenv(flag, raising=False)
+    return tmp_path
+
+
+@pytest.mark.usefixtures("no_tasks_and_no_feature_flags")
+@pytest.mark.parametrize("mode", OUTPUT_MODES, ids=["table", "json", "yaml"])
+@pytest.mark.parametrize(
+    ("argv", "status", "message"),
+    FORMERLY_UNPREFIXED,
+    ids=[" ".join(argv[:2]) for argv, _, _ in FORMERLY_UNPREFIXED],
+)
+def test_errors_printed_without_the_prefix_are_error_lines_now(
+    argv: list[str], status: int, message: str, mode: list[str]
+) -> None:
+    from cli.main import cli
+
+    result = CliRunner().invoke(cli, [*mode, *argv])
+    assert (result.exit_code, result.stdout, result.stderr) == (status, "", f"✗ {message}\n")
+
+
+@pytest.mark.parametrize("mode", OUTPUT_MODES, ids=["table", "json", "yaml"])
+def test_an_unreadable_task_log_is_an_error_line(
+    no_tasks_and_no_feature_flags: Path, mode: list[str]
+) -> None:
+    from cli.main import cli
+
+    log = no_tasks_and_no_feature_flags / "t-dir.log"
+    log.mkdir()
+    with pytest.raises(IsADirectoryError) as unreadable:
+        log.open(encoding="utf-8")
+
+    result = CliRunner().invoke(cli, [*mode, "tasks", "tail", "t-dir"])
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        1,
+        "",
+        f"✗ Failed to read log: {unreadable.value}\n",
+    )

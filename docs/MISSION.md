@@ -1306,7 +1306,7 @@ The four self-indexing resources documented in [MCP Self-Indexing Resources](#mc
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `Mission tools are gated. Set GCO_ENABLE_MISSION=true ...` | The feature flag is unset. | `export GCO_ENABLE_MISSION=true` before the command. |
+| `✗ Mission tools are gated. Set GCO_ENABLE_MISSION=true ...` | The feature flag is unset. | `export GCO_ENABLE_MISSION=true` before the command. |
 | `validation_error` with `field=criteria, reason=criterion_id_missing_or_invalid` | A Criterion is missing `criterion_id` or has a non-string value. | Fix the criteria JSON; every entry needs a unique non-empty string `criterion_id`. |
 | `validation_error` with `field=budget, reason=missing_or_not_positive_int_or_minus_one` | `max_iterations` or `max_wall_clock_seconds` is missing, zero, a negative other than `-1`, or a non-integer. | Pass a positive int, or pass `-1` to opt out of that cap explicitly. |
 | `validation_error` with `field=criteria, reason=expression_missing_or_invalid` | A predicate criterion's `expression` is missing or empty. | Add the `expression` field with a non-empty Python expression. |
