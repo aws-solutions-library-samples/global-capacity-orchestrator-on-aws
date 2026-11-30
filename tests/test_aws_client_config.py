@@ -304,6 +304,15 @@ def _teardown_pricing() -> Config:
     )
 
 
+def _auth_secrets_client() -> Config:
+    from gco.services import auth_middleware
+
+    with patch.object(auth_middleware, "_secrets_client", None):
+        return _passed_to(
+            "gco.services.auth_middleware.boto3.client", auth_middleware.get_secrets_client
+        )
+
+
 def _cost_bucket_locator() -> Config:
     from gco.services.cost_monitor import CostReportBucketLocator
 
@@ -335,6 +344,15 @@ def _alb_hostname_sync() -> Config:
         region="us-east-1",
     )
     return _passed_to("boto3.client", lambda: HealthMonitor._sync_alb_registration(monitor))
+
+
+def _mooncake_bucket_lookup() -> Config:
+    from gco.services.inference_monitor_mooncake import MooncakeMixin
+
+    monitor = SimpleNamespace(region="us-east-1")
+    return _passed_to(
+        "boto3.client", lambda: MooncakeMixin._resolve_regional_shared_bucket(monitor)
+    )
 
 
 def _metrics_publisher() -> Config:
@@ -445,6 +463,11 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         aws_client_config.teardown_price_lookup_config,
     ),
     (
+        "gco/services/auth_middleware.py get_secrets_client",
+        _auth_secrets_client,
+        aws_client_config.in_cluster_lookup_config,
+    ),
+    (
         "gco/services/cost_monitor.py CostReportBucketLocator",
         _cost_bucket_locator,
         aws_client_config.cost_bucket_lookup_config,
@@ -458,6 +481,11 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "gco/services/health_monitor.py HealthMonitor._sync_alb_registration",
         _alb_hostname_sync,
         aws_client_config.alb_hostname_sync_config,
+    ),
+    (
+        "gco/services/inference_monitor_mooncake.py MooncakeMixin._resolve_regional_shared_bucket",
+        _mooncake_bucket_lookup,
+        aws_client_config.in_cluster_lookup_config,
     ),
     (
         "gco/services/metrics_publisher.py MetricsPublisher",

@@ -22,7 +22,7 @@ import os
 import secrets
 import time
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -493,7 +493,9 @@ class TestGetSecretsClient:
 
             result = get_secrets_client()
 
-            mock_boto3.client.assert_called_once_with("secretsmanager", region_name="us-east-2")
+            mock_boto3.client.assert_called_once_with(
+                "secretsmanager", region_name="us-east-2", config=ANY
+            )
             assert result == mock_client
 
     def test_creates_client_with_no_region_when_arn_missing(self):
@@ -511,7 +513,9 @@ class TestGetSecretsClient:
 
             result = get_secrets_client()
 
-            mock_boto3.client.assert_called_once_with("secretsmanager", region_name=None)
+            mock_boto3.client.assert_called_once_with(
+                "secretsmanager", region_name=None, config=ANY
+            )
             assert result == mock_client
 
     def test_reuses_existing_client(self):
@@ -532,6 +536,33 @@ class TestGetSecretsClient:
             # Should only create client once
             assert mock_boto3.client.call_count == 1
             assert result1 == result2
+
+    def test_the_client_has_bounded_timeouts_and_retries(self):
+        """The keys are read inside a request, on the event loop, so the read is bounded.
+
+        3-second connect and 10-second read timeouts and three attempts in
+        standard mode, not botocore's 60-second timeouts and five legacy
+        attempts, and each client built gets a ``Config`` of its own.
+        """
+        import gco.services.auth_middleware as auth_module
+
+        with (
+            patch("gco.services.auth_middleware.boto3") as mock_boto3,
+            patch.dict("os.environ", {}, clear=True),
+        ):
+            auth_module._secrets_client = None
+            get_secrets_client()
+            auth_module._secrets_client = None
+            get_secrets_client()
+
+        first, second = (call.kwargs["config"] for call in mock_boto3.client.call_args_list)
+        assert (first.connect_timeout, first.read_timeout, first.retries) == (
+            3,
+            10,
+            {"max_attempts": 2, "mode": "standard"},
+        )
+        assert second is not first
+        assert second.retries is not first.retries
 
 
 class TestMiddlewareLogging:

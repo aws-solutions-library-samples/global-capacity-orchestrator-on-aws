@@ -45,6 +45,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from gco.aws_client_config import in_cluster_lookup_config
+
 # Re-exported: callers and tests import the set from this module.
 from gco.unauthenticated_paths import UNAUTHENTICATED_PATHS as UNAUTHENTICATED_PATHS
 
@@ -103,6 +105,10 @@ def get_secrets_client() -> Any:
 
     The client is configured to use the region from the AUTH_SECRET_ARN
     environment variable, which may be different from the default region.
+    The keys are read inside a request, on the event loop, so the client
+    gets :func:`gco.aws_client_config.in_cluster_lookup_config`: with
+    botocore's defaults an unreachable Secrets Manager stopped the service
+    answering any request for five minutes at each refresh.
 
     Returns:
         boto3 Secrets Manager client instance
@@ -117,7 +123,9 @@ def get_secrets_client() -> Any:
             parts = secret_arn.split(":")
             if len(parts) >= 4:
                 region = parts[3]
-        _secrets_client = boto3.client("secretsmanager", region_name=region)
+        _secrets_client = boto3.client(
+            "secretsmanager", region_name=region, config=in_cluster_lookup_config()
+        )
     return _secrets_client
 
 

@@ -12,9 +12,10 @@ single place that resolution happens:
   caller put in the spec.
 
 These examples pin own-region resolution, the spec URI being ignored, the
-default to the in-region master Service when no override is configured, and the
+default to the in-region master Service when no override is configured, the
 cold tier dropping out while the hot-path store keeps operating when the regional
-bucket is not resolvable yet.
+bucket is not resolvable yet, and the bounded SSM client the bucket read uses
+inside a reconcile pass.
 """
 
 from __future__ import annotations
@@ -200,3 +201,30 @@ def test_bucket_lookup_failure_is_treated_as_unresolved(monitor, monkeypatch):
     assert result.cold_tier_unresolved is True
     assert "cold_tier_s3_uri" not in result.region_services
     assert result.region_services["master_server_address"] == "mooncake-master:50051"
+
+
+def test_bucket_lookup_bounds_its_ssm_client(monitor):
+    """The bucket read runs inside a reconcile pass, so its SSM client is bounded.
+
+    Each lookup builds its client with a ``Config`` of its own: 3-second connect
+    and 10-second read timeouts and three attempts in standard mode
+    (``in_cluster_lookup_config``), not botocore's 60-second timeouts and five
+    legacy attempts, which held the pass for five minutes on an unreachable SSM.
+    """
+    with patch("boto3.client") as factory:
+        factory.return_value.get_parameter.return_value = {
+            "Parameter": {"Value": "gco-regional-shared-acct-us-east-1"}
+        }
+        assert monitor._resolve_regional_shared_bucket() == "gco-regional-shared-acct-us-east-1"
+        monitor._resolve_regional_shared_bucket()
+
+    assert [call.args for call in factory.call_args_list] == [("ssm",), ("ssm",)]
+    assert [call.kwargs["region_name"] for call in factory.call_args_list] == ["us-east-1"] * 2
+    first, second = (call.kwargs["config"] for call in factory.call_args_list)
+    assert (first.connect_timeout, first.read_timeout, first.retries) == (
+        3,
+        10,
+        {"max_attempts": 2, "mode": "standard"},
+    )
+    assert second is not first
+    assert second.retries is not first.retries

@@ -28,10 +28,15 @@ Three concerns under test:
   propagates from ``get_ssm_parameter_optional`` (it does *not* swallow
   permission-denied or throttle errors), and surfaces flattened from
   ``check_ssm_parameter``.
+* **Client settings** — the ``config`` a caller passes to
+  ``get_ssm_parameter`` or ``get_ssm_parameter_optional`` reaches the client
+  as given, and a call without one builds the client exactly as before, with
+  botocore's defaults, which is what the CLI and the MCP server get.
 """
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import boto3
@@ -39,6 +44,7 @@ import pytest
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
+from gco.aws_client_config import in_cluster_lookup_config
 from gco.services.aws_ssm import (
     check_ssm_parameter,
     get_ssm_parameter,
@@ -152,6 +158,78 @@ class TestCheckSsmParameter:
             ok, msg = check_ssm_parameter("/gco/foo", region="us-east-2")
             assert ok is False
             assert "ThrottlingException" in msg or "slow down" in msg
+
+
+# ---------------------------------------------------------------------------
+# Client settings
+# ---------------------------------------------------------------------------
+
+
+def _answering_client() -> MagicMock:
+    client = MagicMock()
+    client.get_parameter.return_value = {"Parameter": {"Value": "bar"}}
+    return client
+
+
+class TestClientSettings:
+    @pytest.mark.parametrize("fetch", [get_ssm_parameter, get_ssm_parameter_optional])
+    @pytest.mark.parametrize(
+        ("region", "expected_options"),
+        [("us-east-2", {"region_name": "us-east-2"}), (None, {})],
+        ids=["with-region", "default-region"],
+    )
+    def test_a_callers_config_reaches_the_client_as_given(
+        self, fetch: Any, region: str | None, expected_options: dict[str, Any]
+    ) -> None:
+        config = in_cluster_lookup_config()
+        with patch("boto3.client", return_value=_answering_client()) as factory:
+            assert fetch("/gco/foo", region=region, config=config) == "bar"
+        factory.assert_called_once_with("ssm", **expected_options, config=config)
+        assert factory.call_args.kwargs["config"] is config
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda: get_ssm_parameter("/gco/foo", region="us-east-2"),
+            lambda: get_ssm_parameter_optional("/gco/foo", region="us-east-2"),
+            lambda: check_ssm_parameter("/gco/foo", region="us-east-2"),
+        ],
+        ids=["get_ssm_parameter", "get_ssm_parameter_optional", "check_ssm_parameter"],
+    )
+    def test_without_a_config_the_client_gets_botocore_defaults(self, call: Any) -> None:
+        """The CLI and the MCP server pass no config, and their clients do not change."""
+        with patch("boto3.client", return_value=_answering_client()) as factory:
+            call()
+        factory.assert_called_once_with("ssm", region_name="us-east-2")
+
+    def test_without_a_region_or_a_config_the_client_is_bare(self) -> None:
+        with patch("boto3.client", return_value=_answering_client()) as factory:
+            get_ssm_parameter("/gco/foo")
+        factory.assert_called_once_with("ssm")
+
+    @mock_aws
+    def test_a_real_client_takes_the_bounded_setting(self) -> None:
+        """botocore accepts the setting, and the read still answers through it."""
+        boto3.client("ssm", region_name="us-east-2").put_parameter(
+            Name="/gco/foo", Value="bar", Type="String"
+        )
+        real_client = boto3.client
+        built: list[Any] = []
+
+        def recording_client(*args: Any, **kwargs: Any) -> Any:
+            built.append(real_client(*args, **kwargs))
+            return built[-1]
+
+        with patch("boto3.client", side_effect=recording_client):
+            assert (
+                get_ssm_parameter_optional(
+                    "/gco/foo", region="us-east-2", config=in_cluster_lookup_config()
+                )
+                == "bar"
+            )
+        settings = built[0].meta.config
+        assert (settings.connect_timeout, settings.read_timeout) == (3, 10)
+        assert settings.retries == {"total_max_attempts": 3, "mode": "standard"}
 
 
 # ---------------------------------------------------------------------------
