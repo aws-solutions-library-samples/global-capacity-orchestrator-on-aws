@@ -168,7 +168,8 @@ def examples_validate(
             "--static-only",
             *selection_args,
         ]
-        result = subprocess.run(command, cwd=repo_root, check=False)
+        # The harness reads no standard input, as for a live run (_run_harness).
+        result = subprocess.run(command, cwd=repo_root, stdin=subprocess.DEVNULL, check=False)
         sys.exit(result.returncode)
 
     if not expected_account or not _ACCOUNT_RE.fullmatch(expected_account):

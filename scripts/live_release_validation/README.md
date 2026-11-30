@@ -255,6 +255,10 @@ both.
 
 ## How a run executes
 
+Before anything else, `__main__.py` (and the upgrade and example harnesses' entry points) points standard input at `/dev/null` with `cli_args.redirect_stdin_to_devnull`.
+Nothing a run does may read standard input: every command it starts inherits it, and a terminal there is revoked when it closes, after which no Python child can start.
+A command that needs input gets it through a pipe (`subprocess.run(..., input=...)`).
+
 `runner.py` resolves the requested actions (expanding dependencies), then for
 each one in registry order:
 

@@ -212,6 +212,9 @@ Killing it outright (`kill -9`) cannot, so the command keeps
 going on its own; `--resume` then refuses to continue until it has finished or
 been stopped, and names its process ID.
 
+As the release harness does, the harness points its standard input at `/dev/null` before it starts anything, and `gco release validate-upgrade` starts it with `/dev/null` there, so every command it runs, the base release's `gco` included, still starts after the terminal the run was launched from has closed.
+Start a run with its output redirected to a file, as [the release harness's guide](LIVE_RELEASE_VALIDATION.md#run-the-script-locally) explains: writing to a closed terminal fails.
+
 The workspace is deleted once teardown completes. A run that stops before then
 keeps it, and the report names its path; delete it yourself when the run is
 torn down (it holds no AWS state).

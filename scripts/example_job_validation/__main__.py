@@ -16,6 +16,7 @@ from pathlib import Path
 
 from scripts.live_release_validation.cli_args import (
     path_from_root,
+    redirect_stdin_to_devnull,
     repository_root,
     split_csv_names,
 )
@@ -196,6 +197,8 @@ def _run_static_only(parser: argparse.ArgumentParser, args: argparse.Namespace) 
 
 
 def main() -> int:
+    # Before anything starts a child: no child may inherit a terminal here.
+    redirect_stdin_to_devnull()
     parser = _build_parser()
     args = parser.parse_args()
     if args.list_actions:

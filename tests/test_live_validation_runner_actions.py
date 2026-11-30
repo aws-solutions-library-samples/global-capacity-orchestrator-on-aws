@@ -5,7 +5,10 @@ actions.
 with a fake action registry: guaranteed cleanup plus reporting once runtime
 construction succeeds, checkpoint identity and resume rules, signal and
 `KeyboardInterrupt` exit codes, strict `cdk.json` parsing, owner-only artifact
-I/O fallbacks, CLI argument validation and the blocked recovery report, the
+I/O fallbacks, CLI argument validation and the blocked recovery report, standard
+input pointed at `/dev/null` before the entry point starts anything (and, where
+`revoke(2)` exists, the revoked terminal that otherwise stops every Python child
+at startup), the
 `RunContext` Job-record state machine (including `reject_job_submission`: only
 from `submitting`, lands in `not_submitted` with the API's answer as
 `submission_rejection`, and cannot begin another submission), and every action
@@ -2556,6 +2559,225 @@ class TestCliArgs:
         )
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: A stand-in harness: it redirects its standard input the way every entry
+#: point does (unless told not to), reports what it holds as fd 0 and which
+#: other descriptors the call left open, and what a Python child it starts
+#: inherits as fd 0.
+_STDIN_PROBE = r"""
+import json, os, subprocess, sys
+from scripts.live_release_validation.cli_args import redirect_stdin_to_devnull
+
+def is_devnull(fd):
+    try:
+        return os.path.samestat(os.fstat(fd), os.stat(os.devnull))
+    except OSError:
+        return False
+
+def open_descriptors():
+    found = set()
+    for fd in range(64):
+        try:
+            os.get_inheritable(fd)
+        except OSError:
+            continue
+        found.add(fd)
+    return found
+
+before = open_descriptors()
+redirect_stdin_to_devnull()
+after = open_descriptors()
+child = subprocess.run(
+    [sys.executable, "-c", "import os, sys; print(sys.stdin is not None and "
+     "os.path.samestat(os.fstat(0), os.stat(os.devnull)))"],
+    stdout=subprocess.PIPE, text=True, check=True,
+)
+print(json.dumps({
+    "devnull": is_devnull(0),
+    "inheritable": os.get_inheritable(0),
+    "added": sorted(after - before),
+    "child_devnull": child.stdout.strip() == "True",
+}))
+"""
+
+#: A stand-in harness started on a terminal: it waits for the parent to revoke
+#: the terminal, as macOS does when the terminal's session ends, then starts a
+#: Python child the way ``cli.ephemeral_bastion._run_aws`` starts the AWS CLI.
+_REVOKED_TERMINAL_HARNESS = r"""
+import json, os, subprocess, sys
+if sys.argv[2] == "redirect":
+    from scripts.live_release_validation.cli_args import redirect_stdin_to_devnull
+    redirect_stdin_to_devnull()
+print("ready", flush=True)
+os.read(int(sys.argv[1]), 1)
+child = subprocess.run([sys.executable, "-c", "pass"], capture_output=True, text=True)
+print(json.dumps({"returncode": child.returncode, "stderr": child.stderr}), flush=True)
+"""
+
+
+def _revoke(path: str) -> int:
+    """``revoke(2)`` on ``path``; the errno when it failed, else 0."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    revoke = getattr(libc, "revoke", None)
+    if revoke is None:
+        return -1
+    return 0 if revoke(os.fsencode(path)) == 0 else ctypes.get_errno()
+
+
+def _skip_unless_revoke_breaks_fstat() -> None:
+    """Skip where no revoked terminal fails ``fstat`` with EBADF (Linux has no revoke(2))."""
+    master, terminal = os.openpty()
+    try:
+        error = _revoke(os.ttyname(terminal))
+        if error:
+            pytest.skip(f"revoke(2) is unavailable here (errno {error})")
+        try:
+            os.fstat(terminal)
+        except OSError:
+            return
+        pytest.skip("a revoked terminal still answers fstat here")
+    finally:
+        os.close(terminal)
+        os.close(master)
+
+
+@pytest.fixture
+def own_stdin() -> Iterator[None]:
+    """Give this process its fd 0 back after a test points it elsewhere."""
+    saved = os.dup(0)
+    try:
+        yield
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+
+
+def _is_devnull(fd: int) -> bool:
+    return os.path.samestat(os.fstat(fd), os.stat(os.devnull))
+
+
+class TestRedirectStdinToDevnull:
+    """Every harness points fd 0 at /dev/null first, so no child inherits a terminal.
+
+    A release run's terminal closed during its destroy action. macOS revoked
+    it, and every Python child the cleanup started afterwards, the AWS CLI
+    removing the bastion's IAM role among them, died at startup with "Fatal
+    Python error: init_sys_streams".
+    """
+
+    @pytest.mark.usefixtures("own_stdin")
+    def test_a_pipe_on_stdin_is_replaced_by_devnull(self) -> None:
+        read_end, write_end = os.pipe()
+        try:
+            os.dup2(read_end, 0)
+            os.write(write_end, b"a line a terminal would have held\n")
+
+            cli_args.redirect_stdin_to_devnull()
+
+            assert _is_devnull(0)
+            assert os.get_inheritable(0)
+            assert os.read(0, 64) == b""
+        finally:
+            os.close(read_end)
+            os.close(write_end)
+
+    def test_with_stdin_closed_the_new_descriptor_is_stdin_and_stays_open(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``os.open`` returns 0 when 0 is free; it must be kept, and made inheritable.
+
+        Faked so this process's own fd 0 is never closed under its other
+        threads; the next test closes it for real in a child process.
+        """
+        calls: list[tuple[Any, ...]] = []
+
+        def opened(path: str, flags: int) -> int:
+            calls.append(("open", path, flags))
+            return 0
+
+        fake_os = SimpleNamespace(
+            devnull=os.devnull,
+            O_RDONLY=os.O_RDONLY,
+            open=opened,
+            set_inheritable=lambda fd, value: calls.append(("set_inheritable", fd, value)),
+            dup2=lambda *args: calls.append(("dup2", *args)),
+            close=lambda fd: calls.append(("close", fd)),
+        )
+        monkeypatch.setattr(cli_args, "os", fake_os)
+
+        cli_args.redirect_stdin_to_devnull()
+
+        assert calls == [("open", os.devnull, os.O_RDONLY), ("set_inheritable", 0, True)]
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX descriptors and sh")
+    @pytest.mark.parametrize("stdin", ["pipe", "devnull", "closed"])
+    def test_a_child_python_inherits_devnull(self, stdin: str) -> None:
+        argv = [sys.executable, "-c", _STDIN_PROBE]
+        source: Any = subprocess.PIPE if stdin == "pipe" else subprocess.DEVNULL
+        if stdin == "closed":
+            # The shell closes fd 0 and then becomes the stand-in harness.
+            argv = ["sh", "-c", 'exec "$0" -c "$1" <&-', sys.executable, _STDIN_PROBE]
+        result = subprocess.run(
+            argv, cwd=_REPO_ROOT, stdin=source, capture_output=True, text=True, check=False
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {
+            "devnull": True,
+            "inheritable": True,
+            # Only fd 0 itself is new, and only when it was closed before.
+            "added": [0] if stdin == "closed" else [],
+            "child_devnull": True,
+        }
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX terminals")
+    @pytest.mark.parametrize("redirect", [False, True], ids=["terminal-on-stdin", "redirected"])
+    def test_a_python_child_started_after_the_terminal_is_revoked(self, redirect: bool) -> None:
+        """The live failure, reproduced: without the redirect the child cannot start."""
+        _skip_unless_revoke_breaks_fstat()
+        master, terminal = os.openpty()
+        go_read, go_write = os.pipe()
+        try:
+            harness = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    _REVOKED_TERMINAL_HARNESS,
+                    str(go_read),
+                    "redirect" if redirect else "inherit",
+                ],
+                cwd=_REPO_ROOT,
+                stdin=terminal,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                pass_fds=(go_read,),
+            )
+            assert harness.stdout is not None
+            ready = harness.stdout.readline()
+            if ready.strip() != "ready":  # pragma: no cover - diagnostic
+                _out, err = harness.communicate(timeout=60)
+                pytest.fail(f"the stand-in harness did not start: {ready!r} {err}")
+            assert _revoke(os.ttyname(terminal)) == 0
+            os.write(go_write, b"x")
+            out, err = harness.communicate(timeout=60)
+        finally:
+            for fd in (go_read, go_write, terminal, master):
+                os.close(fd)
+
+        assert harness.returncode == 0, err
+        child = json.loads(out)
+        if redirect:
+            assert child == {"returncode": 0, "stderr": ""}
+        else:
+            assert child["returncode"] != 0
+            assert "init_sys_streams: can't initialize sys standard streams" in child["stderr"]
+            assert "Bad file descriptor" in child["stderr"]
+
+
 def _cli_argv(*extra: str, actions: str = "preflight") -> list[str]:
     return [
         "--expected-account",
@@ -2808,6 +3030,15 @@ class TestMainEntryPoint:
     def _local(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
+    @pytest.fixture(autouse=True)
+    def events(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """What main() did, in order; its stdin redirect is recorded, not applied to pytest's fd 0."""
+        recorded: list[str] = []
+        monkeypatch.setattr(
+            live_main, "redirect_stdin_to_devnull", lambda: recorded.append("stdin")
+        )
+        return recorded
+
     def _argv(self, root: Path, *extra: str) -> list[str]:
         return [
             "live_release_validation",
@@ -2873,6 +3104,28 @@ class TestMainEntryPoint:
         assert isinstance(settings, RunSettings)
         assert settings.run_id == "run-123"
         instance.run.assert_called_once_with()
+
+    def test_stdin_points_at_devnull_before_anything_else_runs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[str]
+    ) -> None:
+        """Before the local-only check, the arguments and the runner, so before any child."""
+        monkeypatch.setattr(sys, "argv", self._argv(_fake_repo(tmp_path)))
+        build_parser = live_main._build_parser
+
+        def parser() -> argparse.ArgumentParser:
+            events.append("arguments")
+            return build_parser()
+
+        def runner_type(settings: RunSettings) -> MagicMock:
+            events.append("runner")
+            return MagicMock(run=MagicMock(side_effect=lambda: events.append("run") or 0))
+
+        monkeypatch.setattr(live_main, "require_local_execution", lambda: events.append("local"))
+        monkeypatch.setattr(live_main, "_build_parser", parser)
+        monkeypatch.setattr(live_main, "LiveValidationRunner", runner_type)
+
+        assert live_main.main() == 0
+        assert events == ["stdin", "local", "arguments", "runner", "run"]
 
     def test_constructor_failure_without_checkpoint_writes_a_plain_failure_report(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

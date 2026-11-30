@@ -1,4 +1,4 @@
-"""Argument helpers shared by the validation harness CLIs.
+"""Argument and startup helpers shared by the validation harness CLIs.
 
 Used by ``scripts.live_release_validation.__main__``,
 ``scripts.upgrade_validation.__main__`` and
@@ -13,6 +13,34 @@ import os
 from pathlib import Path
 
 from gco.cdk_json_paths import enclosing_checkout_root, is_checkout_root, run_from_checkout_root
+
+
+def redirect_stdin_to_devnull() -> None:
+    """Point file descriptor 0 at ``/dev/null`` for the rest of the process.
+
+    A harness reads nothing from standard input, but every child it starts
+    inherits it: the AWS CLI, ``gco``, ``pip``, the previous release's
+    ``gco``. Started from a terminal, that is the terminal. When the
+    terminal's session ends, macOS revokes it, and ``fstat`` on a descriptor
+    still open on it fails with ``EBADF``, so every Python child started
+    after that dies before it runs a line ("Fatal Python error:
+    init_sys_streams: can't initialize sys standard streams"). That is how
+    an interrupted run's cleanup lost the AWS CLI calls that remove the
+    bastion's IAM role and instance profile. Each entry point calls this
+    first, before it starts anything.
+
+    When standard input is closed, ``os.open`` returns descriptor 0 itself.
+    It is kept, and made inheritable: ``os.open`` creates close-on-exec
+    descriptors, which children would not get.
+    """
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    if devnull == 0:
+        os.set_inheritable(0, True)
+        return
+    try:
+        os.dup2(devnull, 0)
+    finally:
+        os.close(devnull)
 
 
 def repository_root(value: str | None) -> Path:

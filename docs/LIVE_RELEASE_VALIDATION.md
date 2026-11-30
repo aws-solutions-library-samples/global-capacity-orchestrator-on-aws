@@ -286,6 +286,15 @@ The wait is bounded: 6 hours after the first interrupt the command interrupts th
 The command exits with the harness's status, 130 after Ctrl-C (128 plus the signal number).
 A signal that was ignored when the command started, such as `SIGHUP` under `nohup`, stays ignored.
 
+The harness reads nothing from standard input, so it points standard input at `/dev/null` before it starts anything, and `gco release validate` starts it with `/dev/null` there too.
+Every command the harness runs inherits its standard input, and a terminal there broke the cleanup this section promises: when a terminal's session ends, macOS revokes the terminal, and a Python program started with a revoked terminal as its standard input stops before it runs (`Fatal Python error: init_sys_streams: can't initialize sys standard streams`).
+A run whose terminal closed during `destroy` lost every AWS CLI call its cleanup made afterwards, those that remove the bastion's IAM role and instance profile included.
+
+A full run takes hours, so start it with both output streams redirected to a file outside the checkout (the preflight requires a clean worktree), for example `gco release validate ... > "$REPORT_DIR.log" 2>&1`.
+Output left on a terminal goes with it: once the terminal is closed, writing to it fails, for the harness and for every command it starts.
+Standard input needs no redirection.
+To keep `gco release validate` running after its terminal closes, start it under `nohup`; otherwise the terminal's `SIGHUP` reaches the harness and starts the controlled cleanup above.
+
 ## Tracing and Transaction Search
 
 The health-monitor, manifest-processor, inference-proxy, and cost-monitor services export OpenTelemetry spans to their Region's X-Ray OTLP endpoint,

@@ -87,6 +87,9 @@ on to the harness and waits, up to 6 hours, for its teardown and report. A
 failed example never skips teardown — `destroy` and `final-inventory` run
 regardless.
 
+The harness's standard input is `/dev/null`, for it and every command it runs, so the commands its cleanup starts still run after the terminal the run was launched from has closed.
+Start a live run with its output redirected to a file, as [Live Release Validation](LIVE_RELEASE_VALIDATION.md#run-the-script-locally) explains: writing to a closed terminal fails.
+
 Per-run enablement is **derived from the selection**: examples that need
 off-by-default charts thread `helm_enabled_overrides` (`argocd`,
 `crossplane`, `slurm`, `yunikorn`), examples that need optional

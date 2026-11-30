@@ -31,7 +31,8 @@ docs/UPGRADE_VALIDATION.md).
 
 Both commands, and ``gco examples validate``, run their harness through
 ``_run_harness``, which passes Ctrl-C, ``SIGTERM`` and ``SIGHUP`` on to the
-harness and waits for the cleanup they start instead of killing it.
+harness and waits for the cleanup they start instead of killing it, and
+starts the harness with ``/dev/null`` as its standard input.
 """
 
 from __future__ import annotations
@@ -175,6 +176,11 @@ def _run_harness(
     bounded: ``interrupt_timeout`` seconds later the harness is interrupted
     once more, and ``report_timeout`` seconds after that it is killed.
     ``resume_hint`` tells the operator how to finish the teardown then.
+
+    The harness's standard input is ``/dev/null``: it reads none, and a
+    terminal there, which it and every child it starts would inherit, is
+    revoked when the terminal closes, after which no Python child can start
+    (see ``scripts.live_release_validation.cli_args.redirect_stdin_to_devnull``).
     """
     received: list[int] = []
 
@@ -187,7 +193,9 @@ def _run_harness(
             previous[signum] = signal.signal(signum, record)
     try:
         # nosemgrep: dangerous-subprocess-use-audit - argv built by the commands in this package; list form, no shell
-        process = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+        process = subprocess.Popen(
+            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True
+        )
         passed_on = 0
         stop_cleanup_at: float | None = None
         kill_at: float | None = None

@@ -22,7 +22,7 @@ from .checks.hyperpod import hyperpod_overrides_json
 from .checks.pcs import pcs_overrides_json
 from .checks.schedulers import OPTIONAL_SCHEDULERS
 from .checks.tracing import tracing_overrides_json
-from .cli_args import path_from_root, repository_root, split_csv_names
+from .cli_args import path_from_root, redirect_stdin_to_devnull, repository_root, split_csv_names
 from .inference_contract import TRITON_MODEL_NAME, triton_model_repository_revision
 from .models import (
     InferenceRuntimeSpec,
@@ -422,6 +422,8 @@ def _settings_from_args(
 
 def main() -> int:
     """Parse arguments and execute the live validation runner."""
+    # Before anything starts a child: no child may inherit a terminal here.
+    redirect_stdin_to_devnull()
     try:
         require_local_execution()
     except RuntimeError as exc:

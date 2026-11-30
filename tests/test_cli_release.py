@@ -770,6 +770,26 @@ class TestHarnessInterrupts:
         assert self._run(command, tmp_path) == 3
         assert _lines(log) == ["ready"]
 
+    def test_the_harness_gets_devnull_on_stdin_not_the_commands(self, tmp_path):
+        """A terminal on stdin is revoked when it closes, and no Python child starts after that."""
+        script = tmp_path / "harness.py"
+        script.write_text(
+            "import os, sys\n"
+            "same = os.path.samestat(os.fstat(0), os.stat(os.devnull))\n"
+            "sys.exit(0 if same else 9)\n",
+            encoding="utf-8",
+        )
+        read_end, write_end = os.pipe()
+        saved = os.dup(0)
+        try:
+            # The command's own stdin is a pipe here, as a terminal would be.
+            os.dup2(read_end, 0)
+            assert self._run([sys.executable, str(script)], tmp_path) == 0
+        finally:
+            os.dup2(saved, 0)
+            for fd in (saved, read_end, write_end):
+                os.close(fd)
+
     def test_a_harness_a_signal_ended_exits_128_plus_the_signal(self, tmp_path, stray_signals):
         command, _log = self._harness(tmp_path, "crash")
         assert self._run(command, tmp_path) == 128 + signal.SIGKILL
