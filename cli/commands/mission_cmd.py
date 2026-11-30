@@ -1675,7 +1675,8 @@ def mission_memory_cmd() -> None:
     default=None,
     help=(
         "Number of similar past missions to return (default: mission_memory.top_k "
-        "of the deployed global stack, or 3 when that stack does not publish it)."
+        "of the deployed global stack, or 3 when that stack does not publish it or "
+        "your credentials may not read it)."
     ),
 )
 @click.option(

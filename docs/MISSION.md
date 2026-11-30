@@ -1032,6 +1032,9 @@ Two keys of the `mission_memory` block in `cdk.json` reach Mission at run time.
 The global stack publishes both as SSM parameters next to the table and index names, `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days`, and Mission reads them when it searches or writes.
 A change takes effect when you deploy the global stack (`gco stacks deploy <project>-global`): searches from then on return the new count, and items written from then on get the new TTL, while items already in the table keep the expiry they were written with.
 A global stack deployed by an earlier release publishes neither parameter, and Mission then uses 3 and 365, the values it used before it read the settings.
+Mission reads the parameters with the caller's credentials, as it reads the table and index names.
+A caller that is not allowed to read them, such as one whose IAM policy grants `ssm:GetParameter` on the table and index names only, gets 3 and 365 too, and Mission logs a warning that names each parameter it could not read; searches and writes keep working.
+Allowing `ssm:GetParameter` on `/<project>/mission-memory-top-k` and `/<project>/mission-memory-retention-days` makes the configured values take effect for that caller.
 
 **One-way doors.**
 The global stack sets three index properties when it creates the index, and they are immutable after that: the vector width, 1024 (the width Mission embeds directives and queries at); the similarity metric, `mission_memory.distance_function` (default `COSINE`, the safe choice for text-embedding similarity); and the projected attribute set.

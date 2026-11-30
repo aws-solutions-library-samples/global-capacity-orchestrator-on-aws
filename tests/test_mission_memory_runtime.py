@@ -9,7 +9,8 @@ missing credentials all raise `MissionMemoryUnavailableError`, while write-path
 Bedrock FTU escalation, malformed-embedding responses, SSM-lazy name caching,
 the `mission_memory.top_k` / `retention_days` settings the global stack
 publishes (each read once on first need, an explicit count winning, 3 and 365
-when a parameter is missing, a malformed value a hard error), the
+when a parameter is missing or the caller may not read it, a malformed value a
+hard error), the
 `DYNAMODB_REGION` → `GLOBAL_REGION` → `AWS_REGION` resolution order, the
 runtime defaults agreeing with the config loader's, and a skip-marked Floci
 placeholder (the emulator does not implement `SearchVectors`).
@@ -33,6 +34,7 @@ in ``tests/test_mission_state.py``.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -797,15 +799,82 @@ class TestSettings:
         assert client.search_calls == []
         assert client.put_calls == []
 
-    def test_setting_lookup_failures_map_like_name_lookups(
+    @pytest.mark.parametrize("code", ["AccessDeniedException", "NotAuthorized"])
+    def test_a_caller_not_allowed_to_read_the_settings_gets_the_defaults(
+        self, code: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A policy that grants the table and index names only, as earlier releases needed.
+
+        Searches and writes keep working with 3 and 365, each setting is read
+        once, and each refusal is one warning that names the parameter and the
+        default.
+        """
+        client = _FakeDynamoClient()
+        store = _make_store(client, monkeypatch, project_name="widget")
+        reads: list[str] = []
+
+        def _not_allowed(name: str, **kwargs: Any) -> str:
+            reads.append(name)
+            raise client_error(code, operation="GetParameter")
+
+        monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _not_allowed)
+        caplog.set_level(logging.WARNING, logger=memory_module.__name__)
+
+        before = int(time.time())
+        store.search_similar("directive")
+        store.search_similar("another directive")
+        store.write_memory(_session(), "complete", "criteria_met", "L", [])
+        store.write_memory(_session(session_id="mission-0002"), "complete", "criteria_met", "L", [])
+        after = int(time.time())
+
+        assert [call["TopK"] for call in client.search_calls] == [3, 3]
+        for call in client.put_calls:
+            ttl = int(call["Item"]["ttl"]["N"])
+            assert before + 365 * 86400 <= ttl <= after + 365 * 86400
+        assert reads == ["/widget/mission-memory-top-k", "/widget/mission-memory-retention-days"]
+        warnings = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == memory_module.__name__ and record.levelno == logging.WARNING
+        ]
+        assert warnings == [
+            f"Not allowed to read SSM parameter /widget/mission-memory-top-k ({code}); "
+            "mission memory uses the default, 3. Allow ssm:GetParameter on it for the "
+            "configured value to take effect.",
+            f"Not allowed to read SSM parameter /widget/mission-memory-retention-days ({code}); "
+            "mission memory uses the default, 365. Allow ssm:GetParameter on it for the "
+            "configured value to take effect.",
+        ]
+
+    def test_a_name_the_caller_may_not_read_still_fails_the_lookup(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        store = MissionMemoryStore("memory-table", "memory-index", project_name="widget")
+        """The table and index names are required, so only the settings fall back."""
+        store = MissionMemoryStore(project_name="widget")
 
         def _denied(name: str, **kwargs: Any) -> str:
             raise client_error("AccessDeniedException", operation="GetParameter")
 
         monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _denied)
+        for resolve, suffix in (
+            (store._resolve_table_name, "mission-memory-table-name"),
+            (store._resolve_index_name, "mission-memory-index-name"),
+        ):
+            with pytest.raises(
+                MissionMemoryError, match=f"SSM lookup for /widget/{suffix} failed"
+            ) as excinfo:
+                resolve()
+            assert not isinstance(excinfo.value, MissionMemoryUnavailableError)
+
+    def test_other_setting_lookup_failures_map_like_name_lookups(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = MissionMemoryStore("memory-table", "memory-index", project_name="widget")
+
+        def _throttled(name: str, **kwargs: Any) -> str:
+            raise client_error("ThrottlingException", operation="GetParameter")
+
+        monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _throttled)
         with pytest.raises(
             MissionMemoryError, match="SSM lookup for /widget/mission-memory-top-k failed"
         ) as excinfo:

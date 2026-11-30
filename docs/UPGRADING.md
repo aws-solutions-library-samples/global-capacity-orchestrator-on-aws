@@ -631,7 +631,9 @@ The global stack now publishes both as SSM parameters, `/<project>/mission-memor
 With the shipped values, 3 and 365, nothing changes.
 Other values take effect once the global stack is deployed with this release (`gco stacks deploy <project>-global`, `gco stacks deploy-all` or `gco upgrade`).
 Until then Mission finds neither parameter and uses 3 and 365.
-Mission reads the parameters with the caller's credentials, as it reads the table and index names, so an IAM policy that grants `ssm:GetParameter` on those two names alone needs the two new names as well.
+Mission reads the parameters with the caller's credentials, as it reads the table and index names.
+A caller whose IAM policy grants `ssm:GetParameter` on the table and index names alone is not allowed to read the new parameters, so Mission uses 3 and 365 for it and logs a warning that names each parameter; its searches and writes keep working.
+Grant the two new names as well for the configured values to take effect.
 The MCP server role's `/<project>/*` grant already covers them.
 
 ### `mission_memory.dimensions` is retired

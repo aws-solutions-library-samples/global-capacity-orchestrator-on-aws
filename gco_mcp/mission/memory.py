@@ -36,7 +36,10 @@ Resolution conventions, copied from their precedents:
   (``mission_memory.retention_days``, the TTL window of each item
   written) on the first write. A global stack deployed by an earlier
   release publishes neither, so a missing parameter reads as
-  :data:`DEFAULT_TOP_K` or :data:`DEFAULT_RETENTION_DAYS`.
+  :data:`DEFAULT_TOP_K` or :data:`DEFAULT_RETENTION_DAYS`, and so does one
+  the caller is not allowed to read (an IAM policy written for an earlier
+  release grants ``ssm:GetParameter`` on the table and index names only),
+  with one warning that names it. The names are required; the settings are not.
 
 Request-shape gotcha, verified against the botocore service model:
 ``SearchVectors``' ``SearchVector`` parameter is a **plain list** of
@@ -49,7 +52,8 @@ published because the feature is disabled, no credentials, endpoint
 unreachable — raises :class:`MissionMemoryUnavailableError`; everything
 else raises :class:`MissionMemoryError`. ``SearchVectors`` errors while
 the index is backfilling, so that case is deliberately part of
-"unavailable", not a hard failure. Callers on the engine path swallow
+"unavailable", not a hard failure. A settings parameter the caller may not
+read is neither: the default applies. Callers on the engine path swallow
 both (memory is best-effort and must never fail a mission); the CLI
 surfaces the message.
 
@@ -107,6 +111,15 @@ _TABLE_NAME_PARAM_SUFFIX = "mission-memory-table-name"
 _INDEX_NAME_PARAM_SUFFIX = "mission-memory-index-name"
 _TOP_K_PARAM_SUFFIX = "mission-memory-top-k"
 _RETENTION_DAYS_PARAM_SUFFIX = "mission-memory-retention-days"
+
+#: The codes SSM answers ``GetParameter`` with when the caller is not allowed
+#: to read the parameter: ``AccessDeniedException`` (no IAM policy allows
+#: ``ssm:GetParameter`` on it, or an SCP, permissions boundary or VPC endpoint
+#: policy denies it) and ``NotAuthorized``, the two authorization errors in
+#: Systems Manager's common errors
+#: (https://docs.aws.amazon.com/systems-manager/latest/APIReference/CommonErrors.html).
+#: ``GetParameter``'s own modeled errors name no other.
+_NOT_ALLOWED_ERROR_CODES = frozenset({"AccessDeniedException", "NotAuthorized"})
 
 _UNAVAILABLE_HINT = (
     "mission memory is unavailable — the table or index may not be "
@@ -202,10 +215,12 @@ class MissionMemoryStore:
             it (one-way door); tests pass short widths.
         top_k: How many past missions a search returns when its caller
             names no count; ``None`` resolves ``mission_memory.top_k``
-            from SSM on the first such search.
+            from SSM on the first such search (:data:`DEFAULT_TOP_K` when the
+            parameter is missing or the caller may not read it).
         retention_days: TTL window, in days, written on new memory items;
             ``None`` resolves ``mission_memory.retention_days`` from SSM
-            on the first write.
+            on the first write (:data:`DEFAULT_RETENTION_DAYS` when the
+            parameter is missing or the caller may not read it).
     """
 
     def __init__(
@@ -272,9 +287,14 @@ class MissionMemoryStore:
         """Return the positive integer at ``/{project}/{suffix}``, or ``default``.
 
         A parameter that does not exist reads as ``default``: a global stack
-        deployed by an earlier release publishes no settings. Other SSM
-        failures map as in :meth:`_resolve_ssm_name`, and a value that is
-        not a positive integer raises :class:`MissionMemoryError`.
+        deployed by an earlier release publishes no settings. So does one the
+        caller is not allowed to read (:data:`_NOT_ALLOWED_ERROR_CODES`), with
+        a warning that names it: the settings are optional, and an IAM policy
+        written for an earlier release grants ``ssm:GetParameter`` on the table
+        and index names only. The caller caches the result, so a store warns
+        once per setting. Other SSM failures map as in
+        :meth:`_resolve_ssm_name`, and a value that is not a positive integer
+        raises :class:`MissionMemoryError`.
         """
         from botocore.exceptions import BotoCoreError, ClientError
 
@@ -284,7 +304,18 @@ class MissionMemoryStore:
         try:
             raw = get_ssm_parameter(param_name, region=self._region or _resolve_region())
         except ClientError as err:
-            if err.response.get("Error", {}).get("Code") == "ParameterNotFound":
+            code = err.response.get("Error", {}).get("Code")
+            if code == "ParameterNotFound":
+                return default
+            if code in _NOT_ALLOWED_ERROR_CODES:
+                logger.warning(
+                    "Not allowed to read SSM parameter %s (%s); mission memory uses the "
+                    "default, %d. Allow ssm:GetParameter on it for the configured value "
+                    "to take effect.",
+                    param_name,
+                    code,
+                    default,
+                )
                 return default
             raise MissionMemoryError(f"SSM lookup for {param_name} failed: {err}") from err
         except BotoCoreError as err:

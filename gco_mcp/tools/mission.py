@@ -620,7 +620,8 @@ if is_enabled(FLAG_MISSION):
             directive: Natural-language mission goal to search by.
             top_k: Number of similar missions to return. Omitted, the
                 deployment's ``mission_memory.top_k`` applies (3 when its
-                global stack does not publish the setting).
+                global stack does not publish the setting or the server's
+                credentials may not read it).
             final_verdict: Optional inline filter on the stored
                 terminal verdict — ``"complete"`` or ``"terminate"``.
 
