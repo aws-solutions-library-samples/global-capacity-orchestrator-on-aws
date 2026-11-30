@@ -10241,6 +10241,25 @@ gco webhooks delete abc12345 -y
 
 ## Configuration
 
+### Where to run gco
+
+Every `gco` command reads the `cdk.json` in its working directory.
+Run `gco` from your GCO checkout's root, where `cdk.json` sits beside `app.py` and the `gco/` package, so every command sees the deployment's project name, Regions and settings.
+Outside any checkout, for example an installed CLI in your home directory, no `cdk.json` is read and the defaults apply.
+In a directory with a `cdk.json` of its own, such as the checkout's `.github/oidc_provider`, `gco` reads that file.
+
+In a directory below a checkout's root that has no `cdk.json` of its own, every command exits 1 before doing any work and prints:
+
+```text
+✗ /home/me/gco/docs is inside the GCO checkout at /home/me/gco; run gco from /home/me/gco, where its cdk.json is.
+```
+
+`gco --help` and `gco --version` still answer there, but `gco <command> --help` refuses too: `gco` checks the directory before it reads the command's options.
+The dev-container `gco` function ([`scripts/setup-dev-alias.sh`](../scripts/setup-dev-alias.sh)) applies the same rule before it starts the container, which sees only the working directory.
+`gco upgrade`, `gco release` and `gco examples validate` need the root of a git checkout.
+The commands that take `--config-path` edit the file it names, wherever that file is.
+Up to v9.4.0, the stack and `cdk.json`-editing commands walked up to the nearest parent's `cdk.json` while the rest of the CLI used the defaults ([UPGRADING.md](UPGRADING.md#gco-runs-from-the-checkouts-root)).
+
 ### Config File
 
 The CLI looks for `.gco.yaml` or `.gco.json` in the current directory, then
@@ -10434,6 +10453,11 @@ gco capacity status
 # Ensure AWS credentials are configured
 aws sts get-caller-identity
 ```
+
+**"... is inside the GCO checkout at ...; run gco from ..., where its cdk.json is."**
+
+`gco` ran in a subdirectory of a checkout.
+Change to the directory the message names, the checkout's root, and rerun the command; see [Where to run gco](#where-to-run-gco).
 
 **"Regional stack discovery could not read stack 'gco-REGION' in REGION"**
 

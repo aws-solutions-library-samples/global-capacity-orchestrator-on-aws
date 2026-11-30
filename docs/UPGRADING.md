@@ -1784,6 +1784,25 @@ Prompts, namespaces, Regions and permissions:
   the next upgrade on, and stops when the check cannot run
   ([step 4](#how-an-upgrade-works)).
 
+### `gco` runs from the checkout's root
+
+Since the release after v9.4.0.
+
+- **BREAKING (scripts that ran `gco` from a subdirectory of a checkout): every command refuses there.**
+  In a directory below a GCO checkout's root (where `cdk.json` sits beside `app.py` and the `gco/` package) that has no `cdk.json` of its own, `gco` now exits 1 before doing any work and prints `✗ <dir> is inside the GCO checkout at <root>; run gco from <root>, where its cdk.json is.`
+  Up to v9.4.0, the stack commands (`gco stacks deploy`, `destroy`, the feature toggles) and the `cdk.json` edits (`gco stacks regions`, `gco stacks bedrock`) walked up to the root's `cdk.json` there.
+  The CLI configuration (project name, Regions, tags), the PCS and HyperPod preflights and the status commands read only the working directory, so they used the defaults or skipped their checks.
+  Run such scripts from the checkout's root, with the paths they pass to `gco` relative to it.
+  `gco --help` and `gco --version` answer anywhere, `gco <command> --help` refuses there too, and outside any checkout nothing changes.
+- **The dev-container `gco` function refuses the same way.**
+  Rerun `./scripts/setup-dev-alias.sh` to install it: a function installed earlier mounts the subdirectory alone, so the CLI in the container finds no `cdk.json` and uses the defaults.
+- **`gco upgrade` and the release harnesses run from the root too.**
+  `gco upgrade` no longer walks up to the checkout, and `gco release validate`, `validate-upgrade` and `gco examples validate` take the working directory as the checkout instead of git's top level.
+  The harnesses (`python -m scripts.live_release_validation`, `scripts.upgrade_validation` and `scripts.example_job_validation`) default `--repo-root` to the working directory and name the root to run from when it is below one.
+  Each requires `cdk.json`, `app.py`, the `gco` package and `.git` in the checkout's root.
+- **`--config-path` defaults to the working directory's `cdk.json`** for `gco stacks regions` and `gco stacks bedrock`.
+  An explicit path is used as given, and the "not found" message no longer says "or any parent".
+
 ### `gco stacks synth --no-quiet`
 
 Since the release after v9.4.0.

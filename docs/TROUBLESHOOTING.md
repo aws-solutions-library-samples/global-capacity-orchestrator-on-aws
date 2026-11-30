@@ -7,6 +7,7 @@ Common issues and their solutions.
 - [Installation Issues](#installation-issues)
   - [`pip install` fails with dependency conflicts](#pip-install-fails-with-dependency-conflicts)
   - [`gco: command not found`](#gco-command-not-found)
+  - [`gco` Refuses to Run Below the Checkout's Root](#gco-refuses-to-run-below-the-checkouts-root)
 - [Deployment Issues](#deployment-issues)
   - [Stack Creation Fails](#stack-creation-fails)
   - [Deploy Fails on Image Mirror or linux/amd64 Asset Build (Apple Silicon)](#deploy-fails-on-image-mirror-or-linuxamd64-asset-build-apple-silicon)
@@ -120,6 +121,30 @@ which gco
 ```
 
 If you're using the dev container, the CLI is always available — just exec into the container shell from the README and call `gco` directly.
+
+### `gco` Refuses to Run Below the Checkout's Root
+
+**Symptom**: Every `gco` command, `gco <command> --help` included, exits 1 with a line like:
+
+```text
+✗ /home/me/gco/docs is inside the GCO checkout at /home/me/gco; run gco from /home/me/gco, where its cdk.json is.
+```
+
+**Cause**: `gco` reads the `cdk.json` in its working directory, and this directory is below a GCO checkout's root (where `cdk.json` sits beside `app.py` and the `gco/` package) and has no `cdk.json` of its own.
+There the CLI would read no `cdk.json` and use the default project name and Regions, while the deployment is described in the checkout's root, so every command refuses before doing any work.
+The dev-container `gco` function refuses the same way before it starts the container, which sees only the working directory.
+Up to v9.4.0, the stack and config-editing commands used the root's `cdk.json` from there and the rest of the CLI used the defaults.
+
+**Solution**: Change to the directory the message names and run the command again:
+
+```bash
+cd /home/me/gco
+gco stacks deploy-all -y
+```
+
+A script that ran `gco` from a subdirectory needs the same `cd`, and paths it passes to `gco` are then relative to the checkout's root.
+`gco --help` and `gco --version` answer anywhere, and outside any checkout `gco` runs with the defaults, as before.
+See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
 
 ## Deployment Issues
 
