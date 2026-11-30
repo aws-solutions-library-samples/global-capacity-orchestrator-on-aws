@@ -41,6 +41,7 @@ import asyncio
 import concurrent.futures
 import contextvars
 import hashlib
+import heapq
 import hmac
 import json
 import logging
@@ -86,7 +87,11 @@ _keys_lock = threading.Lock()
 #: The key refresh that is running, if any (see :func:`_claim_refresh`).
 _refresh_in_flight: concurrent.futures.Future[None] | None = None
 _nonce_lock = threading.Lock()
+#: Each nonce seen in the replay window, with the time it may be forgotten.
 _seen_nonces: dict[str, float] = {}
+#: ``(expiry, nonce)`` for every entry of ``_seen_nonces``, as a heap, so the
+#: check finds the expired entries and the one to evict without a scan.
+_nonce_expiries: list[tuple[float, str]] = []
 _NONCE_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 #: A lowercase SHA-256 hex digest, as both signers emit. Checked before any
 #: ``hmac.compare_digest``, which raises ``TypeError`` for a ``str`` holding a
@@ -410,6 +415,7 @@ def clear_token_cache() -> None:
         _last_refresh_attempt = 0.0
     with _nonce_lock:
         _seen_nonces.clear()
+        _nonce_expiries.clear()
     logger.info("Authentication signing-key cache cleared")
 
 
@@ -431,30 +437,29 @@ def _accept_nonce(nonce: str, now: float, signed_at: float) -> bool:
     service's, keeping it for ``SIGNATURE_MAX_AGE_SECONDS`` from ``now`` left a
     replay window of the difference.
 
-    Each entry's expiry is about ``SIGNATURE_MAX_AGE_SECONDS`` after it was
-    added, so in the cache's insertion order the expired entries come first
-    and the first entry is the oldest. The check drops expired entries from
-    the front and, when the cache is full, evicts the first entry, so a
-    request costs work in proportion to what it removes. Scanning every entry
-    for expired ones and the oldest cost about 0.7 ms per signed request on
-    the event loop with the cache full (10,000 nonces, which a process tracks
-    above about 333 signed requests per second). An entry whose expiry is out
-    of order (a signer clock ahead of the others, or this clock stepping back)
-    waits until the entries ahead of it are dropped; until then it only refuses
-    a reuse of its own nonce.
+    Every expired entry is dropped, and a full cache evicts the entry that
+    expires first, as a scan of the whole cache did; the ``_nonce_expiries``
+    heap finds them instead, so a request costs a logarithmic step per entry
+    it adds or removes. The scan cost about 0.7 ms per signed request on the
+    event loop with the cache full (10,000 nonces, which a process tracks
+    above about 333 signed requests per second).
     """
     expires_at = max(now, signed_at) + SIGNATURE_MAX_AGE_SECONDS
     with _nonce_lock:
-        while _seen_nonces:
-            oldest = next(iter(_seen_nonces))
-            if _seen_nonces[oldest] >= now:
-                break
-            del _seen_nonces[oldest]
+        if len(_nonce_expiries) != len(_seen_nonces):
+            # The cache was changed without the heap (only tests do that):
+            # index it again.
+            _nonce_expiries[:] = [(expiry, key) for key, expiry in _seen_nonces.items()]
+            heapq.heapify(_nonce_expiries)
+        while _nonce_expiries and _nonce_expiries[0][0] < now:
+            _seen_nonces.pop(heapq.heappop(_nonce_expiries)[1], None)
         if nonce in _seen_nonces:
             return False
         if len(_seen_nonces) >= _MAX_TRACKED_NONCES:
-            del _seen_nonces[next(iter(_seen_nonces))]
+            # Full, so the heap holds an entry for each of the cached nonces.
+            _seen_nonces.pop(heapq.heappop(_nonce_expiries)[1], None)
         _seen_nonces[nonce] = expires_at
+        heapq.heappush(_nonce_expiries, (expires_at, nonce))
     return True
 
 

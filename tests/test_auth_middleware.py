@@ -423,23 +423,50 @@ class TestReplayNonceCache:
         assert auth_module._accept_nonce("a" * 32, now, now - window) is True
         assert auth_module._seen_nonces == {"a" * 32: now + window}
 
-    def test_expired_entries_are_dropped_from_the_front_up_to_the_first_live_one(self):
+    def test_every_expired_entry_is_dropped_whatever_its_place(self):
         import gco.services.auth_middleware as auth_module
 
+        # "behind" expired, though added after a live entry.
         auth_module._seen_nonces.update({"first": 5.0, "live": 50.0, "behind": 6.0})
         assert auth_module._accept_nonce("new", 10.0, 10.0) is True
-        # "behind" expired too, but waits behind the live entry; it can only
-        # refuse a reuse of its own nonce until it reaches the front.
-        assert list(auth_module._seen_nonces) == ["live", "behind", "new"]
-        assert auth_module._accept_nonce("behind", 10.0, 10.0) is False
+        assert set(auth_module._seen_nonces) == {"live", "new"}
+        assert sorted(auth_module._nonce_expiries) == sorted(
+            [(50.0, "live"), (10.0 + auth_module.SIGNATURE_MAX_AGE_SECONDS, "new")]
+        )
 
-    def test_a_full_cache_evicts_the_entry_added_first(self, monkeypatch):
+    def test_a_full_cache_evicts_the_entry_that_expires_first(self, monkeypatch):
         import gco.services.auth_middleware as auth_module
 
         monkeypatch.setattr(auth_module, "_MAX_TRACKED_NONCES", 2)
         auth_module._seen_nonces.update({"older": 100.0, "newer": 90.0})
         assert auth_module._accept_nonce("new", 10.0, 10.0) is True
-        assert list(auth_module._seen_nonces) == ["newer", "new"]
+        assert set(auth_module._seen_nonces) == {"older", "new"}
+
+    def test_a_clock_that_steps_back_does_not_cost_a_live_nonce(self, monkeypatch):
+        import gco.services.auth_middleware as auth_module
+
+        window = auth_module.SIGNATURE_MAX_AGE_SECONDS
+        monkeypatch.setattr(auth_module, "_MAX_TRACKED_NONCES", 3)
+        kept = "a" * 32
+        assert auth_module._accept_nonce(kept, 1_000.0, 1_000.0) is True
+        # The clock steps back 20 s: these entries expire before the first one,
+        # though they were added after it, and they fill the cache.
+        assert auth_module._accept_nonce("b" * 32, 980.0, 980.0) is True
+        assert auth_module._accept_nonce("c" * 32, 980.0, 980.0) is True
+        # Once those expire, the next request drops them and keeps the first.
+        later = 980.0 + window + 2
+        assert later < 1_000.0 + window
+        assert auth_module._accept_nonce("d" * 32, later, later) is True
+        assert auth_module._accept_nonce(kept, later, 1_000.0) is False
+        assert set(auth_module._seen_nonces) == {kept, "d" * 32}
+
+    def test_clearing_the_caches_clears_the_expiry_index(self):
+        import gco.services.auth_middleware as auth_module
+
+        assert auth_module._accept_nonce("a" * 32, 10.0, 10.0) is True
+        clear_token_cache()
+        assert auth_module._seen_nonces == {}
+        assert auth_module._nonce_expiries == []
 
     def test_the_signature_check_passes_the_envelope_timestamp(self, app_with_middleware):
         import gco.services.auth_middleware as auth_module
