@@ -5,7 +5,10 @@
 # - Cost prohibitive (e.g., Shield Advanced, Network Firewall)
 # - Example files (not production code)
 
-# Severity threshold - fail on HIGH and CRITICAL only
+# Severity threshold - fail on HIGH and CRITICAL only.
+# security.yml passes the same list as --fail-on critical,high: a --fail-on on
+# the command line replaces this list, and KICS fails only on the severities
+# it lists (tests/test_supply_chain_integrity.py keeps the two equal).
 fail-on:
   - high
   - critical

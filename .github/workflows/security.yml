@@ -806,13 +806,16 @@ jobs:
         with:
           images: ${{ env.KICS_IMAGE }}
       - name: Run KICS
+        # KICS fails only on the severities --fail-on lists, and the flag
+        # replaces the fail-on list in .kics.yaml, so both name critical and
+        # high: `--fail-on high` alone let a CRITICAL finding pass.
         run: |
           docker run --rm -v "$PWD":/repo -w /repo \
             "$KICS_IMAGE" \
             scan -p cdk.out -o . \
             --report-formats json,html \
             --output-name kics-report \
-            --config .github/config/.kics.yaml --fail-on high
+            --config .github/config/.kics.yaml --fail-on critical,high
       - name: Upload KICS report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry

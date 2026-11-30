@@ -2898,6 +2898,27 @@ def test_gate_image_walk_reads_containers_services_and_pre_pulls() -> None:
     assert _gate_job_images({}, {"container": "string/container:6"}) == ["string/container:6"]
 
 
+def _kics_scan_argv() -> list[str]:
+    """The shell words of ``security:kics:iac``'s ``Run KICS`` step."""
+    run = _workflow_job_step(".github/workflows/security.yml", "security-kics-iac", "Run KICS")[
+        "run"
+    ]
+    return shlex.split(run.replace("\\\n", " "), comments=True)
+
+
+def test_kics_fails_on_critical_and_high_findings() -> None:
+    """KICS fails only on the severities ``--fail-on`` lists, and a flag on the command
+    line replaces ``.kics.yaml``'s ``fail-on`` list (its BindFlags reads the config only
+    for flags not given), so ``--fail-on high`` let a CRITICAL finding pass; KICS v2.1.20
+    has CRITICAL CloudFormation queries, such as S3 Bucket Access to Any Principal."""
+    argv = _kics_scan_argv()
+    config = yaml.safe_load(_read(".github/config/.kics.yaml"))
+
+    assert argv[argv.index("--config") + 1] == ".github/config/.kics.yaml"
+    assert set(argv[argv.index("--fail-on") + 1].split(",")) == {"critical", "high"}
+    assert set(config["fail-on"]) == {"critical", "high"}
+
+
 def test_npm_audit_retries_a_registry_operational_error() -> None:
     """`npm audit`'s advisory-bulk fetch against registry.npmjs.org has
     returned a transient 503, which npm reports as {"error": {...}} instead

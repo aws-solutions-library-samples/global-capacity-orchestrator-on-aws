@@ -300,11 +300,12 @@ where it lives.
 | coverage (`unit:pytest:core`) | any authored line or branch left unexecuted (`fail_under = 100`) | `# pragma: no cover` on the line, or an `omit` entry that `tests/test_coverage_omit_policy.py` accepts | `[tool.coverage.*]` in `pyproject.toml` |
 | checkov (`security:checkov:iac`) | every Kubernetes and Dockerfile check, no severity floor | `# checkov:skip=CKV_ID:why` in the manifest or Dockerfile | `.github/config/.checkov.yaml` |
 
-Trivy (`--severity HIGH,CRITICAL`) and KICS (`--fail-on high`) keep their
+Trivy (`--severity HIGH,CRITICAL`) and KICS (`--fail-on critical,high`) keep their
 floors: their medium tiers are dominated by advisories in base-image packages
 the images never exercise, and every image is rebuilt on a security epoch that
 picks up the OS patches regardless (see the *Base-image security epochs* row
 under [What it checks](#what-it-checks)).
+KICS fails only on the severities `--fail-on` lists, and the flag replaces the `fail-on` list in `.github/config/.kics.yaml`, so both name `critical` and `high`; the job used to pass `--fail-on high`, which let a CRITICAL finding through.
 
 Trivy's floor applies to a pull request only when the pull request changes an
 image input: a Dockerfile or `.dockerignore`, a dependency manifest or lock
