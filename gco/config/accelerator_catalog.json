@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_refreshed_at": "2026-07-20T20:58:42Z",
+  "last_refreshed_at": "2026-12-01T02:46:59Z",
   "source": {
     "api": "ec2:DescribeInstanceTypes",
     "partition": "aws",
@@ -319,6 +319,7 @@
     "g7.48xlarge",
     "g7.4xlarge",
     "g7.8xlarge",
+    "g7.metal",
     "g7e.12xlarge",
     "g7e.24xlarge",
     "g7e.2xlarge",

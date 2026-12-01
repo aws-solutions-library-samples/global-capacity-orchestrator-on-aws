@@ -837,11 +837,13 @@ INSTANCE_POOLS: tuple[InstancePool, ...] = (
             "g6.48xlarge",
             "g6e.48xlarge",
             "g7.48xlarge",
+            "g7.metal",
             "g7e.48xlarge",
         ),
         description=(
             "Eight datacenter NVIDIA GPUs per instance: the 48xlarge sizes across "
-            "g5, g6, g6e, g7, and g7e."
+            "g5, g6, g6e, g7, and g7e, and g7.metal (the g7.48xlarge hardware on "
+            "bare metal)."
         ),
     ),
     InstancePool(
