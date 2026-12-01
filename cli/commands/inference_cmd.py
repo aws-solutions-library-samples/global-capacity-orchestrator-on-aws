@@ -1231,6 +1231,10 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
     \b
         gco inference invoke d1-decisions --path /v1/systemone \\
             -d '{"state": "Shipped 9 days late", "questions": {"late": {"type": "noul"}}}'
+    \b
+        gco inference invoke d1-decisions --path /v1/decisions \\
+            -d '{"model": "LiquidAI/d1-3B", "input": "Shipped 9 days late",
+                 "questions": [{"type": "predicate", "instructions": "Late?"}]}'
     """
     import json as _json
 

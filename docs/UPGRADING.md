@@ -569,6 +569,8 @@ An in-place `gco stacks deploy-all` changes running endpoints in these ways:
   The old pod serves until its replacement is Ready, which needs a free GPU (or a new node) and a model load.
   The replacement's `model-sync` init container runs AWS CLI 2.42.7 (was 2.39.3); `aws s3 sync` behaves as before, and the CLI's standard retry mode backs off sooner since 2.40.0.
 - **The Slurm accounting backup uploads with AWS CLI 2.42.7** from its next scheduled run.
+- **The inference API forwards `POST /v1/decisions`.**
+  vLLM's implementation of OpenAI's Decisions API (since v0.33.0) now reaches a vLLM endpoint through `/inference/<name>/v1/decisions`, beside `/v1/systemone`; it answers only on an endpoint whose image is v0.33.0 or newer and whose model has a generating read strategy ([INFERENCE.md → The OpenAI Decisions API](INFERENCE.md#the-openai-decisions-api-v1decisions)).
 
 ### Stricter cdk.json validation
 

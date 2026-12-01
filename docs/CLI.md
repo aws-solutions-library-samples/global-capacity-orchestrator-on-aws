@@ -4545,6 +4545,9 @@ gco inference invoke my-llm -p "Hello" --path /v1/chat/completions
 # vLLM structured decisions (v0.32.0+; see INFERENCE.md → Structured decisions)
 gco inference invoke d1-decisions --path /v1/systemone \
   -d '{"state": "Shipped 9 days late", "questions": {"late": {"type": "noul"}}}'
+# vLLM's OpenAI Decisions API (v0.33.0+; see INFERENCE.md → The OpenAI Decisions API)
+gco inference invoke d1-decisions --path /v1/decisions \
+  -d '{"model": "LiquidAI/d1-3B", "input": "Shipped 9 days late", "questions": [{"type": "predicate", "instructions": "Late?"}]}'
 
 # Triton: name the model and send its input tensors
 gco inference invoke triton-models --path /v2/models/identity/infer \

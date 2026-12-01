@@ -504,7 +504,7 @@ probabilities and a `diagnostics` entry whose `label_mass` says how much of the
 model's probability went to the labels at all. The authenticated inference
 proxy forwards `POST` on this path (see
 [API.md → Allowed Upstream Paths](API.md#allowed-upstream-paths)).
-vLLM v0.33.0 added a second route over the same read strategies, the OpenAI-compatible `POST /v1/decisions`, which the proxy does not forward, so use `/v1/systemone` through GCO.
+vLLM v0.33.0 added a second route over the same read strategies, `POST /v1/decisions`, in the shape of OpenAI's Decisions API; the proxy forwards it too (see [The OpenAI Decisions API](#the-openai-decisions-api-v1decisions)).
 Since v0.34.0, `/v1/systemone` refuses a request that supplies its own chat template unless the server runs with `--trust-request-chat-template`.
 
 vLLM serves the endpoint only for architectures with a registered read
@@ -567,8 +567,55 @@ level names):
 
 (abridged: `diagnostics` has one entry per question.) On a
 [disaggregated (Mooncake)](#disaggregated-inference-mooncake) endpoint the
-prefill/decode proxy sends `/v1/systemone` straight to a decode pod with the
-body unchanged, like any other non-completion request.
+prefill/decode proxy sends `/v1/systemone` and `/v1/decisions` straight to a
+decode pod with the body unchanged, like any other non-completion request.
+
+#### The OpenAI Decisions API (`/v1/decisions`)
+
+`POST /v1/decisions` is vLLM's text-only implementation of OpenAI's [Decisions API](https://developers.openai.com/api/docs/guides/decisions), over the same read strategies as `/v1/systemone`.
+The inference proxy forwards it the same way, and its request and response are the shapes the OpenAI Python SDK's `client.decisions.create` (3.26.0 or newer) sends and reads.
+It serves only the read strategies that generate: `LiquidAI/d1-3B`, DiffusionGemma, Gemma 4 and the Qwen3 / Qwen3.5 families.
+`Cloudflare/clef-omni`, ClefFlash and D3 answer `/v1/systemone` only, and `/v1/decisions` answers them with 501.
+The request names the model, takes a text `input` (a string, or a list of user messages) and lists `predicate`, `choice` and `score` questions.
+vLLM accepts 1 to 64 questions, 2 to 26 choices and 2 to 10 score levels, and rejects fields it does not know:
+
+```bash
+gco inference invoke d1-decisions --path /v1/decisions -d '{
+  "model": "LiquidAI/d1-3B",
+  "input": "Order 1182: 3 items, paid by card, shipped 9 days after the promised date. The customer asked for a refund twice.",
+  "questions": [
+    {"type": "choice", "name": "topic", "instructions": "What is this mainly about?",
+     "choices": [{"value": "shipping"}, {"value": "billing"}, {"value": "product"}]},
+    {"type": "predicate", "name": "late", "instructions": "Did the order ship late?"},
+    {"type": "score", "name": "urgency", "instructions": "How urgent is a reply?",
+     "levels": [{"label": "low"}, {"label": "medium"}, {"label": "high"}]}
+  ]
+}'
+```
+
+The answers keep the questions' order and echo each `name`.
+A `predicate` answer carries the `probability` of yes; a `choice` answer its `choice`, the `probabilities` of the supplied values and a `confidence`; a `score` answer its `score` (the probability-weighted average of the zero-based level indices), the `probabilities` of the levels and a `confidence`.
+Probabilities are normalized over the supplied options, and `confidence` is the winning label's probability over the whole vocabulary:
+
+```json
+{
+  "model": "LiquidAI/d1-3B",
+  "answers": [
+    {"type": "choice", "name": "topic", "choice": "shipping", "confidence": 0.86,
+     "probabilities": [{"value": "shipping", "probability": 0.87},
+                       {"value": "billing", "probability": 0.12},
+                       {"value": "product", "probability": 0.01}]},
+    {"type": "predicate", "name": "late", "probability": 0.97},
+    {"type": "score", "name": "urgency", "score": 1.62, "confidence": 0.61,
+     "probabilities": [{"value": 0, "label": "low", "probability": 0.03},
+                       {"value": 1, "label": "medium", "probability": 0.32},
+                       {"value": 2, "label": "high", "probability": 0.65}]}
+  ],
+  "usage": {"input_tokens": 412, "output_tokens": 3, "total_tokens": 415}
+}
+```
+
+(abridged: `usage` also carries its token details.)
 
 ### SGLang Example
 

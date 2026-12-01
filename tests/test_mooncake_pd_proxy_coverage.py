@@ -416,7 +416,7 @@ def test_dispatch_passes_non_serving_post_straight_to_decode(monkeypatch) -> Non
                     {"type": "predicate", "name": "late", "instructions": "Was it paid late?"}
                 ],
             },
-            b'{"object": "decision"}',
+            b'{"model": "Qwen/Qwen3-0.6B", "answers": [], "usage": {}}',
         ),
     ],
     ids=["systemone", "decisions"],

@@ -1760,7 +1760,7 @@ def test_router_operation_ids_are_unique_per_method() -> None:
             "v1/decisions",
             b'{"model":"d1","input":"Shipped 9 days late","questions":'
             b'[{"type":"predicate","name":"late","instructions":"Late?"}]}',
-            b'{"object":"decision"}',
+            b'{"model":"d1","answers":[],"usage":{}}',
         ),
     ],
     ids=["systemone", "decisions"],
