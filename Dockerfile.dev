@@ -371,6 +371,13 @@ ENV GCO_DEV_CONTAINER=1
 # Set working directory
 WORKDIR /workspace
 
+# Upgrade pip itself to an exact release. Contributors install with it, and
+# the base image's pip 26.2.2 vendors msgpack 1.1.2 and urllib3 2.7.0, which
+# the container scan reports (CVE-2026-114613, GHSA-6v7p-g79w-8964,
+# CVE-2026-97687, CVE-2026-97689); pip 26.3 vendors msgpack 1.2.4 and urllib3
+# 2.8.0. The deps scan reports a newer pip on PyPI as drift.
+ARG PIP_VERSION=26.3
+RUN pip install --no-cache-dir --retries 10 --timeout 120 "pip==${PIP_VERSION}"
 # Copy project metadata first for better caching
 COPY pyproject.toml requirements-lock.txt ./
 COPY gco/_version.py ./gco/_version.py

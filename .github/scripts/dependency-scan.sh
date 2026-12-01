@@ -1616,6 +1616,7 @@ HMA_COUNT="$(wc -l < "$HMA_RESULTS" 2>/dev/null | tr -d ' ')"
 #   SESSION_MANAGER_PLUGIN_VERSION
 #                  github://aws/session-manager-plugin/releases/latest
 #                  (bare four-part version, e.g. 1.2.896.0)
+#   PIP_VERSION    pypi.org/pypi/pip/json (info.version)
 #
 # All endpoints are public — no AWS credentials needed.
 # ---------------------------------------------------------------------------
@@ -1746,6 +1747,15 @@ if candidates:
       latest="$(github_api_get \
         "https://api.github.com/repos/aws/session-manager-plugin/releases/latest" \
         | jq -r '.tag_name // empty' 2>/dev/null)" || true
+      ;;
+    PIP_VERSION)
+      # The dev image upgrades the base image's bundled pip to this exact
+      # release, because the container scan reads the versions pip records
+      # for the packages it vendors (msgpack, urllib3, setuptools). PyPI's
+      # newest release is the reference.
+      latest="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
+        "https://pypi.org/pypi/pip/json" 2>/dev/null \
+        | jq -r '.info.version // empty' 2>/dev/null)" || true
       ;;
   esac
   # extract_dockerfile_pins only emits the names above. Should its allowlist

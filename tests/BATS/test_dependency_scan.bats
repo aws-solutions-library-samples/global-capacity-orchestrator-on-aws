@@ -1157,10 +1157,10 @@ EOF
 
 # ── extract_dockerfile_pins ──────────────────────────────────────────────────
 
-@test "extract_dockerfile_pins: finds all eight pins in Dockerfile.dev" {
+@test "extract_dockerfile_pins: finds every allowlisted pin in Dockerfile.dev" {
     run extract_dockerfile_pins "Dockerfile.dev"
     [ "$status" -eq 0 ]
-    # All eight allowlisted pins should be present.
+    # Every allowlisted pin should be present.
     [[ "$output" == *"NODE_VERSION|"* ]]
     [[ "$output" == *"NPM_VERSION|"* ]]
     [[ "$output" == *"CDK_VERSION|"* ]]
@@ -1170,6 +1170,7 @@ EOF
     [[ "$output" == *"BUILDX_VERSION|"* ]]
     [[ "$output" == *"UV_VERSION|"* ]]
     [[ "$output" == *"SESSION_MANAGER_PLUGIN_VERSION|"* ]]
+    [[ "$output" == *"PIP_VERSION|"* ]]
 }
 
 @test "extract_dockerfile_pins: UV_VERSION is a bare semver (no v prefix)" {

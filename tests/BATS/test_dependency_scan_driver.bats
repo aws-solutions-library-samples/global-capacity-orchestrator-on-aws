@@ -725,6 +725,7 @@ build_catalog() {
                     BUILDX_VERSION) echo "github-release|docker/buildx|$value" ;;
                     UV_VERSION) echo "github-release|astral-sh/uv|$value" ;;
                     SESSION_MANAGER_PLUGIN_VERSION) echo "github-release|aws/session-manager-plugin|$value" ;;
+                    PIP_VERSION) echo "pypi|pip|$value" ;;
                 esac
             done
             echo "npm|@anthropic-ai/claude-code|$(extract_claude_code_pin cli/autopilot.py)"

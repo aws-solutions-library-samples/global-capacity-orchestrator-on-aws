@@ -878,6 +878,7 @@ allowlist = {
     'BUILDX_VERSION',
     'UV_VERSION',
     'SESSION_MANAGER_PLUGIN_VERSION',
+    'PIP_VERSION',
 }
 with open(sys.argv[1]) as f:
     for line in f:
