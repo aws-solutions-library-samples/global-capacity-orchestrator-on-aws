@@ -352,8 +352,8 @@ class TestClientSettings:
 
         The monitor's reconcile passes, the inference API's requests and every
         ``gco inference`` command go through this client. With botocore's
-        defaults (ten legacy attempts for DynamoDB, 60-second timeouts) a call
-        to an unreachable endpoint took more than ten minutes to fail.
+        defaults (four attempts for DynamoDB, 60-second timeouts) a call to an
+        unreachable endpoint takes about four minutes to fail.
         """
         from gco.services.inference_store import InferenceEndpointStore
 

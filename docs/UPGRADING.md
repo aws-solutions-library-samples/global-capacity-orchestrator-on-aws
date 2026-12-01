@@ -75,6 +75,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
   - [Service access logs show the path as sent](#service-access-logs-show-the-path-as-sent)
+  - [AWS calls without settings of their own retry in standard mode](#aws-calls-without-settings-of-their-own-retry-in-standard-mode)
   - [CloudWatch Observability add-on 8](#cloudwatch-observability-add-on-8)
   - [DCGM exporter 4.10 and the GPU dashboard](#dcgm-exporter-410-and-the-gpu-dashboard)
   - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
@@ -2050,6 +2051,24 @@ Since the release after v9.5.0.
   The health monitor, manifest processor, cost monitor and inference proxy APIs run on uvicorn 0.55.0, which logs the raw request target: `GET /one%2Ftwo` is logged as `/one%2Ftwo`, where earlier releases logged `/one/two`.
   A log query or metric filter that matches a decoded path in those services' logs needs the encoded form.
   The requests themselves are handled exactly as before.
+
+### AWS calls without settings of their own retry in standard mode
+
+Since the release after v9.5.0.
+
+GCO now runs on boto3 and botocore 1.44, which retry in `standard` mode when nothing sets a retry mode, where earlier releases retried in `legacy` mode.
+This reaches every AWS call without settings in `gco/aws_client_config.py`: most of the CLI's and the MCP server's calls, the service images' other calls, and the Lambda functions that package their own boto3.
+
+- **Fewer attempts.**
+  Such a call makes three attempts in all (four for DynamoDB) instead of five (ten for DynamoDB).
+  With botocore's 60-second timeouts, a call to an unreachable endpoint gives up after about three minutes instead of about five.
+- **More errors are retried, with a cap on the wait.**
+  Standard mode also retries throttling errors such as `TooManyRequestsException`, `RequestLimitExceeded` and `SlowDown`, waits at most 20 seconds between attempts, and stops retrying for a while once a client's retries keep failing; the [Boto3 retries guide](https://docs.aws.amazon.com/boto3/latest/guide/retries.html) lists the errors.
+- **The calls in `gco/aws_client_config.py` keep their attempt counts.**
+  The two that leave the mode to the environment, the teardown's volume price lookup and the credentialed synth's Availability Zone lookup, now retry in standard mode as well.
+
+`AWS_RETRY_MODE` and `AWS_MAX_ATTEMPTS`, or `retry_mode` and `max_attempts` in the shared AWS config file, still set the mode and attempt count of these calls.
+To keep the earlier retries, set `AWS_RETRY_MODE=legacy` where you run `gco`.
 
 ### CloudWatch Observability add-on 8
 

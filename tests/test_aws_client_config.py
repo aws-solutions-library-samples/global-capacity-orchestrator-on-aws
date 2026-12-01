@@ -244,7 +244,7 @@ def test_building_a_client_rewrites_the_configs_retries_in_place(
     second = session.client("ec2", config=shared)
     fresh = session.client("ec2", config=aws_client_config.synth_availability_zone_lookup_config())
 
-    assert shared.retries == {"total_max_attempts": 3, "mode": "legacy"}
+    assert shared.retries == {"total_max_attempts": 3, "mode": "standard"}
     assert first.meta.config.retries == second.meta.config.retries == shared.retries
     assert fresh.meta.config.retries == {"total_max_attempts": 3, "mode": "adaptive"}
 
