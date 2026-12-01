@@ -79,6 +79,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [DCGM exporter 4.10 and the GPU dashboard](#dcgm-exporter-410-and-the-gpu-dashboard)
   - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
   - [HyperPod on EKS 1.37](#hyperpod-on-eks-137)
+  - [Slurm 26.11 on the Slinky cluster](#slurm-2611-on-the-slinky-cluster)
   - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
   - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
   - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
@@ -2131,6 +2132,36 @@ The HyperPod preflight's `kubernetes-version` check now accepts EKS 1.37, `cdk.j
   A Region that turns HyperPod on no longer needs `kubernetes_version` held at 1.36 before its first deploy.
 - **A running HyperPod Region on 1.36 stays there until you raise `kubernetes_version`.**
   The deploy then upgrades its EKS cluster to 1.37 in place before it updates HyperPod (one minor per deploy, see [HYPERPOD.md → Enabling it](HYPERPOD.md#enabling-it)), and the HyperPod nodes keep their 1.36 AMI until you [update the cluster's software](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-operate-cli-command-update-cluster-software.html).
+
+### Slurm 26.11 on the Slinky cluster
+
+Since the release after v9.5.0.
+
+With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` charts from 1.2.4 to 1.3.0, every Slurm image from `26.05.5-ubuntu24.04` to `26.11.0-ubuntu26.04` (an Ubuntu 26.04 base), and the accounting database from MariaDB 11.8.9 to 11.8.10.
+A PCS backend is not affected: its cluster keeps the `pcs.managed.slurm_version` it runs.
+
+- **Back up first.**
+  Run the accounting backup once and wait for it to finish: `kubectl create job --from=cronjob/slinky-slurm-accounting-backup slurm-acct-pre-2611 -n gco-jobs` writes a dump under `slurm/accounting-backups/<cluster>/` in the regional shared bucket.
+  Snapshot the controller's state volume too if you want to be able to go back.
+- **slurmdbd converts the accounting database on its first 26.11 start, and that cannot be rolled back.**
+  Slurm 26.11 changes the schema, so the conversion can take longer than usual: on a large database slurmdbd can stay unresponsive for tens of minutes.
+  Until it finishes, `gco slurm accounting` and the accounting fallback of `gco slurm job` fail, and slurmctld holds accounting messages in its queue.
+  Going back to 26.05 means restoring the dump and the state volume, and loses everything after the backup.
+- **The operator replaces the components together.**
+  Slinky 1.3.0 reconciles slurmdbd, slurmctld, slurmrestd and the login pods independently, with no ordering between them, and replaces each one by stopping the old pod first.
+  NodeSet worker pods roll 25% at a time: the operator drains each worker's Slurm node and waits for its running jobs to finish before it replaces the pod, so a long job keeps its worker on 26.05 until it ends.
+- **Jobs survive.**
+  slurmctld 26.11 reads the 26.05 state on its volume (26.11 upgrades directly from 26.05).
+  While slurmctld restarts, submissions are refused and pending jobs wait; running jobs keep running.
+  To finish the rollout sooner, stop new work first with `scontrol update PartitionName=<name> State=DRAIN` in the controller pod, and set `State=UP` after the deploy.
+- **Node memory metrics are in bytes.**
+  Slurm 26.11's OpenMetrics endpoint reports node memory in bytes instead of MiB.
+  GCO's Slurm dashboards and alerts do not read those series; a query or alert of your own does.
+- **Nothing to change in `cdk.json`.**
+  The chart keys Slinky 1.3.0 deprecates (`scalingMode`, `ordinalPadding`, `pinToNode`, `extraSshdConfig`, `sssd`) are keys GCO does not render, and the GCO API's Slurm API version is still served (the 26.11 slurmrestd ships `data_parser` v0.0.43 through v0.0.46).
+  The `slurm.conf` options 26.11 removes (`SlurmctldParameters=enable_async_reply`, `CommunicationParameters=block_null_hash` and `block_zero_hash`) are not in GCO's rendering; remove them from `helm.slurm.slurm_conf` if you added them.
+- **A cluster without accounting answers clearly.**
+  With `helm.slurm.accounting.enabled` false, `GET /api/v1/slurm/accounting/jobs` answers 404 naming that setting, and `GET /api/v1/slurm/jobs/{id}` answers 404 for a job slurmctld has forgotten; both answered 502 before.
 
 ### EMR Serverless `emr-spark-8.2.0`
 
