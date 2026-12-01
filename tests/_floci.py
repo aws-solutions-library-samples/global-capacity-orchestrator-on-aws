@@ -57,10 +57,7 @@ import pytest
 # Documented Floci-gap shims live in tests/_floci_gap_shims.py (pytest-free
 # so harness subprocesses can load them through sitecustomize); re-exported
 # here because this module is the test layer's front door.
-from tests._floci_gap_shims import (  # noqa: F401  (re-export)
-    apply_known_floci_gap_shims,
-    shim_floci_get_stack_policy,
-)
+from tests._floci_gap_shims import apply_known_floci_gap_shims  # noqa: F401  (re-export)
 
 #: Environment variable that opts a run into the Floci layer. The value is
 #: the emulator's base URL, e.g. ``http://127.0.0.1:4566``.

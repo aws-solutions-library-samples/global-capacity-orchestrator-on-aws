@@ -87,7 +87,7 @@ class TestCapacityPoller:
     def test_poll_records_only_the_signals_the_capacity_apis_answer(
         self, history_table, monkeypatch
     ):
-        # Floci 2.4.0's EC2 still rejects get_spot_placement_scores and
+        # Floci 2.6.0's EC2 still rejects get_spot_placement_scores and
         # describe_capacity_block_offerings (UnsupportedOperation) but answers
         # describe_spot_price_history with an empty history -- an
         # authoritative "no spot offering observed" answer. The snapshot must
@@ -155,7 +155,7 @@ class TestImageLookup:
         """ECR client, skipping when the emulator has no backing registry.
 
         Floci's ECR proxies a ``registry:2`` container it starts through the
-        emulator's docker socket (docs/FLOCI_TESTING.md, gap 4). Without one
+        emulator's docker socket (docs/FLOCI_TESTING.md, gap 2). Without one
         — a local finch-hosted container — ``CreateRepository`` records the
         repository but ``DeleteRepository`` answers ``ServerException``
         ("Backing registry unreachable"; before 2.4.0 the create itself

@@ -12,7 +12,7 @@ the cluster facts and never the key.
 an HS256 token minted from the key AWS PCS keeps in Secrets Manager
 (``slurmConfiguration.jwtAuth.jwtKey``: the secret's ARN and the version the
 cluster is using). The PCS API itself is absent from Floci
-(docs/FLOCI_TESTING.md, gap 9), so ``GetCluster`` is answered by a stub
+(docs/FLOCI_TESTING.md, gap 6), so ``GetCluster`` is answered by a stub
 carrying the facts a real cluster reports; everything from there on runs for
 real against the emulator's Secrets Manager: the version-pinned read, the two
 shapes the key arrives in (a base64 ``SecretString``, the documented form, and

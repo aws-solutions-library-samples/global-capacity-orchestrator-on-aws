@@ -48,7 +48,7 @@ The globs are complements, so their union is always the whole layer.
 ```bash
 docker run --rm -p 4566:4566 -e FLOCI_STORAGE_MODE=memory \
   -e FLOCI_SERVICES_EKS_MOCK=true -e FLOCI_SERVICES_EC2_MOCK=true \
-  floci/floci:2.4.0    # finch/podman work identically
+  floci/floci:2.6.0    # finch/podman work identically
 GCO_FLOCI_ENDPOINT=http://127.0.0.1:4566 pytest tests/test_floci_*.py -v
 ```
 
@@ -93,7 +93,7 @@ isolation against a shared, long-lived local emulator.
 
 ## AWS services exercised
 
-Verified empirically against Floci 2.4.0 (every row is exercised by the
+Verified empirically against Floci 2.6.0 (every row is exercised by the
 committed tests, not inferred from Floci's docs):
 
 | Service | GCO path under test | Depth |
@@ -105,13 +105,13 @@ committed tests, not inferred from Floci's docs):
 | CloudFormation | `GCOAWSClient` discovery; harness fingerprints; `cross-region-aggregator` bridge discovery; E2E CDKToolkit/`cdk list` | Stack materialization, outputs, waiters, tags, fail-closed + bounded-stale discovery (see gaps) |
 | STS | preflight/emulator identity verification | Control plane (identity echo) |
 | EC2 | enabled-region discovery; VPC/subnet scaffolding for ALB fixtures; `capacity-poller` partial-signal path (only `DescribeSpotPriceHistory` answers) | Control plane (see AZ-id and capacity-API gaps) |
-| SSM | `aws_ssm` helpers; CFN-provisioned parameters; `cli.pcs_login.read_file`'s `SendCommand` + `GetCommandInvocation` poll against a command the emulator registers but never runs | Meaningful behavior; a registered command stays `Pending`, which is the read's deadline path (gap 8 for the public parameters) |
+| SSM | `aws_ssm` helpers; CFN-provisioned parameters; `cli.pcs_login.read_file`'s `SendCommand` + `GetCommandInvocation` poll against a command the emulator registers but never runs | Meaningful behavior; a registered command stays `Pending`, which is the read's deadline path (gap 5 for the public parameters) |
 | Step Functions | `helm-orchestrator` provider (start/adopt/fence), `helm-installer` teardown provider (ordered delete, drain, `is_complete`) | Meaningful behavior: named executions, `ExecutionAlreadyExists` adoption, stop confirmation, Fail-state error/cause |
 | ELBv2 | `regional-api-proxy` ownership validation; `ga-registration` tag/hostname ALB discovery | Meaningful behavior: real internal ALBs, tags, fail-closed rejections |
-| ECR | `image-lookup` adopt-or-create custom resource | Meaningful behavior in CI (create/adopt/delete); local Finch hosts skip (gap 4) |
-| EKS / Lambda / Logs / IAM / KMS / API Gateway / Tagging API | Harness inventory scanners; the baseline's Transaction Search record (Logs resource policies and the span log groups; its X-Ray read is shimmed, gap 2); the HyperPod preflight's EKS access-mode check against mock-mode clusters created in `API` and `CONFIG_MAP` mode | Control-plane list/describe only |
-| AWS PCS | `cli.pcs_login` (`stack_outputs`, `find_login_node`: the regional stack's `Pcs*` outputs, the running instance tagged `aws:pcs:compute-node-group-id`, every undeployed shape's remedy); the harness inventory's `pcs` scanner placed by the public Region parameters | The PCS API is absent (gap 9): the login-node path never calls it, the scanner's `ListClusters` is shimmed to the empty page, and `cli.pcs_preflight` / the backend's `GetCluster` stay in the unit suite |
-| SageMaker | `cli.hyperpod_preflight.run_preflight` (agent-image table, the node-AMI tree for the EKS minor, Service Quotas, zone, EKS access mode, the shimmed cluster-name check) and `cli.hyperpod_status` (`Hyperpod*` outputs, a published cluster SageMaker refuses to describe) | HyperPod and training-plan operations are not modeled (gap 7): every refusal lands on the documented path — a `could not check` warning in the preflight, a `HyperpodStatusError` naming stack, cluster and SageMaker's answer in the status. The emulator's SSM carries none of AWS's public parameters, so the `kubernetes-version` check reads an empty AMI tree and warns rather than passing |
+| ECR | `image-lookup` adopt-or-create custom resource | Meaningful behavior in CI (create/adopt/delete); local Finch hosts skip (gap 2) |
+| EKS / Lambda / Logs / IAM / KMS / API Gateway / Tagging API | Harness inventory scanners; the baseline's Transaction Search record (Logs resource policies and the span log groups; its X-Ray read is shimmed, gap 1); the HyperPod preflight's EKS access-mode check against mock-mode clusters created in `API` and `CONFIG_MAP` mode | Control-plane list/describe only |
+| AWS PCS | `cli.pcs_login` (`stack_outputs`, `find_login_node`: the regional stack's `Pcs*` outputs, the running instance tagged `aws:pcs:compute-node-group-id`, every undeployed shape's remedy); the harness inventory's `pcs` scanner placed by the public Region parameters | The PCS API is absent (gap 6): the login-node path never calls it, the scanner's `ListClusters` is shimmed to the empty page, and `cli.pcs_preflight` / the backend's `GetCluster` stay in the unit suite |
+| SageMaker | `cli.hyperpod_preflight.run_preflight` (agent-image table, the node-AMI tree for the EKS minor, Service Quotas, zone, EKS access mode, the shimmed cluster-name check) and `cli.hyperpod_status` (`Hyperpod*` outputs, a published cluster SageMaker refuses to describe) | HyperPod and training-plan operations are not modeled (gap 4): every refusal lands on the documented path — a `could not check` warning in the preflight, a `HyperpodStatusError` naming stack, cluster and SageMaker's answer in the status. The emulator's SSM carries none of AWS's public parameters, so the `kubernetes-version` check reads an empty AMI tree and warns rather than passing |
 | Service Quotas | The HyperPod preflight's `<type> for cluster usage` quota listing | A real `sagemaker` quota page without those quotas, which the preflight must read as "not a HyperPod instance type here", not as a pass |
 | CloudWatch | `metrics_publisher`; `traffic-dial-controller` decision metrics and its no-datapoints `GetMetricData` hold | Accepts writes (no query assertions); an empty query answer drives the controller's fail-safe hold for real |
 
@@ -123,9 +123,9 @@ analytics users, SageMaker/EFS/FSx cleanup paths (`analytics-cleanup`,
 Global Accelerator and EKS halves of `ga-registration`, the Global
 Accelerator half of `traffic-dial-controller` (its SSM and CloudWatch halves
 run here; see `test_floci_traffic_dial.py`), the PCS API (`cli.pcs_preflight`,
-`PcsBackend`'s `GetCluster`, the `pcs-lookup` custom resource; gap 9), the
+`PcsBackend`'s `GetCluster`, the `pcs-lookup` custom resource; gap 6), the
 HyperPod and training-plan halves of SageMaker (`cli.capacity.training_plans`,
-the `hyperpod` live-validation check; gap 7), and every
+the `hyperpod` live-validation check; gap 4), and every
 kubeconfig-dependent Lambda path (`kubectl-applier-simple`,
 `helm-installer` worker, `tls-certificate-manager`): the layer runs EKS in
 Floci's metadata-only mock mode, which has no Kubernetes API server, so
@@ -133,101 +133,41 @@ in-cluster behavior cannot be exercised honestly.
 
 ## Known emulator gaps
 
-Each gap below was probed empirically (re-probed against Floci 2.4.0); gaps
-1, 2, 6, 7 and 8 have narrow,
-documented answers in `tests/_floci_gap_shims.py` (a botocore `before-send`
-handler per read-only operation — production code is untouched; harness
-subprocesses receive them via `tests/_floci_sitecustomize/`). Floci 2.4.0
-closed the Availability Zone id gap this list used to carry: `DescribeAvailabilityZones`
-now reports the canonical ids (`use1-az3`, not `us-east-1-az3`) and honors
-the `zone-id` filter, so the regional stack's fail-closed resolution runs
-against the emulator unshimmed.
+Each gap below was probed empirically, last against Floci 2.6.0 on 2026-11-30.
+Gaps 1, 4, 5 and 6 have narrow, documented answers in `tests/_floci_gap_shims.py`: a botocore `before-send` handler per read-only operation, with production code untouched, which harness subprocesses receive through `tests/_floci_sitecustomize/`.
 
-1. **CloudFormation `GetStackPolicy`** responses omit the result wrapper and
-   are unparseable by botocore. The shim answers with real AWS's no-policy
-   shape — which is what every GCO stack has.
-2. **X-Ray** is absent from Floci's catalog (re-probed against Floci
-   2.4.0: every operation tried, reads and writes, answers
-   `UnknownOperationException`). The harness's baseline records each
-   Region's X-Ray trace segment destination before anything deploys, so the
-   Transaction Search state a run changes can be restored. The shim answers
-   `GetTraceSegmentDestination` with what a fresh account returns (`XRay`,
-   `ACTIVE`: Transaction Search never enabled, which a fabricated emulator
-   account cannot have done); the restore logic keeps its coverage in
-   patched-client unit tests. CloudWatch Logs `DescribeResourcePolicies`,
-   the baseline's other Transaction Search read, is modeled by Floci and
-   needs no shim. Global Accelerator, absent through Floci 2.0.1, is modeled
-   since 2.2.0, so the harness's GA scanner now runs against the emulator
-   unshimmed.
-3. **ECR image operations** are proxied to a `registry:2` container Floci
-   starts through a Docker socket in the emulator container. The
-   `floci:integration` job mounts the runner's socket so the `image-lookup`
-   paths run for real in CI; under Finch/containerd-only local setups (no
-   socket to mount) Floci 2.4.0 still records `CreateRepository` but answers
-   `ServerException` ("Backing registry unreachable") on `DeleteRepository`
-   and `DescribeImages` (before 2.4.0 the create itself failed with
-   `InternalFailure`). Those tests skip themselves with that reason, probing
-   from a throwaway emulator account so the undeletable canary repository
-   never lands in the session's account, where the harness inventory tests
-   describe every repository's images.
-4. **EC2 capacity APIs**: `GetSpotPlacementScores` and
-   `DescribeCapacityBlockOfferings` reject with `UnsupportedOperation`, while
-   `DescribeSpotPriceHistory` answers an empty history (Floci 2.4.0; releases
-   before 2.2.0 rejected all three). No shim: the capacity poller recording
-   that one authoritative signal, and nothing for the probes that failed, is
-   the production behavior under test; the all-probes-fail path stays in the
-   unit suite.
-5. **Step Functions `ListExecutions`** keeps returning stopped executions
-   under `statusFilter=RUNNING`. The teardown drain-loop's
-   eventually-reports-zero contract therefore stays in the unit suite; the
-   wire-level tests cover start/stop/adopt/describe semantics, which the
-   emulator models faithfully.
-6. **SageMaker HyperPod and training plans** are not among the SageMaker
-   actions Floci 2.4.0 models: `ListClusters`, `DescribeCluster`,
-   `ListClusterNodes`, `CreateCluster`, `ListTrainingPlans`,
-   `DescribeTrainingPlan` and `SearchTrainingPlanOfferings` all answer
-   `ValidationException: Action <name> is not supported` (probed
-   2026-10-31). The harness inventory lists every Region's HyperPod clusters
-   to prove the project's absent, so the shim answers `ListClusters` with the
-   empty page real AWS returns for an account with no HyperPod clusters —
-   which an emulator account is, since `CreateCluster` is not modeled either.
-   Nothing else is shimmed: `test_floci_hyperpod_preflight.py` proves each
-   refusal lands on the documented path (a warning in the preflight, a named
-   `HyperpodStatusError` in the status), and the scanner's ownership matching,
-   the `hyperpod` live-validation check and the training-plan commands keep
-   their coverage in patched-client unit tests.
-7. **The public global-infrastructure parameters** are not served:
-   `GetParametersByPath` under `/aws/service/global-infrastructure/` answers
-   an empty page. botocore names no Region for AWS PCS (the service ships
-   only an endpoint ruleset), so the harness inventory reads PCS's Regions
-   from `…/services/pcs/regions` and fails the collection closed when nothing
-   names one — the fix for live runs that had scanned PCS in zero Regions
-   while reporting the scanner complete. The shim answers that one path with
-   a fixture list — the Regions the emulator enables, deliberately not a
-   copy of AWS's (production reads the live parameters, so there is no list
-   to keep in sync) — and lets every other parameter read reach the
-   emulator.
-8. **AWS PCS** is absent from the catalog entirely: `ListClusters`,
-   `GetCluster` and `CreateCluster` answer `UnknownOperationException`
-   (re-probed 2026-11-01 against 2.4.0). The shim answers `ListClusters` with
-   the empty page so the inventory's `pcs` scanner runs in the Regions gap 7
-   names;
-   `cli.pcs_preflight`, `PcsBackend`'s `GetCluster` and the `pcs-lookup`
-   custom resource keep their coverage in patched-client unit tests, while
-   the parts of the PCS feature that never call the PCS API — the login-node
-   finder over CloudFormation, EC2 and SSM, and the backend's Secrets Manager
-   key read — run here for real (`test_floci_pcs_login.py`,
-   `test_floci_pcs_backend.py`).
-9. **PCS's system tag cannot be fabricated.** PCS stamps
-   `aws:pcs:compute-node-group-id` on every compute node group instance, and
-   the login-node finder filters on it. Floci models no PCS to do the
-   stamping, and since 2.3 it refuses caller-set `aws:` keys the way EC2 does
-   (`InvalidParameterValue: Tag keys starting with 'aws:' are reserved for
-   internal use`, on `RunInstances` and `CreateTags` alike). No shim:
-   `test_floci_pcs_login.py` launches its instances under a stand-in key and
-   points the finder's filter at it, so the filter, state and newest-first
-   logic run for real while the production key's spelling stays pinned in the
-   unit suite (`test_pcs_login.py`).
+Three gaps this list used to carry are closed:
+
+- **Availability Zone ids** (Floci 2.4.0): `DescribeAvailabilityZones` reports the canonical ids (`use1-az3`, not `us-east-1-az3`) and honors the `zone-id` filter, so the regional stack's fail-closed resolution runs against the emulator unshimmed.
+- **CloudFormation `GetStackPolicy`** (Floci 2.6.0): its responses carry the `GetStackPolicyResult` wrapper botocore parses, an empty result for a stack without a policy and the body after `SetStackPolicy`.
+  Floci 2.4.0 omitted the wrapper, so botocore's parser raised `KeyError`; the harness inventory's stack scanner now reads the policy unshimmed.
+- **Step Functions `ListExecutions` under `statusFilter=RUNNING`** (Floci 2.6.0): a stopped execution reports `ABORTED` and leaves the `RUNNING` list, where 2.4.0 kept listing it.
+  `test_floci_lambda_orchestration.py` now proves the teardown drain's eventually-reports-zero contract over the wire: a second drain stops nothing.
+
+1. **X-Ray `GetTraceSegmentDestination`** is not modeled: it answers `UnknownOperationException`.
+   Floci 2.5.0 added X-Ray traces, trace summaries, the service graph and sampling rules (`GetSamplingRules` and `GetTraceSummaries` answer), but not the Transaction Search destination.
+   The harness's baseline records each Region's trace segment destination before anything deploys, so the Transaction Search state a run changes can be restored.
+   The shim answers `GetTraceSegmentDestination` with what a fresh account returns (`XRay`, `ACTIVE`: Transaction Search never enabled, which a fabricated emulator account cannot have done); the restore logic keeps its coverage in patched-client unit tests.
+   CloudWatch Logs `DescribeResourcePolicies`, the baseline's other Transaction Search read, is modeled by Floci and needs no shim.
+   Global Accelerator, absent through Floci 2.0.1, is modeled since 2.2.0, so the harness's GA scanner runs against the emulator unshimmed.
+2. **ECR image operations** are proxied to a `registry:2` container Floci starts through a Docker socket in the emulator container.
+   The `floci:integration` job mounts the runner's socket so the `image-lookup` paths run for real in CI.
+   Under Finch/containerd-only local setups (no socket to mount) Floci 2.6.0 still records `CreateRepository` but answers `ServerException` on `DescribeImages` ("no Docker daemon is reachable from Floci") and `DeleteRepository` ("Backing registry unreachable"); before 2.4.0 the create itself failed with `InternalFailure`.
+   Those tests skip themselves with that reason, probing from a throwaway emulator account so the undeletable canary repository never lands in the session's account, where the harness inventory tests describe every repository's images.
+3. **EC2 capacity APIs**: `GetSpotPlacementScores` and `DescribeCapacityBlockOfferings` reject with `UnsupportedOperation`, while `DescribeSpotPriceHistory` answers an empty history (Floci 2.2.0 through 2.6.0; earlier releases rejected all three).
+   No shim: the capacity poller recording that one authoritative signal, and nothing for the probes that failed, is the production behavior under test; the all-probes-fail path stays in the unit suite.
+4. **SageMaker HyperPod and training plans** are not among the SageMaker actions Floci 2.6.0 models: `ListClusters`, `DescribeCluster`, `ListClusterNodes`, `CreateCluster`, `ListTrainingPlans`, `DescribeTrainingPlan` and `SearchTrainingPlanOfferings` all answer `ValidationException: Action <name> is not supported`.
+   The harness inventory lists every Region's HyperPod clusters to prove the project's absent, so the shim answers `ListClusters` with the empty page real AWS returns for an account with no HyperPod clusters, which an emulator account is, since `CreateCluster` is not modeled either.
+   Nothing else is shimmed: `test_floci_hyperpod_preflight.py` proves each refusal lands on the documented path (a warning in the preflight, a named `HyperpodStatusError` in the status), and the scanner's ownership matching, the `hyperpod` live-validation check and the training-plan commands keep their coverage in patched-client unit tests.
+5. **The public global-infrastructure parameters** are not served: `GetParametersByPath` under `/aws/service/global-infrastructure/` answers an empty page.
+   botocore names no Region for AWS PCS (the service ships only an endpoint ruleset), so the harness inventory reads PCS's Regions from `…/services/pcs/regions` and fails the collection closed when nothing names one, the fix for live runs that had scanned PCS in zero Regions while reporting the scanner complete.
+   The shim answers that one path with a fixture list (the Regions the emulator enables, deliberately not a copy of AWS's: production reads the live parameters, so there is no list to keep in sync) and lets every other parameter read reach the emulator.
+6. **AWS PCS** is absent from the catalog entirely: `ListClusters`, `GetCluster` and `CreateCluster` answer `UnknownOperationException`.
+   The shim answers `ListClusters` with the empty page so the inventory's `pcs` scanner runs in the Regions gap 5 names.
+   `cli.pcs_preflight`, `PcsBackend`'s `GetCluster` and the `pcs-lookup` custom resource keep their coverage in patched-client unit tests, while the parts of the PCS feature that never call the PCS API (the login-node finder over CloudFormation, EC2 and SSM, and the backend's Secrets Manager key read) run here for real (`test_floci_pcs_login.py`, `test_floci_pcs_backend.py`).
+7. **PCS's system tag cannot be fabricated.** PCS stamps `aws:pcs:compute-node-group-id` on every compute node group instance, and the login-node finder filters on it.
+   Floci models no PCS to do the stamping, and since 2.3 it refuses caller-set `aws:` keys the way EC2 does (`InvalidParameterValue: Tag keys starting with 'aws:' are reserved for internal use`, on `RunInstances` and `CreateTags` alike).
+   No shim: `test_floci_pcs_login.py` launches its instances under a stand-in key and points the finder's filter at it, so the filter, state and newest-first logic run for real while the production key's spelling stays pinned in the unit suite (`test_pcs_login.py`).
 
 ## Where the E2E stops, and why
 
