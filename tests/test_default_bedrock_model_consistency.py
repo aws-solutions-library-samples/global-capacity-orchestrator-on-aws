@@ -1,6 +1,6 @@
 """Every checked-in Bedrock model default has one source in ``cdk.json``.
 Guards the exact `cdk.json` `context.bedrock` mapping for Mission, capacity
-advisor, Claude Code, Codex (`global.openai.gpt-6.1-sol` plus independent
+advisor, Claude Code, Codex (`global.openai.gpt-6.2-sol` plus independent
 `xhigh`), OpenCode (`global.moonshotai.kimi-k3`), embeddings, and
 `generation_reasoning`. Verifies each accessor's isolated failure domain and
 strict whitespace/type/effort validation, canonical package-data resolution,
@@ -66,12 +66,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _EXPECTED_MISSION_MODEL_ID = "global.anthropic.claude-opus-5-5"
 _EXPECTED_CAPACITY_ADVISOR_MODEL_ID = "global.anthropic.claude-opus-5-5"
 _EXPECTED_CLAUDE_CODE_MODEL_ID = "global.anthropic.claude-opus-5-5"
-_EXPECTED_CODEX_MODEL_ID = "global.openai.gpt-6.1-sol"
+_EXPECTED_CODEX_MODEL_ID = "global.openai.gpt-6.2-sol"
 _EXPECTED_CODEX = {"reasoning_effort": "xhigh"}
 _EXPECTED_OPENCODE_MODEL_ID = "global.moonshotai.kimi-k3"
 _EXPECTED_EMBEDDING_MODEL_ID = "amazon.titan-embed-text-v2:0"
 _EXPECTED_FIXTURE_NAME = "global_anthropic_claude_opus_5_5.json"
-_EXPECTED_CODEX_FIXTURE_NAME = "global_openai_gpt_6_1_sol.json"
+_EXPECTED_CODEX_FIXTURE_NAME = "global_openai_gpt_6_2_sol.json"
 _EXPECTED_OPENCODE_FIXTURE_NAME = "global_moonshotai_kimi_k3.json"
 _EXPECTED_GENERATION_REASONING = {"effort": "high"}
 _RUNTIME_SOURCE_ROOTS = ("cli", "gco", "gco_mcp", "scripts", ".github/scripts")
@@ -1225,7 +1225,7 @@ def test_codex_payload_validation_fails_closed(payload: Any, message: str) -> No
 
 def test_codex_payload_trims_the_model_and_preserves_xhigh() -> None:
     configuration = bedrock_config._codex_configuration_from_payload(
-        _bedrock_payload(codex_model_id="  global.openai.gpt-6.1-sol\n"),
+        _bedrock_payload(codex_model_id="  global.openai.gpt-6.2-sol\n"),
         Path("/canonical/cdk.json"),
     )
 
