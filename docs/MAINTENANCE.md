@@ -513,7 +513,7 @@ To act on the report:
    They move to 3.15 with `.python-version` and `LAMBDA_PYTHON_RUNTIME`, once `cel-expr-python` (which the admission-policy tests need) publishes Python 3.15 wheels.
    Held on 2026-11-30: MariaDB stays on the 11.8 long-term line (`11.8.10`, supported until 2028-06), so the scan's `13.x` row recurs.
    13.x is a short-term line; the next long-term line, 12.3 (`12.3.4`, until 2029-06), is a major upgrade of the deployed accounting database on the same deploy that converts its schema for slurmdbd 26.11, and it has not been shown to work yet.
-   Take it once `mariadb:12.3` has started with `MARIADB_AUTO_UPGRADE` on a data directory that `mariadb:11.8.10` and slurmdbd 26.11 wrote, and slurmdbd 26.11 then serves `sacct` from it.
+   Take it once MariaDB 12.3 has started with `MARIADB_AUTO_UPGRADE` on a data directory that MariaDB 11.8.10 and slurmdbd 26.11 wrote, and slurmdbd 26.11 then serves `sacct` from it.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.
