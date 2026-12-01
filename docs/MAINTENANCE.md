@@ -652,6 +652,12 @@ deliberately):
    suites, then open a PR. The consistency guard proves every consumer accessor
    and the dependency scanner still resolve the same `cdk.json` values.
 
+Held on 2026-11-30 (the scan reports both again until they move):
+`global.openai.gpt-6.2-sol` answered the capture, but Mission rejected its `search_inference_docs` scaffold (`tool_name_reference_not_statically_allowlisted`), so the Codex default stays on `global.openai.gpt-6.1-sol` until a capture of 6.2 Sol passes; Codex 0.171.0 and later list 6.2 Sol with `xhigh`, so the effort can stay.
+`global.moonshotai.kimi-k3.1` (Kimi K3.1 Pro - Highspeed) was throttled on its first call because the validation account's tokens-per-minute quota for it is 0, so the OpenCode default stays on `global.moonshotai.kimi-k3` until the quota is raised.
+When it moves, add `moonshotai.kimi-k3.1` to the Moonshot `temperature` allowlist in `gco/bedrock.py` (models.dev marks it `temperature: false`).
+Its list price is a third higher than K3's, and AWS documents a Converse failure when earlier turns' reasoning is replayed.
+
 The scan also tracks `context.vector_store.embedding_model_id` — the workload
 RAG corpus's deliberately independent embedding model — through the same
 foundation-model lookup. Its remediation is heavier: adopting a newer model
