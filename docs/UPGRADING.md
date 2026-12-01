@@ -2311,9 +2311,14 @@ The `aws-load-balancer-controller` chart moves from 3.6.2 to 3.7.0, and the next
 - **The Gateway CRDs move to v3.7.0 before the controller.**
   The helm installer applies the controller's `gateway-crds.yaml` from the v3.7.0 tag before it upgrades the chart; the only schema change is the NLB-only `clientCertificateIdentityFilters` field.
   The Gateway API standard CRDs stay at v1.6.0, which v3.7.0 is still built against.
-- **The TargetGroupBinding and IngressClassParams CRDs stay as first installed.**
-  They ship in the chart's `crds/` directory, which Helm installs only once, and 3.7.0 only adds `GENEVE` to the TargetGroupBinding protocols, which nothing GCO creates uses.
-  To create `GENEVE` TargetGroupBindings, apply the chart's copy: `helm pull aws-load-balancer-controller --repo https://aws.github.io/eks-charts --version 3.7.0 --untar`, then `kubectl apply --server-side --force-conflicts -f aws-load-balancer-controller/crds/crds.yaml`.
+- **The installer now updates the chart's TargetGroupBinding, IngressClassParams, ALBTargetControlConfig and GlobalAccelerator CRDs.**
+  They ship in the chart's `crds/crds.yaml`, which Helm installs only once, so a running cluster still has the file of the chart its first deploy installed.
+  Before the chart's Helm step, the next deploy applies chart 3.7.0's file server-side together with the Gateway CRDs, waits until its CRDs are Established, and runs Helm with `--skip-crds`; a new cluster gets them the same way.
+  The apply updates each CRD in place and creates any that is missing; every chart GCO has pinned (3.4.2 onward) ships all four with the same versions, so none is missing and nothing is migrated.
+  The update adds `GENEVE` to the TargetGroupBinding protocols and, where the chart was first installed at 3.5.0 or earlier (GCO releases before v8.11.0), the TargetGroupBinding field `spec.registerTargetsWithPodAvailabilityZone`; nothing GCO creates uses either.
+  You no longer need to apply `crds.yaml` by hand.
+  Release validation now fails while a live CRD's versions or schema differ from the 3.7.0 file's.
+  Controller v3.7.0 runs its GlobalAccelerator controller and ALBTargetControlConfig agent only behind the `GlobalAcceleratorController` and `ALBTargetControlAgent` feature gates, which are off by default and GCO does not set.
 - **ALB listeners with mutual TLS fail to reconcile on v3.7.0.**
   The controller fails to create or update an ALB mTLS listener when its enhanced default behavior is on, which it is by default for Gateway API load balancers; [v3.7.1](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.1) fixes it ([#4981](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4981)).
   GCO's Gateway ALB uses no mutual TLS, so it is not affected.
@@ -2359,11 +2364,15 @@ Since the release after v9.5.0.
 The `kuberay-operator` chart and the operator move from 1.7.1 to 1.8.0, and the next deploy rolls the operator once.
 The [v1.8.0 release notes](https://github.com/ray-project/kuberay/releases/tag/v1.8.0) list these changes for a running cluster:
 
-- **The Ray CRDs stay as first installed.**
-  The chart ships the RayCluster, RayJob, RayService and RayCronJob CRDs in its `crds/` directory, which `helm upgrade` does not update, and the helm installer does not apply them.
-  Until they are updated, the API server does not know the fields 1.8.0 adds, such as a RayCluster's `idleSuspend`, `idleTerminationOptions`, `labelRefs` and `scaleStrategy.scaleGate`: `kubectl apply` rejects them as unknown fields, and other clients' objects are stored without them.
-  A RayCronJob needs the new CRD for 1.8.0's `jobTemplate`, which now holds `metadata` and `spec` instead of a bare RayJob spec.
-  To use them, apply the 1.8.0 CRDs: `helm pull kuberay-operator --repo https://ray-project.github.io/kuberay-helm --version 1.8.0 --untar`, then `kubectl apply --server-side --force-conflicts -f kuberay-operator/crds/`.
+- **The installer updates the Ray CRDs to 1.8.0.**
+  The chart ships the RayCluster, RayJob, RayService and RayCronJob CRDs in its `crds/` directory, which `helm upgrade` does not update, so a running cluster still has the CRDs of the chart its first deploy installed.
+  Before the chart's Helm step, the next deploy applies chart 1.8.0's four CRDs server-side, waits until they are Established, and runs Helm with `--skip-crds`; a new cluster gets them the same way.
+  The apply updates each CRD in place and creates any that is missing; every chart GCO has pinned (1.6.1 onward) ships all four, each serving the same versions (`v1`, the storage version, and `v1alpha1` except for RayCronJob), so none is missing, existing objects are not rewritten and nothing is migrated.
+  The update adds the fields 1.8.0 introduces, such as a RayCluster's `idleSuspend`, `idleTerminationOptions`, `labelRefs` and `scaleStrategy.scaleGate`; under the older CRDs `kubectl apply` rejected them as unknown fields and other clients' objects were stored without them.
+  RayCronJob's `jobTemplate` now holds `metadata` and `spec` instead of a bare RayJob spec; the operator's RayCronJob controller stays off, because GCO does not turn on its `RayCronJob` feature gate.
+  You no longer need to apply the CRDs by hand.
+  Release validation now fails while a live Ray CRD's versions or schema differ from the 1.8.0 file's.
+  Disabling KubeRay still leaves the CRDs and every Ray object in place, without an operator, as before.
 - **A RayJob in `HTTPMode` fails when its job disappears from the head,** for example after the head pod is recreated, where 1.7 submitted it again.
   Set `backoffLimit` above zero to retry; the default `K8sJobMode` is unchanged.
 - **Ray pods without `spec.authOptions.mode` get `RAY_AUTH_MODE=disabled`,** so clusters keep working on Ray 2.61, which turns token authentication on by default.

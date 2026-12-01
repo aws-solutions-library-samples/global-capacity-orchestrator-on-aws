@@ -531,15 +531,22 @@ To act on the report:
 ### Charts whose CRDs the installer owns
 
 Helm installs a chart's `crds/` only on a first install, so the helm installer applies some CRDs itself before the chart's `helm upgrade --install` and migrates the stored versions of others ([lambda/helm-installer/README.md](../lambda/helm-installer/README.md#createupdate)).
-Bumping one of these charts moves its pins in `lambda/helm-installer/handler.py` or `charts.yaml` in the same change:
+Every chart with `skip_crds: true` in `charts.yaml` has its `crds/` replaced by the bundles `CHART_CRDS_DIRECTORY_BUNDLES` names for it in `lambda/helm-installer/handler.py`.
+Bumping one of these charts moves its pins in `handler.py` or `charts.yaml` in the same change:
 
+- `aws-load-balancer-controller`: `LBC_CRDS_CHART_VERSION`, and in `PINNED_GATEWAY_CRD_BUNDLES` the `aws-lbc-gateway` bundle, the controller tag's `config/crd/gateway/gateway-crds.yaml`, and in `PINNED_LBC_CRD_BUNDLES` the tag's `helm/aws-load-balancer-controller/crds/crds.yaml`; the chart's `crds/` holds those two files.
+  The `gateway-api-standard` bundle in `PINNED_GATEWAY_CRD_BUNDLES` is not in the chart: it moves to the Gateway API release the controller's `go.mod` requires.
 - `kube-prometheus-stack`: `PROMETHEUS_OPERATOR_CRDS_CHART_VERSION`, `PROMETHEUS_OPERATOR_VERSION` (the chart's `appVersion`) and the size and SHA-256 of each file in `PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES`, the Operator release's `example/prometheus-operator-crd/` files.
 - `kubeflow-trainer`: `JOBSET_CRDS_CHART_VERSION`, `JOBSET_VERSION` (the `appVersion` in the chart's `charts/jobset/Chart.yaml`) and `PINNED_JOBSET_CRD_BUNDLES`, the JobSet release's `charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml`, with its `controller-gen.kubebuilder.io/version` annotation as the marker release validation reads.
+- `kuberay-operator`: `KUBERAY_CRDS_CHART_VERSION` and the size and SHA-256 of each file in `PINNED_KUBERAY_CRD_BUNDLES`, the tag's `helm-chart/kuberay-operator/crds/ray.io_<plural>.yaml`.
 - `kueue`: `stored_version_migration.served_versions`, the versions every `kueue.x-k8s.io` CRD of the chart serves.
 
-Take each file from the upstream tag, and record its size and SHA-256 from the downloaded bytes (`curl -fsSL <url> | wc -c` and `| shasum -a 256`).
-`tests/test_helm_installer_prometheus_crds.py` and `tests/test_helm_installer_jobset_crds.py` fail while `charts.yaml` names another chart version than the pins.
-`validate_helm_charts.py --mode online` (`integration:helm:charts-valid`) pulls the three charts and fails while a CRD file the chart bundles differs from its pin (kube-prometheus-stack's files may add only their one-line source comment), the sets of CRDs differ, the `appVersion` names another release, or a Kueue CRD serves other versions than `served_versions`.
+Take each file from the upstream tag, check it is the chart's file byte for byte, and record its size and SHA-256 from the downloaded bytes (`curl -fsSL <url> | wc -c` and `| shasum -a 256`).
+If a CRD stops serving a version the cluster has objects stored at, the bump also needs a stored-version migration first, as Kueue's.
+The load balancer controller's and KubeRay's CRDs carry no release marker, so their bundles set `match_live_schema`: release validation compares each live CRD's versions, property paths, types and enum values with the pinned file.
+`tests/test_helm_installer_prometheus_crds.py`, `tests/test_helm_installer_jobset_crds.py` and `tests/test_helm_installer_lbc_kuberay_crds.py` fail while `charts.yaml` names another chart version than the pins.
+`validate_helm_charts.py --mode online` (`integration:helm:charts-valid`) pulls these charts and fails while a CRD file the chart bundles differs from its pin (kube-prometheus-stack's files may add only their one-line source comment), the sets of CRDs or files differ, the `appVersion` names another release, or a Kueue CRD serves other versions than `served_versions`.
+It also renders every chart in `charts.yaml` with its values, with and without `--include-crds`, and fails when a chart would install a CRD from a `crds/` directory (its own or an enabled subchart's) unless the chart sets `skip_crds: true` and its `CHART_CRDS_DIRECTORY_BUNDLES` hold exactly those CRDs, so a chart that starts shipping `crds/` fails CI before it reaches a cluster.
 
 **Python 3.15 is held (2026-12).**
 The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14; every other compiled package in the lock has 3.15 wheels at its latest release.

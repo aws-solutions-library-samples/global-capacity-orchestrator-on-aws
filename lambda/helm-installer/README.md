@@ -28,13 +28,18 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
 1. Applies base Kubernetes manifests.
 2. Loads default chart configs from `charts.yaml` and merges property overrides.
 3. Runs one `helm upgrade --install` task per chart.
-   Three tasks first apply CRDs the installer pins, verifies and applies server-side itself.
-   The AWS Load Balancer Controller's task applies the Gateway API CRDs, which its chart does not ship.
-   kube-prometheus-stack's task applies the Prometheus Operator CRDs and waits until they are Established, because Helm installs a chart's `crds/` only on a first install; Helm then runs with `--skip-crds` (`skip_crds: true` in `charts.yaml`), and `handler.py` pins the bundles to the chart version.
-   Kubeflow Trainer's task does the same for the JobSet CRD of its bundled JobSet subchart, unless an override sets `jobset.install: false` for a cluster that runs its own JobSet.
+   Four tasks first apply CRDs the installer pins, verifies and applies server-side itself, because Helm installs a chart's `crds/` only on a first install.
+   Those charts set `skip_crds: true` in `charts.yaml`, so Helm runs with `--skip-crds`, and `handler.py` pins the bundles to the chart version (`CHART_CRDS_DIRECTORY_BUNDLES` names the ones that replace each chart's `crds/`):
+   - The AWS Load Balancer Controller's task applies the Gateway API standard CRDs, which its chart does not ship, and both files of its chart's `crds/`: the controller's Gateway CRDs and `crds.yaml` (TargetGroupBinding, IngressClassParams, ALBTargetControlConfig and GlobalAccelerator), then waits until the latter are Established.
+   - kube-prometheus-stack's task applies the Prometheus Operator CRDs and waits until they are Established.
+   - Kubeflow Trainer's task does the same for the JobSet CRD of its bundled JobSet subchart, unless an override sets `jobset.install: false` for a cluster that runs its own JobSet.
+   - KubeRay's task does the same for the RayCluster, RayJob, RayService and RayCronJob CRDs.
+
    Release validation proves the live CRDs of each enabled chart are present and Established, and that the Prometheus Operator CRDs carry the pinned `operator.prometheus.io/version` and the JobSet CRD the pinned file's `controller-gen.kubebuilder.io/version` (the JobSet CRD names no JobSet release).
+   The load balancer controller's `crds.yaml` and the Ray CRDs carry no release marker, so for them it compares each live CRD's versions and schema shape (property paths, types and enum values) with the pinned file.
    Disabling a chart never deletes these CRDs.
    A chart bump moves its pins in `handler.py` with it (see [MAINTENANCE.md](../../docs/MAINTENANCE.md#charts-whose-crds-the-installer-owns)); the installer tests fail while `charts.yaml` names another chart version, and `validate_helm_charts.py --mode online` fails while a pinned file differs from the one the chart bundles.
+   It also fails while any chart would install a CRD from a `crds/` directory the installer does not own.
 4. Applies post-Helm (CRD-dependent) manifests and registers the regional ALB.
 
 ### Delete
