@@ -125,8 +125,9 @@ supported in the called region") the scanner reads the Region as one without
 the service and the coverage record names it under
 `regions_without_service.hyperpod` instead of counting it as scanned — any
 other error still fails the collection. HyperPod publishes its node AMI per EKS minor, after the
-minor ships, and cdk.json ships the newest minor, so a release run passes
-`--kubernetes-version <minor>`: `__main__.py` threads it to every CDK
+minor ships, and cdk.json ships the newest minor, so while HyperPod trails it a release run passes
+`--kubernetes-version <minor>` (no newer than `HYPERPOD_CREATE_CLUSTER_NEWEST_K8S`, which is
+cdk.json's 1.37 since 2026-12-01): `__main__.py` threads it to every CDK
 invocation as the `kubernetes_version` context (`RunSettings.kubernetes_version_override`,
 part of the resume identity through `extra_cdk_context()`), the preflight
 checks HyperPod's AMI tree for that minor, and `topology` compares the
