@@ -12,7 +12,7 @@
 # cli trees, the exact ELF closure, CA trust, zoneinfo, dpkg scanner metadata)
 # that the FROM scratch runtime stage copies wholesale. The image contains no
 # shell, package manager or coreutils.
-FROM python:3.14.9-slim AS builder
+FROM python:3.14.10-slim AS builder
 
 WORKDIR /app
 
