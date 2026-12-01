@@ -3005,7 +3005,7 @@ def test_kics_fails_on_critical_and_high_findings() -> None:
     assert set(config["fail-on"]) == {"critical", "high"}
 
 
-_KICS_STAGING_STEP = "Stage every tracked Dockerfile for KICS"
+_KICS_LISTING_STEP = "List every tracked Dockerfile for KICS"
 #: Every Dockerfile in the repository: the service images, the dev container,
 #: the dashboard and the two container Lambdas.
 _TRACKED_DOCKERFILES = {
@@ -3017,41 +3017,54 @@ _TRACKED_DOCKERFILES = {
 }
 
 
-def _kics_staging_script() -> str:
+def _kics_listing_script() -> str:
     return str(
         _workflow_job_step(
-            ".github/workflows/security.yml", "security-kics-iac", _KICS_STAGING_STEP
+            ".github/workflows/security.yml", "security-kics-iac", _KICS_LISTING_STEP
         )["run"]
     )
 
 
 def _kics_reads_as_a_dockerfile(name: str) -> bool:
-    """KICS v2.1.20's rule for a file it can tell is a Dockerfile from its name alone.
+    """KICS v2.2.1's rule for a file it can tell is a Dockerfile from its name alone.
 
-    ``pkg/utils/get_extension.go`` takes Go's ``filepath.Ext`` (from the last dot
-    of the base name), and ``pkg/analyzer/analyzer.go`` reads ``Dockerfile``,
-    ``.dockerfile``, ``.ubi8`` and ``.debian`` as Dockerfiles; an extensionless
-    file is read as one only if it starts with ``FROM``, which no staged name relies on.
+    ``isDockerfileExtension`` in ``pkg/utils/get_extension.go`` lower-cases the
+    base name and accepts ``dockerfile``, any name starting with ``dockerfile.``,
+    and any name ending in ``.dockerfile``. Its content-based rules (``.ubi8``,
+    ``.debian``, extensionless files and files under a ``docker``/``dockerfiles``
+    directory that start with ``FROM``) are left out: no listed name relies on them.
     """
-    base = name.rsplit("/", 1)[-1]
-    extension = base[base.rfind(".") :] if "." in base else ""
-    return extension in {".dockerfile", ".ubi8", ".debian"} if extension else base == "Dockerfile"
+    base = name.rsplit("/", 1)[-1].lower()
+    return base == "dockerfile" or base.startswith("dockerfile.") or base.endswith(".dockerfile")
 
 
-def _stage_dockerfiles(checkout: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+def _list_dockerfiles(
+    checkout: Path, tmp_path: Path
+) -> tuple[subprocess.CompletedProcess[str], str]:
     runner_temp = tmp_path / "runner-temp"
     runner_temp.mkdir(exist_ok=True)
-    return subprocess.run(
-        ["bash", "-c", _kics_staging_script()],
+    github_env = tmp_path / "github-env"
+    github_env.write_text("", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-c", _kics_listing_script()],
         cwd=checkout,
-        env={**os.environ, "RUNNER_TEMP": str(runner_temp)},
+        env={**os.environ, "RUNNER_TEMP": str(runner_temp), "GITHUB_ENV": str(github_env)},
         capture_output=True,
         text=True,
         check=False,
     )
+    return result, github_env.read_text(encoding="utf-8")
 
 
-def test_kics_scans_cdk_out_and_the_staged_dockerfiles() -> None:
+def _git_checkout(checkout: Path, tracked: list[str], untracked: tuple[str, ...] = ()) -> None:
+    for index, name in enumerate([*tracked, *untracked]):
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / name).write_text(f"# {index}\nFROM scratch\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(["git", "-C", str(checkout), "add", "--", *tracked], check=True)
+
+
+def test_kics_scans_cdk_out_and_every_listed_dockerfile_in_place() -> None:
     steps = [
         step.get("name")
         for step in yaml.safe_load(_read(".github/workflows/security.yml"))["jobs"][
@@ -3061,25 +3074,24 @@ def test_kics_scans_cdk_out_and_the_staged_dockerfiles() -> None:
     argv = _kics_scan_argv()
 
     assert steps.index("cdk synth") < steps.index("Run KICS")
-    assert steps.index(_KICS_STAGING_STEP) < steps.index("Run KICS")
-    assert set(argv[argv.index("-p") + 1].split(",")) == {"cdk.out", "kics-dockerfiles"}
+    assert steps.index(_KICS_LISTING_STEP) < steps.index("Run KICS")
+    assert argv[argv.index("-p") + 1] == "cdk.out,${KICS_DOCKERFILES}"
 
 
-def test_kics_skips_the_service_and_dev_dockerfiles_by_their_names() -> None:
-    """Why the job stages copies: only the container Lambdas' files keep a name KICS reads."""
-    assert {name for name in _TRACKED_DOCKERFILES if _kics_reads_as_a_dockerfile(name)} == {
-        "lambda/helm-installer/Dockerfile",
-        "lambda/tls-certificate-manager/Dockerfile",
-    }
-    assert all(_kics_reads_as_a_dockerfile(f"{name}.dockerfile") for name in _TRACKED_DOCKERFILES)
-    assert _kics_reads_as_a_dockerfile("images/Dockerfile.ubi8")
+def test_kics_reads_every_tracked_dockerfile_by_its_name() -> None:
+    """Why the job passes the Dockerfiles as they are: KICS v2.2 reads every one of
+    them by name, where v2.1 read only the container Lambdas' and the job scanned
+    renamed copies of the rest."""
+    assert all(_kics_reads_as_a_dockerfile(name) for name in _TRACKED_DOCKERFILES)
+    assert _kics_reads_as_a_dockerfile("images/app.dockerfile")
     assert not _kics_reads_as_a_dockerfile("dockerfiles/README.md")
+    assert not _kics_reads_as_a_dockerfile(".dockerignore")
 
 
-def test_the_kics_staging_selects_every_tracked_dockerfile() -> None:
+def test_the_kics_listing_selects_every_tracked_dockerfile() -> None:
     """The step's pathspec, run in this checkout, names every tracked Dockerfile, and
     only those: the files whose name starts with Dockerfile, as hadolint lints them."""
-    pathspec = re.search(r"git ls-files -z -- (\S+)", _kics_staging_script())
+    pathspec = re.search(r"git ls-files -z -- (\S+)", _kics_listing_script())
     assert pathspec is not None
     selected = subprocess.run(
         ["git", "ls-files", "-z", "--", *shlex.split(pathspec.group(1))],
@@ -3099,38 +3111,40 @@ def test_the_kics_staging_selects_every_tracked_dockerfile() -> None:
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
-def test_the_kics_staging_copies_each_tracked_dockerfile_under_a_name_kics_reads(
-    tmp_path: Path,
-) -> None:
+def test_the_kics_listing_passes_each_tracked_dockerfile_to_the_scan(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
     tracked = sorted({*_TRACKED_DOCKERFILES, "odd dir/Dockerfile.with space"})
     others = ["dockerfiles/README.md", "docs/dockerfile.md", ".dockerignore"]
-    for index, path in enumerate([*tracked, *others, "lambda/helm-installer-build/Dockerfile"]):
-        (checkout / path).parent.mkdir(parents=True, exist_ok=True)
-        (checkout / path).write_text(f"# {index}\nFROM scratch\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
     # The build directory's copy stays untracked, as build-lambda-package leaves it.
-    subprocess.run(["git", "-C", str(checkout), "add", "--", *tracked, *others], check=True)
+    _git_checkout(checkout, [*tracked, *others], ["lambda/helm-installer-build/Dockerfile"])
 
-    result = _stage_dockerfiles(checkout, tmp_path)
+    result, github_env = _list_dockerfiles(checkout, tmp_path)
 
     assert result.returncode == 0, result.stderr
-    staged_root = checkout / "kics-dockerfiles"
-    staged = sorted(
-        path.relative_to(staged_root).as_posix()
-        for path in staged_root.rglob("*")
-        if path.is_file()
-    )
-    assert staged == sorted(f"{path}.dockerfile" for path in tracked)
+    assert github_env.splitlines() == [f"KICS_DOCKERFILES={','.join(tracked)}"]
     for path in tracked:
-        copy = staged_root / f"{path}.dockerfile"
-        assert copy.read_bytes() == (checkout / path).read_bytes()
-        assert _kics_reads_as_a_dockerfile(copy.name)
-        assert f"Staged {path} as kics-dockerfiles/{path}.dockerfile" in result.stdout
+        assert _kics_reads_as_a_dockerfile(path)
+        assert f"Scanning {path}" in result.stdout
+    assert not (checkout / "kics-dockerfiles").exists()
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
-def test_the_kics_staging_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["odd,dir/Dockerfile", "Dockerfile.new\nline"])
+def test_the_kics_listing_refuses_a_path_it_cannot_pass(tmp_path: Path, name: str) -> None:
+    """-p splits its value on commas, and a newline would end the GITHUB_ENV line and
+    start another variable: either one fails the step instead of changing the scan."""
+    checkout = tmp_path / "checkout"
+    _git_checkout(checkout, ["Dockerfile.dev", name])
+
+    result, github_env = _list_dockerfiles(checkout, tmp_path)
+
+    assert result.returncode == 1
+    assert "Cannot pass " in result.stderr
+    assert github_env == ""
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
+def test_the_kics_listing_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> None:
     """An empty selection is a broken step, not a clean scan."""
     checkout = tmp_path / "checkout"
     checkout.mkdir()
@@ -3138,11 +3152,11 @@ def test_the_kics_staging_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> N
     subprocess.run(["git", "init", "-q", str(checkout)], check=True)
     subprocess.run(["git", "-C", str(checkout), "add", "README.md"], check=True)
 
-    result = _stage_dockerfiles(checkout, tmp_path)
+    result, github_env = _list_dockerfiles(checkout, tmp_path)
 
     assert result.returncode == 1
     assert "No tracked Dockerfile found; failing instead of scanning none." in result.stderr
-    assert not (checkout / "kics-dockerfiles").exists()
+    assert github_env == ""
 
 
 def test_npm_audit_retries_a_registry_operational_error() -> None:

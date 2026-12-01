@@ -614,7 +614,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      TRUFFLEHOG_IMAGE: "trufflesecurity/trufflehog:3.96.0@sha256:aa821cf4ace8861c7d096d83818cdf7bb9719028a52d37a52eaad44086a52577"
+      TRUFFLEHOG_IMAGE: "trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -627,12 +627,12 @@ jobs:
         with:
           images: ${{ env.TRUFFLEHOG_IMAGE }}
       - name: Run TruffleHog
-        # --exclude-detectors=lob: Lob's key-verification endpoint began
-        # accepting arbitrary strings, so with --only-verified every ordinary
-        # identifier in the repo — 1,500+ test function names — comes back
-        # Verified:true. Confirmed 2026-08-07 on both 3.95.2 and the 3.96.0
-        # bump (latest); re-check on the next version bump and drop the
-        # exclusion once upstream's Lob verifier discriminates again.
+        # Every detector runs. 3.95.2 and 3.96.0 needed --exclude-detectors=lob:
+        # Lob's key-verification endpoint accepted arbitrary strings, so 1,500+
+        # test function names came back Verified:true. 3.97.0 tightened the Lob
+        # pattern and its 403 handling (trufflehog#5188), and 3.100.1 with
+        # --no-verification --include-detectors=lob finds no Lob candidate at
+        # all in this tree (2026-12-01), so there is nothing left to verify.
         #
         # Retry semantics: TruffleHog exits 183 when verified secrets are
         # found under --fail — a real finding, failed immediately and never
@@ -646,7 +646,7 @@ jobs:
             set +e
             docker run --rm -v "$PWD":/repo \
               "$TRUFFLEHOG_IMAGE" \
-              filesystem /repo --only-verified --fail --exclude-detectors=lob \
+              filesystem /repo --only-verified --fail \
               --json > trufflehog-report.json 2>&1
             rc=$?
             set -e
@@ -716,7 +716,7 @@ jobs:
       # Tag and manifest-list digest, so a re-pushed tag cannot change what this
       # gate runs; the monthly deps scan reports when the tag's digest moves.
       # A literal: the env context is not available to jobs.<id>.container.
-      image: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+      image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -745,7 +745,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      CHECKOV_IMAGE: "bridgecrew/checkov:3.2.524@sha256:ff2470bec6ba7b4c8dbd8992940ea02b250e9138bee538b4aa50d4641aecf9a7"
+      CHECKOV_IMAGE: "bridgecrew/checkov:3.4.12@sha256:a1953c4c33200d97bc71f740048cae5a5afa8a38fdd8f8fb82842e1e3071e3fb"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -777,7 +777,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      KICS_IMAGE: "checkmarx/kics:v2.1.20@sha256:3e5a268eb8adda2e5a483c9359ddfc4cd520ab856a7076dc0b1d8784a37e2602"
+      KICS_IMAGE: "checkmarx/kics:v2.2.1@sha256:49ccc54b6ae7f5d5fc95e96f8f95c18c57f3bba047ab611a03d80792bdff6757"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -806,31 +806,37 @@ jobs:
         uses: ./.github/actions/docker-pull-with-retry
         with:
           images: ${{ env.KICS_IMAGE }}
-      - name: Stage every tracked Dockerfile for KICS
-        # KICS picks a file's parser by its extension (v2.1.20,
-        # pkg/utils/get_extension.go): a file is a Dockerfile only when it is
-        # named Dockerfile, ends in .dockerfile, .ubi8 or .debian, or has no
-        # extension and starts with FROM. Dockerfile.service (the six service
-        # images), Dockerfile.dev and Dockerfile.dashboard end in extensions it
-        # does not know, so it skips them wherever it scans, and cdk.out holds
-        # only the container Lambdas' files named Dockerfile. Copy every
-        # tracked Dockerfile (the files lint:hadolint:dockerfile lints) to
-        # kics-dockerfiles/<path>.dockerfile, which KICS reads as a Dockerfile
-        # and whose report path names the original.
+      - name: List every tracked Dockerfile for KICS
+        # KICS v2.2 reads a file as a Dockerfile when its name is Dockerfile or
+        # starts with "Dockerfile." (v2.2.1 pkg/utils/get_extension.go,
+        # isDockerfileExtension), so Dockerfile.service (the six service
+        # images), Dockerfile.dev and Dockerfile.dashboard are scanned where
+        # they are. KICS v2.1 read only Dockerfile and *.dockerfile names, and
+        # this job used to scan renamed copies of them. cdk.out holds only the
+        # container Lambdas' Dockerfiles, so every tracked Dockerfile (the
+        # files lint:hadolint:dockerfile lints) is passed to the scan by path.
+        # -p is comma-separated and GITHUB_ENV is line-based, so a path holding
+        # a comma or a newline fails the step instead of being split in two or
+        # ending the env line early.
         run: |
           set -euo pipefail
           git ls-files -z -- ':(glob)**/Dockerfile*' > "${RUNNER_TEMP}/kics-dockerfiles"
-          staged=0
+          paths=""
           while IFS= read -r -d '' path; do
-            mkdir -p "kics-dockerfiles/$(dirname "$path")"
-            cp -- "$path" "kics-dockerfiles/$path.dockerfile"
-            echo "Staged $path as kics-dockerfiles/$path.dockerfile"
-            staged=$((staged + 1))
+            case "$path" in
+              *,* | *$'\n'*)
+                echo "Cannot pass ${path} to KICS: -p splits on commas and GITHUB_ENV on newlines." >&2
+                exit 1
+                ;;
+            esac
+            paths="${paths:+${paths},}${path}"
+            echo "Scanning ${path}"
           done < "${RUNNER_TEMP}/kics-dockerfiles"
-          if [ "$staged" -eq 0 ]; then
+          if [ -z "$paths" ]; then
             echo "No tracked Dockerfile found; failing instead of scanning none." >&2
             exit 1
           fi
+          echo "KICS_DOCKERFILES=${paths}" >> "${GITHUB_ENV}"
       - name: Run KICS
         # KICS fails only on the severities --fail-on lists, and the flag
         # replaces the fail-on list in .kics.yaml, so both name critical and
@@ -838,7 +844,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/repo -w /repo \
             "$KICS_IMAGE" \
-            scan -p cdk.out,kics-dockerfiles -o . \
+            scan -p "cdk.out,${KICS_DOCKERFILES}" -o . \
             --report-formats json,html \
             --output-name kics-report \
             --config .github/config/.kics.yaml --fail-on critical,high

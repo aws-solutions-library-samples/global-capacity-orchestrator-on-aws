@@ -306,8 +306,9 @@ the images never exercise, and every image is rebuilt on a security epoch that
 picks up the OS patches regardless (see the *Base-image security epochs* row
 under [What it checks](#what-it-checks)).
 KICS fails only on the severities `--fail-on` lists, and the flag replaces the `fail-on` list in `.github/config/.kics.yaml`, so both name `critical` and `high`; the job used to pass `--fail-on high`, which let a CRITICAL finding through.
-KICS scans `cdk.out` and a copy of every tracked Dockerfile, staged as `kics-dockerfiles/<path>.dockerfile`.
-It reads a file as a Dockerfile by its name alone (`Dockerfile`, a name ending in `.dockerfile`, `.ubi8` or `.debian`, or a name without an extension on a file that starts with `FROM` after any comments), so it never scanned `dockerfiles/Dockerfile.service`, `Dockerfile.dev` or `Dockerfile.dashboard`, and `cdk.out` holds only the container Lambdas' Dockerfiles.
+KICS scans `cdk.out` and every tracked Dockerfile in place: the job lists them with `git ls-files` and passes them to `-p`, failing on a path that holds a comma or a newline, which `-p` and `GITHUB_ENV` cannot carry.
+KICS v2.2 reads a file named `Dockerfile` or starting with `Dockerfile.` as a Dockerfile, so it scans `dockerfiles/Dockerfile.service`, `Dockerfile.dev` and `Dockerfile.dashboard` by their own paths.
+KICS v2.1 read only `Dockerfile` and `*.dockerfile` names (and `.ubi8`, `.debian` or extensionless files that start with `FROM`), so the job used to scan copies staged as `kics-dockerfiles/<path>.dockerfile`, and `cdk.out` holds only the container Lambdas' Dockerfiles.
 
 Trivy's floor applies to a pull request only when the pull request changes an
 image input: a Dockerfile or `.dockerignore`, a dependency manifest or lock

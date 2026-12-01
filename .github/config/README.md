@@ -50,8 +50,8 @@ KICS IaC scan settings — severity threshold, excluded query IDs, and output.
 
 - **Used by:** `security:kics:iac` in `.github/workflows/security.yml`
   via `kics scan --config .github/config/.kics.yaml`, which scans `cdk.out`
-  and a copy of every tracked Dockerfile under a name KICS reads as one
-  (`kics-dockerfiles/<path>.dockerfile`).
+  and every tracked Dockerfile by its own path (KICS v2.2 reads
+  `Dockerfile.*` names as Dockerfiles).
 - The job's `--fail-on critical,high` must list the same severities as
   `fail-on` here: a flag on the command line replaces the file's list.
 
