@@ -486,7 +486,7 @@ the newest Valkey major ``elasticache describe-cache-engine-versions`` lists.
 # analytics stack, the regional stack, the global stack, and the tests import
 # from a single source of truth.
 
-EMR_SERVERLESS_RELEASE_LABEL = "emr-spark-8.1.0"
+EMR_SERVERLESS_RELEASE_LABEL = "emr-spark-8.2.0"
 """EMR Serverless Spark release label used for ``emrserverless.CfnApplication``.
 
 Pinned to a stable Spark release so analytics workloads get a reproducible
@@ -496,8 +496,12 @@ newer EMR release is validated against the studio notebooks.
 Two label families are valid for the ``SPARK`` application this pins: the
 classic ``emr-N.x.y`` line (Spark 3; ``emr-7.14.0`` was the last pin on it)
 and the AWS runtime for Apache Spark line, ``emr-spark-N.x.y`` (Spark 4;
-``emr-spark-8.0.0`` GA, then ``8.1.0``), which is the current major and the
-one pinned here. The monthly dependency scan ranks both families by version
+``emr-spark-8.0.0`` GA, then ``8.1.0`` and ``8.2.0``), which is the current
+major and the one pinned here. ``emr-spark-8.2.0`` (Spark 4.1.3, Iceberg,
+Delta and Hudi unchanged from ``8.1.0``) runs every job and session with the
+``balanced`` scaling profile unless it sets
+``spark.emr-serverless.scalingProfile``; earlier labels ran with Spark's
+dynamic-allocation defaults (``performance-optimized``). The monthly dependency scan ranks both families by version
 and reports the newer one, so a future major shows up as "new major
 available". Moving between families is a Spark major-version change for
 every notebook that runs on the application; the repository ships no Spark
