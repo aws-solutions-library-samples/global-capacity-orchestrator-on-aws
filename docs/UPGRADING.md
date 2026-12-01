@@ -81,6 +81,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
   - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
   - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
+  - [Kueue 0.21.0 and its stored-version check](#kueue-0210-and-its-stored-version-check)
 
 ## How an upgrade works
 
@@ -2147,3 +2148,30 @@ With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` 
 - **If another tool manages these CRDs,** for example a separate `prometheus-operator-crds` release or an Argo CD application, the installer's forced apply takes their fields back to v0.95.2 on every deploy; keep that tool on v0.95.2 or leave the CRDs to GCO.
 - **Turning cluster observability off still leaves the CRDs in place.**
   `helm uninstall` removes the release and its Prometheus, Alertmanager and monitor objects, and the CRDs, with any custom resources of your own, stay as before.
+
+### Kueue 0.21.0 and its stored-version check
+
+Since the release after v9.5.0.
+
+The Kueue chart moves from 0.20.4 to 0.21.0, which removes the `v1beta1` API from Kueue's CRDs.
+GCO's manifests and examples use `v1beta2` only, the manager configuration the chart renders with GCO's values is the same as 0.20.4's (`config.kueue.x-k8s.io/v1beta2`), and GCO sets none of the feature gates 0.21.0 removes.
+
+- **The deploy checks the Kueue CRDs before it upgrades the chart.**
+  The chart ships its CRDs as templates, so the upgrade updates them, and the API server rejects a CRD update while the CRD's `status.storedVersions` still lists a version the update leaves out.
+  Before the upgrade, the helm installer reads `status.storedVersions` of every `kueue.x-k8s.io` CRD on the cluster, in one kubectl call.
+  `v1beta2` has been Kueue's storage version since 0.16.0, and GCO has shipped Kueue 0.17.1 or later since its first public release, so on a cluster whose Kueue CRDs GCO created they list only `v1beta2` and nothing else happens.
+- **CRDs that still list `v1beta1` are migrated first.**
+  That is a cluster whose Kueue CRDs were created by Kueue 0.15 or earlier.
+  For each such CRD the installer writes every object back unchanged through `v1beta2`, which makes the API server store it at `v1beta2`, and then sets `status.storedVersions` to `["v1beta2"]`.
+  This is what Kueue's release notes ask for before the upgrade: upstream's `hack/migrate-to-v1beta2.sh` with `--patch-type=apiVersion`, then removing `v1beta1` from `storedVersions`.
+  The objects' content does not change, and an object already stored at `v1beta2` is not written again.
+  The running 0.20.4 controller converts the old objects, so it must be up; the deploy log names each CRD it migrates.
+- **How long it takes.**
+  kubectl sends one request per object, in calls of up to 100 objects of one namespace, and the step stops after 90 seconds so the chart upgrade keeps its full time in the same Lambda invocation.
+  A CRD it finished keeps its trimmed `storedVersions`; a CRD it did not finish keeps `v1beta1` listed and is started over on the state machine's next attempt (up to four more).
+  Workloads are usually the only large set; a cluster with more of them than one attempt gets through (several thousand) needs the manual migration below.
+- **If the migration fails, the chart is not upgraded.**
+  The deploy fails with `kueue stored-version migration did not finish, so the upgrade was not attempted`, naming each CRD and up to five object errors, and Kueue keeps running 0.20.4.
+  An object the conversion webhook or a validating webhook rejects has to be fixed or deleted (`kubectl delete workload <name> -n <namespace>` for a finished Workload); then deploy again, and the step finishes what is left.
+  To migrate by hand instead, run upstream's script from the 0.21.0 tag with `--kubectl-get-api-version=v1beta2` (0.20.x no longer serves `v1beta1`), check that it reports no failures, and remove `v1beta1` from each CRD it migrated: `kubectl patch crd <name> --subresource=status --type=merge -p '{"status":{"storedVersions":["v1beta2"]}}'`.
+  `kubectl get crd -o custom-columns=NAME:.metadata.name,STORED:.status.storedVersions | grep kueue` shows what is left.
