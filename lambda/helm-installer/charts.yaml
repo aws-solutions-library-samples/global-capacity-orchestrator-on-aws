@@ -1232,8 +1232,20 @@ charts:
       # templates in Trainer 2.x, so install AND upgrade keep them current
       # (no crds/-directory install-only gap). JobSet's own CRD still ships
       # from the subchart's crds/ directory (install-time only).
+      #
+      # keep: false restores the 2.3.0 disable behavior. Trainer 2.4.0
+      # annotates its CRDs helm.sh/resource-policy: keep by default
+      # (crds.keep, kubeflow/trainer#4122), so `helm uninstall` would leave
+      # the CRDs and every TrainJob, TrainingRuntime, ClusterTrainingRuntime
+      # and OptimizationJob behind with no controller, and the JobSets the
+      # TrainJobs own would keep their pods (and GPU nodes) running. With
+      # keep off, disabling the chart (cdk.json helm.kubeflow_trainer.enabled:
+      # false) deletes the CRDs and with them every Trainer object in the
+      # cluster, as uninstalling 2.3.0 did. No Trainer 2.4.0 controller adds
+      # a finalizer, so the CRD deletion cannot wedge.
       crds:
         enabled: true
+        keep: false
       jobset:
         install: true
         # Let cert-manager own the JobSet webhook certificate instead of the

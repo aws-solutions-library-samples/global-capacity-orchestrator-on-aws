@@ -239,6 +239,15 @@ class TestKubeflowTrainerChartEntry:
         assert values["crds"]["enabled"] is True
         assert values["jobset"]["install"] is True
 
+    def test_crds_are_deleted_with_the_release(self, charts):
+        """Disabling the trainer removes its CRDs and objects, as 2.3.0 did.
+
+        Trainer 2.4.0 defaults ``crds.keep`` to true, which annotates the
+        CRDs ``helm.sh/resource-policy: keep``: ``helm uninstall`` would
+        leave the CRDs, every TrainJob and the JobSets they own (with their
+        pods) behind with no controller."""
+        assert charts["kubeflow-trainer"]["values"]["crds"]["keep"] is False
+
     def test_jobset_webhook_cert_is_owned_by_cert_manager(self, charts):
         """Live incident pin: without this, the SECOND deploy fails.
 
@@ -615,8 +624,9 @@ class TestHelmInstallerConvergence:
         mock_install.assert_not_called()
 
     def test_trainer_is_not_a_finalizer_purge_chart(self, helm_handler):
-        """Trainer v2.3.0 never ADDS its resource-in-use finalizer (verified
-        against upstream source: controllers only remove it, legacy cleanup),
-        so uninstall needs no kueue-style pre-purge. If a future bump starts
-        attaching finalizers, add the API group and delete this pin."""
+        """Trainer v2.4.0 never ADDS its resource-in-use finalizer (verified
+        against upstream source: controllers only remove it, legacy cleanup,
+        and the new OptimizationJob controller adds none), so uninstall needs
+        no kueue-style pre-purge. If a future bump starts attaching
+        finalizers, add the API group and delete this pin."""
         assert "kubeflow-trainer" not in helm_handler.CHART_CUSTOM_RESOURCE_API_GROUPS
