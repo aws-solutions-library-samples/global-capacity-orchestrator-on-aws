@@ -586,7 +586,10 @@ a Dockerfile `FROM`, or a manifest image — Dependabot never sees it. The month
 **Bedrock default model** check reads each managed `cdk.json` context value and
 flags a newer release **in the same model family**—a future global Claude Opus,
 OpenAI GPT, or Moonshot AI Kimi release, never a jump to a different scope,
-tier, or provider (that is a choice, not drift). The generation keys
+tier, or provider (that is a choice, not drift).
+The family is read from the profile id, so a tier is a different family only when Bedrock spells it into the id (`nova-pro` against `nova-lite`).
+`global.moonshotai.kimi-k3.1` is therefore reported against the `kimi-k3` default: Bedrock's own metadata calls it Kimi K3.1 (the `get-foundation-model` model name and the profile name "Global Moonshot AI Kimi K3.1"), and only its model card adds the "Pro - Highspeed" tier and the higher price.
+Check the model card's tier and price before adopting a flagged release. The generation keys
 (`mission_default_model_id`, `capacity_advisor_default_model_id`) and Autopilot
 session keys (`claude_code_default_model_id`, `codex_default_model_id`,
 `opencode_default_model_id`) compare against system-defined inference profiles

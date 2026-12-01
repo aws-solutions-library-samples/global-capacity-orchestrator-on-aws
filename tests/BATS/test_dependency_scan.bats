@@ -2261,6 +2261,21 @@ EOF
     [ "$c" = "$d" ]
 }
 
+@test "bedrock_model_family: a tier is a new family only when the profile id names it" {
+    # Bedrock names global.moonshotai.kimi-k3.1 "Kimi K3.1" in its own metadata
+    # (get-foundation-model, the inference profile name); only the model card
+    # adds "Pro - Highspeed". The id carries no tier word, so K3.1 stays a newer
+    # release of the Kimi K3 default, while a tier spelled into an id, like
+    # nova-pro against nova-lite, is a different family.
+    k3="$(bedrock_model_family "global.moonshotai.kimi-k3")"
+    k31="$(bedrock_model_family "global.moonshotai.kimi-k3.1")"
+    tiered="$(bedrock_model_family "global.moonshotai.kimi-k3.1-pro-highspeed")"
+    [ "$k31" = "$k3" ]
+    [ "$(compare_bedrock_model "global.moonshotai.kimi-k3" "global.moonshotai.kimi-k3.1")" = "newer" ]
+    [ "$tiered" = "global.moonshotai.kimi-pro-highspeed" ]
+    [ "$tiered" != "$k3" ]
+}
+
 @test "bedrock_model_family: a leading letter+digit token is a model name, not a marker" {
     # The marker rule only applies after the first name token: DeepSeek's r1
     # and v3 ARE the model names, so they must stay distinct families rather
