@@ -28,6 +28,9 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
 1. Applies base Kubernetes manifests.
 2. Loads default chart configs from `charts.yaml` and merges property overrides.
 3. Runs one `helm upgrade --install` task per chart.
+   Two tasks first apply CRDs the installer pins, verifies and applies server-side itself.
+   The AWS Load Balancer Controller's task applies the Gateway API CRDs, which its chart does not ship.
+   kube-prometheus-stack's task applies the Prometheus Operator CRDs and waits until they are Established, because Helm installs a chart's `crds/` only on a first install; Helm then runs with `--skip-crds` (`skip_crds: true` in `charts.yaml`), and `handler.py` pins the bundles to the chart version.
 4. Applies post-Helm (CRD-dependent) manifests and registers the regional ALB.
 
 ### Delete

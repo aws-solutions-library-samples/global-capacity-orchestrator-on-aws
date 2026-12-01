@@ -942,7 +942,7 @@ charts:
   # amd64 nodeSelector) are driven by GCORegionalStack,
   # so the default here is enabled: false — mirroring kube-prometheus-stack.
   # Must install AFTER kube-prometheus-stack: the ServiceMonitor below needs
-  # the Prometheus Operator CRDs that chart applies.
+  # the Prometheus Operator CRDs the installer applies in that chart's task.
   # Access is via `gco monitoring open --service opencost` or
   # `gco costs dashboard` (kubectl port-forward over the PRIVATE EKS
   # endpoint); there is no public endpoint. See docs/COST_MONITORING.md.

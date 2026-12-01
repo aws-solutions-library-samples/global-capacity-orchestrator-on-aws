@@ -80,6 +80,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [HyperPod on EKS 1.37](#hyperpod-on-eks-137)
   - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
   - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
+  - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
 
 ## How an upgrade works
 
@@ -2116,3 +2117,33 @@ Since the release after v9.5.0.
 - **Your own MCP configs keep what you put in them.**
   If you copied the old `npx -y mcp-deepwiki@latest` entry into `~/.kiro/settings/mcp.json` or another client, replace it with the URL from [gco_mcp/README.md](../gco_mcp/README.md#recommended-companion-mcp-servers).
   A host without outbound HTTPS to `mcp.deepwiki.com` sees the companion fail to connect; the rest of the session is unaffected, and `--no-companions` leaves every companion out.
+
+### kube-prometheus-stack 94 and the Prometheus Operator CRDs
+
+Since the release after v9.5.0.
+
+With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` chart moves from 92.17.0 to 94.3.0, and the next deploy upgrades the release in place in the `monitoring` namespace.
+
+- **The helm installer upgrades the Prometheus Operator CRDs before the chart.**
+  Helm installs a chart's `crds/` directory only on a first install, so until now a running deployment kept the CRDs of the chart it was first deployed with through every later chart bump.
+  The installer now downloads the ten CRD files of Prometheus Operator v0.95.2, the Operator release chart 94.3.0 ships, from the Operator's `v0.95.2` tag (the files the chart's upgrade notes apply), and checks each file's size, SHA-256 and `operator.prometheus.io/version` annotation.
+  It applies them server-side with the `gco-helm-installer` field manager and `--force-conflicts`, taking over the fields Helm set on the first install, and waits until they report `Established`.
+  Only then does it run `helm upgrade --install --skip-crds`, so Helm no longer touches the chart's `crds/`, and a new cluster gets its CRDs the same way.
+  If a download, a check or the apply fails, the chart's task fails before Helm runs and the state machine retries it; the release keeps running its earlier version meanwhile.
+  Release validation now also requires `operator.prometheus.io/version: 0.95.2` and `Established=True` on all ten live CRDs.
+- **Component versions.**
+  Prometheus Operator and its config reloader v0.94.2 → v0.95.2, Prometheus v3.15.1 → v3.16.0, Alertmanager v0.34.2 → v0.35.1, Grafana 13.3.0 → 13.3.2 (dashboard sidecar 2.14.1 → 2.14.3), node-exporter 1.12.1 → 1.13.1 and kube-webhook-certgen 1.11.0 → 1.11.1; kube-state-metrics stays on 2.20.0, so the dashboards' `kube_*` series do not change.
+- **Pods that restart once.**
+  The operator Deployment, the Prometheus and Alertmanager StatefulSets (the operator rolls them onto the new images and keeps their volumes) and the node-exporter DaemonSet roll.
+  Grafana restarts with the `Recreate` strategy GCO sets, so the UI is unavailable for the restart; its database and dashboards stay on its volume, and the chart keeps the admin password the `kube-prometheus-stack-grafana` Secret holds.
+  node-exporter now runs with the chart's restrictive container security context (no privilege escalation, all capabilities dropped, `RuntimeDefault` seccomp) and 5-second probe timeouts; its host mounts and collectors are unchanged.
+  Alertmanager no longer mounts a service account token: neither it nor its config reloader calls the Kubernetes API, and GCO adds no containers to its pods.
+  The standalone admission webhook Deployment, the other component that drops its token, is not enabled in GCO.
+- **Your own PrometheusRules, ServiceMonitors, PodMonitors, Probes and ScrapeConfigs need no change.**
+  Every CRD keeps the same served and storage version (`v1`, and `v1alpha1` for AlertmanagerConfig, PrometheusAgent and ScrapeConfig), so stored objects are read as before.
+  The v0.95 CRDs add fields (for example `extraScrapeMetrics`), and the Operator now rejects some AlertmanagerConfig objects it used to accept: PagerDuty keys that resolve to empty strings, duplicate time interval names, MS Teams v2 receivers without a webhook URL and Webex receivers without credentials ([v0.95.0 changes](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.95.0)).
+  If you create AlertmanagerConfig objects, check the operator's log after the deploy for rejected ones.
+  The operator's ClusterRole gains `alertmanagerconfigs/status` and no longer grants `delete` on pods.
+- **If another tool manages these CRDs,** for example a separate `prometheus-operator-crds` release or an Argo CD application, the installer's forced apply takes their fields back to v0.95.2 on every deploy; keep that tool on v0.95.2 or leave the CRDs to GCO.
+- **Turning cluster observability off still leaves the CRDs in place.**
+  `helm uninstall` removes the release and its Prometheus, Alertmanager and monitor objects, and the CRDs, with any custom resources of your own, stay as before.
