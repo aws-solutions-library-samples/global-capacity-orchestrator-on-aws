@@ -522,12 +522,12 @@ To act on the report:
 
 **Python 3.15 is held (2026-12).**
 The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14; every other compiled package in the lock has 3.15 wheels at its latest release.
-`.python-version`, `LAMBDA_PYTHON_RUNTIME` and the `python:3.14.x-slim` images stay on 3.14 until a `cel-expr-python` release ships 3.15 wheels.
+`.python-version`, `LAMBDA_PYTHON_RUNTIME` and the Python base images stay on the 3.14 series until a `cel-expr-python` release ships 3.15 wheels.
 
 Charts and images held back, re-checked 2026-11-30:
 
 - `kube-prometheus-stack` stays on 92.x: 93.x moves the Prometheus Operator to v0.95 and its CRDs, which the chart ships in `crds/`, so Helm never upgrades them on a running cluster.
-  Take the major once the helm installer applies the chart's CRDs before the upgrade (the chart's own `crds.upgradeJob` pulls `busybox:latest` and an unpinned `kubectl`).
+  Take the major once the helm installer applies the chart's CRDs before the upgrade (the chart's own `crds.upgradeJob` pulls an unpinned BusyBox and an unpinned `kubectl`).
 - `kueue` stays on 0.20.x: 0.21.0 removes `v1beta1` from its CRDs, and the CRD update is rejected on any cluster whose Kueue CRDs still list `v1beta1` in `status.storedVersions`.
   Take it once the installer migrates the stored objects and clears `v1beta1` (upstream `hack/migrate-to-v1beta2.sh`) before the upgrade.
 - `nvcr.io/nvidia/k8s/dcgm-exporter` stays on 4.8.4: 4.9.0 renames 23 DCGM 4.7-deprecated fields and changes their units, which `50-dcgm-exporter.yaml`'s counter file and the GPU dashboard use under the 4.8 names.
