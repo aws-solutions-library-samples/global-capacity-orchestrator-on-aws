@@ -755,8 +755,10 @@ for minor in sorted(pins, key=minor_key):
 # ``/aws/service/sagemaker-hyperpod/ami/x86_64`` (one
 # ``eks-<minor>-amazon-linux-{2,2023}/latest/ami-id`` leaf per minor; the
 # Slurm leaves are ignored). HyperPod picks each node's AMI from the cluster's
-# minor at CreateCluster, so this list is what HyperPod supports — the docs
-# page lags it. IAM: ``ssm:GetParametersByPath``. Fails (non-zero, nothing
+# minor at CreateCluster, so a minor missing here cannot run HyperPod nodes.
+# A minor listed here (or on the docs page) can still be one CreateCluster
+# refuses, which is why the callers cap it at HYPERPOD_CREATE_CLUSTER_NEWEST_K8S.
+# IAM: ``ssm:GetParametersByPath``. Fails (non-zero, nothing
 # printed) when the tree cannot be read, parsed, or names no EKS minor.
 list_hyperpod_eks_minors() {
   local region="${1:-us-east-1}" names

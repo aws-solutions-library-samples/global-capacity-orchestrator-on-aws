@@ -177,12 +177,13 @@ unsupported minor has to wait for HyperPod to add it. The preflight's
 **The tree can list a minor before `CreateCluster` accepts it.** On
 2026-11-23 it carried `eks-1.37` while `CreateCluster` refused 1.37 an hour
 into a deploy ("Specified EKS cluster version is not supported. Supported
-versions are 1.29, ..., 1.36"). No API lists the minors `CreateCluster`
+versions are 1.29, ..., 1.36"). The docs can too: on 2026-12-01 the
+[EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html)
+page listed 1.31 through 1.37, and `CreateCluster` in us-east-1 refused 1.37
+the same way. No API lists the minors `CreateCluster`
 accepts and it has no dry run, so the check also fails a minor above
-`HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.37),
-the newest minor a release run has created a HyperPod cluster at.
-The pin moved from 1.36 to 1.37 on 2026-12-01, when the [HyperPod EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html) began listing 1.31 through 1.37; the release run of that change creates its HyperPod cluster at 1.37, so a HyperPod Region can run `cdk.json`'s minor again.
-The monthly
+`HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.36),
+the newest minor a release run has created a HyperPod cluster at. The monthly
 dependency scan reports when the tree reaches past it; the pin moves after a
 release run at the newer minor succeeds. A deploy that fails this way anyway
 prints the fix under `Likely cause:`.
@@ -338,12 +339,10 @@ group at its target count and its instance `Running`, a Job submitted through
 the GCO API to the `gco-hyperpod` queue and requesting one GPU completes, and
 the jobs API's placement report puts its pod on a `hyperpod` node. The account
 preflight runs first, and the final inventory counts HyperPod clusters as a
-residual category so one left behind fails the run. `cdk.json` ships
-the newest EKS minor, and while HyperPod's node AMI or `CreateCluster` trails it
-the run passes
+residual category so one left behind fails the run. Because `cdk.json` ships
+the newest EKS minor and HyperPod's node AMI trails it, the run passes
 `gco release validate --kubernetes-version <minor>` with the newest minor the
-AMI tree carries, capped at `HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` (1.37 and
-`cdk.json`'s minor since 2026-12-01, so no flag is needed): the clusters deploy at that minor (the same `kubernetes_version`
+AMI tree carries: the clusters deploy at that minor (the same `kubernetes_version`
 CDK context a deployment sets in `cdk.json`), the preflight checks it, the
 `topology` action verifies it, and it is part of the resume identity. See
 [LIVE_RELEASE_VALIDATION.md](LIVE_RELEASE_VALIDATION.md).

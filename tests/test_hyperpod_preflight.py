@@ -631,28 +631,11 @@ def test_kubernetes_version_one_minor_above_without_an_ami_says_keep_cdk_json(
     assert "deploy the cluster at a supported minor (cdk.json kubernetes_version" in check.detail
 
 
-def test_kubernetes_version_at_the_create_cluster_ceiling_reads_the_ami_tree(
-    clients: _Clients,
-) -> None:
-    """cdk.json's 1.37 is within the pinned ceiling, so the AMI tree alone decides."""
-    _expect_ami_tree(clients, [_ami_parameter(minor) for minor in (*_AMI_MINORS, "1.37")])
-    _expect_happy_path(clients, eks_status=None)
-    report = _run(clients, _config(), kubernetes_version="1.37", ami_tree=False)
-    assert _by_name(report, "kubernetes-version") == [
-        pf.Check(
-            "kubernetes-version",
-            pf.PASS,
-            "EKS 1.37 (cdk.json kubernetes_version): HyperPod publishes a node AMI (newest 1.37)",
-        )
-    ]
-
-
 def test_create_cluster_ceiling_is_the_newest_minor_a_release_run_created_hyperpod_at() -> None:
-    """1.37: HyperPod's EKS prerequisites list 1.31-1.37 (2026-12); CreateCluster refused it on 2026-11-23."""
-    assert pf.HYPERPOD_CREATE_CLUSTER_NEWEST_K8S == "1.37"
-    assert pf._above_create_cluster_ceiling("1.38")
+    """1.36: CreateCluster refused 1.37 on 2026-11-23 while the AMI tree already carried it."""
+    assert pf.HYPERPOD_CREATE_CLUSTER_NEWEST_K8S == "1.36"
+    assert pf._above_create_cluster_ceiling("1.37")
     assert pf._above_create_cluster_ceiling("2.0")
-    assert not pf._above_create_cluster_ceiling("1.37")
     assert not pf._above_create_cluster_ceiling("1.36")
     assert not pf._above_create_cluster_ceiling("1.9")  # numeric, not lexical
     # A minor that does not parse is the AMI-tree check's to report.
@@ -667,15 +650,9 @@ def test_create_cluster_ceiling_is_the_newest_minor_a_release_run_created_hyperp
     ],
 )
 def test_kubernetes_version_above_the_create_cluster_ceiling_fails_without_the_ami_tree(
-    clients: _Clients,
-    monkeypatch: pytest.MonkeyPatch,
-    eks_status: str | None,
-    eks_version: str | None,
-    source: str,
+    clients: _Clients, eks_status: str | None, eks_version: str | None, source: str
 ) -> None:
     """The AMI tree listed 1.37 before CreateCluster accepted it: the ceiling decides first."""
-    # The ceiling as it stood on 2026-11-23, so the case holds whatever the pin is now.
-    monkeypatch.setattr(pf, "HYPERPOD_CREATE_CLUSTER_NEWEST_K8S", "1.36")
     _expect_happy_path(clients, eks_status=eks_status, eks_version=eks_version)
     report = _run(clients, _config(), kubernetes_version="1.37", ami_tree=False)
     assert _by_name(report, "kubernetes-version") == [
@@ -694,9 +671,8 @@ def test_kubernetes_version_above_the_create_cluster_ceiling_fails_without_the_a
 
 
 def test_kubernetes_version_above_the_ceiling_on_a_running_cluster_waits_for_hyperpod(
-    clients: _Clients, monkeypatch: pytest.MonkeyPatch
+    clients: _Clients,
 ) -> None:
-    monkeypatch.setattr(pf, "HYPERPOD_CREATE_CLUSTER_NEWEST_K8S", "1.36")
     _expect_happy_path(clients, eks_version="1.37")
     report = _run(clients, _config(), kubernetes_version="1.37", ami_tree=False)
     [check] = _by_name(report, "kubernetes-version")

@@ -261,7 +261,10 @@ shipping a skew.
    surface reports the tree past that pin, raise the pin on a branch and run
    `gco release validate --kubernetes-version <minor>`: the run creates a
    HyperPod cluster, the only test of what `CreateCluster` accepts.
-   On 2026-12-01 the pin moved from 1.36 to 1.37, `cdk.json`'s minor, after the [HyperPod EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html) began listing 1.31 through 1.37; that change's release run deploys at 1.37, and the scan's two HyperPod **Version Consistency** rows clear until the next EKS minor.
+   The HyperPod docs do not settle it: on 2026-12-01 the
+   [EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html)
+   page listed 1.31 through 1.37, and a release run with the pin raised to
+   1.37 failed at `CreateCluster`, so the pin stayed at 1.36.
 4. Check whether the pinned `aws-cdk-lib` exposes
    `eks.KubernetesVersion.V1_<minor>`. The enum usually trails a new EKS minor
    by a release or two, and that is expected and harmless: `GCORegionalStack`
