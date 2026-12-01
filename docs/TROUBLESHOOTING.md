@@ -714,7 +714,7 @@ From v8.12.0 the inference monitor starts vLLM with `--model $(MODEL)`, but only
 ```bash
 gco inference delete my-llm -y
 # once it no longer shows in `gco inference list`:
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 \
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 \
   --extra-args=--model --extra-args Qwen/Qwen2.5-1.5B-Instruct
 ```
 

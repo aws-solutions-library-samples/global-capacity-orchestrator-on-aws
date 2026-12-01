@@ -321,7 +321,7 @@ The inference volume is separate from the `gco-shared-storage` volume that jobs 
 ```bash
 # Deploy vLLM serving a model (downloads from Hugging Face at startup)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 ```
@@ -352,7 +352,7 @@ gco models upload ./llama3-weights/ --name llama3-8b
 
 # Deploy with model sync from S3
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   --model-source $(gco models uri llama3-8b) \
   -e MODEL=/models/my-llm
@@ -446,9 +446,9 @@ GCO works with any containerized inference server. These frameworks have example
 
 | Framework | Image Example | Default Port | Health Path | Use Case |
 |-----------|--------------|-------------|-------------|----------|
-| [vLLM](https://docs.vllm.ai/en/latest/) ([example](../examples/inference-vllm.yaml)) | `vllm/vllm-openai:v0.32.0` | 8000 | `/health` | OpenAI-compatible LLM serving |
+| [vLLM](https://docs.vllm.ai/en/latest/) ([example](../examples/inference-vllm.yaml)) | `vllm/vllm-openai:v0.34.0` | 8000 | `/health` | OpenAI-compatible LLM serving |
 | [SGLang](https://docs.sglang.ai/) ([example](../examples/inference-sglang.yaml)) | `lmsysorg/sglang:v0.5.23` | 30000 | `/health` | High-throughput LLM serving with RadixAttention |
-| [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) ([example](../examples/inference-triton.yaml)) | `nvcr.io/nvidia/tritonserver:26.09-py3` | 8000 | `/v2/health/ready` | Multi-framework model serving |
+| [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) ([example](../examples/inference-triton.yaml)) | `nvcr.io/nvidia/tritonserver:26.11-py3` | 8000 | `/v2/health/ready` | Multi-framework model serving |
 
 `gco inference deploy --framework` accepts `vllm` and `sglang`. These two are
 the runtimes with a strict adapter contract: the persisted framework selects
@@ -482,7 +482,7 @@ has to be redeployed with `--framework sglang` or `vllm`.
 
 ```bash
 gco inference deploy vllm-qwen \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   -e MODEL=Qwen/Qwen2.5-1.5B-Instruct \
   --extra-args=--max-model-len --extra-args 4096
@@ -503,12 +503,13 @@ Each question is a `choice` (pick one named option), a `noul` (yes or no), or a
 probabilities and a `diagnostics` entry whose `label_mass` says how much of the
 model's probability went to the labels at all. The authenticated inference
 proxy forwards `POST` on this path (see
-[API.md → Allowed Upstream Paths](API.md#allowed-upstream-paths)); vLLM
-v0.32.0 has no other decision route.
+[API.md → Allowed Upstream Paths](API.md#allowed-upstream-paths)).
+vLLM v0.33.0 added a second route over the same read strategies, the OpenAI-compatible `POST /v1/decisions`, which the proxy does not forward, so use `/v1/systemone` through GCO.
+Since v0.34.0, `/v1/systemone` refuses a request that supplies its own chat template unless the server runs with `--trust-request-chat-template`.
 
 vLLM serves the endpoint only for architectures with a registered read
-strategy (in v0.32.0: `LiquidAI/d1-3B`, `Cloudflare/clef-omni`,
-DiffusionGemma, and the Qwen3 / Qwen3.5 families), and generation models need
+strategy (in v0.34.0: `LiquidAI/d1-3B`, `Cloudflare/clef-omni`, ClefFlash,
+D3, DiffusionGemma, Gemma 4, and the Qwen3 / Qwen3.5 families), and generation models need
 `--logprobs-mode raw_logprobs` or `processed_logprobs`. Without either, the
 server starts normally but `/v1/systemone` answers that the model does not
 support it. `LiquidAI/d1-3B` is a 3B vision-language decision model (about
@@ -517,7 +518,7 @@ GPU:
 
 ```bash
 gco inference deploy d1-decisions \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   -e MODEL=LiquidAI/d1-3B \
   --extra-args=--logprobs-mode --extra-args raw_logprobs \
@@ -633,7 +634,7 @@ which runs on the defaults.
 gco models upload ./triton-repo --name triton-repo
 
 gco inference deploy triton-models \
-  -i nvcr.io/nvidia/tritonserver:26.09-py3 \
+  -i nvcr.io/nvidia/tritonserver:26.11-py3 \
   --port 8000 \
   --health-path /v2/health/ready \
   --gpu-count 1 \
@@ -899,14 +900,14 @@ GPU-based scaling is handled through KEDA instead (see below), since GPU utiliza
 ```bash
 # Deploy with autoscaling enabled
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --replicas 2 --gpu-count 1 \
   --min-replicas 1 --max-replicas 8 \
   --autoscale-metric cpu:70 --autoscale-metric memory:80
 
 # Scale on GPU utilization (routed through KEDA + CloudWatch)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --replicas 2 --gpu-count 1 \
   --min-replicas 1 --max-replicas 8 \
   --autoscale-metric gpu:60
@@ -941,7 +942,7 @@ KEDA is a mandatory cluster component, and the KEDA operator's IAM role is grant
 
 ```bash
 # Triggers a rolling update in all target regions
-gco inference update-image my-llm -i vllm/vllm-openai:v0.32.0
+gco inference update-image my-llm -i vllm/vllm-openai:v0.34.0
 ```
 
 ### Stop and Start
@@ -996,10 +997,10 @@ The primary deployment continues serving most traffic while the canary receives 
 
 ```bash
 # Start a canary: 10% traffic to the candidate image; 90% stays on the current primary
-gco inference canary my-llm -i vllm/vllm-openai:v0.32.0 --weight 10
+gco inference canary my-llm -i vllm/vllm-openai:v0.34.0 --weight 10
 
 # Increase canary traffic to 25%
-gco inference canary my-llm -i vllm/vllm-openai:v0.32.0 --weight 25
+gco inference canary my-llm -i vllm/vllm-openai:v0.34.0 --weight 25
 
 # Happy with the canary? Promote it to primary (100% traffic)
 gco inference promote my-llm -y
@@ -1025,16 +1026,16 @@ Use spot instances to reduce inference serving costs. Spot GPU instances can be 
 
 ```bash
 # Unpinned (the default): Spot when available, On-Demand otherwise
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1
 
 # Pin to spot (no fallback)
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 --capacity-type spot
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 --capacity-type spot
 
 # Pin to on-demand (guaranteed availability)
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 --capacity-type on-demand
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 --capacity-type on-demand
 
 # Pin to the Region's SageMaker HyperPod nodes (cdk.json hyperpod)
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 --capacity-type hyperpod
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 --capacity-type hyperpod
 ```
 
 `--capacity-type` is a hard pin: the inference monitor turns `spot` / `on-demand` into a `karpenter.sh/capacity-type` node selector on the endpoint's Deployment, and `hyperpod` into a `gco.aws/capacity-provider=hyperpod` selector plus the toleration for the taint every [SageMaker HyperPod](HYPERPOD.md) node carries; the pods schedule only on nodes of that type.
@@ -1281,11 +1282,11 @@ In other partitions, callers choose an IAM-authenticated regional API directly a
 ```bash
 # Deploy to all Regions (recommended — ensures consistent availability)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0
+  -i vllm/vllm-openai:v0.34.0
 
 # Deploy to specific regions (use with caution — see note below)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   -r us-east-1 -r eu-west-1
 ```
 
@@ -1342,7 +1343,7 @@ gco inference status my-llm
   Endpoint: my-llm
   ------------------------------------------------------------
   State:     running
-  Image:     vllm/vllm-openai:v0.32.0
+  Image:     vllm/vllm-openai:v0.34.0
   Replicas:  2
   GPUs:      1
   Port:      8000
@@ -1420,7 +1421,7 @@ gco models upload ./llama3-weights/ --name llama3-8b
 
 # 3. Deploy the endpoint
 gco inference deploy vllm-llama3 \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   --model-source $(gco models uri llama3-8b) \
   -e MODEL=/models/vllm-llama3 \
@@ -1437,7 +1438,7 @@ gco inference invoke vllm-llama3 \
 gco inference scale vllm-llama3 --replicas 3
 
 # 7. Update to a new version
-gco inference update-image vllm-llama3 -i vllm/vllm-openai:v0.32.0
+gco inference update-image vllm-llama3 -i vllm/vllm-openai:v0.34.0
 
 # 8. Clean up
 gco inference delete vllm-llama3 -y

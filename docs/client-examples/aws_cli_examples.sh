@@ -147,7 +147,7 @@ GPU_MANIFEST_PAYLOAD=$(cat <<'EOF'
             "containers": [
               {
                 "name": "gpu-example",
-                "image": "nvidia/cuda:13.4.3-base-ubuntu24.04",
+                "image": "nvidia/cuda:13.5.0-base-ubuntu24.04",
                 "command": ["nvidia-smi"],
                 "resources": {"limits": {"nvidia.com/gpu": "1"}}
               }

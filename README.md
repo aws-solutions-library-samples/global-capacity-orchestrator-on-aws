@@ -185,7 +185,7 @@ gco jobs logs hello-gco -n gco-jobs -r us-east-1                    # read its o
 Serve a model from every Region with one command:
 
 ```bash
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 gco inference status my-llm                # rollout state in every Region
 gco inference invoke my-llm -p "Hello"     # an OpenAI-compatible completion
 gco inference scale my-llm --replicas 3    # scale it out
@@ -328,10 +328,10 @@ It records the endpoint in a global DynamoDB table, and the inference monitor in
 The Triton image doesn't start the server on its own, so its `--extra-args` run `tritonserver` against the model repository uploaded to the model registry:
 
 ```bash
-gco inference deploy vllm-qwen -i vllm/vllm-openai:v0.32.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
+gco inference deploy vllm-qwen -i vllm/vllm-openai:v0.34.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 gco inference deploy sglang-qwen -i lmsysorg/sglang:v0.5.23 --framework sglang --port 30000 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 gco models upload ./triton-repo --name triton-repo
-gco inference deploy triton-models -i nvcr.io/nvidia/tritonserver:26.09-py3 --health-path /v2/health/ready --gpu-count 1 \
+gco inference deploy triton-models -i nvcr.io/nvidia/tritonserver:26.11-py3 --health-path /v2/health/ready --gpu-count 1 \
   --model-source $(gco models uri triton-repo) --extra-args tritonserver --extra-args=--model-repository=/models/triton-models
 ```
 

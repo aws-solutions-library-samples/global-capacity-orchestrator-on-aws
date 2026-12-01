@@ -83,12 +83,13 @@ _STRUCTURED_DECISION_ROLES: dict[Framework, tuple[str, ...]] = {"vllm": ("baseli
 #: probabilities are real probabilities (``label_mass`` sums them), so every
 #: vLLM scenario starts the server this way.
 STRUCTURED_DECISION_LOGPROBS_MODE = "raw_logprobs"
-#: Model ids vLLM v0.32.0 registers a structured decision read strategy for:
-#: the Qwen3 / Qwen3.5 families, LiquidAI's d1 and Cloudflare's clef-omni
-#: (``READ_STRATEGIES`` in vllm/entrypoints/generate/structured_decisions/
-#: strategies.py, keyed by architecture). An id outside them would start
-#: normally and then answer ``/v1/systemone`` with "does not support", hours
-#: into a run, so the matrix refuses it up front.
+#: Model ids vLLM registers a structured decision read strategy for since
+#: v0.32.0: the Qwen3 / Qwen3.5 families, LiquidAI's d1 and Cloudflare's
+#: clef-omni (``READ_STRATEGIES``, keyed by architecture; in v0.34.0 it lives
+#: in vllm/entrypoints/openai/decisions/strategies.py and also registers
+#: ClefFlash, D3 and Gemma 4, which the matrix does not use). An id outside
+#: them would start normally and then answer ``/v1/systemone`` with "does not
+#: support", hours into a run, so the matrix refuses it up front.
 _STRUCTURED_DECISION_MODEL_RE = re.compile(r"(?i)(?:^|/)(?:qwen3|d1-|clef-omni)")
 #: One question of each type, over a state whose answers are unambiguous, so a
 #: served answer is checked for its shape and for the obvious label.

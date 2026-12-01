@@ -77,7 +77,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: train
-          image: public.ecr.aws/docker/library/python:3.14.9-slim
+          image: public.ecr.aws/docker/library/python:3.14.10-slim
           command: ["python", "-c", "print('hello from hyperpod')"]
           resources:
             limits:
