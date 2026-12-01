@@ -443,7 +443,7 @@ for info in pkgutil.walk_packages(root.__path__, root.__name__ + ".", onerror=la
         if path:
             routes.setdefault(path, set()).update(getattr(route, "methods", None) or ())
 from vllm.entrypoints.launchers.api_server import routers
-from vllm.entrypoints.generate.structured_decisions import strategies
+from vllm.entrypoints.openai.decisions import strategies
 print("ROUTES=" + json.dumps({p: sorted(m) for p, m in routes.items()}))
 print("DECISIONS=" + json.dumps({
     "registered": "register_structured_decisions_api_router"

@@ -114,8 +114,10 @@ TRITON_ECHO = {
     "model_name": TRITON_MODEL_NAME,
     "outputs": [{"name": "OUTPUT0", "datatype": "FP32", "shape": [3], "data": [1.0, 2.0, 3.0]}],
 }
-#: vLLM v0.32.0's /v1/systemone answer to the harness's three questions, in the
-#: shape vllm/entrypoints/generate/structured_decisions/question_types.py builds.
+#: vLLM's /v1/systemone answer to the harness's three questions, in the shape
+#: vllm/entrypoints/openai/decisions/question_types.py builds (v0.34.0; the
+#: module was vllm/entrypoints/generate/structured_decisions/ in v0.32.0, with
+#: the same answers).
 STRUCTURED_DECISION_RESPONSE: dict[str, Any] = {
     "id": "decision-1",
     "object": "structured_decision",
