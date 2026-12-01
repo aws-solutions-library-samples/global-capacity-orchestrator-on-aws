@@ -433,6 +433,97 @@ class TestApiVersionMismatch:
         assert (excinfo.value.status_code, excinfo.value.http_status) == (404, 404)
 
 
+# slurmrestd's answer for a path no loaded plugin serves (Slurm 26.11 http.c).
+_UNKNOWN_PATH_BODY = (
+    b"Unable to find requested URL endpoint. Please query the '/openapi/v3' endpoint "
+    b"or visit 'https://slurm.schedmd.com/rest_api.html' for the OpenAPI specification"
+)
+_ACCOUNTING_CALLS = [
+    pytest.param(lambda c: c.accounting_jobs({"users": "slurm"}), "jobs", id="jobs"),
+    pytest.param(lambda c: c.accounting_job(7), "job/7", id="job"),
+]
+
+
+class TestAccountingDisabled:
+    """Without accounting slurmrestd serves no ``/slurmdb/`` paths (plain-text 404).
+
+    The Slinky operator starts slurmrestd with only ``openapi/slurmctld`` on
+    a cluster without accounting; the client names that instead of passing
+    on a "non-JSON body" 502.
+    """
+
+    @pytest.mark.parametrize(("call", "suffix"), _ACCOUNTING_CALLS)
+    def test_an_unserved_slurmdb_path_with_a_live_ping_is_accounting_off(
+        self, client, restd, call, suffix
+    ):
+        restd.sequence(
+            httpx2.Response(404, content=_UNKNOWN_PATH_BODY),
+            httpx2.Response(200, json={"pings": [{"pinged": "UP"}]}),
+        )
+
+        with pytest.raises(slurm_client.SlurmAccountingDisabledError) as excinfo:
+            _run(call(client))
+
+        error = excinfo.value
+        assert (error.status_code, error.http_status, error.errors) == (404, 404, [])
+        assert error.detail == slurm_client.ACCOUNTING_DISABLED_DETAILS["slinky"]
+        assert "helm.slurm.accounting.enabled" in error.detail
+        assert isinstance(error.__cause__, SlurmApiError)
+        assert [r.url.path for r in restd.requests] == [
+            f"/slurmdb/v0.0.44/{suffix}",
+            "/slurm/v0.0.44/ping",
+        ]
+        exc = slurm_client.http_exception_for(error)
+        assert (exc.status_code, exc.detail) == (404, error.detail)
+
+    def test_the_pcs_remedy_names_the_pcs_setting(self, client, restd, monkeypatch):
+        monkeypatch.setattr(client.backend, "name", "pcs")
+        restd.sequence(
+            httpx2.Response(404, content=_UNKNOWN_PATH_BODY),
+            httpx2.Response(200, json={"pings": []}),
+        )
+
+        with pytest.raises(slurm_client.SlurmAccountingDisabledError) as excinfo:
+            _run(client.accounting_jobs({}))
+
+        assert excinfo.value.detail == slurm_client.ACCOUNTING_DISABLED_DETAILS["pcs"]
+        assert "pcs.managed.accounting.enabled" in excinfo.value.detail
+
+    def test_every_backend_has_a_remedy(self):
+        assert set(slurm_client.ACCOUNTING_DISABLED_DETAILS) == set(slurm_client.SLURM_BACKENDS)
+
+    def test_an_unserved_api_version_is_still_the_version_drift(self, client, restd):
+        restd.respond(404, content=b"Not Found")
+
+        with pytest.raises(SlurmUnavailableError) as excinfo:
+            _run(client.accounting_jobs({}))
+
+        assert excinfo.value.detail == slurm_client.API_VERSION_DETAIL.format(version="v0.0.44")
+        assert [r.url.path for r in restd.requests] == [
+            "/slurmdb/v0.0.44/jobs",
+            "/slurm/v0.0.44/ping",
+        ]
+
+    @pytest.mark.parametrize(
+        ("status", "body"),
+        [
+            (404, {"json": {"errors": [{"description": "Nothing found"}]}}),
+            (500, {"json": {"errors": [{"description": "Unable to contact slurmdbd"}]}}),
+            (500, {"content": b"oops"}),
+        ],
+        ids=["json-404-with-errors", "slurmdbd-down", "non-json-500"],
+    )
+    def test_other_slurmdb_failures_pass_through_without_a_ping(self, client, restd, status, body):
+        restd.respond(status, **body)
+
+        with pytest.raises(SlurmApiError) as excinfo:
+            _run(client.accounting_job(7))
+
+        assert not isinstance(excinfo.value, slurm_client.SlurmAccountingDisabledError)
+        assert excinfo.value.http_status == status
+        assert [r.url.path for r in restd.requests] == ["/slurmdb/v0.0.44/job/7"]
+
+
 class TestDecoding:
     def test_non_json_body_is_502(self, client, restd):
         restd.respond(200, content=b"<html>")

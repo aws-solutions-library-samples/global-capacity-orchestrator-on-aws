@@ -1999,6 +1999,7 @@ DELETE /api/v1/slurm/jobs/{job_id}?signal=SIGTERM
 The queue is slurmctld's live view: pending and running jobs plus jobs finished within `MinJobAge` (anything older is in [accounting](#accounting-history)).
 Each job summary carries `job_id`, `name`, `user`, `account`, `partition`, `state` (a list, as Slurm reports flags such as `["PENDING", "COMPLETING"]`), `state_reason`, `nodes`, `node_count`, `cpus`, `tres_requested`/`tres_allocated`, epoch `submit_time`/`start_time`/`end_time`, `time_limit_minutes`, `exit_code`, `comment`, `working_directory`, `standard_output` and `standard_error`.
 `GET /api/v1/slurm/jobs/{job_id}` returns one job under `job` with `source: slurmctld`; once slurmctld has forgotten a finished job (`MinJobAge`, ten minutes) the same summary comes from the accounting record with `source: slurmdbd` and the expanded output paths, so `gco slurm job` and `gco slurm output` keep working for finished jobs; `404` only when neither daemon knows the id.
+On a cluster without accounting slurmctld is the only record, so a job it has forgotten is a `404` whose detail says the cluster runs without accounting.
 `DELETE` cancels (`scancel`), optionally with a named signal, and answers `{"job_id": 42, "cancelled": true}`.
 
 **CLI:**
@@ -2018,7 +2019,8 @@ GET /api/v1/slurm/accounting/jobs?start=2026-10-01T00:00:00&end=now&user=slurm&p
 The `sacct` equivalent, answered by slurmdbd (enabled by default with `helm.slurm.accounting`).
 Every filter is optional; `start`/`end` take Slurm's time forms.
 Each row carries `job_id`, `name`, `user`, `account`, `partition`, `cluster`, `state`, `state_reason`, `nodes`, epoch `submit_time`/`start_time`/`end_time`, `elapsed_seconds`, `time_limit_minutes`, `exit_code`, `tres_allocated` and the `comment` the submit stamped (`gco:<caller> ...`).
-With accounting disabled slurmrestd's "unable to contact slurmdbd" surfaces as `502`.
+With accounting disabled slurmrestd serves no `/slurmdb/` paths (the Slinky operator starts it with only `openapi/slurmctld`), and the route answers `404` with a detail that names the setting to turn on (`helm.slurm.accounting.enabled` or `pcs.managed.accounting.enabled`).
+With accounting on but slurmdbd unreachable, slurmrestd's "unable to contact slurmdbd" surfaces as `502`.
 
 **CLI:**
 

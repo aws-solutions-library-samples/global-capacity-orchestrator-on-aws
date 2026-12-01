@@ -119,6 +119,24 @@ TOKEN_UNAVAILABLE_DETAIL = (
     "The GCO API's Slurm credential is unavailable. Check the Token "
     f"{SLURM_API_TOKEN_NAME} in gco-jobs and the slurm-operator logs."
 )
+#: slurmrestd answered a plain 404 for a ``/slurmdb/<version>/`` path while
+#: ``/slurm/<version>/ping`` works: the cluster runs without accounting, so no
+#: slurmdbd plugin serves those paths (the Slinky operator then starts
+#: slurmrestd with ``-s openapi/slurmctld``). Keyed by backend; the remedy
+#: names the setting that turns accounting on.
+ACCOUNTING_DISABLED_DETAILS: dict[str, str] = {
+    SLINKY_BACKEND: (
+        "Slurm accounting is not enabled on the Slinky cluster, so there is no job history: "
+        "slurmrestd serves no /slurmdb/ paths without slurmdbd. Set "
+        "helm.slurm.accounting.enabled to true in cdk.json and redeploy the regional stack."
+    ),
+    PCS_BACKEND: (
+        "Slurm accounting is not enabled on the AWS PCS cluster, so there is no job history: "
+        "slurmrestd serves no /slurmdb/ paths without slurmdbd. Set "
+        "pcs.managed.accounting.enabled to true in cdk.json (managed mode) and redeploy, or "
+        "turn accounting on for the existing cluster."
+    ),
+}
 #: slurmrestd answered 404 for ``/slurm/<version>/ping``, an endpoint every
 #: plugin version serves: the deployed image does not ship the version this
 #: API addresses (``{version}`` is filled in from the client).
@@ -182,6 +200,14 @@ class SlurmApiError(Exception):
         self.errors = errors
         self.detail = detail
         self.http_status = http_status
+
+
+class SlurmAccountingDisabledError(SlurmApiError):
+    """The cluster runs without accounting: slurmrestd serves no ``/slurmdb/`` paths.
+
+    A 404 whose ``detail`` names the setting that turns accounting on
+    (:data:`ACCOUNTING_DISABLED_DETAILS`).
+    """
 
 
 def enabled_backends() -> list[str]:
@@ -574,12 +600,37 @@ class SlurmRestClient:
         params = {"signal": signal} if signal else None
         return await self.request("DELETE", self._slurm(f"job/{int(job_id)}"), params=params)
 
+    async def _accounting(
+        self, suffix: str, params: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """GET a slurmdb path; raise :class:`SlurmAccountingDisabledError` without accounting.
+
+        slurmrestd answers a path no loaded plugin serves with a plain-text
+        404 (Slurm 26.11 ``src/slurmrestd/http.c``), and the slurmdb paths
+        are such a path on a cluster without accounting. Every data_parser
+        version serves ``/ping``, so a ping tells that apart from an image
+        that does not serve this API version at all (:meth:`ping` raises
+        the version remedy then).
+        """
+        try:
+            return await self.request("GET", self._slurmdb(suffix), params=params)
+        except SlurmApiError as exc:
+            if exc.http_status != 404 or exc.errors:
+                raise
+            await self.ping()
+            raise SlurmAccountingDisabledError(
+                404,
+                [],
+                ACCOUNTING_DISABLED_DETAILS[self.backend.name],
+                http_status=404,
+            ) from exc
+
     async def accounting_jobs(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        return await self.request("GET", self._slurmdb("jobs"), params=params)
+        return await self._accounting("jobs", params)
 
     async def accounting_job(self, job_id: int) -> dict[str, Any]:
         """One slurmdbd record; an unknown id answers an empty ``jobs`` list, not an error."""
-        return await self.request("GET", self._slurmdb(f"job/{int(job_id)}"))
+        return await self._accounting(f"job/{int(job_id)}")
 
 
 def _describe_errors(errors: list[Any]) -> str:
