@@ -219,6 +219,25 @@ setup() {
         | newer_same_variant_tag "20250101")"
     [ "$result" = "20260805" ]
 }
+@test "newer_same_variant_tag: a line of 2 keeps the pin's major.minor" {
+    # The 2026-11-30 report offered only 3.15.2-slim while .python-version
+    # holds 3.14 and 3.14.10-slim existed.
+    local tags
+    tags="$(printf '%s\n' 3.14.9-slim 3.14.10-slim 3.14.11 3.15.2-slim 3.14.12-alpine)"
+    [ "$(newer_same_variant_tag "3.14.9-slim" <<< "$tags")" = "3.15.2-slim" ]
+    [ "$(newer_same_variant_tag "3.14.9-slim" 2 <<< "$tags")" = "3.14.10-slim" ]
+}
+@test "newer_same_variant_tag: a line of 2 finds the long-term line's patch" {
+    # Regression: mariadb 11.8.9 was offered only 13.1.2, not 11.8.10.
+    result="$(printf '%s\n' 11.8.9 11.8.10 12.0.1 13.1.2 \
+        | newer_same_variant_tag "11.8.9" 2)"
+    [ "$result" = "11.8.10" ]
+}
+@test "newer_same_variant_tag: a line of 2 is empty when the line has nothing newer" {
+    result="$(printf '%s\n' 26.10-py3 26.11-py3 27.01-py3 \
+        | newer_same_variant_tag "26.10-py3" 2)"
+    [ -z "$result" ]
+}
 
 # ── tag_listed ───────────────────────────────────────────────────────────────
 
@@ -4282,6 +4301,66 @@ REFS
 
 @test "dedupe_image_refs: empty input prints nothing" {
     run dedupe_image_refs < /dev/null
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+# ── merge_image_spellings ────────────────────────────────────────────────────
+@test "merge_image_spellings: a Docker Official Image and its ECR Public mirror are one row" {
+    # The 2026-11-30 report listed alpine and python twice each, once per
+    # registry, though scripts/sync_image_refs.py moves every copy together.
+    local refs="$BATS_TEST_TMPDIR/refs"
+    printf '%s\n' python:3.14.9-slim docker.io/library/python:3.14.9-slim \
+        public.ecr.aws/docker/library/python:3.14.9-slim alpine:3.24.3 \
+        public.ecr.aws/docker/library/alpine:3.24.3 > "$refs"
+    run merge_image_spellings "$refs" <<'ROWS'
+alpine|3.24.3|3.24.4|3.24.4
+python|3.14.9-slim|3.15.2-slim|3.14.10-slim
+public.ecr.aws/docker/library/alpine|3.24.3|3.24.4|3.24.4
+public.ecr.aws/docker/library/python|3.14.9-slim|3.15.2-slim|3.14.10-slim
+ROWS
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf '%s\n' \
+        'alpine|3.24.3|3.24.4|3.24.4|alpine, public.ecr.aws/docker/library/alpine' \
+        'python|3.14.9-slim|3.15.2-slim|3.14.10-slim|python, docker.io/library/python, public.ecr.aws/docker/library/python')" ]
+}
+@test "merge_image_spellings: lookups that disagree stay separate rows" {
+    # A mirror that lags Docker Hub, or a digest that differs between the
+    # registries, is the finding itself; each row names its own spellings.
+    local refs="$BATS_TEST_TMPDIR/refs"
+    printf '%s\n' python:3.14.9-slim public.ecr.aws/docker/library/python:3.14.9-slim \
+        docker.io/library/busybox:1.38.0 public.ecr.aws/docker/library/busybox:1.38.0 > "$refs"
+    run merge_image_spellings "$refs" <<'ROWS'
+python|3.14.9-slim|3.15.2-slim|3.14.10-slim
+public.ecr.aws/docker/library/python|3.14.9-slim|3.15.1-slim|3.14.10-slim
+docker.io/library/busybox|1.38.0@sha256:aa|1.38.0@sha256:bb|
+public.ecr.aws/docker/library/busybox|1.38.0@sha256:aa|1.38.0@sha256:cc|
+ROWS
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = "4" ]
+    [[ "$output" == *'python|3.14.9-slim|3.15.2-slim|3.14.10-slim|python'$'\n'* ]]
+    [[ "$output" == *'public.ecr.aws/docker/library/busybox|1.38.0@sha256:aa|1.38.0@sha256:cc||public.ecr.aws/docker/library/busybox' ]]
+}
+@test "merge_image_spellings: other ECR Public and registry repositories keep their own rows" {
+    local refs="$BATS_TEST_TMPDIR/refs"
+    printf '%s\n' public.ecr.aws/aws-cli/aws-cli:2.39.3 amazon/aws-cli:2.39.3 \
+        ghcr.io/mlflow/mlflow:v3.17.2-full mlflow/mlflow:v3.17.2-full > "$refs"
+    run merge_image_spellings "$refs" <<'ROWS'
+public.ecr.aws/aws-cli/aws-cli|2.39.3|2.42.7|2.39.4
+amazon/aws-cli|2.39.3|2.42.7|2.39.4
+ghcr.io/mlflow/mlflow|v3.17.2-full|v3.18.0-full|
+mlflow/mlflow|v3.17.2-full|v3.18.0-full|
+ROWS
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = "4" ]
+    [[ "$output" == *'mlflow/mlflow|v3.17.2-full|v3.18.0-full||mlflow/mlflow'* ]]
+}
+@test "merge_image_spellings: a row without a 4th field and empty input are handled" {
+    local refs="$BATS_TEST_TMPDIR/refs"
+    : > "$refs"
+    run merge_image_spellings "$refs" <<< 'semgrep/semgrep|1.183.0|1.187.0'
+    [ "$status" -eq 0 ]
+    [ "$output" = 'semgrep/semgrep|1.183.0|1.187.0||semgrep/semgrep' ]
+    run merge_image_spellings "$refs" < /dev/null
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }

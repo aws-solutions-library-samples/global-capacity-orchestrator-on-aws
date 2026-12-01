@@ -435,12 +435,20 @@ check_image() {
     return
   fi
 
-  local latest_tag
+  local latest_tag line_tag=""
   latest_tag="$(printf '%s\n' "$raw_tags" | newer_same_variant_tag "$current_tag")" || latest_tag=""
 
   if [ -n "$latest_tag" ]; then
-    echo "  - ${image}:${current_tag} -> ${latest_tag}"
-    echo "${image}|${current_tag}|${latest_tag}" >> "$DOCKER_RESULTS"
+    # The newest tag in the pin's own major.minor line too, so a held line
+    # (Python by .python-version, MariaDB's long-term release) still shows
+    # the patch it can take beside the newest overall.
+    line_tag="$(printf '%s\n' "$raw_tags" | newer_same_variant_tag "$current_tag" 2)" || line_tag=""
+    if [ -n "$line_tag" ] && [ "$line_tag" != "$latest_tag" ]; then
+      echo "  - ${image}:${current_tag} -> ${latest_tag} (newest in its line: ${line_tag})"
+    else
+      echo "  - ${image}:${current_tag} -> ${latest_tag}"
+    fi
+    echo "${image}|${current_tag}|${latest_tag}|${line_tag}" >> "$DOCKER_RESULTS"
     return
   fi
 
@@ -543,7 +551,7 @@ check_pinned_digest() {
   fi
   if [ "$committed" != "$published" ]; then
     echo "  - ${repository}:${tag}: committed digest does not match the tag (${origin})"
-    echo "${repository}|${tag}@${committed}|${tag}@${published}" >> "$DOCKER_RESULTS"
+    echo "${repository}|${tag}@${committed}|${tag}@${published}|" >> "$DOCKER_RESULTS"
   fi
 }
 
@@ -639,7 +647,17 @@ dedupe_image_refs < "$ALL_IMAGES" | while read -r img; do
   tag="$(echo "$img" | cut -d':' -f2)"
   check_image "$image" "$tag"
 done
-rm -f "$ALL_IMAGES"
+
+# One row per image: a Docker Official Image and its ECR Public mirror were
+# looked up separately above, and their rows merge here when the lookups
+# agree, naming every spelling the tree uses (merge_image_spellings).
+DOCKER_RESULTS_BY_LOOKUP="$DOCKER_RESULTS"
+DOCKER_RESULTS="$(mktemp)"
+if ! merge_image_spellings "$ALL_IMAGES" < "$DOCKER_RESULTS_BY_LOOKUP" > "$DOCKER_RESULTS"; then
+  mark_scan_incomplete "Could not merge the image sweep's rows by image."
+  cp "$DOCKER_RESULTS_BY_LOOKUP" "$DOCKER_RESULTS"
+fi
+rm -f "$ALL_IMAGES" "$DOCKER_RESULTS_BY_LOOKUP"
 
 DOCKER_COUNT="$(wc -l < "$DOCKER_RESULTS" | tr -d ' ')"
 [ -z "$DOCKER_COUNT" ] && DOCKER_COUNT=0
@@ -1590,7 +1608,7 @@ DOCKERFILE_RESULTS="$(mktemp)"
 DOCKERFILE_PIN_FILE="Dockerfile.dev"
 
 check_dockerfile_pin() {
-  local name="$1" current="$2" latest=""
+  local name="$1" current="$2" latest="" line_latest=""
   case "$name" in
     NODE_VERSION)
       # Two drift signals folded into one compare. First pick the
@@ -1631,10 +1649,19 @@ if candidates:
       fi
       # index.json is newest-first per line, so the first entry whose
       # version sits on the LTS major is that major's latest release.
-      latest="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
-        "https://nodejs.org/dist/index.json" 2>/dev/null \
-        | jq -r --arg prefix "v${lts_major}." \
-          '[.[].version | select(startswith($prefix))][0] // empty' 2>/dev/null)" || true
+      local node_index pin_major
+      node_index="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
+        "https://nodejs.org/dist/index.json" 2>/dev/null)" || node_index=""
+      latest="$(jq -r --arg prefix "v${lts_major}." \
+        '[.[].version | select(startswith($prefix))][0] // empty' <<< "$node_index" 2>/dev/null)" || true
+      # Node's release lines are its majors. The pinned major's own newest
+      # release is reported beside the newest LTS, so a pin held on its
+      # major (Node 26 waited a month for aws-cdk-lib's NODEJS_26_X) still
+      # shows the patch it can take.
+      pin_major="${current#v}"
+      pin_major="${pin_major%%.*}"
+      line_latest="$(jq -r --arg prefix "v${pin_major}." \
+        '[.[].version | select(startswith($prefix))][0] // empty' <<< "$node_index" 2>/dev/null)" || true
       ;;
     CDK_VERSION)
       latest="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
@@ -1727,8 +1754,17 @@ if candidates:
   relation="$(compare_semver "$current" "$latest")"
 
   if [ "$relation" = "newer" ]; then
-    echo "  - ${name}: ${current} -> ${latest}"
-    echo "${name}|${current}|${latest}" >> "$DOCKERFILE_RESULTS"
+    # Only NODE_VERSION tracks a line (above); a line release that is not
+    # newer than the pin is no finding.
+    if [ -n "$line_latest" ] && [ "$(compare_semver "$current" "$line_latest")" != "newer" ]; then
+      line_latest=""
+    fi
+    if [ -n "$line_latest" ] && [ "$line_latest" != "$latest" ]; then
+      echo "  - ${name}: ${current} -> ${latest} (newest in its line: ${line_latest})"
+    else
+      echo "  - ${name}: ${current} -> ${latest}"
+    fi
+    echo "${name}|${current}|${latest}|${line_latest}" >> "$DOCKERFILE_RESULTS"
   fi
 }
 
@@ -2845,7 +2881,12 @@ PYTHON_FINDINGS="$(printf '%s' "${PYTHON_OUTDATED:-[]}" \
   | jq '[.[] | {name: .name, current: .version, latest: .latest_version}]')"
 findings_surface_json "Python Packages" "routine" "$PYTHON_COUNT" "" "$PYTHON_FINDINGS"
 findings_surface "npm Packages"             "routine" "$NPM_COUNT"            ""                           "graph|package|current|latest" "$NPM_RESULTS"
-findings_surface "Docker Images"            "routine" "$DOCKER_COUNT"         ""                           "image|current|latest" "$DOCKER_RESULTS"
+# The image rows add two fields to the original image|current|latest:
+# latest_in_line ("" when the pin's own line has nothing newer) and
+# spellings, the array of every spelling the tree uses for the image.
+DOCKER_FINDINGS="$(findings_rows "image|current|latest|latest_in_line|spellings" "$DOCKER_RESULTS" \
+  | jq -c 'map(.spellings = (if .spellings == "" then [.image] else (.spellings | split(", ")) end))')"
+findings_surface_json "Docker Images" "routine" "$DOCKER_COUNT" "" "$DOCKER_FINDINGS"
 findings_surface "Helm Charts"              "routine" "$HELM_COUNT"           ""                           "chart|name|current|latest" "$HELM_RESULTS"
 findings_surface "EKS Add-ons"              "routine" "$ADDON_COUNT"          "$ADDON_SKIP_REASON"         "addon|current|latest" "$ADDON_RESULTS"
 findings_surface "EKS Kubernetes Version"   "act soon" "$EKS_K8S_COUNT"       "$EKS_K8S_SKIP_REASON"       "pin|current|latest|standard_support_ends" "$EKS_K8S_RESULTS"
@@ -2859,7 +2900,7 @@ findings_surface "HyperPod Health Monitoring Agent" "routine" "$HMA_COUNT"      
 ACCELERATOR_EXTRA="$(jq -n --rawfile offline "$ACCELERATOR_OFFLINE_REPORT" --rawfile online "$ACCELERATOR_ONLINE_REPORT" \
   '{offline_report_markdown: $offline, online_report_markdown: $online}')"
 findings_surface_json "Accelerator Catalog and NodePools" "act soon" "$ACCELERATOR_COUNT" "$ACCELERATOR_SUMMARY_SKIP_REASON" "[]" "$ACCELERATOR_EXTRA"
-findings_surface "Dockerfile.dev Pins"      "routine" "$DOCKERFILE_COUNT"     ""                           "pin|current|latest" "$DOCKERFILE_RESULTS"
+findings_surface "Dockerfile.dev Pins"      "routine" "$DOCKERFILE_COUNT"     ""                           "pin|current|latest|latest_in_line" "$DOCKERFILE_RESULTS"
 findings_surface "GCO Autopilot Pins"       "act soon" "$AUTOPILOT_COUNT"     "$AUTOPILOT_SKIP_REASON"     "surface|current|latest|url" "$AUTOPILOT_RESULTS"
 findings_surface "Pre-commit Hooks"         "routine" "$PRECOMMIT_COUNT"      ""                           "repo|current|latest" "$PRECOMMIT_RESULTS"
 findings_surface "CDK Enum Constants"       "routine" "$CDK_ENUM_COUNT"       "$CDK_ENUM_SKIP_REASON"      "constant|enum_class|current|latest" "$CDK_ENUM_RESULTS"
@@ -3125,7 +3166,19 @@ rm -f "$FINDINGS_SURFACES"
   if [ "$DOCKER_COUNT" -gt 0 ]; then
     echo "## Docker Images"
     echo ""
-    emit_md_table "Image|Current|Latest" "$DOCKER_RESULTS"
+    echo "One row per image, naming every spelling the repository uses for it (a"
+    echo "Docker Official Image and its Amazon ECR Public \`docker/library\` mirror"
+    echo "are one image): move every copy together. **Latest** is the newest tag in"
+    echo "the pin's variant family; **Newest in its line** is the newest tag in the"
+    echo "pin's own major.minor line and variant, the patch to take while the line"
+    echo "itself is held (— when the line has nothing newer than the pin)."
+    echo ""
+    docker_disp="$(mktemp)"
+    while IFS='|' read -r image cur lat line_tag spellings; do
+      echo "${spellings:-$image}|${cur}|${lat}|${line_tag:-—}"
+    done < "$DOCKER_RESULTS" > "$docker_disp"
+    emit_md_table "Image|Current|Latest|Newest in its line" "$docker_disp"
+    rm -f "$docker_disp"
     echo ""
   fi
 
@@ -3299,12 +3352,24 @@ rm -f "$FINDINGS_SURFACES"
     echo "## Dockerfile.dev Pins"
     echo ""
     echo "Tooling versions pinned as build-time ARGs in \`Dockerfile.dev\`."
-    echo ""
     dockerfile_disp="$(mktemp)"
-    while IFS='|' read -r pin cur lat; do
-      echo "\`${pin}\`|${cur}|${lat}"
-    done < "$DOCKERFILE_RESULTS" > "$dockerfile_disp"
-    emit_md_table "Pin|Current|Latest" "$dockerfile_disp"
+    if cut -d'|' -f4 "$DOCKERFILE_RESULTS" | grep -q .; then
+      # Only NODE_VERSION tracks a line: its newest LTS and its own major.
+      echo "For \`NODE_VERSION\`, **Latest** is the newest release of the newest"
+      echo "active LTS major and **Newest in its line** the newest release of the"
+      echo "pinned major; the other pins compare against their single latest release."
+      while IFS='|' read -r pin cur lat line_latest; do
+        echo "\`${pin}\`|${cur}|${lat}|${line_latest:-—}"
+      done < "$DOCKERFILE_RESULTS" > "$dockerfile_disp"
+      dockerfile_header="Pin|Current|Latest|Newest in its line"
+    else
+      while IFS='|' read -r pin cur lat _; do
+        echo "\`${pin}\`|${cur}|${lat}"
+      done < "$DOCKERFILE_RESULTS" > "$dockerfile_disp"
+      dockerfile_header="Pin|Current|Latest"
+    fi
+    echo ""
+    emit_md_table "$dockerfile_header" "$dockerfile_disp"
     rm -f "$dockerfile_disp"
     echo ""
   fi

@@ -279,6 +279,14 @@ compare_semver() {
 # CalVer tags). Without this, ``alpine:3.21`` was "upgraded" to the
 # ``20260805`` date tag, ``kuberay/operator:v1.6.2`` to a ``9831375``
 # commit-numbered tag, and ``ray:2.56.1`` to the ``2.57.0.397131`` nightly.
+#
+# With [line_parts] (the sweep passes 2, major.minor), a candidate must also
+# share the pin's first <line_parts> numeric components: the newest tag in
+# the pin's own release line. That is the patch a maintainer can take while
+# the line itself is held: the 2026-11-30 report offered only
+# ``python:3.14.9-slim -> 3.15.2-slim`` while ``.python-version`` holds 3.14
+# and ``3.14.10-slim`` existed, and only ``mariadb:11.8.9 -> 13.1.2`` while
+# ``11.8.10`` patched the long-term line the repository pins.
 newer_same_variant_tag() {
   python3 -c "
 import re, sys
@@ -286,6 +294,7 @@ import re, sys
 WIDE = 10000  # five digits: build number, date stamp, or commit counter
 
 current = sys.argv[1]
+line_parts = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else 0
 match = re.match(r'^v?(\d+(?:\.\d+)*)(.*)\$', current)
 if not match:
     raise SystemExit(0)
@@ -306,13 +315,94 @@ for line in sys.stdin:
     key = [int(part) for part in candidate.group(1).split('.')]
     if not current_is_calver and any(part >= WIDE for part in key):
         continue
+    if line_parts and key[:line_parts] != current_key[:line_parts]:
+        continue
     if key <= current_key:
         continue
     if best_key is None or key > best_key:
         best_key, best_tag = key, tag
 if best_tag:
     print(best_tag)
-" "$1" 2>/dev/null
+" "$1" "${2:-}" 2>/dev/null
+}
+
+# merge_image_spellings <refs-file>
+#
+# Reads the image sweep's rows (``image|current|latest|latest_in_line``, one
+# per registry lookup) on stdin and prints one row per image as
+# ``image|current|latest|latest_in_line|spellings``. <spellings> names every
+# spelling of the image the repository uses at the pinned tag (the sweep's
+# ``image:tag`` input, <refs-file>), joined with ", ", shortest first; the
+# shortest is also the row's ``image``, as in dedupe_image_refs.
+#
+# One image is one canonical ``registry/repo`` (parse_image_registry), with
+# Amazon ECR Public's ``docker/library/<name>`` mirror counted as the Docker
+# Official Image it mirrors: it publishes the same tags, and
+# scripts/sync_image_refs.py ``spellings()`` moves every copy together. The
+# 2026-11-30 report listed ``alpine`` and
+# ``public.ecr.aws/docker/library/alpine`` (and ``python``) as two rows each.
+# Each registry is still looked up on its own, because a mirror's tag list or
+# digest can differ: rows of one image merge only when their lookups agree,
+# and rows that disagree (a mirror that lags, a digest that differs) stay
+# apart, each naming only its own spellings, since the difference is the
+# finding. First-appearance order is kept.
+merge_image_spellings() {
+  python3 -c "
+import sys
+
+ECR_LIBRARY = 'docker/library/'
+
+
+def registry_ref(image):
+    first, slash, rest = image.partition('/')
+    if slash and ('.' in first or ':' in first or first == 'localhost'):
+        registry, repo = first, rest
+        if registry == 'docker.io' and '/' not in repo:
+            repo = 'library/' + repo
+    else:
+        registry, repo = 'docker.io', image if slash else 'library/' + image
+    return registry, repo
+
+
+def identity(image):
+    registry, repo = registry_ref(image)
+    name = repo[len(ECR_LIBRARY):]
+    if registry == 'public.ecr.aws' and repo.startswith(ECR_LIBRARY) and name and '/' not in name:
+        registry, repo = 'docker.io', 'library/' + name
+    return registry + '/' + repo
+
+
+spellings_at = {}
+with open(sys.argv[1], encoding='utf-8') as refs:
+    for ref in refs:
+        ref = ref.strip()
+        image, colon, tag = ref.partition(':')
+        if not colon:
+            continue
+        key = (registry_ref(image), tag)
+        spellings_at.setdefault(key, set()).add(image)
+
+order = []
+merged = {}
+for line in sys.stdin:
+    line = line.rstrip('\n')
+    if not line:
+        continue
+    cells = (line.split('|') + ['', '', ''])[:4]
+    image, current, latest, in_line = cells
+    tag = current.split('@', 1)[0]
+    names = spellings_at.get((registry_ref(image), tag), set()) | {image}
+    key = (identity(image), current, latest, in_line)
+    if key not in merged:
+        order.append(key)
+        merged[key] = set()
+    merged[key] |= names
+
+for key in order:
+    names = sorted(merged[key], key=lambda name: (len(name), name))
+    _, current, latest, in_line = key
+    print('|'.join([names[0], current, latest, in_line, ', '.join(names)]))
+" "$1"
 }
 
 # tag_listed <tag> <raw_tags>

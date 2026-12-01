@@ -476,6 +476,8 @@ than silently passed. The equivalent MCP tool is `deps_scan`.
 To act on the report:
 
 1. Follow the report's **Ref** links to review changelogs for breaking changes.
+   A **Docker Images** row names every spelling the repository uses for the image (a Docker Official Image and its Amazon ECR Public `docker/library` mirror are one image), so move every copy together.
+   Its **Newest in its line** column is the newest tag in the pin's own major.minor line and variant: take that patch when the line itself is held (Python by `.python-version`, MariaDB on its long-term release), and record why the newest overall waits.
 2. Update the exact version in `pyproject.toml`, the relevant `package.json`, a
    manifest, `charts.yaml`, or the pinned `*_VERSION` env/ARG value. An image
    pinned by tag and digest (the scanner and linter `*_IMAGE` values in

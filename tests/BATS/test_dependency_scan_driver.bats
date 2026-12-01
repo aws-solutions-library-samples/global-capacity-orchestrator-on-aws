@@ -171,7 +171,11 @@ case "$url" in
         reply 200 "{\"v${major}\": {\"lts\": \"2020-10-01\", \"end\": \"2999-04-30\"}, \"v9999\": {\"lts\": \"2999-01-01\"}, \"v1\": {\"lts\": \"2010-01-01\", \"end\": \"2011-01-01\"}}"
         ;;
     *nodejs.org/dist/index.json)
-        reply 200 "[{\"version\": \"$(answer node dist v24.0.0)\"}, {\"version\": \"v1.0.0\"}]"
+        # Newest first, as upstream. Under drift the pinned major also has a
+        # newer patch: the Dockerfile.dev check reports it as the pin's line.
+        line="$(catalog_get node dist)"
+        [ "${FAKE_DRIFT:-0}" = "1" ] && [ -n "$line" ] && line="$(bump_last "$line")"
+        reply 200 "[{\"version\": \"$(answer node dist v24.0.0)\"}, {\"version\": \"${line:-v24.0.0}\"}, {\"version\": \"v1.0.0\"}]"
         ;;
     *dl.k8s.io/release/stable-*.txt)
         minor="${url#*stable-}"; minor="${minor%.txt}"
@@ -1344,8 +1348,19 @@ findings_path() {
     [[ "$output" == *"  - SAMPLE_NAME_PATTERN: al2023 -> al2024 (newer sample AMI base)"* ]]
     [[ "$output" == *"PCS Slurm versions:       1"* ]]
     [[ "$output" == *"PCS scripts and AMIs:     5"* ]]
-    [[ "$output" == *"  - NODE_VERSION: v24.21.0 -> v25.21.0"* ]]
+    # The newest LTS major and the pinned major's own newest release.
+    [[ "$output" == *"  - NODE_VERSION: v24.21.0 -> v25.21.0 (newest in its line: v24.21.1)"* ]]
+    grep -qF -- '| `NODE_VERSION` | v24.21.0 | v25.21.0 | v24.21.1 |' "$(report_path)"
+    grep -qF -- '| `UV_VERSION` | 0.12.11 | 1.12.11 | — |' "$(report_path)"
     [[ "$output" == *"  - UV_VERSION: 0.12.11 -> 1.12.11"* ]]
+    # The smoke Job's Docker Hub python and the TLS sidecar's ECR Public copy
+    # are looked up in their own registries and reported as one image, with
+    # the newest tag in the pin's own 3.14 line beside the newest overall.
+    [[ "$output" == *"  - docker.io/library/python:3.14.9-slim -> 4.14.9-slim (newest in its line: 3.14.10-slim)"* ]]
+    grep -qF -- "| docker.io/library/python, public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim | 3.14.10-slim |" "$(report_path)"
+    [ "$(grep -cF -- "| public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim |" "$(report_path)")" = "0" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Docker Images") | .findings[] | select(.current == "3.14.9-slim") | "\(.image) \(.latest) \(.latest_in_line) \(.spellings | join(","))"' "$(findings_path)")" = "docker.io/library/python 4.14.9-slim 3.14.10-slim docker.io/library/python,public.ecr.aws/docker/library/python" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Dockerfile.dev Pins") | .findings[] | select(.pin == "NODE_VERSION") | .latest_in_line' "$(findings_path)")" = "v24.21.1" ]
     [[ "$output" == *"  - SESSION_MANAGER_PLUGIN_VERSION: 1.2.896.0 -> 2.2.896.0"* ]]
     [[ "$output" == *"  - CLAUDE_CODE_VERSION: 2.1.252 -> 3.1.252"* ]]
     [[ "$output" == *"  - CODEX_VERSION: 0.152.0 -> 1.152.0"* ]]
