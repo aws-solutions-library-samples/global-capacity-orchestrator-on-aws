@@ -976,7 +976,7 @@ PY
     # The TLS sidecar's image, split across two literals as the real constant
     # is; the Slurm smoke Job below carries its Docker Hub copy.
     printf 'ENDPOINT_TLS_PROXY_IMAGE = (\n    "public.ecr.aws/docker/library/python:3.14.9-slim@"\n    "sha256:%s"\n)\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_tls.py"
-    printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\n' > "$root/gco/slurm_config.py"
+    printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\nSLURM_API_VERSION = "v0.0.45"\n' > "$root/gco/slurm_config.py"
     # The AWS PCS pins the scan reads without importing: the lifecycle
     # scripts beside CDK code, the annotated tuple and nested default, and
     # the lookup Lambda's name patterns.
@@ -1420,7 +1420,14 @@ findings_path() {
     grep -qF -- "| [PCS Slurm Versions](#pcs-slurm-versions) | 1 update(s) | act soon |" "$report"
     grep -qF -- "| 2.27 | GET /api/v1/nodes | response field nodes[].gpuInfo.gpuType missing | update cli/capacity/runai.py and gco/config/runai_api_contract.json |" "$report"
     grep -qF -- "| [NVIDIA Run:ai API](#nvidia-runai-api) | 1 update(s) | act soon |" "$report"
-    grep -qF -- "| PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py) | 25.11, 26.05 | 27.05 supported (EOL 2999-12-31) | add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.44 |" "$report"
+    # The OpenAPI version in the add row is the tree's SLURM_API_VERSION.
+    grep -qF -- "| PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py) | 25.11, 26.05 | 27.05 supported (EOL 2999-12-31) | add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.45 |" "$report"
+    # The runtime enum rows say the series moves with its copies, and with
+    # the new series' enum already offered the Python Release section stops
+    # saying to wait for it (the 2026-11-30 report still did).
+    grep -qF -- "lint:pins:consistency\` fails a pull request that moves" "$report"
+    grep -qF -- "already exposes \`Runtime.PYTHON_4_14\`" "$report"
+    ! grep -qF -- "wait for the" "$report"
     grep -qF -- "| PCS_MOUNT_EFS_SCRIPT (gco/stacks/pcs_cluster.py) | mount-efs-v1.0.0.sh | mount-efs-v1.0.1.sh |" "$report"
     grep -qF -- "| DLAMI_SSM_PARAMETER (lambda/pcs-lookup/handler.py) | dlami-base-ubuntu2404 | dlami-base-ubuntu2405 (newer PCS-ready DLAMI base) |" "$report"
     grep -qF -- "| \`.\` | aws-cdk | 2.1140.0 | 3.1140.0 | [npm](https://www.npmjs.com/package/aws-cdk) |" "$report"

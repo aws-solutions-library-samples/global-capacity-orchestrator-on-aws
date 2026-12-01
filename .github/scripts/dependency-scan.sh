@@ -1273,8 +1273,8 @@ BEDROCK_MODEL_COUNT="$(wc -l < "$BEDROCK_MODEL_RESULTS" 2>/dev/null | tr -d ' ')
 # Three findings, each with the action in the row:
 #   * a version the guide supports that the tuple does not list — a candidate
 #     to add, once a cluster on it is confirmed to serve the slurmrestd
-#     OpenAPI plugin version every GCO surface addresses (v0.0.44; see the
-#     constant's comment), unless its EOL is past or within
+#     OpenAPI plugin version every GCO surface addresses (SLURM_API_VERSION
+#     in gco/slurm_config.py; see the constant's comment), unless its EOL is past or within
 #     PCS_SLURM_EOL_WARN_DAYS (then only the job log names it);
 #   * a version the tuple lists that the guide no longer supports — remove it
 #     (and move the default if it was the default);
@@ -1291,6 +1291,11 @@ PCS_SLURM_RESULTS="$(mktemp)"
 PCS_SLURM_SKIP_REASON=""
 PCS_SLURM_SUPPORTED_PIN="$(extract_python_literal_constant PCS_SUPPORTED_SLURM_VERSIONS gco/pcs_config.py)"
 PCS_SLURM_DEFAULT_PIN="$(extract_python_literal_constant PCS_DEFAULTS gco/pcs_config.py managed.slurm_version)"
+# The add row names the slurmrestd OpenAPI version the tree addresses, read
+# from gco/slurm_config.py rather than written here, so the advice follows a
+# SLURM_API_VERSION bump.
+PCS_SLURM_API_VERSION="$(extract_python_string_constant SLURM_API_VERSION gco/slurm_config.py)"
+PCS_SLURM_API_VERSION="${PCS_SLURM_API_VERSION:-the SLURM_API_VERSION in gco/slurm_config.py}"
 
 if [ -z "$PCS_SLURM_SUPPORTED_PIN" ] || [ -z "$PCS_SLURM_DEFAULT_PIN" ]; then
   PCS_SLURM_SKIP_REASON="Could not read PCS_SUPPORTED_SLURM_VERSIONS and the managed slurm_version default from gco/pcs_config.py."
@@ -1320,7 +1325,7 @@ else
         fi
       fi
       echo "  - PCS_SUPPORTED_SLURM_VERSIONS: ${pcs_version} is supported upstream (EOL ${pcs_eol:-unannounced}) but not listed"
-      echo "PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py)|${pcs_supported_listed}|${pcs_version} supported (EOL ${pcs_eol:-unannounced})|add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.44" >> "$PCS_SLURM_RESULTS"
+      echo "PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py)|${pcs_supported_listed}|${pcs_version} supported (EOL ${pcs_eol:-unannounced})|add it once a cluster on it is confirmed to serve slurmrestd OpenAPI ${PCS_SLURM_API_VERSION}" >> "$PCS_SLURM_RESULTS"
     done <<< "$PCS_SLURM_UPSTREAM"
     # Versions the tuple lists that the guide no longer supports, and the
     # default's distance from its EOL.
@@ -3433,8 +3438,18 @@ rm -f "$FINDINGS_SURFACES"
     echo ""
     echo "Enum-name constants in \`gco/stacks/constants.py\` are behind the highest"
     echo "enum member exposed by the installed \`aws-cdk-lib\`. Update the constant"
-    echo "in \`constants.py\` (and any related deployment notes) so new stacks"
-    echo "construct the latest CDK enum."
+    echo "in \`constants.py\` so new stacks construct the latest CDK enum."
+    # The two runtime constants are series pins with copies across the tree:
+    # check_version_pins.py fails a pull request that moves one alone, and a
+    # Lambda runtime change reaches running deployments.
+    if grep -qE '^LAMBDA_(PYTHON|NODEJS)_RUNTIME\|' "$CDK_ENUM_RESULTS" 2>/dev/null; then
+      echo "\`LAMBDA_PYTHON_RUNTIME\` and \`LAMBDA_NODEJS_RUNTIME\` are the Python series and"
+      echo "Node.js major the whole tree runs: move each with every copy"
+      echo "\`python3 .github/scripts/check_version_pins.py\` lists (\`.python-version\` and"
+      echo "the workflows' \`python-version\`; \`.nvmrc\`, \`engines.node\` and \`Dockerfile.dev\`"
+      echo "\`NODE_VERSION\`), since \`lint:pins:consistency\` fails a pull request that moves"
+      echo "one alone, and add a \`docs/UPGRADING.md\` note for running deployments."
+    fi
     echo ""
     emit_md_table "Constant|CDK enum class|Current|Latest" "$CDK_ENUM_RESULTS" code
     echo ""
@@ -3444,10 +3459,26 @@ rm -f "$FINDINGS_SURFACES"
     echo "## Python Release"
     echo ""
     echo "A newer stable Python release is available on python.org than the version"
-    echo "encoded by \`LAMBDA_PYTHON_RUNTIME\`. AWS Lambda may lag the upstream"
-    echo "release by a few months — wait for the matching \`Runtime.PYTHON_X_Y\`"
-    echo "enum to appear in \`aws-cdk-lib\` (tracked by the **CDK Enum Constants**"
-    echo "section above) before bumping. See <https://www.python.org/downloads/>."
+    echo "encoded by \`LAMBDA_PYTHON_RUNTIME\`."
+    # Once aws-cdk-lib exposes the new series' Runtime enum (the CDK Enum
+    # Constants row), waiting for Lambda is no longer the advice: the
+    # 2026-11-30 report still said to wait while that row offered PYTHON_3_15.
+    python_release_latest="$(cut -d'|' -f3 "$PYTHON_RELEASE_RESULTS" | head -1)"
+    cdk_python_enum="$(awk -F'|' '$1 == "LAMBDA_PYTHON_RUNTIME" { print $4; exit }' "$CDK_ENUM_RESULTS" 2>/dev/null)"
+    cdk_python_series="${cdk_python_enum#PYTHON_}"
+    cdk_python_series="${cdk_python_series//_/.}"
+    if [ -n "$cdk_python_enum" ] && [ -n "$python_release_latest" ] \
+       && [ "$(compare_semver "$python_release_latest" "$cdk_python_series")" != "older" ]; then
+      echo "\`aws-cdk-lib\` already exposes \`Runtime.${cdk_python_enum}\` (the **CDK Enum"
+      echo "Constants** section above), so Lambda is not what holds the series: before"
+      echo "moving it, confirm every compiled package in \`requirements-lock.txt\` publishes"
+      echo "wheels for the new series. See <https://www.python.org/downloads/>."
+    else
+      echo "AWS Lambda may lag the upstream release by a few months — wait for the"
+      echo "matching \`Runtime.PYTHON_X_Y\` enum to appear in \`aws-cdk-lib\` (tracked by"
+      echo "the **CDK Enum Constants** section above) before bumping."
+      echo "See <https://www.python.org/downloads/>."
+    fi
     echo ""
     emit_md_table "Surface|Current|Latest" "$PYTHON_RELEASE_RESULTS"
     echo ""
