@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import aws_cdk.aws_eks_v2 as eks
 from aws_cdk import Acknowledgment, Annotations, CfnOutput, RemovalPolicy, Validations
@@ -227,10 +227,11 @@ class EksClusterMixin(RegionalStackBase):
         # construct the acknowledgment is made on and below it (aws-cdk-lib
         # 2.278 core/lib/private/synthesis-validation.js, findClosestAck,
         # walks the violating resource's construct path up to the root), so
-        # this covers the cluster construct's subtree, not the app, like the
-        # W9008 acknowledgment in regional/databases.py. The five cdk-nag
-        # packs are unaffected.
-        Validations.of(self.cluster).acknowledge(
+        # this is made on the AWS::EKS::Cluster resource itself: a W9009 on any
+        # other resource of the cluster construct (its security groups, node
+        # pool role and kubectl barrier parameter) is still reported. The five
+        # cdk-nag packs are unaffected.
+        Validations.of(cast(eks.CfnCluster, self.cluster.node.default_child)).acknowledge(
             Acknowledgment(
                 id="CloudFormation-Validate::W9009",
                 reason=(
