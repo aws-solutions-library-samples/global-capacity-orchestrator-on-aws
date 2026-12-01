@@ -186,13 +186,13 @@ def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v4.3.1",
-            "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b",
+            "v4.3.2",
+            "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983",
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v1.37.2",
-            "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4",
+            "v1.37.3",
+            "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c",
         ),
     ],
 )
@@ -2609,13 +2609,13 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
     ]
 
     assert "ARG BUILDX_SHA256" not in dev_dockerfile
-    assert "ARG BUILDX_VERSION=v0.38.2" in buildx_section
+    assert "ARG BUILDX_VERSION=v0.39.1" in buildx_section
     assert "buildx-${BUILDX_VERSION}.linux-${TARGETARCH}" in buildx_section
     assert (
-        'amd64) BUILDX_SHA256="7992ec09413b80ff57ba4e081f56fc833d7bac1d5e71143c6c809e7e6065f6d6"'
+        'amd64) BUILDX_SHA256="903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4"'
     ) in buildx_section
     assert (
-        'arm64) BUILDX_SHA256="46c0f334772de3cb0b341cc415caf7339fb5cfc8b8438ebcb5a10e7f23800d36"'
+        'arm64) BUILDX_SHA256="05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8"'
     ) in buildx_section
     assert (
         'echo "${BUILDX_SHA256}  /usr/local/lib/docker/cli-plugins/docker-buildx" | sha256sum -c -'
@@ -2623,13 +2623,13 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
 
     assert "ARG HELM_SHA256" not in installer_dockerfile
     assert "ARG KUBECTL_SHA256" not in installer_dockerfile
-    assert "helm-v4.3.1-linux-amd64.tar.gz" in helm_section
+    assert "helm-v4.3.2-linux-amd64.tar.gz" in helm_section
     assert (
-        "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm.tar.gz"
+        "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz"
     ) in helm_section
-    assert "release/v1.37.2/bin/linux/amd64/kubectl" in kubectl_section
+    assert "release/v1.37.3/bin/linux/amd64/kubectl" in kubectl_section
     assert (
-        "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4  /tmp/kubectl"
+        "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  /tmp/kubectl"
     ) in kubectl_section
 
 
@@ -2686,25 +2686,28 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     for name in ("KUBECTL_SHA256", "AWSCLI_SHA256", "DOCKER_SHA256"):
         assert f"ARG {name}" not in dockerfile
     for anchor in (
-        'amd64) KUBECTL_SHA256="c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4"',
-        'arm64) KUBECTL_SHA256="fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509"',
-        'amd64) AWSCLI_SHA256="14cb35809ad7547dd3c69fa9899a3975fbd850b6a6791f3fe264856490cd9a63"',
-        'arm64) AWSCLI_SHA256="f6eb845fbacb11bee87de3f5fbe8043773cbe89d0414607b44b71e216eb9226b"',
-        'amd64) DOCKER_SHA256="9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb"',
-        'arm64) DOCKER_SHA256="873b3e0207857c3b2f28392fb922f3ea6efe37620c16d4d4aaf2fef409c90b73"',
+        'amd64) KUBECTL_SHA256="9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c"',
+        'arm64) KUBECTL_SHA256="da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f"',
+        'amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec"',
+        'arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73"',
+        'amd64) DOCKER_SHA256="061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"',
+        'arm64) DOCKER_SHA256="a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e"',
     ):
         assert anchor in dockerfile, anchor
-    assert "ARG KUBECTL_VERSION=v1.37.2" in dockerfile
-    assert "ARG AWSCLI_VERSION=2.39.3" in dockerfile
-    assert "ARG DOCKER_VERSION=29.9.2" in dockerfile
+    assert "ARG KUBECTL_VERSION=v1.37.3" in dockerfile
+    assert "ARG AWSCLI_VERSION=2.42.7" in dockerfile
+    assert "ARG DOCKER_VERSION=29.10.1" in dockerfile
 
     # One kubectl release, one amd64 binary: the installer Lambda pins the same.
     installer = _read("lambda/helm-installer/Dockerfile")
     installer_version = re.search(r"dl\.k8s\.io/release/(v[\d.]+)/", installer)
     installer_sha = re.search(r"([0-9a-f]{64})\s+/tmp/kubectl", installer)
-    assert installer_version and installer_sha
-    if installer_version.group(1) == "v1.37.2":
-        assert f'amd64) KUBECTL_SHA256="{installer_sha.group(1)}"' in dockerfile
+    dev_version = re.search(r"^ARG KUBECTL_VERSION=(v[\d.]+)$", dockerfile, re.MULTILINE)
+    assert installer_version and installer_sha and dev_version
+    # Compared with the dev image's own pin, not a literal: a literal stopped
+    # checking anything at the first kubectl bump that did not edit it.
+    assert installer_version.group(1) == dev_version.group(1)
+    assert f'amd64) KUBECTL_SHA256="{installer_sha.group(1)}"' in dockerfile
 
 
 def test_latest_cdk_enum_install_is_isolated_and_cannot_cost_the_report() -> None:

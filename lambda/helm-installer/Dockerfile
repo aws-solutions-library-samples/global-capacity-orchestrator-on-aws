@@ -34,8 +34,8 @@ RUN echo "dnf security epoch ${DNF_SECURITY_EPOCH}" \
 RUN dnf install -y tar gzip \
     && curl --fail --show-error --location --retry 3 \
         --output /tmp/helm.tar.gz \
-        https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz \
-    && echo "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm.tar.gz" \
+        https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz \
+    && echo "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz" \
         | sha256sum -c - \
     && mkdir -p /tmp/helm-install \
     && tar -xzf /tmp/helm.tar.gz -C /tmp/helm-install \
@@ -50,8 +50,8 @@ RUN dnf install -y tar gzip \
 # the exact release binary against a non-overridable trust anchor.
 RUN curl --fail --show-error --location --retry 3 \
         --output /tmp/kubectl \
-        "https://dl.k8s.io/release/v1.37.2/bin/linux/amd64/kubectl" \
-    && echo "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4  /tmp/kubectl" \
+        "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" \
+    && echo "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  /tmp/kubectl" \
         | sha256sum -c - \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
     && rm -f /tmp/kubectl \
