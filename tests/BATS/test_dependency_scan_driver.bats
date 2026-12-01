@@ -187,8 +187,10 @@ case "$url" in
     *nodejs.org/dist/index.json)
         # Newest first, as upstream. Under drift the pinned major also has a
         # newer patch: the Dockerfile.dev check reports it as the pin's line.
+        # FAKE_NODE_LINE=current keeps the pinned major at the pin: a newer
+        # LTS major with nothing newer in the pin's own line.
         line="$(catalog_get node dist)"
-        [ "${FAKE_DRIFT:-0}" = "1" ] && [ -n "$line" ] && line="$(bump_last "$line")"
+        [ "${FAKE_DRIFT:-0}" = "1" ] && [ -n "$line" ] && [ "${FAKE_NODE_LINE:-newer}" != "current" ] && line="$(bump_last "$line")"
         reply 200 "[{\"version\": \"$(answer node dist v24.0.0)\"}, {\"version\": \"${line:-v24.0.0}\"}, {\"version\": \"v1.0.0\"}]"
         ;;
     *dl.k8s.io/release/stable-*.txt)
@@ -704,6 +706,11 @@ case "${1:-}" in
                 # The scan's own outdated-package filter; FAKE_PIP_FILTER=fail
                 # is a broken interpreter, the one way that filter can fail.
                 [ "${FAKE_PIP_FILTER:-ok}" = "fail" ] && exit 1
+                ;;
+            *"ECR_LIBRARY = 'docker/library/'"*)
+                # merge_image_spellings; FAKE_MERGE_SPELLINGS=fail is that
+                # inline script failing.
+                [ "${FAKE_MERGE_SPELLINGS:-ok}" = "fail" ] && exit 1
                 ;;
             *"from aws_cdk import aws_lambda"*)
                 case "${2:-}" in
@@ -1761,6 +1768,29 @@ STUB
     run_scan "$root" FAKE_REMOTE_COMPANION=dns
     [ "$status" -eq 0 ]
     [[ "$output" == *"  - companion wiki: unreachable: DNS lookup failed"* ]]
+}
+
+@test "an image merge that fails keeps one row per lookup, and a Node.js pin current in its line drops the line column" {
+    local root="$BATS_TEST_TMPDIR/checkout"
+    make_consistent_checkout "$root"
+    build_catalog "$root"
+
+    # The per-image merge failing leaves the scan incomplete but reports each
+    # lookup's row as it came: the ECR Public spelling keeps a row of its own.
+    run_scan "$root" FAKE_DRIFT=1 FAKE_MERGE_SPELLINGS=fail
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Could not merge the image sweep's rows by image."* ]]
+    grep -qF -- "| public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim |" "$(report_path)"
+
+    # A newer LTS major, while the pinned v24.21.0 is the newest v24 release:
+    # no line to report, so the Dockerfile.dev table has no line column.
+    build_catalog "$root"
+    run_scan "$root" FAKE_DRIFT=1 FAKE_NODE_LINE=current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - NODE_VERSION: v24.21.0 -> v25.21.0"* ]]
+    [[ "$output" != *"NODE_VERSION: v24.21.0 -> v25.21.0 (newest in its line"* ]]
+    grep -qxF -- '| `NODE_VERSION` | v24.21.0 | v25.21.0 |' "$(report_path)"
+    grep -qxF -- '| `UV_VERSION` | 0.12.11 | 1.12.11 |' "$(report_path)"
 }
 
 @test "pre-commit revisions that are not semver are handled: full SHAs pass, mutable refs and other hosts are incomplete" {
