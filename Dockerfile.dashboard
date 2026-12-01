@@ -85,7 +85,9 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin \
 # The checkout is mounted here: the dashboard reads its cdk.json and examples/.
 WORKDIR /workspace
 
-USER gco
+# The synthesized gco user (uid 1000, gid 1000), by number: a name may not
+# resolve on the host that runs the container (hadolint DL3066).
+USER 1000:1000
 
 # Build-time runtime smoke as the runtime user: every builder-importable stdlib
 # extension plus every dashboard page module (cli.dashboard.views imports them

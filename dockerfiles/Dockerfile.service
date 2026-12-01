@@ -134,9 +134,11 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin \
 
 WORKDIR /app
 
-# Switch to non-root user (synthesized in the rootfs /etc/passwd as uid 1000,
-# matching the pod securityContext)
-USER gco
+# Switch to the non-root user, synthesized in the rootfs /etc/passwd as gco
+# (uid 1000, gid 1000) and matching the pod securityContext. By number: the
+# kubelet verifies runAsNonRoot only for a numeric image user, and a name may
+# not resolve on the host that runs the container (hadolint DL3066).
+USER 1000:1000
 
 # ---------------------------------------------------------------------------
 # Service stages, one per image: FROM runtime AS <service>.
