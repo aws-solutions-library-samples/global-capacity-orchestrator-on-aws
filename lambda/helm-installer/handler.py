@@ -2445,8 +2445,13 @@ def _apply_crd_bundles(
 
 
 def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
-    """Server-side apply both verified Gateway API bundles before LBC install."""
-    return _apply_crd_bundles(PINNED_GATEWAY_CRD_BUNDLES, kubeconfig)
+    """Apply both verified Gateway API bundles before LBC install, and wait until Established.
+
+    Controller v3.7.0 checks for the Gateway API CRDs once, at startup, and
+    runs without its Gateway support when they are missing, so they must be
+    served before the chart's Helm step starts the controller.
+    """
+    return _apply_crd_bundles(PINNED_GATEWAY_CRD_BUNDLES, kubeconfig, wait_established=True)
 
 
 def _apply_prometheus_operator_crds(kubeconfig: str) -> list[dict[str, Any]]:

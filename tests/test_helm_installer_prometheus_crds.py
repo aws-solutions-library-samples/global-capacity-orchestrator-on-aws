@@ -601,10 +601,13 @@ class TestPrometheusOperatorCrdValidation:
             self._validate_releases([KPS], timeout)
 
 
-def test_gateway_wrappers_keep_their_bundles_and_no_wait():
+def test_gateway_wrappers_keep_their_bundles_and_wait_until_established():
+    # Controller v3.7.0 detects the Gateway CRDs once, at startup.
     with patch.object(helm_handler, "_apply_crd_bundles", return_value=[]) as apply:
         helm_handler._apply_gateway_crds("/tmp/kc")
-    assert apply.call_args == call(helm_handler.PINNED_GATEWAY_CRD_BUNDLES, "/tmp/kc")
+    assert apply.call_args == call(
+        helm_handler.PINNED_GATEWAY_CRD_BUNDLES, "/tmp/kc", wait_established=True
+    )
     with patch.object(helm_handler, "_validate_crd_bundles", return_value=[]) as validate:
         helm_handler._validate_gateway_crds("/tmp/kc", 1.0)
     assert validate.call_args == call(helm_handler.PINNED_GATEWAY_CRD_BUNDLES, "/tmp/kc", 1.0)

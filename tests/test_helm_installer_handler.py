@@ -1365,8 +1365,16 @@ class TestGatewayCrdBootstrap:
             yield path, [self._crd(name=f"{bundle.name}.example.test")]
 
         def run_kubectl(args, kubeconfig, **kwargs):
-            events.append(("applied", Path(args[-1]).stem))
             assert kubeconfig == "/tmp/kc"
+            if args[0] == "wait":
+                events.append(("established", tuple(args[3:])))
+                assert args[:3] == [
+                    "wait",
+                    "--for=condition=Established",
+                    f"--timeout={helm_handler.CRD_ESTABLISHED_TIMEOUT}",
+                ]
+                return 0, "condition met", ""
+            events.append(("applied", Path(args[-1]).stem))
             assert args[:4] == [
                 "apply",
                 "--server-side=true",
@@ -1383,11 +1391,14 @@ class TestGatewayCrdBootstrap:
         ):
             evidence = helm_handler._apply_gateway_crds("/tmp/kc")
 
+        # The controller looks for the Gateway CRDs once, at startup, so the
+        # step returns only after the API server serves both bundles' CRDs.
         assert events == [
             ("verified", "first"),
             ("applied", "first"),
             ("verified", "second"),
             ("applied", "second"),
+            ("established", ("crd/first.example.test", "crd/second.example.test")),
         ]
         assert [item["bundle"] for item in evidence] == ["first", "second"]
 
