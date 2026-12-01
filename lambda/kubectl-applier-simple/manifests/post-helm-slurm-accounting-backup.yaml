@@ -90,7 +90,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: dump
-              image: public.ecr.aws/docker/library/mariadb:11.8.9
+              image: public.ecr.aws/docker/library/mariadb:11.8.10
               imagePullPolicy: IfNotPresent
               command: ["/bin/bash", "-c"]
               args:

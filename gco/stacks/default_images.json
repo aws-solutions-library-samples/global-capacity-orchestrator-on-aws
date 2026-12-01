@@ -48,7 +48,7 @@
     },
     "mariadb": {
       "repository": "public.ecr.aws/docker/library/mariadb",
-      "tag": "11.8.9",
+      "tag": "11.8.10",
       "description": "MariaDB: the in-cluster Slurm accounting database and the dump container of its nightly backup, which must run the same server version."
     }
   }

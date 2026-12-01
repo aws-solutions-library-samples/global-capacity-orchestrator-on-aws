@@ -511,6 +511,9 @@ To act on the report:
    When a release renames fields, add them to `RENAMED_DCGM_FIELDS` in `tests/test_dcgm_exporter_metrics.py`, move the counter file and the dashboard, and check the manifest's `config.yaml` and counter file offline with the new image's `dcgm-exporter config validate`.
    Held on 2026-11-30: the `python` default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch (`3.14.10-slim`), so the scan's `3.15.x-slim` rows for `python` and `public.ecr.aws/docker/library/python` recur.
    They move to 3.15 with `.python-version` and `LAMBDA_PYTHON_RUNTIME`, once `cel-expr-python` (which the admission-policy tests need) publishes Python 3.15 wheels.
+   Held on 2026-11-30: MariaDB stays on the 11.8 long-term line (`11.8.10`, supported until 2028-06), so the scan's `13.x` row recurs.
+   13.x is a short-term line; the next long-term line, 12.3 (`12.3.4`, until 2029-06), is a major upgrade of the deployed accounting database on the same deploy that converts its schema for slurmdbd 26.11, and it has not been shown to work yet.
+   Take it once `mariadb:12.3` has started with `MARIADB_AUTO_UPGRADE` on a data directory that `mariadb:11.8.10` and slurmdbd 26.11 wrote, and slurmdbd 26.11 then serves `sacct` from it.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.
