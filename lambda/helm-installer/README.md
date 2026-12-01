@@ -35,8 +35,9 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
    - Kubeflow Trainer's task does the same for the JobSet CRD of its bundled JobSet subchart, unless an override sets `jobset.install: false` for a cluster that runs its own JobSet.
    - KubeRay's task does the same for the RayCluster, RayJob, RayService and RayCronJob CRDs.
 
-   Release validation proves the live CRDs of each enabled chart are present and Established, and that the Prometheus Operator CRDs carry the pinned `operator.prometheus.io/version` and the JobSet CRD the pinned file's `controller-gen.kubebuilder.io/version` (the JobSet CRD names no JobSet release).
-   The load balancer controller's `crds.yaml` and the Ray CRDs carry no release marker, so for them it compares each live CRD's versions and schema shape (property paths, types and enum values) with the pinned file.
+   Release validation checks that the live CRDs of each enabled chart are present and Established, and that the Prometheus Operator CRDs carry the pinned `operator.prometheus.io/version`.
+   The JobSet CRD names no JobSet release (its `controller-gen.kubebuilder.io/version` is checked, but other releases can share it), and the load balancer controller's `crds.yaml` and the Ray CRDs carry no release marker.
+   For these, release validation also compares each live CRD's versions, with their served and storage flags, and every keyword of their schemas except descriptions (types, enum values, required fields, CEL rules, defaults, patterns and bounds) with the pinned file.
    Disabling a chart never deletes these CRDs.
    A chart bump moves its pins in `handler.py` with it (see [MAINTENANCE.md](../../docs/MAINTENANCE.md#charts-whose-crds-the-installer-owns)); the installer tests fail while `charts.yaml` names another chart version, and `validate_helm_charts.py --mode online` fails while a pinned file differs from the one the chart bundles.
    It also fails while any chart would install a CRD from a `crds/` directory the installer does not own.

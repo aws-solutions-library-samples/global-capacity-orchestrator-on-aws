@@ -2318,7 +2318,7 @@ The [v2.4.0 release notes](https://github.com/kubeflow/trainer/releases/tag/v2.4
   The CRD keeps its one version, `v1alpha2`, so existing JobSets are not rewritten and need no migration.
   It adds the fields of three alpha features whose controller feature gates are off by default (`spec.scheduling`, `spec.activeDeadlineSeconds` with `status.startTime`, and `status.executionAttempts`) and the pod-template fields of newer Kubernetes releases; until the update, the API server silently dropped them from any JobSet that set them.
   It also rejects a negative `replicatedJobs[].replicas`, and its new CEL rules apply only to `spec.scheduling`.
-  Release validation now fails while the live CRD lacks the v0.13.0 file's `controller-gen.kubebuilder.io/version: v0.22.0` annotation.
+  Release validation now fails while the live CRD's versions or schema differ from the v0.13.0 file's.
   Disabling the trainer still leaves the JobSet CRD in place, as before: `helm uninstall` removes the JobSet controller, and the JobSets of the deleted TrainJobs go with them.
   If your cluster runs its own JobSet and you set `jobset.install: false` for the chart, the installer leaves the JobSet CRD alone.
 

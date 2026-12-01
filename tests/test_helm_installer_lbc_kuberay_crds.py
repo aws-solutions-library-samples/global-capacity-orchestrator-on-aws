@@ -302,7 +302,7 @@ class TestInstallerOrdering:
 
 
 class TestSchemaShape:
-    """The shape covers property paths, types and enum values of every version."""
+    """The shape covers every keyword of every version's schema but descriptions."""
 
     def test_shape_lists_paths_types_and_enums(self):
         shape = helm_handler._crd_schema_shape(_crd(protocols=("HTTP",)))
@@ -312,7 +312,7 @@ class TestSchemaShape:
             ". type=object",
             ".spec type=object",
             ".spec.targetGroupProtocol type=string",
-            '.spec.targetGroupProtocol enum="HTTP"',
+            '.spec.targetGroupProtocol enum=["HTTP"]',
             ".spec.ports type=array",
             ".spec.ports[] type=object",
             ".spec.ports[].port type=None",
@@ -320,6 +320,50 @@ class TestSchemaShape:
             ".spec.labels{} type=string",
         }
         assert shape["v1alpha1"] == (True, False, frozenset())
+
+    def test_validation_keywords_count_and_descriptions_do_not(self):
+        """A release that only tightens validation still differs from the one before it."""
+        schema = {
+            "type": "object",
+            "description": "Documentation only.",
+            "required": ["spec"],
+            "x-kubernetes-validations": [{"rule": "self.a <= self.b", "message": "a <= b"}],
+            "additionalProperties": False,
+            "properties": {
+                "replicas": {"type": "integer", "minimum": 0, "default": 1.0},
+                "name": {"type": "string", "pattern": "^[a-z]+$", "maxLength": 63},
+                "mode": {
+                    "oneOf": [{"required": ["a"]}, {"required": ["b"]}],
+                    "not": {"required": ["c"]},
+                },
+            },
+        }
+        fields = set(helm_handler._schema_shape(schema, ""))
+        assert fields == {
+            ". type=object",
+            '. required=["spec"]',
+            '. x-kubernetes-validations=[{"message": "a <= b", "rule": "self.a <= self.b"}]',
+            "{} =false",
+            ".replicas type=integer",
+            ".replicas default=1",
+            ".replicas minimum=0",
+            ".name type=string",
+            ".name maxLength=63",
+            '.name pattern="^[a-z]+$"',
+            ".mode type=None",
+            ".mode<oneOf0> type=None",
+            '.mode<oneOf0> required=["a"]',
+            ".mode<oneOf1> type=None",
+            '.mode<oneOf1> required=["b"]',
+            ".mode<not> type=None",
+            '.mode<not> required=["c"]',
+        }
+        # JSON from the API server carries 1 where the YAML file said 1.0.
+        assert set(helm_handler._schema_shape({"default": 1}, "")) == {". type=None", ". default=1"}
+        assert set(helm_handler._schema_shape({"default": [0.5, {"x": 2.0}]}, "")) == {
+            ". type=None",
+            '. default=[0.5, {"x": 2}]',
+        }
 
     def test_shape_of_a_crd_without_versions_is_empty(self):
         assert helm_handler._crd_schema_shape({"kind": "CustomResourceDefinition"}) == {}
@@ -358,8 +402,8 @@ class TestSchemaValidation:
         # Chart 3.6.2's TargetGroupBinding CRD lacks 3.7.0's GENEVE protocol.
         with pytest.raises(
             RuntimeError,
-            match=r"v1beta1 schema differs from the pinned file \(1 entries missing, 0 extra; "
-            r"it lacks '.spec.targetGroupProtocol enum=\"GENEVE\"'\)",
+            match=r"v1beta1 schema differs from the pinned file \(1 entries missing, 1 extra; "
+            r"it lacks '.spec.targetGroupProtocol enum=\[\"HTTP\", \"GENEVE\"\]'\)",
         ):
             self._validate([_crd(protocols=("HTTP",))])
 
