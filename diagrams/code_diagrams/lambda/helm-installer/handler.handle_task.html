@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="03881d569bd46c86406ec39c25c6105698c7c578ed6a9a261cbe47a2d5874126">
+        <meta name="gco-source-digest" content="1ada1be0b93c761cf7431a79263ddd8c3ef046df954c335ff1790413fea9e62a">
         <title>Helm convergence per-chart decision (EnabledCharts authority: install vs uninstall)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -251,8 +251,8 @@ op101=>operation: annotations['eks.amazonaws.com/role-arn'] = keda_operator_role
 op106=>operation: namespace = config.get('namespace', 'default')
 op108=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
 op111=>operation: disabled_install = action == 'install_chart' and (not is_enabled)
-if action == 'install_chart' and is_enabled and (chart_name == LBC_CHART_NAME):
-    _apply_gateway_crds(kubeconfig)
+if action == 'install_chart' and is_enabled:
+    _apply_chart_crds(chart_name, kubeconfig)
 if action == 'uninstall_chart' or disabled_install:
     success, message = uninstall_chart(chart_name, namespace, kubeconfig)
     if not success:

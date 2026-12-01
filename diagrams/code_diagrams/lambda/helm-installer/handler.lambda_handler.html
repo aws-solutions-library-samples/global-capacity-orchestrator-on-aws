@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="470f008d04a11f25e7982fa02f197afca2ae85600f9c461c645cae18fe506e6d">
+        <meta name="gco-source-digest" content="7c8a38d4f377699f5dccecd4403ef010402ba9e234ccbffd188a06aa8cf36d3e">
         <title>Helm Installer Lambda (CFN custom resource)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -257,8 +257,7 @@ if request_type in ('Create', 'Update'):
     for chart_name, config in charts_config.items():
         if not config.get('enabled', False):
             continue
-        if chart_name == LBC_CHART_NAME:
-            _apply_gateway_crds(kubeconfig)
+        _apply_chart_crds(chart_name, kubeconfig)
         value_overrides = chart_overrides.get(chart_name, {}).get('values', {})
         success, message = install_chart(chart_name, config, kubeconfig, value_overrides)
         results[chart_name] = message

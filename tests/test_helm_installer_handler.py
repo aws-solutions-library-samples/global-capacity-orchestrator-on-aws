@@ -1300,7 +1300,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
-            helm_handler._verified_gateway_crd_bundle(bundle) as (path, resources),
+            helm_handler._verified_crd_bundle(bundle) as (path, resources),
         ):
             manifest_path = path
             assert Path(path).read_bytes() == body
@@ -1314,8 +1314,8 @@ class TestGatewayCrdBootstrap:
         assert request.args == ("GET", bundle.url)
         retries = request.kwargs["retries"]
         assert isinstance(retries, helm_handler.urllib3.Retry)
-        assert retries.total == helm_handler.GATEWAY_CRD_HTTP_MAX_REDIRECTS
-        assert retries.redirect == helm_handler.GATEWAY_CRD_HTTP_MAX_REDIRECTS
+        assert retries.total == helm_handler.CRD_BUNDLE_HTTP_MAX_REDIRECTS
+        assert retries.redirect == helm_handler.CRD_BUNDLE_HTTP_MAX_REDIRECTS
         assert retries.connect == 0
         assert retries.read == 0
         assert retries.status == 0
@@ -1342,7 +1342,7 @@ class TestGatewayCrdBootstrap:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match=message),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
 
@@ -1376,7 +1376,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", bundles),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(helm_handler, "run_kubectl", side_effect=run_kubectl),
         ):
             evidence = helm_handler._apply_gateway_crds("/tmp/kc")
@@ -1401,7 +1401,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(
                 helm_handler,
                 "run_kubectl",
@@ -1443,7 +1443,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(
                 helm_handler,
                 "run_kubectl",
@@ -3598,7 +3598,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match="returned a non-byte body"),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
         response.release_conn.assert_called_once_with()
@@ -3613,7 +3613,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(helm_handler.urllib3.exceptions.MaxRetryError),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("unreachable bundle must not be yielded")
 
@@ -3628,7 +3628,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match="is not valid UTF-8 YAML"),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
 
@@ -3648,7 +3648,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match=message),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
 
@@ -3666,7 +3666,7 @@ class TestGatewayCrdBundleRejections:
         bundle, verified = self._patched_bundle()
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(
                 helm_handler, "run_kubectl", return_value=(1, "", "conflict: field manager")
             ),
@@ -3678,7 +3678,7 @@ class TestGatewayCrdBundleRejections:
         bundle, verified = self._patched_bundle()
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(helm_handler, "run_kubectl", return_value=(-1, "", "timeout")),
             pytest.raises(
                 helm_handler._ValidationTimeout,
@@ -3691,7 +3691,7 @@ class TestGatewayCrdBundleRejections:
         bundle, verified = self._patched_bundle()
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(helm_handler, "run_kubectl", return_value=(1, "", "Forbidden")),
             pytest.raises(
                 RuntimeError, match="kubectl could not retrieve test-gateway-bundle: Forbidden"

@@ -204,6 +204,34 @@ class _PinnedManifestBundle:
     sha256: str
     object_count: int
     crd_count: int
+    #: ``(annotation, value)`` every CRD in the bundle carries, required on
+    #: the download and on the live CRDs during release validation, so the
+    #: validation proves the cluster runs this release of the definitions.
+    version_annotation: tuple[str, str] | None = None
+
+
+class _ManifestLoader(yaml.SafeLoader):
+    """``SafeLoader`` that reads a bare ``=`` scalar as the string ``"="``.
+
+    YAML 1.1 resolves an unquoted ``=`` to ``tag:yaml.org,2002:value``, which
+    PyYAML's safe constructors reject, so ``yaml.safe_load_all`` fails on the
+    Prometheus Operator's AlertmanagerConfig CRD (its ``matchType`` enum lists
+    ``- =``). Go's YAML parser, used by kubectl and the API server, reads the
+    string ``"="``; this loader does the same and nothing else.
+    """
+
+
+def _construct_value_tag(_loader: _ManifestLoader, node: yaml.Node) -> str:
+    """Construct YAML 1.1's ``=`` value-tag scalar as the plain string it is."""
+    return str(node.value)
+
+
+_ManifestLoader.add_constructor("tag:yaml.org,2002:value", _construct_value_tag)
+
+
+def _load_manifest_documents(text: str) -> list[Any]:
+    """Parse every YAML document of a manifest with :class:`_ManifestLoader`."""
+    return list(yaml.load_all(text, Loader=_ManifestLoader))
 
 
 PINNED_GATEWAY_CRD_BUNDLES = (
@@ -237,10 +265,99 @@ PINNED_GATEWAY_CRD_BUNDLES = (
         crd_count=3,
     ),
 )
-GATEWAY_CRD_HTTP_CONNECT_TIMEOUT_SECONDS = 5
-GATEWAY_CRD_HTTP_READ_TIMEOUT_SECONDS = 45
-GATEWAY_CRD_HTTP_MAX_REDIRECTS = 3
-GATEWAY_CRD_APPLY_COMMAND_TIMEOUT_SECONDS = 180
+
+# kube-prometheus-stack keeps the Prometheus Operator's CRDs in its crds/
+# directory, which Helm installs on the first install and never upgrades, so
+# the installer applies them itself before the chart's ``helm upgrade
+# --install`` and Helm runs with ``--skip-crds`` (``skip_crds: true`` in
+# charts.yaml). The chart's own ``crds.upgradeJob`` would pull an unpinned
+# BusyBox and kubectl. Chart 94.3.0 ships Operator v0.95.2 (its appVersion),
+# and its charts/crds/crds/ files are the Operator's v0.95.2
+# example/prometheus-operator-crd/ files below plus a one-line source comment,
+# the files the chart's upgrade notes apply. Bump the chart and these bundles
+# together: a test fails when charts.yaml names another chart version.
+KUBE_PROMETHEUS_STACK_CHART_NAME = "kube-prometheus-stack"
+PROMETHEUS_OPERATOR_CRDS_CHART_VERSION = "94.3.0"
+PROMETHEUS_OPERATOR_VERSION = "0.95.2"
+
+
+def _prometheus_operator_crd(plural: str, size: int, sha256: str) -> _PinnedManifestBundle:
+    """One single-CRD file of the pinned Prometheus Operator release."""
+    return _PinnedManifestBundle(
+        name=f"prometheus-operator-v{PROMETHEUS_OPERATOR_VERSION}-{plural}",
+        url=(
+            "https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/"
+            f"v{PROMETHEUS_OPERATOR_VERSION}/example/prometheus-operator-crd/"
+            f"monitoring.coreos.com_{plural}.yaml"
+        ),
+        size=size,
+        sha256=sha256,
+        object_count=1,
+        crd_count=1,
+        version_annotation=("operator.prometheus.io/version", PROMETHEUS_OPERATOR_VERSION),
+    )
+
+
+PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES = (
+    _prometheus_operator_crd(
+        "alertmanagerconfigs",
+        815_788,
+        "3f6b3c73566a685a1e120a28bb9b43063dc5c4e266793975eea514c1d47343b2",
+    ),
+    _prometheus_operator_crd(
+        "alertmanagers",
+        648_040,
+        "d2ab3812890bac38c96604e965defb49ea2c553cf2d57aa705864f3bd4e9d5e6",
+    ),
+    _prometheus_operator_crd(
+        "podmonitors",
+        75_185,
+        "29d555a01b8559d560376ecefc1bf84a15eca3066bf97020f81d87c552709cf6",
+    ),
+    _prometheus_operator_crd(
+        "probes",
+        72_575,
+        "574521ccf082d0f2860e025b26a6e363bc404303831ddb7f023fd74ed5de2ebf",
+    ),
+    _prometheus_operator_crd(
+        "prometheusagents",
+        726_986,
+        "e8d2376d2cada640a0ee233a98cb44d1d485eec9383fc1bfdbe19690ad815c13",
+    ),
+    _prometheus_operator_crd(
+        "prometheuses",
+        858_649,
+        "7d136444c639237f1f626ff9353ad97edda8e4413b954f8a1591048faff6d4b8",
+    ),
+    _prometheus_operator_crd(
+        "prometheusrules",
+        13_110,
+        "76c6ed5e3e4fb1fd500506e21d33c6753e912e4380aef8f29960702d59ec81eb",
+    ),
+    _prometheus_operator_crd(
+        "scrapeconfigs",
+        733_372,
+        "402569d5d6c94f06caff7b9d3f1f0d8034eec5d0feb3432f1f18a14c4d7ad02e",
+    ),
+    _prometheus_operator_crd(
+        "servicemonitors",
+        76_790,
+        "373fabaf6f5b68c5a155fa94486d4e8a2863c4aa6478b066a62d0767cd86ab1f",
+    ),
+    _prometheus_operator_crd(
+        "thanosrulers",
+        621_306,
+        "8ca5b632b73ab9aa848f95875d56502a469d83446f8d1c525c7ea0c2eb934a68",
+    ),
+)
+CRD_BUNDLE_HTTP_CONNECT_TIMEOUT_SECONDS = 5
+CRD_BUNDLE_HTTP_READ_TIMEOUT_SECONDS = 45
+CRD_BUNDLE_HTTP_MAX_REDIRECTS = 3
+CRD_BUNDLE_APPLY_COMMAND_TIMEOUT_SECONDS = 180
+# ``kubectl wait`` for Established after an apply. Below the per-request
+# ``--request-timeout`` (30s) so the wait, not a cut request, ends a stall.
+CRD_ESTABLISHED_TIMEOUT = "25s"
+CRD_ESTABLISHED_COMMAND_TIMEOUT_SECONDS = 40
 
 
 class _ValidationTimeout(RuntimeError):
@@ -751,6 +868,12 @@ def install_chart(
 
     if create_ns:
         args.append("--create-namespace")
+
+    # A chart whose CRDs the installer applies itself (_apply_chart_crds)
+    # sets ``skip_crds: true``: Helm then leaves the chart's crds/ alone on
+    # a first install too, and the installer stays the CRDs' one owner.
+    if config.get("skip_crds", False):
+        args.append("--skip-crds")
 
     # Write values to a mode-0600 temp file and remove it on every return or
     # exception path. Chart values can contain credentials and role details.
@@ -1777,7 +1900,7 @@ def _secure_manifest_file(manifest: str) -> Iterator[str]:
 
 
 @contextlib.contextmanager
-def _verified_gateway_crd_bundle(
+def _verified_crd_bundle(
     bundle: _PinnedManifestBundle,
 ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """Download one pinned bundle, verify exact bytes, and expose a mode-0600 file."""
@@ -1788,14 +1911,14 @@ def _verified_gateway_crd_bundle(
         bundle.url,
         headers={"User-Agent": "gco-helm-installer/1"},
         timeout=urllib3.Timeout(
-            connect=GATEWAY_CRD_HTTP_CONNECT_TIMEOUT_SECONDS,
-            read=GATEWAY_CRD_HTTP_READ_TIMEOUT_SECONDS,
+            connect=CRD_BUNDLE_HTTP_CONNECT_TIMEOUT_SECONDS,
+            read=CRD_BUNDLE_HTTP_READ_TIMEOUT_SECONDS,
         ),
         retries=urllib3.Retry(
-            total=GATEWAY_CRD_HTTP_MAX_REDIRECTS,
+            total=CRD_BUNDLE_HTTP_MAX_REDIRECTS,
             connect=0,
             read=0,
-            redirect=GATEWAY_CRD_HTTP_MAX_REDIRECTS,
+            redirect=CRD_BUNDLE_HTTP_MAX_REDIRECTS,
             status=0,
             other=0,
             raise_on_redirect=True,
@@ -1823,7 +1946,7 @@ def _verified_gateway_crd_bundle(
         )
 
     try:
-        documents = list(yaml.safe_load_all(body.decode("utf-8")))
+        documents = _load_manifest_documents(body.decode("utf-8"))
         resources = _flatten_resources(documents, bundle.name)
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
         raise RuntimeError(f"{bundle.name} is not valid UTF-8 YAML: {exc}") from exc
@@ -1837,6 +1960,8 @@ def _verified_gateway_crd_bundle(
         )
     if len(identities) != len(set(identities)):
         raise RuntimeError(f"{bundle.name} contains duplicate object identities")
+    if bundle.version_annotation is not None:
+        _require_version_annotation(resources, bundle.version_annotation, bundle.name)
 
     fd, path = tempfile.mkstemp(
         prefix=f"{bundle.name}-",
@@ -1854,11 +1979,41 @@ def _verified_gateway_crd_bundle(
         _remove_validation_file(path)
 
 
-def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
-    """Server-side apply both verified Gateway API bundles before LBC install."""
+def _require_version_annotation(
+    resources: list[dict[str, Any]], annotation: tuple[str, str], description: str
+) -> None:
+    """Require ``annotation`` (name, value) on every CRD in ``resources``."""
+    name, expected = annotation
+    for resource in resources:
+        if resource.get("kind") != "CustomResourceDefinition":
+            continue
+        annotations = resource.get("metadata", {}).get("annotations") or {}
+        actual = annotations.get(name)
+        if actual != expected:
+            identity = _display_identity(_resource_core_identity(resource, description))
+            raise RuntimeError(
+                f"{description}: {identity} has {name}={actual!r}, expected {expected!r}"
+            )
+
+
+def _apply_crd_bundles(
+    bundles: tuple[_PinnedManifestBundle, ...],
+    kubeconfig: str,
+    *,
+    wait_established: bool = False,
+) -> list[dict[str, Any]]:
+    """Server-side apply verified bundles in pinned order, owned by the installer.
+
+    ``--force-conflicts`` takes over fields another manager set (Helm created
+    the Prometheus Operator CRDs on the first install), as upstream documents
+    for these CRDs. With ``wait_established`` the step returns only once every
+    applied CRD is ``Established``, so the chart's custom resources can be
+    created right after it.
+    """
     evidence: list[dict[str, Any]] = []
-    for bundle in PINNED_GATEWAY_CRD_BUNDLES:
-        with _verified_gateway_crd_bundle(bundle) as (manifest_path, resources):
+    crd_names: list[str] = []
+    for bundle in bundles:
+        with _verified_crd_bundle(bundle) as (manifest_path, resources):
             code, stdout, stderr = run_kubectl(
                 [
                     "apply",
@@ -1869,12 +2024,17 @@ def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
                     manifest_path,
                 ],
                 kubeconfig,
-                command_timeout_seconds=GATEWAY_CRD_APPLY_COMMAND_TIMEOUT_SECONDS,
+                command_timeout_seconds=CRD_BUNDLE_APPLY_COMMAND_TIMEOUT_SECONDS,
             )
             if code != 0:
                 raise RuntimeError(
                     f"failed to apply {bundle.name}: {_bounded_diagnostic(stderr or stdout)}"
                 )
+            crd_names.extend(
+                resource["metadata"]["name"]
+                for resource in resources
+                if resource["kind"] == "CustomResourceDefinition"
+            )
             evidence.append(
                 {
                     "bundle": bundle.name,
@@ -1883,14 +2043,62 @@ def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
                     "sha256": bundle.sha256,
                 }
             )
+    if wait_established and crd_names:
+        code, stdout, stderr = run_kubectl(
+            [
+                "wait",
+                "--for=condition=Established",
+                f"--timeout={CRD_ESTABLISHED_TIMEOUT}",
+                *(f"crd/{name}" for name in crd_names),
+            ],
+            kubeconfig,
+            command_timeout_seconds=CRD_ESTABLISHED_COMMAND_TIMEOUT_SECONDS,
+        )
+        if code != 0:
+            raise RuntimeError(
+                f"applied CRDs did not become Established: {_bounded_diagnostic(stderr or stdout)}"
+            )
     return evidence
 
 
+def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
+    """Server-side apply both verified Gateway API bundles before LBC install."""
+    return _apply_crd_bundles(PINNED_GATEWAY_CRD_BUNDLES, kubeconfig)
+
+
+def _apply_prometheus_operator_crds(kubeconfig: str) -> list[dict[str, Any]]:
+    """Apply the pinned Prometheus Operator CRDs and wait until they are Established."""
+    return _apply_crd_bundles(
+        PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES, kubeconfig, wait_established=True
+    )
+
+
+def _apply_chart_crds(chart_name: str, kubeconfig: str) -> list[dict[str, Any]]:
+    """Apply the CRDs the installer owns for ``chart_name``, before its Helm upgrade."""
+    if chart_name == LBC_CHART_NAME:
+        return _apply_gateway_crds(kubeconfig)
+    if chart_name == KUBE_PROMETHEUS_STACK_CHART_NAME:
+        return _apply_prometheus_operator_crds(kubeconfig)
+    return []
+
+
 def _validate_gateway_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
+    """Redownload and prove exact live Gateway identities plus Established=True CRDs."""
+    return _validate_crd_bundles(PINNED_GATEWAY_CRD_BUNDLES, kubeconfig, deadline)
+
+
+def _validate_prometheus_operator_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
+    """Prove the live Prometheus Operator CRDs are the pinned release and Established."""
+    return _validate_crd_bundles(PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES, kubeconfig, deadline)
+
+
+def _validate_crd_bundles(
+    bundles: tuple[_PinnedManifestBundle, ...], kubeconfig: str, deadline: float
+) -> list[dict[str, Any]]:
     """Redownload and prove exact live identities plus Established=True CRDs."""
     evidence: list[dict[str, Any]] = []
-    for bundle in PINNED_GATEWAY_CRD_BUNDLES:
-        with _verified_gateway_crd_bundle(bundle) as (manifest_path, expected):
+    for bundle in bundles:
+        with _verified_crd_bundle(bundle) as (manifest_path, expected):
             code, stdout, stderr = run_kubectl(
                 ["get", "-f", manifest_path, "-o", "json"],
                 kubeconfig,
@@ -1916,6 +2124,10 @@ def _validate_gateway_crds(kubeconfig: str, deadline: float) -> list[dict[str, A
             )
             for resource in live_resources:
                 _validate_resource_readiness(resource)
+            if bundle.version_annotation is not None:
+                _require_version_annotation(
+                    live_resources, bundle.version_annotation, f"live {bundle.name}"
+                )
             evidence.append(
                 {
                     "bundle": bundle.name,
@@ -2085,19 +2297,33 @@ def validate_releases(event: dict[str, Any], kubeconfig: str) -> dict[str, Any]:
     validated_resources = 0
     validated_releases = 0
     deadline = time.monotonic() + HELM_VALIDATION_TOTAL_TIMEOUT_SECONDS
-    gateway_crd_evidence: list[dict[str, Any]] = []
-    if LBC_CHART_NAME in enabled_releases:
+    # CRDs the installer applies itself (see _apply_chart_crds), proven for
+    # each enabled owning release before the release checks.
+    pinned_crd_checks = (
+        (LBC_CHART_NAME, "gateway_crd_bundles", "Gateway", _validate_gateway_crds),
+        (
+            KUBE_PROMETHEUS_STACK_CHART_NAME,
+            "prometheus_operator_crd_bundles",
+            "Prometheus Operator",
+            _validate_prometheus_operator_crds,
+        ),
+    )
+    crd_evidence: dict[str, list[dict[str, Any]]] = {}
+    for owner, evidence_key, label, validate_crds in pinned_crd_checks:
+        crd_evidence[evidence_key] = []
+        if owner not in enabled_releases:
+            continue
         try:
-            gateway_crd_evidence = _validate_gateway_crds(kubeconfig, deadline)
+            crd_evidence[evidence_key] = validate_crds(kubeconfig, deadline)
         except _ValidationTimeout:
             raise
         except Exception as exc:
             raise RuntimeError(
-                f"pinned Gateway CRD validation failed: {_bounded_diagnostic(exc, 800)}"
+                f"pinned {label} CRD validation failed: {_bounded_diagnostic(exc, 800)}"
             ) from exc
-        gateway_resource_count = sum(item["object_count"] for item in gateway_crd_evidence)
-        expected_resources += gateway_resource_count
-        validated_resources += gateway_resource_count
+        crd_resource_count = sum(item["object_count"] for item in crd_evidence[evidence_key])
+        expected_resources += crd_resource_count
+        validated_resources += crd_resource_count
 
     for release, config in configurations:
         enabled = release in enabled_releases
@@ -2153,7 +2379,7 @@ def validate_releases(event: dict[str, Any], kubeconfig: str) -> dict[str, Any]:
         "validated_resource_count": validated_resources,
         "enabled_release_count": len(enabled_releases),
         "disabled_release_count": len(configurations) - len(enabled_releases),
-        "gateway_crd_bundles": gateway_crd_evidence,
+        **crd_evidence,
         "releases": release_evidence,
     }
 
@@ -2345,8 +2571,8 @@ def handle_task(event: dict[str, Any]) -> dict[str, Any]:
     kubeconfig = configure_kubeconfig(cluster_name, region)
     try:
         disabled_install = action == "install_chart" and not is_enabled
-        if action == "install_chart" and is_enabled and chart_name == LBC_CHART_NAME:
-            _apply_gateway_crds(kubeconfig)
+        if action == "install_chart" and is_enabled:
+            _apply_chart_crds(chart_name, kubeconfig)
         if action == "uninstall_chart" or disabled_install:
             # Disabled chart on an install pass: ensure it's gone (idempotent).
             # Helm's explicit "release: not found" is already reported as
@@ -2476,8 +2702,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> Any:
                 if not config.get("enabled", False):
                     continue
 
-                if chart_name == LBC_CHART_NAME:
-                    _apply_gateway_crds(kubeconfig)
+                _apply_chart_crds(chart_name, kubeconfig)
                 value_overrides = chart_overrides.get(chart_name, {}).get("values", {})
                 success, message = install_chart(chart_name, config, kubeconfig, value_overrides)
                 results[chart_name] = message

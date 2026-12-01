@@ -757,9 +757,15 @@ charts:
     repo_name: prometheus-community
     repo_url: https://prometheus-community.github.io/helm-charts
     chart: kube-prometheus-stack
-    version: "92.17.0"
+    # Pinned with the Prometheus Operator CRD bundles the installer applies
+    # before this chart (PROMETHEUS_OPERATOR_CRDS_CHART_VERSION and
+    # PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES in handler.py): bump them together.
+    version: "94.3.0"
     namespace: monitoring
     create_namespace: true
+    # The installer applies the chart's CRDs itself, server-side and pinned,
+    # so Helm skips the chart's crds/ (which it never upgrades anyway).
+    skip_crds: true
     wait: false
     wait_timeout: "8m"
     values:
