@@ -176,8 +176,8 @@ def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
         ),
         (
             ".github/workflows/integration-tests.yml",
-            "v3.33.0",
-            "2de8f47595fb9c41b3f47d7b767a1f8e72ecf84057af834738ff12689a234da5",
+            "v3.33.1",
+            "3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495",
         ),
         (
             ".github/workflows/integration-tests.yml",

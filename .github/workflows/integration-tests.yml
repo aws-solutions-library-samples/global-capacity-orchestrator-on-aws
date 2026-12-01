@@ -72,8 +72,8 @@ env:
   # re-pushes the same version tag for every kind release, so the tag alone
   # names a different image after each one. The digest is the v0.33.0 build.
   KIND_NODE_IMAGE: "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
-  CALICO_VERSION: "v3.33.0"
-  CALICO_SHA256: "2de8f47595fb9c41b3f47d7b767a1f8e72ecf84057af834738ff12689a234da5"
+  CALICO_VERSION: "v3.33.1"
+  CALICO_SHA256: "3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"
   # Bound every cache restore (setup-python's pip cache, setup-node's npm cache,
   # actions/cache). A segment download that has not finished in this many minutes
   # is abandoned and the job falls back to a fresh install. The default is ten
