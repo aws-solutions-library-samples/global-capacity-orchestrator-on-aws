@@ -23,7 +23,8 @@ Scanner contract (``.github/scripts/lib_dependency_scan.sh``):
   regexes — keep all three as single-line, double-quoted assignments.
 * ``extract_companion_mcp_packages`` pairs the ``registry=`` / ``package=``
   keywords inside each ``CompanionServer(`` block — keep those two fields
-  on their own lines when editing the registry below.
+  on their own lines when editing the registry below. A remote companion
+  (``url=``) has no package, so the scan does not list it.
 """
 
 from __future__ import annotations
@@ -213,17 +214,24 @@ _SHELL_ALLOW_COMMANDS = "ls,cat,pwd,grep,wc,touch,find"
 class CompanionServer:
     """One recommended companion MCP server from ``gco_mcp/README.md``.
 
-    ``registry`` + ``package`` identify the distribution (``npm`` or
-    ``pypi``) for the deps-scan liveness check; ``command`` + ``args`` +
-    ``env`` are the stdio launch recipe written into the session config.
+    A local companion sets ``registry`` + ``package`` (the ``npm`` or
+    ``pypi`` distribution the deps-scan liveness check resolves) and the
+    stdio launch recipe ``command`` + ``args`` + ``env``. A remote companion
+    sets only ``url``, a Streamable HTTP endpoint every engine connects to
+    natively, so nothing is downloaded or run locally.
     """
 
     name: str
-    registry: str
-    package: str
-    command: str
-    args: tuple[str, ...]
+    registry: str = ""
+    package: str = ""
+    command: str = ""
+    args: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
+    url: str = ""
+
+    def __post_init__(self) -> None:
+        if bool(self.url) == bool(self.command):
+            raise ValueError(f"companion {self.name!r} needs exactly one of command or url")
 
 
 #: The companion MCP servers wired into every autopilot session, one entry
@@ -277,10 +285,7 @@ COMPANION_MCP_SERVERS: tuple[CompanionServer, ...] = (
     ),
     CompanionServer(
         name="deepwiki",
-        registry="npm",
-        package="mcp-deepwiki",
-        command="npx",
-        args=("-y", "mcp-deepwiki@latest"),
+        url="https://mcp.deepwiki.com/mcp",
     ),
     CompanionServer(
         name="playwright",
@@ -451,6 +456,9 @@ def build_mcp_config(
     servers: dict[str, dict[str, object]] = {"gco": _gco_server_entry(gco_mcp_env)}
     if include_companions:
         for companion in COMPANION_MCP_SERVERS:
+            if companion.url:
+                servers[companion.name] = {"type": "http", "url": companion.url}
+                continue
             entry: dict[str, object] = {
                 "command": companion.command,
                 "args": [
@@ -531,6 +539,20 @@ def build_codex_config_toml(
     servers = mcp_config["mcpServers"]
     for name in sorted(servers):
         entry = servers[name]
+        url = entry.get("url")
+        if url is not None:
+            if not isinstance(url, str) or not url:
+                raise ValueError(f"Codex MCP server {name!r} url must be a non-empty string")
+            lines.extend(
+                [
+                    "",
+                    f"[mcp_servers.{_toml_string(name)}]",
+                    f"url = {_toml_string(url)}",
+                    "enabled = true",
+                    f"startup_timeout_sec = {CODEX_MCP_STARTUP_TIMEOUT_SECONDS}",
+                ]
+            )
+            continue
         command = entry.get("command")
         args = entry.get("args", [])
         if not isinstance(command, str) or not command:
@@ -670,6 +692,17 @@ def build_opencode_config(
     rendered: dict[str, object] = {}
     for name in sorted(servers):
         entry = servers[name]
+        url = entry.get("url")
+        if url is not None:
+            if not isinstance(url, str) or not url:
+                raise ValueError(f"OpenCode MCP server {name!r} url must be a non-empty string")
+            rendered[name] = {
+                "type": "remote",
+                "url": url,
+                "enabled": True,
+                "timeout": OPENCODE_MCP_TIMEOUT_MS,
+            }
+            continue
         command = entry.get("command")
         args = entry.get("args", [])
         if not isinstance(command, str) or not command:

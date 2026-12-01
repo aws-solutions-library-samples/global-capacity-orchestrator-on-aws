@@ -61,7 +61,10 @@ from cli.autopilot import (
     OPENCODE_MCP_TIMEOUT_MS,
     OPENCODE_PACKAGE,
     OPENCODE_VERSION,
+    CompanionServer,
+    build_codex_config_toml,
     build_codex_owned_args,
+    build_mcp_config,
     build_opencode_config,
     build_opencode_owned_args,
     opencode_aws_profile,
@@ -88,6 +91,7 @@ _PRUNED_PACKAGES = (
     "mcp-server-fetch",
     "mcp-server-calculator",
     "@andrea9293/mcp-documentation-server",
+    "mcp-deepwiki",
 )
 
 #: Environment variables OpenCode's Bedrock loader treats as a credential
@@ -213,7 +217,11 @@ def test_print_config_emits_the_full_curated_server_set(runner: CliRunner) -> No
     servers = config["mcpServers"]
     expected = {"gco"} | {companion.name for companion in COMPANION_MCP_SERVERS}
     assert set(servers) == expected
+    remote = {companion.name: companion.url for companion in COMPANION_MCP_SERVERS if companion.url}
     for name, entry in servers.items():
+        if name in remote:
+            assert entry == {"type": "http", "url": remote[name]}, name
+            continue
         assert isinstance(entry["command"], str) and entry["command"], name
         assert isinstance(entry["args"], list) and all(
             isinstance(arg, str) for arg in entry["args"]
@@ -1159,7 +1167,7 @@ def test_companion_registry_matches_the_mcp_readme_tables() -> None:
     section = readme.split("## Recommended Companion MCP Servers", 1)[1]
     section = section.split("### Example combined config", 1)[0]
     table_packages = set(re.findall(r"^\|\s*\*\*[^|]+\*\*\s*\|\s*\[`([^`]+)`\]", section, re.M))
-    registry_packages = {companion.package for companion in COMPANION_MCP_SERVERS}
+    registry_packages = {companion.package or companion.url for companion in COMPANION_MCP_SERVERS}
     assert table_packages == registry_packages, (
         "gco_mcp/README.md companion tables and cli/autopilot.py "
         "COMPANION_MCP_SERVERS have drifted apart"
@@ -1197,8 +1205,59 @@ def test_registry_source_stays_extractable_by_the_deps_scanner() -> None:
     assert blocks == [
         (companion.name, companion.registry, companion.package)
         for companion in COMPANION_MCP_SERVERS
+        if not companion.url
     ]
     assert {registry for _, registry, _ in blocks} <= {"npm", "pypi"}
+
+
+def test_deepwiki_is_the_official_remote_server_in_every_engine() -> None:
+    """The deprecated ``mcp-deepwiki`` stdio package is gone; every engine gets the URL."""
+    url = "https://mcp.deepwiki.com/mcp"
+    (deepwiki,) = [companion for companion in COMPANION_MCP_SERVERS if companion.name == "deepwiki"]
+    assert (deepwiki.url, deepwiki.command, deepwiki.package) == (url, "", "")
+
+    mcp_config = build_mcp_config(Path("/tmp/ws"))
+    assert mcp_config["mcpServers"]["deepwiki"] == {"type": "http", "url": url}
+
+    codex = tomllib.loads(
+        build_codex_config_toml(mcp_config, model="m", region="us-east-1", reasoning_effort=None)
+    )
+    assert codex["mcp_servers"]["deepwiki"] == {
+        "url": url,
+        "enabled": True,
+        "startup_timeout_sec": CODEX_MCP_STARTUP_TIMEOUT_SECONDS,
+    }
+
+    opencode = build_opencode_config(mcp_config, model="m", region="us-east-1")
+    assert opencode["mcp"]["deepwiki"] == {  # type: ignore[index]
+        "type": "remote",
+        "url": url,
+        "enabled": True,
+        "timeout": OPENCODE_MCP_TIMEOUT_MS,
+    }
+    for rendered in (json.dumps(mcp_config), json.dumps(codex), json.dumps(opencode)):
+        assert "mcp-deepwiki" not in rendered
+
+
+def test_companion_needs_exactly_one_transport() -> None:
+    with pytest.raises(ValueError, match="exactly one of command or url"):
+        CompanionServer(name="neither")
+    with pytest.raises(ValueError, match="exactly one of command or url"):
+        CompanionServer(name="both", command="npx", url="https://example.invalid/mcp")
+
+
+@pytest.mark.parametrize("bad_url", ["", 7])
+def test_engine_renderers_reject_a_malformed_remote_url(bad_url: object) -> None:
+    servers = {"mcpServers": {"remote": {"type": "http", "url": bad_url}}}
+    with pytest.raises(ValueError, match="Codex MCP server 'remote' url"):
+        build_codex_config_toml(
+            servers,  # type: ignore[arg-type]
+            model="m",
+            region="us-east-1",
+            reasoning_effort=None,
+        )
+    with pytest.raises(ValueError, match="OpenCode MCP server 'remote' url"):
+        build_opencode_config(servers, model="m", region="us-east-1")  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -2038,10 +2097,15 @@ def test_opencode_print_config_matches_the_bedrock_provider_schema(runner: CliRu
 
     expected_servers = {"gco"} | {server.name for server in COMPANION_MCP_SERVERS}
     assert set(config["mcp"]) == expected_servers
+    remote = {server.name: server.url for server in COMPANION_MCP_SERVERS if server.url}
     for name, entry in config["mcp"].items():
-        assert entry["type"] == "local", name
         assert entry["enabled"] is True, name
         assert entry["timeout"] == OPENCODE_MCP_TIMEOUT_MS == 60_000, name
+        if name in remote:
+            assert (entry["type"], entry["url"]) == ("remote", remote[name]), name
+            assert "command" not in entry, name
+            continue
+        assert entry["type"] == "local", name
         assert isinstance(entry["command"], list) and entry["command"], name
         assert all(isinstance(item, str) for item in entry["command"]), name
     assert "skills" not in config

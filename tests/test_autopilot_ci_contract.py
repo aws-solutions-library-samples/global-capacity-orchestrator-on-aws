@@ -260,8 +260,26 @@ class TestVerifyClaudeConfig:
 
     def test_pruned_packages_may_not_reappear(self) -> None:
         config = _real_config()
-        config["mcpServers"]["deepwiki"]["args"] = ["-y", "mcp-server-fetch"]
+        config["mcpServers"]["playwright"]["args"] = ["-y", "mcp-server-fetch"]
         assert any("mcp-server-fetch" in problem for problem in contract.verify_config(config))
+
+    def test_the_deprecated_deepwiki_package_may_not_reappear(self) -> None:
+        config = _real_config()
+        config["mcpServers"]["deepwiki"] = {"command": "npx", "args": ["-y", "mcp-deepwiki@latest"]}
+        problems = "\n".join(contract.verify_config(config))
+        assert "pruned package 'mcp-deepwiki' reappeared" in problems
+        assert "deepwiki: url must be 'https://mcp.deepwiki.com/mcp'" in problems
+        assert "deepwiki: a remote companion must not carry a launch command" in problems
+
+    def test_remote_companion_url_drift_is_reported(self) -> None:
+        config = _real_config()
+        assert config["mcpServers"]["deepwiki"] == {
+            "type": "http",
+            "url": "https://mcp.deepwiki.com/mcp",
+        }
+        config["mcpServers"]["deepwiki"]["url"] = "https://mcp.deepwiki.com/sse"
+        problems = "\n".join(contract.verify_config(config))
+        assert "deepwiki: url must be 'https://mcp.deepwiki.com/mcp'" in problems
 
     def test_entry_shape_violations_are_reported(self) -> None:
         config = _real_config()

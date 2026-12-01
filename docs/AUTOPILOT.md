@@ -124,6 +124,9 @@ mounts every Autopilot engine needs; see
   dev container already supplies both.
 - `uvx` and `npx` at session runtime for companion MCP servers. The dev
   container supplies these too.
+  The DeepWiki companion is DeepWiki's official remote server
+  (`https://mcp.deepwiki.com/mcp`), which each engine reaches over HTTPS
+  without a local install.
 
 ## Quick Start
 
@@ -340,7 +343,8 @@ The generated JSON contains:
 - the same GCO and companion MCP server registry as Claude, in OpenCode's
   `local` shape (`command` is the whole argv, `environment` carries the GCO
   feature flags, `enabled: true`, and a 60 000 ms `timeout` so a first-use
-  `uvx`/`npx` download is not cut off by OpenCode's five-second default); and
+  `uvx`/`npx` download is not cut off by OpenCode's five-second default), with
+  the DeepWiki companion as a `remote` entry carrying its URL; and
 - `skills.paths` when `--skills` is used.
 
 Because CLI flags outrank config files in OpenCode, the selected model is also

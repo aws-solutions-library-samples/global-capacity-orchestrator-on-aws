@@ -79,6 +79,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
   - [HyperPod on EKS 1.37](#hyperpod-on-eks-137)
   - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
+  - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
 
 ## How an upgrade works
 
@@ -2101,3 +2102,17 @@ With `analytics_environment.enabled`, the EMR Serverless application moves from 
 - **Jobs add executors more slowly by default.**
   On `emr-spark-8.2.0` a job or session that does not set `spark.emr-serverless.scalingProfile` runs with the [`balanced` profile](https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/scaling-profiles.html) instead of Spark's dynamic-allocation defaults: it waits longer between executor requests and aims for half the executors, so it can run longer and cost less.
   To keep the earlier behavior, set `spark.emr-serverless.scalingProfile=performance-optimized` for the job (`--conf` in `sparkSubmitParameters`, or `%%configure` in a notebook).
+
+### Autopilot's DeepWiki companion is the official remote server
+
+Since the release after v9.5.0.
+
+- **New `gco autopilot` sessions connect to `https://mcp.deepwiki.com/mcp`.**
+  The `deepwiki` companion no longer launches the unofficial `mcp-deepwiki` npm package, which its author deprecated with no further security updates.
+  It is DeepWiki's official server, reached over Streamable HTTP with no authentication, so the session's DeepWiki questions and repository names go to DeepWiki's service and nothing is installed with `npx`.
+  The generated configs carry it as `"type": "http"` (Claude Code), `url =` (Codex) and `"type": "remote"` (OpenCode), and the companion keeps its `deepwiki` name, so sessions see the same server name.
+- **Nothing to do for the session configs Autopilot writes.**
+  They are regenerated on every launch, so the next session picks up the change; a resumed session also gets the new entry.
+- **Your own MCP configs keep what you put in them.**
+  If you copied the old `npx -y mcp-deepwiki@latest` entry into `~/.kiro/settings/mcp.json` or another client, replace it with the URL from [gco_mcp/README.md](../gco_mcp/README.md#recommended-companion-mcp-servers).
+  A host without outbound HTTPS to `mcp.deepwiki.com` sees the companion fail to connect; the rest of the session is unaffected, and `--no-companions` leaves every companion out.
