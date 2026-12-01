@@ -58,6 +58,7 @@ modules = [
     "test_health_monitor_main.py",
     "test_health_monitor_reading.py",
     "test_health_status_without_a_reading.py",
+    "test_helm_installer_baked_crds.py",
     "test_helm_installer_handler.py",
     "test_helm_installer_jobset_crds.py",
     "test_helm_installer_lbc_kuberay_crds.py",

@@ -218,7 +218,7 @@ class _PinnedManifestBundle:
     object_count: int
     crd_count: int
     #: ``(annotation, value)`` every CRD in the bundle carries, required on
-    #: the download and on the live CRDs during release validation, so the
+    #: the pinned file and on the live CRDs during release validation, so the
     #: validation proves the cluster runs this release of the definitions.
     version_annotation: tuple[str, str] | None = None
     #: For CRDs with no release marker: release validation also requires each
@@ -500,6 +500,26 @@ CHART_CRDS_DIRECTORY_BUNDLES: dict[str, tuple[_PinnedManifestBundle, ...]] = {
     KUBEFLOW_TRAINER_CHART_NAME: PINNED_JOBSET_CRD_BUNDLES,
     KUBERAY_CHART_NAME: PINNED_KUBERAY_CRD_BUNDLES,
 }
+#: Every pinned bundle, the list the image build bakes (``bake_crd_bundles``).
+#: A test requires it to hold each ``PINNED_*_CRD_BUNDLES`` tuple and to name
+#: no bundle twice.
+ALL_PINNED_CRD_BUNDLES: tuple[_PinnedManifestBundle, ...] = (
+    *PINNED_GATEWAY_CRD_BUNDLES,
+    *PINNED_LBC_CRD_BUNDLES,
+    *PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES,
+    *PINNED_JOBSET_CRD_BUNDLES,
+    *PINNED_KUBERAY_CRD_BUNDLES,
+)
+#: The directory the installer image carries every pinned bundle in, as
+#: ``<bundle name>.yaml``. The Dockerfile sets it and bakes the files there at
+#: build time, so the installer reads them from its image and downloads none
+#: at run time. Unset or empty (unit tests, the online chart validation,
+#: local tooling), the installer downloads them from their URLs.
+CRD_BUNDLE_DIRECTORY_ENV = "GCO_CRD_BUNDLE_DIR"
+#: A failed build-time download (an HTTP status other than 200, a connection
+#: or read error) is retried, with the delay doubling from the first one.
+CRD_BUNDLE_BAKE_ATTEMPTS = 4
+CRD_BUNDLE_BAKE_FIRST_RETRY_DELAY_SECONDS = 5.0
 CRD_BUNDLE_HTTP_CONNECT_TIMEOUT_SECONDS = 5
 CRD_BUNDLE_HTTP_READ_TIMEOUT_SECONDS = 45
 CRD_BUNDLE_HTTP_MAX_REDIRECTS = 3
@@ -2285,11 +2305,12 @@ def _secure_manifest_file(manifest: str) -> Iterator[str]:
         _remove_validation_file(path)
 
 
-@contextlib.contextmanager
-def _verified_crd_bundle(
-    bundle: _PinnedManifestBundle,
-) -> Iterator[tuple[str, list[dict[str, Any]]]]:
-    """Download one pinned bundle, verify exact bytes, and expose a mode-0600 file."""
+class _CrdBundleDownloadError(RuntimeError):
+    """A pinned bundle's URL answered with an HTTP status other than 200."""
+
+
+def _download_crd_bundle(bundle: _PinnedManifestBundle) -> bytes:
+    """GET one pinned bundle from its URL; the caller verifies the bytes."""
     # A failed request leaves nothing to release, so the connection guard
     # only needs to cover the checks that run once a response exists.
     response = urllib3.PoolManager().request(
@@ -2314,7 +2335,7 @@ def _verified_crd_bundle(
     )
     try:
         if response.status != 200:
-            raise RuntimeError(
+            raise _CrdBundleDownloadError(
                 f"{bundle.name} download returned HTTP {response.status}, expected 200"
             )
         body = response.data
@@ -2322,7 +2343,38 @@ def _verified_crd_bundle(
             raise RuntimeError(f"{bundle.name} download returned a non-byte body")
     finally:
         response.release_conn()
+    return body
 
+
+def _baked_crd_bundle(bundle: _PinnedManifestBundle, directory: str) -> bytes:
+    """Read one pinned bundle from the directory the image build wrote it to."""
+    path = Path(directory) / f"{bundle.name}.yaml"
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise RuntimeError(
+            f"{bundle.name} cannot be read from the installer image ({exc}). "
+            f"{CRD_BUNDLE_DIRECTORY_ENV}={directory} says the image carries every pinned "
+            "bundle, so the installer does not download it; rebuild the image from "
+            "lambda/helm-installer/Dockerfile, whose build writes them there"
+        ) from exc
+
+
+def _crd_bundle_bytes(bundle: _PinnedManifestBundle) -> bytes:
+    """The bundle's bytes, from the image when it carries them, else from its URL."""
+    directory = os.environ.get(CRD_BUNDLE_DIRECTORY_ENV)
+    if directory:
+        return _baked_crd_bundle(bundle, directory)
+    return _download_crd_bundle(bundle)
+
+
+def _verify_crd_bundle(bundle: _PinnedManifestBundle, body: bytes) -> list[dict[str, Any]]:
+    """Require ``body`` to be the pinned file and return the resources it holds.
+
+    The size and SHA-256 must match, the bytes must parse as UTF-8 YAML with
+    the pinned object and CRD counts and no identity twice, and every CRD
+    must carry the pinned version annotation, if the bundle names one.
+    """
     if len(body) != bundle.size:
         raise RuntimeError(f"{bundle.name} size mismatch: got {len(body)}, expected {bundle.size}")
     actual_sha256 = hashlib.sha256(body).hexdigest()
@@ -2348,6 +2400,21 @@ def _verified_crd_bundle(
         raise RuntimeError(f"{bundle.name} contains duplicate object identities")
     if bundle.version_annotation is not None:
         _require_version_annotation(resources, bundle.version_annotation, bundle.name)
+    return resources
+
+
+@contextlib.contextmanager
+def _verified_crd_bundle(
+    bundle: _PinnedManifestBundle,
+) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """Read one pinned bundle, verify exact bytes, and expose a mode-0600 file.
+
+    The bytes come from the directory ``GCO_CRD_BUNDLE_DIR`` names when it is
+    set (the installer image), and from the bundle's URL otherwise; either way
+    they pass the same checks before the caller sees them.
+    """
+    body = _crd_bundle_bytes(bundle)
+    resources = _verify_crd_bundle(bundle, body)
 
     fd, path = tempfile.mkstemp(
         prefix=f"{bundle.name}-",
@@ -2363,6 +2430,60 @@ def _verified_crd_bundle(
         with contextlib.suppress(OSError):
             os.close(fd)
         _remove_validation_file(path)
+
+
+def _download_crd_bundle_with_retries(bundle: _PinnedManifestBundle) -> bytes:
+    """Download one pinned bundle, retrying a failed download a bounded number of times.
+
+    Only the download is retried (an HTTP status other than 200, or a
+    connection, TLS or read error): bytes that arrive and fail their checks
+    are the wrong file, and fail at once.
+    """
+    attempt = 1
+    delay = CRD_BUNDLE_BAKE_FIRST_RETRY_DELAY_SECONDS
+    while True:
+        try:
+            return _download_crd_bundle(bundle)
+        except (_CrdBundleDownloadError, urllib3.exceptions.HTTPError) as exc:
+            if attempt >= CRD_BUNDLE_BAKE_ATTEMPTS:
+                raise
+            logger.warning(
+                "%s download attempt %d of %d failed (%s); retrying in %.0fs",
+                bundle.name,
+                attempt,
+                CRD_BUNDLE_BAKE_ATTEMPTS,
+                exc,
+                delay,
+            )
+            # nosemgrep: arbitrary-sleep - bounded build-time retry of a failed download
+            time.sleep(delay)
+            attempt += 1
+            delay *= 2
+
+
+def bake_crd_bundles(directory: str) -> list[Path]:
+    """Write every pinned bundle to ``directory`` as ``<bundle name>.yaml``.
+
+    The installer image's build runs this, and the image names ``directory``
+    in ``GCO_CRD_BUNDLE_DIR`` so the installer reads the files from there.
+    Each file is downloaded from its URL (a failed download is retried) and
+    must pass the checks the installer runs on it at run time before it is
+    written. The files are mode 0644 in a mode-0755 directory, so the image's
+    non-root user can read them and not change them.
+    """
+    target = Path(directory)
+    target.mkdir(parents=True, exist_ok=True)
+    target.chmod(0o755)
+    written: list[Path] = []
+    for bundle in ALL_PINNED_CRD_BUNDLES:
+        body = _download_crd_bundle_with_retries(bundle)
+        _verify_crd_bundle(bundle, body)
+        path = target / f"{bundle.name}.yaml"
+        path.write_bytes(body)
+        path.chmod(0o644)
+        logger.info("Baked %s: %d bytes, SHA-256 %s", path, len(body), bundle.sha256)
+        written.append(path)
+    return written
 
 
 def _require_version_annotation(
@@ -2509,7 +2630,7 @@ def _apply_chart_crds(
 
 
 def _validate_gateway_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
-    """Redownload and prove exact live Gateway identities plus Established=True CRDs."""
+    """Reverify the pinned Gateway bundles and prove exact live identities and Established=True."""
     return _validate_crd_bundles(PINNED_GATEWAY_CRD_BUNDLES, kubeconfig, deadline)
 
 
@@ -2634,7 +2755,7 @@ def _require_matching_schemas(
 def _validate_crd_bundles(
     bundles: tuple[_PinnedManifestBundle, ...], kubeconfig: str, deadline: float
 ) -> list[dict[str, Any]]:
-    """Redownload and prove exact live identities plus Established=True CRDs."""
+    """Reverify each pinned bundle and prove exact live identities plus Established=True CRDs."""
     evidence: list[dict[str, Any]] = []
     for bundle in bundles:
         with _verified_crd_bundle(bundle) as (manifest_path, expected):

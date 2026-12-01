@@ -104,6 +104,18 @@ COPY charts.yaml .
 RUN python -m compileall -q "${LAMBDA_TASK_ROOT}"
 ENV PYTHONDONTWRITEBYTECODE=1
 
+# Bake the CRD files the installer applies (handler.ALL_PINNED_CRD_BUNDLES)
+# into the image, so the installer downloads none of them at run time. The
+# handler's bake_crd_bundles downloads each pinned file, retrying a failed
+# download, runs the checks the installer runs on it (size, SHA-256, objects,
+# version marker) and writes it, mode 0644, as
+# ${GCO_CRD_BUNDLE_DIR}/<bundle name>.yaml. With GCO_CRD_BUNDLE_DIR set, the
+# installer reads the files from there, checks them again, and fails when one
+# is missing instead of downloading it. The pins live only in handler.py, the
+# input of this layer and of the CDK asset hash.
+ENV GCO_CRD_BUNDLE_DIR=/opt/gco-crds
+RUN python -c 'import logging, os; logging.basicConfig(format="%(message)s"); import handler; handler.bake_crd_bundles(os.environ["GCO_CRD_BUNDLE_DIR"])'
+
 # Lambda normally supplies a least-privileged runtime user; declare one
 # explicitly so the image remains non-root in generic container runtimes too
 # (same posture as lambda/tls-certificate-manager). Nothing here needs root at
