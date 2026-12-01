@@ -71,6 +71,7 @@ from tests.test_live_release_validation import (
 )
 from tests.test_live_release_validation import _central_job, _context, _real_context, _response
 from tests.test_live_validation_inference import (
+    DECISIONS_RESPONSE,
     LIFECYCLE_ID,
     MODEL_SOURCE,
     OWNER_NONCE,
@@ -3200,6 +3201,9 @@ class _FakeCli:
                 # A structured decision is its own stage in the record.
                 self.stages[-1] = f"structured-decision:{plan.ordinal}"
                 return _completed(command, 0, json.dumps(STRUCTURED_DECISION_RESPONSE))
+            if command[command.index("--path") + 1] == "/v1/decisions":
+                self.stages[-1] = f"decisions:{plan.ordinal}"
+                return _completed(command, 0, json.dumps(DECISIONS_RESPONSE))
             if framework == "vllm":
                 payload = {"choices": [{"text": " generated "}]}
             elif framework == "triton":
@@ -3965,14 +3969,17 @@ class TestExecuteMatrix:
         assert evidence["model_registry"] == {"uploaded": 1, "removed": 1}
         assert evidence["mooncake_store"] == {"cold_tier_verified": 1, "reconfigure_rolled": 1}
         assert evidence["structured_decisions"] == {"required": 1, "verified": 1}
+        assert evidence["decisions"] == {"required": 1, "verified": 1}
         classic = ("deploy", "health", "models", "invoke", "delete")
         assert cli.stages == [
-            # The vLLM baseline also asks /v1/systemone after its completion.
+            # The vLLM baseline also asks /v1/systemone after its completion,
+            # then the same questions through /v1/decisions.
             "deploy:1",
             "health:1",
             "models:1",
             "invoke:1",
             "structured-decision:1",
+            "decisions:1",
             "delete:1",
             *[f"{stage}:2" for stage in classic],
             # The store scenario reconfigures itself and invokes the rolled pod.
@@ -3997,6 +4004,9 @@ class TestExecuteMatrix:
         assert records[0]["structured_decision"]["phase"] == "verified"
         assert records[0]["structured_decision"]["topic"] == "shipping"
         assert "structured_decision" not in records[1]
+        assert records[0]["decisions"]["phase"] == "verified"
+        assert records[0]["decisions"]["types"] == ["choice", "predicate", "score"]
+        assert "decisions" not in records[1]
         assert records[2]["store_reconfigure"]["digest_before"] == "a" * 64
         assert records[2]["store_reconfigure"]["digest_after"] == "b" * 64
         assert records[2]["store_reconfigure"]["phase"] == "verified"

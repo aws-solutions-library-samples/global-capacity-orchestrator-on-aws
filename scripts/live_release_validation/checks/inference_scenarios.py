@@ -34,12 +34,14 @@ from .inference_commands import (
     EndpointPlan,
     _last_json_document,
     build_configure_store_command,
+    build_decisions_command,
     build_invoke_command,
     build_model_delete_command,
     build_model_list_command,
     build_model_upload_command,
     build_model_uri_command,
     build_structured_decision_command,
+    extract_decisions,
     extract_generated_text,
     extract_structured_decision,
 )
@@ -256,6 +258,38 @@ class InferenceScenarioMixin:
             ) from None
         record["structured_decision"] = {**evidence, "phase": "verified"}
         self._set_phase(record, "structured-decision-verified")
+
+    def verify_decisions(
+        self,
+        plan: EndpointPlan,
+        record: dict[str, Any],
+    ) -> None:
+        """Ask vLLM's OpenAI Decisions API the ``/v1/systemone`` questions and check the answers.
+
+        It runs right after the ``/v1/systemone`` step on the same scenarios,
+        through ``gco inference invoke --path /v1/decisions``: the same state and
+        questions in OpenAI's request shape (a choice, a predicate and a
+        score), so it proves the authenticated inference proxy forwards the
+        second decision route and the pinned image serves it for the matrix
+        model. A decision reads label probabilities and changes nothing, so a
+        resume may repeat it.
+        """
+        if not plan.structured_decision:
+            return
+        try:
+            output = self._run_command(
+                record,
+                "decisions",
+                build_decisions_command(self.settings, plan),
+            )
+            evidence = extract_decisions(output, plan.runtime.model_id)
+        except (ManagedInferenceValidationError, _CommandFailure) as exc:
+            self._record_failure(record, "decisions", exc)
+            raise ManagedInferenceValidationError(
+                "managed vLLM Decisions API request failed its response contract"
+            ) from None
+        record["decisions"] = {**evidence, "phase": "verified"}
+        self._set_phase(record, "decisions-verified")
 
     def verify_store_reconfigure(
         self,

@@ -28,6 +28,8 @@ from .artifact_io import (
     read_private_text as _read_private_text,
 )
 from .inference_contract import (
+    DECISIONS_PATH,
+    DECISIONS_QUESTIONS,
     INFERENCE_OWNER_LABEL,
     MOONCAKE_CONFIG_DIGEST_ANNOTATION,
     MOONCAKE_STORE_RECONFIGURED_LOCAL_BUFFER_BYTES,
@@ -40,6 +42,7 @@ from .inference_contract import (
     Framework,
     InferenceRuntimeSpec,
     expected_endpoint_count,
+    inference_decisions_body,
     inference_deploy_extra_args,
     inference_framework_env,
     inference_health_path,
@@ -53,6 +56,8 @@ from .inference_contract import (
 from .json_utils import loads_without_duplicate_keys
 
 __all__ = [
+    "DECISIONS_PATH",
+    "DECISIONS_QUESTIONS",
     "INFERENCE_OWNER_LABEL",
     "MODEL_REPOSITORIES_DIRNAME",
     "MOONCAKE_CONFIG_DIGEST_ANNOTATION",
@@ -270,6 +275,11 @@ class RunSettings:
     def structured_decision_body(runtime: InferenceRuntimeSpec) -> dict[str, Any]:
         """Return the ``/v1/systemone`` body the vLLM baseline scenario sends."""
         return inference_structured_decision_body(runtime)
+
+    @staticmethod
+    def decisions_body(runtime: InferenceRuntimeSpec) -> dict[str, Any]:
+        """Return the ``/v1/decisions`` body the vLLM baseline scenario sends next."""
+        return inference_decisions_body(runtime)
 
     @staticmethod
     def framework_env(runtime: InferenceRuntimeSpec) -> dict[str, str]:

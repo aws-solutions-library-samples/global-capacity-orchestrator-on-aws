@@ -5156,7 +5156,7 @@ class TestLocalOnlyRuntime:
             "sglang",
             "triton",
         ]
-        assert identity["contract_version"] == 5
+        assert identity["contract_version"] == 6
         assert identity["runtimes"][0]["image"].endswith("b" * 64)
         assert identity["runtimes"][0]["model"] == {
             "id": "publisher/qwen3-vllm-model",
