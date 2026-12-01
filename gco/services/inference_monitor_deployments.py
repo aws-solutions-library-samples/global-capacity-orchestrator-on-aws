@@ -52,8 +52,8 @@ from gco.services.inference_monitor_tls import (
 # and immutable manifest-list digest together: both amd64 and arm64 inference
 # nodes resolve through this single verified index.
 AWS_CLI_IMAGE = (
-    "public.ecr.aws/aws-cli/aws-cli:2.39.3@"
-    "sha256:d557b3524475d70dd3104cf44d96568ee3188897b73a6ece2b37aa50e1af362f"
+    "public.ecr.aws/aws-cli/aws-cli:2.42.7@"
+    "sha256:ada60c30ec4b9883051944b5bdc75a4cf3f7efd848b5e106a70bb4bdef373aa0"
 )
 
 
