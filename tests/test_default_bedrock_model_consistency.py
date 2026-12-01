@@ -35,6 +35,8 @@ import gco.bedrock as bedrock_config
 import gco_mcp.mission.sampling as mission_sampling
 from cli.capacity.advisor import BedrockCapacityAdvisor
 from gco.bedrock import (
+    INFERENCE_PROFILE_GEO_PREFIX_RE,
+    INFERENCE_PROFILE_GEOGRAPHIES,
     build_bedrock_converse_options,
     get_default_bedrock_configuration,
     get_default_bedrock_thinking_effort,
@@ -521,6 +523,44 @@ def test_kimi_k3_converse_options_drop_unsupported_temperature(model_id: str) ->
     )
 
     assert options == {"inferenceConfig": {"maxTokens": 2048}}
+
+
+#: The inference-profile scopes the Bedrock User Guide documents ("Regional
+#: availability by models": US, CA, EU, APAC, JP, AU, IN, plus Global) and the
+#: AWS GovCloud (US) ``us-gov`` scope, pinned independently of the module.
+_DOCUMENTED_PROFILE_GEOGRAPHIES = ("global", "us", "us-gov", "ca", "eu", "apac", "jp", "au", "in")
+
+
+def test_inference_profile_geographies_match_the_documented_set() -> None:
+    assert INFERENCE_PROFILE_GEOGRAPHIES == _DOCUMENTED_PROFILE_GEOGRAPHIES
+
+
+@pytest.mark.parametrize("geography", _DOCUMENTED_PROFILE_GEOGRAPHIES)
+def test_every_documented_geography_prefix_is_stripped(geography: str) -> None:
+    """Each scope folds onto the model line, so ``in.`` Kimi K3 drops temperature too."""
+    assert INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", f"{geography}.moonshotai.kimi-k3") == (
+        "moonshotai.kimi-k3"
+    )
+    options = build_bedrock_converse_options(
+        f"{geography}.moonshotai.kimi-k3",
+        inference_config={"maxTokens": 2048, "temperature": 0.2},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048}}
+
+
+@pytest.mark.parametrize("model_id", ["sa.moonshotai.kimi-k3", "india.moonshotai.kimi-k3"])
+def test_undocumented_scopes_are_not_stripped(model_id: str) -> None:
+    """Only documented scopes fold; anything else stays an unknown model id."""
+    assert INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id) == model_id
+    options = build_bedrock_converse_options(
+        model_id,
+        inference_config={"maxTokens": 2048, "temperature": 0.2},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048, "temperature": 0.2}}
 
 
 def test_kimi_k2_5_keeps_temperature_because_only_verified_lines_are_normalized() -> None:
