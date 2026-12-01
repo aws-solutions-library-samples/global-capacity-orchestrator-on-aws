@@ -159,6 +159,26 @@ class TestManifestLoader:
         with pytest.raises(yaml.constructor.ConstructorError):
             helm_handler._load_manifest_documents("!!python/object/apply:os.system ['true']")
 
+    def test_the_loader_runs_on_libyaml_when_the_wheel_ships_it(self):
+        base = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
+        assert issubclass(helm_handler._ManifestLoader, base)
+
+    def test_the_pure_python_loader_reads_the_same(self):
+        """Both bases construct the same documents, the ``=`` scalar included."""
+        text = (
+            "apiVersion: apiextensions.k8s.io/v1\n"
+            "kind: CustomResourceDefinition\n"
+            "metadata: {name: x.example.test, annotations: {v: '0.95.2'}}\n"
+            "spec:\n  versions:\n  - name: v1\n    served: true\n"
+            "    schema: {openAPIV3Schema: {type: object, properties:"
+            " {op: {enum: [=, '!=', =~]}, n: {default: 1.0, maximum: 65535}}}}\n"
+            "---\nb: 2\n"
+        )
+        pure = helm_handler._manifest_loader_on(yaml.SafeLoader)
+        assert list(yaml.load_all(text, Loader=pure)) == helm_handler._load_manifest_documents(text)
+        with pytest.raises(yaml.constructor.ConstructorError):
+            list(yaml.load_all("!!python/object/apply:os.system ['true']", Loader=pure))
+
 
 class TestVersionAnnotation:
     """Downloads and live CRDs must carry the pinned Operator version."""
