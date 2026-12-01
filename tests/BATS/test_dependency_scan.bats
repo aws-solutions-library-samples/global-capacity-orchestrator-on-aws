@@ -4030,6 +4030,112 @@ EOF
     [ -z "$output" ]
 }
 
+# ── extract_companion_mcp_urls ───────────────────────────────────────────────
+
+@test "extract_companion_mcp_urls: reads the remote companions from cli/autopilot.py" {
+    run extract_companion_mcp_urls "cli/autopilot.py"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"deepwiki|https://mcp.deepwiki.com/mcp"* ]]
+    # Package companions are not remote endpoints.
+    [[ "$output" != *"aws-docs"* ]]
+}
+
+@test "extract_companion_mcp_urls: parses multi-line and one-line url entries" {
+    run bash -c '
+        source .github/scripts/lib_dependency_scan.sh
+        tmpfile="$(mktemp)"
+        cat > "$tmpfile" <<EOF
+COMPANION_MCP_SERVERS = (
+    CompanionServer(
+        name="alpha",
+        registry="npm",
+        package="@scope/alpha",
+        command="npx",
+    ),
+    CompanionServer(
+        name="wiki",
+        url="https://mcp.example.test/mcp",
+    ),
+    CompanionServer(name="search", url="https://search.example.test/mcp"),
+)
+EOF
+        extract_companion_mcp_urls "$tmpfile"
+        rm -f "$tmpfile"
+    '
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq 2 ]
+    [ "${lines[0]}" = "wiki|https://mcp.example.test/mcp" ]
+    [ "${lines[1]}" = "search|https://search.example.test/mcp" ]
+}
+
+@test "extract_companion_mcp_urls: empty when file is missing" {
+    run extract_companion_mcp_urls "/nonexistent/cli/autopilot.py"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+# ── get_mcp_endpoint_status ──────────────────────────────────────────────────
+
+# A curl stand-in that prints GCO_FAKE_HTTP_CODE for -w and exits with
+# GCO_FAKE_CURL_EXIT, the way curl -sS reports an HTTP status (exit 0) or a
+# DNS / TLS / connection failure (exit 6 / 60 / 7, code 000).
+make_endpoint_curl_shim() {
+    local dir="$1"
+    cat > "$dir/curl" <<'SHIM'
+#!/usr/bin/env bash
+printf '%s' "${GCO_FAKE_HTTP_CODE:-000}"
+exit "${GCO_FAKE_CURL_EXIT:-0}"
+SHIM
+    chmod +x "$dir/curl"
+}
+
+@test "get_mcp_endpoint_status: MCP answers to a plain GET count as healthy" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    for code in 200 307 400 401 405 406; do
+        GCO_FAKE_HTTP_CODE="$code" PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+        [ "$status" -eq 0 ]
+        [ "$output" = "ok|${code}" ]
+    done
+    rm -rf "$shimdir"
+}
+
+@test "get_mcp_endpoint_status: 404 and 410 mean the endpoint is gone" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    GCO_FAKE_HTTP_CODE=404 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ "$output" = "gone|HTTP 404" ]
+    GCO_FAKE_HTTP_CODE=410 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    rm -rf "$shimdir"
+    [ "$status" -eq 0 ]
+    [ "$output" = "gone|HTTP 410" ]
+}
+
+@test "get_mcp_endpoint_status: DNS and TLS failures mean the endpoint does not answer" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    GCO_FAKE_CURL_EXIT=6 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ "$output" = "unreachable|DNS lookup failed" ]
+    GCO_FAKE_CURL_EXIT=60 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    rm -rf "$shimdir"
+    [ "$status" -eq 0 ]
+    [ "$output" = "unreachable|TLS handshake failed (curl exit 60)" ]
+}
+
+@test "get_mcp_endpoint_status: empty for network errors and server errors" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    GCO_FAKE_CURL_EXIT=7 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    GCO_FAKE_CURL_EXIT=28 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ -z "$output" ]
+    GCO_FAKE_HTTP_CODE=503 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    rm -rf "$shimdir"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
 # ── get_registry_package_status ──────────────────────────────────────────────
 
 @test "get_registry_package_status: empty for an unknown registry" {

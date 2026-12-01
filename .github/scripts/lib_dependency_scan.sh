@@ -3193,6 +3193,66 @@ for name, registry, package in pattern.findall(text):
 " "$file" 2>/dev/null
 }
 
+# extract_companion_mcp_urls [autopilot_py]
+#
+# Prints one ``name|url`` line per remote companion MCP server in the
+# ``COMPANION_MCP_SERVERS`` registry of ``cli/autopilot.py``: a
+# ``CompanionServer(`` block that sets ``url=`` (a Streamable HTTP endpoint
+# every engine connects to) instead of a package. Nothing is installed for
+# these, so the registry liveness check above cannot see them; the scan
+# probes each endpoint with get_mcp_endpoint_status instead. Parses the
+# source textually like extract_companion_mcp_packages and prints nothing
+# for a missing or unparseable file.
+extract_companion_mcp_urls() {
+  local file="${1:-cli/autopilot.py}"
+  [ -f "$file" ] || return 0
+  python3 -c "
+import re, sys
+with open(sys.argv[1]) as f:
+    text = f.read()
+pattern = re.compile(r'CompanionServer\(\s*name=\"([^\"]+)\",\s*url=\"([^\"]+)\"\s*[,)]')
+for name, url in pattern.findall(text):
+    print(f'{name}|{url}')
+" "$file" 2>/dev/null
+}
+# get_mcp_endpoint_status <url>
+#
+# Probes a remote companion MCP endpoint with one plain GET and prints
+# exactly one of:
+#
+#   ok|<http-code>         the server answered. A Streamable HTTP MCP server
+#                          answers a bare GET with 405, 406, 400 or 401 as
+#                          readily as 200 (mcp.deepwiki.com answers 405), so
+#                          any 2xx, 3xx or 4xx other than 404 and 410 counts
+#   gone|HTTP <code>       404 or 410: the endpoint no longer exists
+#   unreachable|<reason>   the host name does not resolve (curl exit 6) or
+#                          the TLS handshake or certificate check fails
+#
+# Prints nothing for any other failure (connection refused or reset, a
+# timeout, a 5xx, no curl) so the caller marks the check incomplete instead
+# of reporting a transient outage as drift.
+get_mcp_endpoint_status() {
+  local url="$1" code="" rc=0
+  code="$(curl -sS --max-time 15 "${SCAN_CURL_RETRY[@]}" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" || rc=$?
+  case "$rc" in
+    0) ;;
+    6)
+      echo "unreachable|DNS lookup failed"
+      return 0
+      ;;
+    35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+      echo "unreachable|TLS handshake failed (curl exit ${rc})"
+      return 0
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+  case "$code" in
+    404|410) echo "gone|HTTP ${code}" ;;
+    2??|3??|4??) echo "ok|${code}" ;;
+  esac
+}
 # get_registry_package_status <registry> <package>
 #
 # Resolves a package's publication status on its public registry and prints

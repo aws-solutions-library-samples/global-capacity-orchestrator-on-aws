@@ -1925,6 +1925,29 @@ else
         ;;
     esac
   done < <(extract_companion_mcp_packages "$AUTOPILOT_SOURCE")
+  # Remote companion endpoints (``url=`` entries). A host that does not
+  # resolve, a failed TLS handshake or a 404/410 is drift; any other answer
+  # is healthy, because MCP servers answer a plain GET with 405/406/400.
+  while IFS='|' read -r companion_name companion_endpoint; do
+    [ -z "$companion_name" ] && continue
+    companion_status="$(get_mcp_endpoint_status "$companion_endpoint")"
+    if [ -z "$companion_status" ]; then
+      if [ -z "$AUTOPILOT_SKIP_REASON" ]; then
+        AUTOPILOT_SKIP_REASON="Endpoint probe failed for ${companion_endpoint}; companion liveness incomplete."
+        echo "  $AUTOPILOT_SKIP_REASON"
+      fi
+      continue
+    fi
+    case "$companion_status" in
+      ok\|*)
+        ;;
+      *)
+        companion_verdict="${companion_status%%|*}: ${companion_status#*|}"
+        echo "  - companion ${companion_name}: ${companion_verdict}"
+        echo "companion ${companion_name} (remote)|launch-time (unpinned)|${companion_verdict}|${companion_endpoint}" >> "$AUTOPILOT_RESULTS"
+        ;;
+    esac
+  done < <(extract_companion_mcp_urls "$AUTOPILOT_SOURCE")
 fi
 
 AUTOPILOT_COUNT="$(wc -l < "$AUTOPILOT_RESULTS" 2>/dev/null | tr -d ' ')"

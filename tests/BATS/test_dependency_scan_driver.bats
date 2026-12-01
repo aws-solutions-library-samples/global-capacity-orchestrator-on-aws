@@ -59,7 +59,9 @@ make_fakes() {
     # the GitHub API helper's `-D FILE` header dump, from which it reads the
     # status and quota). FAKE_NETWORK=down fails every request.
     # FAKE_COMPANIONS=unhealthy answers deprecated/yanked for packages the
-    # catalog does not know; =missing 404s. FAKE_GITHUB=ratelimit exhausts the
+    # catalog does not know; =missing 404s. FAKE_REMOTE_COMPANION=gone 404s the
+    # remote companion endpoint, =dns fails its lookup, =down refuses the
+    # connection. FAKE_GITHUB=ratelimit exhausts the
     # api.github.com quota for every caller; =refuse-token answers 403 with
     # quota left to *authenticated* api.github.com calls only, the way an
     # organisation that blocks the GitHub Actions app does.
@@ -113,6 +115,18 @@ github_gate() {
 }
 [ "${FAKE_NETWORK:-up}" = "down" ] && unreachable
 case "$url" in
+    https://mcp.example.test/mcp)
+        # A remote companion: curl -sS exits 0 with any HTTP status, and
+        # MCP servers answer a plain GET with 405.
+        case "${FAKE_REMOTE_COMPANION:-up}" in
+            gone) code=404 ;;
+            dns) printf '000'; exit 6 ;;
+            down) printf '000'; exit 7 ;;
+            *) code=405 ;;
+        esac
+        [ -n "$write_out" ] && printf '%s' "$code"
+        exit 0
+        ;;
     *pypi.org/pypi/*/json)
         pkg="${url#*pypi.org/pypi/}"; pkg="${pkg%/json}"
         known="$(catalog_get pypi "$pkg")"
@@ -1093,6 +1107,7 @@ OPENCODE_VERSION = "1.18.31"
 COMPANION_MCP_SERVERS = (
     CompanionServer(name="aws-docs", registry="pypi", package="awslabs.aws-documentation-mcp-server", command="uvx"),
     CompanionServer(name="memory", registry="npm", package="@modelcontextprotocol/server-memory", command="npx"),
+    CompanionServer(name="wiki", url="https://mcp.example.test/mcp"),
 )
 PY
     cat > "$root/Dockerfile.dev" <<EOF
@@ -1737,6 +1752,15 @@ STUB
     [ "$status" -eq 0 ]
     [[ "$output" == *"  - companion memory: missing"* ]]
     [[ "$output" == *"  - companion aws-docs: missing"* ]]
+    # A remote companion that is gone or whose host no longer resolves is
+    # drift too; its healthy 405 answer above reported nothing.
+    run_scan "$root" FAKE_REMOTE_COMPANION=gone
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - companion wiki: gone: HTTP 404"* ]]
+    grep -qF -- "| companion wiki (remote) | \`launch-time (unpinned)\` | gone: HTTP 404 |" "$(report_path)"
+    run_scan "$root" FAKE_REMOTE_COMPANION=dns
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - companion wiki: unreachable: DNS lookup failed"* ]]
 }
 
 @test "pre-commit revisions that are not semver are handled: full SHAs pass, mutable refs and other hosts are incomplete" {
@@ -2398,6 +2422,12 @@ PY
     run_scan "$root" FAKE_COMPANIONS=unreachable
     [ "$status" -eq 0 ]
     [[ "$output" == *"Registry lookup failed for awslabs.aws-documentation-mcp-server (pypi); companion liveness incomplete."* ]]
+    [[ "$output" == *"GCO autopilot pins:       (skipped)"* ]]
+    grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
+    # A remote companion endpoint the network cannot reach is a skip too.
+    run_scan "$root" FAKE_REMOTE_COMPANION=down
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Endpoint probe failed for https://mcp.example.test/mcp; companion liveness incomplete."* ]]
     [[ "$output" == *"GCO autopilot pins:       (skipped)"* ]]
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
 }
