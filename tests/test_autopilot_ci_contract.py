@@ -606,6 +606,21 @@ class TestVerifyOpenCodeConfig:
         assert contract._normalize_opencode_servers(None) is None
         assert contract._normalize_opencode_servers({"gco": 7}) == {"gco": 7}
 
+    def test_a_remote_opencode_companion_with_a_launch_command_is_reported(self) -> None:
+        """The normalizer keeps a command beside the url, so the shared check sees it."""
+        config = _real_opencode_config(include_companions=True)
+        assert config["mcp"]["deepwiki"]["url"] == "https://mcp.deepwiki.com/mcp"
+        config["mcp"]["deepwiki"]["command"] = ["npx", "-y", "mcp-deepwiki@latest"]
+
+        assert contract._normalize_opencode_servers({"deepwiki": config["mcp"]["deepwiki"]}) == {
+            "deepwiki": {
+                "url": "https://mcp.deepwiki.com/mcp",
+                "command": ["npx", "-y", "mcp-deepwiki@latest"],
+            }
+        }
+        problems = "\n".join(contract.verify_opencode_config(config))
+        assert "deepwiki: a remote companion must not carry a launch command" in problems
+
 
 class TestVerifyPlan:
     @pytest.mark.parametrize("engine", list(AutopilotEngine))
