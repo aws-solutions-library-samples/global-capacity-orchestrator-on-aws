@@ -224,7 +224,7 @@ docker build -f Dockerfile.dev -t gco-dev .
 
 # Regenerate the lockfile and strip the project self-reference
 docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
-  pip install --quiet "pip==25.0.1" &&
+  pip install --quiet "pip==26.3" &&
   pip-compile --no-emit-index-url --strip-extras --all-extras \
     -o requirements-lock.txt pyproject.toml &&
   sed -i "/^gco-cli @ file:/,+1d" requirements-lock.txt &&
@@ -232,14 +232,11 @@ docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
 '
 ```
 
-The `pip install "pip==25.0.1"` step keeps the resolver on the exact pip that
-CI's `unit:lockfile:freshness` job uses. It began as a workaround for
-`pip-tools==7.6.1` importing pip internals
-(`pip._internal.utils.compat.stdlib_pkgs`) that newer pip had removed; the
-pinned `pip-tools==7.6.2` also resolves identically on the base image's stock
-pip, but the resolver version stays part of the reproducibility contract, so
-change it in the workflow and here together. The downgrade lives only inside
-the throwaway container.
+The `pip install "pip==26.3"` step keeps the resolver on the exact pip that CI's `unit:lockfile:freshness` job uses.
+The pinned `pip-tools==7.7.0` is tested against pip 26.3 and refuses any pip before 26.2.2.
+The step began as a workaround for `pip-tools==7.6.1` importing pip internals (`pip._internal.utils.compat.stdlib_pkgs`) that newer pip had removed, when it pinned 25.0.1.
+The resolver version stays part of the reproducibility contract, so change it in the workflow and here together, and review it with every pip-tools bump.
+The pin lives only inside the throwaway container.
 
 The `sed` step removes the `gco-cli @ file:///workspace` self-reference that
 `pip-compile` always emits (two lines — the `file://` URI and its `# via`
@@ -871,7 +868,7 @@ pytest tests/test_cdk_synthesis_matrix.py
 # documented in Dependency Management above; pip-compile on the host produces
 # a macOS-resolved lockfile that CI rejects)
 docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
-  pip install --quiet "pip==25.0.1" &&
+  pip install --quiet "pip==26.3" &&
   pip-compile --no-emit-index-url --strip-extras --all-extras \
     -o requirements-lock.txt pyproject.toml &&
   sed -i "/^gco-cli @ file:/,+1d" requirements-lock.txt &&

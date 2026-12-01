@@ -114,7 +114,7 @@ def test_lockfile_check_uses_its_pinned_resolver_toolchain() -> None:
     step = _workflow_step(
         ".github/workflows/unit-tests.yml", "Install the locked pip-tools version"
     )
-    assert 'python -m pip install "pip==25.0.1"' in step
+    assert 'python -m pip install "pip==26.3"' in step
     assert "grep -E '^pip-tools==' requirements-lock.txt" in step
     assert "pip install pip-tools" not in step
 
@@ -294,7 +294,7 @@ def test_workflows_never_pip_install_a_package_pyproject_declares() -> None:
     install ``.``/``.[extra]`` or the lock, and the queue-processor job gets its
     SQS wire API from the same digest-pinned emulator floci-tests.yml uses.
 
-    Targets that are not a declared distribution stay legal: ``pip==25.0.1``
+    Targets that are not a declared distribution stay legal: ``pip==26.3``
     (the installer bootstrapping a throwaway resolver env), ``uv``, and
     lock-derived ``"$pin"`` installs. ``deps-scan.yml`` is exempt outright —
     resolving packages against *latest* is that workflow's entire purpose.

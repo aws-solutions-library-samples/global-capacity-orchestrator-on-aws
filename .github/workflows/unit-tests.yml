@@ -1281,11 +1281,12 @@ jobs:
         run: |
           set -euo pipefail
           # The documented lock-regeneration workflow (docs/MAINTENANCE.md)
-          # resolves on pip 25.0.1 — pip-tools 7.6.1 needed it, and the
-          # resolver version stays part of the reproducibility contract — so
-          # this throwaway environment uses the same pip and derives pip-tools
+          # resolves on pip 26.3, the pip pip-tools 7.7.0 is tested against
+          # (7.7.0 dropped support for pip before 26.2.2), and the resolver
+          # version is part of the reproducibility contract, so this
+          # throwaway environment uses the same pip and derives pip-tools
           # from the committed lock.
-          python -m pip install "pip==25.0.1"
+          python -m pip install "pip==26.3"
           pin="$(grep -E '^pip-tools==' requirements-lock.txt)"
           test -n "$pin"
           python -m pip install "$pin"

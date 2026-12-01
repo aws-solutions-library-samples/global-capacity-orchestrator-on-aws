@@ -377,7 +377,7 @@ constant still says `v1beta1`, as the reminder.
   dependencies and in the extras that restate it) and
   `lambda/kubectl-applier-simple/requirements.txt`, plus the container
   re-lock of `requirements-lock.txt`.
-- **kubernetes 37.x was a migration, not a pin bump; GCO is on 37.0.1.**
+- **kubernetes 37.x was a migration, not a pin bump; GCO is on 37.0.3.**
   37.0.0 moved the client to the modern OpenAPI generator (see its
   changelog): the typed API methods validate a `dict` body against strict
   Pydantic models before sending it, and every resource quantity is a strict
@@ -408,15 +408,9 @@ constant still says `v1beta1`, as the reminder.
   transport and `ApiClient.close`) are unannotated and are exempted from
   `disallow_untyped_calls` alone (`untyped_calls_exclude` in
   `pyproject.toml`).
-- **Why 37.0.1 and not 37.0.2.** 37.0.2 (2026-11-06) raised its floor to
-  `python-dateutil>=3.0.0` (dependabot, kubernetes-client/python#2757) while
-  botocore — every release through 1.44.x — caps it `<3.0.0`, so the two
-  cannot be installed together. 37.0.2's other changes are dependency floors
-  (`oauthlib>=4.0.0`, already satisfied), two `kubernetes.utils` quantity
-  parsing fixes and a websocket proxy-auth fix, none of which GCO reaches.
-  Move to 37.0.2+ once botocore drops or lifts its `python-dateutil` cap
-  (boto/botocore#3715 tracks removing the dependency) or kubernetes relaxes
-  the floor; the monthly scan reports the newer release meanwhile.
+- **The `python-dateutil` floor (2026-11 to 2026-12).** 37.0.2 (2026-11-06) raised its floor to `python-dateutil>=3.0.0` while botocore, through 1.44.15, caps it `<3.0.0`, so GCO stayed on 37.0.1 for a month.
+  37.0.3 (2026-11-18) relaxed the floor back to `python-dateutil>=2.8.2` "so the client can be installed alongside applications that use botocore" (its changelog), and GCO moved to it in 2026-12.
+  If a later release raises the floor again, hold the client the same way and record it here.
 
 ### Deploy and verify
 
@@ -798,7 +792,7 @@ resolve, the environment is dirty — fix the environment, don't loosen the pin.
    ```bash
    docker build -f Dockerfile.dev -t gco-dev .
    docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
-     pip install --quiet "pip==25.0.1" &&
+     pip install --quiet "pip==26.3" &&
      pip-compile --no-emit-index-url --strip-extras --all-extras \
        -o requirements-lock.txt pyproject.toml &&
      sed -i "/^gco-cli @ file:/,+1d" requirements-lock.txt &&
@@ -806,13 +800,15 @@ resolve, the environment is dirty — fix the environment, don't loosen the pin.
    '
    ```
 
-   The `pip==25.0.1` downgrade keeps the resolver on the exact pip CI's
-   `unit:lockfile:freshness` job uses (pip-tools 7.6.1 needed it — it imported
-   pip internals newer pip had removed; 7.6.2 also runs on the base image's
-   stock pip, but the resolver version is part of the reproducibility
-   contract), and it only affects the throwaway container. The final
-   `chmod` undoes `sed -i` leaving the file owner-only on a macOS bind mount,
-   which `gco stacks deploy` would refuse.
+   The `pip==26.3` install keeps the resolver on the exact pip CI's `unit:lockfile:freshness` job uses.
+   pip-tools 7.7.0 is tested against pip 26.3 and refuses pip before 26.2.2, and the resolver version is part of the reproducibility contract, so review the pin with every pip-tools bump.
+   Until 2026-12 it was 25.0.1, which pip-tools 7.6.1 needed because it imported pip internals newer pip had removed.
+   It only affects the throwaway container.
+   The final `chmod` undoes `sed -i` leaving the file owner-only on a macOS bind mount, which `gco stacks deploy` would refuse.
+
+   pip-compile keeps every pin of the existing lock that still fits and discards one conflicting pin per round, ten rounds by default.
+   A bump that forces more companions than that to move fails with "No stable configuration of concrete packages could be found ... after 10 rounds", or with `ResolutionImpossible` when the conflict is a companion's own floor (2026-12: fastmcp 4.2 → py-key-value-aio 0.5 → aiofile 3.12 → caio 0.12).
+   Delete the forced companions' lines from the seed lock (the ones named in the "Discarding" lines) and run it again; every other pin stays where it was.
 
    When the package is one a Lambda `requirements.txt` also pins (`boto3`,
    `cryptography`, `kubernetes`, `PyYAML`, `urllib3`), move that pin in the

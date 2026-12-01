@@ -58,20 +58,20 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "boto3==1.43.123",
-    "click==8.5.0",
+    "boto3==1.44.15",
+    "click==8.5.1",
     "requests==2.34.2",
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
     "constructs==10.8.1",
-    "kubernetes==37.0.1",
-    "fastapi==0.162.0",
-    "uvicorn==0.54.0",
-    "pydantic==2.14.2",
+    "kubernetes==37.0.3",
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "pydantic==2.14.4",
     "prometheus-client==0.26.0",
     # httpx2 is Pydantic's maintained continuation of httpx (same API). Its
     # default TLS trust is the OS store (truststore on macOS and Windows,
     # OpenSSL's compiled-in verify paths on Linux since httpcore2 2.16).
-    "httpx2==2.16.0",
+    "httpx2==2.17.0",
     # OpenTelemetry for the X-Ray tracing of the four FastAPI services
     # (gco/services/tracing.py imports it lazily, only when
     # GCO_TRACING_ENABLED=true); their image-* groups carry the same roots.
@@ -95,7 +95,7 @@ dependencies = [
     # ``fastmcp.experimental.transforms.code_mode`` dependencies (the
     # MontySandboxProvider runtime + the GetTags/Search/GetSchemas
     # discovery tools) used when GCO_MCP_TOOL_SEARCH=code_mode.
-    "fastmcp[tasks,code-mode]==4.1.4",
+    "fastmcp[tasks,code-mode]==4.2.6",
     # BM25 ranking backend for FastMCP's tool-search transform when
     # GCO_MCP_TOOL_SEARCH=bm25.
     "rank-bm25==0.2.2",
@@ -115,8 +115,8 @@ dependencies = [
 #     first image group that lists it, so that regenerating the lock cannot
 #     move it.
 cdk = [
-    "aws-cdk-lib==2.275.0",
-    "cdk-nag==3.0.2",
+    "aws-cdk-lib==2.278.0",
+    "cdk-nag==3.1.0",
     "constructs",
 ]
 diagrams = [
@@ -133,8 +133,8 @@ diagrams = [
     # ``lint`` extra to avoid version-drift between the generator and
     # the CI lint gate).
     "pyflowchart==0.6.0",
-    "playwright==1.64.1",
-    "ruff==0.17.3",
+    "playwright==1.65.2",
+    "ruff==0.17.6",
 ]
 # Direct runtime roots for the six production service images. Their Dockerfiles
 # read exactly one group with Python 3.14's tomllib and install it with
@@ -156,7 +156,7 @@ diagrams = [
 # images do not trace and ship none of it.
 image-health-monitor = [
     "boto3",
-    "botocore==1.43.123",
+    "botocore==1.44.15",
     "fastapi",
     "httptools==0.9.0",
     "httpx2",
@@ -252,8 +252,8 @@ image-cost-monitor = [
 # Install only the format(s) you actually read.
 metrics-parquet = [
     # Parquet metric files (pandas.read_parquet + its pyarrow engine).
-    "pandas==3.1.0",
-    "pyarrow==26.0.0",
+    "pandas==3.1.2",
+    "pyarrow==26.0.1",
 ]
 metrics-tfevents = [
     # TensorBoard ``tfevents`` metric files. ``tbparse`` pulls in
@@ -277,7 +277,7 @@ dashboard = [
     "streamlit==1.67.0",
     "altair==6.3.0",
     "pydeck==0.9.3",
-    "pandas==3.1.0",
+    "pandas==3.1.2",
 ]
 mcp = [
     # Kept as an alias of the base ``fastmcp[tasks,code-mode]`` dependency
@@ -286,7 +286,7 @@ mcp = [
     "fastmcp[tasks,code-mode]",
 ]
 lint = [
-    "ruff==0.17.3",
+    "ruff==0.17.6",
     "yamllint==1.38.0",
 ]
 typecheck = [
@@ -297,15 +297,15 @@ typecheck = [
     # image-* groups install through the lock.
     "uvloop==0.23.0",
     "types-requests==2.33.0.20261030",
-    "types-PyYAML==6.0.12.20261030",
+    "types-PyYAML==6.0.12.20261122",
 ]
 test = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-mock==3.17.0",
-    "pytest-asyncio==1.4.1",
+    "pytest-asyncio==1.5.0",
     "pytest-xdist[psutil]==3.8.0",
-    "moto==5.2.5",
+    "moto==5.2.6",
     # moto==5.1.22 lazy-imports its API Gateway backend whenever
     # ``cloudformation.create_stack`` is called (even if the stack template
     # contains no API Gateway resources), and that backend requires
@@ -316,30 +316,30 @@ test = [
     # test seeds a CloudFormation stack for output discovery. Pinning it
     # explicitly keeps test environments reproducible.
     "openapi-spec-validator==0.9.0",
-    "hypothesis==6.170.14",
+    "hypothesis==6.170.27",
     # The cost-monitor service writes Parquet reports via pyarrow (pinned to
     # the same version the metrics-parquet extra already locks), so its unit
     # tests can execute the real writer instead of mocking serialization.
-    "pyarrow==26.0.0",
+    "pyarrow==26.0.1",
     # Test-only since the move to httpx2: the Mooncake PD proxy runs on the
     # upstream vLLM image, which ships httpx rather than httpx2, and
     # gco/services/mooncake_pd_proxy.py falls back to it. The transport tests
     # run that fallback against the real library. Nothing GCO ships imports it.
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     # Structural diagram tests verify every committed PNG can be parsed in a
     # targeted ``.[test]`` environment; keep this aligned with ``security``.
     "pillow==13.0.0",
     # The admission-policy suites compile and run the shipped
     # ValidatingAdmissionPolicies' CEL (tests/_cel.py) with the CEL project's
     # Python binding of cel-cpp. It has no Python dependencies of its own.
-    "cel-expr-python==0.1.3",
+    "cel-expr-python==0.1.4",
 ]
 security = [
     "bandit==1.9.4",
     # Fully decode tracked demo GIFs under strict resource ceilings so malformed
     # or disguised media fails in the read-only security workflow.
     "pillow==13.0.0",
-    "pip-tools==7.6.2",
+    "pip-tools==7.7.0",
 ]
 docs = [
     # Builds the orientation wiki (wiki/ -> GitHub Pages site root) with
@@ -350,7 +350,7 @@ docs = [
     # Pygments, Markdown, ...) are version-controlled through
     # requirements-lock.txt, which both installs pass as a constraints file
     # (`-c requirements-lock.txt`).
-    "zensical==0.0.74",
+    "zensical==0.1.4",
 ]
 dev = [
     "gco-cli[cdk,dashboard,diagrams,lint,typecheck,test,security,docs]",
