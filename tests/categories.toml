@@ -347,6 +347,7 @@ modules = [
     "test_accelerator_catalog.py",
     "test_accelerator_pools.py",
     "test_anchored_regex_fullmatch.py",
+    "test_apply_installer_crds.py",
     "test_aws_client_config.py",
     "test_bats_readme_coverage.py",
     "test_cdk_json_keys_documented.py",

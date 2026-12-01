@@ -3916,10 +3916,26 @@ jobs:
           aws s3api create-bucket --bucket "${COST_REPORT_BUCKET}"
           aws s3api head-bucket --bucket "${COST_REPORT_BUCKET}"
           echo "bucket ${COST_REPORT_BUCKET} exists in the emulator"
+      - name: Apply kube-prometheus-stack's CRDs with the installer's code
+        # Helm installs a chart's crds/ once and never upgrades them, so the
+        # installer Lambda applies the ten Prometheus Operator CRDs itself
+        # (_apply_chart_crds: the pinned, digest-verified files, server-side,
+        # then a wait for Established) and runs Helm with --skip-crds
+        # (skip_crds: true in charts.yaml). The script runs that code on this
+        # cluster, then release validation's check of the live CRDs
+        # (_validate_crd_bundles), and prints both steps' evidence; a failure
+        # is an ::error:: line naming the bundle and what kubectl or the
+        # comparison reported.
+        run: >-
+          python3 .github/scripts/apply_installer_crds.py
+          --kubeconfig "${HOME}/.kube/config" kube-prometheus-stack
       - name: Install pinned kube-prometheus-stack with shipped values
         # The chart, version, namespace and static hardening values are the
-        # installer Lambda's (charts.yaml). The overlay is the deploy-time
-        # layer GCORegionalStack._observability_chart_values deep-merges
+        # installer Lambda's (charts.yaml), and so is --skip-crds: the step
+        # above applied the CRDs the way the installer does, and the
+        # ServiceMonitors and the Prometheus this job reads use them. The
+        # overlay is the deploy-time layer
+        # GCORegionalStack._observability_chart_values deep-merges
         # over them — the same sizes and retention read from cdk.json, the
         # same gp3 class name (aliased above) — plus three CI-only omissions
         # that sit outside the Prometheus -> OpenCost -> monitor path:
@@ -3969,7 +3985,7 @@ jobs:
           PY
           cat "${RUNNER_TEMP}/kps-ci-overlay.yaml"
           helm install kube-prometheus-stack "${KPS_CHART_ARCHIVE}" \
-            --namespace "${namespace}" --create-namespace \
+            --namespace "${namespace}" --create-namespace --skip-crds \
             --values "${RUNNER_TEMP}/kps-values.yaml" \
             --values "${RUNNER_TEMP}/kps-ci-overlay.yaml" \
             --wait --timeout 10m
@@ -5134,10 +5150,27 @@ jobs:
           test -n "$(kubectl get validatingwebhookconfiguration trust-manager \
             -o jsonpath='{.webhooks[0].clientConfig.caBundle}')"
           echo "trust-manager chart upgrade is idempotent."
+      - name: Apply the JobSet CRD with the installer's code
+        # The trainer chart's JobSet subchart keeps its CRD in crds/, which
+        # Helm installs once and never upgrades, so the installer Lambda
+        # applies the pinned, digest-verified file itself (_apply_chart_crds:
+        # server-side, then a wait for Established) and runs Helm with
+        # --skip-crds (skip_crds: true in charts.yaml). The script runs that
+        # code on this cluster, then release validation's check of the live
+        # CRD (_validate_crd_bundles), which compares its versions and
+        # schemas with the pinned file (match_live_schema), and prints both
+        # steps' evidence; a failure is an ::error:: line naming the bundle
+        # and what kubectl or the comparison reported.
+        run: >-
+          python3 .github/scripts/apply_installer_crds.py
+          --kubeconfig "${HOME}/.kube/config" kubeflow-trainer
       - name: Install pinned kubeflow-trainer chart with shipped values
-        # Exactly what the installer Lambda does for this chart: the OCI ref,
+        # What the installer Lambda does for this chart: the OCI ref,
         # version, namespace, values, and the blocking wait all come from
-        # charts.yaml (wait: true / 8m for this entry).
+        # charts.yaml (wait: true / 8m for this entry), and Helm runs with
+        # --skip-crds (skip_crds: true) on the JobSet CRD the step above
+        # applied with the installer's code. The trainer's own CRDs are
+        # templates, which --skip-crds leaves in the release.
         run: |
           set -euo pipefail
           read -r _ref _version namespace _repo_url < <(
@@ -5146,7 +5179,7 @@ jobs:
           python3 .github/scripts/validate_helm_charts.py --emit-values kubeflow-trainer \
             > "${RUNNER_TEMP}/trainer-values.yaml"
           helm install kubeflow-trainer "${TRAINER_CHART_ARCHIVE}" \
-            --namespace "${namespace}" --create-namespace \
+            --namespace "${namespace}" --create-namespace --skip-crds \
             --values "${RUNNER_TEMP}/trainer-values.yaml" \
             --wait --timeout 8m
           kubectl get crd trainjobs.trainer.kubeflow.org \
@@ -5165,14 +5198,19 @@ jobs:
         #
         # The fix is jobset.certManager.enable in charts.yaml. This step is
         # the regression gate: it repeats the exact install the installer
-        # Lambda performs, which is an upgrade the second time around.
+        # Lambda performs, which is an upgrade the second time around: the
+        # JobSet CRD applied again over the one the running controller
+        # serves, its live check after the chart's first Helm step, then the
+        # Helm upgrade with --skip-crds.
         run: |
           set -euo pipefail
           read -r _ref _version namespace _repo_url < <(
             python3 .github/scripts/validate_helm_charts.py --emit-ref kubeflow-trainer
           )
+          python3 .github/scripts/apply_installer_crds.py \
+            --kubeconfig "${HOME}/.kube/config" kubeflow-trainer
           if ! helm upgrade kubeflow-trainer "${TRAINER_CHART_ARCHIVE}" \
-              --namespace "${namespace}" \
+              --namespace "${namespace}" --skip-crds \
               --values "${RUNNER_TEMP}/trainer-values.yaml" \
               --wait --timeout 8m; then
             echo "::error::helm upgrade of kubeflow-trainer failed — the chart is not"
@@ -6141,6 +6179,11 @@ jobs:
   # kro and ACK are AWS-managed EKS Capabilities with no kind equivalent: the
   # example harness covers them live (examples/kro-batch-job.yaml,
   # examples/ack-sqs-queue.yaml) and cluster-e2e proves the kro tenant RBAC.
+  #
+  # The cluster also takes the load balancer controller's and KubeRay's CRDs
+  # from the helm installer's own CRD code (apply_installer_crds.py), whose
+  # live schema comparison would otherwise first meet an API server in a
+  # deployment's release validation.
   # --------------------------------------------------------------------------
   integration-kind-platform-addons:
     name: "integration:kind:platform-addons"
@@ -6291,6 +6334,22 @@ jobs:
           cluster_name: "gco-platform-addons"
       - name: Apply the platform namespaces
         run: kubectl apply -f lambda/kubectl-applier-simple/manifests/00-namespaces.yaml
+      - name: Apply the load balancer controller's and KubeRay's CRDs with the installer's code
+        # Neither controller runs on kind, but the installer Lambda applies
+        # their CRDs before each chart's Helm step (_apply_chart_crds: the
+        # Gateway API bundles and the controller's crds.yaml, KubeRay's four
+        # Ray CRDs; pinned, digest-verified, server-side, then a wait for
+        # Established), and release validation checks them live on every
+        # deployment (the controller is mandatory). Their files carry no
+        # release marker, so that check compares each live CRD's versions
+        # and schemas with the pinned file (match_live_schema); here it runs
+        # on this API server's answer. The script prints both steps'
+        # evidence; a failure is an ::error:: line naming the chart, the
+        # bundle and what kubectl or the comparison reported.
+        run: >-
+          python3 .github/scripts/apply_installer_crds.py
+          --kubeconfig "${HOME}/.kube/config"
+          aws-load-balancer-controller kuberay-operator
       - name: Render the Argo CD chart values and post-Helm manifests like the stack
         # One helm.argocd block, validated by gco.argocd_config (the config
         # loader's rules) and rendered by the two helpers the regional stack
