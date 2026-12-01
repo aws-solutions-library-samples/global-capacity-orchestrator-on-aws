@@ -1418,7 +1418,7 @@ class TestManagedModeMinimal:
         assert cluster["DeletionPolicy"] == "Delete"
         assert cluster["Properties"]["Name"] == "gco-test-pcs"
         assert cluster["Properties"]["Size"] == "SMALL"
-        assert cluster["Properties"]["Scheduler"]["Version"] == "25.11"
+        assert cluster["Properties"]["Scheduler"]["Version"] == "26.05"
         slurm = cluster["Properties"]["SlurmConfiguration"]
         assert slurm["Accounting"] == {"Mode": "NONE"}
         assert slurm["SlurmRest"] == {"Mode": "STANDARD"}

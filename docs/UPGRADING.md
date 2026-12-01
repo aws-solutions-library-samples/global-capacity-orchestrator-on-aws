@@ -81,6 +81,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
   - [HyperPod on EKS 1.37](#hyperpod-on-eks-137)
   - [Slurm 26.11 on the Slinky cluster](#slurm-2611-on-the-slinky-cluster)
+  - [PCS clusters default to Slurm 26.05](#pcs-clusters-default-to-slurm-2605)
   - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
   - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
   - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
@@ -2162,7 +2163,7 @@ The HyperPod preflight's `kubernetes-version` check now accepts EKS 1.37, `cdk.j
 Since the release after v9.5.0.
 
 With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` charts from 1.2.4 to 1.3.0, every Slurm image from `26.05.5-ubuntu24.04` to `26.11.0-ubuntu26.04` (an Ubuntu 26.04 base), and the accounting database from MariaDB 11.8.9 to 11.8.10.
-A PCS backend is not affected: its cluster keeps the `pcs.managed.slurm_version` it runs.
+A PCS backend is separate: its cluster runs `pcs.managed.slurm_version`, whose default moves to 26.05 ([PCS clusters default to Slurm 26.05](#pcs-clusters-default-to-slurm-2605)).
 
 - **Back up first.**
   Run the accounting backup once and wait for it to finish: `kubectl create job --from=cronjob/slinky-slurm-accounting-backup slurm-acct-pre-2611 -n gco-jobs` writes a dump under `slurm/accounting-backups/<cluster>/` in the regional shared bucket.
@@ -2186,6 +2187,29 @@ A PCS backend is not affected: its cluster keeps the `pcs.managed.slurm_version`
   The `slurm.conf` options 26.11 removes (`SlurmctldParameters=enable_async_reply`, `CommunicationParameters=block_null_hash` and `block_zero_hash`) are not in GCO's rendering; remove them from `helm.slurm.slurm_conf` if you added them.
 - **A cluster without accounting answers clearly.**
   With `helm.slurm.accounting.enabled` false, `GET /api/v1/slurm/accounting/jobs` answers 404 naming that setting, and `GET /api/v1/slurm/jobs/{id}` answers 404 for a job slurmctld has forgotten; both answered 502 before.
+
+### PCS clusters default to Slurm 26.05
+
+Since the release after v9.5.0.
+
+The default `pcs.managed.slurm_version` moves from 25.11 to 26.05, the newest Slurm version AWS PCS offers: PCS supports 26.05 until 2027-11-30 and 25.11 until 2027-05-31 ([Slurm versions in AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/slurm-versions.html)).
+Both serve the Slurm REST API version GCO speaks, and new managed clusters are created on 26.05.
+A cluster in `existing` mode, or one whose `pcs` block sets `slurm_version`, is not affected.
+
+- **A running managed cluster on the default moves to 26.05 on the next deploy.**
+  CloudFormation updates the cluster's scheduler version in place through PCS `UpdateCluster`, which supports 25.11 to 26.05 directly; the cluster is not replaced and keeps its accounting data ([Updating the scheduler version of a cluster in AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/working-with_clusters_version_update.html)).
+  The update typically takes 5 to 15 minutes.
+  While it runs, running jobs keep running, but submissions and scheduler commands fail, the Slurm REST API is down (so `gco slurm` and the Slurm API fail for the PCS backend), and PCS does not scale.
+- **Nodes move as they are replaced.**
+  The deploy looks up each node group's AMI again for 26.05; the PCS sample AMI and the PCS-ready DLAMI both list 25.05, 25.11 and 26.05, and PCS starts the Slurm version the controller runs.
+  When the lookup returns a newer AMI, PCS drains the group's nodes, lets their jobs finish and replaces them.
+  A node it does not replace keeps running 25.11's `slurmd`, which the 26.05 controller accepts, until it scales down; a node group with `min_nodes` above 0 and the login node never do.
+  After the deploy, `sinfo -N -o "%N %T %v"` in `gco slurm shell` lists each node's version, and `scontrol update NodeName=<node> State=POWER_DOWN_ASAP Reason="Slurm version update"` replaces a node still on 25.11 once its jobs finish.
+- **A node group on an AMI of your own** (`ami: ami-...`) needs an AMI that carries Slurm 26.05: point `ami` at one in the same deploy or before it.
+  An AMI that carries both 25.11 and 26.05 with AWS PCS agent 1.5.1-1 or later lets the nodes move without stopping jobs, as PCS's rolling update describes.
+- **Do not add 26.05-only settings yet.**
+  Keep the cluster's and node groups' Slurm custom settings to options 25.11 also accepts until no node runs 25.11: PCS sends the configuration to every node.
+- **To stay on 25.11**, set `"slurm_version": "25.11"` under `pcs.managed` (or in `pcs_regions.<region>.managed`) in `cdk.json` before you deploy.
 
 ### EMR Serverless `emr-spark-8.2.0`
 

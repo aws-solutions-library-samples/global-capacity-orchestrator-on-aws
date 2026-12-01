@@ -281,7 +281,7 @@ Because both can be on in one Region, a team can keep interactive and CPU work o
 | Key | Default | Description |
 |-----|---------|-------------|
 | `cluster_name` | `null` | PCS cluster name; `null` = `<project_name>-pcs`. Changing it replaces the cluster |
-| `slurm_version` | `25.11` | `25.11` or `26.05` (both serve the OpenAPI version the API speaks) |
+| `slurm_version` | `26.05` | `26.05` or `25.11` (both serve the OpenAPI version the API speaks). Changing it on a running cluster updates its controller in place (see [UPGRADING.md](UPGRADING.md#pcs-clusters-default-to-slurm-2605)) |
 | `size` | `SMALL` | `SMALL` (32 nodes / 256 jobs), `MEDIUM` (512 / 8192) or `LARGE` (2048 / 16384) |
 | `accounting.enabled` / `purge_days` | `true` / `30` | slurmdbd (`sacct`, `gco slurm accounting`); `-1` never purges. The cluster gets `AccountingStoreFlags=job_comment` (merged into any flags you set) so slurmdbd keeps the API's `gco:<caller>` attribution on every record |
 | `scale_down_idle_seconds` | `600` | Idle time before PCS scales a node group's instances down |

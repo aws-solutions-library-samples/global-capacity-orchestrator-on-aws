@@ -1878,7 +1878,7 @@ gco slurm backends -r us-east-1
       "cluster_arn": "arn:aws:pcs:us-east-1:123456789012:cluster/pcs_0123456789abcdef",
       "status": "ACTIVE",
       "size": "SMALL",
-      "slurm_version": "25.11",
+      "slurm_version": "26.05",
       "rest_mode": "STANDARD",
       "accounting_mode": "STANDARD",
       "controller": "10.0.1.5:6817",

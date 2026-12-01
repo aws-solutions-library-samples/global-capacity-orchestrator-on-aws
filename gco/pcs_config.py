@@ -292,7 +292,11 @@ PCS_DEFAULTS: dict[str, Any] = {
         # PCS cluster name; null = "<project_name>-pcs". Changing it replaces
         # the cluster.
         "cluster_name": None,
-        "slurm_version": "25.11",
+        # The newest Slurm PCS offers (EOL 2027-11-30; 25.11's is 2027-05-31).
+        # PCS updates a running cluster's controller in place when this
+        # moves (AWS::PCS::Cluster Scheduler.Version: no interruption), and
+        # the sample AMI and the PCS-ready DLAMI carry both versions.
+        "slurm_version": "26.05",
         "size": "SMALL",
         "accounting": {
             # slurmdbd (sacct, `gco slurm accounting`); purge_days -1 = never.

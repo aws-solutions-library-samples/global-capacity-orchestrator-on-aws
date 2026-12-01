@@ -107,7 +107,7 @@ def _pcs_backend(**overrides: Any) -> dict[str, Any]:
         "cluster_id": "pcs_0a1b2c3d4e",
         "cluster_name": f"{_PROJECT}-pcs",
         "status": "ACTIVE",
-        "slurm_version": "25.11",
+        "slurm_version": "26.05",
         "rest_mode": "STANDARD",
         "identity": {"name": "ec2-user", "uid": 1000, "gid": 1000},
     }
@@ -287,7 +287,7 @@ class TestProbe:
             "default": "pcs",
             "cluster_id": "pcs_0a1b2c3d4e",
             "cluster_name": f"{_PROJECT}-pcs",
-            "slurm_version": "25.11",
+            "slurm_version": "26.05",
             "status": "ACTIVE",
             "identity": {"name": "ec2-user", "uid": 1000, "gid": 1000},
         }
@@ -452,7 +452,7 @@ class TestProbe:
             (_backends(_pcs_backend(rest_mode="NONE")), "rest_mode is 'NONE'"),
             (_backends(_pcs_backend(slurm_version="25.05")), "is not one the API speaks"),
             (_backends(_pcs_backend(cluster_name="other")), "cluster_name is 'other'"),
-            (_backends(_pcs_backend(slurm_version="26.05")), "the block asked for '25.11'"),
+            (_backends(_pcs_backend(slurm_version="25.11")), "the block asked for '26.05'"),
             (
                 {**_backends(_pcs_backend()), "selection_required": True},
                 "selection_required is True",
@@ -583,7 +583,7 @@ class TestProbe:
             cdk_context={"pcs": {"enabled": True, "mode": "existing", "cluster_id": "pcs_mine"}},
             overrides="",
         )
-        backends = _backends(_pcs_backend(cluster_name="their-hpc", slurm_version="26.05"))
+        backends = _backends(_pcs_backend(cluster_name="their-hpc", slurm_version="25.11"))
         evidence, _api, subprocess_run = _probe(ctx, _happy_script(backends=backends), MagicMock())
         subprocess_run.assert_not_called()
         assert evidence["mode"] == "existing"

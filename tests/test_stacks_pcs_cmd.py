@@ -94,7 +94,7 @@ class TestStatus:
         outputs = {
             "PcsClusterId": _CLUSTER_ID,
             "PcsMode": "managed",
-            "PcsSlurmVersion": "25.11",
+            "PcsSlurmVersion": "26.05",
             "ClusterName": "acme-us-east-1",  # not a PCS output: left out
         }
         with patch("cli.pcs_login.stack_outputs", return_value=outputs) as stack_outputs:
@@ -103,10 +103,10 @@ class TestStatus:
         assert result.exit_code == 0, result.output
         stack_outputs.assert_called_once_with("us-east-1", "acme-us-east-1")
         assert "AWS PCS in us-east-1: enabled, managed mode" in result.output
-        assert "cluster: acme-pcs (Slurm 25.11), login node on" in result.output
+        assert "cluster: acme-pcs (Slurm 26.05), login node on" in result.output
         assert "gco-compute" in result.output and "identity: ec2-user" in result.output
         assert (
-            f"deployed: ClusterId {_CLUSTER_ID}, Mode managed, SlurmVersion 25.11" in result.output
+            f"deployed: ClusterId {_CLUSTER_ID}, Mode managed, SlurmVersion 26.05" in result.output
         )
 
     @pytest.mark.parametrize("endpoint_cidr", [None, "10.42.0.0/16"])
