@@ -1274,7 +1274,8 @@ BEDROCK_MODEL_COUNT="$(wc -l < "$BEDROCK_MODEL_RESULTS" 2>/dev/null | tr -d ' ')
 #   * a version the guide supports that the tuple does not list — a candidate
 #     to add, once a cluster on it is confirmed to serve the slurmrestd
 #     OpenAPI plugin version every GCO surface addresses (v0.0.44; see the
-#     constant's comment);
+#     constant's comment), unless its EOL is past or within
+#     PCS_SLURM_EOL_WARN_DAYS (then only the job log names it);
 #   * a version the tuple lists that the guide no longer supports — remove it
 #     (and move the default if it was the default);
 #   * the default version within PCS_SLURM_EOL_WARN_DAYS of its EOL — move
@@ -1302,10 +1303,22 @@ else
   else
     pcs_supported_listed="${PCS_SLURM_SUPPORTED_PIN//,/, }"
     pcs_newest_listed="$(printf '%s\n' "${PCS_SLURM_SUPPORTED_PIN//,/$'\n'}" | sort -V | tail -1)"
-    # Versions the guide supports that the tuple does not list.
+    # Versions the guide supports that the tuple does not list. One whose EOL
+    # is past or inside PCS_SLURM_EOL_WARN_DAYS is not suggested: the default
+    # would have to leave it at once, and adding it costs a live validation
+    # (the slurmrestd confirmation below) for a version PCS is about to stop
+    # creating clusters with. The 2026-11-30 scan suggested adding 25.05 on
+    # its EOL day. The job log still names it.
     while IFS='|' read -r pcs_version pcs_status pcs_eol; do
       [ "$pcs_status" = "supported" ] || continue
       case ",${PCS_SLURM_SUPPORTED_PIN}," in *",${pcs_version},"*) continue ;; esac
+      if [ -n "$pcs_eol" ]; then
+        pcs_days_left="$(days_until "$pcs_eol")"
+        if [ -n "$pcs_days_left" ] && [ "$pcs_days_left" -le "$PCS_SLURM_EOL_WARN_DAYS" ]; then
+          echo "  PCS_SUPPORTED_SLURM_VERSIONS: ${pcs_version} is supported upstream but not suggested: EOL ${pcs_eol} (${pcs_days_left} days, within ${PCS_SLURM_EOL_WARN_DAYS})"
+          continue
+        fi
+      fi
       echo "  - PCS_SUPPORTED_SLURM_VERSIONS: ${pcs_version} is supported upstream (EOL ${pcs_eol:-unannounced}) but not listed"
       echo "PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py)|${pcs_supported_listed}|${pcs_version} supported (EOL ${pcs_eol:-unannounced})|add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.44" >> "$PCS_SLURM_RESULTS"
     done <<< "$PCS_SLURM_UPSTREAM"

@@ -213,6 +213,7 @@ case "$url" in
             fi
         done < <(catalog_values pcs-slurm supported | sort -V)
         [ "${FAKE_DRIFT:-0}" = "1" ] && supported="<tr><td>$(bump "$newest")</td><td>1/1/2026</td><td>6/1/2026</td><td>12/31/2999</td><td>1.0.0-1</td><td>aws-pcs-sample_ami-al2023-x86_64</td></tr>${supported}"
+        [ "${FAKE_PCS_SLURM:-ok}" = "expiring" ] && supported="${supported}<tr><td>20.99</td><td>1/1/2020</td><td>6/1/2020</td><td>${soon}</td><td>1.0.0-1</td><td>aws-pcs-sample_ami-al2023-x86_64</td></tr>"
         reply 200 "<html><body><h2>Supported Slurm versions in AWS PCS</h2><table><tr><th>Slurm version</th><th>SchedMD release date</th><th>AWS PCS release date</th><th>AWS PCS EOL date</th><th>Minimum compatible AWS PCS agent version</th><th>Supported AWS PCS sample AMIs</th></tr>${supported}</table><h2>Unsupported Slurm versions in AWS PCS</h2><table><tr><th>Slurm version</th><th>SchedMD release date</th><th>AWS PCS release date</th><th>AWS PCS EOL date</th></tr>${unsupported}</table></body></html>"
         ;;
     *raw.githubusercontent.com/aws/sagemaker-hyperpod-cli/*/helm_chart/*)
@@ -2098,6 +2099,14 @@ YAML
     grep -qF -- " (30 days) | move the default to 26.05 |" "$(report_path)"
     grep -qF -- "slurmrestd OpenAPI plugin version every GCO" "$(report_path)"
 
+    # A supported version the tuple lacks whose EOL is inside the window is
+    # not suggested: the 2026-11-30 scan suggested adding 25.05 on its EOL day.
+    run_scan "$root" FAKE_PCS_SLURM=expiring
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  PCS_SUPPORTED_SLURM_VERSIONS: 20.99 is supported upstream but not suggested: EOL "*" (30 days, within 180)"* ]]
+    [[ "$output" != *"20.99 is supported upstream (EOL"* ]]
+    [[ "$output" == *"PCS Slurm versions:       0"* ]]
+    grep -qx 'scan_complete=true' "$GITHUB_OUTPUT"
     # A listed version the guide has retired (the fixture's oldest, which is
     # also the default) is a remove-and-move row.
     run_scan "$root" FAKE_PCS_SLURM=unsupported
