@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="f298c46dc6926e4fbf9c5c8d7f638e57c44dc729d36adc5788c5ab94e1b858b7">
+        <meta name="gco-source-digest" content="5cfc8457eb77a6eba42bfbe29ca2e7b917f9967a1b356ba499ccc0ae4cd10075">
         <title>Helm convergence per-chart decision (EnabledCharts authority: install vs uninstall)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -252,7 +252,11 @@ op106=>operation: namespace = config.get('namespace', 'default')
 op108=>operation: kubeconfig = configure_kubeconfig(cluster_name, region)
 op111=>operation: disabled_install = action == 'install_chart' and (not is_enabled)
 if action == 'install_chart' and is_enabled:
-    _apply_chart_crds(chart_name, kubeconfig, config)
+    try:
+        _apply_chart_crds(chart_name, kubeconfig, config)
+    except Exception as exc:
+        _record_addon_status(chart_name, 'failed', f'CRD step failed: {_bounded_diagnostic(exc)}')
+        raise
 if action == 'uninstall_chart' or disabled_install:
     success, message = uninstall_chart(chart_name, namespace, kubeconfig)
     if not success:

@@ -1185,6 +1185,36 @@ class TestHandleTask:
             ("helm", helm_handler.LBC_CHART_NAME, "/tmp/kc"),
         ]
 
+    def test_a_failed_crd_step_records_the_chart_as_failed_and_skips_helm(self):
+        """The add-on status shows the failure while Step Functions retries the task."""
+        event = {
+            **self._BASE_EVENT,
+            "Chart": helm_handler.LBC_CHART_NAME,
+            "EnabledCharts": [helm_handler.LBC_CHART_NAME],
+            "KedaOperatorRoleArn": None,
+        }
+        with (
+            patch.object(helm_handler, "configure_kubeconfig", return_value="/tmp/kc"),
+            patch.object(
+                helm_handler,
+                "_apply_chart_crds",
+                side_effect=RuntimeError("aws-lbc-gateway: sha256 mismatch"),
+            ),
+            patch.object(helm_handler, "install_chart") as install,
+            patch.object(helm_handler, "_record_addon_status") as status,
+            patch.object(helm_handler.os, "remove") as remove,
+            pytest.raises(RuntimeError, match="sha256 mismatch"),
+        ):
+            helm_handler.handle_task(event)
+
+        install.assert_not_called()
+        status.assert_called_once_with(
+            helm_handler.LBC_CHART_NAME,
+            "failed",
+            "CRD step failed: aws-lbc-gateway: sha256 mismatch",
+        )
+        remove.assert_called_once_with("/tmp/kc")
+
     def test_generic_not_found_uninstall_is_failure(self):
         """A Kubernetes/resource NotFound must not be mistaken for release absence."""
         error = 'Error: services "keda-operator" not found while uninstalling release'

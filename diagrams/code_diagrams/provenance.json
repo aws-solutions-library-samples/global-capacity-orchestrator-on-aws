@@ -66,7 +66,7 @@
     "lambda/cross-region-aggregator/handler.py::lambda_handler": "07191422312d6c8694bb7e3d85ecb6f8cce7f7b6ed1bc764f7fb7b0f88f95910",
     "lambda/drift-detection/handler.py::lambda_handler": "20ff40cf784ad359391e2f3998658f04048fc4a6db7c0bc3d86f65d3b554e00b",
     "lambda/ga-registration/handler.py::lambda_handler": "f7567e793355427a1f5631b624763d23c96deca7dfddd561403abf7c9b0b7e40",
-    "lambda/helm-installer/handler.py::handle_task": "f298c46dc6926e4fbf9c5c8d7f638e57c44dc729d36adc5788c5ab94e1b858b7",
+    "lambda/helm-installer/handler.py::handle_task": "5cfc8457eb77a6eba42bfbe29ca2e7b917f9967a1b356ba499ccc0ae4cd10075",
     "lambda/helm-installer/handler.py::lambda_handler": "39ce57bc5ed371adba43e1ae986089d5896e4733d12a7a852736c9f725f3d023",
     "lambda/helm-installer/handler.py::validate_releases": "eb8cc2d316856482562f3f59f3979088c4e3c2b1faf97ac26410444c52ce7627",
     "lambda/helm-installer/teardown_provider.py::is_complete": "4d386711268ac4f8d6f70b5f79637a1df29e2613102706f48011dec4c3ee41d6",

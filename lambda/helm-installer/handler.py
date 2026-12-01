@@ -381,8 +381,10 @@ PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES = (
 # charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml is byte-identical to the
 # file below (and to config/components/crd/bases/ at the same tag); the
 # release has no CRD-only asset. The CRD carries no JobSet release
-# annotation, so controller-gen's version annotation is the marker release
-# validation reads on the live CRD: v0.22.0 here, v0.17.2 in JobSet 0.12.0.
+# annotation, and controller-gen's version annotation (v0.22.0 here, v0.17.2
+# in JobSet 0.12.0) can be shared by other JobSet releases, so release
+# validation also compares the live CRD's schema with this file
+# (``match_live_schema``).
 # Bump the Trainer chart and this bundle together: a test fails when
 # charts.yaml names another Trainer version, and the online chart validation
 # compares the bundle with the chart's file.
@@ -401,6 +403,7 @@ PINNED_JOBSET_CRD_BUNDLES = (
         object_count=1,
         crd_count=1,
         version_annotation=("controller-gen.kubebuilder.io/version", "v0.22.0"),
+        match_live_schema=True,
     ),
 )
 
@@ -2530,13 +2533,45 @@ def _validate_kuberay_crds(kubeconfig: str, deadline: float) -> list[dict[str, A
     return _validate_crd_bundles(PINNED_KUBERAY_CRD_BUNDLES, kubeconfig, deadline)
 
 
+def _canonical_schema_value(value: Any) -> Any:
+    """``value`` with integral floats as ints, so YAML ``1.0`` and JSON ``1`` agree."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _canonical_schema_value(child) for key, child in value.items()}
+    if isinstance(value, list):
+        return [_canonical_schema_value(child) for child in value]
+    return value
+
+
 def _schema_shape(schema: Any, path: str) -> Iterator[str]:
-    """Yield every property path of ``schema`` with its type and enum values."""
+    """Yield every keyword of every node of ``schema`` except its descriptions.
+
+    Types and enum values, ``required`` lists, CEL rules
+    (``x-kubernetes-validations``), defaults, patterns, formats, bounds and
+    the ``x-kubernetes-*`` markers are all compared, so a release that only
+    tightens validation is told apart from the one before it. Descriptions
+    are documentation and left out.
+    """
     if not isinstance(schema, dict):
+        if schema is not None:
+            # ``additionalProperties: false`` and similar boolean schemas.
+            yield f"{path or '.'} ={json.dumps(schema)}"
         return
+    # Every node yields its type, so a property with an empty schema counts.
     yield f"{path or '.'} type={schema.get('type')}"
-    for value in schema.get("enum") or ():
-        yield f"{path or '.'} enum={json.dumps(value, sort_keys=True)}"
+    for key, value in sorted(schema.items()):
+        if key in ("type", "description", "properties", "items", "additionalProperties"):
+            continue
+        if key in ("allOf", "anyOf", "oneOf") and isinstance(value, list):
+            for index, child in enumerate(value):
+                yield from _schema_shape(child, f"{path}<{key}{index}>")
+            continue
+        if key == "not":
+            yield from _schema_shape(value, f"{path}<not>")
+            continue
+        canonical = json.dumps(_canonical_schema_value(value), sort_keys=True)
+        yield f"{path or '.'} {key}={canonical}"
     for key, child in (schema.get("properties") or {}).items():
         yield from _schema_shape(child, f"{path}.{key}")
     yield from _schema_shape(schema.get("items"), f"{path}[]")
@@ -2549,7 +2584,8 @@ def _crd_schema_shape(resource: dict[str, Any]) -> dict[str, tuple[bool, bool, f
     The API server stores a CRD's schemas as applied (it defaults the CRD's
     names and conversion strategy, not its schemas), so a live CRD has the
     shape of the file last applied to it. A CRD left from an earlier chart
-    lacks the fields, or the enum values, the pinned file adds.
+    differs in the fields, enum values, validation rules or defaults the
+    pinned file changes.
     """
     return {
         str(version.get("name")): (
@@ -3083,7 +3119,16 @@ def handle_task(event: dict[str, Any]) -> dict[str, Any]:
     try:
         disabled_install = action == "install_chart" and not is_enabled
         if action == "install_chart" and is_enabled:
-            _apply_chart_crds(chart_name, kubeconfig, config)
+            try:
+                _apply_chart_crds(chart_name, kubeconfig, config)
+            except Exception as exc:
+                # Record it like a failed Helm step, so `gco stacks
+                # addons-status` does not keep showing the last good install
+                # while Step Functions retries the task.
+                _record_addon_status(
+                    chart_name, "failed", f"CRD step failed: {_bounded_diagnostic(exc)}"
+                )
+                raise
         if action == "uninstall_chart" or disabled_install:
             # Disabled chart on an install pass: ensure it's gone (idempotent).
             # Helm's explicit "release: not found" is already reported as
