@@ -507,6 +507,8 @@ To act on the report:
    the new tag. PyTorch moves with the Kubeflow Trainer chart, Ray also needs
    its `spec.rayVersion`, and MariaDB upgrades the deployed accounting
    database ([CONTRIBUTING.md](../CONTRIBUTING.md#bumping-a-default-container-image)).
+   The DCGM exporter in `50-dcgm-exporter.yaml` is pinned by tag, and the GPU dashboard reads its metrics by DCGM field name.
+   When a release renames fields, add them to `RENAMED_DCGM_FIELDS` in `tests/test_dcgm_exporter_metrics.py`, move the counter file and the dashboard, and check the manifest's `config.yaml` and counter file offline with the new image's `dcgm-exporter config validate`.
    Held on 2026-11-30: the `python` default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch (`3.14.10-slim`), so the scan's `3.15.x-slim` rows for `python` and `public.ecr.aws/docker/library/python` recur.
    They move to 3.15 with `.python-version` and `LAMBDA_PYTHON_RUNTIME`, once `cel-expr-python` (which the admission-policy tests need) publishes Python 3.15 wheels.
 3. Regenerate the lock that belongs to the changed graph:
