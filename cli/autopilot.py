@@ -40,6 +40,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from gco.bedrock import (
+    INFERENCE_PROFILE_GEO_PREFIX_RE,
     get_default_claude_code_model_id,
     get_default_codex_model_id,
     get_default_codex_reasoning_effort,
@@ -161,31 +162,16 @@ _OPENCODE_AWS_CREDENTIAL_SOURCE_ENV: tuple[str, ...] = (
 
 #: Bedrock model lines OpenCode's models.dev catalog does not list yet. The
 #: generated config declares the selected model so OpenCode can load it (an
-#: undeclared, uncatalogued model is a hard ``ModelNotFoundError``), and the
-#: metadata lets OpenCode size context compaction and report cost. Keys are
+#: undeclared, uncatalogued model is a hard ``ModelNotFoundError``), and a
+#: card here lets OpenCode size context compaction and report cost. Keys are
 #: geography-stripped inference-profile ids, matching the allowlist discipline
-#: in :mod:`gco.bedrock`; values follow OpenCode's config model schema. The
-#: Kimi K3 entry mirrors the Amazon Bedrock model card (1M-token context,
-#: native vision, always-on reasoning, tool calling, Global CRIS pricing per
-#: million tokens).
-_OPENCODE_BEDROCK_MODEL_METADATA: dict[str, dict[str, object]] = {
-    "moonshotai.kimi-k3": {
-        "name": "Kimi K3",
-        "family": "kimi-k3",
-        "attachment": True,
-        "reasoning": True,
-        "tool_call": True,
-        "temperature": False,
-        "modalities": {"input": ["text", "image"], "output": ["text"]},
-        "limit": {"context": 1_048_576, "output": 131_072},
-        "cost": {"input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75},
-        "release_date": "2026-09-18",
-    },
-}
-
-#: Geography prefixes Bedrock uses for cross-Region inference profiles.
-_OPENCODE_MODEL_GEO_PREFIX_RE = re.compile(r"^(?:global|us|us-gov|eu|apac|jp|au|ca|sa|il|mx)\.")
-
+#: in :mod:`gco.bedrock`; values follow OpenCode's config model schema. An
+#: entry overrides the catalog field by field, so retire it once models.dev
+#: lists the line: Kimi K3's card was retired when models.dev catalogued all
+#: three of its Bedrock profiles (``global.``, ``us.``, ``in.``) with the
+#: per-geography prices the Bedrock model card documents, which the GCO card
+#: had overridden with the Global price.
+_OPENCODE_BEDROCK_MODEL_METADATA: dict[str, dict[str, object]] = {}
 #: Model override environment variable (the ``--model`` flag wins over it).
 _MODEL_ENV = "GCO_AUTOPILOT_MODEL"
 
@@ -633,7 +619,7 @@ def opencode_model_declaration(model: str) -> dict[str, object]:
     :data:`_OPENCODE_BEDROCK_MODEL_METADATA` carry their full metadata, with
     the geography folded into the display name the way models.dev does.
     """
-    base = _OPENCODE_MODEL_GEO_PREFIX_RE.sub("", model)
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model)
     metadata = _OPENCODE_BEDROCK_MODEL_METADATA.get(base)
     if metadata is None:
         return {}

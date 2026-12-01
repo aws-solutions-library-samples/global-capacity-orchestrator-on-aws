@@ -12,8 +12,8 @@ exact `opencode-ai@1.19.6` `--allow-scripts` lazy install, the generated
 `opencode.json` (the `amazon-bedrock/<model>` selector, the always-pinned
 `small_model` and its `--small-fast-model` override, autoupdate/share/ask-first
 permission floor, `local` MCP entries with a 60 s timeout, `skills.paths`), the
-Kimi K3 model-card declarations with geography labels and an empty declaration
-for catalogued models, the AWS-profile rule across every credential-source
+model-card declarations with geography labels for uncatalogued lines and an
+empty declaration for catalogued models (Kimi K3 included), the AWS-profile rule across every credential-source
 variable, `OPENCODE_CONFIG`/project-config/autoupdate environment isolation,
 `--continue`/`--session` resume mapping with the bare `--resume` refusal,
 utility-subcommand passthrough without session flags (and its refusal alongside
@@ -2089,11 +2089,9 @@ def test_opencode_print_config_matches_the_bedrock_provider_schema(runner: CliRu
     bedrock = provider[OPENCODE_BEDROCK_PROVIDER]
     assert bedrock["options"] == {"region": "us-east-1", "profile": "default"}
     assert set(bedrock["models"]) == {default_model}
-    declared = bedrock["models"][default_model]
-    assert declared["name"] == "Kimi K3 (Global)"
-    assert declared["reasoning"] is True
-    assert declared["tool_call"] is True
-    assert declared["limit"] == {"context": 1_048_576, "output": 131_072}
+    # models.dev catalogs the default, so its declaration stays empty and the
+    # catalog's card (limits, per-geography price) applies unmodified.
+    assert bedrock["models"][default_model] == {}
 
     expected_servers = {"gco"} | {server.name for server in COMPANION_MCP_SERVERS}
     assert set(config["mcp"]) == expected_servers
@@ -2139,25 +2137,64 @@ def test_opencode_config_carries_gco_mcp_flags_without_companions(runner: CliRun
     assert gco["command"][0]
 
 
+_FAKE_MODEL_CARD: dict[str, object] = {
+    "name": "Example Line",
+    "reasoning": True,
+    "limit": {"context": 1_048_576, "output": 65_536},
+}
+
+
+@pytest.fixture
+def _fake_model_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Register a card for an uncatalogued line (no shipped line needs one today)."""
+    import cli.autopilot as autopilot_module
+
+    monkeypatch.setitem(
+        autopilot_module._OPENCODE_BEDROCK_MODEL_METADATA,
+        "example.line-v1",
+        _FAKE_MODEL_CARD,
+    )
+
+
+@pytest.mark.usefixtures("_fake_model_card")
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        ("global.moonshotai.kimi-k3", "Kimi K3 (Global)"),
-        ("us.moonshotai.kimi-k3", "Kimi K3 (US)"),
-        ("eu.moonshotai.kimi-k3", "Kimi K3 (EU)"),
-        ("moonshotai.kimi-k3", "Kimi K3"),
+        ("global.example.line-v1", "Example Line (Global)"),
+        ("us.example.line-v1", "Example Line (US)"),
+        ("us-gov.example.line-v1", "Example Line (US-GOV)"),
+        ("ca.example.line-v1", "Example Line (CA)"),
+        ("eu.example.line-v1", "Example Line (EU)"),
+        ("apac.example.line-v1", "Example Line (APAC)"),
+        ("jp.example.line-v1", "Example Line (JP)"),
+        ("au.example.line-v1", "Example Line (AU)"),
+        ("in.example.line-v1", "Example Line (IN)"),
+        ("example.line-v1", "Example Line"),
     ],
 )
-def test_opencode_declares_kimi_k3_metadata_with_the_geography_label(
+def test_opencode_declares_a_model_card_with_the_geography_label(
     model: str,
     expected: str,
 ) -> None:
     declaration = opencode_model_declaration(model)
 
     assert declaration["name"] == expected
-    assert declaration["family"] == "kimi-k3"
-    assert declaration["modalities"] == {"input": ["text", "image"], "output": ["text"]}
-    assert declaration["cost"]["input"] == 3.0
+    assert declaration["limit"] == {"context": 1_048_576, "output": 65_536}
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "global.moonshotai.kimi-k3",
+        "us.moonshotai.kimi-k3",
+        "in.moonshotai.kimi-k3",
+        "moonshotai.kimi-k3",
+    ],
+)
+def test_opencode_leaves_kimi_k3_to_the_models_dev_catalog(model: str) -> None:
+    """models.dev lists every Bedrock Kimi K3 profile with its own price, so
+    GCO declares it empty instead of overriding the catalog's card."""
+    assert opencode_model_declaration(model) == {}
 
 
 def test_opencode_declares_catalogued_models_with_an_empty_entry() -> None:
@@ -2168,13 +2205,14 @@ def test_opencode_declares_catalogued_models_with_an_empty_entry() -> None:
     )
 
 
+@pytest.mark.usefixtures("_fake_model_card")
 def test_opencode_model_declaration_never_mutates_the_shared_metadata() -> None:
-    first = opencode_model_declaration("us.moonshotai.kimi-k3")
+    first = opencode_model_declaration("us.example.line-v1")
     first["limit"]["context"] = 1  # type: ignore[index]
 
-    assert opencode_model_declaration("us.moonshotai.kimi-k3")["limit"] == {
+    assert opencode_model_declaration("us.example.line-v1")["limit"] == {
         "context": 1_048_576,
-        "output": 131_072,
+        "output": 65_536,
     }
 
 

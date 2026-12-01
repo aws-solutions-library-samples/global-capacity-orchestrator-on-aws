@@ -238,10 +238,13 @@ Two details keep a fresh model line launchable:
   catalog and fails with `ModelNotFoundError` for an uncatalogued id. The
   generated config therefore declares the selected model under
   `provider.amazon-bedrock.models`. Catalogued models get an empty declaration
-  (OpenCode merges it field by field, so nothing changes for them); Kimi K3
-  carries its full model card (1M-token context, vision input, reasoning, tool
-  calling, Global pricing) so context compaction and cost reporting work even
-  before the catalog lists it.
+  (OpenCode merges it field by field, so nothing changes for them).
+  A line the catalog does not list yet gets a full model card from
+  `_OPENCODE_BEDROCK_MODEL_METADATA` in `cli/autopilot.py` so context
+  compaction and cost reporting work before the catalog lists it.
+  No shipped line needs one: models.dev lists all three Bedrock Kimi K3
+  profiles (`global.`, `us.`, `in.`) with the prices the Bedrock model card
+  documents for each geography, so Kimi K3 gets an empty declaration too.
 - **`small_model` is always pinned.** OpenCode uses a "small" model for title
   generation and other lightweight calls and, left unset, picks a cheaper
   catalog model on its own — on Bedrock that is a Claude Haiku profile, so a
