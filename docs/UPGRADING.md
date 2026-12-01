@@ -28,6 +28,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Tenant write fence and MLflow over HTTPS](#tenant-write-fence-and-mlflow-over-https)
   - [Clusters first deployed with v4.1.0 or earlier](#clusters-first-deployed-with-v410-or-earlier)
   - [vLLM endpoints deployed with MODEL](#vllm-endpoints-deployed-with-model)
+  - [Default inference images and the endpoint sidecars](#default-inference-images-and-the-endpoint-sidecars)
   - [Stricter cdk.json validation](#stricter-cdkjson-validation)
   - [Mission reads `mission_memory.top_k` and `retention_days`](#mission-reads-mission_memorytop_k-and-retention_days)
   - [`mission_memory.dimensions` is retired](#mission_memorydimensions-is-retired)
@@ -536,6 +537,25 @@ v0.31.0 and v0.32.0) and `gco inference invoke` gets a 404 for the model it asks
 - **`gco inference models <endpoint>` shows what an endpoint serves.** From
   the release after v8.13.0, `invoke` also names the served model when vLLM
   rejects the requested one.
+
+### Default inference images and the endpoint sidecars
+
+Since the release after v9.5.0.
+
+The default vLLM image moves from `vllm/vllm-openai:v0.32.0` to `v0.34.0`, and the default Triton image from `nvcr.io/nvidia/tritonserver:26.09-py3` to `26.11-py3`.
+They are the images GCO picks when you do not: the Mooncake modes of `gco inference deploy` without `-i`, the per-Region Mooncake master, the dashboard presets and the examples.
+An in-place `gco stacks deploy-all` changes running endpoints in these ways:
+
+- **Running endpoints keep their model images.** The image is part of an endpoint's spec, so neither an in-place deploy nor `gco upgrade` changes it.
+  Move an endpoint with `gco inference update-image <name> -i vllm/vllm-openai:v0.34.0`, or try it first with `gco inference canary`.
+- **A running Mooncake master keeps its image.** The monitor creates the per-Region `mooncake-master` StatefulSet only when it is absent, so a master created before the update stays on v0.32.0 while new store endpoints default to v0.34.0.
+  Delete the StatefulSet once no store endpoint uses it, and the monitor recreates it on the new image for the next one.
+- **vLLM v0.34.0 sizes the KV cache differently.** An endpoint moved to v0.34.0 gets `--block-size 64` (was 16) and the extensible KV cache with `gpu_memory_utilization` 1.0, unless its arguments set them; pass `--extra-args=--block-size --extra-args 16` or `--extra-args=--gpu-memory-utilization --extra-args 0.9` to keep the v0.32.0 behavior.
+  `VLLM_USE_V2_MODEL_RUNNER=0` now fails at startup, because Model Runner V1 is gone.
+- **Endpoints roll once for the TLS sidecar.** The sidecar image moves to `python:3.14.10-slim` (by digest, from the ECR Public mirror), and the updated monitor patches it into every endpoint Deployment stamped with the old one.
+  The old pod serves until its replacement is Ready, which needs a free GPU (or a new node) and a model load.
+  The replacement's `model-sync` init container runs AWS CLI 2.42.7 (was 2.39.3); `aws s3 sync` behaves as before, and the CLI's standard retry mode backs off sooner since 2.40.0.
+- **The Slurm accounting backup uploads with AWS CLI 2.42.7** from its next scheduled run.
 
 ### Stricter cdk.json validation
 

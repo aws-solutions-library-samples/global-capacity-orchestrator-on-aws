@@ -503,6 +503,8 @@ To act on the report:
    the new tag. PyTorch moves with the Kubeflow Trainer chart, Ray also needs
    its `spec.rayVersion`, and MariaDB upgrades the deployed accounting
    database ([CONTRIBUTING.md](../CONTRIBUTING.md#bumping-a-default-container-image)).
+   Held on 2026-11-30: the `python` default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch (`3.14.10-slim`), so the scan's `3.15.x-slim` rows for `python` and `public.ecr.aws/docker/library/python` recur.
+   They move to 3.15 with `.python-version` and `LAMBDA_PYTHON_RUNTIME`, once `cel-expr-python` (which the admission-policy tests need) publishes Python 3.15 wheels.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.
