@@ -446,15 +446,16 @@ container scan to confirm the previously flagged packages are gone.
 
 ## Renewing CVE suppressions
 
-`.github/config/.trivyignore` and `.github/config/.pip-audit-ignore` entries
-each carry an `exp:YYYY-MM-DD` marker and a justification. The rules:
+`.github/config/.trivyignore`, `.github/config/.pip-audit-ignore` and `.github/config/.npm-audit-ignore` entries each carry an `exp:YYYY-MM-DD` marker and a justification.
+The rules:
 
-- The dependency scan surfaces entries expiring within 30 days so you can act
-  early; the CI validator hard-fails a build on the expiry date itself.
+- The dependency scan surfaces entries expiring within 30 days so you can act early; the CI validators hard-fail a build on the expiry date itself.
+- `check_npm_audit.py` also fails on a stale `.npm-audit-ignore` entry, one the audited graph no longer reports, so drop an entry in the change that clears its finding.
 - When an entry is due, re-check upstream. Drop it if the fix has shipped
   (and bump whatever pin carries the fix); otherwise extend the date with a
   fresh justification — never extend blindly.
-- Keep both files short. A growing ignore file is a smell.
+- To see which `.trivyignore` entries still match a finding, build every image the container scan builds (`python -m gco.service_images --github-matrix` lists them) and scan each with the CI-pinned Trivy, the flags of `security:trivy:container-scan` and `--show-suppressed`, which lists each suppressed finding with the file that suppressed it.
+- Keep the files short. A growing ignore file is a smell.
 
 ## Routine dependency bumps
 
