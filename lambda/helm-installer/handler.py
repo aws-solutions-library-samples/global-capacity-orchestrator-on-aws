@@ -221,6 +221,11 @@ class _PinnedManifestBundle:
     #: the download and on the live CRDs during release validation, so the
     #: validation proves the cluster runs this release of the definitions.
     version_annotation: tuple[str, str] | None = None
+    #: For CRDs with no release marker: release validation also requires each
+    #: live CRD to list the pinned versions with the same served and storage
+    #: flags, and each version's schema to have the pinned property paths,
+    #: types and enum values (see :func:`_crd_schema_shape`).
+    match_live_schema: bool = False
 
 
 class _ManifestLoader(yaml.SafeLoader):
@@ -252,9 +257,9 @@ PINNED_GATEWAY_CRD_BUNDLES = (
     # CRDs to be updated BEFORE the controller (release notes: upgrading the
     # controller first silently disables gateway reconciliation until the
     # CRDs catch up — exactly the stale-Accepted failure the 2026-08 live
-    # validation caught under the v1.5.0 bundle). Keep these two bundles and
-    # the aws-load-balancer-controller chart version in charts.yaml in
-    # lockstep when bumping either.
+    # validation caught under the v1.5.0 bundle). Keep these two bundles,
+    # PINNED_LBC_CRD_BUNDLES below and the aws-load-balancer-controller chart
+    # version in charts.yaml in lockstep when bumping either.
     _PinnedManifestBundle(
         name="gateway-api-standard-v1.6.0",
         url=(
@@ -398,6 +403,100 @@ PINNED_JOBSET_CRD_BUNDLES = (
         version_annotation=("controller-gen.kubebuilder.io/version", "v0.22.0"),
     ),
 )
+
+# The aws-load-balancer-controller chart's crds/ holds two files: the
+# controller's gateway CRDs (the aws-lbc-gateway bundle above) and crds.yaml,
+# its TargetGroupBinding, IngressClassParams, ALBTargetControlConfig and
+# GlobalAccelerator CRDs. Helm installed crds.yaml once, so a cluster kept the
+# copy of the chart it was first deployed with: every chart GCO pinned since
+# 3.4.2 ships all four CRDs at the same versions, but 3.6.0 added the
+# TargetGroupBinding field registerTargetsWithPodAvailabilityZone and 3.7.0 the
+# GENEVE target group protocol. The installer applies chart 3.7.0's file (the
+# upstream file at the v3.7.0 tag, byte-identical) with the gateway bundles,
+# and Helm runs with ``--skip-crds``. Its CRDs keep controller-gen v0.19.0 in
+# every one of those charts, so release validation compares the live schemas
+# (``match_live_schema``). Bump with the chart and PINNED_GATEWAY_CRD_BUNDLES.
+LBC_CRDS_CHART_VERSION = "3.7.0"
+PINNED_LBC_CRD_BUNDLES = (
+    _PinnedManifestBundle(
+        name=f"aws-lbc-v{LBC_CRDS_CHART_VERSION}-crds",
+        url=(
+            "https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/"
+            f"v{LBC_CRDS_CHART_VERSION}/helm/aws-load-balancer-controller/crds/crds.yaml"
+        ),
+        size=70_581,
+        sha256="e58313cdef2bed6d2e90eaf3b29f3281248451b3e07a7a7170bbd5b5fea39040",
+        object_count=4,
+        crd_count=4,
+        match_live_schema=True,
+    ),
+)
+
+# The kuberay-operator chart keeps the RayCluster, RayJob, RayService and
+# RayCronJob CRDs in its crds/ directory, so a cluster kept the CRDs of the
+# chart it was first deployed with (1.6.1 for the first GCO release) under
+# every later operator. The installer applies chart 1.8.0's four files, the
+# upstream files at the v1.8.0 tag byte for byte, waits for Established, and
+# Helm runs with ``--skip-crds``. Each CRD serves the same versions as in
+# 1.6.1 through 1.7.1 (v1, the storage version, and v1alpha1 except
+# RayCronJob), so nothing needs a stored-version migration. All of them carry
+# controller-gen v0.16.5 since 1.6.1, so release validation compares the live
+# schemas (``match_live_schema``). Bump the chart and these bundles together.
+KUBERAY_CHART_NAME = "kuberay-operator"
+KUBERAY_CRDS_CHART_VERSION = "1.8.0"
+
+
+def _kuberay_crd(plural: str, size: int, sha256: str) -> _PinnedManifestBundle:
+    """One CRD file of the pinned kuberay-operator chart, from the upstream tag."""
+    return _PinnedManifestBundle(
+        name=f"kuberay-v{KUBERAY_CRDS_CHART_VERSION}-{plural}",
+        url=(
+            "https://raw.githubusercontent.com/ray-project/kuberay/"
+            f"v{KUBERAY_CRDS_CHART_VERSION}/helm-chart/kuberay-operator/crds/ray.io_{plural}.yaml"
+        ),
+        size=size,
+        sha256=sha256,
+        object_count=1,
+        crd_count=1,
+        match_live_schema=True,
+    )
+
+
+PINNED_KUBERAY_CRD_BUNDLES = (
+    _kuberay_crd(
+        "rayclusters",
+        966_922,
+        "f5c8e7119844c045d8a5503e68a6096be1cd776003ae7bbbaef253593a78b61a",
+    ),
+    _kuberay_crd(
+        "raycronjobs",
+        855_615,
+        "111308fb86bdb250aead6e0b515ed843e0ad67ab8996a74e31dcc0d8673ee2d6",
+    ),
+    _kuberay_crd(
+        "rayjobs",
+        1_437_754,
+        "2bae65f8772117ab673c59f68f4c6441bf655d16f482035078cb852aead63876",
+    ),
+    _kuberay_crd(
+        "rayservices",
+        1_073_053,
+        "429a82d0569d2e05920c175005ff4e9ea875700902ac4ba6efc1af7ae612e578",
+    ),
+)
+
+#: The pinned bundles that stand in for each ``skip_crds`` chart's Helm crds/
+#: directory, its enabled subcharts' included. The online chart validation
+#: requires their CRDs to be exactly those ``helm template --include-crds``
+#: adds to the chart's render. The Gateway API standard CRDs
+#: (``PINNED_GATEWAY_CRD_BUNDLES[0]``) are not in the controller's chart; the
+#: installer applies them as its prerequisite.
+CHART_CRDS_DIRECTORY_BUNDLES: dict[str, tuple[_PinnedManifestBundle, ...]] = {
+    LBC_CHART_NAME: (*PINNED_GATEWAY_CRD_BUNDLES[1:], *PINNED_LBC_CRD_BUNDLES),
+    KUBE_PROMETHEUS_STACK_CHART_NAME: PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES,
+    KUBEFLOW_TRAINER_CHART_NAME: PINNED_JOBSET_CRD_BUNDLES,
+    KUBERAY_CHART_NAME: PINNED_KUBERAY_CRD_BUNDLES,
+}
 CRD_BUNDLE_HTTP_CONNECT_TIMEOUT_SECONDS = 5
 CRD_BUNDLE_HTTP_READ_TIMEOUT_SECONDS = 45
 CRD_BUNDLE_HTTP_MAX_REDIRECTS = 3
@@ -2362,6 +2461,16 @@ def _apply_jobset_crds(kubeconfig: str) -> list[dict[str, Any]]:
     return _apply_crd_bundles(PINNED_JOBSET_CRD_BUNDLES, kubeconfig, wait_established=True)
 
 
+def _apply_lbc_crds(kubeconfig: str) -> list[dict[str, Any]]:
+    """Apply the chart's TargetGroupBinding and sibling CRDs and wait until Established."""
+    return _apply_crd_bundles(PINNED_LBC_CRD_BUNDLES, kubeconfig, wait_established=True)
+
+
+def _apply_kuberay_crds(kubeconfig: str) -> list[dict[str, Any]]:
+    """Apply the pinned Ray CRDs and wait until they are Established."""
+    return _apply_crd_bundles(PINNED_KUBERAY_CRD_BUNDLES, kubeconfig, wait_established=True)
+
+
 def _owns_pinned_crds(chart_name: str, config: dict[str, Any]) -> bool:
     """Whether the installer applies (and validates) pinned CRDs for this release.
 
@@ -2381,11 +2490,13 @@ def _apply_chart_crds(
 ) -> list[dict[str, Any]]:
     """Apply the CRDs the installer owns for ``chart_name``, before its Helm upgrade."""
     if chart_name == LBC_CHART_NAME:
-        return _apply_gateway_crds(kubeconfig)
+        return [*_apply_gateway_crds(kubeconfig), *_apply_lbc_crds(kubeconfig)]
     if chart_name == KUBE_PROMETHEUS_STACK_CHART_NAME:
         return _apply_prometheus_operator_crds(kubeconfig)
     if chart_name == KUBEFLOW_TRAINER_CHART_NAME and _owns_pinned_crds(chart_name, config or {}):
         return _apply_jobset_crds(kubeconfig)
+    if chart_name == KUBERAY_CHART_NAME:
+        return _apply_kuberay_crds(kubeconfig)
     return []
 
 
@@ -2402,6 +2513,81 @@ def _validate_prometheus_operator_crds(kubeconfig: str, deadline: float) -> list
 def _validate_jobset_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
     """Prove the live JobSet CRD is the pinned file (by its marker) and Established."""
     return _validate_crd_bundles(PINNED_JOBSET_CRD_BUNDLES, kubeconfig, deadline)
+
+
+def _validate_lbc_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
+    """Prove the live TargetGroupBinding and sibling CRDs match the pinned schemas."""
+    return _validate_crd_bundles(PINNED_LBC_CRD_BUNDLES, kubeconfig, deadline)
+
+
+def _validate_kuberay_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
+    """Prove the live Ray CRDs match the pinned schemas and are Established."""
+    return _validate_crd_bundles(PINNED_KUBERAY_CRD_BUNDLES, kubeconfig, deadline)
+
+
+def _schema_shape(schema: Any, path: str) -> Iterator[str]:
+    """Yield every property path of ``schema`` with its type and enum values."""
+    if not isinstance(schema, dict):
+        return
+    yield f"{path or '.'} type={schema.get('type')}"
+    for value in schema.get("enum") or ():
+        yield f"{path or '.'} enum={json.dumps(value, sort_keys=True)}"
+    for key, child in (schema.get("properties") or {}).items():
+        yield from _schema_shape(child, f"{path}.{key}")
+    yield from _schema_shape(schema.get("items"), f"{path}[]")
+    yield from _schema_shape(schema.get("additionalProperties"), f"{path}{{}}")
+
+
+def _crd_schema_shape(resource: dict[str, Any]) -> dict[str, tuple[bool, bool, frozenset[str]]]:
+    """``{version: (served, storage, schema shape)}`` of one CRD.
+
+    The API server stores a CRD's schemas as applied (it defaults the CRD's
+    names and conversion strategy, not its schemas), so a live CRD has the
+    shape of the file last applied to it. A CRD left from an earlier chart
+    lacks the fields, or the enum values, the pinned file adds.
+    """
+    return {
+        str(version.get("name")): (
+            bool(version.get("served")),
+            bool(version.get("storage")),
+            frozenset(_schema_shape((version.get("schema") or {}).get("openAPIV3Schema"), "")),
+        )
+        for version in (resource.get("spec") or {}).get("versions") or []
+    }
+
+
+def _require_matching_schemas(
+    expected: list[dict[str, Any]], live: list[dict[str, Any]], description: str
+) -> None:
+    """Require each live CRD to have its pinned file's versions and schema shape."""
+    live_shapes = {
+        resource["metadata"]["name"]: _crd_schema_shape(resource)
+        for resource in live
+        if resource.get("kind") == "CustomResourceDefinition"
+    }
+    for resource in expected:
+        if resource.get("kind") != "CustomResourceDefinition":
+            continue
+        name = resource["metadata"]["name"]
+        pinned = _crd_schema_shape(resource)
+        actual = live_shapes[name]
+        flags = {version: shape[:2] for version, shape in pinned.items()}
+        live_flags = {version: shape[:2] for version, shape in actual.items()}
+        if live_flags != flags:
+            raise RuntimeError(
+                f"{description}: {name} lists versions (served, storage) {live_flags}, "
+                f"the pinned file {flags}"
+            )
+        for version, (_served, _storage, fields) in sorted(pinned.items()):
+            missing = sorted(fields - actual[version][2])
+            extra = sorted(actual[version][2] - fields)
+            if missing or extra:
+                example = f"lacks {missing[0]!r}" if missing else f"has {extra[0]!r}"
+                raise RuntimeError(
+                    f"{description}: {name} {version} schema differs from the pinned file "
+                    f"({len(missing)} entries missing, {len(extra)} extra; it {example}), "
+                    "so the CRD is not the pinned release"
+                )
 
 
 def _validate_crd_bundles(
@@ -2440,6 +2626,8 @@ def _validate_crd_bundles(
                 _require_version_annotation(
                     live_resources, bundle.version_annotation, f"live {bundle.name}"
                 )
+            if bundle.match_live_schema:
+                _require_matching_schemas(expected, live_resources, f"live {bundle.name}")
             evidence.append(
                 {
                     "bundle": bundle.name,
@@ -2620,6 +2808,8 @@ def validate_releases(event: dict[str, Any], kubeconfig: str) -> dict[str, Any]:
             _validate_prometheus_operator_crds,
         ),
         (KUBEFLOW_TRAINER_CHART_NAME, "jobset_crd_bundles", "JobSet", _validate_jobset_crds),
+        (LBC_CHART_NAME, "lbc_crd_bundles", "Load Balancer Controller", _validate_lbc_crds),
+        (KUBERAY_CHART_NAME, "kuberay_crd_bundles", "KubeRay", _validate_kuberay_crds),
     )
     release_configs = dict(configurations)
     crd_evidence: dict[str, list[dict[str, Any]]] = {}

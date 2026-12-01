@@ -41,11 +41,19 @@ charts:
     # (its release notes; upgrading the controller first silently stops
     # gateway reconciliation — the 2026-08 live validation caught exactly
     # that under the older v1.5.0 CRD bundle). Bump this version only in
-    # lockstep with PINNED_GATEWAY_CRD_BUNDLES in
-    # lambda/helm-installer/handler.py.
+    # lockstep with PINNED_GATEWAY_CRD_BUNDLES, PINNED_LBC_CRD_BUNDLES and
+    # LBC_CRDS_CHART_VERSION in lambda/helm-installer/handler.py.
     version: "3.7.0"
     namespace: kube-system
     create_namespace: false
+    # The chart's crds/ (crds.yaml with the TargetGroupBinding,
+    # IngressClassParams, ALBTargetControlConfig and GlobalAccelerator CRDs,
+    # and gateway-crds.yaml) is installed by Helm once and never upgraded, so
+    # the installer applies the pinned copies of both files server-side before
+    # every install and upgrade, and Helm skips crds/. helm uninstall never
+    # deleted a crds/ CRD, so an uninstall (teardown, or disabling the chart)
+    # leaves these CRDs in place as before.
+    skip_crds: true
     wait: true
     wait_timeout: "8m"
     values:
@@ -292,9 +300,20 @@ charts:
     repo_name: kuberay
     repo_url: https://ray-project.github.io/kuberay-helm
     chart: kuberay-operator
+    # Pinned with the Ray CRD bundles the installer applies before this chart
+    # (KUBERAY_CRDS_CHART_VERSION and PINNED_KUBERAY_CRD_BUNDLES in
+    # handler.py): bump them together.
     version: "1.8.0"
     namespace: ray-system
     create_namespace: true
+    # The RayCluster, RayJob, RayService and RayCronJob CRDs ship in the
+    # chart's crds/, which Helm installs once and never upgrades, so the
+    # installer applies the pinned 1.8.0 CRDs server-side and waits for them
+    # before every install and upgrade, and Helm skips crds/ (the chart has no
+    # other CRDs). helm uninstall never deleted a crds/ CRD, so disabling the
+    # chart leaves the CRDs and every Ray object in place, without an
+    # operator, as before.
+    skip_crds: true
     values:
       # Use Quay.io images (official KubeRay images)
       image:

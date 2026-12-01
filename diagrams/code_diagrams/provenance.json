@@ -68,7 +68,7 @@
     "lambda/ga-registration/handler.py::lambda_handler": "f7567e793355427a1f5631b624763d23c96deca7dfddd561403abf7c9b0b7e40",
     "lambda/helm-installer/handler.py::handle_task": "f298c46dc6926e4fbf9c5c8d7f638e57c44dc729d36adc5788c5ab94e1b858b7",
     "lambda/helm-installer/handler.py::lambda_handler": "39ce57bc5ed371adba43e1ae986089d5896e4733d12a7a852736c9f725f3d023",
-    "lambda/helm-installer/handler.py::validate_releases": "18b95f1fffa2bef1296ab078ffa024bf2c4035b6c06f6e81ffa077587d56b3bf",
+    "lambda/helm-installer/handler.py::validate_releases": "eb8cc2d316856482562f3f59f3979088c4e3c2b1faf97ac26410444c52ce7627",
     "lambda/helm-installer/teardown_provider.py::is_complete": "4d386711268ac4f8d6f70b5f79637a1df29e2613102706f48011dec4c3ee41d6",
     "lambda/helm-installer/teardown_provider.py::on_event": "c1d9e4074345b2a491e0f7c6ed996e1f8476f322a3a7a3b8dfacd812a84e7e55",
     "lambda/helm-orchestrator/handler.py::on_event": "41b92814e80b3fda046d52018b4ec81bbb7cc89ed19bf563bc617db63e1d32b6",

@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="18b95f1fffa2bef1296ab078ffa024bf2c4035b6c06f6e81ffa077587d56b3bf">
+        <meta name="gco-source-digest" content="eb8cc2d316856482562f3f59f3979088c4e3c2b1faf97ac26410444c52ce7627">
         <title>Helm release-set validation (charts.yaml expected set, deployed vs absent)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -214,7 +214,7 @@ op10=>operation: expected_resources = 0
 op12=>operation: validated_resources = 0
 op14=>operation: validated_releases = 0
 op16=>operation: deadline = time.monotonic() + HELM_VALIDATION_TOTAL_TIMEOUT_SECONDS
-op18=>operation: pinned_crd_checks = ((LBC_CHART_NAME, 'gateway_crd_bundles', 'Gateway', _validate_gateway_crds), (KUBE_PROMETHEUS_STACK_CHART_NAME, 'prometheus_operator_crd_bundles', 'Prometheus Operator', _validate_prometheus_operator_crds), (KUBEFLOW_TRAINER_CHART_NAME, 'jobset_crd_bundles', 'JobSet', _validate_jobset_crds))
+op18=>operation: pinned_crd_checks = ((LBC_CHART_NAME, 'gateway_crd_bundles', 'Gateway', _validate_gateway_crds), (KUBE_PROMETHEUS_STACK_CHART_NAME, 'prometheus_operator_crd_bundles', 'Prometheus Operator', _validate_prometheus_operator_crds), (KUBEFLOW_TRAINER_CHART_NAME, 'jobset_crd_bundles', 'JobSet', _validate_jobset_crds), (LBC_CHART_NAME, 'lbc_crd_bundles', 'Load Balancer Controller', _validate_lbc_crds), (KUBERAY_CHART_NAME, 'kuberay_crd_bundles', 'KubeRay', _validate_kuberay_crds))
 op20=>operation: release_configs = dict(configurations)
 op22=>operation: crd_evidence: dict[str, list[dict[str, Any]]] = {}
 cond25=>condition: for owner, evidence_key, label, validate_crds in pinned_crd_checks

@@ -125,11 +125,16 @@ class TestPinnedPrometheusOperatorCrds:
         charts = yaml.safe_load(CHARTS_YAML.read_text(encoding="utf-8"))["charts"]
         skipping = {name for name, config in charts.items() if config.get("skip_crds")}
         # --skip-crds is safe only where the installer applies the chart's CRDs
-        # itself and waits for them: these Operator CRDs, and the JobSet CRD of
-        # kubeflow-trainer's subchart (tests/test_helm_installer_jobset_crds.py).
-        # The Gateway bundles of the load balancer controller are not its
-        # chart's crds/, so that chart keeps them.
-        assert skipping == {KPS, helm_handler.KUBEFLOW_TRAINER_CHART_NAME}
+        # itself and waits for them: these Operator CRDs, the JobSet CRD of
+        # kubeflow-trainer's subchart (tests/test_helm_installer_jobset_crds.py),
+        # and the crds/ files of the load balancer controller and KubeRay
+        # (tests/test_helm_installer_lbc_kuberay_crds.py).
+        assert skipping == {
+            KPS,
+            helm_handler.KUBEFLOW_TRAINER_CHART_NAME,
+            helm_handler.LBC_CHART_NAME,
+            helm_handler.KUBERAY_CHART_NAME,
+        }
         assert charts[KPS]["skip_crds"] is True
 
 
@@ -343,10 +348,15 @@ class TestChartCrdDispatch:
     def test_load_balancer_controller_gets_the_gateway_bundles(self):
         with (
             patch.object(helm_handler, "_apply_gateway_crds", return_value=["g"]) as gateway,
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=["l"]) as lbc,
             patch.object(helm_handler, "_apply_prometheus_operator_crds") as prometheus,
         ):
-            assert helm_handler._apply_chart_crds(helm_handler.LBC_CHART_NAME, "/tmp/kc") == ["g"]
+            assert helm_handler._apply_chart_crds(helm_handler.LBC_CHART_NAME, "/tmp/kc") == [
+                "g",
+                "l",
+            ]
         gateway.assert_called_once_with("/tmp/kc")
+        lbc.assert_called_once_with("/tmp/kc")
         prometheus.assert_not_called()
 
     def test_kube_prometheus_stack_gets_the_operator_crds(self):

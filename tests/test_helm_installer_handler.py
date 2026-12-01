@@ -1171,6 +1171,8 @@ class TestHandleTask:
         with (
             patch.object(helm_handler, "configure_kubeconfig", return_value="/tmp/kc"),
             patch.object(helm_handler, "_apply_gateway_crds", side_effect=apply_crds),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "install_chart", side_effect=install),
             patch.object(helm_handler, "_record_addon_status"),
             patch.object(helm_handler.os, "remove"),
@@ -3864,6 +3866,7 @@ class TestValidateReleasesAggregation:
             patch.object(
                 helm_handler, "_validate_gateway_crds", return_value=crd_evidence
             ) as mock_crds,
+            patch.object(helm_handler, "_validate_lbc_crds", return_value=[]),
             patch.object(helm_handler, "_validate_enabled_release", return_value=7),
             patch.object(helm_handler, "_validate_disabled_release") as mock_disabled,
         ):
@@ -4167,6 +4170,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", side_effect=_uninstall),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds", side_effect=_crds),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler.time, "sleep") as mock_sleep,
             patch.object(helm_handler, "send_response") as mock_send,
         ):
@@ -4221,6 +4226,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", side_effect=_uninstall),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds") as mock_crds,
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "send_response") as mock_send,
         ):
             helm_handler.lambda_handler(event, MagicMock())
@@ -4260,6 +4267,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", return_value=(True, "not found")),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "send_response") as mock_send,
         ):
             for value in (charts, "{not json", '["keda"]'):
@@ -4296,6 +4305,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", return_value=(True, "not found")),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "_cleanup_stale_webhooks") as mock_cleanup,
             patch.object(helm_handler.time, "sleep") as mock_sleep,
             patch.object(helm_handler, "send_response") as mock_send,
@@ -4327,6 +4338,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", side_effect=_uninstall),
             patch.object(helm_handler, "install_chart", side_effect=_install) as mock_install,
             patch.object(helm_handler, "_apply_gateway_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "_cleanup_stale_webhooks") as mock_cleanup,
             patch.object(helm_handler.time, "sleep") as mock_sleep,
             patch.object(helm_handler, "send_response") as mock_send,
