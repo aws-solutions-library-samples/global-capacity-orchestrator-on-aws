@@ -35,12 +35,12 @@ than discovered in production:
 
 4. **Every vLLM path the inference proxy forwards is served by the image.**
    The proxy's POST allowlist (``/v1/completions``, ``/v1/chat/completions``,
-   ``/v1/embeddings``, ``/v1/responses`` and the structured decisions API
-   ``/v1/systemone``) is read from its source and each path must be a POST
-   route of one of the image's API routers; ``/v1/systemone`` must be
-   registered unconditionally and have read strategies for the models GCO
-   documents (``LiquidAI/d1-3B`` and the Qwen3 family) under
-   ``--logprobs-mode raw_logprobs``.
+   ``/v1/embeddings``, ``/v1/responses``, the structured decisions API
+   ``/v1/systemone`` and the OpenAI Decisions API ``/v1/decisions``) is read
+   from its source and each path must be a POST route of one of the image's
+   API routers; both decision APIs must be registered unconditionally and
+   have read strategies for the models GCO documents (``LiquidAI/d1-3B`` and
+   the Qwen3 family) under ``--logprobs-mode raw_logprobs``.
 
 Running these:
 
@@ -395,14 +395,15 @@ def test_connector_names_registered_in_image(image: str) -> None:
 # 4. Every vLLM serving path the inference proxy exposes is served by the image
 # --------------------------------------------------------------------------
 
-#: The OpenAI-compatible and structured-decision POST paths GCO's
-#: authenticated inference proxy forwards to a vLLM endpoint.
+#: The OpenAI-compatible and decision POST paths GCO's authenticated
+#: inference proxy forwards to a vLLM endpoint.
 _VLLM_POST_PATHS = (
     "/v1/completions",
     "/v1/chat/completions",
     "/v1/embeddings",
     "/v1/responses",
     "/v1/systemone",
+    "/v1/decisions",
 )
 
 
@@ -445,9 +446,10 @@ for info in pkgutil.walk_packages(root.__path__, root.__name__ + ".", onerror=la
 from vllm.entrypoints.launchers.api_server import routers
 from vllm.entrypoints.openai.decisions import strategies
 print("ROUTES=" + json.dumps({p: sorted(m) for p, m in routes.items()}))
+registration = inspect.getsource(routers.register_api_routers)
 print("DECISIONS=" + json.dumps({
-    "registered": "register_structured_decisions_api_router"
-    in inspect.getsource(routers.register_api_routers),
+    "registered": "register_structured_decisions_api_router" in registration,
+    "openai_registered": "register_decisions_api_router" in registration,
     "architectures": sorted(strategies.READ_STRATEGIES),
     "logprobs_modes": sorted(strategies.LOGPROBS_MODES),
 }))
@@ -489,14 +491,18 @@ def test_every_proxied_vllm_post_path_is_served_by_image(
 def test_structured_decisions_are_registered_for_gco_models(
     image: str, image_routes: tuple[dict[str, list[str]], dict[str, Any]]
 ) -> None:
-    """``/v1/systemone`` is always registered and serves the models GCO documents.
+    """Both decision APIs are always registered and serve the models GCO documents.
 
+    ``/v1/systemone`` and ``/v1/decisions`` share the read strategies.
     docs/INFERENCE.md deploys ``LiquidAI/d1-3B`` (``Lfm2VlForConditionalGeneration``)
     and the live release validation's vLLM leg uses a Qwen3 model
     (``Qwen3ForCausalLM``), both with ``--logprobs-mode raw_logprobs``.
     """
     _, decisions = image_routes
     assert decisions["registered"] is True, "the API server no longer registers /v1/systemone"
+    assert decisions["openai_registered"] is True, (
+        "the API server no longer registers /v1/decisions"
+    )
     assert {"Lfm2VlForConditionalGeneration", "Qwen3ForCausalLM"} <= set(
         decisions["architectures"]
     ), decisions["architectures"]

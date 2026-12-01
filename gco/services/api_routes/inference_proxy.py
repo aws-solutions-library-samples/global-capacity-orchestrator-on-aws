@@ -95,9 +95,12 @@ _BLOCKED_PATH_SEGMENTS = frozenset(
 _V1_MODELS_RE = re.compile(r"^v1/models(?:/[^/]+)?$")
 # ``systemone`` is vLLM's structured decisions API (v0.32.0+): typed choice,
 # noul and score questions over a state, answered from the model's label
-# probabilities. Like the generation calls it is POST-only.
+# probabilities. ``decisions`` is vLLM's implementation of OpenAI's Decisions
+# API over the same read strategies (v0.33.0+): predicate, choice and score
+# questions about a text input, in OpenAI's request and response shapes. Like
+# the generation calls both are POST-only.
 _V1_GENERATION_RE = re.compile(
-    r"^v1/(?:chat/completions|completions|embeddings|responses|systemone)$"
+    r"^v1/(?:chat/completions|completions|embeddings|responses|systemone|decisions)$"
 )
 _V2_MODELS_RE = re.compile(r"^v2/models(?:/[^/]+(?:/(?:config|infer|ready|stats))?)?$")
 
