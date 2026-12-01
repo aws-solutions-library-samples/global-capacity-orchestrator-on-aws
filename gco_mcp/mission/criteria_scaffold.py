@@ -29,6 +29,7 @@ decoupled so each can be tested in isolation.
 from __future__ import annotations
 
 import ast
+import collections
 import itertools
 import json
 import re
@@ -833,6 +834,115 @@ def _literal_string_options(node: ast.AST) -> tuple[set[str], bool]:
     return set(), False
 
 
+_COMPREHENSION_NODES = (ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)
+
+
+def _target_names(target: ast.AST) -> set[str]:
+    """Return the names a comprehension target binds."""
+    return {node.id for node in ast.walk(target) if isinstance(node, ast.Name)}
+
+
+def _receiver_root_name(receiver: ast.AST) -> str | None:
+    """Return the variable a read starts from (``r`` for ``r['a'].get('b')``)."""
+    while True:
+        if isinstance(receiver, ast.Subscript):
+            receiver = receiver.value
+        elif (
+            isinstance(receiver, ast.Call)
+            and isinstance(receiver.func, ast.Attribute)
+            and receiver.func.attr == "get"
+        ):
+            receiver = receiver.func.value
+        else:
+            return receiver.id if isinstance(receiver, ast.Name) else None
+
+
+def _direct_receiver_name(accessor: ast.AST) -> str | None:
+    """Return ``r`` for ``r['tool_name']`` or ``r.get('tool_name')``."""
+    if isinstance(accessor, ast.Subscript):
+        receiver = accessor.value
+    elif isinstance(accessor, ast.Call) and isinstance(accessor.func, ast.Attribute):
+        receiver = accessor.func.value
+    else:
+        return None
+    return receiver.id if isinstance(receiver, ast.Name) else None
+
+
+def _is_tool_name_pin(node: ast.AST, name: str) -> bool:
+    """Return whether ``node`` holds only for results of literal tool names.
+
+    The pin is ``name.get('tool_name')`` (or ``name['tool_name']``) compared
+    with ``==`` to a literal string or with ``in`` to a literal list, tuple or
+    set of strings. ``!=``, ``not in`` and ``in 'text'`` (a substring test)
+    select other tools too, so they are not pins.
+    """
+    if not isinstance(node, ast.Compare) or len(node.ops) != 1:
+        return False
+    operator, left, right = node.ops[0], node.left, node.comparators[0]
+    if isinstance(operator, ast.Eq) and not _is_tool_name_accessor(left):
+        left, right = right, left
+    if not isinstance(operator, (ast.Eq, ast.In)) or not _is_tool_name_accessor(left):
+        return False
+    if _direct_receiver_name(left) != name:
+        return False
+    if isinstance(operator, ast.In) and not isinstance(right, (ast.List, ast.Tuple, ast.Set)):
+        return False
+    return _literal_string_options(right)[1]
+
+
+def _condition_pins(condition: ast.AST, name: str) -> bool:
+    """Return whether a comprehension filter passes only for pinned results."""
+    if isinstance(condition, ast.BoolOp) and isinstance(condition.op, ast.And):
+        return any(_is_tool_name_pin(value, name) for value in condition.values)
+    return _is_tool_name_pin(condition, name)
+
+
+def _reads_only_pinned_result(
+    node: ast.AST,
+    receiver: ast.AST,
+    parents: Mapping[int, ast.AST],
+    bindings: Mapping[str, int],
+) -> bool:
+    """Return whether a dynamic read can only see results of literal tools.
+
+    Enumerating or computing keys on one tool result (``r.items()``,
+    ``r[k]``) cannot reach another tool's result when Python evaluates the
+    read only after a literal tool-name pin on the same comprehension
+    variable held: an earlier operand of the same ``and`` chain, or a filter
+    (``if``) of the generator that binds the variable when the read sits in
+    the comprehension's element. The variable must be bound exactly once
+    in the expression, so no inner comprehension shadows it. The pinned tool
+    names are collected and allowlist-checked like any other reference.
+    """
+    name = _receiver_root_name(receiver)
+    if name is None or bindings.get(name) != 1:
+        return False
+    child = node
+    parent = parents.get(id(child))
+    while parent is not None:
+        if isinstance(parent, ast.BoolOp) and isinstance(parent.op, ast.And):
+            index = next(i for i, value in enumerate(parent.values) if value is child)
+            if any(_is_tool_name_pin(value, name) for value in parent.values[:index]):
+                return True
+        elif isinstance(parent, _COMPREHENSION_NODES):
+            binders = [
+                generator
+                for generator in parent.generators
+                if name in _target_names(generator.target)
+            ]
+            if binders:
+                # The element runs only for bindings that pass every filter;
+                # a read inside a generator clause gets no such guarantee.
+                return all(child is not generator for generator in parent.generators) and any(
+                    _condition_pins(condition, name)
+                    for generator in binders
+                    for condition in generator.ifs
+                )
+        child = parent
+        parent = parents.get(id(child))
+    return False
+
+
 def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], bool]:
     """Return explicit tool IDs and whether any tool-name read is unanalyzable.
 
@@ -898,7 +1008,15 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
 
     has_dynamic_tool_result_access = False
     if references_tool_results:
+        parents = {id(child): node for node in nodes for child in ast.iter_child_nodes(node)}
+        bindings = collections.Counter(
+            name
+            for node in nodes
+            if isinstance(node, ast.comprehension)
+            for name in _target_names(node.target)
+        )
         for node in nodes:
+            receiver: ast.AST | None = None
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
@@ -913,12 +1031,14 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
                         )
                     )
                 )
-            ) or (
-                isinstance(node, ast.Subscript)
-                and not (
-                    isinstance(node.slice, ast.Constant)
-                    and isinstance(node.slice.value, (str, int))
-                )
+            ):
+                receiver = node.func.value
+            elif isinstance(node, ast.Subscript) and not (
+                isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, (str, int))
+            ):
+                receiver = node.value
+            if receiver is not None and not _reads_only_pinned_result(
+                node, receiver, parents, bindings
             ):
                 has_dynamic_tool_result_access = True
 

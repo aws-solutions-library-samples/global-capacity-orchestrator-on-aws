@@ -29,6 +29,7 @@ Three groups of tests:
 
 from __future__ import annotations
 
+import ast
 import json
 from typing import Any
 
@@ -949,8 +950,54 @@ class TestNormalizeCriterionIds:
         assert exc_info.value.details["reason"] == "criterion_id_missing_or_invalid"
 
 
+#: The ``search_inference_docs`` predicate ``global.openai.gpt-6.2-sol``
+#: returned in both fixture captures: it pins ``find_docs`` and then scans that
+#: one result's fields with ``r.items()``.
+_GPT_6_2_SOL_DOCS_PREDICATE = (
+    "any(r.get('_status') == 'ok' and r.get('tool_name') == 'find_docs' and "
+    "any(k not in ('_status', 'tool_name', 'query', 'search_query', 'args', "
+    "'arguments', 'parameters', 'error', 'message') and 'inference' in "
+    "str(v).lower() and 'endpoint' in str(v).lower() for k, v in r.items()) "
+    "for r in obs['tool_results'])"
+)
+
+
 class TestPredicateToolReferences:
     """Static tool-name proof accepts only complete literal comparisons."""
+
+    def test_pinned_result_scan_passes_the_sampled_context_gate(self) -> None:
+        criterion = self._validated(_GPT_6_2_SOL_DOCS_PREDICATE)
+
+        criteria_scaffold._validate_sampled_criteria_context(
+            [criterion],
+            directive="Find documentation about inference endpoints.",
+            allowlist=["find_examples", "find_docs"],
+        )
+
+    def test_pinned_result_scan_still_checks_the_allowlist(self) -> None:
+        criterion = self._validated(_GPT_6_2_SOL_DOCS_PREDICATE)
+
+        with pytest.raises(mission_validation.MissionValidationError) as exc_info:
+            criteria_scaffold._validate_sampled_criteria_context(
+                [criterion],
+                directive="Find documentation about inference endpoints.",
+                allowlist=["find_examples"],
+            )
+        assert exc_info.value.details["reason"] == "tool_name_not_allowlisted"
+        assert exc_info.value.details["tool_names"] == ["find_docs"]
+
+    def test_direct_receiver_name_ignores_non_accessors(self) -> None:
+        assert criteria_scaffold._direct_receiver_name(ast.Constant("tool_name")) is None
+
+    def test_a_read_outside_its_binding_comprehension_is_unanalyzable(self) -> None:
+        """Only reached by a hand-built tree; the sandbox rejects free names."""
+        expression = (
+            "any(r.get('tool_name') == 'find_docs' for r in obs['tool_results'])"
+            " and len(r.items()) > 0"
+        )
+        criterion = {"expression": expression, "_parsed_ast": ast.parse(expression, mode="eval")}
+
+        assert criteria_scaffold._predicate_tool_references(criterion) == ({"find_docs"}, True)
 
     @staticmethod
     def _validated(expression: str) -> dict[str, Any]:
@@ -1021,6 +1068,104 @@ class TestPredicateToolReferences:
                 "any('find_docs' == r.get('tool_name') for r in obs['tool_results'])",
                 {"find_docs"},
                 False,
+            ),
+            # Reads of one result after a literal tool-name pin on it. The
+            # first is global.openai.gpt-6.2-sol's rejected capture verbatim.
+            (
+                _GPT_6_2_SOL_DOCS_PREDICATE,
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(any('inference' in str(v) for k, v in r.items())"
+                " for r in obs['tool_results'] if r.get('tool_name') == 'find_docs')",
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs'"
+                " and any(v for k, v in r.get('payload', {}).items())"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(len(r.items()) > 0 for r in obs['tool_results']"
+                " if r.get('_status') == 'ok' and r['tool_name'] in ['find_docs'])",
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(r[k] for k in r.keys())"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(bool(r) and 'find_docs' == r.get('tool_name') and r.get(k)"
+                " for r in obs['tool_results'] for k in ('a',))",
+                {"find_docs"},
+                False,
+            ),
+            # Reads the pin does not guard stay unanalyzable.
+            (
+                "any(r.get('tool_name') == 'find_docs' or any(v for k, v in r.items())"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(any(v for k, v in r.items()) and r.get('tool_name') == 'find_docs'"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(r.get('tool_name') != 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(r.get('tool_name') in 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any('a' == r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs['tool_results'])",
+                set(),
+                True,
+            ),
+            (
+                "any(r['meta'].get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(any(v for k, v in r.items())"
+                " for r in obs['tool_results']) for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(q.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for q in obs['tool_results'] for r in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(True for r in obs['tool_results'] if r.get('tool_name') == 'find_docs'"
+                " if any(v for k, v in r.items()))",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "len(obs['tool_results']) > 0 and any(v for k, v in {'a': 1}.items())",
+                set(),
+                True,
             ),
         ],
     )

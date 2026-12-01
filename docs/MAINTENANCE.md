@@ -657,7 +657,10 @@ deliberately):
    and the dependency scanner still resolve the same `cdk.json` values.
 
 Held on 2026-11-30 (the scan reports both again until they move):
-`global.openai.gpt-6.2-sol` answered the capture, but Mission rejected its `search_inference_docs` scaffold (`tool_name_reference_not_statically_allowlisted`), so the Codex default stays on `global.openai.gpt-6.1-sol` until a capture of 6.2 Sol passes; Codex 0.171.0 and later list 6.2 Sol with `xhigh`, so the effort can stay.
+`global.openai.gpt-6.2-sol` answered both captures, and both times Mission rejected its `search_inference_docs` scaffold with `tool_name_reference_not_statically_allowlisted`, so the Codex default stays on `global.openai.gpt-6.1-sol` until a capture of 6.2 Sol passes.
+The second capture's predicate showed the cause was GCO's validator, not the model: it pinned `r.get('tool_name') == 'find_docs'` and then scanned that one result's fields with `r.items()`, and the validator refused every `.items()` call in a predicate that reads `tool_results`.
+The validator now accepts a read of one result that runs only after a literal tool-name pin on it, so the next capture can pass; the capture stops at the first rejected directive, so the other two directives have not been captured for 6.2 Sol yet.
+Codex 0.171.0 and later list 6.2 Sol with `xhigh`, so the effort can stay.
 `global.moonshotai.kimi-k3.1` (Kimi K3.1 Pro - Highspeed) was throttled on its first call because the validation account's tokens-per-minute quota for it is 0, so the OpenCode default stays on `global.moonshotai.kimi-k3` until the quota is raised.
 When it moves, add `moonshotai.kimi-k3.1` to the Moonshot `temperature` allowlist in `gco/bedrock.py` (models.dev marks it `temperature: false`).
 Its list price is a third higher than K3's, and AWS documents a Converse failure when earlier turns' reasoning is replayed.
