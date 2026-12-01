@@ -3241,7 +3241,7 @@ get_mcp_endpoint_status() {
       return 0
       ;;
     35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
-      echo "unreachable|TLS handshake failed (curl exit ${rc})"
+      echo "unreachable|TLS handshake failed (exit ${rc})"
       return 0
       ;;
     *)

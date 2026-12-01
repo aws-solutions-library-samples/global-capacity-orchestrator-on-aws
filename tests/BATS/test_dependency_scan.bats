@@ -4134,7 +4134,7 @@ SHIM
     GCO_FAKE_CURL_EXIT=60 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
     rm -rf "$shimdir"
     [ "$status" -eq 0 ]
-    [ "$output" = "unreachable|TLS handshake failed (curl exit 60)" ]
+    [ "$output" = "unreachable|TLS handshake failed (exit 60)" ]
 }
 
 @test "get_mcp_endpoint_status: empty for network errors and server errors" {
