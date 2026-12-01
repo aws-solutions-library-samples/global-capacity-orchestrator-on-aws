@@ -1321,8 +1321,8 @@ def test_lambda_verifier_main_reports_what_stops_it_before_any_import(
 def _dev_outputs() -> dict[tuple[str, ...], str]:
     return {
         ("node", "--version"): "v24.22.2",
-        ("npm", "--version"): "12.2.1",
-        ("cdk", "--version"): "2.1147.0 (build abc123)",
+        ("npm", "--version"): "12.2.3",
+        ("cdk", "--version"): "2.1149.0 (build abc123)",
         ("aws", "--version"): "aws-cli/2.39.3 Python/3.13.11 Linux/6.11",
         ("docker", "--version"): "Docker version 29.9.2, build deadbeef",
         ("docker", "buildx", "version"): "github.com/docker/buildx v0.38.2 abc123",
@@ -1355,8 +1355,8 @@ def test_dev_verifier_accepts_only_matching_runtime_versions(container_verifier:
 
     assert actual == {
         "Node.js": "v24.22.2",
-        "npm": "12.2.1",
-        "CDK": "2.1147.0",
+        "npm": "12.2.3",
+        "CDK": "2.1149.0",
         "AWS CLI": "2.39.3",
         "Docker CLI": "29.9.2",
         "Buildx": "v0.38.2",

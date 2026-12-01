@@ -262,7 +262,7 @@ pipx install -e .
 A host install additionally needs:
 
 - Python 3.14+ and Node.js 24 (use `.nvmrc`)
-- npm 12.2.1 and the repository's locked tooling graph: run `npm ci --ignore-scripts --no-audit --no-fund` at the repository root; `gco` prefers its local `node_modules/.bin/cdk` over a global CLI
+- npm 12.2.3 and the repository's locked tooling graph: run `npm ci --ignore-scripts --no-audit --no-fund` at the repository root; `gco` prefers its local `node_modules/.bin/cdk` over a global CLI
 - A **clean** Python virtual environment or pipx — GCO pins exact versions of many packages, so installing into an existing environment commonly fails with dependency-resolver errors.
   If you hit `ResolutionImpossible`, switch to the dev container instead of debugging your local environment.
 

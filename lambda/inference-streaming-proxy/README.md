@@ -31,7 +31,7 @@ Regional mode also needs registry-parameter `ssm:GetParameter`, `elasticloadbala
 
 ## Dependencies and CI
 
-`package.json` and `package-lock.json` are the deployment graph and pin Node 24, npm 12.2.1, and each direct AWS SDK client exactly.
+`package.json` and `package-lock.json` are the deployment graph and pin Node 24, npm 12.2.3, and each direct AWS SDK client exactly.
 The root tooling graph is intentionally separate so [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html), diagram, and markdown tooling cannot enter the Lambda bundle.
 Install this graph with lifecycle scripts disabled:
 

@@ -121,7 +121,7 @@ You additionally need:
 # Python 3.14+ (3.14 used in CI)
 python3 --version
 
-# Node.js 24 and npm 12.2.1 (see .nvmrc and package.json)
+# Node.js 24 and npm 12.2.3 (see .nvmrc and package.json)
 node --version
 npm --version
 

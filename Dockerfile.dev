@@ -161,7 +161,7 @@ RUN case "${TARGETARCH}" in \
 #
 # Bump in lockstep with the deps-scan report; the value flows through
 # as ``NPM_VERSION`` in the Dockerfile.dev pins section.
-ARG NPM_VERSION=12.2.1
+ARG NPM_VERSION=12.2.3
 RUN npm install -g "npm@${NPM_VERSION}" \
     && npm --version
 
@@ -170,7 +170,7 @@ RUN npm install -g "npm@${NPM_VERSION}" \
 # (``aws-cdk``) and the CDK library (``aws-cdk-lib``) are versioned
 # independently — do not assume the two version strings match. Bump the
 # CLI in lockstep with `npm view aws-cdk version` when rebuilding.
-ARG CDK_VERSION=2.1147.0
+ARG CDK_VERSION=2.1149.0
 RUN npm install -g "aws-cdk@${CDK_VERSION}" \
     && cdk --version
 
