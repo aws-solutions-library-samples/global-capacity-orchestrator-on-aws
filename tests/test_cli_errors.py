@@ -346,6 +346,18 @@ class TestErrorMessages:
         assert isinstance(result.exception.__context__, GCOError)
         assert error_messages(result) == ["shown by the handler"]
 
+    def test_an_error_line_printed_before_exiting_is_not_a_raised_error(self) -> None:
+        """Only an error Click showed counts: the same bytes printed by hand do not."""
+
+        @click.command()
+        def command() -> None:
+            print_error_line("printed, not raised")
+            sys.exit(1)
+
+        result = CliRunner().invoke(command, [])
+        assert result.stderr == "✗ printed, not raised\n"
+        assert error_messages(result) == []
+
     def test_a_run_that_succeeds_reports_no_raised_error(self) -> None:
         @click.command()
         def command() -> None:

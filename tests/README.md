@@ -1195,7 +1195,7 @@ Helper modules are named `tests/_<topic>.py`, so pytest does not collect them, a
 | `load_lambda_module(...)` | `tests/_lambda_imports.py` | A Lambda handler loaded under a unique module name; see [Lambda Handler Import Helper](#lambda-handler-import-helper). |
 | `fake_ec2_client` | `tests/_ec2_instance_types.py` | A `boto3.client` stand-in whose `describe_instance_types` answers for a table of real instance types. |
 | `bypass_backend_auth()` | `tests/_auth.py` | API requests that pass the authentication middleware without signing them. |
-| `error_messages(result, formatter=None)` | `tests/_cli_results.py` | The error messages a `CliRunner` run of a `gco` command printed: the `print_error` calls of a mocked `formatter`, then the `✗` line a failed run ends stderr with, which is where Click prints a `GCOError` the command raised (a handler that caught one and exited is checked to have printed it). Read errors through it rather than from `formatter.print_error` alone, which never sees a raised one. |
+| `error_messages(result, formatter=None)` | `tests/_cli_results.py` | The error messages a `CliRunner` run of a `gco` command printed: the `print_error` calls of a mocked `formatter`, then a `GCOError` the command raised, read from Click's `main` frame in the run's traceback (click 8.5.1 shows it outside its `except` block) and checked to be the last line of stderr; a `✗` line the command printed itself is not a raised error. Read errors through it rather than from `formatter.print_error` alone, which never sees a raised one. |
 
 ```python
 from tests._aws import client_error

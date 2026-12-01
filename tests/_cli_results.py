@@ -19,36 +19,44 @@ def error_messages(result: Result, formatter: Any = None) -> list[str]:
     """Every error message the run printed, in the order it printed them.
 
     Messages printed through ``formatter`` (a mocked ``OutputFormatter``: its
-    ``print_error`` calls) come first. The ``✗`` line that ends stderr when
-    the run exited with a failure comes last: the one Click prints for a
-    raised ``GCOError`` once the command has stopped. Click prints it after
-    leaving its ``except`` block (from 8.5.1), so the run's ``SystemExit``
-    does not carry the ``GCOError``, and the message is read from stderr.
+    ``print_error`` calls) come first. A ``GCOError`` the command raised comes
+    last, as Click prints it once the command has stopped; this also checks
+    that Click printed it, as the last line of stderr. A ``✗`` line the
+    command printed itself before exiting is not a raised error and is left
+    out, as before.
 
-    A ``SystemExit`` that does carry a ``GCOError`` as its ``__context__``
-    came from a handler in the command that caught the error and exited
-    itself; this checks that the handler printed it, as the last line of
-    stderr.
+    A ``SystemExit`` that carries a ``GCOError`` as its ``__context__`` came
+    from a handler in the command that caught the error and exited itself;
+    that handler must have printed it, as the last line of stderr.
     """
     messages: list[str] = []
     if formatter is not None:
         messages = [call.args[0] for call in formatter.print_error.call_args_list]
-    caught = getattr(result.exception, "__context__", None)
-    if isinstance(caught, GCOError):
-        assert result.stderr.endswith(f"✗ {caught.message}\n"), result.stderr
-        messages.append(caught.message)
-    elif isinstance(result.exception, SystemExit) and result.exit_code != 0:
-        shown = _last_error(result.stderr)
-        if shown is not None:
-            messages.append(shown)
+    raised = getattr(result.exception, "__context__", None)
+    if not isinstance(raised, GCOError):
+        raised = _error_click_showed(result)
+    if raised is not None:
+        assert result.stderr.endswith(f"✗ {raised.message}\n"), result.stderr
+        messages.append(raised.message)
     return messages
 
 
-def _last_error(stderr: str) -> str | None:
-    """The message of the last ``✗`` line of ``stderr``, with the lines after it.
+def _error_click_showed(result: Result) -> GCOError | None:
+    """The ``GCOError`` that Click's ``main`` showed as the run stopped, if any.
 
-    A message with line breaks prints as one ``✗`` line and its continuation
-    lines, so everything from the last ``✗`` to the end is the message.
+    Click 8.5.1 shows a ``ClickException`` after leaving its ``except`` block,
+    so the run's ``SystemExit`` no longer carries it: ``main`` keeps the
+    exception's bound ``show`` in a local named ``report``, calls it, then
+    calls ``sys.exit``. The traceback ``CliRunner`` records keeps that frame,
+    and ``report.__self__`` is the exception. A Click release that renames the
+    local makes every raised error read as missing, and the tests that expect
+    one fail.
     """
-    _, marker, message = f"\n{stderr}".rpartition("\n✗ ")
-    return message.removesuffix("\n") if marker else None
+    traceback = result.exc_info[2] if result.exc_info else None
+    while traceback is not None:
+        frame = traceback.tb_frame
+        if frame.f_code.co_name == "main" and frame.f_globals.get("__name__") == "click.core":
+            shown = getattr(frame.f_locals.get("report"), "__self__", None)
+            return shown if isinstance(shown, GCOError) else None
+        traceback = traceback.tb_next
+    return None
