@@ -83,6 +83,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
   - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
   - [Kueue 0.21.0 and its stored-version check](#kueue-0210-and-its-stored-version-check)
+  - [Kubeflow Trainer 2.4.0](#kubeflow-trainer-240)
 
 ## How an upgrade works
 
@@ -2215,3 +2216,24 @@ GCO's manifests and examples use `v1beta2` only, the manager configuration the c
   An object the conversion webhook or a validating webhook rejects has to be fixed or deleted (`kubectl delete workload <name> -n <namespace>` for a finished Workload); then deploy again, and the step finishes what is left.
   To migrate by hand instead, run upstream's script from the 0.21.0 tag with `--kubectl-get-api-version=v1beta2` (0.20.x no longer serves `v1beta1`), check that it reports no failures, and remove `v1beta1` from each CRD it migrated: `kubectl patch crd <name> --subresource=status --type=merge -p '{"status":{"storedVersions":["v1beta2"]}}'`.
   `kubectl get crd -o custom-columns=NAME:.metadata.name,STORED:.status.storedVersions | grep kueue` shows what is left.
+
+### Kubeflow Trainer 2.4.0
+
+Since the release after v9.5.0.
+
+The `kubeflow-trainer` chart moves from 2.3.0 to 2.4.0, with the trainer controller on v2.4.0 and its bundled JobSet controller on v0.13.0 (was v0.12.0).
+The next deploy upgrades the release in place and both controllers roll once.
+The [v2.4.0 release notes](https://github.com/kubeflow/trainer/releases/tag/v2.4.0) list these changes for a running cluster:
+
+- **Suspended MPI TrainJobs do not resume.**
+  A TrainJob that uses the MPI plugin (DeepSpeed or MLX, for example), was created before the upgrade and is suspended at the time of it fails to resume, because v2.4.0 adds `PRTE_MCA_*` variables that cannot be applied to its existing JobSet.
+  GCO ships only the `torch-distributed` runtime, which does not use MPI, so the TrainJobs GCO creates are not affected.
+  If you added an MPI runtime of your own, let its TrainJobs finish before you deploy, or delete and recreate the suspended ones afterwards.
+- **New TrainJobs on `torch-distributed` run PyTorch 2.15.0.**
+  The runtime's image moves from `pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime` to `2.15.0-cuda13.4-cudnn9-runtime`, the image the 2.4.0 runtime ships; a TrainJob that sets its own image keeps it.
+- **Disabling the trainer still deletes its CRDs.**
+  Upstream 2.4.0 keeps its CRDs on `helm uninstall` by default (`crds.keep`); GCO sets `crds.keep: false`, so turning `helm.kubeflow_trainer` off deletes the TrainJob, TrainingRuntime, ClusterTrainingRuntime and OptimizationJob CRDs, and every object of those kinds, as it did with 2.3.0.
+- **The JobSet CRD stays at v0.12.0.**
+  The JobSet CRD ships in the subchart's `crds/` directory, which `helm upgrade` does not update.
+  The fields v0.13.0 adds (`spec.scheduling`, `spec.activeDeadlineSeconds`, `status.startTime`, `status.executionAttempts`) belong to alpha features whose feature gates are off by default, and nothing GCO runs sets them.
+  To use them, apply the v0.13.0 CRD from the 2.4.0 chart: `helm pull oci://ghcr.io/kubeflow/charts/kubeflow-trainer --version 2.4.0 --untar`, then `kubectl apply --server-side --force-conflicts -f kubeflow-trainer/charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml`.
