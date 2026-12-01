@@ -431,7 +431,7 @@ charts:
     repo_name: slinky-oci
     repo_url: oci://ghcr.io/slinkyproject/charts
     chart: slurm-operator
-    version: "1.2.4"
+    version: "1.3.0"
     namespace: slurm-operator
     create_namespace: true
     use_oci: true
@@ -445,7 +445,7 @@ charts:
         replicas: 1
         image:
           repository: ghcr.io/slinkyproject/slurm-operator
-          tag: "1.2.4"
+          tag: "1.3.0"
         resources:
           requests:
             cpu: 100m
@@ -462,7 +462,7 @@ charts:
         enabled: true
         image:
           repository: ghcr.io/slinkyproject/slurm-operator-webhook
-          tag: "1.2.4"
+          tag: "1.3.0"
         resources:
           requests:
             cpu: 50m
@@ -494,7 +494,7 @@ charts:
     repo_name: slinky-oci
     repo_url: oci://ghcr.io/slinkyproject/charts
     chart: slurm
-    version: "1.2.4"
+    version: "1.3.0"
     namespace: gco-jobs
     create_namespace: false
     use_oci: true
@@ -536,7 +536,7 @@ charts:
             repository: ghcr.io/slinkyproject/slurmctld
             # SLURM_IMAGE_TAG in gco/slurm_config.py, the one tag of every Slinky
             # image; the others below name it through the alias.
-            tag: &slurm_image_tag "26.05.5-ubuntu24.04"
+            tag: &slurm_image_tag "26.11.0-ubuntu26.04"
           resources:
             requests:
               cpu: "1"
@@ -562,7 +562,7 @@ charts:
             repository: public.ecr.aws/docker/library/alpine
             # SLURM_SIDECAR_IMAGE in gco/slurm_config.py; the other sidecars below
             # name it through the alias.
-            tag: &slurm_sidecar_tag "3.24.3"
+            tag: &slurm_sidecar_tag "3.24.4"
           resources:
             requests:
               cpu: 50m

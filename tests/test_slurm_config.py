@@ -810,7 +810,7 @@ class TestChartValues:
         # slurm user's passwd home is /home/slurm).
         [init] = login["podSpec"]["initContainers"]
         assert init["name"] == "home-init"
-        assert init["image"] == "public.ecr.aws/docker/library/alpine:3.24.3"
+        assert init["image"] == "public.ecr.aws/docker/library/alpine:3.24.4"
         assert init["command"] == ["sh", "-c", "mkdir -p /home/slurm && chmod 2775 /home/slurm"]
         assert init["volumeMounts"] == [
             {"name": "home", "mountPath": "/home", "subPath": "slurm/home"}
