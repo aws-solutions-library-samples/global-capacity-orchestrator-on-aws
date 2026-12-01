@@ -590,6 +590,8 @@ class TestHelmInstallerConvergence:
     def test_enabled_chart_installs(self, helm_handler):
         with (
             patch.object(helm_handler, "configure_kubeconfig", return_value="/tmp/kc"),
+            # The pinned JobSet CRD step (tests/test_helm_installer_jobset_crds.py).
+            patch.object(helm_handler, "_apply_jobset_crds", return_value=[]) as mock_crds,
             patch.object(
                 helm_handler,
                 "install_chart",
@@ -601,6 +603,7 @@ class TestHelmInstallerConvergence:
 
         assert result["status"] == "installed"
         assert result["chart"] == "kubeflow-trainer"
+        mock_crds.assert_called_once_with("/tmp/kc")
         mock_install.assert_called_once()
 
     def test_disabled_chart_uninstalls_on_the_same_pass(self, helm_handler):
@@ -615,6 +618,7 @@ class TestHelmInstallerConvergence:
                 return_value=(True, "Successfully uninstalled"),
             ) as mock_uninstall,
             patch.object(helm_handler, "install_chart") as mock_install,
+            patch.object(helm_handler, "_apply_jobset_crds") as mock_crds,
             patch.object(helm_handler.os, "remove"),
         ):
             result = helm_handler.handle_task(self._event(enabled=False))
@@ -622,6 +626,7 @@ class TestHelmInstallerConvergence:
         assert result["status"] == "uninstalled"
         mock_uninstall.assert_called_once()
         mock_install.assert_not_called()
+        mock_crds.assert_not_called()
 
     def test_trainer_is_not_a_finalizer_purge_chart(self, helm_handler):
         """Trainer v2.4.0 never ADDS its resource-in-use finalizer (verified

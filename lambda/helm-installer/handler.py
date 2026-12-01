@@ -363,6 +363,41 @@ PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES = (
         "8ca5b632b73ab9aa848f95875d56502a469d83446f8d1c525c7ea0c2eb934a68",
     ),
 )
+
+# Kubeflow Trainer installs JobSet as a subchart (``jobset.install: true``),
+# and the JobSet chart keeps its one CRD in its crds/ directory, which Helm
+# installs on the first install and never upgrades: a cluster first deployed
+# with Trainer 2.3.0 (JobSet chart 0.12.0) kept the 0.12.0 CRD under the
+# 0.13.0 controller of Trainer 2.4.0, and the API server silently pruned
+# every field 0.13.0 added. The installer therefore applies the CRD itself
+# before the chart's ``helm upgrade --install`` and Helm runs with
+# ``--skip-crds`` (``skip_crds: true`` in charts.yaml), as for
+# kube-prometheus-stack. Trainer 2.4.0 bundles JobSet chart 0.13.0, and its
+# charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml is byte-identical to the
+# file below (and to config/components/crd/bases/ at the same tag); the
+# release has no CRD-only asset. The CRD carries no JobSet release
+# annotation, so controller-gen's version annotation is the marker release
+# validation reads on the live CRD: v0.22.0 here, v0.17.2 in JobSet 0.12.0.
+# Bump the Trainer chart and this bundle together: a test fails when
+# charts.yaml names another Trainer version, and the online chart validation
+# compares the bundle with the chart's file.
+KUBEFLOW_TRAINER_CHART_NAME = "kubeflow-trainer"
+JOBSET_CRDS_CHART_VERSION = "2.4.0"
+JOBSET_VERSION = "0.13.0"
+PINNED_JOBSET_CRD_BUNDLES = (
+    _PinnedManifestBundle(
+        name=f"jobset-v{JOBSET_VERSION}-jobsets",
+        url=(
+            "https://raw.githubusercontent.com/kubernetes-sigs/jobset/"
+            f"v{JOBSET_VERSION}/charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml"
+        ),
+        size=891_301,
+        sha256="bb57e38d9aa66842fb317a2a8bb48c2adee2d0a84d6c6c69b36f797b4e21bd17",
+        object_count=1,
+        crd_count=1,
+        version_annotation=("controller-gen.kubebuilder.io/version", "v0.22.0"),
+    ),
+)
 CRD_BUNDLE_HTTP_CONNECT_TIMEOUT_SECONDS = 5
 CRD_BUNDLE_HTTP_READ_TIMEOUT_SECONDS = 45
 CRD_BUNDLE_HTTP_MAX_REDIRECTS = 3
@@ -2322,12 +2357,35 @@ def _apply_prometheus_operator_crds(kubeconfig: str) -> list[dict[str, Any]]:
     )
 
 
-def _apply_chart_crds(chart_name: str, kubeconfig: str) -> list[dict[str, Any]]:
+def _apply_jobset_crds(kubeconfig: str) -> list[dict[str, Any]]:
+    """Apply the pinned JobSet CRD and wait until it is Established."""
+    return _apply_crd_bundles(PINNED_JOBSET_CRD_BUNDLES, kubeconfig, wait_established=True)
+
+
+def _owns_pinned_crds(chart_name: str, config: dict[str, Any]) -> bool:
+    """Whether the installer applies (and validates) pinned CRDs for this release.
+
+    The JobSet CRD belongs to the Trainer release only while it installs its
+    JobSet subchart. With ``jobset.install: false`` (a cluster that runs its
+    own JobSet, as the chart documents) Helm installs no JobSet, and applying
+    the pinned CRD would overwrite that installation's.
+    """
+    if chart_name != KUBEFLOW_TRAINER_CHART_NAME:
+        return True
+    jobset_values = (config.get("values") or {}).get("jobset") or {}
+    return jobset_values.get("install", True) is not False
+
+
+def _apply_chart_crds(
+    chart_name: str, kubeconfig: str, config: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
     """Apply the CRDs the installer owns for ``chart_name``, before its Helm upgrade."""
     if chart_name == LBC_CHART_NAME:
         return _apply_gateway_crds(kubeconfig)
     if chart_name == KUBE_PROMETHEUS_STACK_CHART_NAME:
         return _apply_prometheus_operator_crds(kubeconfig)
+    if chart_name == KUBEFLOW_TRAINER_CHART_NAME and _owns_pinned_crds(chart_name, config or {}):
+        return _apply_jobset_crds(kubeconfig)
     return []
 
 
@@ -2339,6 +2397,11 @@ def _validate_gateway_crds(kubeconfig: str, deadline: float) -> list[dict[str, A
 def _validate_prometheus_operator_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
     """Prove the live Prometheus Operator CRDs are the pinned release and Established."""
     return _validate_crd_bundles(PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES, kubeconfig, deadline)
+
+
+def _validate_jobset_crds(kubeconfig: str, deadline: float) -> list[dict[str, Any]]:
+    """Prove the live JobSet CRD is the pinned file (by its marker) and Established."""
+    return _validate_crd_bundles(PINNED_JOBSET_CRD_BUNDLES, kubeconfig, deadline)
 
 
 def _validate_crd_bundles(
@@ -2556,11 +2619,15 @@ def validate_releases(event: dict[str, Any], kubeconfig: str) -> dict[str, Any]:
             "Prometheus Operator",
             _validate_prometheus_operator_crds,
         ),
+        (KUBEFLOW_TRAINER_CHART_NAME, "jobset_crd_bundles", "JobSet", _validate_jobset_crds),
     )
+    release_configs = dict(configurations)
     crd_evidence: dict[str, list[dict[str, Any]]] = {}
     for owner, evidence_key, label, validate_crds in pinned_crd_checks:
         crd_evidence[evidence_key] = []
-        if owner not in enabled_releases:
+        if owner not in enabled_releases or not _owns_pinned_crds(
+            owner, release_configs.get(owner, {})
+        ):
             continue
         try:
             crd_evidence[evidence_key] = validate_crds(kubeconfig, deadline)
@@ -2821,7 +2888,7 @@ def handle_task(event: dict[str, Any]) -> dict[str, Any]:
     try:
         disabled_install = action == "install_chart" and not is_enabled
         if action == "install_chart" and is_enabled:
-            _apply_chart_crds(chart_name, kubeconfig)
+            _apply_chart_crds(chart_name, kubeconfig, config)
         if action == "uninstall_chart" or disabled_install:
             # Disabled chart on an install pass: ensure it's gone (idempotent).
             # Helm's explicit "release: not found" is already reported as
@@ -2951,7 +3018,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> Any:
                 if not config.get("enabled", False):
                     continue
 
-                _apply_chart_crds(chart_name, kubeconfig)
+                _apply_chart_crds(chart_name, kubeconfig, config)
                 value_overrides = chart_overrides.get(chart_name, {}).get("values", {})
                 success, message = install_chart(chart_name, config, kubeconfig, value_overrides)
                 results[chart_name] = message

@@ -1221,17 +1221,29 @@ charts:
     repo_name: kubeflow-oci
     repo_url: oci://ghcr.io/kubeflow/charts
     chart: kubeflow-trainer
+    # Pinned with the JobSet CRD bundle the installer applies before this
+    # chart (JOBSET_CRDS_CHART_VERSION and PINNED_JOBSET_CRD_BUNDLES in
+    # handler.py): bump them together.
     version: "2.4.0"
     namespace: kubeflow-trainer
     create_namespace: true
     use_oci: true
+    # The bundled JobSet subchart ships its CRD in crds/, which Helm installs
+    # once and never upgrades, so the installer applies the pinned JobSet CRD
+    # itself, server-side, and waits for it before every install and upgrade.
+    # Helm skips crds/ so the installer stays the CRD's one owner on a fresh
+    # install too. That skips nothing else: Trainer's own CRDs are templates,
+    # and the LeaderWorkerSet subchart's crds/ belongs to dataCache, which is
+    # off. helm uninstall never deletes a crds/ CRD, so disabling the chart
+    # leaves the JobSet CRD in place as before (see the crds comment below).
+    skip_crds: true
     wait: true
     wait_timeout: "8m"
     values:
-      # CRDs (TrainJob, TrainingRuntime, ClusterTrainingRuntime) are chart
-      # templates in Trainer 2.x, so install AND upgrade keep them current
-      # (no crds/-directory install-only gap). JobSet's own CRD still ships
-      # from the subchart's crds/ directory (install-time only).
+      # CRDs (TrainJob, TrainingRuntime, ClusterTrainingRuntime,
+      # OptimizationJob) are chart templates in Trainer 2.x, so install AND
+      # upgrade keep them current (no crds/-directory install-only gap).
+      # JobSet's CRD comes from the installer (skip_crds above).
       #
       # keep: false restores the 2.3.0 disable behavior. Trainer 2.4.0
       # annotates its CRDs helm.sh/resource-policy: keep by default
@@ -1243,10 +1255,21 @@ charts:
       # false) deletes the CRDs and with them every Trainer object in the
       # cluster, as uninstalling 2.3.0 did. No Trainer 2.4.0 controller adds
       # a finalizer, so the CRD deletion cannot wedge.
+      #
+      # The JobSet CRD is not part of the release (crds/ objects never are,
+      # and with skip_crds Helm never creates it), so disabling the chart
+      # keeps it, as it did before the installer applied it. helm uninstall
+      # removes the JobSet controller and its webhooks; the JobSets the
+      # deleted TrainJobs owned are garbage-collected with them, and a JobSet
+      # created directly stays with no controller. Deleting the CRD would
+      # delete every JobSet in the cluster, including ones GCO did not
+      # create; re-enabling the chart applies the pinned CRD again first.
       crds:
         enabled: true
         keep: false
       jobset:
+        # An override to false (a cluster with its own JobSet) also turns
+        # off the installer's JobSet CRD step and its release validation.
         install: true
         # Let cert-manager own the JobSet webhook certificate instead of the
         # JobSet controller.

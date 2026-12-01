@@ -125,9 +125,11 @@ class TestPinnedPrometheusOperatorCrds:
         charts = yaml.safe_load(CHARTS_YAML.read_text(encoding="utf-8"))["charts"]
         skipping = {name for name, config in charts.items() if config.get("skip_crds")}
         # --skip-crds is safe only where the installer applies the chart's CRDs
-        # itself and waits for them. The Gateway bundles of the load balancer
-        # controller are not its chart's crds/, so that chart keeps them.
-        assert skipping == {KPS}
+        # itself and waits for them: these Operator CRDs, and the JobSet CRD of
+        # kubeflow-trainer's subchart (tests/test_helm_installer_jobset_crds.py).
+        # The Gateway bundles of the load balancer controller are not its
+        # chart's crds/, so that chart keeps them.
+        assert skipping == {KPS, helm_handler.KUBEFLOW_TRAINER_CHART_NAME}
         assert charts[KPS]["skip_crds"] is True
 
 
