@@ -184,6 +184,20 @@ class TestApplyCrds:
         lbc.assert_called_once_with("/tmp/kc")
         kuberay.assert_not_called()
 
+    @pytest.mark.parametrize("chart", sorted(helm_handler.CHART_CRDS_DIRECTORY_BUNDLES))
+    def test_the_crds_directory_bundles_are_what_the_chart_step_applies(self, chart):
+        # The online chart validation checks CHART_CRDS_DIRECTORY_BUNDLES
+        # against each chart's crds/; this keeps it what _apply_chart_crds
+        # actually applies before the chart's Helm step.
+        applied = []
+        with patch.object(
+            helm_handler,
+            "_apply_crd_bundles",
+            side_effect=lambda bundles, kc, **_: applied.extend(bundles) or [],
+        ):
+            helm_handler._apply_chart_crds(chart, "/tmp/kc", _charts()[chart])
+        assert set(helm_handler.CHART_CRDS_DIRECTORY_BUNDLES[chart]) <= set(applied)
+
     def test_kuberay_gets_the_ray_crds(self):
         with (
             patch.object(helm_handler, "_apply_kuberay_crds", return_value=["r"]) as kuberay,

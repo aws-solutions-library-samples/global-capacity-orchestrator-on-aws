@@ -582,6 +582,14 @@ class TestLiveChartsOnline:
         errors = validator.validate_installer_crd_pins(charts, online=True)
         assert errors == [], "Installer CRD pins are stale:\n" + "\n".join(errors)
 
+    def test_every_crds_directory_is_left_to_the_installer(self) -> None:
+        # Pulls every pinned chart and renders it with and without
+        # --include-crds: a CRD it installs from a crds/ directory must be one
+        # the installer pins, for a chart with skip_crds: true.
+        charts = validator.load_charts(LIVE_CHARTS)
+        errors = validator.validate_crds_directory_ownership(charts, online=True)
+        assert errors == [], "Charts install CRDs from crds/ unowned:\n" + "\n".join(errors)
+
     def test_online_detects_a_bogus_version(self) -> None:
         # Give the check a version that cannot exist and confirm it fails —
         # proves the online gate has teeth against a mistyped pin.
@@ -3132,6 +3140,15 @@ def _fake_installer(**overrides):
         "JOBSET_CRDS_CHART_VERSION": "2.4.0",
         "JOBSET_VERSION": "0.13.0",
         "PINNED_JOBSET_CRD_BUNDLES": (_bundle("jobset", "https://e.test/jobset.yaml"),),
+        "LBC_CRDS_CHART_VERSION": "3.7.0",
+        "KUBERAY_CRDS_CHART_VERSION": "1.8.0",
+        "CHART_CRDS_DIRECTORY_BUNDLES": {
+            "aws-load-balancer-controller": (
+                _bundle("lbc-gateway", "https://e.test/v3.7.0/gateway-crds.yaml"),
+                _bundle("lbc-crds", "https://e.test/v3.7.0/crds.yaml"),
+            ),
+            "kuberay-operator": (_bundle("ray-a", "https://e.test/v1.8.0/ray.io_a.yaml"),),
+        },
         "_load_manifest_documents": _load_documents,
     }
     fields.update(overrides)
@@ -3141,6 +3158,17 @@ def _fake_installer(**overrides):
 _PIN_BYTES = {
     "prom-a": _crd_yaml("a.monitoring.coreos.com"),
     "jobset": _crd_yaml("jobsets.jobset.x-k8s.io"),
+    "lbc-gateway": _crd_yaml("g.gateway.k8s.aws"),
+    "lbc-crds": _crd_yaml("t.elbv2.k8s.aws") + b"---\n" + _crd_yaml("i.elbv2.k8s.aws"),
+    "ray-a": _crd_yaml("a.ray.io"),
+}
+#: The crds/ files the fake puller writes for the charts pinned file by file.
+_CRDS_DIRECTORY_FILES = {
+    "aws-load-balancer-controller": {
+        "gateway-crds.yaml": _PIN_BYTES["lbc-gateway"],
+        "crds.yaml": _PIN_BYTES["lbc-crds"],
+    },
+    "kuberay-operator": {"ray.io_a.yaml": _PIN_BYTES["ray-a"]},
 }
 
 
@@ -3168,15 +3196,41 @@ def _pin_charts() -> dict:
                 "served_versions": ["v1beta2"],
             },
         },
+        "aws-load-balancer-controller": {
+            "repo_name": "eks",
+            "repo_url": "https://aws.github.io/eks-charts",
+            "chart": "aws-load-balancer-controller",
+            "version": "3.7.0",
+            "skip_crds": True,
+        },
+        "kuberay-operator": {
+            "repo_name": "kuberay",
+            "repo_url": "https://ray-project.github.io/kuberay-helm",
+            "chart": "kuberay-operator",
+            "version": "1.8.0",
+            "skip_crds": True,
+        },
     }
 
 
-def _fake_puller(*, kps_app="v0.95.2", jobset_app="v0.13.0", kps_files=None, jobset_files=None):
+def _fake_puller(
+    *,
+    kps_app="v0.95.2",
+    jobset_app="v0.13.0",
+    kps_files=None,
+    jobset_files=None,
+    crds_files=None,
+):
     """Write a pulled chart's Chart.yaml and CRD files under the temp dir."""
 
     def pull(entry, chart_key, helm_binary, dest):
         chart_dir = dest / "chart" / chart_key
-        if chart_key == "kube-prometheus-stack":
+        if chart_key in _CRDS_DIRECTORY_FILES:
+            crd_dir = chart_dir / "crds"
+            files = (crds_files or _CRDS_DIRECTORY_FILES)[chart_key]
+            chart_dir.mkdir(parents=True)
+            (chart_dir / "Chart.yaml").write_text(f"name: {chart_key}\n", encoding="utf-8")
+        elif chart_key == "kube-prometheus-stack":
             crd_dir = chart_dir / "charts" / "crds" / "crds"
             meta = {"name": chart_key, "version": entry["version"], "appVersion": kps_app}
             files = kps_files
@@ -3247,6 +3301,10 @@ class TestInstallerCrdPins:
             "kubeflow-trainer JobSet CRD pin: no 'kubeflow-trainer' entry with a version "
             "in charts.yaml",
             "kueue stored-version migration: no 'kueue' entry with a version in charts.yaml",
+            "aws-load-balancer-controller crds/ pins: no 'aws-load-balancer-controller' entry "
+            "with a version in charts.yaml",
+            "kuberay-operator crds/ pins: no 'kuberay-operator' entry with a version in "
+            "charts.yaml",
         ]
 
     def test_fixture_files_may_omit_the_entries(self) -> None:
@@ -3309,11 +3367,34 @@ class TestInstallerCrdPins:
 
         charts = _pin_charts()
         charts["kubeflow-trainer"]["version"] = "2.3.0"
+        charts["kuberay-operator"]["version"] = "1.7.1"
         assert _pins(charts, chart_puller=fail) == [
             "kube-prometheus-stack CRD pins: helm pull kube-prometheus-stack failed",
             "kubeflow-trainer JobSet CRD pin: charts.yaml pins 2.3.0 but handler.py pins the "
             "JobSet CRD of chart 2.4.0 (JOBSET_CRDS_CHART_VERSION); bump them together",
             "kubeflow-trainer JobSet CRD pin: helm pull kubeflow-trainer failed",
+            "aws-load-balancer-controller crds/ pins: helm pull aws-load-balancer-controller "
+            "failed",
+            "kuberay-operator crds/ pins: charts.yaml pins 1.7.1 but handler.py pins the crds/ "
+            "files of chart 1.8.0 (KUBERAY_CRDS_CHART_VERSION); bump them together",
+            "kuberay-operator crds/ pins: helm pull kuberay-operator failed",
+        ]
+
+    def test_crds_directory_files_must_be_the_pinned_files(self) -> None:
+        stale = {
+            "aws-load-balancer-controller": {
+                "gateway-crds.yaml": _PIN_BYTES["lbc-gateway"],
+                "crds.yaml": _crd_yaml("t.elbv2.k8s.aws"),
+            },
+            "kuberay-operator": {
+                "ray.io_a.yaml": _PIN_BYTES["ray-a"],
+                "ray.io_b.yaml": _crd_yaml("b.ray.io"),
+            },
+        }
+        assert _pins(chart_puller=_fake_puller(crds_files=stale)) == [
+            "aws-load-balancer-controller crds/ pins: chart file crds/crds.yaml differs from "
+            "pinned bundle lbc-crds; re-pin it in lambda/helm-installer/handler.py",
+            "kuberay-operator crds/ pins: crds/ files no pinned bundle covers: ray.io_b.yaml",
         ]
 
     def test_trainer_jobset_version_and_file_must_match(self) -> None:
@@ -3550,3 +3631,185 @@ class TestInstallerCrdPinHelpers:
 
         installer = SimpleNamespace(_verified_crd_bundle=verified)
         assert validator.fetch_pinned_bundle(installer, "b") == b"verified"
+
+
+class TestCompareCrdFiles:
+    """crds/ files and pins pair by file name, byte for byte."""
+
+    def test_unpinned_dropped_and_changed_files_are_reported(self) -> None:
+        pinned = [
+            ("a", "https://e.test/a.yaml", b"a"),
+            ("gone", "https://e.test/gone.yaml", b"g"),
+        ]
+        chart_files = {"a.yaml": b"changed", "new.yaml": b"n"}
+        assert validator.compare_crd_files("t", chart_files, pinned) == [
+            "t: crds/ files no pinned bundle covers: new.yaml",
+            "t: pinned bundles name files the chart's crds/ no longer has: gone.yaml",
+            "t: chart file crds/a.yaml differs from pinned bundle a; re-pin it in "
+            "lambda/helm-installer/handler.py",
+        ]
+        assert validator.compare_crd_files("t", {"a.yaml": b"a"}, pinned[:1]) == []
+
+
+# validate_crds_directory_ownership: every chart's crds/ CRDs (rendered with
+# --include-crds minus without) must be none, or skip_crds plus pins holding
+# exactly those CRDs. A fake lister stands in for the pull and the renders.
+
+
+def _guard_charts() -> dict:
+    charts = _pin_charts()
+    charts["kube-prometheus-stack"]["skip_crds"] = True
+    charts["kubeflow-trainer"]["skip_crds"] = True
+    charts["keda"] = {
+        "repo_name": "kedacore",
+        "repo_url": "https://kedacore.github.io/charts",
+        "chart": "keda",
+        "version": "2.21.1",
+    }
+    return charts
+
+
+_CRDS_DIRECTORY_CRDS = {
+    "kube-prometheus-stack": {"a.monitoring.coreos.com"},
+    "kubeflow-trainer": {"jobsets.jobset.x-k8s.io"},
+    "aws-load-balancer-controller": {"g.gateway.k8s.aws", "t.elbv2.k8s.aws", "i.elbv2.k8s.aws"},
+    "kuberay-operator": {"a.ray.io"},
+}
+
+
+def _guard_installer():
+    installer = _fake_installer()
+    installer.CHART_CRDS_DIRECTORY_BUNDLES = {
+        **installer.CHART_CRDS_DIRECTORY_BUNDLES,
+        "kube-prometheus-stack": installer.PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES,
+        "kubeflow-trainer": installer.PINNED_JOBSET_CRD_BUNDLES,
+    }
+    return installer
+
+
+def _guard(charts=None, *, crds=None, **overrides) -> list[str]:
+    listed = {**_CRDS_DIRECTORY_CRDS, **(crds or {})}
+    kwargs = {
+        "online": True,
+        "installer_loader": _guard_installer,
+        "crd_lister": lambda entry, key, helm, dest, load: set(listed.get(key, ())),
+        "bundle_fetcher": lambda installer, bundle: _PIN_BYTES[bundle.name],
+    }
+    kwargs.update(overrides)
+    return validator.validate_crds_directory_ownership(
+        _guard_charts() if charts is None else charts, **kwargs
+    )
+
+
+class TestCrdsDirectoryOwnership:
+    """A chart may install CRDs from crds/ only through the installer's pins."""
+
+    def test_covered_charts_and_charts_without_crds_directories_pass(self) -> None:
+        assert _guard() == []
+
+    def test_offline_and_fixture_files_run_nothing(self) -> None:
+        def boom():
+            raise AssertionError("must not import the installer")
+
+        assert _guard(online=False, installer_loader=boom) == []
+        assert _guard(require_entry=False, installer_loader=boom) == []
+
+    def test_an_installer_that_cannot_be_imported_is_reported(self) -> None:
+        def broken():
+            raise ImportError("No module named 'urllib3'")
+
+        assert _guard(installer_loader=broken) == [
+            "crds/ ownership: cannot import lambda/helm-installer/handler.py: "
+            "No module named 'urllib3'"
+        ]
+
+    def test_a_chart_that_starts_shipping_crds_fails(self) -> None:
+        assert _guard(crds={"keda": {"b.keda.sh", "a.keda.sh"}}) == [
+            "crds/ ownership: keda 2.21.1 installs CRDs from a crds/ directory (a.keda.sh, "
+            "b.keda.sh), which Helm never upgrades; pin them in "
+            "lambda/helm-installer/handler.py (CHART_CRDS_DIRECTORY_BUNDLES and "
+            "_apply_chart_crds) and set skip_crds: true in charts.yaml"
+        ]
+
+    def test_pinned_crds_need_skip_crds(self) -> None:
+        charts = _guard_charts()
+        del charts["kuberay-operator"]["skip_crds"]
+        assert _guard(charts) == [
+            "crds/ ownership: kuberay-operator: the installer applies its crds/ CRDs but "
+            "charts.yaml does not set skip_crds: true, so Helm also installs them on a first "
+            "install"
+        ]
+
+    def test_pins_must_hold_exactly_the_charts_crds(self) -> None:
+        errors = _guard(
+            crds={
+                "aws-load-balancer-controller": {"g.gateway.k8s.aws", "t.elbv2.k8s.aws", "n.aws"},
+                "kuberay-operator": set(),
+            }
+        )
+        assert errors == [
+            "crds/ ownership: aws-load-balancer-controller 3.7.0 installs n.aws CRDs from "
+            "crds/ beyond the installer's pins, and the pins hold i.elbv2.k8s.aws CRDs the "
+            "chart's crds/ does not; make CHART_CRDS_DIRECTORY_BUNDLES hold exactly the "
+            "chart's crds/ CRDs",
+            "crds/ ownership: kuberay-operator 1.8.0 installs no other CRDs from crds/ beyond "
+            "the installer's pins, and the pins hold a.ray.io CRDs the chart's crds/ does not; "
+            "make CHART_CRDS_DIRECTORY_BUNDLES hold exactly the chart's crds/ CRDs",
+        ]
+        missing_only = _guard(crds={"kuberay-operator": {"a.ray.io", "b.ray.io"}})
+        assert missing_only == [
+            "crds/ ownership: kuberay-operator 1.8.0 installs b.ray.io CRDs from crds/ beyond "
+            "the installer's pins, and the pins hold no other CRDs the chart's crds/ does not; "
+            "make CHART_CRDS_DIRECTORY_BUNDLES hold exactly the chart's crds/ CRDs"
+        ]
+
+    def test_pull_render_and_download_failures_are_reported_per_chart(self) -> None:
+        def lister(entry, key, helm, dest, load):
+            if key == "keda":
+                raise RuntimeError("helm pull keda failed")
+            return set(_CRDS_DIRECTORY_CRDS.get(key, ()))
+
+        assert _guard(crd_lister=lister) == ["crds/ ownership: keda: helm pull keda failed"]
+
+    def test_default_lister_renders_with_and_without_crds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            validator, "pull_chart", lambda entry, key, helm, dest: dest / "chart" / key
+        )
+        commands = []
+
+        def fake_run(cmd, env, **kwargs):
+            commands.append(cmd)
+            documents = _crd_yaml("t.example.test")
+            if "--include-crds" in cmd:
+                documents += b"---\n" + _crd_yaml("crds-dir.example.test")
+            return 0, documents.decode("utf-8"), ""
+
+        monkeypatch.setattr(validator, "_run", fake_run)
+        entry = {"version": "1", "namespace": "ns", "values": {"a": 1}}
+        crds = validator.crds_directory_crds(entry, "c", "helm", tmp_path, _load_documents)
+        assert crds == {"crds-dir.example.test"}
+        assert [cmd[-1] == "--include-crds" for cmd in commands] == [False, True]
+        assert commands[0][:6] == [
+            "helm",
+            "template",
+            "c",
+            str(tmp_path / "chart" / "c"),
+            "--namespace",
+            "ns",
+        ]
+
+    def test_main_runs_the_guard_for_the_repository_charts_only(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen = []
+        monkeypatch.setattr(
+            validator,
+            "validate_crds_directory_ownership",
+            lambda charts, **kwargs: seen.append(kwargs) or [],
+        )
+        charts = tmp_path / "charts.yaml"
+        charts.write_text(yaml.safe_dump({"charts": {"kueue": _oci()}}), encoding="utf-8")
+        assert validator.main(["--charts", str(charts), "--mode", "offline"]) == 0
+        assert seen == [{"online": False, "helm_binary": "helm", "require_entry": False}]
