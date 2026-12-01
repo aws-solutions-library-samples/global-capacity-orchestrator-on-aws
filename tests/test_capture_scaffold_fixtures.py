@@ -727,6 +727,23 @@ def test_capture_model_writes_a_private_fixture_the_replay_loader_accepts(
     )
 
 
+def test_capture_model_names_a_fixture_outside_the_checkout_in_full(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--output-dir`` outside the repository used to crash after the write."""
+    monkeypatch.setattr(capture, "_REPO_ROOT", tmp_path / "checkout")
+    output_dir = tmp_path / "elsewhere"
+    output_dir.mkdir()
+    _install_backend(monkeypatch, _FakeBackend(dict(_VALID_RAWS)))
+
+    ok = asyncio.run(capture._capture_model("us.amazon.nova-micro-v1:0", "us-east-1", output_dir))
+
+    written = output_dir / "us_amazon_nova_micro_v1_0.json"
+    assert ok is True
+    assert written.is_file()
+    assert capsys.readouterr().out == f"[us.amazon.nova-micro-v1:0] wrote {written}\n"
+
+
 def test_capture_model_lets_the_ftu_gate_propagate_without_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

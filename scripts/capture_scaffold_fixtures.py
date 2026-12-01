@@ -529,7 +529,13 @@ async def _capture_model(
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
-    print(f"[{model_id}] wrote {output_path.relative_to(_REPO_ROOT)}")
+    # --output-dir can point outside the checkout; name such a file in full.
+    shown = (
+        output_path.relative_to(_REPO_ROOT)
+        if output_path.is_relative_to(_REPO_ROOT)
+        else output_path
+    )
+    print(f"[{model_id}] wrote {shown}")
     return True
 
 
