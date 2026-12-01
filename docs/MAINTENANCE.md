@@ -482,7 +482,12 @@ To act on the report:
    emulator) moves both halves: the new tag and that tag's manifest-list
    digest (`skopeo inspect --raw docker://<image>:<tag> | sha256sum`). A
    **committed digest does not match the tag** row means upstream re-pushed
-   the tag; find out what changed before refreshing the digest. The TLS
+   the tag; find out what changed before refreshing the digest. Before
+   moving a scanner or linter image, run the new image the way its job runs
+   it against a clean export of the checkout (`git archive HEAD`), because a
+   release can add a rule or change which files it parses: hadolint v2.15
+   added DL3066 and KICS v2.2 began reading `Dockerfile.*` names
+   (2026-12). The TLS
    sidecar's Python image (`ENDPOINT_TLS_PROXY_IMAGE` in
    `gco/services/inference_monitor_tls.py`) and the Slurm smoke Job's copy of
    it move together, tag and digest: `lint:pins:consistency` fails while they
