@@ -14,12 +14,22 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["cli", "cli.*", "gco", "gco.*", "gco_mcp", "gco_mcp.*"]
-# Every shipped package is a regular package with an __init__.py, gco_mcp
-# included, so namespace discovery stays off: a directory that loses its
-# __init__.py drops out of the wheel instead of shipping as a namespace
-# package. Data-only directories (cli/dashboard/assets/) ride in
-# package-data below.
-namespaces = false
+# Namespace discovery is on (setuptools' default for pyproject.toml), so a
+# data-only directory such as cli/dashboard/assets/ is a package of its own
+# and its files ride in package-data under that package's name: the layout
+# setuptools recommends for a data subdirectory ("Subdirectory for Data
+# Files" in its data-files guide). With discovery off, those files shipped as
+# cli.dashboard data, and every build warned that 'cli.dashboard.assets' was
+# absent from the packages configuration, which setuptools deprecates. Every
+# code directory stays a regular package with an __init__.py, gco_mcp
+# included: tests/test_packaging_config.py fails when a directory holding a
+# .py file has none, instead of it shipping as a namespace package.
+namespaces = true
+# The CDK stacks' script assets (gco/stacks/assets/) are read from the
+# checkout at synth time and do not ship, so they are not packages; the same
+# test fails when any other directory is found as a package without either an
+# __init__.py or a package-data entry.
+exclude = ["gco.stacks.assets", "gco.stacks.assets.*"]
 
 [tool.setuptools.data-files]
 "share/gco" = ["cdk.json"]
@@ -33,9 +43,12 @@ namespaces = false
 # The default container image pins (gco/stacks/default_images.py), which the
 # CLI's inference and storage defaults read at import.
 "gco.stacks" = ["default_images.json"]
-# The dashboard's offline world map (Natural Earth land outlines) and its
-# Streamlit theme, which Streamlit reads from beside the entrypoint (app.py).
-"cli.dashboard" = ["assets/*.json", ".streamlit/config.toml"]
+# The dashboard's Streamlit theme, which Streamlit reads from beside the
+# entrypoint (app.py), and its offline world map (Natural Earth land
+# outlines), which cli/dashboard/charts.py reads. ".streamlit" is not a valid
+# package name, so the theme stays cli.dashboard data.
+"cli.dashboard" = [".streamlit/config.toml"]
+"cli.dashboard.assets" = ["*.json"]
 
 [tool.setuptools.dynamic]
 version = {attr = "gco._version.__version__"}

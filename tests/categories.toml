@@ -220,6 +220,7 @@ modules = [
     "test_classify_changes.py",
     "test_default_images.py",
     "test_free_disk_space_action.py",
+    "test_packaging_config.py",
     "test_shellcheck_ci_contract.py",
     "test_structured_logging_sanitizer.py",
     "test_summarize_junit.py",

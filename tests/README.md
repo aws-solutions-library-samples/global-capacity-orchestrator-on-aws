@@ -330,6 +330,7 @@ and inverse-derivation logic.
 | `test_classify_changes.py` | Tests for ``.github/scripts/classify_changes.py``, the CI path filter. |
 | `test_default_images.py` | The default container image pins, the copies that follow them and the code that reads them. |
 | `test_free_disk_space_action.py` | The free-disk-space composite action cleans up only when a job needs the space. |
+| `test_packaging_config.py` | The wheel's package discovery and package data stay in the layout setuptools supports. |
 | `test_shellcheck_ci_contract.py` | Contract tests for the repository-wide strict ShellCheck CI gate. Contract for the required repository-wide ShellCheck gate: one immutable image pin, tracked `*.sh` discovery through NUL-safe `git ls-files`, a non-empty inventory guard, read-only mount, explicit entrypoint, external-source resolution, style severity, and option termination before paths. |
 | `test_structured_logging_sanitizer.py` | `gco/services/structured_logging.py::sanitize_log_value` — the single log-injection (CWE-117) barrier for untrusted logged values. Pins the neutralization contract: CR/LF become literal `\r`/`\n` sequences, Unicode line separators (NEL, U+2028, U+2029) and all other control characters (ANSI escapes, NUL, DEL, TAB) become `?`, printable text including non-ASCII passes through unchanged, non-strings are coerced, and no output ever contains a raw control character. |
 | `test_summarize_junit.py` | Unit tests for ``.github/scripts/summarize_junit.py``. |
