@@ -1206,6 +1206,49 @@ charts:
         path: /metrics
       serviceMonitor:
         enabled: true
+      # Schema migration before the server starts: the `mlflow db upgrade`
+      # step MLflow's release notes ask for on every upgrade (3.18.0's
+      # adds three Alembic revisions). The chart migrates nothing, and
+      # `mlflow server` migrates by itself only when one of its tables is
+      # missing; on a database with every table but an older revision it
+      # refuses to start ("Detected out-of-date database schema"). The
+      # Recreate strategy stops the old server first, so nothing else
+      # writes during the migration, and at the current revision the command
+      # changes nothing. A new claim has no database file yet: the server
+      # creates it at its own revision, as before. The image must stay the
+      # server's (image.repository:image.tag above); tests pin the pair.
+      extraInitContainers:
+        - name: mlflow-db-upgrade
+          image: ghcr.io/mlflow/mlflow:v3.18.0-full
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              if [ -s /mlflow/mlflow.db ]; then
+              exec mlflow db upgrade sqlite:////mlflow/mlflow.db; fi
+          env:
+            - name: MLFLOW_DISABLE_TELEMETRY
+              value: "true"
+            - name: DO_NOT_TRACK
+              value: "true"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "1"
+              memory: 3Gi
+          volumeMounts:
+            - name: mlflow-storage
+              mountPath: /mlflow
+            - name: tmp
+              mountPath: /tmp
 
   # Kubeflow Trainer v2 - distributed training operator (TrainJob CRD)
   # Runs multi-node training through TrainJob CRs against ClusterTrainingRuntime

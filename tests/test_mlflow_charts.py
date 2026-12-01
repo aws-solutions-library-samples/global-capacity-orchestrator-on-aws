@@ -263,6 +263,33 @@ class TestMlflowChartEntry:
         assert values["storage"]["storageClassName"] == _OBSERVABILITY_STORAGE_CLASS
         assert values["mlflow"]["backendStoreUri"] == "sqlite:////mlflow/mlflow.db"
         assert "extraVolumes" not in values
+
+    def test_an_init_container_migrates_the_existing_database_first(self, charts):
+        # `mlflow server` migrates a database by itself only when one of its
+        # tables is missing; at an older revision with every table present it
+        # refuses to start ("Detected out-of-date database schema"), and the
+        # chart migrates nothing. This runs the upgrade step MLflow's release
+        # notes ask for before every start.
+        values = charts["mlflow"]["values"]
+        (init,) = values["extraInitContainers"]
+        image = values["image"]
+        assert init["image"] == f"{image['repository']}:{image['tag']}"
+        script = init["command"][-1]
+        assert init["command"][:2] == ["/bin/sh", "-c"]
+        uri = values["mlflow"]["backendStoreUri"]
+        assert f"exec mlflow db upgrade {uri};" in script
+        # A new claim has no database yet; the server creates it itself.
+        assert script.startswith("if [ -s /mlflow/mlflow.db ]; then")
+        mounts = {mount["name"]: mount["mountPath"] for mount in init["volumeMounts"]}
+        assert mounts == {"mlflow-storage": "/mlflow", "tmp": "/tmp"}
+        assert init["securityContext"] == {
+            "allowPrivilegeEscalation": False,
+            "capabilities": {"drop": ["ALL"]},
+            "readOnlyRootFilesystem": True,
+        }
+        env = {entry["name"]: entry["value"] for entry in init["env"]}
+        assert env == {"MLFLOW_DISABLE_TELEMETRY": "true", "DO_NOT_TRACK": "true"}
+        assert init["resources"] == values["resources"]
         assert "extraVolumeMounts" not in values
 
     def test_no_deployment_token_values_are_static(self, charts):
