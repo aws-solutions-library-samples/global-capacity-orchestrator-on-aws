@@ -1069,6 +1069,40 @@ class TestPredicateToolReferences:
                 {"find_docs"},
                 False,
             ),
+            # Comparisons that name tools without being a substring test.
+            (
+                "any(r.get('tool_name') != 'find_docs' for r in obs['tool_results'])",
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(r.get('tool_name') not in ('find_docs',) for r in obs['tool_results'])",
+                {"find_docs"},
+                False,
+            ),
+            # A substring test also holds for other tool names ('find', 'docs'),
+            # a list is never equal to a name, and ordering names no tool.
+            (
+                "any(r.get('tool_name') in 'find_docs' and r.get('_status') == 'ok'"
+                " for r in obs['tool_results'])",
+                set(),
+                True,
+            ),
+            (
+                "any('find' in r.get('tool_name') for r in obs['tool_results'])",
+                set(),
+                True,
+            ),
+            (
+                "any(r.get('tool_name') == ['find_docs'] for r in obs['tool_results'])",
+                set(),
+                True,
+            ),
+            (
+                "any(r.get('tool_name') < 'find_docs' for r in obs['tool_results'])",
+                set(),
+                True,
+            ),
             # Reads of one result after a literal tool-name pin on it. The
             # first is global.openai.gpt-6.2-sol's rejected capture verbatim.
             (
@@ -1129,7 +1163,13 @@ class TestPredicateToolReferences:
             (
                 "any(r.get('tool_name') in 'find_docs' and any(v for k, v in r.items())"
                 " for r in obs['tool_results'])",
-                {"find_docs"},
+                set(),
+                True,
+            ),
+            (
+                "any(r.get('tool_name') == r.get('expected') and any(v for k, v in r.items())"
+                " for r in obs['tool_results'])",
+                set(),
                 True,
             ),
             (

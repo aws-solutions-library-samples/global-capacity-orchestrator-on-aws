@@ -834,6 +834,29 @@ def _literal_string_options(node: ast.AST) -> tuple[set[str], bool]:
     return set(), False
 
 
+def _compared_tool_names(operator: ast.cmpop, other: ast.AST, *, accessor_first: bool) -> set[str]:
+    """Return the literal tool names one tool-name comparison names, if any.
+
+    ``==`` and ``!=`` name the string on the other side. ``in`` and
+    ``not in`` with the accessor first name the strings of a literal list,
+    tuple or set. Every other comparison names none: ``in 'text'`` and
+    ``'text' in accessor`` are substring tests that also hold for other tool
+    names, ``== ['a']`` never holds, and ordering compares no names.
+    """
+    if isinstance(operator, (ast.Eq, ast.NotEq)):
+        if isinstance(other, ast.Constant) and isinstance(other.value, str):
+            return {other.value}
+        return set()
+    if (
+        isinstance(operator, (ast.In, ast.NotIn))
+        and accessor_first
+        and isinstance(other, (ast.List, ast.Tuple, ast.Set))
+    ):
+        literals, fully_literal = _literal_string_options(other)
+        return literals if fully_literal else set()
+    return set()
+
+
 _COMPREHENSION_NODES = (ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)
 
 
@@ -947,7 +970,9 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
     """Return explicit tool IDs and whether any tool-name read is unanalyzable.
 
     A tool-name accessor is accepted only when it is a direct comparison
-    operand against one or more literal strings. Wrappers, computed keys,
+    operand that names literal tools: ``==`` or ``!=`` a literal string, or
+    ``in`` or ``not in`` a literal list, tuple or set of strings
+    (:func:`_compared_tool_names`). Substring tests, wrappers, computed keys,
     starred ``get`` arguments, dictionary enumeration, and other dynamic reads
     from ``tool_results`` fail closed because the analyzer cannot prove that
     their resulting tool IDs stay inside the caller's allowlist.
@@ -1060,17 +1085,14 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
             # chain as unanalyzable rather than letting one literal leg mask a
             # computed or off-allowlist sibling.
             continue
-        for left, right in itertools.pairwise(operands):
-            if id(left) in accessor_ids:
-                literals, fully_literal = _literal_string_options(right)
-                if fully_literal:
+        for operator, (left, right) in zip(node.ops, itertools.pairwise(operands), strict=True):
+            for accessor, other, accessor_first in ((left, right, True), (right, left, False)):
+                if id(accessor) not in accessor_ids:
+                    continue
+                literals = _compared_tool_names(operator, other, accessor_first=accessor_first)
+                if literals:
                     names.update(literals)
-                    matched_accessor_ids.add(id(left))
-            if id(right) in accessor_ids:
-                literals, fully_literal = _literal_string_options(left)
-                if fully_literal:
-                    names.update(literals)
-                    matched_accessor_ids.add(id(right))
+                    matched_accessor_ids.add(id(accessor))
     return (
         names,
         has_dynamic_observation_access
