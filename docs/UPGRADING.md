@@ -86,6 +86,11 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
   - [Kueue 0.21.0 and its stored-version check](#kueue-0210-and-its-stored-version-check)
   - [Kubeflow Trainer 2.4.0](#kubeflow-trainer-240)
+  - [AWS Load Balancer Controller 3.7.0](#aws-load-balancer-controller-370)
+  - [MLflow 3.18.0 and its database migration](#mlflow-3180-and-its-database-migration)
+  - [Argo CD 3.6](#argo-cd-36)
+  - [KubeRay 1.8.0](#kuberay-180)
+  - [Crossplane 2.5](#crossplane-25)
 
 ## How an upgrade works
 
@@ -2292,3 +2297,89 @@ The [v2.4.0 release notes](https://github.com/kubeflow/trainer/releases/tag/v2.4
   Release validation now fails while the live CRD lacks the v0.13.0 file's `controller-gen.kubebuilder.io/version: v0.22.0` annotation.
   Disabling the trainer still leaves the JobSet CRD in place, as before: `helm uninstall` removes the JobSet controller, and the JobSets of the deleted TrainJobs go with them.
   If your cluster runs its own JobSet and you set `jobset.install: false` for the chart, the installer leaves the JobSet CRD alone.
+
+### AWS Load Balancer Controller 3.7.0
+
+Since the release after v9.5.0.
+
+The `aws-load-balancer-controller` chart moves from 3.6.2 to 3.7.0, and the next deploy rolls the controller once onto `public.ecr.aws/eks/aws-load-balancer-controller:v3.7.0`.
+
+- **The controller's IAM policy gains `ec2:ValidateSecurityGroupQuotasForInterface`.**
+  Elastic Load Balancing now checks security group quotas while it creates a load balancer, and the [v3.7.0 release notes](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.0) add the action to the controller's policy for load balancer creation and security group changes ([#4953](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4953)).
+  GCO's `AwsLoadBalancerControllerPolicy` was still upstream's v3.4.2 `iam_policy.json` and is now v3.7.0's, which differs from it only by that action.
+  The deploy updates the inline policy in place.
+- **The Gateway CRDs move to v3.7.0 before the controller.**
+  The helm installer applies the controller's `gateway-crds.yaml` from the v3.7.0 tag before it upgrades the chart; the only schema change is the NLB-only `clientCertificateIdentityFilters` field.
+  The Gateway API standard CRDs stay at v1.6.0, which v3.7.0 is still built against.
+- **The TargetGroupBinding and IngressClassParams CRDs stay as first installed.**
+  They ship in the chart's `crds/` directory, which Helm installs only once, and 3.7.0 only adds `GENEVE` to the TargetGroupBinding protocols, which nothing GCO creates uses.
+  To create `GENEVE` TargetGroupBindings, apply the chart's copy: `helm pull aws-load-balancer-controller --repo https://aws.github.io/eks-charts --version 3.7.0 --untar`, then `kubectl apply --server-side --force-conflicts -f aws-load-balancer-controller/crds/crds.yaml`.
+- **ALB listeners with mutual TLS fail to reconcile on v3.7.0.**
+  The controller fails to create or update an ALB mTLS listener when its enhanced default behavior is on, which it is by default for Gateway API load balancers; [v3.7.1](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.1) fixes it ([#4981](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4981)).
+  GCO's Gateway ALB uses no mutual TLS, so it is not affected.
+  If you added an ALB listener with mutual authentication of your own, through a Gateway or through an Ingress with `EnhancedDefaultBehavior` on, stay on the earlier release until GCO pins chart 3.7.1; on 2026-12-01 the newest chart in the repository is 3.7.0.
+
+### MLflow 3.18.0 and its database migration
+
+Since the release after v9.5.0.
+
+With `cluster_observability.mlflow` on (the default), the MLflow chart and server move from 3.17.2 to 3.18.0 (`ghcr.io/mlflow/mlflow:v3.18.0-full`).
+The tracking server restarts once, with the chart's `Recreate` strategy, so the UI and the API are unavailable until the new pod is ready.
+
+- **The database is migrated on the first start, and 3.17.2 cannot open it afterwards.**
+  3.18.0 adds three schema revisions, and its [release notes](https://github.com/mlflow/mlflow/releases/tag/v3.18.0) ask for `mlflow db upgrade` before the new server starts.
+  The pod now runs that step first, in a new `mlflow-db-upgrade` init container, on the SQLite database in its `mlflow` claim; on a new claim it does nothing, and the server creates the database.
+  Experiments, runs and their S3 artifacts are kept.
+  Going back to 3.17.2 needs the database from before the migration, so snapshot the `mlflow` volume in `monitoring` first if you might roll back.
+- **Client code of your own may need changes.**
+  3.18.0's breaking changes reach the client: `search_logged_models` filters and sorts on a metric's highest step, then its latest timestamp, and `models:/` downloads no longer include `registered_model_meta`.
+
+### Argo CD 3.6
+
+Since the release after v9.5.0.
+
+With `helm.argocd` on, the `argo-cd` chart moves from 10.11.6 to 10.20.2, which runs Argo CD v3.6.3 instead of v3.5.6, and every Argo CD workload rolls once.
+GCO sets none of the variables and options the [3.5 to 3.6 upgrade guide](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/3.5-3.6/) renames or changes, so its `charts.yaml` values keep their meaning.
+
+- **The repo server and Redis run without a service account token.**
+  Chart 10.20.0 sets `automountServiceAccountToken: false` on both pods and on the repo server's ServiceAccount, because neither calls the Kubernetes API ([argo-helm#4249](https://github.com/argoproj/argo-helm/pull/4249)).
+  GCO adds nothing to them that does; a config management plugin sidecar of your own that calls the API needs `repoServer.automountServiceAccountToken: true` in the chart's values in `charts.yaml`.
+- **The application controller gains a headless `argocd-application-controller` Service** for its StatefulSet, and mounts `argocd-tls-certs-cm` for an OTLP collector's CA ([argo-helm#4195](https://github.com/argoproj/argo-helm/pull/4195)).
+- **Applications that sync with `ServerSideApply=true` now diff with Server-Side Diff,** a dry-run apply against the API server.
+  Validating admission, GCO's own policies included, then runs at diff time, so a resource it rejects shows as a diff error before any sync.
+  GCO's root Application does not set the option; to keep the earlier diff for an Application of your own, annotate it `argocd.argoproj.io/compare-options: ServerSideDiff=false`.
+- **The repo server reads `ARGOCD_REPO_SERVER_OTLP_HEADERS`.**
+  If you added `ARGOCD_REPO_OTLP_HEADERS` to it yourself, rename it; 3.6 no longer reads the old name.
+  GCO configures no Argo CD tracing.
+
+### KubeRay 1.8.0
+
+Since the release after v9.5.0.
+
+The `kuberay-operator` chart and the operator move from 1.7.1 to 1.8.0, and the next deploy rolls the operator once.
+The [v1.8.0 release notes](https://github.com/ray-project/kuberay/releases/tag/v1.8.0) list these changes for a running cluster:
+
+- **The Ray CRDs stay as first installed.**
+  The chart ships the RayCluster, RayJob, RayService and RayCronJob CRDs in its `crds/` directory, which `helm upgrade` does not update, and the helm installer does not apply them.
+  Until they are updated, the API server does not know the fields 1.8.0 adds, such as a RayCluster's `idleSuspend`, `idleTerminationOptions`, `labelRefs` and `scaleStrategy.scaleGate`: `kubectl apply` rejects them as unknown fields, and other clients' objects are stored without them.
+  A RayCronJob needs the new CRD for 1.8.0's `jobTemplate`, which now holds `metadata` and `spec` instead of a bare RayJob spec.
+  To use them, apply the 1.8.0 CRDs: `helm pull kuberay-operator --repo https://ray-project.github.io/kuberay-helm --version 1.8.0 --untar`, then `kubectl apply --server-side --force-conflicts -f kuberay-operator/crds/`.
+- **A RayJob in `HTTPMode` fails when its job disappears from the head,** for example after the head pod is recreated, where 1.7 submitted it again.
+  Set `backoffLimit` above zero to retry; the default `K8sJobMode` is unchanged.
+- **Ray pods without `spec.authOptions.mode` get `RAY_AUTH_MODE=disabled`,** so clusters keep working on Ray 2.61, which turns token authentication on by default.
+  A `RAY_AUTH_MODE` you set is kept.
+- **The examples move to Ray 2.60.1** (`examples/ray-cluster.yaml` and [KUBERAY.md](KUBERAY.md), from 2.59.0); a running RayCluster keeps the image its spec names.
+
+### Crossplane 2.5
+
+Since the release after v9.5.0.
+
+With `helm.crossplane` on, Crossplane moves from v2.4.3 to v2.5.0, and the go-templating composition function from v0.13.2 to v0.13.3, which carries only Go and dependency security updates.
+The deploy rolls Crossplane and the function once.
+Crossplane migrates its stored CRD versions one minor release at a time, so update from a release that runs Crossplane 2.4, as v9.5.0 does.
+The [v2.5.0 release notes](https://github.com/crossplane/crossplane/releases/tag/v2.5.0) list these changes for a running control plane:
+
+- **`status.crossplane` is reserved on XRs.**
+  Crossplane now records its own state there and replaces any `status.crossplane` that an XRD's schema declares.
+  GCO's example XRD (`examples/crossplane-batch-api.yaml`) declares no status; move the status fields of XRDs of your own out of `status.crossplane` before you deploy.
+- **A namespaced XR can no longer compose a cluster-scoped resource** by having its function set `metadata.namespace` on it ([#8050](https://github.com/crossplane/crossplane/pull/8050)).
