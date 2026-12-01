@@ -2283,7 +2283,12 @@ The [v2.4.0 release notes](https://github.com/kubeflow/trainer/releases/tag/v2.4
   The runtime's image moves from `pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime` to `2.15.0-cuda13.4-cudnn9-runtime`, the image the 2.4.0 runtime ships; a TrainJob that sets its own image keeps it.
 - **Disabling the trainer still deletes its CRDs.**
   Upstream 2.4.0 keeps its CRDs on `helm uninstall` by default (`crds.keep`); GCO sets `crds.keep: false`, so turning `helm.kubeflow_trainer` off deletes the TrainJob, TrainingRuntime, ClusterTrainingRuntime and OptimizationJob CRDs, and every object of those kinds, as it did with 2.3.0.
-- **The JobSet CRD stays at v0.12.0.**
-  The JobSet CRD ships in the subchart's `crds/` directory, which `helm upgrade` does not update.
-  The fields v0.13.0 adds (`spec.scheduling`, `spec.activeDeadlineSeconds`, `status.startTime`, `status.executionAttempts`) belong to alpha features whose feature gates are off by default, and nothing GCO runs sets them.
-  To use them, apply the v0.13.0 CRD from the 2.4.0 chart: `helm pull oci://ghcr.io/kubeflow/charts/kubeflow-trainer --version 2.4.0 --untar`, then `kubectl apply --server-side --force-conflicts -f kubeflow-trainer/charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml`.
+- **The installer updates the JobSet CRD to v0.13.0.**
+  The JobSet CRD ships in the subchart's `crds/` directory, which `helm upgrade` never updates, so a cluster first deployed with Trainer 2.3.0 still has the v0.12.0 CRD.
+  Before the chart's Helm step, the next deploy applies the v0.13.0 CRD server-side, as the installer does for the Prometheus Operator CRDs, waits until it is Established, and then runs Helm with `--skip-crds`.
+  The CRD keeps its one version, `v1alpha2`, so existing JobSets are not rewritten and need no migration.
+  It adds the fields of three alpha features whose controller feature gates are off by default (`spec.scheduling`, `spec.activeDeadlineSeconds` with `status.startTime`, and `status.executionAttempts`) and the pod-template fields of newer Kubernetes releases; until the update, the API server silently dropped them from any JobSet that set them.
+  It also rejects a negative `replicatedJobs[].replicas`, and its new CEL rules apply only to `spec.scheduling`.
+  Release validation now fails while the live CRD lacks the v0.13.0 file's `controller-gen.kubebuilder.io/version: v0.22.0` annotation.
+  Disabling the trainer still leaves the JobSet CRD in place, as before: `helm uninstall` removes the JobSet controller, and the JobSets of the deleted TrainJobs go with them.
+  If your cluster runs its own JobSet and you set `jobset.install: false` for the chart, the installer leaves the JobSet CRD alone.

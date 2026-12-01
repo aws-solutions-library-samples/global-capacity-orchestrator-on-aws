@@ -28,9 +28,13 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
 1. Applies base Kubernetes manifests.
 2. Loads default chart configs from `charts.yaml` and merges property overrides.
 3. Runs one `helm upgrade --install` task per chart.
-   Two tasks first apply CRDs the installer pins, verifies and applies server-side itself.
+   Three tasks first apply CRDs the installer pins, verifies and applies server-side itself.
    The AWS Load Balancer Controller's task applies the Gateway API CRDs, which its chart does not ship.
    kube-prometheus-stack's task applies the Prometheus Operator CRDs and waits until they are Established, because Helm installs a chart's `crds/` only on a first install; Helm then runs with `--skip-crds` (`skip_crds: true` in `charts.yaml`), and `handler.py` pins the bundles to the chart version.
+   Kubeflow Trainer's task does the same for the JobSet CRD of its bundled JobSet subchart, unless an override sets `jobset.install: false` for a cluster that runs its own JobSet.
+   Release validation proves the live CRDs of each enabled chart are present and Established, and that the Prometheus Operator CRDs carry the pinned `operator.prometheus.io/version` and the JobSet CRD the pinned file's `controller-gen.kubebuilder.io/version` (the JobSet CRD names no JobSet release).
+   Disabling a chart never deletes these CRDs.
+   A chart bump moves its pins in `handler.py` with it (see [MAINTENANCE.md](../../docs/MAINTENANCE.md#charts-whose-crds-the-installer-owns)); the installer tests fail while `charts.yaml` names another chart version, and `validate_helm_charts.py --mode online` fails while a pinned file differs from the one the chart bundles.
 4. Applies post-Helm (CRD-dependent) manifests and registers the regional ALB.
 
 ### Delete

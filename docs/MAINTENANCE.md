@@ -24,6 +24,7 @@ decisions.
 - [Refreshing base-image security patches](#refreshing-base-image-security-patches)
 - [Renewing CVE suppressions](#renewing-cve-suppressions)
 - [Routine dependency bumps](#routine-dependency-bumps)
+  - [Charts whose CRDs the installer owns](#charts-whose-crds-the-installer-owns)
 - [Refreshing the Bedrock default model](#refreshing-the-bedrock-default-model)
 - [Maintaining the MCP server](#maintaining-the-mcp-server)
   - [Repository inventory symmetry](#repository-inventory-symmetry)
@@ -526,6 +527,19 @@ To act on the report:
    `lint:pins:consistency` fails the PR until they agree.
 5. Run the affected checks and open a PR; CI independently audits both npm
    graphs and rejects lock, runtime, or dependency-management drift.
+
+### Charts whose CRDs the installer owns
+
+Helm installs a chart's `crds/` only on a first install, so the helm installer applies some CRDs itself before the chart's `helm upgrade --install` and migrates the stored versions of others ([lambda/helm-installer/README.md](../lambda/helm-installer/README.md#createupdate)).
+Bumping one of these charts moves its pins in `lambda/helm-installer/handler.py` or `charts.yaml` in the same change:
+
+- `kube-prometheus-stack`: `PROMETHEUS_OPERATOR_CRDS_CHART_VERSION`, `PROMETHEUS_OPERATOR_VERSION` (the chart's `appVersion`) and the size and SHA-256 of each file in `PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES`, the Operator release's `example/prometheus-operator-crd/` files.
+- `kubeflow-trainer`: `JOBSET_CRDS_CHART_VERSION`, `JOBSET_VERSION` (the `appVersion` in the chart's `charts/jobset/Chart.yaml`) and `PINNED_JOBSET_CRD_BUNDLES`, the JobSet release's `charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml`, with its `controller-gen.kubebuilder.io/version` annotation as the marker release validation reads.
+- `kueue`: `stored_version_migration.served_versions`, the versions every `kueue.x-k8s.io` CRD of the chart serves.
+
+Take each file from the upstream tag, and record its size and SHA-256 from the downloaded bytes (`curl -fsSL <url> | wc -c` and `| shasum -a 256`).
+`tests/test_helm_installer_prometheus_crds.py` and `tests/test_helm_installer_jobset_crds.py` fail while `charts.yaml` names another chart version than the pins.
+`validate_helm_charts.py --mode online` (`integration:helm:charts-valid`) pulls the three charts and fails while a CRD file the chart bundles differs from its pin (kube-prometheus-stack's files may add only their one-line source comment), the sets of CRDs differ, the `appVersion` names another release, or a Kueue CRD serves other versions than `served_versions`.
 
 **Python 3.15 is held (2026-12).**
 The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14; every other compiled package in the lock has 3.15 wheels at its latest release.
