@@ -100,6 +100,8 @@ RUN case "${TARGETARCH}" in \
 # APT_SECURITY_EPOCH busts the CI layer cache so a freshly-published
 # trixie-security patch isn't masked by a stale cached upgrade layer;
 # bump the date when a new fix needs pulling.
+# libatomic1 is a runtime library of the official Node.js 26 linux binaries
+# (installed below), which the slim base does not ship.
 ARG APT_SECURITY_EPOCH=2026-12-01
 RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
     && apt-get update \
@@ -110,6 +112,7 @@ RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
         unzip \
         groff \
         less \
+        libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
