@@ -180,6 +180,19 @@ CUSTOM_RESOURCE_FINALIZER_STRIP_TIMEOUT_SECONDS = 30
 # API server, capped like a discovery call.
 HELM_RELEASE_LOOKUP_TIMEOUT_SECONDS = 10
 
+# Stored-version migration before a chart upgrade (``stored_version_migration``
+# in charts.yaml, see ``_migrate_stored_versions``). One kubectl call lists or
+# patches; a patch call covers up to 100 objects of one namespace, like
+# upstream Kueue's hack/migrate-to-v1beta2.sh. The whole step must leave the
+# upgrade its full HELM_CMD_TIMEOUT_SECONDS (780 s) inside the 15-minute
+# Lambda, so it stops after 90 s; a CRD it finished stays finished, and the
+# state machine's retry picks up the rest.
+STORED_VERSION_MIGRATION_COMMAND_TIMEOUT_SECONDS = 60
+STORED_VERSION_MIGRATION_BATCH_SIZE = 100
+STORED_VERSION_MIGRATION_BUDGET_SECONDS = 90
+#: Object failures quoted in a failed migration's message.
+STORED_VERSION_MIGRATION_REPORTED_FAILURES = 5
+
 # Validation intentionally has tighter command caps than chart installation:
 # these are read-only convergence checks and should never consume an entire
 # Lambda invocation when the API server or a Helm storage backend is wedged.
@@ -689,6 +702,237 @@ def _carry_live_autoscaled_replicas(
     return values
 
 
+@dataclass(frozen=True)
+class _StaleCrd:
+    """A CRD whose ``status.storedVersions`` lists versions the new chart drops."""
+
+    name: str
+    namespaced: bool
+    storage_version: str
+    stored_versions: tuple[str, ...]
+
+
+def _stale_crds(api_group: str, served: set[str], kubeconfig: str) -> tuple[list[_StaleCrd], str]:
+    """Return the group's CRDs that need a stored-version migration, or an error.
+
+    One list of every CRD, filtered to ``api_group`` by kubectl, prints each
+    CRD's name, scope, storage version and ``status.storedVersions``. A CRD
+    needs the migration when ``storedVersions`` lists a version outside
+    ``served`` (the versions the new chart's CRDs serve); the objects are
+    rewritten at the CRD's live storage version, which must itself be served
+    by the new chart.
+    """
+    template = (
+        f'{{range .items[?(@.spec.group=="{api_group}")]}}'
+        '{.metadata.name}{"\\t"}{.spec.scope}{"\\t"}'
+        '{.spec.versions[?(@.storage==true)].name}{"\\t"}'
+        '{.status.storedVersions}{"\\n"}{end}'
+    )
+    code, stdout, stderr = run_kubectl(
+        ["get", "customresourcedefinitions", "-o", f"jsonpath={template}"],
+        kubeconfig,
+        command_timeout_seconds=STORED_VERSION_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        log_output=False,
+    )
+    if code != 0:
+        return (
+            [],
+            f"could not read the {api_group} CRDs: {_bounded_diagnostic(stderr or stdout, 512)}",
+        )
+    stale: list[_StaleCrd] = []
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+        name, scope, storage_version, stored_json = [*line.split("\t"), "", "", ""][:4]
+        try:
+            stored = json.loads(stored_json) if stored_json else []
+        except json.JSONDecodeError:
+            return [], f"CRD {name} has unreadable status.storedVersions {stored_json!r}"
+        if not isinstance(stored, list) or not all(isinstance(v, str) for v in stored):
+            return [], f"CRD {name} has unreadable status.storedVersions {stored_json!r}"
+        if all(version in served for version in stored):
+            continue
+        if storage_version not in served:
+            return [], (
+                f"CRD {name} stores {storage_version or 'no version'}, which the new chart "
+                f"does not serve ({', '.join(sorted(served))}); upgrade through a release "
+                "that stores a served version first"
+            )
+        stale.append(
+            _StaleCrd(
+                name=name,
+                namespaced=scope == "Namespaced",
+                storage_version=storage_version,
+                stored_versions=tuple(stored),
+            )
+        )
+    return stale, ""
+
+
+def _rewrite_custom_resources(crd: _StaleCrd, kubeconfig: str, deadline: float) -> list[str]:
+    """Write every object of ``crd`` back unchanged; return the failures.
+
+    The patch only sets ``apiVersion`` to the version the request already
+    uses (upstream's ``--patch-type=apiVersion``), so the object does not
+    change. The API server still writes it whenever the bytes it would store
+    differ from those in etcd, which is the case for every object stored at
+    an older version: the write stores it at the CRD's storage version. An
+    object already stored there is a no-op, which is what makes a re-run after
+    a partial failure cheap and safe. An object deleted since the list is
+    gone, not a failure.
+    """
+    plural, _, api_group = crd.name.partition(".")
+    resource = f"{plural}.{crd.storage_version}.{api_group}"
+    code, stdout, stderr = run_kubectl(
+        [
+            "get",
+            resource,
+            *(["--all-namespaces"] if crd.namespaced else []),
+            "-o",
+            'jsonpath={range .items[*]}{.metadata.namespace}{"\\t"}{.metadata.name}{"\\n"}{end}',
+        ],
+        kubeconfig,
+        command_timeout_seconds=STORED_VERSION_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        log_output=False,
+    )
+    if code != 0:
+        return [f"could not list {resource}: {_bounded_diagnostic(stderr or stdout, 512)}"]
+    by_namespace: dict[str, list[str]] = {}
+    for line in stdout.splitlines():
+        namespace, _, name = line.partition("\t")
+        if name:
+            by_namespace.setdefault(namespace, []).append(name)
+    total = sum(len(names) for names in by_namespace.values())
+    logger.info(f"Rewriting {total} {crd.name} object(s) at {crd.storage_version}")
+    payload = json.dumps({"apiVersion": f"{api_group}/{crd.storage_version}"})
+    failures: list[str] = []
+    done = 0
+    for namespace, names in by_namespace.items():
+        for start in range(0, len(names), STORED_VERSION_MIGRATION_BATCH_SIZE):
+            if time.monotonic() >= deadline:
+                failures.append(
+                    f"the {STORED_VERSION_MIGRATION_BUDGET_SECONDS} s budget ran out after "
+                    f"{done} of {total} object(s)"
+                )
+                return failures
+            batch = names[start : start + STORED_VERSION_MIGRATION_BATCH_SIZE]
+            code, _stdout, stderr = run_kubectl(
+                [
+                    "patch",
+                    resource,
+                    *batch,
+                    *(["-n", namespace] if namespace else []),
+                    "--type=merge",
+                    "-p",
+                    payload,
+                    "-o",
+                    "name",
+                ],
+                kubeconfig,
+                command_timeout_seconds=STORED_VERSION_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+                log_output=False,
+            )
+            done += len(batch)
+            if code == 0:
+                continue
+            # kubectl patches every name it is given and reports each failure
+            # on its own stderr line.
+            lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+            gone = [line for line in lines if "(NotFound)" in line]
+            errors = [
+                line
+                for line in lines
+                if line not in gone and not line.lower().startswith("warning:")
+            ]
+            if errors:
+                failures.extend(errors)
+            elif not gone:
+                where = f" in {namespace}" if namespace else ""
+                failures.append(f"patching {len(batch)} object(s){where} exited {code}")
+    return failures
+
+
+def _set_stored_versions(crd: _StaleCrd, kubeconfig: str) -> str | None:
+    """Set the CRD's ``status.storedVersions`` to its storage version alone."""
+    code, stdout, stderr = run_kubectl(
+        [
+            "patch",
+            "customresourcedefinition",
+            crd.name,
+            "--subresource=status",
+            "--type=merge",
+            "-p",
+            json.dumps({"status": {"storedVersions": [crd.storage_version]}}),
+        ],
+        kubeconfig,
+        command_timeout_seconds=STORED_VERSION_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        log_output=False,
+    )
+    if code != 0:
+        return (
+            f"could not update status.storedVersions: {_bounded_diagnostic(stderr or stdout, 512)}"
+        )
+    return None
+
+
+def _migrate_stored_versions(
+    chart_name: str, config: dict[str, Any], kubeconfig: str
+) -> str | None:
+    """Migrate a chart's CRDs off the versions its new release drops.
+
+    Runs before every upgrade of a chart with ``stored_version_migration`` in
+    charts.yaml (``api_group``, ``served_versions``). The API server rejects a
+    CRD update whose ``spec.versions`` leaves out a version still listed in
+    the CRD's ``status.storedVersions``, and a chart that ships its CRDs as
+    templates updates them on every upgrade: Kueue 0.21.0 removed ``v1beta1``,
+    which a cluster whose Kueue CRDs were created before 0.16.0 still lists.
+    The step does what Kueue's ``hack/migrate-to-v1beta2.sh`` and the manual
+    ``storedVersions`` edit its release notes ask for, and only where needed:
+    for each such CRD it writes every object back at the storage version
+    (``_rewrite_custom_resources``), then sets ``storedVersions`` to that
+    version. ``storedVersions`` changes only after every object of the CRD was
+    written, so a failed or interrupted run leaves the CRD as it found it and
+    the next attempt starts that CRD over. On a cluster without the CRDs
+    (first install) or with nothing to migrate this is one kubectl call.
+    Returns an error for ``install_chart`` to report, or ``None``.
+    """
+    rule = config.get("stored_version_migration")
+    if not rule:
+        return None
+    api_group = str(rule["api_group"])
+    served = {str(version) for version in rule["served_versions"]}
+    deadline = time.monotonic() + STORED_VERSION_MIGRATION_BUDGET_SECONDS
+    stale, error = _stale_crds(api_group, served, kubeconfig)
+    if error:
+        return f"{chart_name} stored-version check failed: {error}"
+    failed: list[str] = []
+    for crd in stale:
+        dropped = [version for version in crd.stored_versions if version not in served]
+        logger.warning(
+            f"CRD {crd.name} lists {', '.join(dropped)} in status.storedVersions, which "
+            f"{chart_name} {config.get('version')} no longer serves; migrating its objects "
+            f"to {crd.storage_version}"
+        )
+        failures = _rewrite_custom_resources(crd, kubeconfig, deadline)
+        if not failures:
+            status_error = _set_stored_versions(crd, kubeconfig)
+            if status_error is None:
+                logger.info(f"CRD {crd.name}: status.storedVersions is now [{crd.storage_version}]")
+                continue
+            failures = [status_error]
+        shown = "; ".join(failures[:STORED_VERSION_MIGRATION_REPORTED_FAILURES])
+        more = len(failures) - STORED_VERSION_MIGRATION_REPORTED_FAILURES
+        failed.append(f"{crd.name} ({shown}{f'; {more} more' if more > 0 else ''})")
+    if not failed:
+        return None
+    return (
+        f"{chart_name} stored-version migration did not finish, so the upgrade was not "
+        f"attempted: {_bounded_diagnostic(' | '.join(failed), 1536)}. CRDs it finished stay "
+        "finished and the next attempt resumes; fix or delete the objects named above "
+        "and redeploy. See docs/UPGRADING.md for the manual migration."
+    )
+
+
 def _clear_stuck_release(chart_name: str, namespace: str, kubeconfig: str) -> bool:
     """Delete release secrets for revisions stuck in ``pending-*`` state.
 
@@ -835,6 +1079,11 @@ def install_chart(
     # Fields an in-cluster autoscaler owns keep their live value (see
     # _carry_live_autoscaled_replicas).
     values = _carry_live_autoscaled_replicas(config, values, namespace, kubeconfig)
+
+    # CRDs the upgrade could not update otherwise (see _migrate_stored_versions).
+    migration_error = _migrate_stored_versions(chart_name, config, kubeconfig)
+    if migration_error is not None:
+        return False, migration_error
 
     # For OCI registries, we don't need to add a repo
     if not use_oci:

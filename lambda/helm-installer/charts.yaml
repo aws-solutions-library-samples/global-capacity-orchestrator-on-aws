@@ -1569,10 +1569,22 @@ charts:
     repo_name: kueue-oci
     repo_url: oci://registry.k8s.io/kueue/charts
     chart: kueue
-    version: "0.20.4"
+    version: "0.21.0"
     namespace: kueue-system
     create_namespace: true
     use_oci: true
+    # The chart ships its CRDs as templates (templates/crd/), so every upgrade
+    # updates them, and the API server rejects a CRD update that drops a
+    # version still listed in the CRD's status.storedVersions. Kueue 0.21.0
+    # removed v1beta1 (v1beta2 has been the storage version since 0.16.0 and
+    # the only served one since 0.20.0), so before each upgrade the installer
+    # rewrites the objects of every kueue.x-k8s.io CRD whose storedVersions
+    # lists a version outside served_versions, then trims storedVersions
+    # (_migrate_stored_versions in handler.py). served_versions are the
+    # versions every CRD of the pinned chart serves: check them on each bump.
+    stored_version_migration:
+      api_group: kueue.x-k8s.io
+      served_versions: ["v1beta2"]
     values:
       # The chart reads pod-level settings only under controllerManager.manager
       # and silently drops keys outside its own layout. Its one workload, the

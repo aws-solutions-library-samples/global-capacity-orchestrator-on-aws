@@ -78,7 +78,9 @@ resource, the values map and the live object's name pattern): before every
 upgrade the installer reads the live `spec.replicas` of each object a KEDA
 ScaledObject in the values' `extraObjects` targets and applies that value, so
 Helm's server-side apply never conflicts with the autoscaler's field ownership
-(the Slinky Slurm cluster's NodeSets use this). In install order:
+(the Slinky Slurm cluster's NodeSets use this).
+A chart entry may declare `stored_version_migration` (`api_group`, `served_versions`): before every upgrade the installer rewrites the objects of each CRD of that group whose `status.storedVersions` lists a version outside `served_versions` at the CRD's storage version, then trims `storedVersions`, so the upgrade's CRD update is not rejected (Kueue uses this; see [UPGRADING.md](../../docs/UPGRADING.md#kueue-0210-and-its-stored-version-check)).
+In install order:
 
 | Chart | Namespace | Shipped default |
 |-------|-----------|-----------------|
