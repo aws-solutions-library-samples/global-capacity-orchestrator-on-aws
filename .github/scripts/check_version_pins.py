@@ -255,7 +255,7 @@ def _strip_v(value: str) -> str:
 
 
 def _major(value: str) -> str:
-    """The first integer in ``value`` (``24`` from ``v24.22.2`` or ``24.x``), else the value."""
+    """The first integer in ``value`` (``26`` from ``v26.14.0`` or ``26.x``), else the value."""
     match = re.search(r"\d+", value)
     return match.group() if match else value.strip()
 

@@ -49,6 +49,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [One admission for the REST and SQS paths](#one-admission-for-the-rest-and-sqs-paths)
   - [The inference monitor's leader Lease](#the-inference-monitors-leader-lease)
   - [Lambda dependencies follow the lock file](#lambda-dependencies-follow-the-lock-file)
+  - [The streaming Lambda runs on Node.js 26](#the-streaming-lambda-runs-on-nodejs-26)
   - [The per-container GPU cap is an admission policy](#the-per-container-gpu-cap-is-an-admission-policy)
   - [Stopped inference endpoints stay stopped](#stopped-inference-endpoints-stay-stopped)
   - [Health readings and the `active_jobs` metric](#health-readings-and-the-active_jobs-metric)
@@ -1138,6 +1139,19 @@ updates those functions; after that, a change to `requirements-lock.txt`
 rebuilds them. The TLS certificate manager image now builds from the
 repository root (its asset keeps only its own files and the lock). No
 configuration changes.
+
+### The streaming Lambda runs on Node.js 26
+
+Since the release after v9.5.0.
+
+The inference response-streaming Lambda (`inference-streaming-proxy`, behind the global and regional `/inference/*` routes) moves from the `nodejs24.x` Lambda runtime to `nodejs26.x`, and its bundled AWS SDK clients move to 3.1181.0.
+The first deploy after upgrading updates the function in the global API stack and the one in each regional API stack in place.
+Requests already streaming finish on the old version, and later ones run on Node.js 26.
+Its handler code and the rest of its configuration do not change.
+
+Building and deploying from a checkout now expects Node.js 26 (`.nvmrc` and both `package.json` `engines`) with npm 12.2.3 (`packageManager`).
+The CDK app packages the streaming Lambda only with that exact npm (see [If it stops halfway](#if-it-stops-halfway)), and npm warns `EBADENGINE` under another Node.js major.
+Node.js 26 ships an older npm, so after installing it run `npm install --global npm@12.2.3`, or rebuild the dev container (`./scripts/setup-dev-alias.sh`), which ships both.
 
 ### The per-container GPU cap is an admission policy
 

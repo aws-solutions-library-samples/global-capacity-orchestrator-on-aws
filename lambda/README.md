@@ -24,7 +24,7 @@ These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide
 | `helm-installer/` | Per-chart Helm installation task Lambda used by the deployment Step Functions state machine. |
 | `helm-orchestrator/` | Async [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom-resource provider that starts and polls the Helm-install state machine. |
 | `image-lookup/` | Adopts or creates retained `gco/<name>` [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) repositories without same-name deployment failures. |
-| `inference-streaming-proxy/` | Node.js 24 response-streaming proxy used by global and regional `/inference/*` [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) integrations. |
+| `inference-streaming-proxy/` | Node.js 26 response-streaming proxy used by global and regional `/inference/*` [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) integrations. |
 | `kubectl-applier-simple/` | Applies Kubernetes manifests to [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) clusters during CDK deployment. |
 | `pcs-lookup/` | Regional-stack custom resources for a managed [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) cluster: `Custom::PcsAmiLookup` resolves the newest PCS sample AMI or PCS-ready DLAMI for a compute node group's architecture and Slurm version; `Custom::PcsControllerLookup` resolves the controller's `SLURMCTLD` endpoint (`ip:6817`) by type for the Prometheus scrape of its Slurm metrics; `Custom::PcsSubnetLookup` narrows a node group's candidate subnets to the Availability Zones that offer every one of its instance types. |
 | `proxy-shared/` | Shared request signing, header sanitization, URL, timeout, and retry utilities for API proxy Lambdas. |
@@ -154,7 +154,7 @@ API Gateway → api-gateway-proxy (HMAC) → Global Accelerator (TCP/443 pass-th
                          AuthenticationMiddleware
                          (validates exact request)
 
-API Gateway → inference-streaming-proxy (HMAC, Node.js 24 response stream)
+API Gateway → inference-streaming-proxy (HMAC, Node.js 26 response stream)
   → Global Accelerator or regional ALB (private-root TLS)
   → inference-proxy Service → model endpoint Service (HTTPS 8443, internal CA)
   → streamed response

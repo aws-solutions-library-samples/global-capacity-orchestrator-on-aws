@@ -112,7 +112,7 @@ synthesis. Each asset uses an interprocess lock, a unique staging tree, a
 source/full-build completion manifest, and rollback-safe rename publication:
 
 - `lambda/kubectl-applier-simple-build/` — exact Python requirements, handler, and manifests
-- `lambda/inference-streaming-proxy-build/` — Node.js 24 handler and production AWS SDK clients from the committed lockfile, with lifecycle scripts disabled
+- `lambda/inference-streaming-proxy-build/` — Node.js 26 handler and production AWS SDK clients from the committed lockfile, with lifecycle scripts disabled
 - `lambda/helm-installer-build/` — complete deployable helm-installer Docker context
 
 **Used by:** `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping`, `unit:pytest:core` (`unit-tests.yml`), `security:kics:iac` (`security.yml`), and `floci:integration`, `floci:e2e:release-validate` (`floci-tests.yml`)

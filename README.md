@@ -158,7 +158,7 @@ To learn GCO one idea at a time instead, follow the [Learning Path](docs/LEARNIN
   The commands that call the GCO API also need an IAM policy that allows `execute-api:Invoke` on it; administrator credentials have it ([Regional API Mode](docs/CLI.md#regional-api-mode))
 - Git and a container runtime: [Docker](https://docs.docker.com/reference/), [Finch](https://runfinch.com/) or [Podman](https://podman.io/docs) ([Colima](https://github.com/abiosoft/colima) also works)
 
-The dev container brings everything else — Python 3.14, Node.js 24, CDK, [kubectl](https://kubernetes.io/docs/reference/kubectl/), the [AWS CLI](https://aws.amazon.com/cli/) with the Session Manager plugin, and Docker CLI + [Buildx](https://github.com/docker/buildx) — at pinned versions.
+The dev container brings everything else — Python 3.14, Node.js 26, CDK, [kubectl](https://kubernetes.io/docs/reference/kubectl/), the [AWS CLI](https://aws.amazon.com/cli/) with the Session Manager plugin, and Docker CLI + [Buildx](https://github.com/docker/buildx) — at pinned versions.
 A host install is possible but advanced; see *More ways to run GCO* below.
 
 ### Deploy
@@ -261,7 +261,7 @@ pipx install -e .
 
 A host install additionally needs:
 
-- Python 3.14+ and Node.js 24 (use `.nvmrc`)
+- Python 3.14+ and Node.js 26 (use `.nvmrc`)
 - npm 12.2.3 and the repository's locked tooling graph: run `npm ci --ignore-scripts --no-audit --no-fund` at the repository root; `gco` prefers its local `node_modules/.bin/cdk` over a global CLI
 - A **clean** Python virtual environment or pipx — GCO pins exact versions of many packages, so installing into an existing environment commonly fails with dependency-resolver errors.
   If you hit `ResolutionImpossible`, switch to the dev container instead of debugging your local environment.
@@ -1024,7 +1024,7 @@ GCO implements defense in depth across the six controls of its [Security Model](
 - Container images scanned with [Trivy](https://trivy.dev/) on every push (CVE detection)
 - Python dependencies audited with [pip-audit](https://github.com/pypa/pip-audit) (GHSA/CVE detection)
 - Both repository-owned npm graphs are exact-pinned with committed lockfiles (see [package.json](./package.json) and [package-lock.json](./package-lock.json)), [audited](https://docs.npmjs.com/cli/v8/commands/npm-audit) on every PR, and updated by [Dependabot](https://docs.github.com/en/code-security/dependabot)
-- Production JavaScript is scanned by [CodeQL](https://codeql.github.com/docs/) and [Semgrep](https://semgrep.dev/docs/); the inference-streaming Lambda has a separate Node.js 24 test workflow with exact 100% line/function/branch gates (see [./tests/inference-streaming-proxy/](./tests/inference-streaming-proxy/))
+- Production JavaScript is scanned by [CodeQL](https://codeql.github.com/docs/) and [Semgrep](https://semgrep.dev/docs/); the inference-streaming Lambda has a separate Node.js 26 test workflow with exact 100% line/function/branch gates (see [./tests/inference-streaming-proxy/](./tests/inference-streaming-proxy/))
 - Every Python dependency, direct and transitive, pinned to an exact version in `requirements-lock.txt` (see [requirements-lock.txt](./requirements-lock.txt)); CI fails when the lock drifts from `pyproject.toml`
 - Dependabot and CodeQL enabled for automated vulnerability alerts
 - Strict [KICS](https://www.kics.io/index.html) and [Checkov](https://www.checkov.io/) infrastructure scans

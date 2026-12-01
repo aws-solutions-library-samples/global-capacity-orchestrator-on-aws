@@ -135,9 +135,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #      https://nodejs.org/dist/<NODE_VERSION>/SHASUMS256.txt
 #      for node-<NODE_VERSION>-linux-{x64,arm64}.tar.gz.
 # Node's tarballs use x64/arm64 arch tags; amd64 maps to x64 below.
-ARG NODE_VERSION=v24.22.2
-ARG NODE_SHA256_AMD64=361718c444e49af2ca5a110c83ba6a8901143f23ab285ebbef0341f391f482a9
-ARG NODE_SHA256_ARM64=95c264150aceb7f3437a29fd6984924f5f8d1511ea3cbd6c508b83f6c555dae2
+ARG NODE_VERSION=v26.14.0
+ARG NODE_SHA256_AMD64=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c
+ARG NODE_SHA256_ARM64=206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7
 RUN case "${TARGETARCH}" in \
         amd64)  NODE_ARCH="x64";   NODE_SHA256="${NODE_SHA256_AMD64}" ;; \
         arm64)  NODE_ARCH="arm64"; NODE_SHA256="${NODE_SHA256_ARM64}" ;; \

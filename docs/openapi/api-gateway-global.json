@@ -736,7 +736,7 @@
             "handler": "index.handler",
             "memorySizeMb": 256,
             "name": "inference-streaming-proxy",
-            "runtime": "nodejs24.x",
+            "runtime": "nodejs26.x",
             "source": "lambda/inference-streaming-proxy/index.mjs",
             "timeoutSeconds": 900
           }
@@ -814,7 +814,7 @@
             "handler": "index.handler",
             "memorySizeMb": 256,
             "name": "inference-streaming-proxy",
-            "runtime": "nodejs24.x",
+            "runtime": "nodejs26.x",
             "source": "lambda/inference-streaming-proxy/index.mjs",
             "timeoutSeconds": 900
           }
@@ -903,7 +903,7 @@
             "handler": "index.handler",
             "memorySizeMb": 256,
             "name": "inference-streaming-proxy",
-            "runtime": "nodejs24.x",
+            "runtime": "nodejs26.x",
             "source": "lambda/inference-streaming-proxy/index.mjs",
             "timeoutSeconds": 900
           }

@@ -740,6 +740,8 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
 - Both npm manifests pin `engines.node` and `packageManager`; the monthly scan
   keeps those values aligned with `.nvmrc`, `Dockerfile.dev`, and
   `LAMBDA_NODEJS_RUNTIME` in `gco/stacks/constants.py`.
+  A new Node.js major moves all of them together, once `aws-cdk-lib` has the matching `Runtime.NODEJS_<major>_X` and the `jsii` it requires lists that major in its `@jsii/check-node` release table (on an unlisted major every Python synth prints "This software has not been tested with node v...").
+  Node.js held on 24 in the 2026-11 bump because aws-cdk-lib 2.275.0 had no `NODEJS_26_X`, and moved to 26 on 2026-11-30 with aws-cdk-lib 2.278.0, which requires jsii 1.143.0, the first jsii that lists Node.js 26.
 - CI-only Ruby tooling — exact `gem` pins in `Gemfile` (`bashcov`, which
   measures shell coverage for `unit:bats:shell`, and `bundler-audit`) with the
   resolved graph in `Gemfile.lock`, including the Bundler `CHECKSUMS` block so a
@@ -876,7 +878,7 @@ a source file. A new file is covered, not listed.
 
 The dedicated `unit:node:inference-streaming-proxy` job separately
 requires **exact 100%** lines, functions, and branches over
-`lambda/inference-streaming-proxy/index.mjs` from Node.js 24's built-in V8
+`lambda/inference-streaming-proxy/index.mjs` from Node.js 26's built-in V8
 coverage (V8 reports no statement metric, so none is claimed). After each
 `main` run, `pages.yml` publishes the three HTML reports to GitHub Pages at
 `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`, with the
@@ -924,7 +926,7 @@ closing it.
 - `tests/BATS/` — Bash tests for the shell scripts (`dependency-scan.sh`, the
   demo recorders, cluster-access setup), run by the `unit:bats:*` jobs.
 - `tests/inference-streaming-proxy/` — native `node:test` coverage for the
-  production response-streaming Lambda. Its isolated Node.js 24 workflow runs
+  production response-streaming Lambda. Its isolated Node.js 26 workflow runs
   `npm ci` in the Lambda's dependency graph before enforcing exact 100%
   line/function/branch coverage over `index.mjs`.
 - Many tests are **guard tests** that pin an invariant so a partial change

@@ -120,7 +120,7 @@ mounts every Autopilot engine needs; see
   first-time-use requirement; the OpenAI GPT and Moonshot AI Kimi profiles do
   not use that form.
 - The GCO CLI. The dev container is the recommended environment.
-- Node.js 24 and npm 12.2.3 for the repository-pinned lazy installation. The
+- Node.js 26 and npm 12.2.3 for the repository-pinned lazy installation. The
   dev container already supplies both.
 - `uvx` and `npx` at session runtime for companion MCP servers. The dev
   container supplies these too.

@@ -129,7 +129,7 @@ The `topology` action checks the health of every regional bridge.
 Use macOS or Linux with:
 
 - Python 3.14;
-- Node 24 and the exact npm version declared in `package.json`;
+- Node 26 and the exact npm version declared in `package.json`;
 - Docker available to CDK asset bundling;
 - at least 20 GiB free on the checkout, the report directory, and the home volume (where Docker Desktop and Podman keep their image stores) — `deploy` builds every service image locally and the checkpoint grows to tens of megabytes; `--min-free-disk-gib` adjusts the floor and `0` disables it.
   Under Finch the image store is the VM's own data disk, which the floor does not measure: check and reclaim it as [TROUBLESHOOTING.md → Image Builds Run Out of Space or Memory in the Finch VM](TROUBLESHOOTING.md#image-builds-run-out-of-space-or-memory-in-the-finch-vm) shows.

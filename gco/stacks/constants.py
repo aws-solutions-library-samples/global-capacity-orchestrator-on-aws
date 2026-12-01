@@ -50,8 +50,8 @@ from gco.stacks.default_images import default_image
 LAMBDA_PYTHON_RUNTIME = "PYTHON_3_14"
 """CDK enum name for Python Lambdas (``lambda_.Runtime.PYTHON_3_14``)."""
 
-LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"
-"""CDK enum name for Node.js Lambdas (``lambda_.Runtime.NODEJS_24_X``)."""
+LAMBDA_NODEJS_RUNTIME = "NODEJS_26_X"
+"""CDK enum name for Node.js Lambdas (``lambda_.Runtime.NODEJS_26_X``)."""
 
 LAMBDA_SOURCE_ASSET_EXCLUDE = (
     "__pycache__",

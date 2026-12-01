@@ -53,7 +53,7 @@ admit no principal of the account by themselves. Administrator credentials
 have the permission; [CLI.md → Regional API Mode](docs/CLI.md#regional-api-mode)
 has a policy for a narrower identity.
 
-Everything else — Python 3.14, Node.js 24, CDK, kubectl, the AWS CLI, Docker CLI + Buildx and every GCO Python dependency — ships inside the container at the exact versions CI uses.
+Everything else — Python 3.14, Node.js 26, CDK, kubectl, the AWS CLI, Docker CLI + Buildx and every GCO Python dependency — ships inside the container at the exact versions CI uses.
 
 ## Step 1: Clone and Build the Dev Container
 
@@ -121,7 +121,7 @@ You additionally need:
 # Python 3.14+ (3.14 used in CI)
 python3 --version
 
-# Node.js 24 and npm 12.2.3 (see .nvmrc and package.json)
+# Node.js 26 and npm 12.2.3 (see .nvmrc and package.json)
 node --version
 npm --version
 

@@ -88,7 +88,7 @@ Tests are organized by the component they test:
 | MCP Server | `test_mcp_server.py`, `test_mcp_audit.py`, `test_mcp_resources_new.py`, `test_mcp_integration.py` | MCP tools, resources, audit logging, protocol tests |
 | Mission | `test_mission_*.py` | Mission goal-directed iteration loop — engine, state, validators, sampling, sandbox, audit, CLI, scaffolder, MCP gating, and end-to-end sessions |
 | Infrastructure | `test_oidc_stack.py`, `test_feature_toggles.py` | OIDC provider stack, feature toggle helpers (Valkey, [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html), [FSx](https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html)) |
-| Node [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) | `inference-streaming-proxy/*.test.mjs` | Native Node.js 24 unit tests for response streaming, routing, signing, TLS, retries, cache behavior, and disconnect handling; separate CI workflow |
+| Node [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) | `inference-streaming-proxy/*.test.mjs` | Native Node.js 26 unit tests for response streaming, routing, signing, TLS, retries, cache behavior, and disconnect handling; separate CI workflow |
 
 ## Test Files by Category
 
@@ -1321,7 +1321,7 @@ itself, package markers, generated trees, the shared Lambda copies); see
 
 The dedicated streaming-Lambda workflow independently
 enforces exact 100% lines, functions, and branches over
-`lambda/inference-streaming-proxy/index.mjs` using Node 24's built-in V8
+`lambda/inference-streaming-proxy/index.mjs` using Node 26's built-in V8
 coverage (V8 reports no statement metric, so none is claimed).
 
 At an exact floor there is no headroom: a new uncovered line or branch fails
