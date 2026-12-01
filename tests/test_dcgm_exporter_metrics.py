@@ -3,8 +3,9 @@
 dcgm-exporter 4.9.0 and 4.10.0 renamed to its DCGM 4.7 name, with the unit
 changes, and fails if any tracked file outside the upgrade notes names an
 old field, so a later bump cannot bring one back. Pins that the exporter
-reads GCO's own `config.yaml` (not the image's default config) and that it
-names the mounted device-only counter file, that every label source is off
+reads GCO's own `config.yaml` (not the image's default config), that it
+names the mounted device-only counter file and the variables earlier releases
+set restate it (a strategic merge keeps them), that every label source is off
 because none of their sockets is mounted, that the hostname label is the node
 name, and that the GPU dashboard queries only collected fields and converts
 ratios and bytes back to the percent and MiB its panel titles name.
@@ -172,10 +173,6 @@ def test_exporter_reads_gcos_config_and_counter_file() -> None:
     container = _container()
     env = {item["name"]: item for item in container["env"]}
     assert env["DCGM_EXPORTER_CONFIG_FILE"]["value"] == "/etc/dcgm-gco/config.yaml"
-    # Flags and DCGM_EXPORTER_* variables override the file; the file is the one source.
-    assert [name for name in env if name.startswith("DCGM_EXPORTER_")] == [
-        "DCGM_EXPORTER_CONFIG_FILE"
-    ]
     assert "args" not in container and "command" not in container
     (mount,) = container["volumeMounts"]
     assert mount["mountPath"] == "/etc/dcgm-gco"
@@ -190,6 +187,25 @@ def test_exporter_reads_gcos_config_and_counter_file() -> None:
     listen = config["outputs"]["prometheus"]["listen"]
     (port,) = container["ports"]
     assert listen == f":{port['containerPort']}"
+
+
+def test_restated_variables_agree_with_the_config_file() -> None:
+    """Variables override config.yaml, so each one earlier releases set must say the same.
+
+    The applier strategic-merges DaemonSets, which keeps env entries a manifest
+    drops, so an upgraded cluster still carries LISTEN, KUBERNETES and
+    COLLECTORS; the manifest restates them instead of dropping them.
+    """
+    env = {item["name"]: item.get("value") for item in _container()["env"]}
+    config = yaml.safe_load(_exporter_object("ConfigMap")["data"]["config.yaml"])
+    (metrics,) = config["metrics"]
+    restated = {name: value for name, value in env.items() if name.startswith("DCGM_EXPORTER_")}
+    assert restated == {
+        "DCGM_EXPORTER_CONFIG_FILE": "/etc/dcgm-gco/config.yaml",
+        "DCGM_EXPORTER_LISTEN": config["outputs"]["prometheus"]["listen"],
+        "DCGM_EXPORTER_KUBERNETES": str(metrics["enrichment"]["kubernetes"]).lower(),
+        "DCGM_EXPORTER_COLLECTORS": metrics["file"],
+    }
 
 
 def test_every_label_source_is_off_without_its_socket() -> None:

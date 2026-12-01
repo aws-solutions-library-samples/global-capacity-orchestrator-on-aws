@@ -188,10 +188,19 @@ spec:
             # curated device-only counter file, so the SYS_ADMIN-gated
             # profiling module is never engaged). This replaces the image's
             # DCGM_EXPORTER_CONFIG_FILE=/etc/dcgm-exporter/config.yaml, whose
-            # stock counter file enables profiling fields. Set no other
-            # DCGM_EXPORTER_* variable: flags and variables override the file.
+            # stock counter file enables profiling fields.
             - name: DCGM_EXPORTER_CONFIG_FILE
               value: "/etc/dcgm-gco/config.yaml"
+            # Variables override the file, and the applier's strategic merge
+            # keeps env entries a manifest drops, so the three variables
+            # earlier releases set stay and restate config.yaml. KUBERNETES
+            # must say false: true turns pod labels back on (in auto mode).
+            - name: DCGM_EXPORTER_LISTEN
+              value: ":9400"
+            - name: DCGM_EXPORTER_KUBERNETES
+              value: "false"
+            - name: DCGM_EXPORTER_COLLECTORS
+              value: "/etc/dcgm-gco/device-counters.csv"
             # The exporter's hostname label: the node, not the pod.
             - name: NODE_NAME
               valueFrom:

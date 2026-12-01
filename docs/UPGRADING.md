@@ -2099,11 +2099,11 @@ Exporter 4.9.0 renamed the fields DCGM 4.7 deprecated, and six of GCO's eight no
 - **The exporter reads GCO's configuration file.**
   The `dcgm-device-counters` ConfigMap gains a `config.yaml`, and `DCGM_EXPORTER_CONFIG_FILE` points the exporter at it instead of the image's new default, `/etc/dcgm-exporter/config.yaml`, whose stock counter file enables profiling fields.
   It names the same device-only counter file, so the fields collected and the listen port (9400) are as before.
-  The `DCGM_EXPORTER_LISTEN`, `DCGM_EXPORTER_KUBERNETES` and `DCGM_EXPORTER_COLLECTORS` variables are gone.
+  The `DCGM_EXPORTER_LISTEN` and `DCGM_EXPORTER_COLLECTORS` variables stay and restate the file, because variables override it.
   A fork that adds rows to `device-counters.csv` needs the DCGM 4.7 names, and `dcgm-exporter config validate` checks both files offline.
 - **Pod labels stay off.**
   The pods set `DCGM_EXPORTER_KUBERNETES=true`, but GCO never mounted the kubelet pod-resources socket, so no series carried pod labels.
-  The new file turns the source off, because a label source set to `true` there stops the exporter from starting when its socket is missing.
+  The variable now says `false`, and the new file turns the source off, because a label source set to `true` there stops the exporter from starting when its socket is missing.
 - **GPU autoscaling is unaffected.**
   `--autoscale-metric gpu` and `gpu_memory`, the CloudWatch GPU widgets and `gco capacity` read Container Insights metrics, which the CloudWatch Observability add-on's own exporter produces.
 
