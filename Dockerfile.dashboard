@@ -21,7 +21,7 @@ WORKDIR /app
 # stale cached upgrade layer; it moves with the service images' epoch. The
 # patched libraries are exactly what build_scratch_rootfs.py copies into the
 # runtime rootfs.
-ARG APT_SECURITY_EPOCH=2026-11-25
+ARG APT_SECURITY_EPOCH=2026-12-01
 RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
     && apt-get update \
     && apt-get upgrade -y \

@@ -1858,6 +1858,8 @@ YAML
     make_consistent_checkout "$root"
     sed -i.bak 's/^ARG APT_SECURITY_EPOCH=.*/ARG APT_SECURITY_EPOCH=2020-01-01/' "$root/Dockerfile.dev"
     printf 'FROM python:3.14.9-slim AS builder\nARG APT_SECURITY_EPOCH=2020-01-02\n' > "$root/Dockerfile.dashboard"
+    mkdir -p "$root/lambda/tls-certificate-manager"
+    printf 'FROM public.ecr.aws/lambda/python:3.14\nARG DNF_SECURITY_EPOCH=2020-01-03\n' > "$root/lambda/tls-certificate-manager/Dockerfile"
     printf 'CVE-2026-0002 exp:%s justification\n' "$(date +%Y-%m-%d)" > "$root/.github/config/.trivyignore"
     printf 'boto3==1.39.0\nruff==0.16.5\n' > "$root/requirements-lock.txt"
     rm -f "$root"/*.bak
@@ -1867,6 +1869,7 @@ YAML
     [ "$status" -eq 0 ]
     [[ "$output" == *"  - Dockerfile.dev (APT_SECURITY_EPOCH): 2020-01-01 ("*" days old)"* ]]
     [[ "$output" == *"  - Dockerfile.dashboard (APT_SECURITY_EPOCH): 2020-01-02 ("*" days old)"* ]]
+    [[ "$output" == *"  - lambda/tls-certificate-manager/Dockerfile (DNF_SECURITY_EPOCH): 2020-01-03 ("*" days old)"* ]]
     [[ "$output" == *"  - .trivyignore: CVE-2026-0002 expires "*" (0 days)"* ]]
     [[ "$output" == *"  - direct dep version mismatch: boto3==1.40.0 (lock has 1.39.0)"* ]]
     local report

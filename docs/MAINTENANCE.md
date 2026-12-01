@@ -438,7 +438,8 @@ than 45 days; Trivy's container scan is the backstop.
 - `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev`, `Dockerfile.dashboard`
   and `dockerfiles/Dockerfile.service`, whose one builder stage serves all six
   service images.
-- `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`.
+- `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`
+  and `lambda/tls-certificate-manager/Dockerfile`.
 
 Set the ARG default to today's date (`YYYY-MM-DD`), rebuild, and re-run the
 container scan to confirm the previously flagged packages are gone.
