@@ -36,6 +36,7 @@ for its pods.
 """
 
 import ast
+import importlib.metadata
 import json
 import os
 import re
@@ -49,6 +50,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +119,46 @@ def test_lockfile_check_uses_its_pinned_resolver_toolchain() -> None:
     assert 'python -m pip install "pip==26.3"' in step
     assert "grep -E '^pip-tools==' requirements-lock.txt" in step
     assert "pip install pip-tools" not in step
+
+
+def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
+    """The freshness job's pip pin satisfies the locked pip-tools, and the docs agree.
+
+    pip-tools 7.7.0 requires ``pip>=26.2.2`` while the job still pinned pip
+    25.0.1, so installing the locked pip-tools would have upgraded pip to the
+    newest release and the resolver version would have floated. The container
+    commands in docs/MAINTENANCE.md and CONTRIBUTING.md carry the same pin.
+    """
+    step = _workflow_step(
+        ".github/workflows/unit-tests.yml", "Install the locked pip-tools version"
+    )
+    pinned = re.search(r'python -m pip install "pip==([^"]+)"', step)
+    assert pinned is not None, "the freshness job no longer pins pip"
+    pip_version = pinned.group(1)
+    for doc in ("docs/MAINTENANCE.md", "CONTRIBUTING.md"):
+        doc_pins = set(re.findall(r'pip install --quiet "pip==([^"]+)"', _read(doc)))
+        assert doc_pins == {pip_version}, (
+            f"{doc} pins pip {sorted(doc_pins)}; the freshness job pins {pip_version}"
+        )
+    locked = re.search(r"^pip-tools==(\S+)$", _read("requirements-lock.txt"), re.MULTILINE)
+    assert locked is not None, "requirements-lock.txt does not pin pip-tools"
+    try:
+        installed = importlib.metadata.version("pip-tools")
+    except importlib.metadata.PackageNotFoundError:
+        pytest.skip("pip-tools is not installed; its metadata names the pip it accepts")
+    if installed != locked.group(1):
+        pytest.skip(f"installed pip-tools {installed} is not the locked {locked.group(1)}")
+    pip_requirements = [
+        requirement
+        for requirement in map(Requirement, importlib.metadata.requires("pip-tools") or [])
+        if requirement.name == "pip" and requirement.marker is None
+    ]
+    assert pip_requirements, f"pip-tools {installed} declares no pip requirement"
+    for requirement in pip_requirements:
+        assert requirement.specifier.contains(pip_version, prereleases=True), (
+            f"pip-tools {installed} requires {requirement}; the freshness job pins "
+            f"pip {pip_version}. Move the pin in the workflow and both docs together."
+        )
 
 
 @pytest.mark.parametrize(
