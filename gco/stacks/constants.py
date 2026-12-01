@@ -344,10 +344,10 @@ def backend_tls_certificate_arn_parameter_name(project_name: str, region: str) -
 # The dependency scanner checks ``aws eks describe-addon-versions`` monthly
 # and opens an issue when newer builds are available.
 
-EKS_ADDON_POD_IDENTITY_AGENT = "v1.4.1-eksbuild.3"
+EKS_ADDON_POD_IDENTITY_AGENT = "v1.5.0-eksbuild.3"
 """EKS Pod Identity Agent — enables IRSA and Pod Identity for service accounts."""
 
-EKS_ADDON_METRICS_SERVER = "v0.9.0-eksbuild.14"
+EKS_ADDON_METRICS_SERVER = "v0.9.1-eksbuild.2"
 """Kubernetes Metrics Server — provides CPU/memory metrics for HPA and ``kubectl top``.
 
 The ``v0.9.x`` line registers only ``metrics.k8s.io/v1beta1``; the ``v1`` API
@@ -359,10 +359,10 @@ registers ``v1`` (upstream ``master`` does; expected from ``v0.10.x``), flip
 that constant.
 """
 
-EKS_ADDON_EFS_CSI_DRIVER = "v3.5.3-eksbuild.1"
+EKS_ADDON_EFS_CSI_DRIVER = "v3.6.0-eksbuild.1"
 """Amazon EFS CSI Driver — mounts EFS file systems as Kubernetes persistent volumes."""
 
-EKS_ADDON_CLOUDWATCH_OBSERVABILITY = "v7.0.0-eksbuild.1"
+EKS_ADDON_CLOUDWATCH_OBSERVABILITY = "v8.0.1-eksbuild.1"
 """Amazon CloudWatch Observability — Container Insights, Prometheus metrics, FluentBit logs."""
 
 EKS_ADDON_FSX_CSI_DRIVER = "v1.11.0-eksbuild.1"
@@ -384,17 +384,17 @@ EKS_ADDON_FSX_CSI_DRIVER = "v1.11.0-eksbuild.1"
 # no Service for them to reach. ``HyperpodCluster`` creates the three only when
 # ``hyperpod.enabled``; a Region without HyperPod stays a pure Auto Mode cluster.
 
-EKS_ADDON_VPC_CNI = "v1.23.2-eksbuild.8"
+EKS_ADDON_VPC_CNI = "v1.23.3-eksbuild.2"
 """Amazon VPC CNI — pod networking on the HyperPod nodes (``aws-node``, node role credentials)."""
 
-EKS_ADDON_COREDNS = "v1.14.7-eksbuild.22"
+EKS_ADDON_COREDNS = "v1.14.7-eksbuild.35"
 """CoreDNS — cluster DNS for pods on the HyperPod nodes; its pods run on the Auto Mode nodes."""
 
 EKS_ADDON_KUBE_PROXY_BY_MINOR: Mapping[str, str] = MappingProxyType(
     {
-        "1.35": "v1.35.3-eksbuild.62",
-        "1.36": "v1.36.0-eksbuild.58",
-        "1.37": "v1.37.0-eksbuild.32",
+        "1.35": "v1.35.3-eksbuild.69",
+        "1.36": "v1.36.0-eksbuild.65",
+        "1.37": "v1.37.0-eksbuild.39",
     }
 )
 """kube-proxy builds per EKS minor — EKS publishes kube-proxy per Kubernetes minor.

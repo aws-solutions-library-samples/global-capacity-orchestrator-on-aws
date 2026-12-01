@@ -496,6 +496,7 @@ place of the per-service roles. A third-party tracing service would send span
 data, URL paths and queries included, outside AWS and need an API key stored in
 the cluster; with X-Ray the spans stay in the account's CloudWatch Logs, under
 its IAM policies and retention settings.
+Since add-on v8.0.0 that agent also serves OTLP on host ports 4317 (gRPC) and 4318 (HTTP) of every node, for workloads that choose to send to it; GCO's services do not.
 
 The endpoint host is the `amazonaws.com` form, and the manifests do not set the
 `GCO_TRACING_ENDPOINT` override. In a partition whose endpoints use another
