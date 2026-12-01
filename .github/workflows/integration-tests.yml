@@ -1349,6 +1349,28 @@ jobs:
               sys.exit("handler.lambda_handler is not callable")
           print("handler.lambda_handler imports from", root)
           '
+      - name: Read every baked CRD file with the network off
+        # The build bakes the installer's pinned CRD files into
+        # GCO_CRD_BUNDLE_DIR, and at run time the handler must read them from
+        # there, never download them: with no network, a read-only root and
+        # any download made to fail, every pinned bundle still verifies.
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            -e AWS_REGION=us-east-1 -e AWS_DEFAULT_REGION=us-east-1 \
+            --entrypoint python helm-installer:ci -I -B -c '
+          import os, site, sys
+          root = os.environ["LAMBDA_TASK_ROOT"]
+          sys.path.insert(0, root)
+          site.addsitedir(root)
+          import handler
+          def offline(*args, **kwargs):
+              raise SystemExit("the installer tried to download a CRD file")
+          handler.urllib3.PoolManager = offline
+          for bundle in handler.ALL_PINNED_CRD_BUNDLES:
+              with handler._verified_crd_bundle(bundle):
+                  pass
+          print(len(handler.ALL_PINNED_CRD_BUNDLES), "baked CRD files verified offline")
+          '
       - name: Verify helm + kubectl binaries
         # Require each installed binary to match the reviewed, authenticated
         # release URL in the image's Dockerfile—not merely execute successfully.
