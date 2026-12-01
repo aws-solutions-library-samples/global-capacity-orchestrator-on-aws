@@ -9,6 +9,10 @@
 # GCO-specific views (GPU/DCGM, schedulers, KEDA, and GCO service RED metrics).
 # Panels use the default Prometheus datasource that the chart provisions.
 ---
+# GPU panels read the DCGM 4.7 field names 50-dcgm-exporter.yaml collects.
+# Utilization arrives as a 0-1 ratio and framebuffer memory in bytes, so the
+# queries convert them to the percent and MiB the panel titles name. The
+# exporter's hostname label carries the node name (NODE_NAME).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -36,7 +40,7 @@ data:
           "type": "timeseries",
           "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
           "targets": [
-            {"expr": "DCGM_FI_DEV_GPU_UTIL", "legendFormat": "{{Hostname}} gpu{{gpu}}"}
+            {"expr": "DCGM_FI_DEV_GPU_UTIL_RATIO * 100", "legendFormat": "{{hostname}} gpu{{gpu}}"}
           ]
         },
         {
@@ -45,7 +49,7 @@ data:
           "type": "timeseries",
           "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
           "targets": [
-            {"expr": "DCGM_FI_DEV_FB_USED", "legendFormat": "{{Hostname}} gpu{{gpu}}"}
+            {"expr": "DCGM_FI_DEV_FB_USED_BYTES / 1048576", "legendFormat": "{{hostname}} gpu{{gpu}}"}
           ]
         },
         {
@@ -54,7 +58,7 @@ data:
           "type": "timeseries",
           "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
           "targets": [
-            {"expr": "DCGM_FI_DEV_GPU_TEMP", "legendFormat": "{{Hostname}} gpu{{gpu}}"}
+            {"expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS", "legendFormat": "{{hostname}} gpu{{gpu}}"}
           ]
         },
         {
@@ -63,7 +67,7 @@ data:
           "type": "timeseries",
           "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
           "targets": [
-            {"expr": "DCGM_FI_DEV_POWER_USAGE", "legendFormat": "{{Hostname}} gpu{{gpu}}"}
+            {"expr": "DCGM_FI_DEV_BOARD_POWER_WATTS", "legendFormat": "{{hostname}} gpu{{gpu}}"}
           ]
         }
       ]

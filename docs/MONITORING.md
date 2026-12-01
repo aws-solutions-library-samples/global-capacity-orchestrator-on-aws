@@ -122,6 +122,8 @@ Per regional cluster, when enabled:
   the Auto Mode `eks.amazonaws.com/instance-gpu-manufacturer` label, so the
   training, Arm, inference, EFA and reserved-capacity pools are all covered)
   for per-GPU metrics.
+  It collects eight device fields under their DCGM 4.7 names (`DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`, `DCGM_FI_DEV_GPU_TEMP_CELSIUS`, `DCGM_FI_DEV_BOARD_POWER_WATTS`, ...), listed in the `dcgm-device-counters` ConfigMap of `50-dcgm-exporter.yaml`.
+  Utilization is a 0-1 ratio, memory is in bytes and clocks are in hertz, and the `hostname` label is the node name.
 - Curated Grafana dashboards (see [below](#curated-dashboards)).
 - A credential-rotation CronJob (see
   [Admin credential rotation](#admin-credential-rotation)).
@@ -395,6 +397,7 @@ OpenCost UI — are shown in
 
 Per-GPU utilization, framebuffer memory, temperature, and power draw. "No data"
 is expected when the cluster has no GPU nodes.
+The utilization and memory panels convert the exporter's ratio and bytes to the percent and MiB their titles name.
 
 ### GCO Schedulers & Queues
 

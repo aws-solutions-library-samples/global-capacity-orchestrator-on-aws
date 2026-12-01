@@ -116,7 +116,7 @@ def test_only_gate_placeholder_is_upper_snake(raw_text: str) -> None:
 
     Regression guard against re-introducing a substitution placeholder into the
     dashboard bodies (which would silently drop every dashboard). Grafana legend
-    tokens ({{gpu}}, {{service}}, {{Hostname}}) are deliberately lower/mixed-case
+    tokens ({{gpu}}, {{service}}, {{hostname}}) are deliberately lower/mixed-case
     and must not match this pattern.
     """
     substituted = raw_text.replace(GATE_PLACEHOLDER, "true")

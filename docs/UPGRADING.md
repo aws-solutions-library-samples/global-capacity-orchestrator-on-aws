@@ -76,6 +76,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
   - [Service access logs show the path as sent](#service-access-logs-show-the-path-as-sent)
   - [CloudWatch Observability add-on 8](#cloudwatch-observability-add-on-8)
+  - [DCGM exporter 4.10 and the GPU dashboard](#dcgm-exporter-410-and-the-gpu-dashboard)
   - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
   - [HyperPod on EKS 1.37](#hyperpod-on-eks-137)
   - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
@@ -2066,6 +2067,45 @@ The add-on's [upgrade guide](https://github.com/aws-observability/helm-charts/bl
   Move their labels under `matchLabels` right after the upgrade, as the guide describes.
 - **No CRD update Job.**
   The chart's new pre-upgrade hook Job, which pulls `registry.k8s.io/kubectl`, runs only for Helm installs; the EKS add-on applies its CRDs itself.
+
+### DCGM exporter 4.10 and the GPU dashboard
+
+Since the release after v9.5.0.
+
+With `cluster_observability.enabled`, GCO runs its own DCGM exporter on every NVIDIA GPU node for the in-cluster Prometheus and the **GCO GPU (DCGM)** Grafana dashboard.
+The next deploy moves it from `nvcr.io/nvidia/k8s/dcgm-exporter` 4.8.4 to 4.10.0 and rolls the DaemonSet once.
+Exporter 4.9.0 renamed the fields DCGM 4.7 deprecated, and six of GCO's eight now carry a different unit:
+
+| Before | After | Unit |
+|---|---|---|
+| `DCGM_FI_DEV_GPU_UTIL` | `DCGM_FI_DEV_GPU_UTIL_RATIO` | percent to a 0-1 ratio |
+| `DCGM_FI_DEV_MEM_COPY_UTIL` | `DCGM_FI_DEV_MEMORY_UTIL_RATIO` | percent to a 0-1 ratio |
+| `DCGM_FI_DEV_FB_USED` | `DCGM_FI_DEV_FB_USED_BYTES` | MiB to bytes |
+| `DCGM_FI_DEV_FB_FREE` | `DCGM_FI_DEV_FB_FREE_BYTES` | MiB to bytes |
+| `DCGM_FI_DEV_GPU_TEMP` | `DCGM_FI_DEV_GPU_TEMP_CELSIUS` | unchanged (°C) |
+| `DCGM_FI_DEV_POWER_USAGE` | `DCGM_FI_DEV_BOARD_POWER_WATTS` | unchanged (W) |
+| `DCGM_FI_DEV_SM_CLOCK` | `DCGM_FI_DEV_SM_CLOCK_HERTZ` | MHz to hertz |
+| `DCGM_FI_DEV_MEM_CLOCK` | `DCGM_FI_DEV_MEMORY_CLOCK_HERTZ` | MHz to hertz |
+
+- **The old series stop.**
+  Once a node's exporter pod rolls, its GPUs report only under the new names.
+  Prometheus keeps the old series until its retention drops them, and nothing converts them, so a graph across the deploy shows one series ending and another starting.
+- **The GCO GPU (DCGM) dashboard moves with them.**
+  Its panels query the new names and convert back to the units their titles name (`DCGM_FI_DEV_GPU_UTIL_RATIO * 100`, `DCGM_FI_DEV_FB_USED_BYTES / 1048576`), so they show the same values as before.
+  Their legends now name the node: the exporter's label has been `hostname` (lowercase) since 4.8.3, which the legends missed, and the pods now set `NODE_NAME`, without which the label held the pod name.
+- **Queries and alerts of your own need the new names and units.**
+  For example, `DCGM_FI_DEV_GPU_UTIL > 90` becomes `DCGM_FI_DEV_GPU_UTIL_RATIO > 0.9`, MiB of framebuffer is `DCGM_FI_DEV_FB_USED_BYTES / 1048576`, and an SM clock in MHz is `DCGM_FI_DEV_SM_CLOCK_HERTZ / 1e6`.
+  Group or filter by host on the `hostname` label.
+- **The exporter reads GCO's configuration file.**
+  The `dcgm-device-counters` ConfigMap gains a `config.yaml`, and `DCGM_EXPORTER_CONFIG_FILE` points the exporter at it instead of the image's new default, `/etc/dcgm-exporter/config.yaml`, whose stock counter file enables profiling fields.
+  It names the same device-only counter file, so the fields collected and the listen port (9400) are as before.
+  The `DCGM_EXPORTER_LISTEN`, `DCGM_EXPORTER_KUBERNETES` and `DCGM_EXPORTER_COLLECTORS` variables are gone.
+  A fork that adds rows to `device-counters.csv` needs the DCGM 4.7 names, and `dcgm-exporter config validate` checks both files offline.
+- **Pod labels stay off.**
+  The pods set `DCGM_EXPORTER_KUBERNETES=true`, but GCO never mounted the kubelet pod-resources socket, so no series carried pod labels.
+  The new file turns the source off, because a label source set to `true` there stops the exporter from starting when its socket is missing.
+- **GPU autoscaling is unaffected.**
+  `--autoscale-metric gpu` and `gpu_memory`, the CloudWatch GPU widgets and `gco capacity` read Container Insights metrics, which the CloudWatch Observability add-on's own exporter produces.
 
 ### VPC CNI 1.23.3 on the HyperPod nodes
 
