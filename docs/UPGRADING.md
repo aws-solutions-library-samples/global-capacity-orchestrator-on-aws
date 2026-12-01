@@ -2247,10 +2247,11 @@ With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` 
 
 - **The helm installer upgrades the Prometheus Operator CRDs before the chart.**
   Helm installs a chart's `crds/` directory only on a first install, so until now a running deployment kept the CRDs of the chart it was first deployed with through every later chart bump.
-  The installer now downloads the ten CRD files of Prometheus Operator v0.95.2, the Operator release chart 94.3.0 ships, from the Operator's `v0.95.2` tag (the files the chart's upgrade notes apply), and checks each file's size, SHA-256 and `operator.prometheus.io/version` annotation.
+  The installer now applies the ten CRD files of Prometheus Operator v0.95.2, the Operator release chart 94.3.0 ships, from the Operator's `v0.95.2` tag (the files the chart's upgrade notes apply), and checks each file's size, SHA-256 and `operator.prometheus.io/version` annotation.
+  The files are part of the installer's image, whose build downloads and checks them, so at run time the installer downloads no CRD file from GitHub, neither these nor the Gateway API, load balancer controller, JobSet and Ray CRDs it applies; it still pulls each chart from its repository.
   It applies them server-side with the `gco-helm-installer` field manager and `--force-conflicts`, taking over the fields Helm set on the first install, and waits until they report `Established`.
   Only then does it run `helm upgrade --install --skip-crds`, so Helm no longer touches the chart's `crds/`, and a new cluster gets its CRDs the same way.
-  If a download, a check or the apply fails, the chart's task fails before Helm runs and the state machine retries it; the release keeps running its earlier version meanwhile.
+  If a check or the apply fails, the chart's task fails before Helm runs and the state machine retries it; the release keeps running its earlier version meanwhile.
   Release validation now also requires `operator.prometheus.io/version: 0.95.2` and `Established=True` on all ten live CRDs.
 - **Component versions.**
   Prometheus Operator and its config reloader v0.94.2 → v0.95.2, Prometheus v3.15.1 → v3.16.0, Alertmanager v0.34.2 → v0.35.1, Grafana 13.3.0 → 13.3.2 (dashboard sidecar 2.14.1 → 2.14.3), node-exporter 1.12.1 → 1.13.1 and kube-webhook-certgen 1.11.0 → 1.11.1; kube-state-metrics stays on 2.20.0, so the dashboards' `kube_*` series do not change.

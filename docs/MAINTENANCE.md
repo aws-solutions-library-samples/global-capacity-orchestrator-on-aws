@@ -542,6 +542,9 @@ Bumping one of these charts moves its pins in `handler.py` or `charts.yaml` in t
 - `kueue`: `stored_version_migration.served_versions`, the versions every `kueue.x-k8s.io` CRD of the chart serves.
 
 Take each file from the upstream tag, check it is the chart's file byte for byte, and record its size and SHA-256 from the downloaded bytes (`curl -fsSL <url> | wc -c` and `| shasum -a 256`).
+The pins live only in `handler.py`, and the installer image carries the files: its build runs `bake_crd_bundles`, which downloads every bundle of `ALL_PINNED_CRD_BUNDLES` and runs the installer's checks on it, and the installer reads them from the image (`GCO_CRD_BUNDLE_DIR`) instead of GitHub.
+So a bump edits no other file: the next deploy rebuilds the image, because the asset hash covers `handler.py`, and a pin whose file cannot be downloaded or fails its checks fails that image build, not the installer on a cluster.
+A new pin tuple goes into `ALL_PINNED_CRD_BUNDLES` too; `tests/test_helm_installer_baked_crds.py` fails until it does.
 If a CRD stops serving a version the cluster has objects stored at, the bump also needs a stored-version migration first, as Kueue's.
 The load balancer controller's, KubeRay's and JobSet's CRDs carry no release marker (JobSet's controller-gen annotation can be shared by other releases), so their bundles set `match_live_schema`: release validation compares each live CRD's versions and every keyword of its schemas except descriptions with the pinned file.
 `tests/test_helm_installer_prometheus_crds.py`, `tests/test_helm_installer_jobset_crds.py` and `tests/test_helm_installer_lbc_kuberay_crds.py` fail while `charts.yaml` names another chart version than the pins.

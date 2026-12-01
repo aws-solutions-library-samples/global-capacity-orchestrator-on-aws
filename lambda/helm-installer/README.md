@@ -35,11 +35,15 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
    - Kubeflow Trainer's task does the same for the JobSet CRD of its bundled JobSet subchart, unless an override sets `jobset.install: false` for a cluster that runs its own JobSet.
    - KubeRay's task does the same for the RayCluster, RayJob, RayService and RayCronJob CRDs.
 
+   The CRD files are part of the installer's image, so the installer downloads none of them at run time (the charts still come from their Helm repositories).
+   The image build runs `bake_crd_bundles`, which downloads every file of `ALL_PINNED_CRD_BUNDLES`, retries a failed download (four attempts in all, 5, 10 and 20 seconds apart), checks the file's size, SHA-256, object and CRD counts and version annotation, and writes it to `/opt/gco-crds/<bundle name>.yaml`; a file that fails a check fails the build.
+   The image sets `GCO_CRD_BUNDLE_DIR=/opt/gco-crds`, and with it set the installer reads each file from there, runs the same checks again, and fails the task when a file is missing instead of downloading it.
+   Without `GCO_CRD_BUNDLE_DIR` (the unit tests, `validate_helm_charts.py`, local tooling), it downloads the files from their pinned URLs and runs the same checks.
    Release validation checks that the live CRDs of each enabled chart are present and Established, and that the Prometheus Operator CRDs carry the pinned `operator.prometheus.io/version`.
    The JobSet CRD names no JobSet release (its `controller-gen.kubebuilder.io/version` is checked, but other releases can share it), and the load balancer controller's `crds.yaml` and the Ray CRDs carry no release marker.
    For these, release validation also compares each live CRD's versions, with their served and storage flags, and every keyword of their schemas except descriptions (types, enum values, required fields, CEL rules, defaults, patterns and bounds) with the pinned file.
    Disabling a chart never deletes these CRDs.
-   A chart bump moves its pins in `handler.py` with it (see [MAINTENANCE.md](../../docs/MAINTENANCE.md#charts-whose-crds-the-installer-owns)); the installer tests fail while `charts.yaml` names another chart version, and `validate_helm_charts.py --mode online` fails while a pinned file differs from the one the chart bundles.
+   A chart bump moves its pins in `handler.py` with it (see [MAINTENANCE.md](../../docs/MAINTENANCE.md#charts-whose-crds-the-installer-owns)), and the next image build bakes the new files; the installer tests fail while `charts.yaml` names another chart version, and `validate_helm_charts.py --mode online` fails while a pinned file differs from the one the chart bundles.
    It also fails while any chart would install a CRD from a `crds/` directory the installer does not own.
 4. Applies post-Helm (CRD-dependent) manifests and registers the regional ALB.
 
@@ -68,6 +72,7 @@ Argo CD's cleanup stays in its release namespace and skips cluster-scoped types,
 ## Packaging
 
 Runs as a container Lambda (see `Dockerfile`). The image includes `helm` and `kubectl` binaries on x86_64.
+It also carries the pinned CRD files in `/opt/gco-crds`, which its build downloads and checks ([Create/Update](#createupdate)), so building the image needs HTTPS access to `github.com`, its release-asset storage and `raw.githubusercontent.com`.
 
 ## Charts (from `charts.yaml`)
 
@@ -126,6 +131,7 @@ In install order:
 |----------|----------|-------------|
 | `CLUSTER_NAME` | Yes | EKS cluster name |
 | `REGION` | Yes | AWS region |
+| `GCO_CRD_BUNDLE_DIR` | Set by the image | Directory of the pinned CRD files the image build bakes (`/opt/gco-crds`); unset, the installer downloads them |
 | `TEARDOWN_STATE_MACHINE_ARN` | Teardown provider only | Ordered uninstall state machine polled during stack deletion |
 | `INSTALL_STATE_MACHINE_ARN` | Teardown provider only | Background convergence state machine whose running executions are stopped and drained before teardown |
 
