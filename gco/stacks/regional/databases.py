@@ -249,12 +249,13 @@ class DatabasesMixin(RegionalStackBase):
         # finding cannot be satisfied at the instance. ``Validations.acknowledge``
         # is the API that feeds the validation report's suppression pass
         # (``Annotations.acknowledge_warning`` only silences the console
-        # annotation). Note: the current CDK implementation collects these
-        # acknowledgments app-wide per rule ID, so this quiets W9008
-        # everywhere — attaching it here records this cluster as the
-        # provenance in the report, and the five cdk-nag packs' own
-        # RDS storage-encryption rules remain scoped and would still fail
-        # a genuinely unencrypted instance elsewhere.
+        # annotation). CDK suppresses an acknowledged finding only on the
+        # construct the acknowledgment is made on and below it (aws-cdk-lib
+        # 2.278 core/lib/private/synthesis-validation.js, findClosestAck,
+        # walks the violating resource's construct path up to the root), so
+        # this covers the Aurora cluster's own member instances, and a W9008
+        # on any other DBInstance is still reported. The five cdk-nag packs'
+        # RDS storage-encryption rules are scoped the same way.
         Validations.of(self.aurora_cluster).acknowledge(
             Acknowledgment(
                 id="CloudFormation-Validate::W9008",
@@ -272,9 +273,9 @@ class DatabasesMixin(RegionalStackBase):
         # but not 17.10). The pin in constants.py is validated against the
         # authoritative source instead: the monthly dependency scan compares
         # it with live ``rds describe-db-engine-versions`` output, and the
-        # live release validation deploys it for real. Same app-wide
-        # collection caveat as W9008 above; the compensating controls are
-        # those live checks, which a stale spec enum cannot see.
+        # live release validation deploys it for real. Like W9008 above, the
+        # acknowledgment covers this cluster's subtree only; the compensating
+        # controls are those live checks, which a stale spec enum cannot see.
         Validations.of(self.aurora_cluster).acknowledge(
             Acknowledgment(
                 id="CloudFormation-Validate::E9006",

@@ -223,9 +223,13 @@ class EksClusterMixin(RegionalStackBase):
         # Cluster construct writes Resources: ["secrets"] itself for
         # secrets_encryption_key, and EKS cannot turn a cluster's secrets
         # encryption off once it is on, so a running deployment's template keeps
-        # the property. Like the W9008 acknowledgment in regional/databases.py,
-        # CDK collects this one app-wide per rule ID; the five cdk-nag packs are
-        # unaffected.
+        # the property. CDK suppresses an acknowledged finding only on the
+        # construct the acknowledgment is made on and below it (aws-cdk-lib
+        # 2.278 core/lib/private/synthesis-validation.js, findClosestAck,
+        # walks the violating resource's construct path up to the root), so
+        # this covers the cluster construct's subtree, not the app, like the
+        # W9008 acknowledgment in regional/databases.py. The five cdk-nag
+        # packs are unaffected.
         Validations.of(self.cluster).acknowledge(
             Acknowledgment(
                 id="CloudFormation-Validate::W9009",
