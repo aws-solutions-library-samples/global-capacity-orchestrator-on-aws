@@ -1069,16 +1069,16 @@ class TestPredicateToolReferences:
                 {"find_docs"},
                 False,
             ),
-            # Comparisons that name tools without being a substring test.
+            # != and not in select every other tool, so they name none.
             (
                 "any(r.get('tool_name') != 'find_docs' for r in obs['tool_results'])",
-                {"find_docs"},
-                False,
+                set(),
+                True,
             ),
             (
                 "any(r.get('tool_name') not in ('find_docs',) for r in obs['tool_results'])",
-                {"find_docs"},
-                False,
+                set(),
+                True,
             ),
             # A substring test also holds for other tool names ('find', 'docs'),
             # a list is never equal to a name, and ordering names no tool.
@@ -1157,8 +1157,71 @@ class TestPredicateToolReferences:
             (
                 "any(r.get('tool_name') != 'find_docs' and any(v for k, v in r.items())"
                 " for r in obs['tool_results'])",
+                set(),
+                True,
+            ),
+            # A pin holds only over the observation's own tool_results: over a
+            # list the predicate builds, a dict can claim an allowlisted name
+            # and carry another tool's result.
+            (
+                "any(r.get('tool_name') == 'find_docs' and r[k][j] == 'forbidden'"
+                " for r in [{'tool_name': 'find_docs', 'inner': obs['tool_results'][1]}]"
+                " for k in ['inner'] for j in ['tool_' + 'name'])",
                 {"find_docs"},
                 True,
+            ),
+            (
+                "any(r[k][j] == 'forbidden'"
+                " for r in [{'tool_name': 'find_docs', 'inner': obs['tool_results'][1]}]"
+                " if r.get('tool_name') == 'find_docs'"
+                " for k in ['inner'] for j in ['tool_' + 'name'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs.get('tool_results', [{'tool_name': 'find_docs'}]))",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for (r) in obs['tool_results'] + [])",
+                {"find_docs"},
+                True,
+            ),
+            # The observation's list, however it is read, is accepted.
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs.get('tool_results'))",
+                {"find_docs"},
+                False,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs.get('tool_results', []))",
+                {"find_docs"},
+                False,
+            ),
+            # A bound pair is not a bare name, and obs.get needs its key first.
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r, s in obs['tool_results'])",
+                {"find_docs"},
+                True,
+            ),
+            (
+                "any(r.get('tool_name') == 'find_docs' and any(v for k, v in r.items())"
+                " for r in obs.get(default=[]))",
+                {"find_docs"},
+                True,
+            ),
+            # Scanning field values never reads a field by a computed name.
+            (
+                "any(r.get('_status') == 'ok' and any('inference' in v.lower()"
+                " for v in r.values()) for r in obs['tool_results'])",
+                set(),
+                False,
             ),
             (
                 "any(r.get('tool_name') in 'find_docs' and any(v for k, v in r.items())"

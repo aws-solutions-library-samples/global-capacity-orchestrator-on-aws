@@ -835,20 +835,21 @@ def _literal_string_options(node: ast.AST) -> tuple[set[str], bool]:
 
 
 def _compared_tool_names(operator: ast.cmpop, other: ast.AST, *, accessor_first: bool) -> set[str]:
-    """Return the literal tool names one tool-name comparison names, if any.
+    """Return the literal tool names one tool-name comparison selects, if any.
 
-    ``==`` and ``!=`` name the string on the other side. ``in`` and
-    ``not in`` with the accessor first name the strings of a literal list,
-    tuple or set. Every other comparison names none: ``in 'text'`` and
-    ``'text' in accessor`` are substring tests that also hold for other tool
-    names, ``== ['a']`` never holds, and ordering compares no names.
+    ``==`` selects the string on the other side, and ``in`` with the accessor
+    first the strings of a literal list, tuple or set. Every other comparison
+    selects none of its literals: ``!=`` and ``not in`` select every other
+    tool, ``in 'text'`` and ``'text' in accessor`` are substring tests that
+    also hold for other tool names, ``== ['a']`` never holds, and ordering
+    compares no names. The read is then unanalyzable, as for the pin check.
     """
-    if isinstance(operator, (ast.Eq, ast.NotEq)):
+    if isinstance(operator, ast.Eq):
         if isinstance(other, ast.Constant) and isinstance(other.value, str):
             return {other.value}
         return set()
     if (
-        isinstance(operator, (ast.In, ast.NotIn))
+        isinstance(operator, ast.In)
         and accessor_first
         and isinstance(other, (ast.List, ast.Tuple, ast.Set))
     ):
@@ -913,6 +914,41 @@ def _is_tool_name_pin(node: ast.AST, name: str) -> bool:
     return _literal_string_options(right)[1]
 
 
+def _is_tool_results_reference(node: ast.AST) -> bool:
+    """Return whether ``node`` is the observation's ``tool_results`` list itself.
+
+    ``obs['tool_results']``, or ``obs.get('tool_results')`` with no default or
+    an empty literal list or tuple as the default (the predicate grammar
+    refuses ``obs.tool_results``; the autofix rewrites it to the subscript). A
+    list the predicate builds, or a default it fills, could hold any dict.
+    """
+    if isinstance(node, ast.Subscript):
+        return (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "obs"
+            and isinstance(node.slice, ast.Constant)
+            and node.slice.value == "tool_results"
+        )
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "obs"
+        and node.func.attr == "get"
+        and not node.keywords
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "tool_results"
+    ):
+        return False
+    defaults = node.args[1:]
+    return not defaults or (
+        len(defaults) == 1
+        and isinstance(defaults[0], (ast.List, ast.Tuple))
+        and not defaults[0].elts
+    )
+
+
 def _condition_pins(condition: ast.AST, name: str) -> bool:
     """Return whether a comprehension filter passes only for pinned results."""
     if isinstance(condition, ast.BoolOp) and isinstance(condition.op, ast.And):
@@ -925,6 +961,7 @@ def _reads_only_pinned_result(
     receiver: ast.AST,
     parents: Mapping[int, ast.AST],
     bindings: Mapping[str, int],
+    binders: Mapping[str, ast.comprehension],
 ) -> bool:
     """Return whether a dynamic read can only see results of literal tools.
 
@@ -933,12 +970,23 @@ def _reads_only_pinned_result(
     read only after a literal tool-name pin on the same comprehension
     variable held: an earlier operand of the same ``and`` chain, or a filter
     (``if``) of the generator that binds the variable when the read sits in
-    the comprehension's element. The variable must be bound exactly once
-    in the expression, so no inner comprehension shadows it. The pinned tool
-    names are collected and allowlist-checked like any other reference.
+    the comprehension's element. The variable must be bound
+    exactly once in the expression, so no inner comprehension shadows it, and
+    by a generator that iterates the observation's ``tool_results`` itself
+    with the bare name as its target: over a list the predicate builds, a dict
+    claiming an allowlisted ``tool_name`` could carry another tool's result.
+    The pinned tool names are collected and allowlist-checked like any other
+    reference.
     """
     name = _receiver_root_name(receiver)
     if name is None or bindings.get(name) != 1:
+        return False
+    binder = binders.get(name)
+    if (
+        binder is None
+        or not isinstance(binder.target, ast.Name)
+        or not _is_tool_results_reference(binder.iter)
+    ):
         return False
     child = node
     parent = parents.get(id(child))
@@ -948,17 +996,17 @@ def _reads_only_pinned_result(
             if any(_is_tool_name_pin(value, name) for value in parent.values[:index]):
                 return True
         elif isinstance(parent, _COMPREHENSION_NODES):
-            binders = [
+            binding_generators = [
                 generator
                 for generator in parent.generators
                 if name in _target_names(generator.target)
             ]
-            if binders:
+            if binding_generators:
                 # The element runs only for bindings that pass every filter;
                 # a read inside a generator clause gets no such guarantee.
                 return all(child is not generator for generator in parent.generators) and any(
                     _condition_pins(condition, name)
-                    for generator in binders
+                    for generator in binding_generators
                     for condition in generator.ifs
                 )
         child = parent
@@ -970,12 +1018,16 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
     """Return explicit tool IDs and whether any tool-name read is unanalyzable.
 
     A tool-name accessor is accepted only when it is a direct comparison
-    operand that names literal tools: ``==`` or ``!=`` a literal string, or
-    ``in`` or ``not in`` a literal list, tuple or set of strings
-    (:func:`_compared_tool_names`). Substring tests, wrappers, computed keys,
-    starred ``get`` arguments, dictionary enumeration, and other dynamic reads
-    from ``tool_results`` fail closed because the analyzer cannot prove that
-    their resulting tool IDs stay inside the caller's allowlist.
+    operand that selects literal tools: ``==`` a literal string, or ``in`` a
+    literal list, tuple or set of strings (:func:`_compared_tool_names`).
+    ``!=``, ``not in``, substring tests, wrappers, computed keys, starred
+    ``get`` arguments, ``.items()`` outside a pin on the real ``tool_results``,
+    and other dynamic reads fail closed because the analyzer cannot prove
+    that their resulting tool IDs stay inside the caller's allowlist. Content
+    scans that never read a field by a computed name (``r.values()``,
+    ``str(r)``) stay accepted, as captured models write them: ``tool_results``
+    holds only the allowlisted tools' results, so such a scan cannot select
+    another tool's result.
     """
     expression = criterion.get("expression")
     if not isinstance(expression, str):
@@ -1040,6 +1092,13 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
             if isinstance(node, ast.comprehension)
             for name in _target_names(node.target)
         )
+        # The generator that binds each name; only names bound once are used.
+        binders = {
+            name: node
+            for node in nodes
+            if isinstance(node, ast.comprehension)
+            for name in _target_names(node.target)
+        }
         for node in nodes:
             receiver: ast.AST | None = None
             if (
@@ -1063,7 +1122,7 @@ def _predicate_tool_references(criterion: Mapping[str, Any]) -> tuple[set[str], 
             ):
                 receiver = node.value
             if receiver is not None and not _reads_only_pinned_result(
-                node, receiver, parents, bindings
+                node, receiver, parents, bindings, binders
             ):
                 has_dynamic_tool_result_access = True
 
