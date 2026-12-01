@@ -72,6 +72,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Errors the CLI's Python modules raise](#errors-the-clis-python-modules-raise)
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
+  - [Service access logs show the path as sent](#service-access-logs-show-the-path-as-sent)
 
 ## How an upgrade works
 
@@ -1996,3 +1997,12 @@ Since v9.0.0.
   `SKIP=ruff` no longer skips the linter: skip it for one commit with
   `SKIP=ruff-check git commit ...`, and run it alone with
   `pre-commit run ruff-check`. CI runs ruff directly and is unaffected.
+
+### Service access logs show the path as sent
+
+Since the release after v9.5.0.
+
+- **The access-log line of each request shows its path as the client sent it.**
+  The health monitor, manifest processor, cost monitor and inference proxy APIs run on uvicorn 0.55.0, which logs the raw request target: `GET /one%2Ftwo` is logged as `/one%2Ftwo`, where earlier releases logged `/one/two`.
+  A log query or metric filter that matches a decoded path in those services' logs needs the encoded form.
+  The requests themselves are handled exactly as before.
