@@ -8,7 +8,7 @@
 # to enable Slurm, set "helm": { "slurm": { "enabled": true } } in cdk.json.
 # The cdk.json setting always takes precedence over the value here.
 #
-# Last updated: 2026-11-01
+# Last updated: 2026-11-30
 # Version check sources:
 #   - KEDA: https://artifacthub.io/packages/helm/kedacore/keda
 #   - OpenCost: https://github.com/opencost/opencost-helm-chart/releases
@@ -43,7 +43,7 @@ charts:
     # that under the older v1.5.0 CRD bundle). Bump this version only in
     # lockstep with PINNED_GATEWAY_CRD_BUNDLES in
     # lambda/helm-installer/handler.py.
-    version: "3.6.2"
+    version: "3.7.0"
     namespace: kube-system
     create_namespace: false
     wait: true
@@ -112,7 +112,7 @@ charts:
     repo_name: kedacore
     repo_url: https://kedacore.github.io/charts
     chart: keda
-    version: "2.21.0"
+    version: "2.21.1"
     namespace: keda
     create_namespace: true
     values:
@@ -230,7 +230,7 @@ charts:
     repo_name: volcano-sh
     repo_url: https://volcano-sh.github.io/helm-charts
     chart: volcano
-    version: "1.16.0"
+    version: "1.16.1"
     namespace: volcano-system
     create_namespace: true
     # Per-chart readiness gate (honored by handler.install_chart):
@@ -261,7 +261,7 @@ charts:
         # for UPDATE, which a v1.15 webhook manager rejects, so no Volcano Job
         # got its pods). .github/scripts/validate_helm_charts.py fails CI when
         # they differ. Bump both together; the next deploy mirrors the new tag.
-        image_tag_version: "v1.16.0"
+        image_tag_version: "v1.16.1"
         controller_podAnnotations:
           karpenter.sh/do-not-disrupt: "true"
         scheduler_podAnnotations:
@@ -292,14 +292,14 @@ charts:
     repo_name: kuberay
     repo_url: https://ray-project.github.io/kuberay-helm
     chart: kuberay-operator
-    version: "1.7.1"
+    version: "1.8.0"
     namespace: ray-system
     create_namespace: true
     values:
       # Use Quay.io images (official KubeRay images)
       image:
         repository: quay.io/kuberay/operator
-        tag: v1.7.1
+        tag: v1.8.0
       # Resource configuration
       resources:
         requests:
@@ -947,7 +947,7 @@ charts:
     repo_name: opencost
     repo_url: https://opencost.github.io/opencost-helm-chart
     chart: opencost
-    version: "2.5.33"
+    version: "2.5.35"
     namespace: monitoring
     create_namespace: false
     wait: false
@@ -1055,7 +1055,7 @@ charts:
     repo_name: mlflow-oci
     repo_url: oci://ghcr.io/mlflow/charts
     chart: mlflow
-    version: "3.17.2"
+    version: "3.18.0"
     namespace: monitoring
     create_namespace: false
     use_oci: true
@@ -1073,7 +1073,7 @@ charts:
         # to v<appVersion>-full) so the monthly deps-drift report covers
         # it. -full carries the server extras (SQLAlchemy backend, boto3
         # for the S3 artifact proxy) the tracking server needs.
-        tag: "v3.17.2-full"
+        tag: "v3.18.0-full"
       # SQLite run-metadata store on the chart's own gp3 PVC (first-class
       # storage support; mounted at /mlflow). The claim size is a
       # deployment token (cluster_observability.mlflow.persistence_size).
@@ -1215,7 +1215,7 @@ charts:
     repo_name: kubeflow-oci
     repo_url: oci://ghcr.io/kubeflow/charts
     chart: kubeflow-trainer
-    version: "2.3.0"
+    version: "2.4.0"
     namespace: kubeflow-trainer
     create_namespace: true
     use_oci: true
@@ -1276,7 +1276,7 @@ charts:
         # chart (post-helm-kubeflow-trainer-runtimes.yaml) — the extraction
         # side is CI-enforced by the trainer runtime lockstep in
         # .github/scripts/validate_helm_charts.py.
-        tag: "v2.3.0"
+        tag: "v2.4.0"
       manager:
         replicas: 1
         # Never voluntarily consolidate the training control plane.
@@ -1319,7 +1319,7 @@ charts:
     repo_name: argo
     repo_url: https://argoproj.github.io/argo-helm
     chart: argo-cd
-    version: "10.11.6"
+    version: "10.20.2"
     namespace: argocd
     create_namespace: true
     wait: true
@@ -1423,7 +1423,7 @@ charts:
     repo_name: crossplane-stable
     repo_url: https://charts.crossplane.io/stable
     chart: crossplane
-    version: "2.4.3"
+    version: "2.5.0"
     namespace: crossplane-system
     create_namespace: true
     wait: true
@@ -1462,7 +1462,7 @@ charts:
     repo_name: crossview
     repo_url: https://crossplane-contrib.github.io/crossview
     chart: crossview
-    version: "4.7.0"
+    version: "4.8.0"
     namespace: crossplane-system
     create_namespace: false
     wait: true
@@ -1470,7 +1470,7 @@ charts:
     values:
       image:
         repository: ghcr.io/crossplane-contrib/crossview
-        tag: "v4.7.0"
+        tag: "v4.8.0"
         pullPolicy: IfNotPresent
       app:
         replicas: 1
@@ -1521,7 +1521,7 @@ charts:
     repo_name: nvdp
     repo_url: https://nvidia.github.io/k8s-device-plugin
     chart: nvidia-device-plugin
-    version: "0.20.1"
+    version: "0.20.2"
     namespace: kube-system
     create_namespace: false
     values:

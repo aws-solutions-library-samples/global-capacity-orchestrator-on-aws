@@ -42,7 +42,7 @@ The operator watches all namespaces for Ray custom resources.
 
 ### Version Compatibility
 
-KubeRay 1.7.x supports current Ray releases. GCO's examples run `rayproject/ray:2.59.0`; keep
+KubeRay 1.8.x supports current Ray releases. GCO's examples run `rayproject/ray:2.60.1`; keep
 `spec.rayVersion` and every head/worker image tag on the same release when upgrading.
 
 See the [KubeRay upgrade guide](https://docs.ray.io/en/latest/cluster/kubernetes/user-guides/upgrade-guide.html) for compatibility details and known-bad Ray release ranges.
@@ -60,7 +60,7 @@ metadata:
   name: my-cluster
   namespace: gco-jobs
 spec:
-  rayVersion: '2.59.0'
+  rayVersion: '2.60.1'
   headGroupSpec:
     rayStartParams:
       dashboard-host: '0.0.0.0'
@@ -69,7 +69,7 @@ spec:
       spec:
         containers:
         - name: ray-head
-          image: rayproject/ray:2.59.0
+          image: rayproject/ray:2.60.1
           resources:
             requests:
               cpu: "2"
@@ -88,7 +88,7 @@ spec:
       spec:
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.59.0
+          image: rayproject/ray:2.60.1
           resources:
             requests:
               cpu: "2"
@@ -106,7 +106,7 @@ spec:
       spec:
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.59.0
+          image: rayproject/ray:2.60.1
           resources:
             requests:
               cpu: "4"
@@ -208,7 +208,7 @@ workerGroupSpecs:
     spec:
       containers:
       - name: ray-worker
-        image: rayproject/ray:2.59.0
+        image: rayproject/ray:2.60.1
         resources:
           requests:
             cpu: "4"

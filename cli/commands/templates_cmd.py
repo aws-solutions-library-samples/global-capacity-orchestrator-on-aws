@@ -136,7 +136,7 @@ def templates_create(
     \b
     Examples:
         gco templates create job.yaml --name gpu-template -d "GPU training template"
-        gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime -p gpus=4
+        gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime -p gpus=4
     """
     import yaml
 

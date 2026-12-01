@@ -26,7 +26,7 @@ metadata:
   namespace: gco-jobs
 spec:
   # Keep in step with the rayproject/ray image tag below.
-  rayVersion: '2.59.0'
+  rayVersion: '2.60.1'
 
   # Head node configuration
   headGroupSpec:
@@ -43,7 +43,7 @@ spec:
           fsGroup: 1000
         containers:
         - name: ray-head
-          image: rayproject/ray:2.59.0
+          image: rayproject/ray:2.60.1
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false  # Ray needs to write to /tmp
@@ -89,7 +89,7 @@ spec:
           fsGroup: 1000
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.59.0
+          image: rayproject/ray:2.60.1
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false  # Ray needs to write to /tmp

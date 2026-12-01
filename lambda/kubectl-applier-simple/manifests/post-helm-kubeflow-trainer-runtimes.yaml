@@ -11,7 +11,7 @@
 # chart and fails when this file, the example image, the doc snippet, or
 # the runtime spec drift from what the chart ships.
 #
-# Extracted from chart kubeflow-trainer 2.3.0
+# Extracted from chart kubeflow-trainer 2.4.0
 # (helm template --set runtimes.torchDistributed.enabled=true), minus the
 # Helm bookkeeping labels and with exactly three GCO additions to the pod
 # template (all mirrored in _apply_documented_runtime_deviations in
@@ -75,6 +75,6 @@ spec:
                     kubernetes.io/arch: amd64
                   containers:
                     - name: node
-                      image: pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime
+                      image: pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime
                       securityContext:
                         allowPrivilegeEscalation: false
