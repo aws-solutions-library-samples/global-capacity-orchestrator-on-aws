@@ -973,9 +973,10 @@ is_full_git_commit_sha() {
 
 # extract_emr_versions <file>
 #
-# Extracts the pinned EMR Serverless release label from the constants module.
-# Prints the label (e.g. ``emr-7.13.0``) on a single line. Falls back to
-# reading constants.py directly if the module can't be imported.
+# Extracts the pinned EMR Serverless release label from the constants module
+# (``EMR_SERVERLESS_RELEASE_LABEL`` in gco/stacks/constants.py) and prints
+# it on a single line. Falls back to reading constants.py directly if the
+# module can't be imported.
 extract_emr_versions() {
   local file="${1:-gco/stacks/constants.py}"
   python3 -c "
@@ -1005,7 +1006,7 @@ except ImportError:
 # labels and the AWS CLI does not paginate it on its own, so a single call
 # sees the first page only. And EMR Serverless' current major line is not
 # named ``emr-8.x.y``: it is the "AWS runtime for Apache Spark" line,
-# ``emr-spark-8.x.y`` (``emr-spark-8.0.0`` GA, then ``emr-spark-8.1.0``),
+# ``emr-spark-8.x.y`` (generally available since ``emr-spark-8.0.0``),
 # and the service lists those labels *after* every classic ``emr-N.x.y``
 # label — on the last page. The one-page, ``^emr-N.N.N$`` scan that this
 # replaces therefore reported the ``emr-7.14.0`` pin as up to date while a
@@ -1027,14 +1028,14 @@ list_emr_release_labels() {
   done
 }
 
-#: A GA EMR release label in either family: ``emr-7.14.0`` or ``emr-spark-8.1.0``.
+#: A GA EMR release label in either family: ``emr-N.N.N`` or ``emr-spark-N.N.N``.
 #: Preview, beta and release-candidate labels carry a suffix and do not match.
 EMR_RELEASE_LABEL_RE='^emr-(spark-)?[0-9]+\.[0-9]+\.[0-9]+$'
 
 # emr_label_version <label>
 #
 # The numeric version of a release label in either family:
-# ``emr-7.14.0`` -> ``7.14.0``, ``emr-spark-8.1.0`` -> ``8.1.0``.
+# ``emr-7.14.0`` -> ``7.14.0``, ``emr-spark-8.0.0`` -> ``8.0.0``.
 emr_label_version() {
   local version="${1#emr-}"
   echo "${version#spark-}"
@@ -1046,7 +1047,7 @@ emr_label_version() {
 # highest version among the GA labels of both families — restricted to the
 # given major line when <major> is given. Prints nothing when no label
 # qualifies. Ordering is by version, not by label text, so
-# ``emr-spark-8.1.0`` ranks above ``emr-7.14.0`` even though ``sort -V`` on
+# ``emr-spark-8.0.0`` ranks above ``emr-7.14.0`` even though ``sort -V`` on
 # the labels themselves would put every ``emr-spark-`` label first.
 newest_emr_label() {
   local major="${1:-}" label version

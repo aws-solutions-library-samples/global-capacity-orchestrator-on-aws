@@ -1093,7 +1093,7 @@ VALKEY_COUNT="$(wc -l < "$VALKEY_RESULTS" 2>/dev/null | tr -d ' ')"
 #
 # AWS CLI note: the `list-release-labels` subcommand lives on the classic
 # `aws emr` service, not on `aws emr-serverless`. Classic EMR and EMR
-# Serverless share the same release-label namespace (e.g. emr-7.13.0),
+# Serverless share the same release-label namespace,
 # so calling the classic service returns the labels usable by Serverless
 # applications. The IAM action is ``elasticmapreduce:ListReleaseLabels``
 # (which is what the OIDC policy grants) and is shared between the two
@@ -1101,7 +1101,7 @@ VALKEY_COUNT="$(wc -l < "$VALKEY_RESULTS" 2>/dev/null | tr -d ' ')"
 #
 # Two label families are in play. The classic line is ``emr-N.x.y``; the
 # current major line is the "AWS runtime for Apache Spark", ``emr-spark-N.x.y``
-# (``emr-spark-8.0.0`` GA, then ``emr-spark-8.1.0``), which the service lists
+# (generally available since ``emr-spark-8.0.0``), which the service lists
 # on the *last* page of a paged response. ``list_emr_release_labels`` follows
 # every page and ``newest_emr_label`` ranks by version across both families,
 # so a newer patch in the pinned line and a newer major in either family are
@@ -1125,7 +1125,8 @@ else
   else
     while read -r current_label; do
       [ -z "$current_label" ] && continue
-      # current_label is "emr-7.14.0" or "emr-spark-8.1.0". Within the pinned
+      # current_label is EMR_SERVERLESS_RELEASE_LABEL, in either family
+      # (emr-N.x.y or emr-spark-N.x.y). Within the pinned
       # major line, the newest GA label is a routine bump; the newest GA label
       # across both families is the new-major signal. Preview, beta and
       # release-candidate labels carry a suffix and never qualify.
@@ -1155,7 +1156,7 @@ else
       elif [ "$current_label" != "$latest_any" ] \
            && [ "$(compare_semver "$current_version" "$(emr_label_version "$latest_any")")" = "newer" ]; then
         # No newer release in the pinned major line, but a newer major exists
-        # (today that is the emr-spark-8.x.y family).
+        # in either family.
         echo "  - emr-serverless: ${current_label} -> ${latest_any} (new major available)"
         echo "emr-serverless|${current_label}|${latest_any}" >> "$EMR_RESULTS"
       fi
