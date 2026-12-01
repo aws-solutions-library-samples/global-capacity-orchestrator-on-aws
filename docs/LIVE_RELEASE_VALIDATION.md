@@ -184,7 +184,7 @@ export RUN_ID="local-$(date -u +%Y%m%dT%H%M%SZ)-${EXPECTED_SHA:0:12}"
 export REPORT_DIR="$HOME/gco-live-release-validation-reports/$RUN_ID"
 # Operator-verified immutable runtime inputs. Both adapters are mandatory;
 # each model revision is the full 40-hex Hugging Face commit, not a branch/tag.
-# The vLLM model must serve /v1/systemone (a Qwen3 model such as Qwen/Qwen3-0.6B).
+# The vLLM model must serve /v1/systemone and /v1/decisions (a Qwen3 model such as Qwen/Qwen3-0.6B).
 export INFERENCE_REGION="us-east-1"
 export INFERENCE_VLLM_IMAGE="registry.example/vllm@sha256:<64-lowercase-hex-digest>"
 export INFERENCE_VLLM_MODEL_ID="publisher/qwen3-vllm-model"
@@ -227,8 +227,12 @@ vLLM must expose the configured model through `/v1/models`; SGLang `/server_info
 Each generation response must match only its selected framework schema: vLLM is driven through its OpenAI-compatible `/v1/completions`, SGLang through its native `/generate`, and Triton through KServe v2 `/v2/models/identity/infer`, whose output tensor must echo the request tensor exactly, so a response that only satisfies one shape cannot pass for another.
 Every vLLM scenario starts the server with `--logprobs-mode raw_logprobs`, and after its completion the vLLM baseline also calls the structured decisions API (`gco inference invoke --path /v1/systemone`, vLLM v0.32.0+) with one `choice`, one `noul` and one `score` question over a fixed state:
 each answer must carry its type, an in-range value, label probabilities over exactly the asked labels that sum to one, a confidence and a `label_mass` diagnostic, and the unambiguous `choice` and `noul` answers must be the expected ones.
-That proves the authenticated inference proxy forwards the path and the pinned image serves it, so the vLLM model must be one vLLM registers a structured-decision read strategy for (a Qwen3 or Qwen3.5 model such as `Qwen/Qwen3-0.6B`, `LiquidAI/d1-*`, or `Cloudflare/clef-omni`); settings validation refuses any other model id before anything deploys.
-The evidence is the endpoint's `structured_decision` record and the action's `structured_decisions` counter.
+Right after it, the same leg asks the same three questions about the same state through vLLM's implementation of OpenAI's Decisions API (`gco inference invoke --path /v1/decisions`, vLLM v0.33.0+), as one `choice`, one `predicate` and one `score` question.
+That response is `model`, `answers` and `usage`, with no `object` field: it must name the requested model and answer in question order with each question's name and type.
+The predicate must carry a probability; the choice and the score must carry probabilities over exactly the supplied values or levels that sum to one and a confidence, with the choice among its values and the score on its scale; the usage block must count the reads' tokens; and the `choice` and `predicate` answers must again be the expected ones.
+That proves the authenticated inference proxy forwards both paths and the pinned image serves them, so the vLLM model must be one both APIs serve (a Qwen3 or Qwen3.5 model such as `Qwen/Qwen3-0.6B`, or `LiquidAI/d1-*`); settings validation refuses any other model id before anything deploys.
+`Cloudflare/clef-omni` is refused too: it answers `/v1/systemone`, but vLLM serves `/v1/decisions` only for models it generates with, and Clef-Omni is a token classification model.
+The evidence is the endpoint's `structured_decision` and `decisions` records and the action's `structured_decisions` and `decisions` counters.
 The store scenario deploys the vLLM image with `--mooncake-mode store --mooncake-protocol tcp --mooncake-cold-tier`: its `running` state additionally requires the monitor to report the shared `mooncake-master` Ready and the cold tier active on the own-Region general-purpose bucket (the regional-bucket discovery grant and its rendering),
 and after the first invocation the leg runs `configure-store --local-buffer-size` and requires the role Deployment to roll onto a new `gco.io/mooncake-config-digest` with the rollout complete, the endpoint promoted back to `running`, and a second invocation answered by the rolled pod.
 The Triton scenario first uploads its generated repository with `gco models upload` under a run-owned name, resolves the registry URI with `gco models uri`, deploys with `--model-source`,
@@ -237,10 +241,10 @@ Cleanup binds both the nonce and immutable endpoint lifecycle, inventories Deplo
 A cleaned pre-invocation resume re-proves absence, archives that closed lifecycle, and rotates to a new incarnation before redeploying.
 Invocation intent and outcome are checkpointed as a non-replay journal: a durable success is parsed into evidence without another request, while a started/ambiguous/failed outcome fails closed and proceeds to cleanup.
 An invoked incarnation is never recreated or reinvoked.
-A run resumed after an invocation still owes the leg's later steps (the structured decision, the store reconfiguration, the restart audit):
+A run resumed after an invocation still owes the leg's later steps (the two decision requests, the store reconfiguration, the restart audit):
 it runs the ones not yet proven on the endpoint that served the invocation, and fails the leg instead when that endpoint is gone or its cleanup has started, when a step after the invocation had failed, or when the store reconfiguration stopped part-way, because its rollout proof needs the digest observed before the change.
 All six endpoint cleanups are attempted before an error returns.
-The action then passes only if every counter it reports covers the whole matrix: each endpoint validated, invoked, probed for its model and restart-audited clean; every structured decision, registry upload and removal, store cold tier and store reconfiguration proven; the shared proxy's autoscaling verified; and every endpoint proven absent.
+The action then passes only if every counter it reports covers the whole matrix: each endpoint validated, invoked, probed for its model and restart-audited clean; every structured decision and Decisions API answer, registry upload and removal, store cold tier and store reconfiguration proven; the shared proxy's autoscaling verified; and every endpoint proven absent.
 A shortfall is named in the error and kept as `contract_shortfalls` in the checkpoint.
 While an endpoint waits for its DDB `running` state, Kubernetes readiness, or a healthy backend, the checkpoint records what its pods are doing: every five minutes and again when the wait times out, a bounded workload snapshot (`workload_diagnostics`, last eight) captures each pod's phase, scheduling conditions, per-container state and restart count,
 the last 40 lines of a restarting or unready container's current and previous output, the endpoint's recent events, and the node's instance type, GPU name and family, and the timeout error itself ends with a one-line summary of that snapshot — so a crash-looping server is named in the private log and checkpoint instead of surfacing only as a 30-minute timeout.
