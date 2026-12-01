@@ -510,6 +510,10 @@ To act on the report:
 5. Run the affected checks and open a PR; CI independently audits both npm
    graphs and rejects lock, runtime, or dependency-management drift.
 
+**Python 3.15 is held (2026-12).**
+The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14; every other compiled package in the lock has 3.15 wheels at its latest release.
+`.python-version`, `LAMBDA_PYTHON_RUNTIME` and the `python:3.14.x-slim` images stay on 3.14 until a `cel-expr-python` release ships 3.15 wheels.
+
 Python dependencies are intentionally not tracked by [Dependabot](https://docs.github.com/en/code-security/dependabot) — they are
 pinned through `requirements-lock.txt` with `pip-compile` and reviewed
 deliberately. GitHub Actions, Docker base images, both repository-owned npm
