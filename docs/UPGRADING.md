@@ -74,6 +74,10 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
   - [Service access logs show the path as sent](#service-access-logs-show-the-path-as-sent)
+  - [CloudWatch Observability add-on 8](#cloudwatch-observability-add-on-8)
+  - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
+  - [HyperPod on EKS 1.37](#hyperpod-on-eks-137)
+  - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
 
 ## How an upgrade works
 
@@ -2020,3 +2024,60 @@ Since the release after v9.5.0.
   The health monitor, manifest processor, cost monitor and inference proxy APIs run on uvicorn 0.55.0, which logs the raw request target: `GET /one%2Ftwo` is logged as `/one%2Ftwo`, where earlier releases logged `/one/two`.
   A log query or metric filter that matches a decoded path in those services' logs needs the encoded form.
   The requests themselves are handled exactly as before.
+
+### CloudWatch Observability add-on 8
+
+Since the release after v9.5.0.
+
+The regional stacks move the `amazon-cloudwatch-observability` EKS add-on from v7.0.0-eksbuild.1 to v8.0.1-eksbuild.1, and EKS updates it in place on the next deploy.
+Nothing GCO configures on the add-on moved: the v8.0.1 configuration schema keeps every key the stack writes and only adds new ones.
+The add-on's [upgrade guide](https://github.com/aws-observability/helm-charts/blob/main/charts/amazon-cloudwatch-observability/UPGRADING.md#upgrading-to-800) lists what changes on a running cluster:
+
+- **The node agent serves OTLP on every node.**
+  The `cloudwatch-agent` DaemonSet now listens on host ports 4317 (gRPC) and 4318 (HTTP), with profiles and span metrics on, so a pod can send metrics, traces, logs and profiles to CloudWatch through the agent's role.
+  GCO's services do not use it; they export spans straight to X-Ray ([MONITORING.md → How spans reach X-Ray](MONITORING.md#how-spans-reach-x-ray)).
+  A collector of your own that holds either host port leaves its pod or the agent's Pending.
+  To turn the endpoint off, add `"otlp": {"enabled": False}` to the add-on's `configuration_values` in `gco/stacks/regional/eks_addons.py`.
+- **Target Allocator selectors are label selectors.**
+  This affects only `AmazonCloudWatchAgent` resources you create yourself with `serviceMonitorSelector` or `podMonitorSelector`; GCO creates none.
+  Move their labels under `matchLabels` right after the upgrade, as the guide describes.
+- **No CRD update Job.**
+  The chart's new pre-upgrade hook Job, which pulls `registry.k8s.io/kubectl`, runs only for Helm installs; the EKS add-on applies its CRDs itself.
+
+### VPC CNI 1.23.3 on the HyperPod nodes
+
+Since the release after v9.5.0.
+
+With `hyperpod.enabled`, the `vpc-cni` add-on moves from v1.23.2-eksbuild.8 to v1.23.3-eksbuild.2, and its `aws-node` DaemonSet on the HyperPod nodes rolls once.
+
+- **More pods per HyperPod node.**
+  v1.23.3 with an updated HyperPod AMI turns on [dynamic ENI attachment](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-dynamic-eni-attachment.html), which raises the pods a node can hold (51 on `ml.p5.48xlarge`, for example); a node on an older AMI keeps the one-ENI limit.
+- **A known issue for pods with fixed names.**
+  On a node that ran pods before the upgrade, a pod that reuses an earlier pod's name (a StatefulSet pod, for example) can fail sandbox creation with `hostVeth ... already exists and its peer is not in netns ..., refusing to delete it` ([aws/amazon-vpc-cni-k8s#3990](https://github.com/aws/amazon-vpc-cni-k8s/issues/3990), open on 2026-12-01; the fix is merged upstream and not yet released).
+  The pods GCO runs on the HyperPod nodes have generated names.
+  If a pod of your own stays in `ContainerCreating` with that event, reboot or replace its HyperPod node; a node that starts on v1.23.3 is not affected.
+
+### HyperPod on EKS 1.37
+
+Since the release after v9.5.0.
+
+The HyperPod preflight's `kubernetes-version` check now accepts EKS 1.37, `cdk.json`'s minor: `HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` moves from 1.36 to 1.37, since SageMaker HyperPod supports 1.31 through 1.37 ([EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html)).
+
+- **New HyperPod Regions can take `cdk.json`'s minor.**
+  A Region that turns HyperPod on no longer needs `kubernetes_version` held at 1.36 before its first deploy.
+- **A running HyperPod Region on 1.36 stays there until you raise `kubernetes_version`.**
+  The deploy then upgrades its EKS cluster to 1.37 in place before it updates HyperPod (one minor per deploy, see [HYPERPOD.md → Enabling it](HYPERPOD.md#enabling-it)), and the HyperPod nodes keep their 1.36 AMI until you [update the cluster's software](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-operate-cli-command-update-cluster-software.html).
+
+### EMR Serverless `emr-spark-8.2.0`
+
+Since the release after v9.5.0.
+
+With `analytics_environment.enabled`, the EMR Serverless application moves from `emr-spark-8.1.0` to `emr-spark-8.2.0` (Spark 4.1.1 to 4.1.3; Iceberg, Delta and Hudi unchanged).
+
+- **Updated in place.**
+  CloudFormation updates `ReleaseLabel` with some interruption rather than a replacement, so the application keeps its ID and its name, `<project>-spark-<region>`, and Studio and `start_job_run` callers keep finding it.
+  EMR Serverless updates an application only while it is `CREATED` or `STOPPED`, so deploy while no job run or session is active; the application stops by itself 15 minutes after its last job.
+  If the update fails because the application is started, stop it (`aws emr-serverless stop-application --application-id <id>`) and deploy again.
+- **Jobs add executors more slowly by default.**
+  On `emr-spark-8.2.0` a job or session that does not set `spark.emr-serverless.scalingProfile` runs with the [`balanced` profile](https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/scaling-profiles.html) instead of Spark's dynamic-allocation defaults: it waits longer between executor requests and aims for half the executors, so it can run longer and cost less.
+  To keep the earlier behavior, set `spark.emr-serverless.scalingProfile=performance-optimized` for the job (`--conf` in `sparkSubmitParameters`, or `%%configure` in a notebook).
