@@ -546,7 +546,7 @@ The default vLLM image moves from `vllm/vllm-openai:v0.32.0` to `v0.34.0`, and t
 They are the images GCO picks when you do not: the Mooncake modes of `gco inference deploy` without `-i`, the per-Region Mooncake master, the dashboard presets and the examples.
 An in-place `gco stacks deploy-all` changes running endpoints in these ways:
 
-- **Running endpoints keep their model images.** The image is part of an endpoint's spec, so neither an in-place deploy nor `gco upgrade` changes it.
+- **Running endpoints keep their model images.** The image is part of an endpoint's spec, so an in-place deploy does not change it.
   Move an endpoint with `gco inference update-image <name> -i vllm/vllm-openai:v0.34.0`, or try it first with `gco inference canary`.
 - **A running Mooncake master keeps its image.** The monitor creates the per-Region `mooncake-master` StatefulSet only when it is absent, so a master created before the update stays on v0.32.0 while new store endpoints default to v0.34.0.
   Delete the StatefulSet once no store endpoint uses it, and the monitor recreates it on the new image for the next one.
