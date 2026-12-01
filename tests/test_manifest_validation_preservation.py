@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import secrets
 import time
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -171,6 +172,17 @@ DISALLOWED_NAMESPACES = st.sampled_from(
 
 # Allowed workload kinds that the unfixed code validates resource limits on
 WORKLOAD_KINDS = st.sampled_from(["Job", "Deployment", "CronJob", "StatefulSet", "DaemonSet"])
+
+#: Settings every property below shares. The strategies are ``sampled_from``
+#: lists and ``validate_manifest`` takes well under a millisecond, so the
+#: too-slow health check and the 200 ms deadline (both wall-clock) could only
+#: fail because the machine was busy; a loaded host tripped the health check.
+#: The fixtures are built once per test, not per example, which is what
+#: ``function_scoped_fixture`` acknowledges.
+_PROPERTY_SETTINGS: dict[str, Any] = {
+    "deadline": None,
+    "suppress_health_check": [HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
+}
 
 # CPU values within limits (max is 10 cores = 10000m)
 SAFE_CPU = st.sampled_from(["100m", "500m", "1", "2", "4"])
@@ -328,7 +340,7 @@ class TestSecurityContextPreservation:
         cpu=SAFE_CPU,
         memory=SAFE_MEMORY,
     )
-    @settings(max_examples=30, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    @settings(max_examples=30, **_PROPERTY_SETTINGS)
     def test_safe_manifests_always_accepted(
         self, manifest_processor, image, namespace, cpu, memory
     ):
@@ -348,7 +360,7 @@ class TestImageSourcePreservation:
     """Image source validation preserves existing behavior."""
 
     @given(image=TRUSTED_IMAGES)
-    @settings(max_examples=20, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    @settings(max_examples=20, **_PROPERTY_SETTINGS)
     def test_trusted_images_accepted(self, manifest_processor, image):
         """Trusted images still accepted."""
         manifest = _make_job_manifest(image=image)
@@ -379,7 +391,7 @@ class TestResourceLimitPreservation:
     """Resource limit validation preserves existing behavior."""
 
     @given(cpu=SAFE_CPU, memory=SAFE_MEMORY)
-    @settings(max_examples=20, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    @settings(max_examples=20, **_PROPERTY_SETTINGS)
     def test_within_limits_accepted(self, manifest_processor, cpu, memory):
         """Within-limits manifests still accepted."""
         manifest = _make_job_manifest(cpu=cpu, memory=memory)
@@ -420,7 +432,7 @@ class TestNamespacePreservation:
     """Namespace restriction preserves existing behavior."""
 
     @given(namespace=ALLOWED_NAMESPACES)
-    @settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    @settings(max_examples=10, **_PROPERTY_SETTINGS)
     def test_allowed_namespace_accepted(self, manifest_processor, namespace):
         """Allowed namespaces still accepted."""
         manifest = _make_job_manifest(namespace=namespace)
@@ -428,7 +440,7 @@ class TestNamespacePreservation:
         assert is_valid is True, f"Allowed namespace '{namespace}' rejected: {error}"
 
     @given(namespace=DISALLOWED_NAMESPACES)
-    @settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    @settings(max_examples=10, **_PROPERTY_SETTINGS)
     def test_disallowed_namespace_rejected(self, manifest_processor, namespace):
         """Disallowed namespaces still rejected."""
         manifest = _make_job_manifest(namespace=namespace)
@@ -464,7 +476,7 @@ class TestAllowedKindPreservation:
         assert is_valid is True, f"CronJob rejected: {error}"
 
     @given(kind=WORKLOAD_KINDS, image=TRUSTED_IMAGES, namespace=ALLOWED_NAMESPACES)
-    @settings(max_examples=25, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    @settings(max_examples=25, **_PROPERTY_SETTINGS)
     def test_all_workload_kinds_with_valid_manifests_accepted(
         self, manifest_processor, kind, image, namespace
     ):
