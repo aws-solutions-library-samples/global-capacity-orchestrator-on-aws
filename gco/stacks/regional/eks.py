@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import aws_cdk.aws_eks_v2 as eks
-from aws_cdk import Annotations, CfnOutput, RemovalPolicy
+from aws_cdk import Acknowledgment, Annotations, CfnOutput, RemovalPolicy, Validations
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_eks as eks_l1  # L1 constructs (CfnPodIdentityAssociation)
 from aws_cdk import aws_iam as iam
@@ -215,6 +215,26 @@ class EksClusterMixin(RegionalStackBase):
             ],
             # SECURITY: Enable envelope encryption for Kubernetes secrets using KMS
             secrets_encryption_key=self.eks_encryption_key,
+        )
+
+        # aws-cdk-lib 2.278's bundled CloudFormation resource spec marks
+        # AWS::EKS::Cluster EncryptionConfig[].Resources as deprecated, and its
+        # built-in "CloudFormation Validate" pack reports that as W9009. The
+        # Cluster construct writes Resources: ["secrets"] itself for
+        # secrets_encryption_key, and EKS cannot turn a cluster's secrets
+        # encryption off once it is on, so a running deployment's template keeps
+        # the property. Like the W9008 acknowledgment in regional/databases.py,
+        # CDK collects this one app-wide per rule ID; the five cdk-nag packs are
+        # unaffected.
+        Validations.of(self.cluster).acknowledge(
+            Acknowledgment(
+                id="CloudFormation-Validate::W9009",
+                reason=(
+                    "The EKS Cluster construct writes EncryptionConfig Resources "
+                    "['secrets'] for secrets_encryption_key, and a cluster's secrets "
+                    "encryption cannot be removed once enabled."
+                ),
+            )
         )
 
         # Every ingress rule GCO adds to the EKS cluster security group names a
