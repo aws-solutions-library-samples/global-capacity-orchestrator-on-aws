@@ -56,7 +56,7 @@ structured audit event, so a run is fully reconstructable from its audit trail.
 |-------|----------------|
 | **Propose** | Select the strategy (tool sequence or scripted strategy) for this iteration. |
 | **Execute** | Run the proposed strategy against the tool allowlist. |
-| **Observe** | Collect the results into a structured observation. |
+| **Observe** | Collect the results into a structured observation; metrics and events come from successful calls only, and failed calls (a raised exception or a returned error envelope) are listed under `errors`. |
 | **Evaluate** | Check the observation against each success criterion. |
 | **Decide** | Run the deterministic verdict cascade to pick the next action. |
 
@@ -67,6 +67,7 @@ structured audit event, so a run is fully reconstructable from its audit trail.
 | Module | Description |
 |--------|-------------|
 | [`engine.py`](engine.py) | The `MissionEngine` — drives one `run_iteration` lifecycle through all five phases, persists the iteration record, and writes a final report on a terminal verdict. Dependencies are injected at construction so phases stay pure and testable. |
+| [`error_envelope.py`](error_envelope.py) | `error_envelope_message` — the one pure classifier that recognises a tool result reporting failure as data (`{"error": ...}` from the CLI runner, `{"code": ..., "details": {...}}` from the readers and the Mission and Swarm tools, inside FastMCP's `{"result": text}` wrapper or not). The engine's dispatch path and the sandbox's tool wrapper both consult it, so such a call is recorded `failed` and never counted as a success. |
 
 ### Domain Types and State
 

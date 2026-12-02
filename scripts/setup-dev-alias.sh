@@ -34,41 +34,90 @@ NO_SOCKET=0
 # form. Every runtime (Docker, Finch/nerdctl, and Podman) passes a variable only
 # when it is set in the caller's environment, so an unset variable never becomes
 # an empty override. The AWS entries preserve the host credential/Region chain;
-# the GCO_AUTOPILOT entries preserve engine, model, and generated-config choices.
+# the GCO_AUTOPILOT entries preserve engine, model, and generated-config choices;
+# the GCO_ENABLE_* entries are the feature flags that gate `gco mission`,
+# `gco swarm`, `gco config` and the destructive and infrastructure commands
+# (gco_mcp/feature_flags.py is the registry, and tests/test_mcp_feature_flags.py
+# fails when a registered flag is missing here); the rest are the CLI settings
+# docs/CLI.md lists under "Environment Variables" and the secrets the docs tell
+# you to pass through the environment rather than on the command line.
 #
 # Values naming files outside ~/.aws are forwarded but require a matching mount.
 # Likewise, GCO_AUTOPILOT_CONFIG_DIR must be a writable path as seen *inside*
 # the container (normally under /root/.gco or /workspace), not an arbitrary host
-# path. Filesystem-bearing plugin paths are intentionally not forwarded.
+# path. Variables that name host paths (GCO_CACHE_DIR, GCO_AUTOPILOT_PLUGIN_DIRS,
+# GCO_STORAGE_LOCAL_ROOT, GCO_METRICS_LOCAL_ROOT, GCO_RUNAI_CA_FILE, ...) are
+# intentionally not forwarded: the path would not exist in the container.
+#
+# Keep the list sorted (byte order, as `LC_ALL=C sort`); the test checks that too.
 FORWARDED_ENV_VARS=(
-    AWS_PROFILE
-    AWS_DEFAULT_PROFILE
-    AWS_REGION
-    AWS_DEFAULT_REGION
     AWS_ACCESS_KEY_ID
-    AWS_SECRET_ACCESS_KEY
-    AWS_SESSION_TOKEN
+    AWS_CA_BUNDLE
+    AWS_CONFIG_FILE
     AWS_CREDENTIAL_EXPIRATION
+    AWS_DEFAULT_PROFILE
+    AWS_DEFAULT_REGION
+    AWS_EC2_METADATA_DISABLED
+    AWS_ENDPOINT_URL
+    AWS_MAX_ATTEMPTS
+    AWS_PROFILE
+    AWS_REGION
+    AWS_RETRY_MODE
     AWS_ROLE_ARN
     AWS_ROLE_SESSION_NAME
-    AWS_WEB_IDENTITY_TOKEN_FILE
-    AWS_CONFIG_FILE
+    AWS_SECRET_ACCESS_KEY
+    AWS_SESSION_TOKEN
     AWS_SHARED_CREDENTIALS_FILE
-    AWS_CA_BUNDLE
-    AWS_ENDPOINT_URL
-    AWS_USE_FIPS_ENDPOINT
     AWS_USE_DUALSTACK_ENDPOINT
-    AWS_RETRY_MODE
-    AWS_MAX_ATTEMPTS
-    AWS_EC2_METADATA_DISABLED
-    GCO_DEFAULT_REGION
+    AWS_USE_FIPS_ENDPOINT
+    AWS_WEB_IDENTITY_TOKEN_FILE
+    GCO_API_GATEWAY_REGION
+    GCO_ARGOCD_ADMIN_PASSWORD
+    GCO_AUTOPILOT_CODEX_MODEL
+    GCO_AUTOPILOT_CONFIG_DIR
     GCO_AUTOPILOT_ENGINE
     GCO_AUTOPILOT_MODEL
-    GCO_AUTOPILOT_CODEX_MODEL
     GCO_AUTOPILOT_OPENCODE_MODEL
     GCO_AUTOPILOT_SMALL_FAST_MODEL
-    GCO_AUTOPILOT_CONFIG_DIR
     GCO_DASHBOARD_PORT
+    GCO_DEFAULT_NAMESPACE
+    GCO_DEFAULT_REGION
+    GCO_ENABLE_ALL_TOOLS
+    GCO_ENABLE_CAPACITY_PURCHASE
+    GCO_ENABLE_CONFIG_MANAGEMENT
+    GCO_ENABLE_DESTRUCTIVE_OPERATIONS
+    GCO_ENABLE_IMAGE_PUBLISH
+    GCO_ENABLE_INFRASTRUCTURE_DEPLOY
+    GCO_ENABLE_INFRASTRUCTURE_DESTROY
+    GCO_ENABLE_LOCAL_METRICS
+    GCO_ENABLE_LOCAL_STORAGE_SYNC
+    GCO_ENABLE_MISSION
+    GCO_ENABLE_MODEL_UPLOAD
+    GCO_ENABLE_RUNAI_CAPACITY
+    GCO_ENABLE_SEMANTIC_PROGRESS
+    GCO_ENABLE_SWARM
+    GCO_GLOBAL_REGION
+    GCO_GRAFANA_ADMIN_PASSWORD
+    GCO_GRAFANA_USER_PASSWORD
+    GCO_LOG_LEVEL
+    GCO_MCP_CODE_MODE_MAX_DURATION_SECS
+    GCO_MCP_CODE_MODE_MAX_MEMORY
+    GCO_MISSION_BEDROCK_MODEL_ID
+    GCO_MISSION_BEDROCK_REGION
+    GCO_MISSION_STATE_BACKEND
+    GCO_MONITORING_REGION
+    GCO_OUTPUT_FORMAT
+    GCO_PROJECT_NAME
+    GCO_REGIONAL_API
+    GCO_RUNAI_CLIENT_ID
+    GCO_RUNAI_CLIENT_SECRET
+    GCO_RUNAI_URL
+    GCO_STUDIO_NEW_PASSWORD
+    GCO_STUDIO_PASSWORD
+    GCO_VERBOSE
+    GCO_WEBHOOK_SECRET
+    GCO_WEBHOOK_URL
+    K8S_API_TIMEOUT
 )
 
 # The dev image is built from Dockerfile.dev at the repository root. Resolve it
@@ -162,6 +211,21 @@ Autopilot controls are also forwarded by name: GCO_AUTOPILOT_ENGINE,
 GCO_AUTOPILOT_MODEL, GCO_AUTOPILOT_CODEX_MODEL, GCO_AUTOPILOT_OPENCODE_MODEL,
 GCO_AUTOPILOT_SMALL_FAST_MODEL, and GCO_AUTOPILOT_CONFIG_DIR. Config-directory
 values must name a writable path as seen inside the container.
+
+Feature flags and CLI settings: every GCO_ENABLE_* flag (GCO_ENABLE_MISSION,
+GCO_ENABLE_SWARM, GCO_ENABLE_ALL_TOOLS, ...), the Mission settings
+(GCO_MISSION_STATE_BACKEND, GCO_MISSION_BEDROCK_MODEL_ID,
+GCO_MISSION_BEDROCK_REGION, the script sandbox caps), the settings docs/CLI.md
+lists under "Environment Variables" (GCO_PROJECT_NAME, GCO_OUTPUT_FORMAT,
+GCO_VERBOSE, GCO_LOG_LEVEL, the Region overrides, ...) and the secrets the docs
+pass through the environment (GCO_STUDIO_PASSWORD, GCO_WEBHOOK_SECRET, the
+Grafana, Argo CD and Run:ai credentials) are forwarded the same way, so an
+export in the calling shell means the same thing inside the container as it
+does for an installed gco. Variables that name host paths (GCO_CACHE_DIR,
+GCO_AUTOPILOT_PLUGIN_DIRS, GCO_STORAGE_LOCAL_ROOT, GCO_METRICS_LOCAL_ROOT,
+GCO_RUNAI_CA_FILE) are not forwarded; the path would not exist in the
+container. The list is baked into the function when this script runs, so
+re-run the script after pulling a release that adds a variable.
 
 Dashboard: `gco dashboard start` and `gco dashboard serve` serve the web
 dashboard from the container in the foreground, so for those two commands (and
@@ -667,6 +731,8 @@ log "  Shell profile     : $rc"
 log "  AWS credentials   : ~/.aws mounted $([ "$AWS_WRITABLE" -eq 1 ] && printf 'read-write' || printf 'read-only') + AWS_PROFILE/AWS_REGION/keys/session"
 log "                      forwarded from your shell when set"
 log "  Autopilot env     : engine/model/config controls forwarded when set"
+log "  GCO env           : GCO_ENABLE_* feature flags, Mission and CLI settings"
+log "                      forwarded when set (see --help)"
 if [ -n "$mount_suffix" ]; then
     log "  SELinux           : enforcing host detected; bind mounts carry the ',z' shared label"
 fi

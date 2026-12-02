@@ -1,13 +1,16 @@
 """Deterministic Mission/Swarm runtime edge contracts — bounded runner detach,
 cancellation, progress, and budget settlement; script
-AST/tool-wrapper/observation assembly; and `MissionEngine` isolation of
+AST/tool-wrapper/observation assembly; `MissionEngine` isolation of
 malformed, disallowed, or failed tool calls plus shape-safe cumulative
-criterion evaluation.
+criterion evaluation; and the rule that a tool which reports its failure
+as data (an error envelope) is a failed call on both the direct and the
+scripted path.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,8 +19,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from gco_mcp.mission import SCHEMA_VERSION
 from gco_mcp.mission.engine import MissionEngine
+from gco_mcp.mission.error_envelope import error_envelope_message
 from gco_mcp.mission.sandbox import (
+    _annotate_call_result,
     _build_script_observation,
     _make_tool_wrapper,
     validate_script_ast,
@@ -428,3 +434,248 @@ class TestMissionEngineEdges:
             assert evidence == "tool_results_field_missing"
         else:
             assert evidence["successful_call_count"] == count
+
+
+class TestErrorEnvelopeIsAFailedCall:
+    """A tool that returns an error envelope is recorded as ``failed``.
+
+    GCO tools report most failures as data (``{"error": ..., "exit_code": N}``
+    from the CLI runner, ``{"code": ..., "details": {...}}`` from the readers,
+    the Mission and Swarm tools and the swarm supervisor tools), and FastMCP
+    only flags ``is_error`` when a tool raises. These tests pin that such a
+    payload cannot count as a success anywhere downstream: the call record,
+    the Observation's ``tool_results`` marker and ``errors`` list, the
+    ``tool_call_succeeded`` evaluator, and the no-progress counter.
+    """
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            pytest.param(
+                {"result": json.dumps({"error": "boom from stderr", "exit_code": 1})},
+                "tool_error: boom from stderr (exit_code=1)",
+                id="cli-runner-envelope-inside-fastmcp-result-wrapper",
+            ),
+            pytest.param(
+                {"error": "gco exited with status 1", "exit_code": 1, "output": {"rows": []}},
+                "tool_error: gco exited with status 1 (exit_code=1)",
+                id="status-command-that-printed-a-document-and-exited-1",
+            ),
+            pytest.param(
+                {"error": "manifest escapes the project", "code": "path_outside_project_root"},
+                "tool_error: manifest escapes the project (code=path_outside_project_root)",
+                id="path-rejection-envelope",
+            ),
+            pytest.param(
+                {"code": "session_not_found", "details": {"session_id": "s1"}},
+                'tool_error: code=session_not_found details={"session_id": "s1"}',
+                id="reader-mission-swarm-envelope",
+            ),
+            pytest.param(
+                {"_status": "failed", "error_message": "quota"},
+                "tool_error: _status=failed: quota",
+                id="tool-marks-itself-failed-with-a-message",
+            ),
+            pytest.param(
+                {"_status": "failed"},
+                "tool_error: _status=failed",
+                id="tool-marks-itself-failed",
+            ),
+            pytest.param(
+                {"error": {"b": 1, "a": 2}, "exit_code": True},
+                'tool_error: {"a": 2, "b": 1}',
+                id="non-string-error-renders-as-sorted-json-and-bool-exit-code-is-ignored",
+            ),
+        ],
+    )
+    def test_envelopes_yield_a_stable_message(self, payload: Any, expected: str) -> None:
+        assert error_envelope_message(payload) == expected
+        assert error_envelope_message(json.loads(json.dumps(payload))) == expected
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            None,
+            [],
+            "plain text",
+            3,
+            {"ok": True},
+            {"result": "plain text"},
+            {"result": "[1, 2]"},
+            {"result": json.dumps({"hits": 2})},
+            {"result": json.dumps({"error": "x"}), "other": 1},
+            {"metrics": {"loss": 0.1}, "code": "partial", "details": {}},
+            {"error": ""},
+            {"error": None},
+            {"error": 0},
+            {"code": 200, "details": {}},
+            {"code": "x"},
+            {"code": "x", "details": "text"},
+            {"_status": "ok", "_stub": True},
+            {"_status": "warning"},
+        ],
+    )
+    def test_successes_are_not_envelopes(self, payload: Any) -> None:
+        assert error_envelope_message(payload) is None
+
+    async def test_engine_records_a_returned_envelope_as_failed_and_keeps_the_payload(
+        self,
+    ) -> None:
+        payload = {"error": "e" * 300, "exit_code": 2, "metrics": {"loss": 0.0}}
+        engine = TestMissionEngineEdges._engine(AsyncMock(return_value=payload))
+        session = {"tool_allowlist": ["flaky"]}
+        strategy = {"tool_calls": [{"tool_name": "flaky", "args": {"q": 1}}]}
+        record: dict[str, Any] = {"strategy": {}}
+
+        calls = await engine._execute_tool_calls(session, strategy, None, record)  # type: ignore[arg-type]
+
+        assert calls[0]["status"] == "failed"
+        assert calls[0]["result_summary"] == payload
+        assert calls[0]["error_message"].startswith("tool_error: eee")
+        assert len(calls[0]["error_message"]) == 200
+
+        observation = engine._build_observation(calls, datetime(2026, 1, 1, tzinfo=UTC))
+        assert observation["metrics"] == {}
+        assert observation["tool_results"][0]["_status"] == "failed"
+        assert observation["tool_results"][0]["exit_code"] == 2
+        assert observation["errors"] == [
+            {"tool_name": "flaky", "status": "failed", "error_message": calls[0]["error_message"]}
+        ]
+        status, evidence = MissionEngine._evaluate_tool_call_succeeded(
+            {"tool_name": "flaky"},  # type: ignore[arg-type]
+            observation,  # type: ignore[arg-type]
+            {"iterations": []},
+        )
+        assert (status, evidence["successful_call_count"]) == ("unmet", 0)
+
+    def test_failed_record_overrides_a_payload_that_calls_itself_ok(self) -> None:
+        call = {
+            "tool_name": "t",
+            "status": "failed",
+            "result_summary": {"_status": "ok", "error": "x"},
+            "error_message": "tool_error: x",
+        }
+        engine_out = MissionEngine._annotate_tool_result(call)
+        sandbox_out = _annotate_call_result(call)
+        assert engine_out == sandbox_out
+        assert engine_out == {"_status": "failed", "tool_name": "t", "error": "x"}
+
+    async def test_tool_wrapper_records_a_returned_envelope_as_failed_but_hands_it_back(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        audit = MagicMock()
+        monkeypatch.setattr("gco_mcp.mission.sandbox._audit.emit_script_call_event", audit)
+        records: list[dict[str, Any]] = []
+        payload = {"code": "validation_error", "details": {"reason": "bad"}}
+
+        async def dispatcher(_tool: str, _args: dict[str, Any], _ctx: Any) -> Any:
+            return payload
+
+        wrapped = _make_tool_wrapper("mission_spawn", "ctx", dispatcher, records, "session", 0)
+
+        assert await wrapped(slot="a") == payload
+
+        expected_message = 'tool_error: code=validation_error details={"reason": "bad"}'
+        assert len(records) == 1
+        assert records[0]["status"] == "failed"
+        assert records[0]["args"] == {"slot": "a"}
+        assert records[0]["result_summary"] == payload
+        assert records[0]["error_message"] == expected_message
+        audit.assert_called_once_with(
+            "session",
+            0,
+            "mission_spawn",
+            "failed",
+            records[0]["duration_ms"],
+            error_message=expected_message,
+        )
+
+        observation = _build_script_observation(
+            script_call_log=records,
+            observe_log=[],
+            event_log=[],
+            phase_started_at="start",
+            phase_ended_at="end",
+        )
+        assert observation["tool_results"] == [
+            {
+                "_status": "failed",
+                "tool_name": "mission_spawn",
+                "code": "validation_error",
+                "details": {"reason": "bad"},
+            }
+        ]
+        assert observation["errors"] == [
+            {"tool_name": "mission_spawn", "status": "failed", "error_message": expected_message}
+        ]
+
+    async def test_session_with_an_erroring_tool_stagnates_instead_of_completing(
+        self, backend: FilesystemBackend
+    ) -> None:
+        """End to end: ``tool_call_succeeded`` never flips on an error envelope.
+
+        The dispatcher answers every call with the CLI runner's failure
+        envelope. With ``stagnation_threshold=2`` the cascade must land on
+        ``("terminate", "no_progress")`` on the third iteration: the
+        criterion stays ``unmet`` on every evaluated iteration, so the
+        no-progress counter advances each time and completion is never
+        reached.
+        """
+        session: dict[str, Any] = {
+            "version": SCHEMA_VERSION,
+            "session_id": "sess-erroring-tool",
+            "directive_text": "Find the docs.",
+            "criteria": [
+                {
+                    "criterion_id": "docs_found",
+                    "kind": "tool_call_succeeded",
+                    "required": True,
+                    "tool_name": "find_docs",
+                    "min_count": 1,
+                }
+            ],
+            "budget": {"max_iterations": 10, "max_wall_clock_seconds": 600},
+            "tool_allowlist": ["find_docs"],
+            "checkpoint_cadence": {"kind": "every_iteration"},
+            "stagnation_threshold": 2,
+            "use_sampling": False,
+            "allow_scripted_strategies": False,
+            "status": "pending",
+            "created_at": "2026-01-01T00:00:00Z",
+            "iterations": [],
+            "no_progress_counter": 0,
+        }
+        backend.save_session(session)  # type: ignore[arg-type]
+        envelope = {"result": json.dumps({"error": "docs index unavailable", "exit_code": 1})}
+        engine = MissionEngine(
+            backend=backend,
+            tool_dispatcher=AsyncMock(return_value=envelope),
+            sampling_callable=None,
+            sandbox_runner=None,
+        )
+
+        verdicts: list[tuple[str, str]] = []
+        for _ in range(10):
+            record = await engine.run_iteration("sess-erroring-tool")
+            verdicts.append((record["verdict"], record["verdict_reason"]))
+            if record["verdict"] in ("complete", "terminate"):
+                break
+
+        assert verdicts == [
+            ("continue", "in_progress"),
+            ("continue", "in_progress"),
+            ("terminate", "no_progress"),
+        ]
+        stored = backend.load_session("sess-erroring-tool")
+        assert stored is not None
+        for iteration in stored["iterations"]:
+            assert iteration["criteria_evaluation"][0]["status"] == "unmet"
+            assert iteration["observation"]["tool_results"][0]["_status"] == "failed"
+            assert iteration["observation"]["errors"] == [
+                {
+                    "tool_name": "find_docs",
+                    "status": "failed",
+                    "error_message": "tool_error: docs index unavailable (exit_code=1)",
+                }
+            ]
+        assert stored["no_progress_counter"] == 3

@@ -7,6 +7,7 @@ Mission runs five-phase iterations until a verdict is reached.
 ## Table of Contents
 
 - [Overview](#overview)
+  - [Failed tool calls](#failed-tool-calls)
 - [Generating a Criteria File](#generating-a-criteria-file)
 - [Criteria File Schema](#criteria-file-schema)
   - [`metric_threshold` criterion](#metric_threshold-criterion)
@@ -64,6 +65,28 @@ See [Feature Flags](../gco_mcp/README.md#feature-flags) for the table.
 
 Mission sessions can also be **supervised in fleets**: [Swarm](SWARM.md) promotes one session to the `orchestrator` role and lets it spawn and drive concurrent `child` Mission sessions under hard rails (fleet cap, pooled iteration budget, finite child budgets), with verdicts still produced by the unchanged cascade documented here.
 A session with no `role` field is a standalone session with exactly the behavior this document describes.
+
+### Failed tool calls
+
+Every tool call the Execute phase makes is recorded with a status: `ok`, `failed`, or `skipped_not_allowed` (the tool was not in the session's allowlist).
+A call is `failed` when the tool raised, when the MCP layer flagged the result as an error, **or when the tool returned an error envelope as its result**.
+GCO tools report most failures as data rather than exceptions.
+A `gco` subprocess that exits non-zero comes back as `{"error": ..., "exit_code": N}` and a rejected path argument as `{"error": ..., "code": "path_outside_project_root"}`.
+The [metric readers](#reading-metrics-with-reader-tools), the [semantic-progress judge](#scoring-progress-with-the-semantic-progress-judge), the Mission and Swarm tools and the swarm supervisor tools return `{"code": ..., "details": {...}}`.
+The engine recognises those shapes (`gco_mcp/mission/error_envelope.py`) and treats them like a raised exception for bookkeeping purposes, so a failure cannot be scored as a success.
+
+The status reaches the Observe and Evaluate phases through three places:
+
+- `obs["tool_results"]` keeps one entry per call, in call order, each tagged `_status` and `tool_name`. A failed call's entry carries the envelope the tool returned, so a `predicate` can still read `code` or `error` from it.
+- `metrics` and `events` are merged **only from `ok` calls**. A failed call contributes nothing, so a `metric_threshold` or `metric_trend` over a metric it should have produced reads `inconclusive` (not `unmet`, and never `met`), and an `inconclusive` criterion blocks completion.
+- `obs["errors"]` lists every failed or skipped call as `{"tool_name", "status", "error_message"}`.
+  The message is derived from the payload (`tool_error: <error> (exit_code=N)` or `tool_error: code=<code> details={...}`) and truncated to 200 characters.
+  It is stable across iterations for the same failure, so the Decide phase's "new errors in this Observation" heuristic (which emits `adjust`) sees a change only when the failure changes.
+
+A [`tool_call_succeeded`](#tool_call_succeeded-criterion) criterion counts `_status == "ok"` entries, so an iteration whose only call returned an error envelope leaves it `unmet`; the no-progress counter advances, and the session terminates with `no_progress` at the [stagnation threshold](#loop-limits) if the tool never recovers.
+Inside a [scripted strategy](#scripted-strategies) the same rule applies to the `script_call_log` record, but the script still receives the payload: a script that inspects the dict for an `error` key keeps working, and only the bookkeeping changes.
+
+Up to v9.6.0 a returned error envelope was recorded as `ok`: the envelope still produced no metrics, but `tool_call_succeeded` counted it, `obs["errors"]` stayed empty, and the error heuristic never fired.
 
 ## Generating a Criteria File
 
@@ -244,6 +267,7 @@ Example:
 The simplest and most common criterion shape: "this tool ran and succeeded".
 The Evaluate phase counts entries in `obs["tool_results"]` whose `tool_name` matches the criterion's `tool_name` and whose `_status` equals `"ok"`.
 Met when the count is at least `min_count`.
+A call whose tool raised, or returned an error envelope such as `{"error": ..., "exit_code": 1}`, is tagged `failed` and is not counted (see [Failed tool calls](#failed-tool-calls)).
 
 This kind is **server-evaluated** — it never goes through the predicate AST sandbox, so a sampling model that prefers any Python idiom that the predicate validator rejects (`r.count(...)`, `list(r.items())`, `getattr(r, ...)`, etc.) cannot block this kind from being structurally valid.
 Prefer `tool_call_succeeded` over a `predicate` whenever the goal is "this tool succeeded N times".
@@ -495,7 +519,7 @@ Everything else in the result — `source`, `region`, `format`, `aggregation`, t
 Two consequences follow directly:
 
 - A reader's success result merges cleanly, and a criterion reads the value by dot-path.
-- A reader's *failure* result is a structured error envelope (`{"code": "...", "details": {...}}`) with **no** top-level `metrics` key, so the Observe phase skips it and the criterion is left `inconclusive` rather than failing the loop.
+- A reader's *failure* result is a structured error envelope (`{"code": "...", "details": {...}}`) with **no** top-level `metrics` key. The engine records the call as `failed` (see [Failed tool calls](#failed-tool-calls)), merges nothing from it, and the criterion is left `inconclusive` rather than failing the loop.
   A failed read never crashes the session.
 
 ### The `metrics.<name>` dot-path convention
@@ -654,7 +678,7 @@ The metric key follows the same `metrics.<name>` convention as the reader tools:
 The default is `progress_score`, so the dot-path is `metrics.progress_score` unless you override it.
 
 A *failure* result is a structured error envelope (`{"code": "...", "details": {...}}`) with **no** top-level `metrics` key — exactly like a reader's failure.
-The Observe phase skips it, the criterion reads `inconclusive` rather than `unmet`, and the loop keeps running.
+The engine records the call as `failed` and merges nothing from it, the criterion reads `inconclusive` rather than `unmet`, and the loop keeps running (see [Failed tool calls](#failed-tool-calls)).
 A missing directive, an unavailable sampling backend, a transport error, or an unparseable model score all surface this way; nothing escapes the tool to crash the session.
 
 ### The determinism boundary
@@ -1073,6 +1097,7 @@ Violations raise `ScriptRejected` before the script is ever evaluated.
 Inside the script, allowlisted tools are exposed as awaitable callables.
 A `mission` namespace exposes `mission.observe(key, value)` and `mission.event(name)` for incremental Observation building.
 Every in-script tool call goes through the standard MCP audit decorator and emits a follow-up Mission audit event with `via_script=true`.
+Each call is also recorded in the iteration's `script_call_log` with its status: a tool that raises surfaces in the script as an exception it can catch, and is logged `failed`; a tool that returns an error envelope is logged `failed` too, with the envelope kept as the record's `result_summary`, but the script receives the payload unchanged (see [Failed tool calls](#failed-tool-calls)).
 
 A script that exceeds either cap, or raises an error it does not catch, is stopped.
 Partial observations recorded via `mission.observe(...)` and the tool calls made so far are preserved, and the iteration's verdict resolves to `terminate` with a reason that says what stopped the script: `script_time_limit` (the duration cap), `script_memory_limit` (the memory cap), or `script_error` (an uncaught exception, a script the sandbox could not run, or a sandbox failure).

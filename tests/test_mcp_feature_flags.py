@@ -11,10 +11,16 @@ environment-variable values: the function must return True if and only
 if the case-insensitive, whitespace-stripped value equals the literal
 "true". The property test under TestFeatureFlags exercises this against
 hypothesis-generated input; example-based and umbrella-flag tests live
-in sibling test classes.
+in sibling test classes. TestDevContainerForwarding pins that the `gco`
+function `scripts/setup-dev-alias.sh` installs forwards every registered flag
+(and the umbrella) into the dev container, so an `export GCO_ENABLE_SWARM=true`
+on the host gates the same way inside it, and that the forwarded list stays
+sorted.
 """
 
 import os
+import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -22,6 +28,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from gco_mcp import feature_flags
+
+_DEV_ALIAS_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "setup-dev-alias.sh"
 
 
 class TestFeatureFlags:
@@ -282,3 +290,54 @@ class TestMetricReaderFlags:
             os.environ.pop(feature_flags.FLAG_SEMANTIC_PROGRESS, None)
             assert feature_flags.is_enabled(feature_flags.FLAG_LOCAL_METRICS) is True
             assert feature_flags.is_enabled(feature_flags.FLAG_SEMANTIC_PROGRESS) is True
+
+
+def _forwarded_env_vars() -> list[str]:
+    """Return the names in the script's ``FORWARDED_ENV_VARS`` array, in file order."""
+    text = _DEV_ALIAS_SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r"^FORWARDED_ENV_VARS=\(\n(.*?)^\)\n", text, re.S | re.M)
+    assert match is not None, "FORWARDED_ENV_VARS array not found in scripts/setup-dev-alias.sh"
+    names = [line.strip() for line in match.group(1).splitlines() if line.strip()]
+    assert names, "FORWARDED_ENV_VARS is empty"
+    assert all(re.fullmatch(r"[A-Z0-9_]+", name) for name in names), names
+    return names
+
+
+class TestDevContainerForwarding:
+    """The dev-container ``gco`` function forwards every feature flag.
+
+    The function ``scripts/setup-dev-alias.sh`` installs runs the CLI in a
+    container, and a container sees only the host variables the function
+    passes with ``-e NAME``. Up to v9.6.0 the list held the AWS and autopilot
+    variables only, so ``export GCO_ENABLE_SWARM=true`` on the host left
+    ``gco swarm`` refusing with "Swarm tools are gated" inside the container,
+    with no hint that the variable had been dropped on the way in. The
+    registry in ``feature_flags.ALL_FLAGS`` is the source of truth, so a flag
+    added there without a matching entry in the script fails here.
+    """
+
+    def test_every_registered_flag_and_the_umbrella_are_forwarded(self) -> None:
+        forwarded = set(_forwarded_env_vars())
+        expected = {feature_flags.FLAG_ALL_TOOLS, *feature_flags.ALL_FLAGS}
+        missing = sorted(expected - forwarded)
+        assert not missing, (
+            f"feature flags missing from FORWARDED_ENV_VARS in {_DEV_ALIAS_SCRIPT.name}: {missing}"
+        )
+
+    def test_forwarded_names_are_unique_and_sorted(self) -> None:
+        names = _forwarded_env_vars()
+        assert len(names) == len(set(names)), "duplicate names in FORWARDED_ENV_VARS"
+        assert names == sorted(names), "FORWARDED_ENV_VARS is not in sorted (byte) order"
+
+    def test_the_mission_and_swarm_gates_read_forwarded_names(self) -> None:
+        """The CLI gates read exactly the variables the function forwards."""
+        forwarded = set(_forwarded_env_vars())
+        for command in ("mission_cmd", "swarm_cmd"):
+            source = (
+                _DEV_ALIAS_SCRIPT.parents[1] / "cli" / "commands" / f"{command}.py"
+            ).read_text(encoding="utf-8")
+            read = set(re.findall(r'os\.environ\.get\("(GCO_ENABLE_[A-Z_]+)"', source))
+            assert read, f"{command}.py reads no GCO_ENABLE_* variable"
+            assert read <= forwarded, (
+                f"{command}.py reads flags the function drops: {read - forwarded}"
+            )
