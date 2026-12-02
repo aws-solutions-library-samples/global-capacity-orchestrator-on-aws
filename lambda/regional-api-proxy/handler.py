@@ -154,6 +154,19 @@ def _validate_regional_endpoint_ownership(endpoint: str, region: str) -> None:
         raise RuntimeError(f"The registered backend for {region} is not the GCO Gateway")
 
 
+def _aws_error_summary(exc: BotoCoreError | ClientError) -> str:
+    """Name an AWS SDK failure for the log: the call and its error code, or the error.
+
+    Only the warning ``lambda_handler`` logs carries this; the 502 body stays
+    generic. Without it a failed registry or ELB lookup left no trace of which
+    call failed or how.
+    """
+    if isinstance(exc, ClientError):
+        code = exc.response.get("Error", {}).get("Code") or "an unknown error"
+        return f"{exc.operation_name} answered {code}"
+    return f"{type(exc).__name__}: {str(exc)[:200]}"
+
+
 def _resolve_registered_endpoint() -> str:
     """Resolve and verify the regional ALB, retaining literal compatibility."""
     target_region = os.getenv("TARGET_REGION", "").strip()
@@ -190,7 +203,8 @@ def _resolve_registered_endpoint() -> str:
         _validate_regional_endpoint_ownership(endpoint, target_region)
     except (BotoCoreError, ClientError) as exc:
         raise RuntimeError(
-            f"The registered backend for {target_region} could not be verified"
+            f"The registered backend for {target_region} could not be verified: "
+            f"{_aws_error_summary(exc)}"
         ) from exc
 
     _REGIONAL_ENDPOINT_CACHE[cache_key] = (time.monotonic(), endpoint)
