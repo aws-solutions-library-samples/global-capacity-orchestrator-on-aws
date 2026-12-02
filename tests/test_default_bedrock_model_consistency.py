@@ -6,7 +6,8 @@ advisor, Claude Code, Codex (`global.openai.gpt-6.2-sol` plus independent
 strict whitespace/type/effort validation, canonical package-data resolution,
 default-only Converse reasoning, the provider-specific sampling normalization
 (GPT, Grok, and Kimi K3 dropping `temperature`; Kimi K2.5 keeping it because
-the Moonshot rule is an enumerated allowlist), the complete Mission scaffold
+the Moonshot rule is an enumerated allowlist; Ergo 1.0 dropping `temperature`,
+`topP` and `stopSequences` while Nova keeps them), the complete Mission scaffold
 replay fixtures for every session default, retirement of the pre-v6 shared
 model API, and fail-closed migration guidance from legacy `thinking` to
 `generation_reasoning` even when both keys appear.
@@ -572,6 +573,55 @@ def test_kimi_k2_5_keeps_temperature_because_only_verified_lines_are_normalized(
     )
 
     assert options == {"inferenceConfig": {"maxTokens": 2048, "temperature": 0.2}}
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "global.amazon.ergo-1.0",
+        "us.amazon.ergo-1.0",
+        "amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.amazon.ergo-1.0",
+    ],
+)
+def test_ergo_converse_options_drop_the_sampling_controls_it_rejects(model_id: str) -> None:
+    """Ergo 1.0 rejects ``temperature``, ``topP`` and ``stopSequences`` ("This
+    model doesn't support the temperature field") and accepts ``maxTokens``, so
+    the shared builder keeps only the output cap."""
+    options = build_bedrock_converse_options(
+        model_id,
+        inference_config={
+            "maxTokens": 2048,
+            "temperature": 0.2,
+            "topP": 0.9,
+            "stopSequences": ["END"],
+        },
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048}}
+
+
+def test_ergo_with_only_rejected_controls_sends_no_inference_config() -> None:
+    """Mission's default ``temperature`` alone leaves nothing to send for Ergo."""
+    options = build_bedrock_converse_options(
+        "global.amazon.ergo-1.0",
+        inference_config={"temperature": 0.2},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {}
+
+
+def test_nova_keeps_its_sampling_controls_because_only_ergo_is_normalized() -> None:
+    """The Amazon rule is an enumerated allowlist: Nova still takes temperature."""
+    options = build_bedrock_converse_options(
+        "us.amazon.nova-pro-v1:0",
+        inference_config={"maxTokens": 2048, "temperature": 0.2, "topP": 0.9},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048, "temperature": 0.2, "topP": 0.9}}
 
 
 def test_nova_default_still_translates_to_reasoning_config(tmp_path: Path) -> None:

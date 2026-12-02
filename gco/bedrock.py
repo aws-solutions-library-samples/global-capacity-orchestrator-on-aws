@@ -118,6 +118,13 @@ _XAI_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature"})
 # provider-wide prefix match.
 _MOONSHOT_RESTRICTED_SAMPLING_MODELS = frozenset({"moonshotai.kimi-k3"})
 _MOONSHOT_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature"})
+# Amazon's Ergo 1.0 is a reasoning model and Bedrock rejects Converse
+# ``temperature``, ``topP`` and ``stopSequences`` for it ("This model doesn't
+# support the temperature field", likewise for the other two; checked live
+# on 2026-12-01, when ``maxTokens`` was accepted). The Nova lines still take
+# them, so the rule is an enumerated allowlist like the Moonshot one.
+_AMAZON_RESTRICTED_SAMPLING_MODELS = frozenset({"amazon.ergo-1.0"})
+_AMAZON_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature", "topP", "stopSequences"})
 BEDROCK_READ_TIMEOUT_SECONDS = 3600
 #: Width of every mission-memory vector. Mission asks the embedding model
 #: (``bedrock.embedding_model_id``) for vectors this wide, both for the
@@ -537,6 +544,12 @@ def _requires_moonshot_sampling_normalization(model_id: str) -> bool:
     return base in _MOONSHOT_RESTRICTED_SAMPLING_MODELS
 
 
+def _requires_amazon_sampling_normalization(model_id: str) -> bool:
+    """Return whether the id names an Amazon line that rejects Converse sampling controls."""
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    return base in _AMAZON_RESTRICTED_SAMPLING_MODELS
+
+
 def _nova_reasoning_options(
     inference_config: dict[str, Any],
     effort: str,
@@ -613,6 +626,8 @@ def build_bedrock_converse_options(
     * OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 — unsupported
       ``temperature`` is dropped for canonical and explicit models; no
       Converse reasoning dialect is inferred.
+    * Amazon Ergo 1.0 — ``temperature``, ``topP`` and ``stopSequences`` are
+      dropped the same way, and no reasoning dialect is inferred either.
 
     A default model in neither reasoning dialect keeps its remaining
     caller-supplied inference controls and receives no reasoning fields.
@@ -641,6 +656,12 @@ def build_bedrock_converse_options(
             key: value
             for key, value in resolved_inference.items()
             if key not in _MOONSHOT_UNSUPPORTED_SAMPLING_FIELDS
+        }
+    if _requires_amazon_sampling_normalization(model_id):
+        resolved_inference = {
+            key: value
+            for key, value in resolved_inference.items()
+            if key not in _AMAZON_UNSUPPORTED_SAMPLING_FIELDS
         }
     inference_only = {"inferenceConfig": resolved_inference} if resolved_inference else {}
     if apply_default_reasoning is False:

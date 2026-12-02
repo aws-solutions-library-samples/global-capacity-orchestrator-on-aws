@@ -2938,7 +2938,7 @@ newer than OpenCode's catalog still launches. See
   etc.) where a residency boundary is required. Prefer a profile id over a
   bare model id where one exists.
 - **Converse API support** — GCO calls the Bedrock **Converse** API, so the model must support it (the defaults and every entry in the curated set in `scripts/capture_scaffold_fixtures.py` do).
-  Some lines reject individual sampling controls — OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 refuse `temperature` — and the shared request builder in `gco/bedrock.py` drops those fields for the verified lines so Mission and the capacity advisor keep working with them.
+  Some lines reject individual sampling controls — OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 refuse `temperature`, and Amazon Ergo 1.0 refuses `temperature`, `topP` and `stopSequences` — and the shared request builder in `gco/bedrock.py` drops those fields for the verified lines so Mission and the capacity advisor keep working with them.
 
 ### Staying current
 
