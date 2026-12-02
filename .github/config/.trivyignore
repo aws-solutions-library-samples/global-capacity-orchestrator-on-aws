@@ -87,6 +87,39 @@ CVE-2026-17106 exp:2027-01-15
 # Advisory: https://nvd.nist.gov/vuln/detail/CVE-2025-47273
 CVE-2025-47273 exp:2027-01-15
 # -----------------------------------------------------------------------------
+# CVE-2026-140252 (GHSA-25mm-r35j-6hgm): node-tar's UnpackSync never finishes
+# a synchronous extraction after any entry fails (a PEND/UNPEND imbalance), so
+# the call hangs. Affects tar >= 7.5.22, < 8.0.0; fixed in tar 8.0.0.
+# security:trivy:container-scan reports it on the dev image for the copy npm
+# bundles (usr/local/lib/node_modules/npm/node_modules/tar, 7.5.22). No other
+# scanned image ships npm, and neither package-lock.json nor the inference
+# streaming Lambda's lockfile contains tar.
+#
+# Not introduced by any change of ours: the advisory was published
+# 2026-12-01T19:27Z. PR #569's Security runs scanned the same dev image clean
+# on 1fe0f09e and eb24bfb8; the first to report it was 486f63cb's at
+# 2026-12-02T07:35Z, whose diff changes no package the dev image installs.
+#
+# Not clearable by a pin bump, checked 2026-12-02: npm 12.2.3 (2026-11-18),
+# the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.dev pins,
+# bundles tar 7.5.22 (it declares tar ^7.5.22). tar 8.0.0 shipped on
+# 2026-11-28, and no npm release bundles it yet.
+#
+# Not reachable: npm extracts asynchronously. pacote's tar.x and node-gyp's
+# tar.extract pass no `sync` option, and npm's other tar callers only list
+# (tar.t) or create (tar.c) archives; no code in npm 12.2.3 outside tar itself
+# uses the synchronous extractor. Even where reached, the impact is one hung
+# CLI process, and the dev image is contributor/CI tooling that is never
+# deployed to a cluster.
+#
+# Clears when an npm release bundles tar >= 8.0.0: bump NPM_VERSION in
+# Dockerfile.dev and packageManager in both package.json files (the monthly
+# deps-scan tracks npm), confirm with `trivy image` on the dev image, then
+# drop the id.
+# Advisories: https://github.com/advisories/GHSA-25mm-r35j-6hgm
+#             https://avd.aquasec.com/nvd/cve-2026-140252
+CVE-2026-140252 exp:2027-01-15
+# -----------------------------------------------------------------------------
 # CVE-2026-78669 (GO-2026-6611): an HTTP/2 peer that opens many streams and
 # then sends many small SETTINGS frames carrying SETTINGS_INITIAL_WINDOW_SIZE
 # can drive a client or a server to excessive CPU use. Fixed in Go 1.26.9 and
