@@ -486,7 +486,12 @@ The generated function also forwards `GCO_AUTOPILOT_ENGINE`,
 `GCO_AUTOPILOT_OPENCODE_MODEL`, `GCO_AUTOPILOT_SMALL_FAST_MODEL`, and
 `GCO_AUTOPILOT_CONFIG_DIR` by name in both TTY branches for Docker, Finch, and
 Podman. A config-dir override must be a writable container path (normally under
-`/root/.gco` or `/workspace`), not an unrelated absolute host path.
+`/root/.gco` or `/workspace`), not an unrelated absolute host path. Since
+v9.6.1 the same list carries every `GCO_ENABLE_*` feature flag and the CLI
+settings from [CLI.md → Environment Variables](CLI.md#environment-variables),
+so an agent session started inside the container sees the flags the host shell
+exported; re-run `./scripts/setup-dev-alias.sh` after upgrading to pick the
+list up.
 
 The image itself contains none of the agent CLIs. CI launches separate
 containers with the same mounts and proves that the Codex and OpenCode

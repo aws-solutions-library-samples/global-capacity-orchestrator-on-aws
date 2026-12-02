@@ -10356,7 +10356,9 @@ Set any threshold to `-1` to disable that health check. This is useful when runn
 | `GCO_AUTOPILOT_CONFIG_DIR` | Directory for generated Claude/Codex/OpenCode config and staged imports (default: `~/.gco/autopilot`; inside `gco-dev`, use a writable container path). |
 | `GCO_AUTOPILOT_PLUGIN_DIRS` | Colon-separated Claude Code plugin dirs/zips loaded into every `gco autopilot` session (merged with per-launch `--plugin` flags; not forwarded across the dev-container boundary because host paths may not exist there). |
 | `GCO_ENABLE_MISSION` | Gate the `gco mission` subcommand group (`true`/`false`). With the flag unset, every subcommand exits 2 with a hint. |
-| `GCO_ENABLE_ALL_TOOLS` | Umbrella flag that satisfies every per-tool gate including `GCO_ENABLE_MISSION`. |
+| `GCO_ENABLE_SWARM` | Gate the `gco swarm` subcommand group (`true`/`false`) the same way; see [Swarm](SWARM.md). |
+| `GCO_ENABLE_ALL_TOOLS` | Umbrella flag that satisfies every per-tool gate including `GCO_ENABLE_MISSION` and `GCO_ENABLE_SWARM`. |
+| *(dev container)* | The gco-dev `gco` function forwards every `GCO_ENABLE_*` flag, the `GCO_MISSION_*` settings and the variables in this table except the host-path ones into its container, but only once `./scripts/setup-dev-alias.sh` has been re-run on v9.6.1 or later; see [Troubleshooting](TROUBLESHOOTING.md#dev-container-ignores-an-exported-gco_enable_-flag). |
 | `GCO_MISSION_STATE_BACKEND` | Persistence backend for sessions (`filesystem` or `dynamodb`). Unrecognised values fall back to filesystem with a one-line warning. |
 | `GCO_MISSION_BEDROCK_MODEL_ID` | Override the `cdk.json` `context.bedrock.mission_default_model_id` used by the CLI sampling backend (stock value: Anthropic Claude Opus 5.5, `global.anthropic.claude-opus-5-5`). Explicit overrides do not inherit the stock `generation_reasoning.effort=high` field. See [Customization → Bedrock Model Selection](CUSTOMIZATION.md#bedrock-model-selection). |
 | `GCO_MISSION_BEDROCK_REGION` | Override the default Bedrock region (`us-east-1`). |

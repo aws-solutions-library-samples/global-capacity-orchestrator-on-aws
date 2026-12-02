@@ -916,6 +916,53 @@ REFUSED_COMMANDS=(
     done
 }
 
+# The feature flags that gate `gco mission`, `gco swarm` and the destructive
+# commands are read from the environment inside the container, so they have to
+# cross the boundary too. Up to v9.6.0 they did not: `export
+# GCO_ENABLE_SWARM=true` on the host still left `gco swarm` refusing with
+# "Swarm tools are gated" in the container. tests/test_mcp_feature_flags.py
+# checks the array against the flag registry; this checks the emitted function.
+@test "feature flags and the umbrella are forwarded by name on every runtime and TTY branch" {
+    local rt line name tty_line notty_line
+    local names=(
+        GCO_ENABLE_ALL_TOOLS
+        GCO_ENABLE_MISSION
+        GCO_ENABLE_SWARM
+        GCO_ENABLE_DESTRUCTIVE_OPERATIONS
+        GCO_ENABLE_INFRASTRUCTURE_DEPLOY
+        GCO_MISSION_STATE_BACKEND
+        GCO_PROJECT_NAME
+    )
+    for rt in docker finch podman; do
+        run bash "$SCRIPT" --print --runtime "$rt"
+        [ "$status" -eq 0 ]
+        tty_line="$(printf '%s\n' "$output" | grep -- 'run --rm -it')"
+        notty_line="$(printf '%s\n' "$output" | grep -- 'run --rm -i ')"
+        [ -n "$tty_line" ]
+        [ -n "$notty_line" ]
+        for line in "$tty_line" "$notty_line"; do
+            for name in "${names[@]}"; do
+                [[ "$line" == *"-e $name "* ]]
+                [[ "$line" != *"-e $name="* ]]
+            done
+        done
+    done
+}
+
+@test "an exported GCO_ENABLE_SWARM reaches the runtime invocation" {
+    make_shim "$SHIMDIR" docker 0
+    export GCO_SHIM_LOG="$SHIMDIR/calls.log"
+    : > "$GCO_SHIM_LOG"
+    bash "$SCRIPT" --print --runtime docker > "$SHIMDIR/block.sh"
+    HOME="$SHIMDIR/home"
+    mkdir -p "$HOME"
+    PATH="$SHIMDIR:$PATH"
+    source "$SHIMDIR/block.sh"
+    GCO_ENABLE_SWARM=true run gco swarm list
+    [ "$status" -eq 0 ]
+    grep -q -- '-e GCO_ENABLE_SWARM ' "$GCO_SHIM_LOG"
+}
+
 @test "an exported AWS_PROFILE reaches the runtime invocation" {
     make_shim "$SHIMDIR" docker 0
     export GCO_SHIM_LOG="$SHIMDIR/calls.log"

@@ -8,6 +8,7 @@ Common issues and their solutions.
   - [`pip install` fails with dependency conflicts](#pip-install-fails-with-dependency-conflicts)
   - [`gco: command not found`](#gco-command-not-found)
   - [`gco` Refuses to Run Below the Checkout's Root](#gco-refuses-to-run-below-the-checkouts-root)
+  - [Dev Container Ignores an Exported `GCO_ENABLE_*` Flag](#dev-container-ignores-an-exported-gco_enable_-flag)
 - [Deployment Issues](#deployment-issues)
   - [Stack Creation Fails](#stack-creation-fails)
   - [Deploy Fails on Image Mirror or linux/amd64 Asset Build (Apple Silicon)](#deploy-fails-on-image-mirror-or-linuxamd64-asset-build-apple-silicon)
@@ -148,6 +149,36 @@ Outside any checkout `gco` runs with the defaults, or with the working directory
 Up to v9.4.0 the stack and config-editing commands there walked up to the nearest parent directory's `cdk.json` when the working directory had none, such as another project's.
 The dev-container function answers nothing outside a checkout's root; outside any checkout it prints `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`, so change to your checkout's root there too.
 See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
+
+### Dev Container Ignores an Exported `GCO_ENABLE_*` Flag
+
+**Symptom**: `gco` is the dev-container shell function from `scripts/setup-dev-alias.sh`, the flag is set in your shell, and the command still refuses:
+
+```text
+$ export GCO_ENABLE_SWARM=true
+$ gco swarm scaffold-plan --directive "Find documentation about inference endpoints." --tool-allowlist find_docs --no-sampling
+✗ Swarm tools are gated. Set GCO_ENABLE_SWARM=true (or GCO_ENABLE_ALL_TOOLS=true) to enable.
+$ echo $GCO_ENABLE_SWARM
+true
+```
+
+`gco mission ...` fails the same way with `Mission tools are gated`, and `GCO_ENABLE_ALL_TOOLS=true` makes no difference either.
+
+**Cause**: The function runs the CLI in a container, and a container sees only the host variables the function passes with `-e NAME`.
+Up to v9.6.0 that list held the AWS credential and Region variables, the autopilot controls and `GCO_DASHBOARD_PORT`; every `GCO_ENABLE_*` feature flag was dropped on the way in, so the CLI inside the container saw it unset.
+Since v9.6.1 the list also holds every feature flag (`GCO_ENABLE_MISSION`, `GCO_ENABLE_SWARM`, `GCO_ENABLE_ALL_TOOLS`, ...), the Mission settings (`GCO_MISSION_STATE_BACKEND`, `GCO_MISSION_BEDROCK_MODEL_ID`, `GCO_MISSION_BEDROCK_REGION`), the CLI settings listed under [Environment Variables](CLI.md#environment-variables) and the secrets the docs pass through the environment.
+The list is baked into the function when the script runs, so a `git pull` alone does not update an installed function.
+
+**Solution**: Re-run the script from the checkout's root on the host and reload your shell profile:
+
+```bash
+./scripts/setup-dev-alias.sh
+source ~/.zshrc        # or the profile the script names
+gco swarm scaffold-plan --directive "Find documentation about inference endpoints." --tool-allowlist find_docs --no-sampling
+```
+
+On a release before v9.6.1, set the flag on the container's side of the boundary instead: run `./scripts/setup-dev-alias.sh --print`, copy the emitted function into your profile with `-e GCO_ENABLE_SWARM` added after the `-e CLAUDE_CONFIG_DIR=/root/.claude` argument on both `run` lines, or run the command from a host `pip install -e .` of the checkout, where the shell's variables apply directly.
+Variables that name host paths (`GCO_CACHE_DIR`, `GCO_AUTOPILOT_PLUGIN_DIRS`, `GCO_STORAGE_LOCAL_ROOT`, `GCO_METRICS_LOCAL_ROOT`, `GCO_RUNAI_CA_FILE`) are still not forwarded, because the path would not exist in the container.
 
 ## Deployment Issues
 
