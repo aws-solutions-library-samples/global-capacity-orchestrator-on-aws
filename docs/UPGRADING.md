@@ -552,7 +552,7 @@ v0.31.0 and v0.32.0) and `gco inference invoke` gets a 404 for the model it asks
 
 ### Default inference images and the endpoint sidecars
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The default vLLM image moves from `vllm/vllm-openai:v0.32.0` to `v0.34.0`, and the default Triton image from `nvcr.io/nvidia/tritonserver:26.09-py3` to `26.11-py3`.
 They are the images GCO picks when you do not: the Mooncake modes of `gco inference deploy` without `-i`, the per-Region Mooncake master, the dashboard presets and the examples.
@@ -1180,7 +1180,7 @@ configuration changes.
 
 ### The streaming Lambda runs on Node.js 26
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The inference response-streaming Lambda (`inference-streaming-proxy`, behind the global and regional `/inference/*` routes) moves from the `nodejs24.x` Lambda runtime to `nodejs26.x`, and its bundled AWS SDK clients move to 3.1181.0.
 The first deploy after upgrading updates the function in the global API stack and the one in each regional API stack in place.
@@ -2052,7 +2052,7 @@ Since v9.0.0.
 
 ### Service access logs show the path as sent
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 - **The access-log line of each request shows its path as the client sent it.**
   The health monitor, manifest processor, cost monitor and inference proxy APIs run on uvicorn 0.55.0, which logs the raw request target: `GET /one%2Ftwo` is logged as `/one%2Ftwo`, where earlier releases logged `/one/two`.
@@ -2061,7 +2061,7 @@ Since the release after v9.5.0.
 
 ### AWS calls without settings of their own retry in standard mode
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 GCO now runs on boto3 and botocore 1.44, which retry in `standard` mode when nothing sets a retry mode, where earlier releases retried in `legacy` mode.
 This reaches every AWS call without settings in `gco/aws_client_config.py`: most of the CLI's and the MCP server's calls, the service images' other calls, and the Lambda functions that package their own boto3.
@@ -2079,7 +2079,7 @@ To keep the earlier retries, set `AWS_RETRY_MODE=legacy` where you run `gco`.
 
 ### CloudWatch Observability add-on 8
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The regional stacks move the `amazon-cloudwatch-observability` EKS add-on from v7.0.0-eksbuild.1 to v8.0.1-eksbuild.1, and EKS updates it in place on the next deploy.
 Nothing GCO configures on the add-on moved: the v8.0.1 configuration schema keeps every key the stack writes and only adds new ones.
@@ -2098,7 +2098,7 @@ The add-on's [upgrade guide](https://github.com/aws-observability/helm-charts/bl
 
 ### DCGM exporter 4.10 and the GPU dashboard
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `cluster_observability.enabled`, GCO runs its own DCGM exporter on every NVIDIA GPU node for the in-cluster Prometheus and the **GCO GPU (DCGM)** Grafana dashboard.
 The next deploy moves it from `nvcr.io/nvidia/k8s/dcgm-exporter` 4.8.4 to 4.10.0 and rolls the DaemonSet once.
@@ -2137,7 +2137,7 @@ Exporter 4.9.0 renamed the fields DCGM 4.7 deprecated, and six of GCO's eight no
 
 ### VPC CNI 1.23.3 on the HyperPod nodes
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `hyperpod.enabled`, the `vpc-cni` add-on moves from v1.23.2-eksbuild.8 to v1.23.3-eksbuild.2, and its `aws-node` DaemonSet on the HyperPod nodes rolls once.
 
@@ -2150,7 +2150,7 @@ With `hyperpod.enabled`, the `vpc-cni` add-on moves from v1.23.2-eksbuild.8 to v
 
 ### Slurm 26.11 on the Slinky cluster
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` charts from 1.2.4 to 1.3.0, every Slurm image from `26.05.5-ubuntu24.04` to `26.11.0-ubuntu26.04` (an Ubuntu 26.04 base), and the accounting database from MariaDB 11.8.9 to 11.8.10.
 A PCS backend is separate: its cluster runs `pcs.managed.slurm_version`, whose default moves to 26.05 ([PCS clusters default to Slurm 26.05](#pcs-clusters-default-to-slurm-2605)).
@@ -2180,7 +2180,7 @@ A PCS backend is separate: its cluster runs `pcs.managed.slurm_version`, whose d
 
 ### PCS clusters default to Slurm 26.05
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The default `pcs.managed.slurm_version` moves from 25.11 to 26.05, the newest Slurm version AWS PCS offers: PCS supports 26.05 until 2027-11-30 and 25.11 until 2027-05-31 ([Slurm versions in AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/slurm-versions.html)).
 Both serve the Slurm REST API version GCO speaks, and new managed clusters are created on 26.05.
@@ -2203,7 +2203,7 @@ A cluster in `existing` mode, or one whose `pcs` block sets `slurm_version`, is 
 
 ### EMR Serverless `emr-spark-8.2.0`
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `analytics_environment.enabled`, the EMR Serverless application moves from `emr-spark-8.1.0` to `emr-spark-8.2.0` (Spark 4.1.1 to 4.1.3; Iceberg, Delta and Hudi unchanged).
 
@@ -2217,7 +2217,7 @@ With `analytics_environment.enabled`, the EMR Serverless application moves from 
 
 ### Autopilot's DeepWiki companion is the official remote server
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 - **New `gco autopilot` sessions connect to `https://mcp.deepwiki.com/mcp`.**
   The `deepwiki` companion no longer launches the unofficial `mcp-deepwiki` npm package, which its author deprecated with no further security updates.
@@ -2231,7 +2231,7 @@ Since the release after v9.5.0.
 
 ### kube-prometheus-stack 94 and the Prometheus Operator CRDs
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` chart moves from 92.17.0 to 94.3.0, and the next deploy upgrades the release in place in the `monitoring` namespace.
 
@@ -2263,7 +2263,7 @@ With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` 
 
 ### Kueue 0.21.0 and its stored-version check
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The Kueue chart moves from 0.20.4 to 0.21.0, which removes the `v1beta1` API from Kueue's CRDs.
 GCO's manifests and examples use `v1beta2` only, the manager configuration the chart renders with GCO's values is the same as 0.20.4's (`config.kueue.x-k8s.io/v1beta2`), and GCO sets none of the feature gates 0.21.0 removes.
@@ -2290,7 +2290,7 @@ GCO's manifests and examples use `v1beta2` only, the manager configuration the c
 
 ### Kubeflow Trainer 2.4.0
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The `kubeflow-trainer` chart moves from 2.3.0 to 2.4.0, with the trainer controller on v2.4.0 and its bundled JobSet controller on v0.13.0 (was v0.12.0).
 The next deploy upgrades the release in place and both controllers roll once.
@@ -2316,7 +2316,7 @@ The [v2.4.0 release notes](https://github.com/kubeflow/trainer/releases/tag/v2.4
 
 ### AWS Load Balancer Controller 3.7.0
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The `aws-load-balancer-controller` chart moves from 3.6.2 to 3.7.0, and the next deploy rolls the controller once onto `public.ecr.aws/eks/aws-load-balancer-controller:v3.7.0`.
 
@@ -2342,7 +2342,7 @@ The `aws-load-balancer-controller` chart moves from 3.6.2 to 3.7.0, and the next
 
 ### MLflow 3.18.0 and its database migration
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `cluster_observability.mlflow` on (the default), the MLflow chart and server move from 3.17.2 to 3.18.0 (`ghcr.io/mlflow/mlflow:v3.18.0-full`).
 The tracking server restarts once, with the chart's `Recreate` strategy, so the UI and the API are unavailable until the new pod is ready.
@@ -2357,7 +2357,7 @@ The tracking server restarts once, with the chart's `Recreate` strategy, so the 
 
 ### Argo CD 3.6
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `helm.argocd` on, the `argo-cd` chart moves from 10.11.6 to 10.20.2, which runs Argo CD v3.6.3 instead of v3.5.6, and every Argo CD workload rolls once.
 GCO sets none of the variables and options the [3.5 to 3.6 upgrade guide](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/3.5-3.6/) renames or changes, so its `charts.yaml` values keep their meaning.
@@ -2375,7 +2375,7 @@ GCO sets none of the variables and options the [3.5 to 3.6 upgrade guide](https:
 
 ### KubeRay 1.8.0
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 The `kuberay-operator` chart and the operator move from 1.7.1 to 1.8.0, and the next deploy rolls the operator once.
 The [v1.8.0 release notes](https://github.com/ray-project/kuberay/releases/tag/v1.8.0) list these changes for a running cluster:
@@ -2397,7 +2397,7 @@ The [v1.8.0 release notes](https://github.com/ray-project/kuberay/releases/tag/v
 
 ### Crossplane 2.5
 
-Since the release after v9.5.0.
+Since v9.6.0.
 
 With `helm.crossplane` on, Crossplane moves from v2.4.3 to v2.5.0, and the go-templating composition function from v0.13.2 to v0.13.3, which carries only Go and dependency security updates.
 The deploy rolls Crossplane and the function once.
