@@ -87,37 +87,73 @@ CVE-2026-17106 exp:2027-01-15
 # Advisory: https://nvd.nist.gov/vuln/detail/CVE-2025-47273
 CVE-2025-47273 exp:2027-01-15
 # -----------------------------------------------------------------------------
-# CVE-2026-140252 (GHSA-25mm-r35j-6hgm): node-tar's UnpackSync never finishes
-# a synchronous extraction after any entry fails (a PEND/UNPEND imbalance), so
-# the call hangs. Affects tar >= 7.5.22, < 8.0.0; fixed in tar 8.0.0.
-# security:trivy:container-scan reports it on the dev image for the copy npm
-# bundles (usr/local/lib/node_modules/npm/node_modules/tar, 7.5.22). No other
+# node-tar 7.5.22, the copy npm 12.2.3 bundles in the dev image
+# (usr/local/lib/node_modules/npm/node_modules/tar): seventeen HIGH advisories
+# published between 2026-12-01T19:27Z and 2026-12-02T01:45Z, fixed in tar
+# 8.0.0 (one in 8.0.2, one also in 7.5.24):
+#   CVE-2026-140234  GHSA-wpwg-r92p-fjjh  NUL-byte truncation in ustar and GNU headers
+#   CVE-2026-140235  GHSA-rgjp-p5j7-w36x  PAX extended headers split on newlines
+#   CVE-2026-140236  GHSA-qv2w-fc3h-pm27  archive framing differential from the PAX size
+#   CVE-2026-140238  GHSA-mpg7-vg3p-wc3m  newline injection in PAX records
+#   CVE-2026-140239  GHSA-ffhw-4r4q-5cwv  global PAX header injection
+#   CVE-2026-140240  GHSA-7c32-79xj-j3jp  a small archive exhausts memory or CPU (fixed 8.0.2)
+#   CVE-2026-140241  GHSA-72fp-85cc-g945  uncaught exception crashes the process
+#   CVE-2026-140242  GHSA-ph3c-p786-j4rp  non-finite PAX size (fixed 7.5.24)
+#   CVE-2026-140244  GHSA-mhqm-9wj8-w7r4  symlink containment bypass, nested symlink
+#   CVE-2026-140245  GHSA-jmj2-9c5q-vw73  symlink linkpath containment bypass
+#   CVE-2026-140246  GHSA-hqgx-p3r3-2cfg  SymbolicLink extraction escapes the directory
+#   CVE-2026-140247  GHSA-gvrf-jx37-rjv5  lexical linkpath escape check
+#   CVE-2026-140248  GHSA-6wwr-g865-f46r  nested symlink target escape
+#   CVE-2026-140249  GHSA-4pf9-5fpx-xmr6  symlink target escapes the directory
+#   CVE-2026-140250  GHSA-3wwj-8j6r-q339  chained symlinks bypass containment
+#   CVE-2026-140251  GHSA-98v3-7xjr-fg83  async extraction deadlocks
+#   CVE-2026-140252  GHSA-25mm-r35j-6hgm  UnpackSync hangs after a failing entry
+# security:trivy:container-scan reports them on the dev image only. No other
 # scanned image ships npm, and neither package-lock.json nor the inference
 # streaming Lambda's lockfile contains tar.
 #
-# Not introduced by any change of ours: the advisory was published
-# 2026-12-01T19:27Z. PR #569's Security runs scanned the same dev image clean
-# on 1fe0f09e and eb24bfb8; the first to report it was 486f63cb's at
-# 2026-12-02T07:35Z, whose diff changes no package the dev image installs.
+# Not introduced by any change of ours: PR #569's Security runs scanned the
+# same dev image clean on 1fe0f09e and eb24bfb8, before the advisories reached
+# the Trivy DB. The first runs to report them were 486f63cb's at 07:35Z
+# (CVE-2026-140252 alone) and 2a79d841's at 08:16Z (all seventeen), and
+# neither diff changes a package the dev image installs.
 #
 # Not clearable by a pin bump, checked 2026-12-02: npm 12.2.3 (2026-11-18),
 # the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.dev pins,
-# bundles tar 7.5.22 (it declares tar ^7.5.22). tar 8.0.0 shipped on
-# 2026-11-28, and no npm release bundles it yet.
+# bundles tar 7.5.22 (it declares tar ^7.5.22), and no npm release bundles a
+# fixed tar yet. Swapping the tar inside npm's own bundle is unsupported and
+# would run npm on a tar major it was never released with.
 #
-# Not reachable: npm extracts asynchronously. pacote's tar.x and node-gyp's
-# tar.extract pass no `sync` option, and npm's other tar callers only list
-# (tar.t) or create (tar.c) archives; no code in npm 12.2.3 outside tar itself
-# uses the synchronous extractor. Even where reached, the impact is one hung
-# CLI process, and the dev image is contributor/CI tooling that is never
-# deployed to a cluster.
+# Low runtime risk: npm only extracts archives whose sha512 matches the
+# lockfile's integrity, so a crafted archive would have to be a published
+# version of a dependency this repository already pins and runs. The symlink
+# advisories are not reachable through installs at all: pacote, which
+# extracts every package, drops each Link and SymbolicLink entry before
+# extraction (filter in pacote/lib/fetcher.js). The others can at worst hang
+# or crash one npm process. The dev image is contributor/CI tooling that is
+# never deployed to a cluster.
 #
-# Clears when an npm release bundles tar >= 8.0.0: bump NPM_VERSION in
+# Clears when an npm release bundles tar >= 8.0.2: bump NPM_VERSION in
 # Dockerfile.dev and packageManager in both package.json files (the monthly
 # deps-scan tracks npm), confirm with `trivy image` on the dev image, then
-# drop the id.
-# Advisories: https://github.com/advisories/GHSA-25mm-r35j-6hgm
-#             https://avd.aquasec.com/nvd/cve-2026-140252
+# drop these ids. Advisories: https://github.com/advisories/<GHSA id> for
+# each id above, and https://avd.aquasec.com/nvd/<CVE id>.
+CVE-2026-140234 exp:2027-01-15
+CVE-2026-140235 exp:2027-01-15
+CVE-2026-140236 exp:2027-01-15
+CVE-2026-140238 exp:2027-01-15
+CVE-2026-140239 exp:2027-01-15
+CVE-2026-140240 exp:2027-01-15
+CVE-2026-140241 exp:2027-01-15
+CVE-2026-140242 exp:2027-01-15
+CVE-2026-140244 exp:2027-01-15
+CVE-2026-140245 exp:2027-01-15
+CVE-2026-140246 exp:2027-01-15
+CVE-2026-140247 exp:2027-01-15
+CVE-2026-140248 exp:2027-01-15
+CVE-2026-140249 exp:2027-01-15
+CVE-2026-140250 exp:2027-01-15
+CVE-2026-140251 exp:2027-01-15
 CVE-2026-140252 exp:2027-01-15
 # -----------------------------------------------------------------------------
 # CVE-2026-78669 (GO-2026-6611): an HTTP/2 peer that opens many streams and
