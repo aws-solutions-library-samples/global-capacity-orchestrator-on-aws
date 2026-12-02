@@ -777,6 +777,63 @@ class TestRegionalStackSynthesis:
                 {"AddonName": "metrics-server"},
             )
 
+    def test_w9009_is_acknowledged_on_the_cluster_resource_alone(self):
+        """The deprecated EncryptionConfig finding is acknowledged where it fires.
+
+        The built-in "CloudFormation Validate" pack reports W9009 on the
+        ``AWS::EKS::Cluster`` resource, whose ``EncryptionConfig`` the Cluster
+        construct writes for ``secrets_encryption_key``. CDK suppresses an
+        acknowledged finding on the construct the acknowledgment is made on and
+        below it, so the acknowledgment sits on that resource: made on the
+        Cluster construct, it would also hide a W9009 on the cluster's
+        security groups, node pool role and kubectl barrier parameter.
+        ``tests/test_nag_compliance.py`` checks that the synthesized app still
+        reports no W9009.
+        """
+        from aws_cdk import aws_eks_v2 as eks
+
+        from gco.stacks.regional_stack import GCORegionalStack
+
+        app = cdk.App()
+        with (
+            patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
+            patch.object(
+                GCORegionalStack,
+                "_create_helm_installer_lambda",
+                TestRegionalStackSynthesis._mock_helm_installer,
+            ),
+        ):
+            mock_docker.return_value.image_uri = (
+                "123456789012.dkr.ecr.us-east-1.amazonaws.com/test:latest"
+            )
+            stack = GCORegionalStack(
+                app,
+                "test-regional-w9009",
+                config=MockConfigLoader(app),
+                region="us-east-1",
+                auth_secret_arn="arn:aws:secretsmanager:us-east-1:123456789012:secret:test",  # nosec B106  # test fixture ARN, fake account, not a real secret
+                env=cdk.Environment(account="123456789012", region="us-east-1"),
+            )
+        key = cdk.Validations.ACKNOWLEDGED_RULES_METADATA_KEY
+
+        def acknowledged_on(construct) -> list[str]:
+            return [
+                rule
+                for entry in construct.node.metadata
+                if entry.type == key
+                for rule in entry.data
+            ]
+
+        cluster_resource = stack.cluster.node.default_child
+        assert isinstance(cluster_resource, eks.CfnCluster)
+        assert acknowledged_on(cluster_resource) == ["CloudFormation-Validate::W9009"]
+        # jsii hands out a new proxy per lookup, so constructs compare by path.
+        assert [
+            construct.node.path
+            for construct in stack.cluster.node.find_all()
+            if acknowledged_on(construct)
+        ] == [cluster_resource.node.path]
+
     def test_regional_stack_renders_the_configured_kubernetes_version(self):
         """The cluster carries cdk.json's minor whether or not aws-cdk-lib names it.
 

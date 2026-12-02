@@ -52,7 +52,7 @@ def deploy_inference(
 
     Args:
         name: Endpoint name (e.g. my-llm).
-        image: Container image (e.g. vllm/vllm-openai:v0.32.0).
+        image: Container image (e.g. vllm/vllm-openai:v0.34.0).
         gpu_count: GPUs per replica.
         replicas: Number of replicas per region.
         port: Container port.

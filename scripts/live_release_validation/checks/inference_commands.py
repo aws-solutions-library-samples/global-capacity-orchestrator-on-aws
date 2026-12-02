@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from ..models import (
+    DECISIONS_PATH,
+    DECISIONS_QUESTIONS,
     INFERENCE_OWNER_LABEL,
     MOONCAKE_STORE_RECONFIGURED_LOCAL_BUFFER_BYTES,
     STRUCTURED_DECISION_PATH,
@@ -49,7 +51,7 @@ class EndpointPlan:
 
     @property
     def structured_decision(self) -> bool:
-        """Whether this scenario also calls vLLM's ``/v1/systemone``."""
+        """Whether this scenario also calls vLLM's ``/v1/systemone`` and then ``/v1/decisions``."""
         return self.role in self.runtime.structured_decision_roles
 
     @property
@@ -241,6 +243,31 @@ def build_structured_decision_command(
         ),
         "--path",
         STRUCTURED_DECISION_PATH,
+        "--region",
+        settings.selected_region,
+    ]
+
+
+def build_decisions_command(
+    settings: RunSettings,
+    plan: EndpointPlan,
+) -> list[str]:
+    """Build the buffered ``/v1/decisions`` call through the same authenticated path."""
+    return [
+        *_checkout_cli_prefix(),
+        "--output",
+        "json",
+        "inference",
+        "invoke",
+        plan.name,
+        "--data",
+        json.dumps(
+            settings.decisions_body(plan.runtime),
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+        "--path",
+        DECISIONS_PATH,
         "--region",
         settings.selected_region,
     ]
@@ -504,4 +531,126 @@ def extract_structured_decision(output: str) -> dict[str, Any]:
         "late_probability": round(float(answers["late"]["noul"]), 4),
         "urgency_score": round(float(answers["urgency"]["score"]), 4),
         "min_label_mass": round(min(label_mass.values()), 4),
+    }
+
+
+def _token_count(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def extract_decisions(output: str, model_id: str) -> dict[str, Any]:
+    """Require vLLM's OpenAI Decisions API answer to every question asked, in order.
+
+    vLLM v0.34.0's ``DecisionResponse`` is ``model``, ``answers`` and
+    ``usage``, with no ``object`` field, so a decision is recognized by the
+    model it names, which must be the one asked. The answers must keep the
+    questions' order, echo their names and carry their types. A predicate
+    answers with the probability of true. A choice and a score carry
+    probabilities over exactly the supplied values or zero-based levels, in
+    order, that sum to one, and a ``confidence``; the choice must be one of
+    its values and the score must lie on its scale. The usage block must count
+    the reads' tokens. The state is the one ``/v1/systemone`` reads, so the
+    chosen ``topic`` and the ``late`` probability are checked too. Returns
+    sanitized evidence.
+    """
+    payload = _last_json_document(output)
+
+    def fail(reason: str) -> ManagedInferenceValidationError:
+        return ManagedInferenceValidationError(
+            f"managed vLLM Decisions API response did not match its schema: {reason}"
+        )
+
+    if not isinstance(payload, dict) or payload.get("model") != model_id:
+        raise fail("model is not the requested model")
+    answers = payload.get("answers")
+    names = [question["name"] for question in DECISIONS_QUESTIONS]
+    if (
+        not isinstance(answers, list)
+        or [answer.get("name") if isinstance(answer, dict) else None for answer in answers] != names
+    ):
+        raise fail("answers do not echo the asked questions in order")
+    confidences: list[float] = []
+    for question, answer in zip(DECISIONS_QUESTIONS, answers, strict=True):
+        name, kind = question["name"], question["type"]
+        if answer.get("type") != kind:
+            raise fail(f"{name} is not a {kind} answer")
+        if kind == "predicate":
+            if _probability(answer.get("probability")) is None:
+                raise fail(f"{name} probability is not a probability")
+            continue
+        if kind == "choice":
+            options = [{"value": choice["value"]} for choice in question["choices"]]
+        else:
+            options = [
+                {"value": index, "label": level["label"]}
+                for index, level in enumerate(question["levels"])
+            ]
+        probabilities = answer.get("probabilities")
+        # Compared as JSON, so a boolean or a float never passes for a level index.
+        if not isinstance(probabilities, list) or json.dumps(
+            [
+                {key: entry.get(key) for key in options[0]} if isinstance(entry, dict) else entry
+                for entry in probabilities
+            ]
+        ) != json.dumps(options):
+            raise fail(f"{name} probabilities do not cover exactly its options in order")
+        values = [_probability(entry.get("probability")) for entry in probabilities]
+        if any(value is None for value in values) or abs(sum(values) - 1.0) > 1e-3:  # type: ignore[arg-type]
+            raise fail(f"{name} probabilities are not a distribution")
+        confidence = _probability(answer.get("confidence"))
+        if confidence is None:
+            raise fail(f"{name} confidence is not a probability")
+        confidences.append(confidence)
+        if kind == "choice" and answer.get("choice") not in [option["value"] for option in options]:
+            raise fail(f"{name} choice is not one of its values")
+        if kind == "score":
+            score = answer.get("score")
+            top = len(options) - 1
+            if (
+                isinstance(score, bool)
+                or not isinstance(score, int | float)
+                or not 0 <= score <= top
+            ):
+                raise fail(f"{name} score is outside its scale")
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        raise fail("usage is not an object")
+    input_tokens = _token_count(usage.get("input_tokens"))
+    output_tokens = _token_count(usage.get("output_tokens"))
+    total_tokens = _token_count(usage.get("total_tokens"))
+    if (
+        input_tokens is None
+        or output_tokens is None
+        or total_tokens is None
+        or input_tokens == 0
+        or total_tokens != input_tokens + output_tokens
+    ):
+        raise fail("usage does not count the reads' tokens")
+    input_details = usage.get("input_tokens_details")
+    output_details = usage.get("output_tokens_details")
+    if (
+        not isinstance(input_details, dict)
+        or _token_count(input_details.get("cached_tokens")) is None
+        or _token_count(input_details.get("cache_write_tokens")) is None
+        or not isinstance(output_details, dict)
+        or _token_count(output_details.get("reasoning_tokens")) is None
+    ):
+        raise fail("usage token details are not counts")
+    by_name = {answer["name"]: answer for answer in answers}
+    if by_name["topic"]["choice"] != "shipping":
+        raise fail("topic was not answered as shipping")
+    if float(by_name["late"]["probability"]) <= 0.5:
+        raise fail("late was not answered true")
+    return {
+        "questions": len(answers),
+        "names": names,
+        "types": [question["type"] for question in DECISIONS_QUESTIONS],
+        "topic": by_name["topic"]["choice"],
+        "late_probability": round(float(by_name["late"]["probability"]), 4),
+        "urgency_score": round(float(by_name["urgency"]["score"]), 4),
+        "min_confidence": round(min(confidences), 4),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
     }

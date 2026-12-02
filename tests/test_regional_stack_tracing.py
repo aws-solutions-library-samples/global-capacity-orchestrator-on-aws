@@ -68,14 +68,18 @@ _DCGM_EXPORTER_MANIFEST = (
 )
 
 #: Excerpt of the ``describe-addon-configuration`` schema of
-#: amazon-cloudwatch-observability v7.0.0-eksbuild.1 (the pinned
+#: amazon-cloudwatch-observability v8.0.1-eksbuild.1 (the pinned
 #: ``EKS_ADDON_CLOUDWATCH_OBSERVABILITY``): every level GCO writes keeps the
 #: add-on's ``additionalProperties: false``, so a misspelled key fails here
 #: instead of at the EKS UpdateAddon call. Sibling keys GCO never sets are
-#: accepted as-is. (v7.0.0 changed nothing GCO writes: over v6.7.0 it only
-#: added the ``knative``, ``kserve`` and ``vllm`` scrape blocks under
-#: ``otelContainerInsights.solutions``, a tree GCO leaves at its disabled
-#: default; v6.7.0 had only added optional siblings over v6.6.0.)
+#: accepted as-is. (v8.0.1 changed nothing GCO writes: over v7.0.0 it removes
+#: and retypes nothing, and adds the top-level ``otelFilters``,
+#: ``otelPrometheusMonitor``, ``otelServiceIdentity`` and ``otlp`` blocks, the
+#: ``ray`` and ``sglang`` scrape blocks and ``enableDRACorrelation`` under
+#: ``otelContainerInsights``, a tree GCO leaves at its disabled default, and
+#: Java profiling under ``manager.autoInstrumentationConfiguration``. v7.0.0
+#: had only added the ``knative``, ``kserve`` and ``vllm`` scrape blocks over
+#: v6.7.0.)
 _ADDON_SCHEMA_EXCERPT: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2019-09/schema",
     "type": "object",
@@ -105,6 +109,10 @@ _ADDON_SCHEMA_EXCERPT: dict[str, Any] = {
                 "neuronMonitor",
                 "nodeExporter",
                 "otelContainerInsights",
+                "otelFilters",
+                "otelPrometheusMonitor",
+                "otelServiceIdentity",
+                "otlp",
                 "podAnnotations",
                 "podDisruptionBudget",
                 "podLabels",

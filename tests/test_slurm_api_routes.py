@@ -574,6 +574,21 @@ class TestJob:
         assert result.status_code == 502
         assert [name for name, _a, _k in stub.calls] == ["job"]
 
+    def test_a_forgotten_job_without_accounting_is_404(self, client, stub):
+        stub.answers["job"] = {"jobs": []}
+        stub.errors["accounting_job"] = slurm_client.SlurmAccountingDisabledError(
+            404, [], slurm_client.ACCOUNTING_DISABLED_DETAILS["slinky"], http_status=404
+        )
+
+        result = client.get("/api/v1/slurm/jobs/11")
+
+        assert result.status_code == 404
+        assert result.json()["detail"] == (
+            "Slurm job 11 not found: slurmctld no longer knows it and this cluster runs "
+            "without accounting, which keeps finished jobs only for MinJobAge after they end"
+        )
+        assert [name for name, _a, _k in stub.calls] == ["job", "accounting_job"]
+
     def test_an_accounting_failure_during_the_fallback_is_reported(self, client, stub, caplog):
         stub.answers["job"] = {"jobs": []}
         stub.errors["accounting_job"] = SlurmUnavailableError("slurmrestd unreachable")
@@ -880,7 +895,18 @@ class TestAccounting:
         assert client.get("/api/v1/slurm/accounting/jobs", params=params).status_code == 422
         assert stub.calls == []
 
-    def test_accounting_off_surfaces_slurm_error(self, client, stub):
+    def test_accounting_off_is_404_with_the_remedy(self, client, stub):
+        detail = slurm_client.ACCOUNTING_DISABLED_DETAILS["slinky"]
+        stub.errors["accounting_jobs"] = slurm_client.SlurmAccountingDisabledError(
+            404, [], detail, http_status=404
+        )
+
+        result = client.get("/api/v1/slurm/accounting/jobs")
+
+        assert result.status_code == 404
+        assert result.json()["detail"] == detail
+
+    def test_slurmdbd_down_surfaces_slurm_error(self, client, stub):
         stub.errors["accounting_jobs"] = SlurmApiError(502, [], "Unable to contact slurmdbd")
 
         result = client.get("/api/v1/slurm/accounting/jobs")

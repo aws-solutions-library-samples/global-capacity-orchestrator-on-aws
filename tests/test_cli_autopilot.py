@@ -2,18 +2,18 @@
 behavior through `CliRunner` with install/exec boundaries mocked. Preserves
 explicit Claude Code default regressions (raw JSON MCP config, strict mode,
 pinned lazy install, plugins/imports, and transcript-aware resume) while
-covering Codex selection by flag/environment, the exact `@openai/codex@0.166.0`
+covering Codex selection by flag/environment, the exact `@openai/codex@0.172.0`
 lazy install, official Amazon Bedrock TOML provider schema, canonical-only
 `xhigh` reasoning, model/region precedence and whitespace rejection, isolated
 `CODEX_HOME`, MCP environment conversion, Codex skills, Claude-only option
 refusals, dry-run/print-config side-effect isolation, native resume/passthrough
 argv, and engine-specific remediation errors; and the OpenCode mirror — the
-exact `opencode-ai@1.19.5` `--allow-scripts` lazy install, the generated
+exact `opencode-ai@1.19.6` `--allow-scripts` lazy install, the generated
 `opencode.json` (the `amazon-bedrock/<model>` selector, the always-pinned
 `small_model` and its `--small-fast-model` override, autoupdate/share/ask-first
 permission floor, `local` MCP entries with a 60 s timeout, `skills.paths`), the
-Kimi K3 model-card declarations with geography labels and an empty declaration
-for catalogued models, the AWS-profile rule across every credential-source
+model-card declarations with geography labels for uncatalogued lines and an
+empty declaration for catalogued models (Kimi K3 included), the AWS-profile rule across every credential-source
 variable, `OPENCODE_CONFIG`/project-config/autoupdate environment isolation,
 `--continue`/`--session` resume mapping with the bare `--resume` refusal,
 utility-subcommand passthrough without session flags (and its refusal alongside
@@ -61,7 +61,10 @@ from cli.autopilot import (
     OPENCODE_MCP_TIMEOUT_MS,
     OPENCODE_PACKAGE,
     OPENCODE_VERSION,
+    CompanionServer,
+    build_codex_config_toml,
     build_codex_owned_args,
+    build_mcp_config,
     build_opencode_config,
     build_opencode_owned_args,
     opencode_aws_profile,
@@ -88,6 +91,7 @@ _PRUNED_PACKAGES = (
     "mcp-server-fetch",
     "mcp-server-calculator",
     "@andrea9293/mcp-documentation-server",
+    "mcp-deepwiki",
 )
 
 #: Environment variables OpenCode's Bedrock loader treats as a credential
@@ -213,7 +217,11 @@ def test_print_config_emits_the_full_curated_server_set(runner: CliRunner) -> No
     servers = config["mcpServers"]
     expected = {"gco"} | {companion.name for companion in COMPANION_MCP_SERVERS}
     assert set(servers) == expected
+    remote = {companion.name: companion.url for companion in COMPANION_MCP_SERVERS if companion.url}
     for name, entry in servers.items():
+        if name in remote:
+            assert entry == {"type": "http", "url": remote[name]}, name
+            continue
         assert isinstance(entry["command"], str) and entry["command"], name
         assert isinstance(entry["args"], list) and all(
             isinstance(arg, str) for arg in entry["args"]
@@ -1159,7 +1167,7 @@ def test_companion_registry_matches_the_mcp_readme_tables() -> None:
     section = readme.split("## Recommended Companion MCP Servers", 1)[1]
     section = section.split("### Example combined config", 1)[0]
     table_packages = set(re.findall(r"^\|\s*\*\*[^|]+\*\*\s*\|\s*\[`([^`]+)`\]", section, re.M))
-    registry_packages = {companion.package for companion in COMPANION_MCP_SERVERS}
+    registry_packages = {companion.package or companion.url for companion in COMPANION_MCP_SERVERS}
     assert table_packages == registry_packages, (
         "gco_mcp/README.md companion tables and cli/autopilot.py "
         "COMPANION_MCP_SERVERS have drifted apart"
@@ -1197,8 +1205,59 @@ def test_registry_source_stays_extractable_by_the_deps_scanner() -> None:
     assert blocks == [
         (companion.name, companion.registry, companion.package)
         for companion in COMPANION_MCP_SERVERS
+        if not companion.url
     ]
     assert {registry for _, registry, _ in blocks} <= {"npm", "pypi"}
+
+
+def test_deepwiki_is_the_official_remote_server_in_every_engine() -> None:
+    """The deprecated ``mcp-deepwiki`` stdio package is gone; every engine gets the URL."""
+    url = "https://mcp.deepwiki.com/mcp"
+    (deepwiki,) = [companion for companion in COMPANION_MCP_SERVERS if companion.name == "deepwiki"]
+    assert (deepwiki.url, deepwiki.command, deepwiki.package) == (url, "", "")
+
+    mcp_config = build_mcp_config(Path("/tmp/ws"))
+    assert mcp_config["mcpServers"]["deepwiki"] == {"type": "http", "url": url}
+
+    codex = tomllib.loads(
+        build_codex_config_toml(mcp_config, model="m", region="us-east-1", reasoning_effort=None)
+    )
+    assert codex["mcp_servers"]["deepwiki"] == {
+        "url": url,
+        "enabled": True,
+        "startup_timeout_sec": CODEX_MCP_STARTUP_TIMEOUT_SECONDS,
+    }
+
+    opencode = build_opencode_config(mcp_config, model="m", region="us-east-1")
+    assert opencode["mcp"]["deepwiki"] == {  # type: ignore[index]
+        "type": "remote",
+        "url": url,
+        "enabled": True,
+        "timeout": OPENCODE_MCP_TIMEOUT_MS,
+    }
+    for rendered in (json.dumps(mcp_config), json.dumps(codex), json.dumps(opencode)):
+        assert "mcp-deepwiki" not in rendered
+
+
+def test_companion_needs_exactly_one_transport() -> None:
+    with pytest.raises(ValueError, match="exactly one of command or url"):
+        CompanionServer(name="neither")
+    with pytest.raises(ValueError, match="exactly one of command or url"):
+        CompanionServer(name="both", command="npx", url="https://example.invalid/mcp")
+
+
+@pytest.mark.parametrize("bad_url", ["", 7])
+def test_engine_renderers_reject_a_malformed_remote_url(bad_url: object) -> None:
+    servers = {"mcpServers": {"remote": {"type": "http", "url": bad_url}}}
+    with pytest.raises(ValueError, match="Codex MCP server 'remote' url"):
+        build_codex_config_toml(
+            servers,  # type: ignore[arg-type]
+            model="m",
+            region="us-east-1",
+            reasoning_effort=None,
+        )
+    with pytest.raises(ValueError, match="OpenCode MCP server 'remote' url"):
+        build_opencode_config(servers, model="m", region="us-east-1")  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -1326,7 +1385,7 @@ def test_engine_environment_selects_codex(
 
     config = _parse_codex_config(_invoke(runner, ["--print-config"]))
 
-    assert config["model"] == "global.openai.gpt-6.1-sol"
+    assert config["model"] == "global.openai.gpt-6.2-sol"
 
 
 def test_engine_flag_beats_the_environment_and_preserves_claude_json(
@@ -1360,7 +1419,7 @@ def test_codex_print_config_matches_the_official_bedrock_runtime_schema(
     result = _invoke(runner, ["--engine", "codex", "--print-config"])
     config = _parse_codex_config(result)
 
-    assert config["model"] == "global.openai.gpt-6.1-sol"
+    assert config["model"] == "global.openai.gpt-6.2-sol"
     assert config["model"] == get_default_codex_model_id()
     assert config["model_provider"] == "amazon-bedrock-runtime" == CODEX_BEDROCK_PROVIDER
     assert config["model_reasoning_effort"] == "xhigh"
@@ -1917,12 +1976,12 @@ def test_codex_resume_and_passthrough_map_to_native_argv(
 def test_install_codex_uses_only_the_exact_npm_pin() -> None:
     from cli.autopilot import codex_install_command, install_codex
 
-    assert CODEX_VERSION == "0.166.0"
+    assert CODEX_VERSION == "0.172.0"
     assert codex_install_command() == [
         "npm",
         "install",
         "-g",
-        "@openai/codex@0.166.0",
+        "@openai/codex@0.172.0",
     ]
     with (
         patch("cli.autopilot.shutil.which", return_value="/usr/bin/npm"),
@@ -1944,7 +2003,7 @@ def test_codex_pin_source_is_an_exact_scanner_friendly_literal() -> None:
 
     pin = re.search(r'^CODEX_VERSION = "([^"]+)"$', source, re.M)
     assert pin is not None
-    assert pin.group(1) == CODEX_VERSION == "0.166.0"
+    assert pin.group(1) == CODEX_VERSION == "0.172.0"
     assert re.fullmatch(r"\d+\.\d+\.\d+", CODEX_VERSION)
 
 
@@ -2030,18 +2089,21 @@ def test_opencode_print_config_matches_the_bedrock_provider_schema(runner: CliRu
     bedrock = provider[OPENCODE_BEDROCK_PROVIDER]
     assert bedrock["options"] == {"region": "us-east-1", "profile": "default"}
     assert set(bedrock["models"]) == {default_model}
-    declared = bedrock["models"][default_model]
-    assert declared["name"] == "Kimi K3 (Global)"
-    assert declared["reasoning"] is True
-    assert declared["tool_call"] is True
-    assert declared["limit"] == {"context": 1_048_576, "output": 131_072}
+    # models.dev catalogs the default, so its declaration stays empty and the
+    # catalog's card (limits, per-geography price) applies unmodified.
+    assert bedrock["models"][default_model] == {}
 
     expected_servers = {"gco"} | {server.name for server in COMPANION_MCP_SERVERS}
     assert set(config["mcp"]) == expected_servers
+    remote = {server.name: server.url for server in COMPANION_MCP_SERVERS if server.url}
     for name, entry in config["mcp"].items():
-        assert entry["type"] == "local", name
         assert entry["enabled"] is True, name
         assert entry["timeout"] == OPENCODE_MCP_TIMEOUT_MS == 60_000, name
+        if name in remote:
+            assert (entry["type"], entry["url"]) == ("remote", remote[name]), name
+            assert "command" not in entry, name
+            continue
+        assert entry["type"] == "local", name
         assert isinstance(entry["command"], list) and entry["command"], name
         assert all(isinstance(item, str) for item in entry["command"]), name
     assert "skills" not in config
@@ -2075,25 +2137,64 @@ def test_opencode_config_carries_gco_mcp_flags_without_companions(runner: CliRun
     assert gco["command"][0]
 
 
+_FAKE_MODEL_CARD: dict[str, object] = {
+    "name": "Example Line",
+    "reasoning": True,
+    "limit": {"context": 1_048_576, "output": 65_536},
+}
+
+
+@pytest.fixture
+def _fake_model_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Register a card for an uncatalogued line (no shipped line needs one today)."""
+    import cli.autopilot as autopilot_module
+
+    monkeypatch.setitem(
+        autopilot_module._OPENCODE_BEDROCK_MODEL_METADATA,
+        "example.line-v1",
+        _FAKE_MODEL_CARD,
+    )
+
+
+@pytest.mark.usefixtures("_fake_model_card")
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        ("global.moonshotai.kimi-k3", "Kimi K3 (Global)"),
-        ("us.moonshotai.kimi-k3", "Kimi K3 (US)"),
-        ("eu.moonshotai.kimi-k3", "Kimi K3 (EU)"),
-        ("moonshotai.kimi-k3", "Kimi K3"),
+        ("global.example.line-v1", "Example Line (Global)"),
+        ("us.example.line-v1", "Example Line (US)"),
+        ("us-gov.example.line-v1", "Example Line (US-GOV)"),
+        ("ca.example.line-v1", "Example Line (CA)"),
+        ("eu.example.line-v1", "Example Line (EU)"),
+        ("apac.example.line-v1", "Example Line (APAC)"),
+        ("jp.example.line-v1", "Example Line (JP)"),
+        ("au.example.line-v1", "Example Line (AU)"),
+        ("in.example.line-v1", "Example Line (IN)"),
+        ("example.line-v1", "Example Line"),
     ],
 )
-def test_opencode_declares_kimi_k3_metadata_with_the_geography_label(
+def test_opencode_declares_a_model_card_with_the_geography_label(
     model: str,
     expected: str,
 ) -> None:
     declaration = opencode_model_declaration(model)
 
     assert declaration["name"] == expected
-    assert declaration["family"] == "kimi-k3"
-    assert declaration["modalities"] == {"input": ["text", "image"], "output": ["text"]}
-    assert declaration["cost"]["input"] == 3.0
+    assert declaration["limit"] == {"context": 1_048_576, "output": 65_536}
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "global.moonshotai.kimi-k3",
+        "us.moonshotai.kimi-k3",
+        "in.moonshotai.kimi-k3",
+        "moonshotai.kimi-k3",
+    ],
+)
+def test_opencode_leaves_kimi_k3_to_the_models_dev_catalog(model: str) -> None:
+    """models.dev lists every Bedrock Kimi K3 profile with its own price, so
+    GCO declares it empty instead of overriding the catalog's card."""
+    assert opencode_model_declaration(model) == {}
 
 
 def test_opencode_declares_catalogued_models_with_an_empty_entry() -> None:
@@ -2104,13 +2205,14 @@ def test_opencode_declares_catalogued_models_with_an_empty_entry() -> None:
     )
 
 
+@pytest.mark.usefixtures("_fake_model_card")
 def test_opencode_model_declaration_never_mutates_the_shared_metadata() -> None:
-    first = opencode_model_declaration("us.moonshotai.kimi-k3")
+    first = opencode_model_declaration("us.example.line-v1")
     first["limit"]["context"] = 1  # type: ignore[index]
 
-    assert opencode_model_declaration("us.moonshotai.kimi-k3")["limit"] == {
+    assert opencode_model_declaration("us.example.line-v1")["limit"] == {
         "context": 1_048_576,
-        "output": 131_072,
+        "output": 65_536,
     }
 
 
@@ -2790,14 +2892,14 @@ def test_build_opencode_config_omits_empty_environments_and_sorts_servers() -> N
 def test_install_opencode_uses_only_the_exact_npm_pin() -> None:
     from cli.autopilot import install_opencode, opencode_install_command
 
-    assert OPENCODE_VERSION == "1.19.5"
+    assert OPENCODE_VERSION == "1.19.6"
     assert OPENCODE_PACKAGE == "opencode-ai"
     assert opencode_install_command() == [
         "npm",
         "install",
         "-g",
         "--allow-scripts=opencode-ai",
-        "opencode-ai@1.19.5",
+        "opencode-ai@1.19.6",
     ]
     with (
         patch("cli.autopilot.shutil.which", return_value="/usr/bin/npm"),
@@ -2819,7 +2921,7 @@ def test_opencode_pin_source_is_an_exact_scanner_friendly_literal() -> None:
 
     pin = re.search(r'^OPENCODE_VERSION = "([^"]+)"$', source, re.M)
     assert pin is not None
-    assert pin.group(1) == OPENCODE_VERSION == "1.19.5"
+    assert pin.group(1) == OPENCODE_VERSION == "1.19.6"
     assert re.fullmatch(r"\d+\.\d+\.\d+", OPENCODE_VERSION)
 
 

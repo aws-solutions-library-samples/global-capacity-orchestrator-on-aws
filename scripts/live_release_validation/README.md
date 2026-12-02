@@ -28,7 +28,7 @@ guide: how the code is organized and where a new check belongs.
 | `models.py` | Main `RunSettings`, `RunCheckpoint`, `RunContext`, `ActionResult`, and `ValidationReport` types. |
 | `artifact_io.py` | Owner-only report/checkpoint directory validation (the reports, the checkpoint, the isolated `kubeconfig`, `console-after-hangup.log`, and the run's own `model-repositories/` directory are the only entries a resume accepts), atomic text writes, and the owner-only append the console log uses. |
 | `console.py` | `RunConsole`: moves the run's standard output and standard error to `console-after-hangup.log` in the report directory once its terminal is gone (see [How a run executes](#how-a-run-executes)). |
-| `inference_contract.py` | Strict vLLM/SGLang/Triton request, structured-decision (`/v1/systemone`), probe, endpoint, and resume-identity helpers used by main `RunSettings`. |
+| `inference_contract.py` | Strict vLLM/SGLang/Triton request, structured-decision (`/v1/systemone`), Decisions API (`/v1/decisions`), probe, endpoint, and resume-identity helpers used by main `RunSettings`. |
 | `actions/` | One module per action. This is the "test case" layer. |
 | `checks/` | Reusable validation helpers (polling, waiting, payload validation) shared by actions. |
 | `ownership/` | Durable proof of what this run created and may therefore destroy. |
@@ -49,7 +49,8 @@ lifecycle rather than clarify it.
 The first-class `inference` action lives in `actions/inference.py`; its lifecycle coordinator lives in `checks/inference.py`, with the scenario plan and every argv-only `gco` command plus response parsing in `checks/inference_commands.py`,
 the model-registry upload/removal and Mooncake store reconfigure phases in `checks/inference_scenarios.py`, Kubernetes inventory/stable absence in `checks/inference_inventory.py` and endpoint plus shared-proxy readiness/HPA checks in `checks/inference_runtime.py`.
 `inference_contract.py` defines a required fixed-order vLLM/SGLang/Triton runtime matrix with separate digest-pinned images, immutable model identities, official ports/launcher inputs, request/response schemas, and model-info probes (vLLM through its OpenAI-compatible surface plus, on the baseline scenario, the structured decisions API `/v1/systemone`
-with `--logprobs-mode raw_logprobs` and a Qwen3-family model, SGLang through its native `/generate` and `/server_info` so the two adapters cannot collapse into one, Triton through KServe v2 `/v2/models/<model>/infer` and `/v2/models/stats` with a harness-generated identity model repository uploaded to the model registry and served through `--model-source`).
+and then OpenAI's Decisions API `/v1/decisions` with the same questions, with `--logprobs-mode raw_logprobs` and a Qwen3-family or LiquidAI d1 model,
+SGLang through its native `/generate` and `/server_info` so the two adapters cannot collapse into one, Triton through KServe v2 `/v2/models/<model>/infer` and `/v2/models/stats` with a harness-generated identity model repository uploaded to the model registry and served through `--model-source`).
 vLLM also runs as a Mooncake shared KV-cache store (`--mooncake-mode store`, TCP, cold tier): the leg requires the monitor to report the master Ready and the cold tier active on the own-Region bucket, then reconfigures the store and requires the role pods to roll onto the re-rendered `mooncake.json` (the `gco.io/mooncake-config-digest` pod-template annotation) and answer again.
 Those inputs and the checked-in TLS-sidecar CPU/HPA expectations are part of the main `RunSettings` checkpoint identity.
 There is no sibling CLI, settings type, report, or registry.

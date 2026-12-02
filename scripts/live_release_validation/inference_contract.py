@@ -35,7 +35,7 @@ INFERENCE_OWNER_LABEL = "gco-managed-inference-validation-owner"
 # Bump whenever the matrix below changes shape: the version is part of the
 # resume identity, so a checkpoint written under an older contract refuses to
 # resume against a newer one instead of silently mixing adapters.
-INFERENCE_CONTRACT_VERSION = 5
+INFERENCE_CONTRACT_VERSION = 6
 _FRAMEWORK_ORDER: tuple[Framework, ...] = ("vllm", "sglang", "triton")
 #: The scenarios each runtime runs, in order. The classic baseline/HPA pair
 #: covers the single-Deployment path; vLLM adds the Mooncake store scenario.
@@ -76,20 +76,25 @@ _HEALTH_PATHS: dict[Framework, str] = {"triton": "/v2/health/ready"}
 #: calls it after its completion through the same authenticated path, which
 #: proves the inference proxy forwards it and the pinned image serves it.
 STRUCTURED_DECISION_PATH = "/v1/systemone"
-#: The scenarios that also run the structured decision request. One is enough:
-#: the HPA and store scenarios run the same server with the same arguments.
+#: The scenarios that also run the structured decision request, and then the
+#: Decisions API request below. One is enough: the HPA and store scenarios run
+#: the same server with the same arguments.
 _STRUCTURED_DECISION_ROLES: dict[Framework, tuple[str, ...]] = {"vllm": ("baseline",)}
 #: vLLM serves ``/v1/systemone`` for a generation model only when its log
 #: probabilities are real probabilities (``label_mass`` sums them), so every
 #: vLLM scenario starts the server this way.
 STRUCTURED_DECISION_LOGPROBS_MODE = "raw_logprobs"
-#: Model ids vLLM v0.32.0 registers a structured decision read strategy for:
-#: the Qwen3 / Qwen3.5 families, LiquidAI's d1 and Cloudflare's clef-omni
-#: (``READ_STRATEGIES`` in vllm/entrypoints/generate/structured_decisions/
-#: strategies.py, keyed by architecture). An id outside them would start
-#: normally and then answer ``/v1/systemone`` with "does not support", hours
-#: into a run, so the matrix refuses it up front.
-_STRUCTURED_DECISION_MODEL_RE = re.compile(r"(?i)(?:^|/)(?:qwen3|d1-|clef-omni)")
+#: Model ids both decision APIs serve: the Qwen3 / Qwen3.5 families and
+#: LiquidAI's d1. vLLM registers a read strategy per architecture
+#: (``READ_STRATEGIES``; in v0.34.0 it lives in
+#: vllm/entrypoints/openai/decisions/strategies.py and also registers
+#: Clef-Omni, ClefFlash, D3 and Gemma 4, which the matrix does not use), and
+#: ``/v1/decisions`` is served only when that strategy generates
+#: (``init_decisions_state``), so Cloudflare's clef-omni, a token
+#: classification model, answers ``/v1/systemone`` but not ``/v1/decisions``.
+#: An id outside them would start normally and then fail a decision request
+#: hours into a run, so the matrix refuses it up front.
+_STRUCTURED_DECISION_MODEL_RE = re.compile(r"(?i)(?:^|/)(?:qwen3|d1-)")
 #: One question of each type, over a state whose answers are unambiguous, so a
 #: served answer is checked for its shape and for the obvious label.
 STRUCTURED_DECISION_STATE = (
@@ -116,6 +121,49 @@ _STRUCTURED_DECISION_RESPONSE_CONTRACT = (
     "object==structured_decision; answers[topic]=choice in criteria, "
     "answers[late]=noul in [0,1], answers[urgency]=score in [0,2]; "
     "probabilities sum to 1; diagnostics.label_mass in [0,1] per question"
+)
+
+#: vLLM's implementation of OpenAI's Decisions API (v0.33.0+), over the same
+#: read strategies as ``/v1/systemone``. The scenarios that ask
+#: ``/v1/systemone`` then ask ``/v1/decisions`` the same three questions about
+#: the same state in OpenAI's shape, which proves the inference proxy forwards
+#: the second route and the pinned image serves it. The shapes are v0.34.0's
+#: vllm/entrypoints/openai/decisions/protocol.py: ``DecisionRequest`` forbids
+#: extra fields, and ``DecisionResponse`` is ``model``, ``answers`` and
+#: ``usage``, with no ``object`` field.
+DECISIONS_PATH = "/v1/decisions"
+#: The ``/v1/systemone`` questions in the Decisions API's shape, in the order
+#: the answers must come back: a choice for the topic, a predicate for the
+#: yes/no question and a score over the same ordered levels.
+DECISIONS_QUESTIONS: tuple[dict[str, Any], ...] = (
+    {
+        "type": "choice",
+        "name": "topic",
+        "instructions": STRUCTURED_DECISION_QUESTIONS["topic"]["instructions"],
+        "choices": [
+            {"value": value, "description": description}
+            for value, description in STRUCTURED_DECISION_QUESTIONS["topic"]["criteria"].items()
+        ],
+    },
+    {
+        "type": "predicate",
+        "name": "late",
+        "instructions": STRUCTURED_DECISION_QUESTIONS["late"]["instructions"],
+    },
+    {
+        "type": "score",
+        "name": "urgency",
+        "instructions": STRUCTURED_DECISION_QUESTIONS["urgency"]["instructions"],
+        "levels": [
+            {"label": label} for label in STRUCTURED_DECISION_QUESTIONS["urgency"]["criteria"]
+        ],
+    },
+)
+_DECISIONS_RESPONSE_CONTRACT = (
+    "model==request model; answers in question order echo name and type; "
+    "topic=choice in values, late=predicate probability in [0,1], "
+    "urgency=score in [0,2]; choice and score probabilities over exactly the "
+    "supplied values or levels sum to 1, confidence in [0,1]; usage counts tokens"
 )
 
 #: The Triton model the harness serves. It is a Python-backend identity model
@@ -229,7 +277,7 @@ class InferenceRuntimeSpec:
 
     @property
     def structured_decision_roles(self) -> tuple[str, ...]:
-        """The scenarios that also call ``/v1/systemone`` (vLLM baseline only)."""
+        """The scenarios that also call ``/v1/systemone`` and ``/v1/decisions`` (vLLM baseline)."""
         return _STRUCTURED_DECISION_ROLES.get(self.framework, ())
 
     @property
@@ -276,8 +324,8 @@ def _validate_runtime(runtime: InferenceRuntimeSpec) -> None:
         runtime.model_id
     ):
         raise ValueError(
-            f"{runtime.framework} model_id must be a model vLLM serves /v1/systemone for "
-            "(a Qwen3 or Qwen3.5 model, LiquidAI/d1-*, or Cloudflare/clef-omni)"
+            f"{runtime.framework} model_id must be a model vLLM serves /v1/systemone and "
+            "/v1/decisions for (a Qwen3 or Qwen3.5 model, or LiquidAI/d1-*)"
         )
 
 
@@ -470,6 +518,15 @@ def inference_structured_decision_body(runtime: InferenceRuntimeSpec) -> dict[st
     }
 
 
+def inference_decisions_body(runtime: InferenceRuntimeSpec) -> dict[str, Any]:
+    """The ``/v1/decisions`` request the vLLM baseline scenario sends after its ``/v1/systemone`` one."""
+    return {
+        "model": runtime.model_id,
+        "input": STRUCTURED_DECISION_STATE,
+        "questions": copy.deepcopy(list(DECISIONS_QUESTIONS)),
+    }
+
+
 def inference_mooncake_block(
     role: EndpointRole, *, reconfigured: bool = False
 ) -> dict[str, Any] | None:
@@ -518,6 +575,16 @@ def _runtime_identity(settings: Any, runtime: InferenceRuntimeSpec) -> dict[str,
                 "roles": list(runtime.structured_decision_roles),
                 "body": inference_structured_decision_body(runtime),
                 "response": _STRUCTURED_DECISION_RESPONSE_CONTRACT,
+            }
+            if runtime.structured_decision_roles
+            else None
+        ),
+        "decisions_contract": (
+            {
+                "path": DECISIONS_PATH,
+                "roles": list(runtime.structured_decision_roles),
+                "body": inference_decisions_body(runtime),
+                "response": _DECISIONS_RESPONSE_CONTRACT,
             }
             if runtime.structured_decision_roles
             else None

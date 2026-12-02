@@ -260,8 +260,26 @@ class TestVerifyClaudeConfig:
 
     def test_pruned_packages_may_not_reappear(self) -> None:
         config = _real_config()
-        config["mcpServers"]["deepwiki"]["args"] = ["-y", "mcp-server-fetch"]
+        config["mcpServers"]["playwright"]["args"] = ["-y", "mcp-server-fetch"]
         assert any("mcp-server-fetch" in problem for problem in contract.verify_config(config))
+
+    def test_the_deprecated_deepwiki_package_may_not_reappear(self) -> None:
+        config = _real_config()
+        config["mcpServers"]["deepwiki"] = {"command": "npx", "args": ["-y", "mcp-deepwiki@latest"]}
+        problems = "\n".join(contract.verify_config(config))
+        assert "pruned package 'mcp-deepwiki' reappeared" in problems
+        assert "deepwiki: url must be 'https://mcp.deepwiki.com/mcp'" in problems
+        assert "deepwiki: a remote companion must not carry a launch command" in problems
+
+    def test_remote_companion_url_drift_is_reported(self) -> None:
+        config = _real_config()
+        assert config["mcpServers"]["deepwiki"] == {
+            "type": "http",
+            "url": "https://mcp.deepwiki.com/mcp",
+        }
+        config["mcpServers"]["deepwiki"]["url"] = "https://mcp.deepwiki.com/sse"
+        problems = "\n".join(contract.verify_config(config))
+        assert "deepwiki: url must be 'https://mcp.deepwiki.com/mcp'" in problems
 
     def test_entry_shape_violations_are_reported(self) -> None:
         config = _real_config()
@@ -587,6 +605,21 @@ class TestVerifyOpenCodeConfig:
         assert contract._normalize_opencode_servers("text") == "text"
         assert contract._normalize_opencode_servers(None) is None
         assert contract._normalize_opencode_servers({"gco": 7}) == {"gco": 7}
+
+    def test_a_remote_opencode_companion_with_a_launch_command_is_reported(self) -> None:
+        """The normalizer keeps a command beside the url, so the shared check sees it."""
+        config = _real_opencode_config(include_companions=True)
+        assert config["mcp"]["deepwiki"]["url"] == "https://mcp.deepwiki.com/mcp"
+        config["mcp"]["deepwiki"]["command"] = ["npx", "-y", "mcp-deepwiki@latest"]
+
+        assert contract._normalize_opencode_servers({"deepwiki": config["mcp"]["deepwiki"]}) == {
+            "deepwiki": {
+                "url": "https://mcp.deepwiki.com/mcp",
+                "command": ["npx", "-y", "mcp-deepwiki@latest"],
+            }
+        }
+        problems = "\n".join(contract.verify_opencode_config(config))
+        assert "deepwiki: a remote companion must not carry a launch command" in problems
 
 
 class TestVerifyPlan:

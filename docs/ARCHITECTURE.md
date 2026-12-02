@@ -119,7 +119,7 @@ Each region contains:
 - Region-pinned calls by other principals of the deployment account use the bridge directly; each caller needs an identity-based policy that allows `execute-api:Invoke` on it, because no statement admits the account as a whole
 - In other partitions this bridge is also the supported workload ingress, because Global Accelerator is absent
 - The buffered Python VPC Lambda resolves and verifies the internal ALB from `/<project>/alb-hostname-<region>` for `/api/v1/*`
-- A separate Node.js 24 VPC Lambda applies the same HMAC, private-root TLS, and ALB-ownership controls while streaming `/inference/*` responses
+- A separate Node.js 26 VPC Lambda applies the same HMAC, private-root TLS, and ALB-ownership controls while streaming `/inference/*` responses
 - Neither path requires a VPC Link or Network Load Balancer
 
 **Amazon EFS (Elastic File System)**

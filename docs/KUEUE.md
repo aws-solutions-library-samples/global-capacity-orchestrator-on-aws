@@ -173,7 +173,7 @@ spec:
     spec:
       containers:
       - name: worker
-        image: python:3.14.9-slim
+        image: python:3.14.10-slim
         command: ["python", "-c", "print('Hello from Kueue!')"]
         resources:
           requests:
@@ -246,7 +246,7 @@ spec:
     spec:
       containers:
       - name: trainer
-        image: python:3.14.9-slim
+        image: python:3.14.10-slim
         command: ["python", "-c", "print('High priority job')"]
         resources:
           requests:

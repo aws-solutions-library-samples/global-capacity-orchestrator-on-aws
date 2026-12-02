@@ -38,7 +38,7 @@
       "mission_default_model_id": "global.anthropic.claude-opus-5-5",
       "capacity_advisor_default_model_id": "global.anthropic.claude-opus-5-5",
       "claude_code_default_model_id": "global.anthropic.claude-opus-5-5",
-      "codex_default_model_id": "global.openai.gpt-6.1-sol",
+      "codex_default_model_id": "global.openai.gpt-6.2-sol",
       "codex": {
         "reasoning_effort": "xhigh"
       },
@@ -525,6 +525,7 @@
         "g7.48xlarge",
         "g7.4xlarge",
         "g7.8xlarge",
+        "g7.metal",
         "g7e.12xlarge",
         "g7e.24xlarge",
         "g7e.2xlarge",

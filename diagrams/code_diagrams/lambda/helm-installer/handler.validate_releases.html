@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="60cdec6b1dec4b47da5de112b541c553ecf4851061e52f0fbdcf0702920d411e">
+        <meta name="gco-source-digest" content="eb8cc2d316856482562f3f59f3979088c4e3c2b1faf97ac26410444c52ce7627">
         <title>Helm release-set validation (charts.yaml expected set, deployed vs absent)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -214,20 +214,24 @@ op10=>operation: expected_resources = 0
 op12=>operation: validated_resources = 0
 op14=>operation: validated_releases = 0
 op16=>operation: deadline = time.monotonic() + HELM_VALIDATION_TOTAL_TIMEOUT_SECONDS
-op18=>operation: gateway_crd_evidence: list[dict[str, Any]] = []
-cond21=>condition: if LBC_CHART_NAME in enabled_releases
-op28=>operation: gateway_crd_evidence = _validate_gateway_crds(kubeconfig, deadline)
-cond25=>condition: exception raised?
-cond30=>condition: except _ValidationTimeout
-sub34=>subroutine: raise
-cond36=>condition: except Exception as exc
-sub40=>subroutine: raise RuntimeError(f'pinned Gateway CRD validation failed: {_bounded_diagnostic(exc, 800)}') from exc
-op45=>operation: gateway_resource_count = sum((item['object_count'] for item in gateway_crd_evidence))
-op47=>operation: expected_resources += gateway_resource_count
-op49=>operation: validated_resources += gateway_resource_count
-cond55=>condition: for release, config in configurations
-op59=>operation: enabled = release in enabled_releases
-op62=>operation: chart, version, namespace = _release_metadata(release, config)
+op18=>operation: pinned_crd_checks = ((LBC_CHART_NAME, 'gateway_crd_bundles', 'Gateway', _validate_gateway_crds), (KUBE_PROMETHEUS_STACK_CHART_NAME, 'prometheus_operator_crd_bundles', 'Prometheus Operator', _validate_prometheus_operator_crds), (KUBEFLOW_TRAINER_CHART_NAME, 'jobset_crd_bundles', 'JobSet', _validate_jobset_crds), (LBC_CHART_NAME, 'lbc_crd_bundles', 'Load Balancer Controller', _validate_lbc_crds), (KUBERAY_CHART_NAME, 'kuberay_crd_bundles', 'KubeRay', _validate_kuberay_crds))
+op20=>operation: release_configs = dict(configurations)
+op22=>operation: crd_evidence: dict[str, list[dict[str, Any]]] = {}
+cond25=>condition: for owner, evidence_key, label, validate_crds in pinned_crd_checks
+op29=>operation: crd_evidence[evidence_key] = []
+cond32=>operation: continue if  owner not in enabled_releases or not _owns_pinned_crds(owner, release_configs.get(owner, {}))
+op45=>operation: crd_evidence[evidence_key] = validate_crds(kubeconfig, deadline)
+cond42=>condition: exception raised?
+cond47=>condition: except _ValidationTimeout
+sub51=>subroutine: raise
+cond53=>condition: except Exception as exc
+sub57=>subroutine: raise RuntimeError(f'pinned {label} CRD validation failed: {_bounded_diagnostic(exc, 800)}') from exc
+op62=>operation: crd_resource_count = sum((item['object_count'] for item in crd_evidence[evidence_key]))
+op64=>operation: expected_resources += crd_resource_count
+op66=>operation: validated_resources += crd_resource_count
+cond71=>condition: for release, config in configurations
+op75=>operation: enabled = release in enabled_releases
+op78=>operation: chart, version, namespace = _release_metadata(release, config)
 if enabled:
     resource_count = _validate_enabled_release(release, chart, version, namespace, kubeconfig, deadline)
     state = 'deployed'
@@ -239,19 +243,19 @@ else:
     state = 'absent'
 release_evidence.append({'release': release, 'namespace': namespace, 'chart': chart, 'version': version, 'enabled': enabled, 'status': state, 'resource_count': resource_count})
 validated_releases += 1
-cond61=>condition: exception raised?
-cond64=>condition: except _ValidationTimeout as exc
-sub68=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
-sub70=>subroutine: break
-cond72=>condition: except Exception as exc
-sub76=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
-cond84=>condition: if failures
-op88=>operation: shown = failures[:8]
-cond91=>operation: shown.append(f'... and {len(failures) - len(shown)} more failure(s)') if  len(failures) > len(shown)
-op101=>operation: summary = f'validated {validated_releases}/{len(configurations)} releases; ' + '; '.join(shown)
-sub103=>subroutine: raise RuntimeError(_bounded_diagnostic(summary))
-io111=>inputoutput: output: {'status': 'validated', 'DeploymentToken': event.get('DeploymentToken'), 'expected_release_count': len(configurations), 'validated_release_count': validated_releases, 'expected_resource_count': expected_resources, 'validated_resource_count': validated_resources, 'enabled_release_count': len(enabled_releases), 'disabled_release_count': len(configurations) - len(enabled_releases), 'gateway_crd_bundles': gateway_crd_evidence, 'releases': release_evidence}
-e109=>end: end function return
+cond77=>condition: exception raised?
+cond80=>condition: except _ValidationTimeout as exc
+sub84=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
+sub86=>subroutine: break
+cond88=>condition: except Exception as exc
+sub92=>subroutine: failures.append(f'{release}: {_bounded_diagnostic(exc, 600)}')
+cond100=>condition: if failures
+op104=>operation: shown = failures[:8]
+cond107=>operation: shown.append(f'... and {len(failures) - len(shown)} more failure(s)') if  len(failures) > len(shown)
+op117=>operation: summary = f'validated {validated_releases}/{len(configurations)} releases; ' + '; '.join(shown)
+sub119=>subroutine: raise RuntimeError(_bounded_diagnostic(summary))
+io127=>inputoutput: output: {'status': 'validated', 'DeploymentToken': event.get('DeploymentToken'), 'expected_release_count': len(configurations), 'validated_release_count': validated_releases, 'expected_resource_count': expected_resources, 'validated_resource_count': validated_resources, 'enabled_release_count': len(enabled_releases), 'disabled_release_count': len(configurations) - len(enabled_releases), **crd_evidence, 'releases': release_evidence}
+e125=>end: end function return
 
 op2->op4
 op4->op6
@@ -261,37 +265,41 @@ op10->op12
 op12->op14
 op14->op16
 op16->op18
-op18->cond21
-cond21(yes)->op28
-op28->cond25
-cond25(yes)->cond30
-cond30(yes)->sub34
-cond30(no)->cond36
-cond36(yes)->sub40
-cond36(no)->op45
-op45->op47
-op47->op49
-op49->cond55
-cond55(yes)->op59
-op59->op62
-op62->cond61
-cond61(yes)->cond64
-cond64(yes)->sub68
-sub68->sub70
-cond64(no)->cond72
-cond72(yes)->sub76
-sub76->cond55
-cond72(no)->cond55
-cond61(no)->cond55
-cond55(no)->cond84
-cond84(yes)->op88
-op88->cond91
-cond91->op101
-op101->sub103
-cond84(no)->io111
-io111->e109
-cond25(no)->op45
-cond21(no)->cond55
+op18->op20
+op20->op22
+op22->cond25
+cond25(yes)->op29
+op29->cond32
+cond32->op45
+op45->cond42
+cond42(yes)->cond47
+cond47(yes)->sub51
+cond47(no)->cond53
+cond53(yes)->sub57
+cond53(no)->op62
+op62->op64
+op64->op66
+op66(left)->cond25
+cond42(no)->op62
+cond25(no)->cond71
+cond71(yes)->op75
+op75->op78
+op78->cond77
+cond77(yes)->cond80
+cond80(yes)->sub84
+sub84->sub86
+cond80(no)->cond88
+cond88(yes)->sub92
+sub92->cond71
+cond88(no)->cond71
+cond77(no)->cond71
+cond71(no)->cond100
+cond100(yes)->op104
+op104->cond107
+cond107->op117
+op117->sub119
+cond100(no)->io127
+io127->e125
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)

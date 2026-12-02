@@ -879,6 +879,8 @@ def test_response_headers_keep_non_latin1_values_byte_for_byte() -> None:
         ("v1/responses", "POST", "/health", "v1/responses"),
         ("v1/systemone", "POST", "/health", "v1/systemone"),
         ("/v1/systemone/", "post", "/health", "v1/systemone"),
+        ("v1/decisions", "POST", "/health", "v1/decisions"),
+        ("/v1/decisions/", "post", "/health", "v1/decisions"),
         ("generate", "POST", "/health", "generate"),
         ("v2/models", "GET", "/health", "v2/models"),
         ("v2/models/model-a", "HEAD", "/health", "v2/models/model-a"),
@@ -939,13 +941,15 @@ def test_validate_upstream_path_blocks_privileged_segments_before_allowlisting(
         ("V1/models", "GET", "/health"),
         ("v2/models/model/unknown", "POST", "/health"),
         ("v2/models", "DELETE", "/health"),
-        # Structured decisions are POST-only; vLLM v0.32.0 has no
-        # ``/v1/decisions`` route, and nothing below ``systemone`` exists.
+        # Both decision APIs are POST-only, and nothing below them exists.
         ("v1/systemone", "GET", "/health"),
         ("v1/systemone", "HEAD", "/health"),
         ("v1/systemone/extra", "POST", "/health"),
-        ("v1/decisions", "POST", "/health"),
         ("V1/systemone", "POST", "/health"),
+        ("v1/decisions", "GET", "/health"),
+        ("v1/decisions", "HEAD", "/health"),
+        ("v1/decisions/extra", "POST", "/health"),
+        ("V1/decisions", "POST", "/health"),
     ],
 )
 def test_validate_upstream_path_rejects_unlisted_path_method_pairs(
@@ -1743,50 +1747,67 @@ def test_router_operation_ids_are_unique_per_method() -> None:
     )
 
 
-async def test_proxy_forwards_a_structured_decision_post_unchanged(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("path", "body", "answer"),
+    [
+        (
+            "v1/systemone",
+            b'{"state":"Shipped 9 days late","questions":'
+            b'{"late":{"type":"noul","instructions":"Late?"}}}',
+            b'{"object":"structured_decision"}',
+        ),
+        (
+            "v1/decisions",
+            b'{"model":"d1","input":"Shipped 9 days late","questions":'
+            b'[{"type":"predicate","name":"late","instructions":"Late?"}]}',
+            b'{"model":"d1","answers":[],"usage":{}}',
+        ),
+    ],
+    ids=["systemone", "decisions"],
+)
+async def test_proxy_forwards_a_decision_post_unchanged(
+    monkeypatch: pytest.MonkeyPatch, path: str, body: bytes, answer: bytes
 ) -> None:
-    """vLLM's ``/v1/systemone`` reaches the model's TLS sidecar with its body intact."""
+    """vLLM's decision APIs reach the model's TLS sidecar with their bodies intact."""
     monkeypatch.setattr(
         proxy,
         "_resolve_upstream",
         AsyncMock(return_value=("d1-decisions", "gco-inference", "/health")),
     )
-    body = (
-        b'{"state":"Shipped 9 days late","questions":'
-        b'{"late":{"type":"noul","instructions":"Late?"}}}'
-    )
-    upstream = _FakeUpstreamResponse(chunks=(b'{"object":"structured_decision"}',))
+    upstream = _FakeUpstreamResponse(chunks=(answer,))
     client = _FakeHTTPClient(upstream)
     _install_http_client(monkeypatch, client)
     request = _request(
         "POST",
-        path="/inference/d1-decisions/v1/systemone",
+        path=f"/inference/d1-decisions/{path}",
         headers=[("content-type", "application/json")],
         body=body,
     )
 
-    streamed = await proxy._proxy(request, "d1-decisions", "v1/systemone")
+    streamed = await proxy._proxy(request, "d1-decisions", path)
 
     assert client.build_args == (
         "POST",
-        "https://d1-decisions.gco-inference.svc.cluster.local:8443/v1/systemone",
+        f"https://d1-decisions.gco-inference.svc.cluster.local:8443/{path}",
     )
     assert client.build_kwargs is not None
     assert client.build_kwargs["content"] == body
-    assert [chunk async for chunk in streamed.body_iterator] == [
-        b'{"object":"structured_decision"}'
-    ]
+    assert [chunk async for chunk in streamed.body_iterator] == [answer]
 
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("GET", "v1/systemone"), ("POST", "v1/decisions"), ("POST", "v1/systemone/batch")],
+    [
+        ("GET", "v1/systemone"),
+        ("POST", "v1/systemone/batch"),
+        ("GET", "v1/decisions"),
+        ("POST", "v1/decisions/batch"),
+    ],
 )
 async def test_proxy_refuses_other_decision_shapes_before_any_upstream(
     monkeypatch: pytest.MonkeyPatch, method: str, path: str
 ) -> None:
-    """Only ``POST v1/systemone`` is exposed; the rest never opens an upstream client."""
+    """Only ``POST`` of the two decision APIs is exposed; the rest opens no upstream client."""
     monkeypatch.setattr(
         proxy,
         "_resolve_upstream",

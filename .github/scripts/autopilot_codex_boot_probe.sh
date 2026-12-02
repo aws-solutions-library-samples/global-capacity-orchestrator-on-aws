@@ -162,6 +162,8 @@ import shlex, sys, tomllib
 with open(sys.argv[1], "rb") as handle:
     config = tomllib.load(handle)
 for name, entry in sorted(config["mcp_servers"].items()):
+    if "url" in entry:
+        continue  # remote companion: nothing to install or launch
     env_prefix = " ".join(
         f"{key}={shlex.quote(str(value))}" for key, value in entry.get("env", {}).items()
     )

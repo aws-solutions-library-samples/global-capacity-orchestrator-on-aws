@@ -53,7 +53,7 @@ admit no principal of the account by themselves. Administrator credentials
 have the permission; [CLI.md → Regional API Mode](docs/CLI.md#regional-api-mode)
 has a policy for a narrower identity.
 
-Everything else — Python 3.14, Node.js 24, CDK, kubectl, the AWS CLI, Docker CLI + Buildx and every GCO Python dependency — ships inside the container at the exact versions CI uses.
+Everything else — Python 3.14, Node.js 26, CDK, kubectl, the AWS CLI, Docker CLI + Buildx and every GCO Python dependency — ships inside the container at the exact versions CI uses.
 
 ## Step 1: Clone and Build the Dev Container
 
@@ -121,7 +121,7 @@ You additionally need:
 # Python 3.14+ (3.14 used in CI)
 python3 --version
 
-# Node.js 24 and npm 12.2.1 (see .nvmrc and package.json)
+# Node.js 26 and npm 12.2.3 (see .nvmrc and package.json)
 node --version
 npm --version
 
@@ -307,7 +307,7 @@ GCO can also deploy long-running inference endpoints across regions. Here's a qu
 ```bash
 # Deploy a vLLM inference endpoint (an ungated model, no Hugging Face token needed)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   -e MODEL=Qwen/Qwen2.5-1.5B-Instruct \
   -r us-east-1

@@ -5156,7 +5156,7 @@ class TestLocalOnlyRuntime:
             "sglang",
             "triton",
         ]
-        assert identity["contract_version"] == 5
+        assert identity["contract_version"] == 6
         assert identity["runtimes"][0]["image"].endswith("b" * 64)
         assert identity["runtimes"][0]["model"] == {
             "id": "publisher/qwen3-vllm-model",
@@ -5345,8 +5345,8 @@ class TestSmokeManifestSupplyChain:
         "docker.io/library/busybox:1.38.0@"
         "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
         # The Slurm probe needs a Python runtime for its slurmrestd round trip.
-        "docker.io/library/python:3.14.9-slim@"
-        "sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8",
+        "docker.io/library/python:3.14.10-slim@"
+        "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     )
 
     def test_smoke_images_are_immutable_and_dependency_scanned(self) -> None:

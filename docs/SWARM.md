@@ -385,12 +385,12 @@ AWS credentials. One machine-specific precondition: the session-scoped
 test fixture pre-builds every Lambda asset, and the inference-streaming
 Lambda's packager enforces the exact npm version pinned in its
 `packageManager` field against `npm --version` on PATH. Put a matching
-npm first on PATH (nvm's node v24 line ships it;
-`.github/scripts/use-pinned-npm.sh` is the CI equivalent), then run the
+npm first on PATH (Node 26 ships an older npm, so install the pinned one into it with
+`bash .github/scripts/use-pinned-npm.sh package.json`, as CI does), then run the
 focused loop:
 
 ```bash
-export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH"  # exact pinned npm
+export PATH="$HOME/.nvm/versions/node/v26.14.0/bin:$PATH"  # Node 26 with the pinned npm
 
 # Focused swarm loop (--no-cov skips the coverage floor on partial runs):
 pytest tests/test_swarm_*.py --no-cov

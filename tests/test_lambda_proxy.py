@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 import pytest
 import urllib3
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 from tests._lambda_imports import load_lambda_module
 
@@ -1001,10 +1001,46 @@ class TestRegionalEndpointResolution:
             {"Error": {"Code": "ParameterNotFound", "Message": "no"}}, "GetParameter"
         )
 
-        with pytest.raises(RuntimeError, match="could not be verified"):
+        with pytest.raises(
+            RuntimeError, match="could not be verified: GetParameter answered ParameterNotFound"
+        ):
             handler._resolve_registered_endpoint()
 
         clients["elbv2"].describe_load_balancers.assert_not_called()
+
+    def test_ownership_lookup_failure_names_the_sdk_error(self, registry_proxy, caplog):
+        """A connection failure on the ELB lookup is a 502 whose log names the error."""
+        handler, clients = registry_proxy
+        clients["elbv2"].describe_load_balancers.side_effect = EndpointConnectionError(
+            endpoint_url="https://elasticloadbalancing.us-east-1.amazonaws.com/"
+        )
+
+        with caplog.at_level(logging.WARNING):
+            result = handler.lambda_handler(
+                {"httpMethod": "GET", "path": "/api/v1/health", "headers": {}, "body": ""},
+                None,
+            )
+
+        assert result["statusCode"] == 502
+        assert json.loads(result["body"]) == {
+            "error": "Regional backend is temporarily unavailable"
+        }
+        assert (
+            "could not be verified: EndpointConnectionError: Could not connect to the "
+            'endpoint URL: "https://elasticloadbalancing.us-east-1.amazonaws.com/"'
+        ) in caplog.text
+
+    def test_ownership_lookup_client_error_without_a_code(self, registry_proxy):
+        handler, clients = registry_proxy
+        clients["elbv2"].describe_load_balancers.side_effect = ClientError(
+            {"Error": {}}, "DescribeLoadBalancers"
+        )
+
+        with pytest.raises(
+            RuntimeError,
+            match="could not be verified: DescribeLoadBalancers answered an unknown error",
+        ):
+            handler._resolve_registered_endpoint()
 
     def test_ownership_check_follows_pagination(self, registry_proxy):
         handler, clients = registry_proxy

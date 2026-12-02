@@ -38,6 +38,23 @@ def _session(iterations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     }
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _warm_sandbox() -> None:
+    """Run one script before the caps below start timing anything.
+
+    The first script a process runs pays for loading and starting the Monty
+    runtime inside the cap: 0.84 s on a cold disk cache, against about 20 ms
+    after that. The 0.3 and 0.5 s caps below would then fire before the script
+    made its first call, and the tests that need a call in flight would fail.
+    """
+
+    async def no_calls(name: str, args: dict[str, Any], ctx: Any) -> dict[str, Any]:
+        raise AssertionError(f"the warm-up script called {name}")
+
+    box = sandbox_module.MissionSandbox(["list_jobs"], _session())
+    asyncio.run(box.run("x = 1\n", None, no_calls))
+
+
 @pytest.fixture
 def audit_rows(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """Capture the ``mission_script_call_event`` rows the tool wrappers emit."""

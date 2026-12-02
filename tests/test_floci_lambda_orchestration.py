@@ -420,15 +420,13 @@ class TestHelmTeardownProvider:
         for arn in (first, second):
             assert _wait_terminal(sfn, arn) != "RUNNING"
 
-        # The emulator's ListExecutions keeps returning stopped executions
-        # under statusFilter=RUNNING (documented in docs/FLOCI_TESTING.md), so
-        # the drain loop's eventually-reports-zero contract stays covered by
-        # the unit suite. What this proves at the wire level is the important
-        # half: re-draining already-stopped executions is safe and non-raising
-        # (StopExecution on a terminal execution is tolerated), which is what
-        # the workflow's unconditional re-drain relies on.
+        # The teardown workflow re-drains until a pass stops nothing. Since
+        # Floci 2.6.0, ListExecutions honors statusFilter=RUNNING once an
+        # execution is stopped (2.4.0 kept listing it), so the
+        # eventually-reports-zero contract runs over the wire: the second pass
+        # finds nothing left to stop.
         redrain = handler.drain_install_executions({})
-        assert redrain["StoppedExecutions"] >= 0
+        assert redrain == {"StoppedExecutions": 0}
 
 
 # ---------------------------------------------------------------------------

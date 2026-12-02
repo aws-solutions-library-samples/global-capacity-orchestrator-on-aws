@@ -112,7 +112,7 @@ synthesis. Each asset uses an interprocess lock, a unique staging tree, a
 source/full-build completion manifest, and rollback-safe rename publication:
 
 - `lambda/kubectl-applier-simple-build/` — exact Python requirements, handler, and manifests
-- `lambda/inference-streaming-proxy-build/` — Node.js 24 handler and production AWS SDK clients from the committed lockfile, with lifecycle scripts disabled
+- `lambda/inference-streaming-proxy-build/` — Node.js 26 handler and production AWS SDK clients from the committed lockfile, with lifecycle scripts disabled
 - `lambda/helm-installer-build/` — complete deployable helm-installer Docker context
 
 **Used by:** `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping`, `unit:pytest:core` (`unit-tests.yml`), `security:kics:iac` (`security.yml`), and `floci:integration`, `floci:e2e:release-validate` (`floci-tests.yml`)
@@ -299,7 +299,7 @@ This action only puts the pinned binary on `PATH`; the run steps stay in the wor
 
 | Name | Default | Description |
 |------|---------|-------------|
-| `version` | `v0.76.1` | Trivy version tag. **The default is THE Trivy pin for this repository** — callers pass no version, so bumping the default bumps every workflow at once. Tracked for drift by dependency-scan.sh via `extract_install_trivy_pin`. |
+| `version` | `v0.76.2` | Trivy version tag. **The default is THE Trivy pin for this repository** — callers pass no version, so bumping the default bumps every workflow at once. Tracked for drift by dependency-scan.sh via `extract_install_trivy_pin`. |
 | `github-token` | `""` | Token forwarded to `setup-trivy` for the install-script checkout (authenticated API limit vs anonymous). Pass `${{ github.token }}`. |
 
 **Used by:** `security:trivy:filesystem`, `security:trivy:container-scan` (`security.yml`), and `cve-scan.yml` — all inherit the pin from the `version` default.

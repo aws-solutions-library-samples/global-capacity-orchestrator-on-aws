@@ -4,7 +4,7 @@ applier's real `plan_manifests` path (same substitution and feature gating
 production uses) and asserts: valid JSON with title/uid/schemaVersion, uids
 unique and within Grafana's import limits, panels carry types, unique ids, and
 24-column-grid-safe positions, every target has a PromQL `expr`, lowercase
-legend tokens (`{{Hostname}}`, `{{gpu}}`, `{{namespace}}`) survive placeholder
+legend tokens (`{{hostname}}`, `{{gpu}}`, `{{namespace}}`) survive placeholder
 substitution, and the sidecar import contract (label, namespace, `.json` keys)
 holds. Also locks the `.github/scripts/validate_grafana_dashboards.py`
 extraction to the applier path (same uid set, readable chart pin, malformed
@@ -156,7 +156,7 @@ def test_legend_template_tokens_survive_the_applier_substitution(
         for panel in gpu["panels"]
         for target in panel.get("targets", [])
     ]
-    assert any("{{Hostname}}" in legend for legend in legends)
+    assert any("{{hostname}}" in legend for legend in legends)
     assert any("{{gpu}}" in legend for legend in legends)
 
     cost = dashboards["gco-cost.json"]

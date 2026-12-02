@@ -1,3 +1,3 @@
 # Cross-Region Aggregator Lambda dependencies
-boto3==1.43.123
+boto3==1.44.15
 urllib3==2.8.0

@@ -173,6 +173,8 @@ import json, shlex, sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     config = json.load(handle)
 for name, entry in sorted(config["mcp"].items()):
+    if "url" in entry:
+        continue  # remote companion: nothing to install or launch
     env_prefix = " ".join(
         f"{key}={shlex.quote(str(value))}" for key, value in entry.get("environment", {}).items()
     )

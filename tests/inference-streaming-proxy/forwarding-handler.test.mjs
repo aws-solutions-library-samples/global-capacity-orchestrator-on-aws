@@ -856,6 +856,54 @@ test("streamingHandler maps authentication, routing, trust, timeout, and forward
     });
   });
 
+  await t.test("regional discovery failure names the error in the log", async (st) => {
+    const warn = st.mock.method(console, "warn", () => {});
+    const sdkError = new Error("Rate exceeded");
+    sdkError.name = "ThrottlingException";
+    await assertHandlerError({
+      environment: {
+        ROUTING_MODE: "regional",
+        GLOBAL_ACCELERATOR_ENDPOINT: undefined,
+      },
+      dependencies: baseDependencies({
+        async resolveRegionalEndpoint() {
+          throw sdkError;
+        },
+      }),
+      expectedStatus: 502,
+      expectedBody: {
+        error: "Regional backend is temporarily unavailable",
+      },
+    });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [["Regional backend resolution failed: ThrottlingException: Rate exceeded"]],
+    );
+  });
+
+  await t.test("regional discovery failure that is not an Error", async (st) => {
+    const warn = st.mock.method(console, "warn", () => {});
+    await assertHandlerError({
+      environment: {
+        ROUTING_MODE: "regional",
+        GLOBAL_ACCELERATOR_ENDPOINT: undefined,
+      },
+      dependencies: baseDependencies({
+        async resolveRegionalEndpoint() {
+          throw "x".repeat(400);
+        },
+      }),
+      expectedStatus: 502,
+      expectedBody: {
+        error: "Regional backend is temporarily unavailable",
+      },
+    });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [[`Regional backend resolution failed: ${"x".repeat(300)}`]],
+    );
+  });
+
   await t.test("invalid global endpoint", async () => {
     await assertHandlerError({
       environment: {

@@ -91,7 +91,7 @@ class TestDefaults:
         }
         managed = config["managed"]
         assert managed["cluster_name"] is None
-        assert managed["slurm_version"] == "25.11"
+        assert managed["slurm_version"] == "26.05"
         assert managed["size"] == "SMALL"
         assert managed["accounting"] == {"enabled": True, "purge_days": 30}
         assert managed["scale_down_idle_seconds"] == 600

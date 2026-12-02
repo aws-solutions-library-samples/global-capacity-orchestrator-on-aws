@@ -120,10 +120,13 @@ mounts every Autopilot engine needs; see
   first-time-use requirement; the OpenAI GPT and Moonshot AI Kimi profiles do
   not use that form.
 - The GCO CLI. The dev container is the recommended environment.
-- Node.js 24 and npm 12.2.1 for the repository-pinned lazy installation. The
+- Node.js 26 and npm 12.2.3 for the repository-pinned lazy installation. The
   dev container already supplies both.
 - `uvx` and `npx` at session runtime for companion MCP servers. The dev
   container supplies these too.
+  The DeepWiki companion is DeepWiki's official remote server
+  (`https://mcp.deepwiki.com/mcp`), which each engine reaches over HTTPS
+  without a local install.
 
 ## Quick Start
 
@@ -197,7 +200,7 @@ Codex model precedence is:
 3. `GCO_AUTOPILOT_MODEL`
 4. `context.bedrock.codex_default_model_id`
 
-The shipped model is `global.openai.gpt-6.1-sol`. The generated TOML selects
+The shipped model is `global.openai.gpt-6.2-sol`. The generated TOML selects
 `model_provider = "amazon-bedrock-runtime"` and the Responses wire API so the
 cross-Region inference profile is sent to the Bedrock Runtime endpoint. The canonical
 model receives `context.bedrock.codex.reasoning_effort`, currently `xhigh`.
@@ -235,10 +238,13 @@ Two details keep a fresh model line launchable:
   catalog and fails with `ModelNotFoundError` for an uncatalogued id. The
   generated config therefore declares the selected model under
   `provider.amazon-bedrock.models`. Catalogued models get an empty declaration
-  (OpenCode merges it field by field, so nothing changes for them); Kimi K3
-  carries its full model card (1M-token context, vision input, reasoning, tool
-  calling, Global pricing) so context compaction and cost reporting work even
-  before the catalog lists it.
+  (OpenCode merges it field by field, so nothing changes for them).
+  A line the catalog does not list yet gets a full model card from
+  `_OPENCODE_BEDROCK_MODEL_METADATA` in `cli/autopilot.py` so context
+  compaction and cost reporting work before the catalog lists it.
+  No shipped line needs one: models.dev lists all three Bedrock Kimi K3
+  profiles (`global.`, `us.`, `in.`) with the prices the Bedrock model card
+  documents for each geography, so Kimi K3 gets an empty declaration too.
 - **`small_model` is always pinned.** OpenCode uses a "small" model for title
   generation and other lightweight calls and, left unset, picks a cheaper
   catalog model on its own — on Bedrock that is a Claude Haiku profile, so a
@@ -292,7 +298,7 @@ when GCO's reviewed npm pin changes, not by mutating the launched installation.
 
 Every launch regenerates `~/.gco/autopilot/codex/config.toml` and sets
 `CODEX_HOME=~/.gco/autopilot/codex`, so personal `~/.codex` state is neither
-read nor modified. Codex 0.166.0 normally layers a trusted workspace's
+read nor modified. Codex 0.172.0 normally layers a trusted workspace's
 `.codex/config.toml` above that user file, so Autopilot also:
 
 - identifies Codex's Git project root (including linked worktrees);
@@ -310,7 +316,7 @@ The generated TOML still contains:
 - the same GCO and companion MCP server registry as Claude.
 
 Organization-managed Codex policy remains authoritative by design. Codex
-0.166.0 has no Claude-equivalent strict replacement switch for system/managed
+0.172.0 has no Claude-equivalent strict replacement switch for system/managed
 MCP layers; Autopilot's guarantee is isolation from personal and project
 configuration, not bypassing administrator policy.
 
@@ -340,7 +346,8 @@ The generated JSON contains:
 - the same GCO and companion MCP server registry as Claude, in OpenCode's
   `local` shape (`command` is the whole argv, `environment` carries the GCO
   feature flags, `enabled: true`, and a 60 000 ms `timeout` so a first-use
-  `uvx`/`npx` download is not cut off by OpenCode's five-second default); and
+  `uvx`/`npx` download is not cut off by OpenCode's five-second default), with
+  the DeepWiki companion as a `remote` entry carrying its URL; and
 - `skills.paths` when `--skills` is used.
 
 Because CLI flags outrank config files in OpenCode, the selected model is also
@@ -525,7 +532,7 @@ profile there).
 
 ## Mission Compatibility
 
-`global.openai.gpt-6.1-sol` and `global.moonshotai.kimi-k3` are also supported
+`global.openai.gpt-6.2-sol` and `global.moonshotai.kimi-k3` are also supported
 as explicit Mission sampling models. Mission uses Bedrock Converse rather than
 Codex's Responses API or OpenCode's AI SDK provider. The shared provider-aware
 request builder removes `temperature`, which the GPT profile and Kimi K3 both
@@ -534,7 +541,7 @@ allowlist rather than a provider-wide prefix), while leaving unrelated
 explicit-model controls intact.
 
 The repository includes live-captured three-directive playback fixtures at
-`tests/fixtures/scaffold_responses/global_openai_gpt_6_1_sol.json` and
+`tests/fixtures/scaffold_responses/global_openai_gpt_6_2_sol.json` and
 `tests/fixtures/scaffold_responses/global_moonshotai_kimi_k3.json`. Every
 capture is replayed through Mission's parse, normalize, autofix, and validation
 pipeline. This is compatibility evidence for Mission, not a change to Mission's

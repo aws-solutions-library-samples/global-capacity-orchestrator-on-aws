@@ -97,7 +97,7 @@ spec:
     spec:
       containers:
       - name: gpu-test
-        image: nvidia/cuda:13.4.3-base-ubuntu24.04
+        image: nvidia/cuda:13.5.0-base-ubuntu24.04
         command: ['sh', '-c', 'nvidia-smi && echo "GPU job completed!"']
         resources:
           limits:
@@ -341,7 +341,7 @@ Each track picks up after Level 3. Follow the ones that match your work.
   An endpoint is deployed to every workload Region unless you name some with `-r`:
 
   ```bash
-  gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct -r us-east-1
+  gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct -r us-east-1
   gco inference status my-llm
   gco inference invoke my-llm -p "Explain GPU scheduling in one sentence."
   gco inference stop my-llm -y     # scale to zero and keep the configuration

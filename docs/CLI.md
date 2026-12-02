@@ -738,7 +738,7 @@ gco autopilot --engine opencode --dry-run
 # Any explicit Codex override intentionally omits canonical reasoning,
 # even when its ID equals the configured default.
 gco autopilot -m global.anthropic.claude-sonnet-4-6
-gco autopilot --engine codex -m global.openai.gpt-6.1-sol
+gco autopilot --engine codex -m global.openai.gpt-6.2-sol
 gco autopilot --engine opencode -m us.moonshotai.kimi-k3
 
 # Resume the previous workspace session using engine-native semantics
@@ -4181,7 +4181,7 @@ gco inference deploy [OPTIONS] ENDPOINT_NAME
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--image` | `-i` | Container image (e.g. vllm/vllm-openai:v0.32.0). Optional with --mooncake-mode: falls back to the default upstream Mooncake-enabled vLLM image. |
+| `--image` | `-i` | Container image (e.g. vllm/vllm-openai:v0.34.0). Optional with --mooncake-mode: falls back to the default upstream Mooncake-enabled vLLM image. |
 | `--framework` |  | Explicit serving runtime contract; persisted for renderer/probe behavior. 'sglang' renders the official launcher (python3 -m sglang.launch_server) listening on --port, with --model-path taken from -e MODEL=... unless passed via --extra-args, and needs an NVIDIA GPU of compute capability 8.0+ (A10G/L4/L40S/A100/H100): its pods are kept off T4 (g4dn) and older GPUs. One of: `vllm`, `sglang`. |
 | `--region` | `-r` | Target region(s). Repeatable. Default: all deployed regions. |
 | `--replicas` |  | Replicas per region (default: 1). |
@@ -4247,9 +4247,9 @@ protocol.
 **Example:**
 
 ```bash
-gco inference deploy my-llm -i vllm/vllm-openai:v0.32.0
+gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0
 gco inference deploy llama3-70b \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   -r us-east-1 -r eu-west-1 \
   --replicas 2 --gpu-count 4 \
   --model-source $(gco models uri llama3-70b) \
@@ -4257,7 +4257,7 @@ gco inference deploy llama3-70b \
 
 # Deploy with autoscaling (creates a Kubernetes HPA)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --replicas 2 --gpu-count 1 \
   --min-replicas 1 --max-replicas 8 \
   --autoscale-metric cpu:70 --autoscale-metric memory:80
@@ -4482,7 +4482,7 @@ gco inference update-image [OPTIONS] ENDPOINT_NAME
 **Example:**
 
 ```bash
-gco inference update-image my-llm -i vllm/vllm-openai:v0.32.0
+gco inference update-image my-llm -i vllm/vllm-openai:v0.34.0
 ```
 
 #### `gco inference invoke`
@@ -4545,6 +4545,9 @@ gco inference invoke my-llm -p "Hello" --path /v1/chat/completions
 # vLLM structured decisions (v0.32.0+; see INFERENCE.md → Structured decisions)
 gco inference invoke d1-decisions --path /v1/systemone \
   -d '{"state": "Shipped 9 days late", "questions": {"late": {"type": "noul"}}}'
+# vLLM's OpenAI Decisions API (v0.33.0+; see INFERENCE.md → The OpenAI Decisions API)
+gco inference invoke d1-decisions --path /v1/decisions \
+  -d '{"model": "LiquidAI/d1-3B", "input": "Shipped 9 days late", "questions": [{"type": "predicate", "instructions": "Late?"}]}'
 
 # Triton: name the model and send its input tensors
 gco inference invoke triton-models --path /v2/models/identity/infer \
@@ -4643,10 +4646,10 @@ gco inference canary [OPTIONS] ENDPOINT_NAME
 
 ```bash
 # 10% traffic to new version
-gco inference canary my-llm -i vllm/vllm-openai:v0.32.0
+gco inference canary my-llm -i vllm/vllm-openai:v0.34.0
 
 # 25% traffic with 2 canary replicas
-gco inference canary my-llm -i vllm/vllm-openai:v0.32.0 -w 25 -r 2
+gco inference canary my-llm -i vllm/vllm-openai:v0.34.0 -w 25 -r 2
 ```
 
 #### `gco inference promote`
@@ -8123,7 +8126,7 @@ gco stacks bedrock show
 gco stacks bedrock set-mission-model global.anthropic.claude-opus-5-5 -y
 gco stacks bedrock set-capacity-advisor-model us.amazon.nova-2-lite-v1:0 -y
 gco stacks bedrock set-claude-code-model us.anthropic.claude-sonnet-4-6 -y
-gco stacks bedrock set-codex-model global.openai.gpt-6.1-sol -y
+gco stacks bedrock set-codex-model global.openai.gpt-6.2-sol -y
 gco stacks bedrock set-codex-reasoning-effort xhigh -y
 gco stacks bedrock set-opencode-model global.moonshotai.kimi-k3 -y
 ```
@@ -9763,7 +9766,7 @@ gco templates create [OPTIONS] MANIFEST_PATH
 
 ```bash
 gco templates create job.yaml --name gpu-training -d "GPU training template"
-gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime -p gpus=4
+gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime -p gpus=4
 ```
 
 #### `gco templates delete`
@@ -10395,7 +10398,7 @@ gco models upload ./llama3-weights/ --name llama3-8b
 
 # 2. Deploy inference endpoint
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --gpu-count 1 \
   --model-source $(gco models uri llama3-8b) \
   -e MODEL=/models/my-llm \
@@ -10409,13 +10412,13 @@ gco inference scale my-llm --replicas 3
 
 # Or enable autoscaling
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.32.0 \
+  -i vllm/vllm-openai:v0.34.0 \
   --replicas 2 --gpu-count 1 \
   --min-replicas 1 --max-replicas 8 \
   --autoscale-metric cpu:70
 
 # 5. Rolling update
-gco inference update-image my-llm -i vllm/vllm-openai:v0.32.0
+gco inference update-image my-llm -i vllm/vllm-openai:v0.34.0
 
 # 6. Cleanup
 gco inference delete my-llm -y

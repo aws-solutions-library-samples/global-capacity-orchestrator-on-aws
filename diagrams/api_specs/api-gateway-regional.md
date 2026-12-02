@@ -288,7 +288,7 @@ Streaming access to deployed inference endpoints. `{proxy+}` is `<endpoint-name>
 
 **Backend**
 
-- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs24.x, index.handler, 900 s timeout)
+- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs26.x, index.handler, 900 s timeout)
 - **Behaviour:** Node.js response-streaming VPC Lambda (ROUTING_MODE=regional): the same handler as the global route, reaching the ALB directly instead of through Global Accelerator.
 - **Then:**
     1. Internal ALB — the Kubernetes Gateway gco-system/gco-gateway; HTTPRoute gco-routes picks the Service by longest path prefix — [`cluster-gateway`](cluster-gateway.md)
@@ -318,7 +318,7 @@ Streaming access to deployed inference endpoints. `{proxy+}` is `<endpoint-name>
 
 **Backend**
 
-- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs24.x, index.handler, 900 s timeout)
+- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs26.x, index.handler, 900 s timeout)
 - **Behaviour:** Node.js response-streaming VPC Lambda (ROUTING_MODE=regional): the same handler as the global route, reaching the ALB directly instead of through Global Accelerator.
 - **Then:**
     1. Internal ALB — the Kubernetes Gateway gco-system/gco-gateway; HTTPRoute gco-routes picks the Service by longest path prefix — [`cluster-gateway`](cluster-gateway.md)
@@ -348,7 +348,7 @@ Streaming access to deployed inference endpoints. `{proxy+}` is `<endpoint-name>
 
 **Backend**
 
-- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs24.x, index.handler, 900 s timeout)
+- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs26.x, index.handler, 900 s timeout)
 - **Behaviour:** Node.js response-streaming VPC Lambda (ROUTING_MODE=regional): the same handler as the global route, reaching the ALB directly instead of through Global Accelerator.
 - **Then:**
     1. Internal ALB — the Kubernetes Gateway gco-system/gco-gateway; HTTPRoute gco-routes picks the Service by longest path prefix — [`cluster-gateway`](cluster-gateway.md)

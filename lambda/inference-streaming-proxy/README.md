@@ -1,6 +1,6 @@
 # Inference Streaming Proxy
 
-Node.js 24 [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) response-streaming proxy for the authenticated `/inference/...` surface.
+Node.js 26 [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) response-streaming proxy for the authenticated `/inference/...` surface.
 Set `ROUTING_MODE=global` to use [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or `ROUTING_MODE=regional` to discover and verify the regional internal ALB.
 The deployable package owns a separate exact-pinned npm graph containing only the three AWS SDK clients it imports.
 
@@ -31,7 +31,7 @@ Regional mode also needs registry-parameter `ssm:GetParameter`, `elasticloadbala
 
 ## Dependencies and CI
 
-`package.json` and `package-lock.json` are the deployment graph and pin Node 24, npm 12.2.1, and each direct AWS SDK client exactly.
+`package.json` and `package-lock.json` are the deployment graph and pin Node 26, npm 12.2.3, and each direct AWS SDK client exactly.
 The root tooling graph is intentionally separate so [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html), diagram, and markdown tooling cannot enter the Lambda bundle.
 Install this graph with lifecycle scripts disabled:
 
@@ -42,7 +42,7 @@ npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --n
 The native `node:test` suite lives in `tests/inference-streaming-proxy/`; the
 package's `npm test` script invokes it while keeping dependency resolution
 anchored to this production graph. The dedicated `Inference Streaming Proxy`
-workflow runs it on Node 24 and enforces exact 100% lines, functions, and
+workflow runs it on Node 26 and enforces exact 100% lines, functions, and
 branches over `index.mjs` (the script scopes V8 coverage to that file, so the
 number is a guarantee about production code rather than about test helpers). `security:npm-audit:all-packages`, JavaScript CodeQL, Semgrep, Trivy,
 Dependabot, and the monthly dependency-consistency scan cover this graph. The

@@ -46,9 +46,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: probe
-          # Python 3.14.7-slim multi-platform index from the official Docker Hub tag API:
-          # https://hub.docker.com/v2/repositories/library/python/tags/3.14.7-slim
-          image: docker.io/library/python:3.14.9-slim@sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8
+          # Python 3.14.10-slim multi-platform index from the official Docker Hub tag API:
+          # https://hub.docker.com/v2/repositories/library/python/tags/3.14.10-slim
+          image: docker.io/library/python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
           imagePullPolicy: IfNotPresent
           command: ["python3", "-c"]
           args:

@@ -50,8 +50,8 @@ from gco.stacks.default_images import default_image
 LAMBDA_PYTHON_RUNTIME = "PYTHON_3_14"
 """CDK enum name for Python Lambdas (``lambda_.Runtime.PYTHON_3_14``)."""
 
-LAMBDA_NODEJS_RUNTIME = "NODEJS_24_X"
-"""CDK enum name for Node.js Lambdas (``lambda_.Runtime.NODEJS_24_X``)."""
+LAMBDA_NODEJS_RUNTIME = "NODEJS_26_X"
+"""CDK enum name for Node.js Lambdas (``lambda_.Runtime.NODEJS_26_X``)."""
 
 LAMBDA_SOURCE_ASSET_EXCLUDE = (
     "__pycache__",
@@ -344,10 +344,10 @@ def backend_tls_certificate_arn_parameter_name(project_name: str, region: str) -
 # The dependency scanner checks ``aws eks describe-addon-versions`` monthly
 # and opens an issue when newer builds are available.
 
-EKS_ADDON_POD_IDENTITY_AGENT = "v1.4.1-eksbuild.3"
+EKS_ADDON_POD_IDENTITY_AGENT = "v1.5.0-eksbuild.3"
 """EKS Pod Identity Agent — enables IRSA and Pod Identity for service accounts."""
 
-EKS_ADDON_METRICS_SERVER = "v0.9.0-eksbuild.14"
+EKS_ADDON_METRICS_SERVER = "v0.9.1-eksbuild.2"
 """Kubernetes Metrics Server — provides CPU/memory metrics for HPA and ``kubectl top``.
 
 The ``v0.9.x`` line registers only ``metrics.k8s.io/v1beta1``; the ``v1`` API
@@ -359,10 +359,10 @@ registers ``v1`` (upstream ``master`` does; expected from ``v0.10.x``), flip
 that constant.
 """
 
-EKS_ADDON_EFS_CSI_DRIVER = "v3.5.3-eksbuild.1"
+EKS_ADDON_EFS_CSI_DRIVER = "v3.6.0-eksbuild.1"
 """Amazon EFS CSI Driver — mounts EFS file systems as Kubernetes persistent volumes."""
 
-EKS_ADDON_CLOUDWATCH_OBSERVABILITY = "v7.0.0-eksbuild.1"
+EKS_ADDON_CLOUDWATCH_OBSERVABILITY = "v8.0.1-eksbuild.1"
 """Amazon CloudWatch Observability — Container Insights, Prometheus metrics, FluentBit logs."""
 
 EKS_ADDON_FSX_CSI_DRIVER = "v1.11.0-eksbuild.1"
@@ -384,17 +384,17 @@ EKS_ADDON_FSX_CSI_DRIVER = "v1.11.0-eksbuild.1"
 # no Service for them to reach. ``HyperpodCluster`` creates the three only when
 # ``hyperpod.enabled``; a Region without HyperPod stays a pure Auto Mode cluster.
 
-EKS_ADDON_VPC_CNI = "v1.23.2-eksbuild.8"
+EKS_ADDON_VPC_CNI = "v1.23.3-eksbuild.2"
 """Amazon VPC CNI — pod networking on the HyperPod nodes (``aws-node``, node role credentials)."""
 
-EKS_ADDON_COREDNS = "v1.14.7-eksbuild.22"
+EKS_ADDON_COREDNS = "v1.14.7-eksbuild.35"
 """CoreDNS — cluster DNS for pods on the HyperPod nodes; its pods run on the Auto Mode nodes."""
 
 EKS_ADDON_KUBE_PROXY_BY_MINOR: Mapping[str, str] = MappingProxyType(
     {
-        "1.35": "v1.35.3-eksbuild.62",
-        "1.36": "v1.36.0-eksbuild.58",
-        "1.37": "v1.37.0-eksbuild.32",
+        "1.35": "v1.35.3-eksbuild.69",
+        "1.36": "v1.36.0-eksbuild.65",
+        "1.37": "v1.37.0-eksbuild.39",
     }
 )
 """kube-proxy builds per EKS minor — EKS publishes kube-proxy per Kubernetes minor.
@@ -486,7 +486,7 @@ the newest Valkey major ``elasticache describe-cache-engine-versions`` lists.
 # analytics stack, the regional stack, the global stack, and the tests import
 # from a single source of truth.
 
-EMR_SERVERLESS_RELEASE_LABEL = "emr-spark-8.1.0"
+EMR_SERVERLESS_RELEASE_LABEL = "emr-spark-8.2.0"
 """EMR Serverless Spark release label used for ``emrserverless.CfnApplication``.
 
 Pinned to a stable Spark release so analytics workloads get a reproducible
@@ -496,8 +496,12 @@ newer EMR release is validated against the studio notebooks.
 Two label families are valid for the ``SPARK`` application this pins: the
 classic ``emr-N.x.y`` line (Spark 3; ``emr-7.14.0`` was the last pin on it)
 and the AWS runtime for Apache Spark line, ``emr-spark-N.x.y`` (Spark 4;
-``emr-spark-8.0.0`` GA, then ``8.1.0``), which is the current major and the
-one pinned here. The monthly dependency scan ranks both families by version
+``emr-spark-8.0.0`` GA, then ``8.1.0`` and ``8.2.0``), which is the current
+major and the one pinned here. ``emr-spark-8.2.0`` (Spark 4.1.3, Iceberg,
+Delta and Hudi unchanged from ``8.1.0``) runs every job and session with the
+``balanced`` scaling profile unless it sets
+``spark.emr-serverless.scalingProfile``; earlier labels ran with Spark's
+dynamic-allocation defaults (``performance-optimized``). The monthly dependency scan ranks both families by version
 and reports the newer one, so a future major shows up as "new major
 available". Moving between families is a Spark major-version change for
 every notebook that runs on the application; the repository ships no Spark

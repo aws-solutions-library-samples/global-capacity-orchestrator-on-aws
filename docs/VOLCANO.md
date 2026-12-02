@@ -76,7 +76,7 @@ spec:
       spec:
         containers:
         - name: master
-          image: python:3.14.9-slim
+          image: python:3.14.10-slim
           resources:
             requests:
               cpu: "2"
@@ -90,7 +90,7 @@ spec:
       spec:
         containers:
         - name: worker
-          image: python:3.14.9-slim
+          image: python:3.14.10-slim
           resources:
             requests:
               cpu: "2"
@@ -105,7 +105,7 @@ For GPU tasks, `limits.nvidia.com/gpu` must equal `requests.nvidia.com/gpu`:
 ```yaml
 containers:
 - name: gpu-worker
-  image: nvidia/cuda:13.4.3-base-ubuntu24.04
+  image: nvidia/cuda:13.5.0-base-ubuntu24.04
   resources:
     requests:
       cpu: "4"
@@ -196,7 +196,7 @@ tasks:
     spec:
       containers:
       - name: trainer
-        image: python:3.14.9-slim
+        image: python:3.14.10-slim
         resources:
           requests:
             cpu: "4"

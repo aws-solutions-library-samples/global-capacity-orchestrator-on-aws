@@ -44,12 +44,12 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
 - AWS account with appropriate permissions
 - Docker (or Finch / Colima) and Git
 
-The container itself ships Python 3.14, Node.js 24, CDK, kubectl, AWS CLI, and every Python dependency at the exact versions CI uses, so you don't need any of them on your host.
+The container itself ships Python 3.14, Node.js 26, CDK, kubectl, AWS CLI, and every Python dependency at the exact versions CI uses, so you don't need any of them on your host.
 
 **Host development path additionally needs:**
 
 - Python 3.14+ (the code uses 3.14 syntax such as un-parenthesized `except A, B:` clauses, so older interpreters fail at import)
-- Node.js 24+ (for CDK)
+- Node.js 26 (for CDK)
 - kubectl
 - A clean virtualenv (or pipx) for the GCO Python deps — see the warning under [Local Development Environment (Advanced)](#local-development-environment-advanced).
 
@@ -60,7 +60,7 @@ The container itself ships Python 3.14, Node.js 24, CDK, kubectl, AWS CLI, and e
 
 ### Using the Dev Container (Recommended)
 
-The dev container includes all dependencies pre-installed (Python 3.14, Node.js 24, CDK, kubectl, AWS CLI).
+The dev container includes all dependencies pre-installed (Python 3.14, Node.js 26, CDK, kubectl, AWS CLI).
 This avoids "works on my machine" issues and is the supported path for everything from running tests to deploying stacks.
 [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-dev-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
 
@@ -191,7 +191,7 @@ bash .github/scripts/use-pinned-npm.sh package.json
 Keep these graphs separate: root development tools must never enter the deployable Lambda bundle.
 Direct versions must be exact, lockfiles must be committed, and every new repository-owned `package.json` must add a matching npm entry in `.github/dependabot.yml`.
 CI's `check_npm_package_management` guard fails on an unlocked, ranged, unpinned, or unmanaged graph.
-Node 24 and npm 12.2.1 must also agree with `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
+Node 26 and npm 12.2.3 must also agree with `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
 
 An npm `overrides` entry is the one sanctioned way to lift a transitive package to an advisory's fixed release when the direct dependency pins the vulnerable version exactly and no release of that dependency has caught up (bundled copies are out of its reach and get an `.npm-audit-ignore` entry instead).
 Overrides must be exact versions and must go when the direct dependency catches up; `tests/test_supply_chain_integrity.py` fails the moment the lockfile shows the dependency requesting the fixed line itself.
@@ -224,7 +224,7 @@ docker build -f Dockerfile.dev -t gco-dev .
 
 # Regenerate the lockfile and strip the project self-reference
 docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
-  pip install --quiet "pip==25.0.1" &&
+  pip install --quiet "pip==26.3" &&
   pip-compile --no-emit-index-url --strip-extras --all-extras \
     -o requirements-lock.txt pyproject.toml &&
   sed -i "/^gco-cli @ file:/,+1d" requirements-lock.txt &&
@@ -232,14 +232,11 @@ docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
 '
 ```
 
-The `pip install "pip==25.0.1"` step keeps the resolver on the exact pip that
-CI's `unit:lockfile:freshness` job uses. It began as a workaround for
-`pip-tools==7.6.1` importing pip internals
-(`pip._internal.utils.compat.stdlib_pkgs`) that newer pip had removed; the
-pinned `pip-tools==7.6.2` also resolves identically on the base image's stock
-pip, but the resolver version stays part of the reproducibility contract, so
-change it in the workflow and here together. The downgrade lives only inside
-the throwaway container.
+The `pip install "pip==26.3"` step keeps the resolver on the exact pip that CI's `unit:lockfile:freshness` job uses.
+The pinned `pip-tools==7.7.0` is tested against pip 26.3 and refuses any pip before 26.2.2.
+The step began as a workaround for `pip-tools==7.6.1` importing pip internals (`pip._internal.utils.compat.stdlib_pkgs`) that newer pip had removed, when it pinned 25.0.1.
+The resolver version stays part of the reproducibility contract, so change it in the workflow and here together, and review it with every pip-tools bump.
+The pin lives only inside the throwaway container.
 
 The `sed` step removes the `gco-cli @ file:///workspace` self-reference that
 `pip-compile` always emits (two lines — the `file://` URI and its `# via`
@@ -797,7 +794,7 @@ See [Path filters](.github/CI.md#path-filters) for the categories and how to fil
 | `.github/workflows/floci-tests.yml` | Floci Tests | Credential-free wire-level and live-validation harness contracts against the pinned Floci emulator |
 | `.github/workflows/integration-tests.yml` | Integration Tests | Container, dev-image, kind, manifest, Lambda, and MCP integration contracts |
 | `.github/workflows/security.yml` | Security | Python/npm/container/IaC/secret scans and Python+JavaScript CodeQL |
-| `.github/workflows/inference-streaming-proxy.yml` | — (no badge) | Native Node.js 24 streaming-Lambda tests with exact 100% line/function/branch gates |
+| `.github/workflows/inference-streaming-proxy.yml` | — (no badge) | Native Node.js 26 streaming-Lambda tests with exact 100% line/function/branch gates |
 | `.github/workflows/lint.yml` | Linting | actionlint, hadolint, markdownlint, strict Zensical wiki build, mypy, version-pin consistency, Ruff, ShellCheck, and yamllint |
 
 Each workflow file has a comment header documenting triggers and per-job purpose.
@@ -871,7 +868,7 @@ pytest tests/test_cdk_synthesis_matrix.py
 # documented in Dependency Management above; pip-compile on the host produces
 # a macOS-resolved lockfile that CI rejects)
 docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
-  pip install --quiet "pip==25.0.1" &&
+  pip install --quiet "pip==26.3" &&
   pip-compile --no-emit-index-url --strip-extras --all-extras \
     -o requirements-lock.txt pyproject.toml &&
   sed -i "/^gco-cli @ file:/,+1d" requirements-lock.txt &&
@@ -1190,7 +1187,7 @@ Dependency drift is tracked through three layers:
 #### What Gets Checked by `deps-scan`
 
 - **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it
-- **Node/npm**: Node 24, npm, the CDK CLI, exact package pins, lockfile presence, and Dependabot coverage across every repository-owned `package.json`
+- **Node/npm**: Node 26, npm, the CDK CLI, exact package pins, lockfile presence, and Dependabot coverage across every repository-owned `package.json`
 - **Version Consistency**: copies of one pin that disagree, from `.github/scripts/check_version_pins.py` (which `lint:pins:consistency` also runs on every pull request), plus the SageMaker HyperPod EKS minor against `cdk.json`
 - **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values, and the default images pinned in `gco/stacks/default_images.json`
 - **Helm Charts**: from `lambda/helm-installer/charts.yaml`

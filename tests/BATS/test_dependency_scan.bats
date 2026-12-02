@@ -219,6 +219,25 @@ setup() {
         | newer_same_variant_tag "20250101")"
     [ "$result" = "20260805" ]
 }
+@test "newer_same_variant_tag: a line of 2 keeps the pin's major.minor" {
+    # The 2026-11-30 report offered only 3.15.2-slim while .python-version
+    # holds 3.14 and 3.14.10-slim existed.
+    local tags
+    tags="$(printf '%s\n' 3.14.9-slim 3.14.10-slim 3.14.11 3.15.2-slim 3.14.12-alpine)"
+    [ "$(newer_same_variant_tag "3.14.9-slim" <<< "$tags")" = "3.15.2-slim" ]
+    [ "$(newer_same_variant_tag "3.14.9-slim" 2 <<< "$tags")" = "3.14.10-slim" ]
+}
+@test "newer_same_variant_tag: a line of 2 finds the long-term line's patch" {
+    # Regression: mariadb 11.8.9 was offered only 13.1.2, not 11.8.10.
+    result="$(printf '%s\n' 11.8.9 11.8.10 12.0.1 13.1.2 \
+        | newer_same_variant_tag "11.8.9" 2)"
+    [ "$result" = "11.8.10" ]
+}
+@test "newer_same_variant_tag: a line of 2 is empty when the line has nothing newer" {
+    result="$(printf '%s\n' 26.10-py3 26.11-py3 27.01-py3 \
+        | newer_same_variant_tag "26.10-py3" 2)"
+    [ -z "$result" ]
+}
 
 # ── tag_listed ───────────────────────────────────────────────────────────────
 
@@ -1138,10 +1157,10 @@ EOF
 
 # ── extract_dockerfile_pins ──────────────────────────────────────────────────
 
-@test "extract_dockerfile_pins: finds all eight pins in Dockerfile.dev" {
+@test "extract_dockerfile_pins: finds every allowlisted pin in Dockerfile.dev" {
     run extract_dockerfile_pins "Dockerfile.dev"
     [ "$status" -eq 0 ]
-    # All eight allowlisted pins should be present.
+    # Every allowlisted pin should be present.
     [[ "$output" == *"NODE_VERSION|"* ]]
     [[ "$output" == *"NPM_VERSION|"* ]]
     [[ "$output" == *"CDK_VERSION|"* ]]
@@ -1151,6 +1170,7 @@ EOF
     [[ "$output" == *"BUILDX_VERSION|"* ]]
     [[ "$output" == *"UV_VERSION|"* ]]
     [[ "$output" == *"SESSION_MANAGER_PLUGIN_VERSION|"* ]]
+    [[ "$output" == *"PIP_VERSION|"* ]]
 }
 
 @test "extract_dockerfile_pins: UV_VERSION is a bare semver (no v prefix)" {
@@ -2239,6 +2259,21 @@ EOF
     [ "$a" = "$b" ]
     [ "$b" = "$c" ]
     [ "$c" = "$d" ]
+}
+
+@test "bedrock_model_family: a tier is a new family only when the profile id names it" {
+    # Bedrock names global.moonshotai.kimi-k3.1 "Kimi K3.1" in its own metadata
+    # (get-foundation-model, the inference profile name); only the model card
+    # adds "Pro - Highspeed". The id carries no tier word, so K3.1 stays a newer
+    # release of the Kimi K3 default, while a tier spelled into an id, like
+    # nova-pro against nova-lite, is a different family.
+    k3="$(bedrock_model_family "global.moonshotai.kimi-k3")"
+    k31="$(bedrock_model_family "global.moonshotai.kimi-k3.1")"
+    tiered="$(bedrock_model_family "global.moonshotai.kimi-k3.1-pro-highspeed")"
+    [ "$k31" = "$k3" ]
+    [ "$(compare_bedrock_model "global.moonshotai.kimi-k3" "global.moonshotai.kimi-k3.1")" = "newer" ]
+    [ "$tiered" = "global.moonshotai.kimi-pro-highspeed" ]
+    [ "$tiered" != "$k3" ]
 }
 
 @test "bedrock_model_family: a leading letter+digit token is a model name, not a marker" {
@@ -4010,6 +4045,112 @@ EOF
     [ -z "$output" ]
 }
 
+# ── extract_companion_mcp_urls ───────────────────────────────────────────────
+
+@test "extract_companion_mcp_urls: reads the remote companions from cli/autopilot.py" {
+    run extract_companion_mcp_urls "cli/autopilot.py"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"deepwiki|https://mcp.deepwiki.com/mcp"* ]]
+    # Package companions are not remote endpoints.
+    [[ "$output" != *"aws-docs"* ]]
+}
+
+@test "extract_companion_mcp_urls: parses multi-line and one-line url entries" {
+    run bash -c '
+        source .github/scripts/lib_dependency_scan.sh
+        tmpfile="$(mktemp)"
+        cat > "$tmpfile" <<EOF
+COMPANION_MCP_SERVERS = (
+    CompanionServer(
+        name="alpha",
+        registry="npm",
+        package="@scope/alpha",
+        command="npx",
+    ),
+    CompanionServer(
+        name="wiki",
+        url="https://mcp.example.test/mcp",
+    ),
+    CompanionServer(name="search", url="https://search.example.test/mcp"),
+)
+EOF
+        extract_companion_mcp_urls "$tmpfile"
+        rm -f "$tmpfile"
+    '
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq 2 ]
+    [ "${lines[0]}" = "wiki|https://mcp.example.test/mcp" ]
+    [ "${lines[1]}" = "search|https://search.example.test/mcp" ]
+}
+
+@test "extract_companion_mcp_urls: empty when file is missing" {
+    run extract_companion_mcp_urls "/nonexistent/cli/autopilot.py"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+# ── get_mcp_endpoint_status ──────────────────────────────────────────────────
+
+# A curl stand-in that prints GCO_FAKE_HTTP_CODE for -w and exits with
+# GCO_FAKE_CURL_EXIT, the way curl -sS reports an HTTP status (exit 0) or a
+# DNS / TLS / connection failure (exit 6 / 60 / 7, code 000).
+make_endpoint_curl_shim() {
+    local dir="$1"
+    cat > "$dir/curl" <<'SHIM'
+#!/usr/bin/env bash
+printf '%s' "${GCO_FAKE_HTTP_CODE:-000}"
+exit "${GCO_FAKE_CURL_EXIT:-0}"
+SHIM
+    chmod +x "$dir/curl"
+}
+
+@test "get_mcp_endpoint_status: MCP answers to a plain GET count as healthy" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    for code in 200 307 400 401 405 406; do
+        GCO_FAKE_HTTP_CODE="$code" PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+        [ "$status" -eq 0 ]
+        [ "$output" = "ok|${code}" ]
+    done
+    rm -rf "$shimdir"
+}
+
+@test "get_mcp_endpoint_status: 404 and 410 mean the endpoint is gone" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    GCO_FAKE_HTTP_CODE=404 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ "$output" = "gone|HTTP 404" ]
+    GCO_FAKE_HTTP_CODE=410 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    rm -rf "$shimdir"
+    [ "$status" -eq 0 ]
+    [ "$output" = "gone|HTTP 410" ]
+}
+
+@test "get_mcp_endpoint_status: DNS and TLS failures mean the endpoint does not answer" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    GCO_FAKE_CURL_EXIT=6 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ "$output" = "unreachable|DNS lookup failed" ]
+    GCO_FAKE_CURL_EXIT=60 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    rm -rf "$shimdir"
+    [ "$status" -eq 0 ]
+    [ "$output" = "unreachable|TLS handshake failed (exit 60)" ]
+}
+
+@test "get_mcp_endpoint_status: empty for network errors and server errors" {
+    shimdir="$(mktemp -d)"
+    make_endpoint_curl_shim "$shimdir"
+    GCO_FAKE_CURL_EXIT=7 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    GCO_FAKE_CURL_EXIT=28 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    [ -z "$output" ]
+    GCO_FAKE_HTTP_CODE=503 PATH="$shimdir:$PATH" run get_mcp_endpoint_status https://mcp.example.test/mcp
+    rm -rf "$shimdir"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
 # ── get_registry_package_status ──────────────────────────────────────────────
 
 @test "get_registry_package_status: empty for an unknown registry" {
@@ -4282,6 +4423,66 @@ REFS
 
 @test "dedupe_image_refs: empty input prints nothing" {
     run dedupe_image_refs < /dev/null
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+# ── merge_image_spellings ────────────────────────────────────────────────────
+@test "merge_image_spellings: a Docker Official Image and its ECR Public mirror are one row" {
+    # The 2026-11-30 report listed alpine and python twice each, once per
+    # registry, though scripts/sync_image_refs.py moves every copy together.
+    local refs="$BATS_TEST_TMPDIR/refs"
+    printf '%s\n' python:3.14.9-slim docker.io/library/python:3.14.9-slim \
+        public.ecr.aws/docker/library/python:3.14.9-slim alpine:3.24.3 \
+        public.ecr.aws/docker/library/alpine:3.24.3 > "$refs"
+    run merge_image_spellings "$refs" <<'ROWS'
+alpine|3.24.3|3.24.4|3.24.4
+python|3.14.9-slim|3.15.2-slim|3.14.10-slim
+public.ecr.aws/docker/library/alpine|3.24.3|3.24.4|3.24.4
+public.ecr.aws/docker/library/python|3.14.9-slim|3.15.2-slim|3.14.10-slim
+ROWS
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf '%s\n' \
+        'alpine|3.24.3|3.24.4|3.24.4|alpine, public.ecr.aws/docker/library/alpine' \
+        'python|3.14.9-slim|3.15.2-slim|3.14.10-slim|python, docker.io/library/python, public.ecr.aws/docker/library/python')" ]
+}
+@test "merge_image_spellings: lookups that disagree stay separate rows" {
+    # A mirror that lags Docker Hub, or a digest that differs between the
+    # registries, is the finding itself; each row names its own spellings.
+    local refs="$BATS_TEST_TMPDIR/refs"
+    printf '%s\n' python:3.14.9-slim public.ecr.aws/docker/library/python:3.14.9-slim \
+        docker.io/library/busybox:1.38.0 public.ecr.aws/docker/library/busybox:1.38.0 > "$refs"
+    run merge_image_spellings "$refs" <<'ROWS'
+python|3.14.9-slim|3.15.2-slim|3.14.10-slim
+public.ecr.aws/docker/library/python|3.14.9-slim|3.15.1-slim|3.14.10-slim
+docker.io/library/busybox|1.38.0@sha256:aa|1.38.0@sha256:bb|
+public.ecr.aws/docker/library/busybox|1.38.0@sha256:aa|1.38.0@sha256:cc|
+ROWS
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = "4" ]
+    [[ "$output" == *'python|3.14.9-slim|3.15.2-slim|3.14.10-slim|python'$'\n'* ]]
+    [[ "$output" == *'public.ecr.aws/docker/library/busybox|1.38.0@sha256:aa|1.38.0@sha256:cc||public.ecr.aws/docker/library/busybox' ]]
+}
+@test "merge_image_spellings: other ECR Public and registry repositories keep their own rows" {
+    local refs="$BATS_TEST_TMPDIR/refs"
+    printf '%s\n' public.ecr.aws/aws-cli/aws-cli:2.39.3 amazon/aws-cli:2.39.3 \
+        ghcr.io/mlflow/mlflow:v3.17.2-full mlflow/mlflow:v3.17.2-full > "$refs"
+    run merge_image_spellings "$refs" <<'ROWS'
+public.ecr.aws/aws-cli/aws-cli|2.39.3|2.42.7|2.39.4
+amazon/aws-cli|2.39.3|2.42.7|2.39.4
+ghcr.io/mlflow/mlflow|v3.17.2-full|v3.18.0-full|
+mlflow/mlflow|v3.17.2-full|v3.18.0-full|
+ROWS
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = "4" ]
+    [[ "$output" == *'mlflow/mlflow|v3.17.2-full|v3.18.0-full||mlflow/mlflow'* ]]
+}
+@test "merge_image_spellings: a row without a 4th field and empty input are handled" {
+    local refs="$BATS_TEST_TMPDIR/refs"
+    : > "$refs"
+    run merge_image_spellings "$refs" <<< 'semgrep/semgrep|1.183.0|1.187.0'
+    [ "$status" -eq 0 ]
+    [ "$output" = 'semgrep/semgrep|1.183.0|1.187.0||semgrep/semgrep' ]
+    run merge_image_spellings "$refs" < /dev/null
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }

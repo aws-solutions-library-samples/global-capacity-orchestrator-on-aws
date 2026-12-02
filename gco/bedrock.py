@@ -42,10 +42,28 @@ _SUPPORTED_CODEX_REASONING_EFFORTS = frozenset({"minimal", "low", "medium", "hig
 _NOVA_2_MODEL_ID_RE = re.compile(r"(?:^|/)(?:[a-z0-9-]+\.)?amazon\.nova-2-[a-z0-9-]+-v\d+:\d+$")
 # Nova 2 rejects these three at ``high`` effort only (lower efforts keep them).
 _NOVA_HIGH_EFFORT_UNSUPPORTED_FIELDS = frozenset({"maxTokens", "temperature", "topP"})
-# Strip the geography scope from a system-defined inference-profile id so the
-# adaptive-thinking allowlist below is written once per model line rather than
-# once per (geography, model) pair.
-_INFERENCE_PROFILE_GEO_PREFIX_RE = re.compile(r"^(?:global|us|us-gov|eu|apac|jp|au|ca|sa|il|mx)\.")
+#: Scopes Bedrock puts in front of a system-defined cross-Region inference
+#: profile id: ``global`` plus the geographies the Bedrock User Guide lists
+#: under "Regional availability by models" (US, CA, EU, APAC, JP, AU, IN),
+#: and ``us-gov`` for AWS GovCloud (US). ``ListInferenceProfiles`` across
+#: every commercial Bedrock Region returned exactly the commercial set.
+INFERENCE_PROFILE_GEOGRAPHIES: tuple[str, ...] = (
+    "global",
+    "us",
+    "us-gov",
+    "ca",
+    "eu",
+    "apac",
+    "jp",
+    "au",
+    "in",
+)
+#: Strips the scope from an inference-profile id so model-line allowlists
+#: (here and in :mod:`cli.autopilot`) are written once per model line rather
+#: than once per (geography, model) pair.
+INFERENCE_PROFILE_GEO_PREFIX_RE = re.compile(
+    rf"^(?:{'|'.join(re.escape(geo) for geo in INFERENCE_PROFILE_GEOGRAPHIES)})\."
+)
 # Claude model lines that accept ``thinking.type = "adaptive"``. Enumerated
 # rather than pattern-matched because the distinction is not inferable from the
 # id: Opus/Sonnet 4.6+ and the Mythos/Fable lines take adaptive thinking, while
@@ -100,6 +118,13 @@ _XAI_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature"})
 # provider-wide prefix match.
 _MOONSHOT_RESTRICTED_SAMPLING_MODELS = frozenset({"moonshotai.kimi-k3"})
 _MOONSHOT_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature"})
+# Amazon's Ergo 1.0 is a reasoning model and Bedrock rejects Converse
+# ``temperature``, ``topP`` and ``stopSequences`` for it ("This model doesn't
+# support the temperature field", likewise for the other two; checked live
+# on 2026-12-01, when ``maxTokens`` was accepted). The Nova lines still take
+# them, so the rule is an enumerated allowlist like the Moonshot one.
+_AMAZON_RESTRICTED_SAMPLING_MODELS = frozenset({"amazon.ergo-1.0"})
+_AMAZON_UNSUPPORTED_SAMPLING_FIELDS = frozenset({"temperature", "topP", "stopSequences"})
 BEDROCK_READ_TIMEOUT_SECONDS = 3600
 #: Width of every mission-memory vector. Mission asks the embedding model
 #: (``bedrock.embedding_model_id``) for vectors this wide, both for the
@@ -491,32 +516,38 @@ def _supports_nova_2_reasoning(model_id: str) -> bool:
 
 def _supports_claude_adaptive_thinking(model_id: str) -> bool:
     """Return whether the identifier names a Claude line taking adaptive thinking."""
-    base = _INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
     return base in _CLAUDE_ADAPTIVE_THINKING_MODELS
 
 
 def _requires_claude_sampling_normalization(model_id: str) -> bool:
     """Return whether GCO's generic sampling controls are invalid for this Claude line."""
-    base = _INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
     return base in _CLAUDE_RESTRICTED_SAMPLING_MODELS
 
 
 def _is_openai_model(model_id: str) -> bool:
     """Return whether an id names an OpenAI foundation model or profile."""
-    base = _INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
     return base.startswith("openai.")
 
 
 def _is_xai_model(model_id: str) -> bool:
     """Return whether an id names an xAI foundation model or profile."""
-    base = _INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
     return base.startswith("xai.")
 
 
 def _requires_moonshot_sampling_normalization(model_id: str) -> bool:
     """Return whether the id names a Kimi line that rejects Converse ``temperature``."""
-    base = _INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
     return base in _MOONSHOT_RESTRICTED_SAMPLING_MODELS
+
+
+def _requires_amazon_sampling_normalization(model_id: str) -> bool:
+    """Return whether the id names an Amazon line that rejects Converse sampling controls."""
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id.rsplit("/", 1)[-1])
+    return base in _AMAZON_RESTRICTED_SAMPLING_MODELS
 
 
 def _nova_reasoning_options(
@@ -595,6 +626,8 @@ def build_bedrock_converse_options(
     * OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 — unsupported
       ``temperature`` is dropped for canonical and explicit models; no
       Converse reasoning dialect is inferred.
+    * Amazon Ergo 1.0 — ``temperature``, ``topP`` and ``stopSequences`` are
+      dropped the same way, and no reasoning dialect is inferred either.
 
     A default model in neither reasoning dialect keeps its remaining
     caller-supplied inference controls and receives no reasoning fields.
@@ -623,6 +656,12 @@ def build_bedrock_converse_options(
             key: value
             for key, value in resolved_inference.items()
             if key not in _MOONSHOT_UNSUPPORTED_SAMPLING_FIELDS
+        }
+    if _requires_amazon_sampling_normalization(model_id):
+        resolved_inference = {
+            key: value
+            for key, value in resolved_inference.items()
+            if key not in _AMAZON_UNSUPPORTED_SAMPLING_FIELDS
         }
     inference_only = {"inferenceConfig": resolved_inference} if resolved_inference else {}
     if apply_default_reasoning is False:

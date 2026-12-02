@@ -396,14 +396,42 @@ def test_dispatch_passes_non_serving_post_straight_to_decode(monkeypatch) -> Non
     client.send.assert_awaited_once()
 
 
-def test_dispatch_sends_structured_decisions_to_decode_unchanged(monkeypatch) -> None:
-    """``/v1/systemone`` is a decode passthrough with its body untouched.
+@pytest.mark.parametrize(
+    ("path", "body", "answer"),
+    [
+        (
+            "v1/systemone",
+            {
+                "state": "The invoice total is 120 EUR and was paid late.",
+                "questions": {"late": {"type": "noul", "instructions": "Was it paid late?"}},
+            },
+            b'{"object": "structured_decision"}',
+        ),
+        (
+            "v1/decisions",
+            {
+                "model": "Qwen/Qwen3-0.6B",
+                "input": "The invoice total is 120 EUR and was paid late.",
+                "questions": [
+                    {"type": "predicate", "name": "late", "instructions": "Was it paid late?"}
+                ],
+            },
+            b'{"model": "Qwen/Qwen3-0.6B", "answers": [], "usage": {}}',
+        ),
+    ],
+    ids=["systemone", "decisions"],
+)
+def test_dispatch_sends_structured_decisions_to_decode_unchanged(
+    monkeypatch, path: str, body: dict, answer: bytes
+) -> None:
+    """``/v1/systemone`` and ``/v1/decisions`` are decode passthroughs, bodies untouched.
 
-    A structured decision reads the label probabilities of one forward pass;
-    the completion-specific prefill priming (``max_tokens=1``, ``stream=False``,
-    ``kv_transfer_params``) would add fields the request schema does not have.
+    A decision reads the label probabilities of one forward pass; the
+    completion-specific prefill priming (``max_tokens=1``, ``stream=False``,
+    ``kv_transfer_params``) would add fields the request schemas do not have,
+    and both forbid extra fields.
     """
-    upstream = _FakeStreamResponse([b'{"object": "structured_decision"}'])
+    upstream = _FakeStreamResponse([answer])
     client = MagicMock()
     client.post = AsyncMock()
     client.build_request = MagicMock(return_value="REQ")
@@ -411,21 +439,17 @@ def test_dispatch_sends_structured_decisions_to_decode_unchanged(monkeypatch) ->
     monkeypatch.setattr(proxy, "PREFILL_URL", "http://ep-prefill:8000")
     monkeypatch.setattr(proxy, "DECODE_URL", "http://ep-decode:8000")
     _install_client(monkeypatch, client)
-    body = {
-        "state": "The invoice total is 120 EUR and was paid late.",
-        "questions": {"late": {"type": "noul", "instructions": "Was it paid late?"}},
-    }
-    request = _fake_request("/inference/ep/v1/systemone", body=json.dumps(body).encode())
+    request = _fake_request(f"/inference/ep/{path}", body=json.dumps(body).encode())
 
-    response, chunks = asyncio.run(_drive(proxy._dispatch("inference/ep/v1/systemone", request)))
+    response, chunks = asyncio.run(_drive(proxy._dispatch(f"inference/ep/{path}", request)))
 
-    assert not proxy._is_serving_path("/inference/ep/v1/systemone")
+    assert not proxy._is_serving_path(f"/inference/ep/{path}")
     assert isinstance(response, proxy.StreamingResponse)
-    assert chunks == [b'{"object": "structured_decision"}']
+    assert chunks == [answer]
     client.post.assert_not_called()
     client.build_request.assert_called_once_with(
         "POST",
-        "http://ep-decode:8000/inference/ep/v1/systemone",
+        f"http://ep-decode:8000/inference/ep/{path}",
         json=body,
         headers=[],
     )

@@ -1171,6 +1171,8 @@ class TestHandleTask:
         with (
             patch.object(helm_handler, "configure_kubeconfig", return_value="/tmp/kc"),
             patch.object(helm_handler, "_apply_gateway_crds", side_effect=apply_crds),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "install_chart", side_effect=install),
             patch.object(helm_handler, "_record_addon_status"),
             patch.object(helm_handler.os, "remove"),
@@ -1182,6 +1184,36 @@ class TestHandleTask:
             ("crds", "/tmp/kc"),
             ("helm", helm_handler.LBC_CHART_NAME, "/tmp/kc"),
         ]
+
+    def test_a_failed_crd_step_records_the_chart_as_failed_and_skips_helm(self):
+        """The add-on status shows the failure while Step Functions retries the task."""
+        event = {
+            **self._BASE_EVENT,
+            "Chart": helm_handler.LBC_CHART_NAME,
+            "EnabledCharts": [helm_handler.LBC_CHART_NAME],
+            "KedaOperatorRoleArn": None,
+        }
+        with (
+            patch.object(helm_handler, "configure_kubeconfig", return_value="/tmp/kc"),
+            patch.object(
+                helm_handler,
+                "_apply_chart_crds",
+                side_effect=RuntimeError("aws-lbc-gateway: sha256 mismatch"),
+            ),
+            patch.object(helm_handler, "install_chart") as install,
+            patch.object(helm_handler, "_record_addon_status") as status,
+            patch.object(helm_handler.os, "remove") as remove,
+            pytest.raises(RuntimeError, match="sha256 mismatch"),
+        ):
+            helm_handler.handle_task(event)
+
+        install.assert_not_called()
+        status.assert_called_once_with(
+            helm_handler.LBC_CHART_NAME,
+            "failed",
+            "CRD step failed: aws-lbc-gateway: sha256 mismatch",
+        )
+        remove.assert_called_once_with("/tmp/kc")
 
     def test_generic_not_found_uninstall_is_failure(self):
         """A Kubernetes/resource NotFound must not be mistaken for release absence."""
@@ -1300,7 +1332,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
-            helm_handler._verified_gateway_crd_bundle(bundle) as (path, resources),
+            helm_handler._verified_crd_bundle(bundle) as (path, resources),
         ):
             manifest_path = path
             assert Path(path).read_bytes() == body
@@ -1314,8 +1346,8 @@ class TestGatewayCrdBootstrap:
         assert request.args == ("GET", bundle.url)
         retries = request.kwargs["retries"]
         assert isinstance(retries, helm_handler.urllib3.Retry)
-        assert retries.total == helm_handler.GATEWAY_CRD_HTTP_MAX_REDIRECTS
-        assert retries.redirect == helm_handler.GATEWAY_CRD_HTTP_MAX_REDIRECTS
+        assert retries.total == helm_handler.CRD_BUNDLE_HTTP_MAX_REDIRECTS
+        assert retries.redirect == helm_handler.CRD_BUNDLE_HTTP_MAX_REDIRECTS
         assert retries.connect == 0
         assert retries.read == 0
         assert retries.status == 0
@@ -1342,7 +1374,7 @@ class TestGatewayCrdBootstrap:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match=message),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
 
@@ -1363,8 +1395,16 @@ class TestGatewayCrdBootstrap:
             yield path, [self._crd(name=f"{bundle.name}.example.test")]
 
         def run_kubectl(args, kubeconfig, **kwargs):
-            events.append(("applied", Path(args[-1]).stem))
             assert kubeconfig == "/tmp/kc"
+            if args[0] == "wait":
+                events.append(("established", tuple(args[3:])))
+                assert args[:3] == [
+                    "wait",
+                    "--for=condition=Established",
+                    f"--timeout={helm_handler.CRD_ESTABLISHED_TIMEOUT}",
+                ]
+                return 0, "condition met", ""
+            events.append(("applied", Path(args[-1]).stem))
             assert args[:4] == [
                 "apply",
                 "--server-side=true",
@@ -1376,16 +1416,19 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", bundles),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(helm_handler, "run_kubectl", side_effect=run_kubectl),
         ):
             evidence = helm_handler._apply_gateway_crds("/tmp/kc")
 
+        # The controller looks for the Gateway CRDs once, at startup, so the
+        # step returns only after the API server serves both bundles' CRDs.
         assert events == [
             ("verified", "first"),
             ("applied", "first"),
             ("verified", "second"),
             ("applied", "second"),
+            ("established", ("crd/first.example.test", "crd/second.example.test")),
         ]
         assert [item["bundle"] for item in evidence] == ["first", "second"]
 
@@ -1401,7 +1444,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(
                 helm_handler,
                 "run_kubectl",
@@ -1443,7 +1486,7 @@ class TestGatewayCrdBootstrap:
 
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(
                 helm_handler,
                 "run_kubectl",
@@ -3598,7 +3641,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match="returned a non-byte body"),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
         response.release_conn.assert_called_once_with()
@@ -3613,7 +3656,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(helm_handler.urllib3.exceptions.MaxRetryError),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("unreachable bundle must not be yielded")
 
@@ -3628,7 +3671,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match="is not valid UTF-8 YAML"),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
 
@@ -3648,7 +3691,7 @@ class TestGatewayCrdBundleRejections:
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=pool),
             pytest.raises(RuntimeError, match=message),
-            helm_handler._verified_gateway_crd_bundle(bundle),
+            helm_handler._verified_crd_bundle(bundle),
         ):
             pytest.fail("invalid bundle must not be yielded")
 
@@ -3666,7 +3709,7 @@ class TestGatewayCrdBundleRejections:
         bundle, verified = self._patched_bundle()
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(
                 helm_handler, "run_kubectl", return_value=(1, "", "conflict: field manager")
             ),
@@ -3678,7 +3721,7 @@ class TestGatewayCrdBundleRejections:
         bundle, verified = self._patched_bundle()
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(helm_handler, "run_kubectl", return_value=(-1, "", "timeout")),
             pytest.raises(
                 helm_handler._ValidationTimeout,
@@ -3691,7 +3734,7 @@ class TestGatewayCrdBundleRejections:
         bundle, verified = self._patched_bundle()
         with (
             patch.object(helm_handler, "PINNED_GATEWAY_CRD_BUNDLES", (bundle,)),
-            patch.object(helm_handler, "_verified_gateway_crd_bundle", side_effect=verified),
+            patch.object(helm_handler, "_verified_crd_bundle", side_effect=verified),
             patch.object(helm_handler, "run_kubectl", return_value=(1, "", "Forbidden")),
             pytest.raises(
                 RuntimeError, match="kubectl could not retrieve test-gateway-bundle: Forbidden"
@@ -3864,6 +3907,7 @@ class TestValidateReleasesAggregation:
             patch.object(
                 helm_handler, "_validate_gateway_crds", return_value=crd_evidence
             ) as mock_crds,
+            patch.object(helm_handler, "_validate_lbc_crds", return_value=[]),
             patch.object(helm_handler, "_validate_enabled_release", return_value=7),
             patch.object(helm_handler, "_validate_disabled_release") as mock_disabled,
         ):
@@ -4167,6 +4211,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", side_effect=_uninstall),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds", side_effect=_crds),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler.time, "sleep") as mock_sleep,
             patch.object(helm_handler, "send_response") as mock_send,
         ):
@@ -4221,6 +4267,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", side_effect=_uninstall),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds") as mock_crds,
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "send_response") as mock_send,
         ):
             helm_handler.lambda_handler(event, MagicMock())
@@ -4260,6 +4308,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", return_value=(True, "not found")),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "send_response") as mock_send,
         ):
             for value in (charts, "{not json", '["keda"]'):
@@ -4296,6 +4346,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", return_value=(True, "not found")),
             patch.object(helm_handler, "install_chart", side_effect=_install),
             patch.object(helm_handler, "_apply_gateway_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "_cleanup_stale_webhooks") as mock_cleanup,
             patch.object(helm_handler.time, "sleep") as mock_sleep,
             patch.object(helm_handler, "send_response") as mock_send,
@@ -4327,6 +4379,8 @@ class TestLegacyCustomResourceHandler:
             patch.object(helm_handler, "uninstall_chart", side_effect=_uninstall),
             patch.object(helm_handler, "install_chart", side_effect=_install) as mock_install,
             patch.object(helm_handler, "_apply_gateway_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_lbc_crds", return_value=[]),
+            patch.object(helm_handler, "_apply_kuberay_crds", return_value=[]),
             patch.object(helm_handler, "_cleanup_stale_webhooks") as mock_cleanup,
             patch.object(helm_handler.time, "sleep") as mock_sleep,
             patch.object(helm_handler, "send_response") as mock_send,

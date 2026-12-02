@@ -58,8 +58,8 @@ ENDPOINT_TLS_PROXY_SCRIPT_PATH = (
 # both amd64 and arm64 model nodes resolve through this single verified index.
 # The minor version must satisfy tls_proxy.py (it uses Python 3.14 syntax).
 ENDPOINT_TLS_PROXY_IMAGE = (
-    "public.ecr.aws/docker/library/python:3.14.9-slim@"
-    "sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8"
+    "public.ecr.aws/docker/library/python:3.14.10-slim@"
+    "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604"
 )
 ENDPOINT_TLS_PROXY_IMAGE_ENV = "ENDPOINT_TLS_PROXY_IMAGE"
 

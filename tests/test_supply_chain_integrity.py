@@ -36,6 +36,7 @@ for its pods.
 """
 
 import ast
+import importlib.metadata
 import json
 import os
 import re
@@ -49,6 +50,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -114,9 +116,49 @@ def test_lockfile_check_uses_its_pinned_resolver_toolchain() -> None:
     step = _workflow_step(
         ".github/workflows/unit-tests.yml", "Install the locked pip-tools version"
     )
-    assert 'python -m pip install "pip==25.0.1"' in step
+    assert 'python -m pip install "pip==26.3"' in step
     assert "grep -E '^pip-tools==' requirements-lock.txt" in step
     assert "pip install pip-tools" not in step
+
+
+def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
+    """The freshness job's pip pin satisfies the locked pip-tools, and the docs agree.
+
+    pip-tools 7.7.0 requires ``pip>=26.2.2`` while the job still pinned pip
+    25.0.1, so installing the locked pip-tools would have upgraded pip to the
+    newest release and the resolver version would have floated. The container
+    commands in docs/MAINTENANCE.md and CONTRIBUTING.md carry the same pin.
+    """
+    step = _workflow_step(
+        ".github/workflows/unit-tests.yml", "Install the locked pip-tools version"
+    )
+    pinned = re.search(r'python -m pip install "pip==([^"]+)"', step)
+    assert pinned is not None, "the freshness job no longer pins pip"
+    pip_version = pinned.group(1)
+    for doc in ("docs/MAINTENANCE.md", "CONTRIBUTING.md"):
+        doc_pins = set(re.findall(r'pip install --quiet "pip==([^"]+)"', _read(doc)))
+        assert doc_pins == {pip_version}, (
+            f"{doc} pins pip {sorted(doc_pins)}; the freshness job pins {pip_version}"
+        )
+    locked = re.search(r"^pip-tools==(\S+)$", _read("requirements-lock.txt"), re.MULTILINE)
+    assert locked is not None, "requirements-lock.txt does not pin pip-tools"
+    try:
+        installed = importlib.metadata.version("pip-tools")
+    except importlib.metadata.PackageNotFoundError:
+        pytest.skip("pip-tools is not installed; its metadata names the pip it accepts")
+    if installed != locked.group(1):
+        pytest.skip(f"installed pip-tools {installed} is not the locked {locked.group(1)}")
+    pip_requirements = [
+        requirement
+        for requirement in map(Requirement, importlib.metadata.requires("pip-tools") or [])
+        if requirement.name == "pip" and requirement.marker is None
+    ]
+    assert pip_requirements, f"pip-tools {installed} declares no pip requirement"
+    for requirement in pip_requirements:
+        assert requirement.specifier.contains(pip_version, prereleases=True), (
+            f"pip-tools {installed} requires {requirement}; the freshness job pins "
+            f"pip {pip_version}. Move the pin in the workflow and both docs together."
+        )
 
 
 @pytest.mark.parametrize(
@@ -134,8 +176,8 @@ def test_lockfile_check_uses_its_pinned_resolver_toolchain() -> None:
         ),
         (
             ".github/workflows/integration-tests.yml",
-            "v3.33.0",
-            "2de8f47595fb9c41b3f47d7b767a1f8e72ecf84057af834738ff12689a234da5",
+            "v3.33.1",
+            "3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495",
         ),
         (
             ".github/workflows/integration-tests.yml",
@@ -144,13 +186,13 @@ def test_lockfile_check_uses_its_pinned_resolver_toolchain() -> None:
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v4.3.1",
-            "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b",
+            "v4.3.2",
+            "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983",
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v1.37.2",
-            "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4",
+            "v1.37.3",
+            "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c",
         ),
     ],
 )
@@ -294,7 +336,7 @@ def test_workflows_never_pip_install_a_package_pyproject_declares() -> None:
     install ``.``/``.[extra]`` or the lock, and the queue-processor job gets its
     SQS wire API from the same digest-pinned emulator floci-tests.yml uses.
 
-    Targets that are not a declared distribution stay legal: ``pip==25.0.1``
+    Targets that are not a declared distribution stay legal: ``pip==26.3``
     (the installer bootstrapping a throwaway resolver env), ``uv``, and
     lock-derived ``"$pin"`` installs. ``deps-scan.yml`` is exempt outright —
     resolving packages against *latest* is that workflow's entire purpose.
@@ -2567,13 +2609,13 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
     ]
 
     assert "ARG BUILDX_SHA256" not in dev_dockerfile
-    assert "ARG BUILDX_VERSION=v0.38.2" in buildx_section
+    assert "ARG BUILDX_VERSION=v0.39.1" in buildx_section
     assert "buildx-${BUILDX_VERSION}.linux-${TARGETARCH}" in buildx_section
     assert (
-        'amd64) BUILDX_SHA256="7992ec09413b80ff57ba4e081f56fc833d7bac1d5e71143c6c809e7e6065f6d6"'
+        'amd64) BUILDX_SHA256="903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4"'
     ) in buildx_section
     assert (
-        'arm64) BUILDX_SHA256="46c0f334772de3cb0b341cc415caf7339fb5cfc8b8438ebcb5a10e7f23800d36"'
+        'arm64) BUILDX_SHA256="05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8"'
     ) in buildx_section
     assert (
         'echo "${BUILDX_SHA256}  /usr/local/lib/docker/cli-plugins/docker-buildx" | sha256sum -c -'
@@ -2581,13 +2623,13 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
 
     assert "ARG HELM_SHA256" not in installer_dockerfile
     assert "ARG KUBECTL_SHA256" not in installer_dockerfile
-    assert "helm-v4.3.1-linux-amd64.tar.gz" in helm_section
+    assert "helm-v4.3.2-linux-amd64.tar.gz" in helm_section
     assert (
-        "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm.tar.gz"
+        "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz"
     ) in helm_section
-    assert "release/v1.37.2/bin/linux/amd64/kubectl" in kubectl_section
+    assert "release/v1.37.3/bin/linux/amd64/kubectl" in kubectl_section
     assert (
-        "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4  /tmp/kubectl"
+        "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  /tmp/kubectl"
     ) in kubectl_section
 
 
@@ -2644,25 +2686,28 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     for name in ("KUBECTL_SHA256", "AWSCLI_SHA256", "DOCKER_SHA256"):
         assert f"ARG {name}" not in dockerfile
     for anchor in (
-        'amd64) KUBECTL_SHA256="c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4"',
-        'arm64) KUBECTL_SHA256="fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509"',
-        'amd64) AWSCLI_SHA256="14cb35809ad7547dd3c69fa9899a3975fbd850b6a6791f3fe264856490cd9a63"',
-        'arm64) AWSCLI_SHA256="f6eb845fbacb11bee87de3f5fbe8043773cbe89d0414607b44b71e216eb9226b"',
-        'amd64) DOCKER_SHA256="9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb"',
-        'arm64) DOCKER_SHA256="873b3e0207857c3b2f28392fb922f3ea6efe37620c16d4d4aaf2fef409c90b73"',
+        'amd64) KUBECTL_SHA256="9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c"',
+        'arm64) KUBECTL_SHA256="da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f"',
+        'amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec"',
+        'arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73"',
+        'amd64) DOCKER_SHA256="061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"',
+        'arm64) DOCKER_SHA256="a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e"',
     ):
         assert anchor in dockerfile, anchor
-    assert "ARG KUBECTL_VERSION=v1.37.2" in dockerfile
-    assert "ARG AWSCLI_VERSION=2.39.3" in dockerfile
-    assert "ARG DOCKER_VERSION=29.9.2" in dockerfile
+    assert "ARG KUBECTL_VERSION=v1.37.3" in dockerfile
+    assert "ARG AWSCLI_VERSION=2.42.7" in dockerfile
+    assert "ARG DOCKER_VERSION=29.10.1" in dockerfile
 
     # One kubectl release, one amd64 binary: the installer Lambda pins the same.
     installer = _read("lambda/helm-installer/Dockerfile")
     installer_version = re.search(r"dl\.k8s\.io/release/(v[\d.]+)/", installer)
     installer_sha = re.search(r"([0-9a-f]{64})\s+/tmp/kubectl", installer)
-    assert installer_version and installer_sha
-    if installer_version.group(1) == "v1.37.2":
-        assert f'amd64) KUBECTL_SHA256="{installer_sha.group(1)}"' in dockerfile
+    dev_version = re.search(r"^ARG KUBECTL_VERSION=(v[\d.]+)$", dockerfile, re.MULTILINE)
+    assert installer_version and installer_sha and dev_version
+    # Compared with the dev image's own pin, not a literal: a literal stopped
+    # checking anything at the first kubectl bump that did not edit it.
+    assert installer_version.group(1) == dev_version.group(1)
+    assert f'amd64) KUBECTL_SHA256="{installer_sha.group(1)}"' in dockerfile
 
 
 def test_latest_cdk_enum_install_is_isolated_and_cannot_cost_the_report() -> None:
@@ -2960,7 +3005,7 @@ def test_kics_fails_on_critical_and_high_findings() -> None:
     assert set(config["fail-on"]) == {"critical", "high"}
 
 
-_KICS_STAGING_STEP = "Stage every tracked Dockerfile for KICS"
+_KICS_LISTING_STEP = "List every tracked Dockerfile for KICS"
 #: Every Dockerfile in the repository: the service images, the dev container,
 #: the dashboard and the two container Lambdas.
 _TRACKED_DOCKERFILES = {
@@ -2972,41 +3017,54 @@ _TRACKED_DOCKERFILES = {
 }
 
 
-def _kics_staging_script() -> str:
+def _kics_listing_script() -> str:
     return str(
         _workflow_job_step(
-            ".github/workflows/security.yml", "security-kics-iac", _KICS_STAGING_STEP
+            ".github/workflows/security.yml", "security-kics-iac", _KICS_LISTING_STEP
         )["run"]
     )
 
 
 def _kics_reads_as_a_dockerfile(name: str) -> bool:
-    """KICS v2.1.20's rule for a file it can tell is a Dockerfile from its name alone.
+    """KICS v2.2.1's rule for a file it can tell is a Dockerfile from its name alone.
 
-    ``pkg/utils/get_extension.go`` takes Go's ``filepath.Ext`` (from the last dot
-    of the base name), and ``pkg/analyzer/analyzer.go`` reads ``Dockerfile``,
-    ``.dockerfile``, ``.ubi8`` and ``.debian`` as Dockerfiles; an extensionless
-    file is read as one only if it starts with ``FROM``, which no staged name relies on.
+    ``isDockerfileExtension`` in ``pkg/utils/get_extension.go`` lower-cases the
+    base name and accepts ``dockerfile``, any name starting with ``dockerfile.``,
+    and any name ending in ``.dockerfile``. Its content-based rules (``.ubi8``,
+    ``.debian``, extensionless files and files under a ``docker``/``dockerfiles``
+    directory that start with ``FROM``) are left out: no listed name relies on them.
     """
-    base = name.rsplit("/", 1)[-1]
-    extension = base[base.rfind(".") :] if "." in base else ""
-    return extension in {".dockerfile", ".ubi8", ".debian"} if extension else base == "Dockerfile"
+    base = name.rsplit("/", 1)[-1].lower()
+    return base == "dockerfile" or base.startswith("dockerfile.") or base.endswith(".dockerfile")
 
 
-def _stage_dockerfiles(checkout: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+def _list_dockerfiles(
+    checkout: Path, tmp_path: Path
+) -> tuple[subprocess.CompletedProcess[str], str]:
     runner_temp = tmp_path / "runner-temp"
     runner_temp.mkdir(exist_ok=True)
-    return subprocess.run(
-        ["bash", "-c", _kics_staging_script()],
+    github_env = tmp_path / "github-env"
+    github_env.write_text("", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-c", _kics_listing_script()],
         cwd=checkout,
-        env={**os.environ, "RUNNER_TEMP": str(runner_temp)},
+        env={**os.environ, "RUNNER_TEMP": str(runner_temp), "GITHUB_ENV": str(github_env)},
         capture_output=True,
         text=True,
         check=False,
     )
+    return result, github_env.read_text(encoding="utf-8")
 
 
-def test_kics_scans_cdk_out_and_the_staged_dockerfiles() -> None:
+def _git_checkout(checkout: Path, tracked: list[str], untracked: tuple[str, ...] = ()) -> None:
+    for index, name in enumerate([*tracked, *untracked]):
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / name).write_text(f"# {index}\nFROM scratch\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(["git", "-C", str(checkout), "add", "--", *tracked], check=True)
+
+
+def test_kics_scans_cdk_out_and_every_listed_dockerfile_in_place() -> None:
     steps = [
         step.get("name")
         for step in yaml.safe_load(_read(".github/workflows/security.yml"))["jobs"][
@@ -3016,25 +3074,24 @@ def test_kics_scans_cdk_out_and_the_staged_dockerfiles() -> None:
     argv = _kics_scan_argv()
 
     assert steps.index("cdk synth") < steps.index("Run KICS")
-    assert steps.index(_KICS_STAGING_STEP) < steps.index("Run KICS")
-    assert set(argv[argv.index("-p") + 1].split(",")) == {"cdk.out", "kics-dockerfiles"}
+    assert steps.index(_KICS_LISTING_STEP) < steps.index("Run KICS")
+    assert argv[argv.index("-p") + 1] == "cdk.out,${KICS_DOCKERFILES}"
 
 
-def test_kics_skips_the_service_and_dev_dockerfiles_by_their_names() -> None:
-    """Why the job stages copies: only the container Lambdas' files keep a name KICS reads."""
-    assert {name for name in _TRACKED_DOCKERFILES if _kics_reads_as_a_dockerfile(name)} == {
-        "lambda/helm-installer/Dockerfile",
-        "lambda/tls-certificate-manager/Dockerfile",
-    }
-    assert all(_kics_reads_as_a_dockerfile(f"{name}.dockerfile") for name in _TRACKED_DOCKERFILES)
-    assert _kics_reads_as_a_dockerfile("images/Dockerfile.ubi8")
+def test_kics_reads_every_tracked_dockerfile_by_its_name() -> None:
+    """Why the job passes the Dockerfiles as they are: KICS v2.2 reads every one of
+    them by name, where v2.1 read only the container Lambdas' and the job scanned
+    renamed copies of the rest."""
+    assert all(_kics_reads_as_a_dockerfile(name) for name in _TRACKED_DOCKERFILES)
+    assert _kics_reads_as_a_dockerfile("images/app.dockerfile")
     assert not _kics_reads_as_a_dockerfile("dockerfiles/README.md")
+    assert not _kics_reads_as_a_dockerfile(".dockerignore")
 
 
-def test_the_kics_staging_selects_every_tracked_dockerfile() -> None:
+def test_the_kics_listing_selects_every_tracked_dockerfile() -> None:
     """The step's pathspec, run in this checkout, names every tracked Dockerfile, and
     only those: the files whose name starts with Dockerfile, as hadolint lints them."""
-    pathspec = re.search(r"git ls-files -z -- (\S+)", _kics_staging_script())
+    pathspec = re.search(r"git ls-files -z -- (\S+)", _kics_listing_script())
     assert pathspec is not None
     selected = subprocess.run(
         ["git", "ls-files", "-z", "--", *shlex.split(pathspec.group(1))],
@@ -3054,38 +3111,40 @@ def test_the_kics_staging_selects_every_tracked_dockerfile() -> None:
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
-def test_the_kics_staging_copies_each_tracked_dockerfile_under_a_name_kics_reads(
-    tmp_path: Path,
-) -> None:
+def test_the_kics_listing_passes_each_tracked_dockerfile_to_the_scan(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
     tracked = sorted({*_TRACKED_DOCKERFILES, "odd dir/Dockerfile.with space"})
     others = ["dockerfiles/README.md", "docs/dockerfile.md", ".dockerignore"]
-    for index, path in enumerate([*tracked, *others, "lambda/helm-installer-build/Dockerfile"]):
-        (checkout / path).parent.mkdir(parents=True, exist_ok=True)
-        (checkout / path).write_text(f"# {index}\nFROM scratch\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
     # The build directory's copy stays untracked, as build-lambda-package leaves it.
-    subprocess.run(["git", "-C", str(checkout), "add", "--", *tracked, *others], check=True)
+    _git_checkout(checkout, [*tracked, *others], ["lambda/helm-installer-build/Dockerfile"])
 
-    result = _stage_dockerfiles(checkout, tmp_path)
+    result, github_env = _list_dockerfiles(checkout, tmp_path)
 
     assert result.returncode == 0, result.stderr
-    staged_root = checkout / "kics-dockerfiles"
-    staged = sorted(
-        path.relative_to(staged_root).as_posix()
-        for path in staged_root.rglob("*")
-        if path.is_file()
-    )
-    assert staged == sorted(f"{path}.dockerfile" for path in tracked)
+    assert github_env.splitlines() == [f"KICS_DOCKERFILES={','.join(tracked)}"]
     for path in tracked:
-        copy = staged_root / f"{path}.dockerfile"
-        assert copy.read_bytes() == (checkout / path).read_bytes()
-        assert _kics_reads_as_a_dockerfile(copy.name)
-        assert f"Staged {path} as kics-dockerfiles/{path}.dockerfile" in result.stdout
+        assert _kics_reads_as_a_dockerfile(path)
+        assert f"Scanning {path}" in result.stdout
+    assert not (checkout / "kics-dockerfiles").exists()
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
-def test_the_kics_staging_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["odd,dir/Dockerfile", "Dockerfile.new\nline"])
+def test_the_kics_listing_refuses_a_path_it_cannot_pass(tmp_path: Path, name: str) -> None:
+    """-p splits its value on commas, and a newline would end the GITHUB_ENV line and
+    start another variable: either one fails the step instead of changing the scan."""
+    checkout = tmp_path / "checkout"
+    _git_checkout(checkout, ["Dockerfile.dev", name])
+
+    result, github_env = _list_dockerfiles(checkout, tmp_path)
+
+    assert result.returncode == 1
+    assert "Cannot pass " in result.stderr
+    assert github_env == ""
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the workflow step is a bash script")
+def test_the_kics_listing_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> None:
     """An empty selection is a broken step, not a clean scan."""
     checkout = tmp_path / "checkout"
     checkout.mkdir()
@@ -3093,11 +3152,11 @@ def test_the_kics_staging_fails_when_it_finds_no_dockerfile(tmp_path: Path) -> N
     subprocess.run(["git", "init", "-q", str(checkout)], check=True)
     subprocess.run(["git", "-C", str(checkout), "add", "README.md"], check=True)
 
-    result = _stage_dockerfiles(checkout, tmp_path)
+    result, github_env = _list_dockerfiles(checkout, tmp_path)
 
     assert result.returncode == 1
     assert "No tracked Dockerfile found; failing instead of scanning none." in result.stderr
-    assert not (checkout / "kics-dockerfiles").exists()
+    assert github_env == ""
 
 
 def test_npm_audit_retries_a_registry_operational_error() -> None:

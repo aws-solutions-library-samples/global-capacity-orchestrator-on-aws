@@ -24,6 +24,7 @@ decisions.
 - [Refreshing base-image security patches](#refreshing-base-image-security-patches)
 - [Renewing CVE suppressions](#renewing-cve-suppressions)
 - [Routine dependency bumps](#routine-dependency-bumps)
+  - [Charts whose CRDs the installer owns](#charts-whose-crds-the-installer-owns)
 - [Refreshing the Bedrock default model](#refreshing-the-bedrock-default-model)
 - [Maintaining the MCP server](#maintaining-the-mcp-server)
   - [Repository inventory symmetry](#repository-inventory-symmetry)
@@ -260,6 +261,10 @@ shipping a skew.
    surface reports the tree past that pin, raise the pin on a branch and run
    `gco release validate --kubernetes-version <minor>`: the run creates a
    HyperPod cluster, the only test of what `CreateCluster` accepts.
+   The HyperPod docs do not settle it: on 2026-12-01 the
+   [EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html)
+   page listed 1.31 through 1.37, and a release run with the pin raised to
+   1.37 failed at `CreateCluster`, so the pin stayed at 1.36.
 4. Check whether the pinned `aws-cdk-lib` exposes
    `eks.KubernetesVersion.V1_<minor>`. The enum usually trails a new EKS minor
    by a release or two, and that is expected and harmless: `GCORegionalStack`
@@ -377,7 +382,7 @@ constant still says `v1beta1`, as the reminder.
   dependencies and in the extras that restate it) and
   `lambda/kubectl-applier-simple/requirements.txt`, plus the container
   re-lock of `requirements-lock.txt`.
-- **kubernetes 37.x was a migration, not a pin bump; GCO is on 37.0.1.**
+- **kubernetes 37.x was a migration, not a pin bump; GCO is on 37.0.3.**
   37.0.0 moved the client to the modern OpenAPI generator (see its
   changelog): the typed API methods validate a `dict` body against strict
   Pydantic models before sending it, and every resource quantity is a strict
@@ -408,15 +413,9 @@ constant still says `v1beta1`, as the reminder.
   transport and `ApiClient.close`) are unannotated and are exempted from
   `disallow_untyped_calls` alone (`untyped_calls_exclude` in
   `pyproject.toml`).
-- **Why 37.0.1 and not 37.0.2.** 37.0.2 (2026-11-06) raised its floor to
-  `python-dateutil>=3.0.0` (dependabot, kubernetes-client/python#2757) while
-  botocore — every release through 1.44.x — caps it `<3.0.0`, so the two
-  cannot be installed together. 37.0.2's other changes are dependency floors
-  (`oauthlib>=4.0.0`, already satisfied), two `kubernetes.utils` quantity
-  parsing fixes and a websocket proxy-auth fix, none of which GCO reaches.
-  Move to 37.0.2+ once botocore drops or lifts its `python-dateutil` cap
-  (boto/botocore#3715 tracks removing the dependency) or kubernetes relaxes
-  the floor; the monthly scan reports the newer release meanwhile.
+- **The `python-dateutil` floor (2026-11 to 2026-12).** 37.0.2 (2026-11-06) raised its floor to `python-dateutil>=3.0.0` while botocore, through 1.44.15, caps it `<3.0.0`, so GCO stayed on 37.0.1 for a month.
+  37.0.3 (2026-11-18) relaxed the floor back to `python-dateutil>=2.8.2` "so the client can be installed alongside applications that use botocore" (its changelog), and GCO moved to it in 2026-12.
+  If a later release raises the floor again, hold the client the same way and record it here.
 
 ### Deploy and verify
 
@@ -443,22 +442,24 @@ than 45 days; Trivy's container scan is the backstop.
 - `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev`, `Dockerfile.dashboard`
   and `dockerfiles/Dockerfile.service`, whose one builder stage serves all six
   service images.
-- `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`.
+- `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`
+  and `lambda/tls-certificate-manager/Dockerfile`.
 
 Set the ARG default to today's date (`YYYY-MM-DD`), rebuild, and re-run the
 container scan to confirm the previously flagged packages are gone.
 
 ## Renewing CVE suppressions
 
-`.github/config/.trivyignore` and `.github/config/.pip-audit-ignore` entries
-each carry an `exp:YYYY-MM-DD` marker and a justification. The rules:
+`.github/config/.trivyignore`, `.github/config/.pip-audit-ignore` and `.github/config/.npm-audit-ignore` entries each carry an `exp:YYYY-MM-DD` marker and a justification.
+The rules:
 
-- The dependency scan surfaces entries expiring within 30 days so you can act
-  early; the CI validator hard-fails a build on the expiry date itself.
+- The dependency scan surfaces entries expiring within 30 days so you can act early; the CI validators hard-fail a build on the expiry date itself.
+- `check_npm_audit.py` also fails on a stale `.npm-audit-ignore` entry, one the audited graph no longer reports, so drop an entry in the change that clears its finding.
 - When an entry is due, re-check upstream. Drop it if the fix has shipped
   (and bump whatever pin carries the fix); otherwise extend the date with a
   fresh justification — never extend blindly.
-- Keep both files short. A growing ignore file is a smell.
+- To see which `.trivyignore` entries still match a finding, build every image the container scan builds (`python -m gco.service_images --github-matrix` lists them) and scan each with the CI-pinned Trivy, the flags of `security:trivy:container-scan` and `--show-suppressed`, which lists each suppressed finding with the file that suppressed it.
+- Keep the files short. A growing ignore file is a smell.
 
 ## Routine dependency bumps
 
@@ -481,6 +482,8 @@ than silently passed. The equivalent MCP tool is `deps_scan`.
 To act on the report:
 
 1. Follow the report's **Ref** links to review changelogs for breaking changes.
+   A **Docker Images** row names every spelling the repository uses for the image (a Docker Official Image and its Amazon ECR Public `docker/library` mirror are one image), so move every copy together.
+   Its **Newest in its line** column is the newest tag in the pin's own major.minor line and variant: take that patch when the line itself is held (Python by `.python-version`, MariaDB on its long-term release), and record why the newest overall waits.
 2. Update the exact version in `pyproject.toml`, the relevant `package.json`, a
    manifest, `charts.yaml`, or the pinned `*_VERSION` env/ARG value. An image
    pinned by tag and digest (the scanner and linter `*_IMAGE` values in
@@ -488,7 +491,12 @@ To act on the report:
    emulator) moves both halves: the new tag and that tag's manifest-list
    digest (`skopeo inspect --raw docker://<image>:<tag> | sha256sum`). A
    **committed digest does not match the tag** row means upstream re-pushed
-   the tag; find out what changed before refreshing the digest. The TLS
+   the tag; find out what changed before refreshing the digest. Before
+   moving a scanner or linter image, run the new image the way its job runs
+   it against a clean export of the checkout (`git archive HEAD`), because a
+   release can add a rule or change which files it parses: hadolint v2.15
+   added DL3066 and KICS v2.2 began reading `Dockerfile.*` names
+   (2026-12). The TLS
    sidecar's Python image (`ENDPOINT_TLS_PROXY_IMAGE` in
    `gco/services/inference_monitor_tls.py`) and the Slurm smoke Job's copy of
    it move together, tag and digest: `lint:pins:consistency` fails while they
@@ -503,6 +511,13 @@ To act on the report:
    the new tag. PyTorch moves with the Kubeflow Trainer chart, Ray also needs
    its `spec.rayVersion`, and MariaDB upgrades the deployed accounting
    database ([CONTRIBUTING.md](../CONTRIBUTING.md#bumping-a-default-container-image)).
+   The DCGM exporter in `50-dcgm-exporter.yaml` is pinned by tag, and the GPU dashboard reads its metrics by DCGM field name.
+   When a release renames fields, add them to `RENAMED_DCGM_FIELDS` in `tests/test_dcgm_exporter_metrics.py`, move the counter file and the dashboard, and check the manifest's `config.yaml` and counter file offline with the new image's `dcgm-exporter config validate`.
+   Held on 2026-11-30: the `python` default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch (`3.14.10-slim`), so the scan's `3.15.x-slim` rows for `python` and `public.ecr.aws/docker/library/python` recur.
+   They move to 3.15 with `.python-version` and `LAMBDA_PYTHON_RUNTIME`, once `cel-expr-python` (which the admission-policy tests need) publishes Python 3.15 wheels.
+   Held on 2026-11-30: MariaDB stays on the 11.8 long-term line (`11.8.10`, supported until 2028-06), so the scan's `13.x` row recurs.
+   13.x is a short-term line; the next long-term line, 12.3 (`12.3.4`, until 2029-06), is a major upgrade of the deployed accounting database on the same deploy that converts its schema for slurmdbd 26.11, and it has not been shown to work yet.
+   Take it once MariaDB 12.3 has started with `MARIADB_AUTO_UPGRADE` on a data directory that MariaDB 11.8.10 and slurmdbd 26.11 wrote, and slurmdbd 26.11 then serves `sacct` from it.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.
@@ -515,6 +530,33 @@ To act on the report:
    `lint:pins:consistency` fails the PR until they agree.
 5. Run the affected checks and open a PR; CI independently audits both npm
    graphs and rejects lock, runtime, or dependency-management drift.
+
+### Charts whose CRDs the installer owns
+
+Helm installs a chart's `crds/` only on a first install, so the helm installer applies some CRDs itself before the chart's `helm upgrade --install` and migrates the stored versions of others ([lambda/helm-installer/README.md](../lambda/helm-installer/README.md#createupdate)).
+Every chart with `skip_crds: true` in `charts.yaml` has its `crds/` replaced by the bundles `CHART_CRDS_DIRECTORY_BUNDLES` names for it in `lambda/helm-installer/handler.py`.
+Bumping one of these charts moves its pins in `handler.py` or `charts.yaml` in the same change:
+
+- `aws-load-balancer-controller`: `LBC_CRDS_CHART_VERSION`, and in `PINNED_GATEWAY_CRD_BUNDLES` the `aws-lbc-gateway` bundle, the controller tag's `config/crd/gateway/gateway-crds.yaml`, and in `PINNED_LBC_CRD_BUNDLES` the tag's `helm/aws-load-balancer-controller/crds/crds.yaml`; the chart's `crds/` holds those two files.
+  The `gateway-api-standard` bundle in `PINNED_GATEWAY_CRD_BUNDLES` is not in the chart: it moves to the Gateway API release the controller's `go.mod` requires.
+- `kube-prometheus-stack`: `PROMETHEUS_OPERATOR_CRDS_CHART_VERSION`, `PROMETHEUS_OPERATOR_VERSION` (the chart's `appVersion`) and the size and SHA-256 of each file in `PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES`, the Operator release's `example/prometheus-operator-crd/` files.
+- `kubeflow-trainer`: `JOBSET_CRDS_CHART_VERSION`, `JOBSET_VERSION` (the `appVersion` in the chart's `charts/jobset/Chart.yaml`) and `PINNED_JOBSET_CRD_BUNDLES`, the JobSet release's `charts/jobset/crds/jobset.x-k8s.io_jobsets.yaml`, with its `controller-gen.kubebuilder.io/version` annotation as the marker release validation reads.
+- `kuberay-operator`: `KUBERAY_CRDS_CHART_VERSION` and the size and SHA-256 of each file in `PINNED_KUBERAY_CRD_BUNDLES`, the tag's `helm-chart/kuberay-operator/crds/ray.io_<plural>.yaml`.
+- `kueue`: `stored_version_migration.served_versions`, the versions every `kueue.x-k8s.io` CRD of the chart serves.
+
+Take each file from the upstream tag, check it is the chart's file byte for byte, and record its size and SHA-256 from the downloaded bytes (`curl -fsSL <url> | wc -c` and `| shasum -a 256`).
+The pins live only in `handler.py`, and the installer image carries the files: its build runs `bake_crd_bundles`, which downloads every bundle of `ALL_PINNED_CRD_BUNDLES` and runs the installer's checks on it, and the installer reads them from the image (`GCO_CRD_BUNDLE_DIR`) instead of GitHub.
+So a bump edits no other file: the next deploy rebuilds the image, because the asset hash covers `handler.py`, and a pin whose file cannot be downloaded or fails its checks fails that image build, not the installer on a cluster.
+A new pin tuple goes into `ALL_PINNED_CRD_BUNDLES` too; `tests/test_helm_installer_baked_crds.py` fails until it does.
+If a CRD stops serving a version the cluster has objects stored at, the bump also needs a stored-version migration first, as Kueue's.
+The load balancer controller's, KubeRay's and JobSet's CRDs carry no release marker (JobSet's controller-gen annotation can be shared by other releases), so their bundles set `match_live_schema`: release validation compares each live CRD's versions and every keyword of its schemas except descriptions with the pinned file.
+`tests/test_helm_installer_prometheus_crds.py`, `tests/test_helm_installer_jobset_crds.py` and `tests/test_helm_installer_lbc_kuberay_crds.py` fail while `charts.yaml` names another chart version than the pins.
+`validate_helm_charts.py --mode online` (`integration:helm:charts-valid`) pulls these charts and fails while a CRD file the chart bundles differs from its pin (kube-prometheus-stack's files may add only their one-line source comment), the sets of CRDs or files differ, the `appVersion` names another release, or a Kueue CRD serves other versions than `served_versions`.
+It also renders every chart in `charts.yaml` with its values, with and without `--include-crds`, and fails when a chart would install a CRD from a `crds/` directory (its own or an enabled subchart's) unless the chart sets `skip_crds: true` and its `CHART_CRDS_DIRECTORY_BUNDLES` hold exactly those CRDs, so a chart that starts shipping `crds/` fails CI before it reaches a cluster.
+
+**Python 3.15 is held (2026-12).**
+The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14; every other compiled package in the lock has 3.15 wheels at its latest release.
+`.python-version`, `LAMBDA_PYTHON_RUNTIME` and the Python base images stay on the 3.14 series until a `cel-expr-python` release ships 3.15 wheels.
 
 Python dependencies are intentionally not tracked by [Dependabot](https://docs.github.com/en/code-security/dependabot) — they are
 pinned through `requirements-lock.txt` with `pip-compile` and reviewed
@@ -567,7 +609,10 @@ a Dockerfile `FROM`, or a manifest image — Dependabot never sees it. The month
 **Bedrock default model** check reads each managed `cdk.json` context value and
 flags a newer release **in the same model family**—a future global Claude Opus,
 OpenAI GPT, or Moonshot AI Kimi release, never a jump to a different scope,
-tier, or provider (that is a choice, not drift). The generation keys
+tier, or provider (that is a choice, not drift).
+The family is read from the profile id, so a tier is a different family only when Bedrock spells it into the id (`nova-pro` against `nova-lite`).
+`global.moonshotai.kimi-k3.1` is therefore reported against the `kimi-k3` default: Bedrock's own metadata calls it Kimi K3.1 (the `get-foundation-model` model name and the profile name "Global Moonshot AI Kimi K3.1"), and only its model card adds the "Pro - Highspeed" tier and the higher price.
+Check the model card's tier and price before adopting a flagged release. The generation keys
 (`mission_default_model_id`, `capacity_advisor_default_model_id`) and Autopilot
 session keys (`claude_code_default_model_id`, `codex_default_model_id`,
 `opencode_default_model_id`) compare against system-defined inference profiles
@@ -636,6 +681,16 @@ deliberately):
 3. Run the Mission, capacity, Autopilot, fixture-replay, and default-consistency
    suites, then open a PR. The consistency guard proves every consumer accessor
    and the dependency scanner still resolve the same `cdk.json` values.
+
+The Codex default moved to `global.openai.gpt-6.2-sol` on 2026-12-01.
+Mission refused its first two captures (2026-11-30) with `tool_name_reference_not_statically_allowlisted`, and the second showed the cause was GCO's validator, not the model: the `search_inference_docs` predicate pinned `r.get('tool_name') == 'find_docs'` and then scanned that one result's fields with `r.items()`, and the validator refused every `.items()` call in a predicate that reads `tool_results`.
+The validator now accepts a read of one result that runs only after a literal tool-name pin on it, and the third capture passed all three directives (`tests/fixtures/scaffold_responses/global_openai_gpt_6_2_sol.json`).
+Codex 0.171.0 and later list 6.2 Sol with `xhigh`, so the effort stays.
+
+Held on 2026-11-30 (the scan reports it again until it moves):
+`global.moonshotai.kimi-k3.1` (Kimi K3.1 Pro - Highspeed) was throttled on its first call because the validation account's tokens-per-minute quota for it is 0, so the OpenCode default stays on `global.moonshotai.kimi-k3` until the quota is raised.
+When it moves, add `moonshotai.kimi-k3.1` to the Moonshot `temperature` allowlist in `gco/bedrock.py` (models.dev marks it `temperature: false`).
+Its list price is a third higher than K3's, and AWS documents a Converse failure when earlier turns' reasoning is replayed.
 
 The scan also tracks `context.vector_store.embedding_model_id` — the workload
 RAG corpus's deliberately independent embedding model — through the same
@@ -742,6 +797,8 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
 - Both npm manifests pin `engines.node` and `packageManager`; the monthly scan
   keeps those values aligned with `.nvmrc`, `Dockerfile.dev`, and
   `LAMBDA_NODEJS_RUNTIME` in `gco/stacks/constants.py`.
+  A new Node.js major moves all of them together, once `aws-cdk-lib` has the matching `Runtime.NODEJS_<major>_X` and the `jsii` it requires lists that major in its `@jsii/check-node` release table (on an unlisted major every Python synth prints "This software has not been tested with node v...").
+  Node.js held on 24 in the 2026-11 bump because aws-cdk-lib 2.275.0 had no `NODEJS_26_X`, and moved to 26 on 2026-11-30 with aws-cdk-lib 2.278.0, which requires jsii 1.143.0, the first jsii that lists Node.js 26.
 - CI-only Ruby tooling — exact `gem` pins in `Gemfile` (`bashcov`, which
   measures shell coverage for `unit:bats:shell`, and `bundler-audit`) with the
   resolved graph in `Gemfile.lock`, including the Bundler `CHECKSUMS` block so a
@@ -798,7 +855,7 @@ resolve, the environment is dirty — fix the environment, don't loosen the pin.
    ```bash
    docker build -f Dockerfile.dev -t gco-dev .
    docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
-     pip install --quiet "pip==25.0.1" &&
+     pip install --quiet "pip==26.3" &&
      pip-compile --no-emit-index-url --strip-extras --all-extras \
        -o requirements-lock.txt pyproject.toml &&
      sed -i "/^gco-cli @ file:/,+1d" requirements-lock.txt &&
@@ -806,13 +863,15 @@ resolve, the environment is dirty — fix the environment, don't loosen the pin.
    '
    ```
 
-   The `pip==25.0.1` downgrade keeps the resolver on the exact pip CI's
-   `unit:lockfile:freshness` job uses (pip-tools 7.6.1 needed it — it imported
-   pip internals newer pip had removed; 7.6.2 also runs on the base image's
-   stock pip, but the resolver version is part of the reproducibility
-   contract), and it only affects the throwaway container. The final
-   `chmod` undoes `sed -i` leaving the file owner-only on a macOS bind mount,
-   which `gco stacks deploy` would refuse.
+   The `pip==26.3` install keeps the resolver on the exact pip CI's `unit:lockfile:freshness` job uses.
+   pip-tools 7.7.0 is tested against pip 26.3 and refuses pip before 26.2.2, and the resolver version is part of the reproducibility contract, so review the pin with every pip-tools bump.
+   Until 2026-12 it was 25.0.1, which pip-tools 7.6.1 needed because it imported pip internals newer pip had removed.
+   It only affects the throwaway container.
+   The final `chmod` undoes `sed -i` leaving the file owner-only on a macOS bind mount, which `gco stacks deploy` would refuse.
+
+   pip-compile keeps every pin of the existing lock that still fits and discards one conflicting pin per round, ten rounds by default.
+   A bump that forces more companions than that to move fails with "No stable configuration of concrete packages could be found ... after 10 rounds", or with `ResolutionImpossible` when the conflict is a companion's own floor (2026-12: fastmcp 4.2 → py-key-value-aio 0.5 → aiofile 3.12 → caio 0.12).
+   Delete the forced companions' lines from the seed lock (the ones named in the "Discarding" lines) and run it again; every other pin stays where it was.
 
    When the package is one a Lambda `requirements.txt` also pins (`boto3`,
    `cryptography`, `kubernetes`, `PyYAML`, `urllib3`), move that pin in the
@@ -876,7 +935,7 @@ a source file. A new file is covered, not listed.
 
 The dedicated `unit:node:inference-streaming-proxy` job separately
 requires **exact 100%** lines, functions, and branches over
-`lambda/inference-streaming-proxy/index.mjs` from Node.js 24's built-in V8
+`lambda/inference-streaming-proxy/index.mjs` from Node.js 26's built-in V8
 coverage (V8 reports no statement metric, so none is claimed). After each
 `main` run, `pages.yml` publishes the three HTML reports to GitHub Pages at
 `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`, with the
@@ -924,7 +983,7 @@ closing it.
 - `tests/BATS/` — Bash tests for the shell scripts (`dependency-scan.sh`, the
   demo recorders, cluster-access setup), run by the `unit:bats:*` jobs.
 - `tests/inference-streaming-proxy/` — native `node:test` coverage for the
-  production response-streaming Lambda. Its isolated Node.js 24 workflow runs
+  production response-streaming Lambda. Its isolated Node.js 26 workflow runs
   `npm ci` in the Lambda's dependency graph before enforcing exact 100%
   line/function/branch coverage over `index.mjs`.
 - Many tests are **guard tests** that pin an invariant so a partial change

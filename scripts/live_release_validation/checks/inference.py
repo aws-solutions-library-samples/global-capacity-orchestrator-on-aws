@@ -22,6 +22,7 @@ from .inference_commands import (
     EndpointPlan,
     _last_json_document,
     build_configure_store_command,
+    build_decisions_command,
     build_delete_command,
     build_deploy_command,
     build_endpoint_plans,
@@ -33,6 +34,7 @@ from .inference_commands import (
     build_model_uri_command,
     build_models_command,
     build_structured_decision_command,
+    extract_decisions,
     extract_generated_text,
     extract_structured_decision,
 )
@@ -53,6 +55,7 @@ __all__ = [
     "ManagedInferenceLifecycle",
     "ManagedInferenceValidationError",
     "build_configure_store_command",
+    "build_decisions_command",
     "build_delete_command",
     "build_deploy_command",
     "build_endpoint_plans",
@@ -64,6 +67,7 @@ __all__ = [
     "build_model_uri_command",
     "build_models_command",
     "build_structured_decision_command",
+    "extract_decisions",
     "extract_generated_text",
     "extract_structured_decision",
     "initialize_run_state",
@@ -826,6 +830,7 @@ class ManagedInferenceLifecycle(
             "invoke_evidence",
             "invoke_journal",
             "structured_decision",
+            "decisions",
             "hpa_stability_observations",
             "last_hpa_replica_observation",
             "last_readiness",
@@ -868,9 +873,12 @@ class ManagedInferenceLifecycle(
 
     def _verify_after_invoke(self, plan: EndpointPlan, record: dict[str, Any]) -> None:
         """The leg's steps after its invocation; a resume skips the ones already proven."""
-        # The vLLM baseline then asks /v1/systemone through the same path.
+        # The vLLM baseline then asks /v1/systemone through the same path,
+        # and the same questions through /v1/decisions.
         if not _step_verified(record.get("structured_decision")):
             self.verify_structured_decision(plan, record)
+        if not _step_verified(record.get("decisions")):
+            self.verify_decisions(plan, record)
         # The store scenario then changes its configuration and must roll
         # onto it; the rolled pods are what the restart audit below sees.
         if not _step_verified(record.get("store_reconfigure")):
@@ -885,7 +893,7 @@ class ManagedInferenceLifecycle(
     def _resume_after_invoke(self, plan: EndpointPlan, record: dict[str, Any]) -> None:
         """Finish a resumed invoked leg on the endpoint that served it, or fail it closed.
 
-        The structured decision, the store reconfiguration and the restart
+        The two decision requests, the store reconfiguration and the restart
         audit are part of the leg's contract, so a resume must still run the
         ones not yet proven. It can only while the endpoint that served the
         invocation stands: not after cleanup started, not after a step after
@@ -1060,6 +1068,7 @@ class ManagedInferenceLifecycle(
         model_registry = {"uploaded": 0, "removed": 0}
         mooncake_store = {"cold_tier_verified": 0, "reconfigure_rolled": 0}
         structured_decisions = {"required": 0, "verified": 0}
+        decisions = {"required": 0, "verified": 0}
         for plan, record in zip(self.plans, self.records, strict=True):
             framework = frameworks.setdefault(
                 plan.runtime.framework,
@@ -1081,6 +1090,8 @@ class ManagedInferenceLifecycle(
                 structured_decisions["verified"] += (
                     isinstance(decision, dict) and decision.get("phase") == "verified"
                 )
+                decisions["required"] += 1
+                decisions["verified"] += _step_verified(record.get("decisions"))
             if plan.mooncake_store:
                 mooncake_store["cold_tier_verified"] += record.get("cold_tier_verified") is True
                 reconfigure = record.get("store_reconfigure")
@@ -1097,6 +1108,7 @@ class ManagedInferenceLifecycle(
             "model_registry": model_registry,
             "mooncake_store": mooncake_store,
             "structured_decisions": structured_decisions,
+            "decisions": decisions,
             "shared_proxy_autoscaling_verified": (
                 isinstance(shared_proxy, dict) and shared_proxy.get("phase") == "verified"
             ),
@@ -1167,8 +1179,10 @@ class ManagedInferenceLifecycle(
         store = summary["mooncake_store"]
         require("store cold tiers", store["cold_tier_verified"], stores)
         require("store reconfigurations", store["reconfigure_rolled"], stores)
-        decisions = summary["structured_decisions"]
-        require("structured decisions", decisions["verified"], decisions["required"])
+        structured = summary["structured_decisions"]
+        require("structured decisions", structured["verified"], structured["required"])
+        decisions = summary["decisions"]
+        require("decisions", decisions["verified"], decisions["required"])
         if summary["shared_proxy_autoscaling_verified"] is not True:
             shortfalls.append("shared inference-proxy autoscaling was not verified")
         if summary["all_endpoints_absent"] is not True:

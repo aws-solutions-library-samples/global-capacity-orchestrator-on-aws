@@ -669,10 +669,13 @@ def test_capture_one_fails_closed_on_criteria_the_validators_reject() -> None:
         "reason": "tool_name_not_allowlisted",
         "tool_names": ["submit_job"],
     }
+    # The answer the validators refused rides along for the report.
+    assert excinfo.value.__notes__ == [f"raw response:\n{disallowed}"]
 
     prose = _FakeBackend({"search_inference_docs": "Sure! Here are some criteria."})
-    with pytest.raises(ValueError, match="no JSON array found in response"):
+    with pytest.raises(ValueError, match="no JSON array found in response") as excinfo_prose:
         _capture_one(prose, "search_inference_docs")
+    assert excinfo_prose.value.__notes__ == ["raw response:\nSure! Here are some criteria."]
 
 
 # --- per-model capture ------------------------------------------------------
@@ -724,6 +727,23 @@ def test_capture_model_writes_a_private_fixture_the_replay_loader_accepts(
     )
 
 
+def test_capture_model_names_a_fixture_outside_the_checkout_in_full(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--output-dir`` outside the repository used to crash after the write."""
+    monkeypatch.setattr(capture, "_REPO_ROOT", tmp_path / "checkout")
+    output_dir = tmp_path / "elsewhere"
+    output_dir.mkdir()
+    _install_backend(monkeypatch, _FakeBackend(dict(_VALID_RAWS)))
+
+    ok = asyncio.run(capture._capture_model("us.amazon.nova-micro-v1:0", "us-east-1", output_dir))
+
+    written = output_dir / "us_amazon_nova_micro_v1_0.json"
+    assert ok is True
+    assert written.is_file()
+    assert capsys.readouterr().out == f"[us.amazon.nova-micro-v1:0] wrote {written}\n"
+
+
 def test_capture_model_lets_the_ftu_gate_propagate_without_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -769,7 +789,7 @@ def test_capture_model_rejects_output_the_production_validators_refuse(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     raws: dict[str, str | BaseException] = dict(_VALID_RAWS)
-    raws["event_goal_reached"] = json.dumps(
+    disallowed = json.dumps(
         [
             {
                 "criterion_id": "job_ok",
@@ -779,6 +799,7 @@ def test_capture_model_rejects_output_the_production_validators_refuse(
             }
         ]
     )
+    raws["event_goal_reached"] = disallowed
     _install_backend(monkeypatch, _FakeBackend(raws))
 
     assert asyncio.run(capture._capture_model("us.meta.llama-x", "us-east-1", tmp_path)) is False
@@ -788,6 +809,7 @@ def test_capture_model_rejects_output_the_production_validators_refuse(
         "MissionValidationError: validation_error; details={'field': 'criteria', "
         "'criterion_id': 'job_ok', 'reason': 'tool_name_not_allowlisted', "
         "'tool_names': ['submit_job']}\n"
+        f"raw response:\n{disallowed}\n"
     )
 
     raws["event_goal_reached"] = "Sure! Here are some criteria."
@@ -795,6 +817,7 @@ def test_capture_model_rejects_output_the_production_validators_refuse(
     assert capsys.readouterr().err == (
         "[us.meta.llama-x] capture rejected for 'event_goal_reached': "
         "ValueError: no JSON array found in response\n"
+        "raw response:\nSure! Here are some criteria.\n"
     )
 
 

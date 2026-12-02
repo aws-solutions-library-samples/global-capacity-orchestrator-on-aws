@@ -12,7 +12,7 @@
 # cli trees, the exact ELF closure, CA trust, zoneinfo, dpkg scanner metadata)
 # that the FROM scratch runtime stage copies wholesale. The image contains no
 # shell, package manager or coreutils.
-FROM python:3.14.9-slim AS builder
+FROM python:3.14.10-slim AS builder
 
 WORKDIR /app
 
@@ -21,7 +21,7 @@ WORKDIR /app
 # stale cached upgrade layer; it moves with the service images' epoch. The
 # patched libraries are exactly what build_scratch_rootfs.py copies into the
 # runtime rootfs.
-ARG APT_SECURITY_EPOCH=2026-11-25
+ARG APT_SECURITY_EPOCH=2026-12-01
 RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
     && apt-get update \
     && apt-get upgrade -y \
@@ -85,7 +85,9 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin \
 # The checkout is mounted here: the dashboard reads its cdk.json and examples/.
 WORKDIR /workspace
 
-USER gco
+# The synthesized gco user (uid 1000, gid 1000), by number: a name may not
+# resolve on the host that runs the container (hadolint DL3066).
+USER 1000:1000
 
 # Build-time runtime smoke as the runtime user: every builder-importable stdlib
 # extension plus every dashboard page module (cli.dashboard.views imports them

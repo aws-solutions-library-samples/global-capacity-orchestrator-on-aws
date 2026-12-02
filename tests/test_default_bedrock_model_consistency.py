@@ -1,12 +1,13 @@
 """Every checked-in Bedrock model default has one source in ``cdk.json``.
 Guards the exact `cdk.json` `context.bedrock` mapping for Mission, capacity
-advisor, Claude Code, Codex (`global.openai.gpt-6.1-sol` plus independent
+advisor, Claude Code, Codex (`global.openai.gpt-6.2-sol` plus independent
 `xhigh`), OpenCode (`global.moonshotai.kimi-k3`), embeddings, and
 `generation_reasoning`. Verifies each accessor's isolated failure domain and
 strict whitespace/type/effort validation, canonical package-data resolution,
 default-only Converse reasoning, the provider-specific sampling normalization
 (GPT, Grok, and Kimi K3 dropping `temperature`; Kimi K2.5 keeping it because
-the Moonshot rule is an enumerated allowlist), the complete Mission scaffold
+the Moonshot rule is an enumerated allowlist; Ergo 1.0 dropping `temperature`,
+`topP` and `stopSequences` while Nova keeps them), the complete Mission scaffold
 replay fixtures for every session default, retirement of the pre-v6 shared
 model API, and fail-closed migration guidance from legacy `thinking` to
 `generation_reasoning` even when both keys appear.
@@ -35,6 +36,8 @@ import gco.bedrock as bedrock_config
 import gco_mcp.mission.sampling as mission_sampling
 from cli.capacity.advisor import BedrockCapacityAdvisor
 from gco.bedrock import (
+    INFERENCE_PROFILE_GEO_PREFIX_RE,
+    INFERENCE_PROFILE_GEOGRAPHIES,
     build_bedrock_converse_options,
     get_default_bedrock_configuration,
     get_default_bedrock_thinking_effort,
@@ -64,12 +67,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _EXPECTED_MISSION_MODEL_ID = "global.anthropic.claude-opus-5-5"
 _EXPECTED_CAPACITY_ADVISOR_MODEL_ID = "global.anthropic.claude-opus-5-5"
 _EXPECTED_CLAUDE_CODE_MODEL_ID = "global.anthropic.claude-opus-5-5"
-_EXPECTED_CODEX_MODEL_ID = "global.openai.gpt-6.1-sol"
+_EXPECTED_CODEX_MODEL_ID = "global.openai.gpt-6.2-sol"
 _EXPECTED_CODEX = {"reasoning_effort": "xhigh"}
 _EXPECTED_OPENCODE_MODEL_ID = "global.moonshotai.kimi-k3"
 _EXPECTED_EMBEDDING_MODEL_ID = "amazon.titan-embed-text-v2:0"
 _EXPECTED_FIXTURE_NAME = "global_anthropic_claude_opus_5_5.json"
-_EXPECTED_CODEX_FIXTURE_NAME = "global_openai_gpt_6_1_sol.json"
+_EXPECTED_CODEX_FIXTURE_NAME = "global_openai_gpt_6_2_sol.json"
 _EXPECTED_OPENCODE_FIXTURE_NAME = "global_moonshotai_kimi_k3.json"
 _EXPECTED_GENERATION_REASONING = {"effort": "high"}
 _RUNTIME_SOURCE_ROOTS = ("cli", "gco", "gco_mcp", "scripts", ".github/scripts")
@@ -523,6 +526,44 @@ def test_kimi_k3_converse_options_drop_unsupported_temperature(model_id: str) ->
     assert options == {"inferenceConfig": {"maxTokens": 2048}}
 
 
+#: The inference-profile scopes the Bedrock User Guide documents ("Regional
+#: availability by models": US, CA, EU, APAC, JP, AU, IN, plus Global) and the
+#: AWS GovCloud (US) ``us-gov`` scope, pinned independently of the module.
+_DOCUMENTED_PROFILE_GEOGRAPHIES = ("global", "us", "us-gov", "ca", "eu", "apac", "jp", "au", "in")
+
+
+def test_inference_profile_geographies_match_the_documented_set() -> None:
+    assert INFERENCE_PROFILE_GEOGRAPHIES == _DOCUMENTED_PROFILE_GEOGRAPHIES
+
+
+@pytest.mark.parametrize("geography", _DOCUMENTED_PROFILE_GEOGRAPHIES)
+def test_every_documented_geography_prefix_is_stripped(geography: str) -> None:
+    """Each scope folds onto the model line, so ``in.`` Kimi K3 drops temperature too."""
+    assert INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", f"{geography}.moonshotai.kimi-k3") == (
+        "moonshotai.kimi-k3"
+    )
+    options = build_bedrock_converse_options(
+        f"{geography}.moonshotai.kimi-k3",
+        inference_config={"maxTokens": 2048, "temperature": 0.2},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048}}
+
+
+@pytest.mark.parametrize("model_id", ["sa.moonshotai.kimi-k3", "india.moonshotai.kimi-k3"])
+def test_undocumented_scopes_are_not_stripped(model_id: str) -> None:
+    """Only documented scopes fold; anything else stays an unknown model id."""
+    assert INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model_id) == model_id
+    options = build_bedrock_converse_options(
+        model_id,
+        inference_config={"maxTokens": 2048, "temperature": 0.2},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048, "temperature": 0.2}}
+
+
 def test_kimi_k2_5_keeps_temperature_because_only_verified_lines_are_normalized() -> None:
     """The Moonshot rule is an enumerated allowlist, not a provider prefix."""
     options = build_bedrock_converse_options(
@@ -532,6 +573,55 @@ def test_kimi_k2_5_keeps_temperature_because_only_verified_lines_are_normalized(
     )
 
     assert options == {"inferenceConfig": {"maxTokens": 2048, "temperature": 0.2}}
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "global.amazon.ergo-1.0",
+        "us.amazon.ergo-1.0",
+        "amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.amazon.ergo-1.0",
+    ],
+)
+def test_ergo_converse_options_drop_the_sampling_controls_it_rejects(model_id: str) -> None:
+    """Ergo 1.0 rejects ``temperature``, ``topP`` and ``stopSequences`` ("This
+    model doesn't support the temperature field") and accepts ``maxTokens``, so
+    the shared builder keeps only the output cap."""
+    options = build_bedrock_converse_options(
+        model_id,
+        inference_config={
+            "maxTokens": 2048,
+            "temperature": 0.2,
+            "topP": 0.9,
+            "stopSequences": ["END"],
+        },
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048}}
+
+
+def test_ergo_with_only_rejected_controls_sends_no_inference_config() -> None:
+    """Mission's default ``temperature`` alone leaves nothing to send for Ergo."""
+    options = build_bedrock_converse_options(
+        "global.amazon.ergo-1.0",
+        inference_config={"temperature": 0.2},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {}
+
+
+def test_nova_keeps_its_sampling_controls_because_only_ergo_is_normalized() -> None:
+    """The Amazon rule is an enumerated allowlist: Nova still takes temperature."""
+    options = build_bedrock_converse_options(
+        "us.amazon.nova-pro-v1:0",
+        inference_config={"maxTokens": 2048, "temperature": 0.2, "topP": 0.9},
+        apply_default_reasoning=False,
+    )
+
+    assert options == {"inferenceConfig": {"maxTokens": 2048, "temperature": 0.2, "topP": 0.9}}
 
 
 def test_nova_default_still_translates_to_reasoning_config(tmp_path: Path) -> None:
@@ -1185,7 +1275,7 @@ def test_codex_payload_validation_fails_closed(payload: Any, message: str) -> No
 
 def test_codex_payload_trims_the_model_and_preserves_xhigh() -> None:
     configuration = bedrock_config._codex_configuration_from_payload(
-        _bedrock_payload(codex_model_id="  global.openai.gpt-6.1-sol\n"),
+        _bedrock_payload(codex_model_id="  global.openai.gpt-6.2-sol\n"),
         Path("/canonical/cdk.json"),
     )
 

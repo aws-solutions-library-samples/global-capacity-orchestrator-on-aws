@@ -28,6 +28,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Tenant write fence and MLflow over HTTPS](#tenant-write-fence-and-mlflow-over-https)
   - [Clusters first deployed with v4.1.0 or earlier](#clusters-first-deployed-with-v410-or-earlier)
   - [vLLM endpoints deployed with MODEL](#vllm-endpoints-deployed-with-model)
+  - [Default inference images and the endpoint sidecars](#default-inference-images-and-the-endpoint-sidecars)
   - [Stricter cdk.json validation](#stricter-cdkjson-validation)
   - [Mission reads `mission_memory.top_k` and `retention_days`](#mission-reads-mission_memorytop_k-and-retention_days)
   - [`mission_memory.dimensions` is retired](#mission_memorydimensions-is-retired)
@@ -49,6 +50,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [One admission for the REST and SQS paths](#one-admission-for-the-rest-and-sqs-paths)
   - [The inference monitor's leader Lease](#the-inference-monitors-leader-lease)
   - [Lambda dependencies follow the lock file](#lambda-dependencies-follow-the-lock-file)
+  - [The streaming Lambda runs on Node.js 26](#the-streaming-lambda-runs-on-nodejs-26)
   - [The per-container GPU cap is an admission policy](#the-per-container-gpu-cap-is-an-admission-policy)
   - [Stopped inference endpoints stay stopped](#stopped-inference-endpoints-stay-stopped)
   - [Health readings and the `active_jobs` metric](#health-readings-and-the-active_jobs-metric)
@@ -72,6 +74,23 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Errors the CLI's Python modules raise](#errors-the-clis-python-modules-raise)
   - [MCP server tools](#mcp-server-tools)
   - [Pre-commit hook for contributors](#pre-commit-hook-for-contributors)
+  - [Service access logs show the path as sent](#service-access-logs-show-the-path-as-sent)
+  - [AWS calls without settings of their own retry in standard mode](#aws-calls-without-settings-of-their-own-retry-in-standard-mode)
+  - [CloudWatch Observability add-on 8](#cloudwatch-observability-add-on-8)
+  - [DCGM exporter 4.10 and the GPU dashboard](#dcgm-exporter-410-and-the-gpu-dashboard)
+  - [VPC CNI 1.23.3 on the HyperPod nodes](#vpc-cni-1233-on-the-hyperpod-nodes)
+  - [Slurm 26.11 on the Slinky cluster](#slurm-2611-on-the-slinky-cluster)
+  - [PCS clusters default to Slurm 26.05](#pcs-clusters-default-to-slurm-2605)
+  - [EMR Serverless `emr-spark-8.2.0`](#emr-serverless-emr-spark-820)
+  - [Autopilot's DeepWiki companion is the official remote server](#autopilots-deepwiki-companion-is-the-official-remote-server)
+  - [kube-prometheus-stack 94 and the Prometheus Operator CRDs](#kube-prometheus-stack-94-and-the-prometheus-operator-crds)
+  - [Kueue 0.21.0 and its stored-version check](#kueue-0210-and-its-stored-version-check)
+  - [Kubeflow Trainer 2.4.0](#kubeflow-trainer-240)
+  - [AWS Load Balancer Controller 3.7.0](#aws-load-balancer-controller-370)
+  - [MLflow 3.18.0 and its database migration](#mlflow-3180-and-its-database-migration)
+  - [Argo CD 3.6](#argo-cd-36)
+  - [KubeRay 1.8.0](#kuberay-180)
+  - [Crossplane 2.5](#crossplane-25)
 
 ## How an upgrade works
 
@@ -530,6 +549,27 @@ v0.31.0 and v0.32.0) and `gco inference invoke` gets a 404 for the model it asks
 - **`gco inference models <endpoint>` shows what an endpoint serves.** From
   the release after v8.13.0, `invoke` also names the served model when vLLM
   rejects the requested one.
+
+### Default inference images and the endpoint sidecars
+
+Since the release after v9.5.0.
+
+The default vLLM image moves from `vllm/vllm-openai:v0.32.0` to `v0.34.0`, and the default Triton image from `nvcr.io/nvidia/tritonserver:26.09-py3` to `26.11-py3`.
+They are the images GCO picks when you do not: the Mooncake modes of `gco inference deploy` without `-i`, the per-Region Mooncake master, the dashboard presets and the examples.
+An in-place `gco stacks deploy-all` changes running endpoints in these ways:
+
+- **Running endpoints keep their model images.** The image is part of an endpoint's spec, so an in-place deploy does not change it.
+  Move an endpoint with `gco inference update-image <name> -i vllm/vllm-openai:v0.34.0`, or try it first with `gco inference canary`.
+- **A running Mooncake master keeps its image.** The monitor creates the per-Region `mooncake-master` StatefulSet only when it is absent, so a master created before the update stays on v0.32.0 while new store endpoints default to v0.34.0.
+  Delete the StatefulSet once no store endpoint uses it, and the monitor recreates it on the new image for the next one.
+- **vLLM v0.34.0 sizes the KV cache differently.** An endpoint moved to v0.34.0 gets `--block-size 64` (was 16) and the extensible KV cache with `gpu_memory_utilization` 1.0, unless its arguments set them; pass `--extra-args=--block-size --extra-args 16` or `--extra-args=--gpu-memory-utilization --extra-args 0.9` to keep the v0.32.0 behavior.
+  `VLLM_USE_V2_MODEL_RUNNER=0` now fails at startup, because Model Runner V1 is gone.
+- **Endpoints roll once for the TLS sidecar.** The sidecar image moves to `python:3.14.10-slim` (by digest, from the ECR Public mirror), and the updated monitor patches it into every endpoint Deployment stamped with the old one.
+  The old pod serves until its replacement is Ready, which needs a free GPU (or a new node) and a model load.
+  The replacement's `model-sync` init container runs AWS CLI 2.42.7 (was 2.39.3); `aws s3 sync` behaves as before, and the CLI's standard retry mode backs off sooner since 2.40.0.
+- **The Slurm accounting backup uploads with AWS CLI 2.42.7** from its next scheduled run.
+- **The inference API forwards `POST /v1/decisions`.**
+  vLLM's implementation of OpenAI's Decisions API (since v0.33.0) now reaches a vLLM endpoint through `/inference/<name>/v1/decisions`, beside `/v1/systemone`; it answers only on an endpoint whose image is v0.33.0 or newer and whose model has a generating read strategy ([INFERENCE.md → The OpenAI Decisions API](INFERENCE.md#the-openai-decisions-api-v1decisions)).
 
 ### Stricter cdk.json validation
 
@@ -1137,6 +1177,19 @@ updates those functions; after that, a change to `requirements-lock.txt`
 rebuilds them. The TLS certificate manager image now builds from the
 repository root (its asset keeps only its own files and the lock). No
 configuration changes.
+
+### The streaming Lambda runs on Node.js 26
+
+Since the release after v9.5.0.
+
+The inference response-streaming Lambda (`inference-streaming-proxy`, behind the global and regional `/inference/*` routes) moves from the `nodejs24.x` Lambda runtime to `nodejs26.x`, and its bundled AWS SDK clients move to 3.1181.0.
+The first deploy after upgrading updates the function in the global API stack and the one in each regional API stack in place.
+Requests already streaming finish on the old version, and later ones run on Node.js 26.
+Its handler code and the rest of its configuration do not change.
+
+Building and deploying from a checkout now expects Node.js 26 (`.nvmrc` and both `package.json` `engines`) with npm 12.2.3 (`packageManager`).
+The CDK app packages the streaming Lambda only with that exact npm (see [If it stops halfway](#if-it-stops-halfway)), and npm warns `EBADENGINE` under another Node.js major.
+Node.js 26 ships an older npm, so after installing it run `npm install --global npm@12.2.3`, or rebuild the dev container (`./scripts/setup-dev-alias.sh`), which ships both.
 
 ### The per-container GPU cap is an admission policy
 
@@ -1996,3 +2049,362 @@ Since v9.0.0.
   `SKIP=ruff` no longer skips the linter: skip it for one commit with
   `SKIP=ruff-check git commit ...`, and run it alone with
   `pre-commit run ruff-check`. CI runs ruff directly and is unaffected.
+
+### Service access logs show the path as sent
+
+Since the release after v9.5.0.
+
+- **The access-log line of each request shows its path as the client sent it.**
+  The health monitor, manifest processor, cost monitor and inference proxy APIs run on uvicorn 0.55.0, which logs the raw request target: `GET /one%2Ftwo` is logged as `/one%2Ftwo`, where earlier releases logged `/one/two`.
+  A log query or metric filter that matches a decoded path in those services' logs needs the encoded form.
+  The requests themselves are handled exactly as before.
+
+### AWS calls without settings of their own retry in standard mode
+
+Since the release after v9.5.0.
+
+GCO now runs on boto3 and botocore 1.44, which retry in `standard` mode when nothing sets a retry mode, where earlier releases retried in `legacy` mode.
+This reaches every AWS call without settings in `gco/aws_client_config.py`: most of the CLI's and the MCP server's calls, the service images' other calls, and the Lambda functions that package their own boto3.
+
+- **Fewer attempts.**
+  Such a call makes three attempts in all (four for DynamoDB) instead of five (ten for DynamoDB).
+  With botocore's 60-second timeouts, a call to an unreachable endpoint gives up after about three minutes instead of about five.
+- **More errors are retried, with a cap on the wait.**
+  Standard mode also retries throttling errors such as `TooManyRequestsException`, `RequestLimitExceeded` and `SlowDown`, waits at most 20 seconds between attempts, and stops retrying for a while once a client's retries keep failing; the [Boto3 retries guide](https://docs.aws.amazon.com/boto3/latest/guide/retries.html) lists the errors.
+- **The calls in `gco/aws_client_config.py` keep their attempt counts.**
+  The two that leave the mode to the environment, the teardown's volume price lookup and the credentialed synth's Availability Zone lookup, now retry in standard mode as well.
+
+`AWS_RETRY_MODE` and `AWS_MAX_ATTEMPTS`, or `retry_mode` and `max_attempts` in the shared AWS config file, still set the mode and attempt count of these calls.
+To keep the earlier retries, set `AWS_RETRY_MODE=legacy` where you run `gco`.
+
+### CloudWatch Observability add-on 8
+
+Since the release after v9.5.0.
+
+The regional stacks move the `amazon-cloudwatch-observability` EKS add-on from v7.0.0-eksbuild.1 to v8.0.1-eksbuild.1, and EKS updates it in place on the next deploy.
+Nothing GCO configures on the add-on moved: the v8.0.1 configuration schema keeps every key the stack writes and only adds new ones.
+The add-on's [upgrade guide](https://github.com/aws-observability/helm-charts/blob/main/charts/amazon-cloudwatch-observability/UPGRADING.md#upgrading-to-800) lists what changes on a running cluster:
+
+- **The node agent serves OTLP on every node.**
+  The `cloudwatch-agent` DaemonSet now listens on host ports 4317 (gRPC) and 4318 (HTTP), with profiles and span metrics on, so a pod can send metrics, traces, logs and profiles to CloudWatch through the agent's role.
+  GCO's services do not use it; they export spans straight to X-Ray ([MONITORING.md → How spans reach X-Ray](MONITORING.md#how-spans-reach-x-ray)).
+  A collector of your own that holds either host port leaves its pod or the agent's Pending.
+  To turn the endpoint off, add `"otlp": {"enabled": False}` to the add-on's `configuration_values` in `gco/stacks/regional/eks_addons.py`.
+- **Target Allocator selectors are label selectors.**
+  This affects only `AmazonCloudWatchAgent` resources you create yourself with `serviceMonitorSelector` or `podMonitorSelector`; GCO creates none.
+  Move their labels under `matchLabels` right after the upgrade, as the guide describes.
+- **No CRD update Job.**
+  The chart's new pre-upgrade hook Job, which pulls `registry.k8s.io/kubectl`, runs only for Helm installs; the EKS add-on applies its CRDs itself.
+
+### DCGM exporter 4.10 and the GPU dashboard
+
+Since the release after v9.5.0.
+
+With `cluster_observability.enabled`, GCO runs its own DCGM exporter on every NVIDIA GPU node for the in-cluster Prometheus and the **GCO GPU (DCGM)** Grafana dashboard.
+The next deploy moves it from `nvcr.io/nvidia/k8s/dcgm-exporter` 4.8.4 to 4.10.0 and rolls the DaemonSet once.
+Exporter 4.9.0 renamed the fields DCGM 4.7 deprecated, and six of GCO's eight now carry a different unit:
+
+| Before | After | Unit |
+|---|---|---|
+| `DCGM_FI_DEV_GPU_UTIL` | `DCGM_FI_DEV_GPU_UTIL_RATIO` | percent to a 0-1 ratio |
+| `DCGM_FI_DEV_MEM_COPY_UTIL` | `DCGM_FI_DEV_MEMORY_UTIL_RATIO` | percent to a 0-1 ratio |
+| `DCGM_FI_DEV_FB_USED` | `DCGM_FI_DEV_FB_USED_BYTES` | MiB to bytes |
+| `DCGM_FI_DEV_FB_FREE` | `DCGM_FI_DEV_FB_FREE_BYTES` | MiB to bytes |
+| `DCGM_FI_DEV_GPU_TEMP` | `DCGM_FI_DEV_GPU_TEMP_CELSIUS` | unchanged (°C) |
+| `DCGM_FI_DEV_POWER_USAGE` | `DCGM_FI_DEV_BOARD_POWER_WATTS` | unchanged (W) |
+| `DCGM_FI_DEV_SM_CLOCK` | `DCGM_FI_DEV_SM_CLOCK_HERTZ` | MHz to hertz |
+| `DCGM_FI_DEV_MEM_CLOCK` | `DCGM_FI_DEV_MEMORY_CLOCK_HERTZ` | MHz to hertz |
+
+- **The old series stop.**
+  Once a node's exporter pod rolls, its GPUs report only under the new names.
+  Prometheus keeps the old series until its retention drops them, and nothing converts them, so a graph across the deploy shows one series ending and another starting.
+- **The GCO GPU (DCGM) dashboard moves with them.**
+  Its panels query the new names and convert back to the units their titles name (`DCGM_FI_DEV_GPU_UTIL_RATIO * 100`, `DCGM_FI_DEV_FB_USED_BYTES / 1048576`), so they show the same values as before.
+  Their legends now name the node: the exporter's label has been `hostname` (lowercase) since 4.8.3, which the legends missed, and the pods now set `NODE_NAME`, without which the label held the pod name.
+- **Queries and alerts of your own need the new names and units.**
+  For example, `DCGM_FI_DEV_GPU_UTIL > 90` becomes `DCGM_FI_DEV_GPU_UTIL_RATIO > 0.9`, MiB of framebuffer is `DCGM_FI_DEV_FB_USED_BYTES / 1048576`, and an SM clock in MHz is `DCGM_FI_DEV_SM_CLOCK_HERTZ / 1e6`.
+  Group or filter by host on the `hostname` label.
+- **The exporter reads GCO's configuration file.**
+  The `dcgm-device-counters` ConfigMap gains a `config.yaml`, and `DCGM_EXPORTER_CONFIG_FILE` points the exporter at it instead of the image's new default, `/etc/dcgm-exporter/config.yaml`, whose stock counter file enables profiling fields.
+  It names the same device-only counter file, so the fields collected and the listen port (9400) are as before.
+  The `DCGM_EXPORTER_LISTEN` and `DCGM_EXPORTER_COLLECTORS` variables stay and restate the file, because variables override it.
+  A fork that adds rows to `device-counters.csv` needs the DCGM 4.7 names, and `dcgm-exporter config validate` checks both files offline.
+- **Pod labels stay off.**
+  The pods set `DCGM_EXPORTER_KUBERNETES=true`, but GCO never mounted the kubelet pod-resources socket, so no series carried pod labels.
+  The variable now says `false`, and the new file turns the source off, because a label source set to `true` there stops the exporter from starting when its socket is missing.
+- **GPU autoscaling is unaffected.**
+  `--autoscale-metric gpu` and `gpu_memory`, the CloudWatch GPU widgets and `gco capacity` read Container Insights metrics, which the CloudWatch Observability add-on's own exporter produces.
+
+### VPC CNI 1.23.3 on the HyperPod nodes
+
+Since the release after v9.5.0.
+
+With `hyperpod.enabled`, the `vpc-cni` add-on moves from v1.23.2-eksbuild.8 to v1.23.3-eksbuild.2, and its `aws-node` DaemonSet on the HyperPod nodes rolls once.
+
+- **More pods per HyperPod node.**
+  v1.23.3 with an updated HyperPod AMI turns on [dynamic ENI attachment](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-dynamic-eni-attachment.html), which raises the pods a node can hold (51 on `ml.p5.48xlarge`, for example); a node on an older AMI keeps the one-ENI limit.
+- **A known issue for pods with fixed names.**
+  On a node that ran pods before the upgrade, a pod that reuses an earlier pod's name (a StatefulSet pod, for example) can fail sandbox creation with `hostVeth ... already exists and its peer is not in netns ..., refusing to delete it` ([aws/amazon-vpc-cni-k8s#3990](https://github.com/aws/amazon-vpc-cni-k8s/issues/3990), open on 2026-12-01; the fix is merged upstream and not yet released).
+  The pods GCO runs on the HyperPod nodes have generated names.
+  If a pod of your own stays in `ContainerCreating` with that event, reboot or replace its HyperPod node; a node that starts on v1.23.3 is not affected.
+
+### Slurm 26.11 on the Slinky cluster
+
+Since the release after v9.5.0.
+
+With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` charts from 1.2.4 to 1.3.0, every Slurm image from `26.05.5-ubuntu24.04` to `26.11.0-ubuntu26.04` (an Ubuntu 26.04 base), and the accounting database from MariaDB 11.8.9 to 11.8.10.
+A PCS backend is separate: its cluster runs `pcs.managed.slurm_version`, whose default moves to 26.05 ([PCS clusters default to Slurm 26.05](#pcs-clusters-default-to-slurm-2605)).
+
+- **Back up first.**
+  Run the accounting backup once and wait for it to finish: `kubectl create job --from=cronjob/slinky-slurm-accounting-backup slurm-acct-pre-2611 -n gco-jobs` writes a dump under `slurm/accounting-backups/<cluster>/` in the regional shared bucket.
+  Snapshot the controller's state volume too if you want to be able to go back.
+- **slurmdbd converts the accounting database on its first 26.11 start, and that cannot be rolled back.**
+  Slurm 26.11 changes the schema, so the conversion can take longer than usual: on a large database slurmdbd can stay unresponsive for tens of minutes.
+  Until it finishes, `gco slurm accounting` and the accounting fallback of `gco slurm job` fail, and slurmctld holds accounting messages in its queue.
+  Going back to 26.05 means restoring the dump and the state volume, and loses everything after the backup.
+- **The operator replaces the components together.**
+  Slinky 1.3.0 reconciles slurmdbd, slurmctld, slurmrestd and the login pods independently, with no ordering between them, and replaces each one by stopping the old pod first.
+  NodeSet worker pods roll 25% at a time: the operator drains each worker's Slurm node and waits for its running jobs to finish before it replaces the pod, so a long job keeps its worker on 26.05 until it ends.
+- **Jobs survive.**
+  slurmctld 26.11 reads the 26.05 state on its volume (26.11 upgrades directly from 26.05).
+  While slurmctld restarts, submissions are refused and pending jobs wait; running jobs keep running.
+  To finish the rollout sooner, stop new work first with `scontrol update PartitionName=<name> State=DRAIN` in the controller pod, and set `State=UP` after the deploy.
+- **Node memory metrics are in bytes.**
+  Slurm 26.11's OpenMetrics endpoint reports node memory in bytes instead of MiB.
+  GCO's Slurm dashboards and alerts do not read those series; a query or alert of your own does.
+- **Nothing to change in `cdk.json`.**
+  The chart keys Slinky 1.3.0 deprecates (`scalingMode`, `ordinalPadding`, `pinToNode`, `extraSshdConfig`, `sssd`) are keys GCO does not render, and the GCO API's Slurm API version is still served (the 26.11 slurmrestd ships `data_parser` v0.0.43 through v0.0.46).
+  The `slurm.conf` options 26.11 removes (`SlurmctldParameters=enable_async_reply`, `CommunicationParameters=block_null_hash` and `block_zero_hash`) are not in GCO's rendering; remove them from `helm.slurm.slurm_conf` if you added them.
+- **A cluster without accounting answers clearly.**
+  With `helm.slurm.accounting.enabled` false, `GET /api/v1/slurm/accounting/jobs` answers 404 naming that setting, and `GET /api/v1/slurm/jobs/{id}` answers 404 for a job slurmctld has forgotten; both answered 502 before.
+
+### PCS clusters default to Slurm 26.05
+
+Since the release after v9.5.0.
+
+The default `pcs.managed.slurm_version` moves from 25.11 to 26.05, the newest Slurm version AWS PCS offers: PCS supports 26.05 until 2027-11-30 and 25.11 until 2027-05-31 ([Slurm versions in AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/slurm-versions.html)).
+Both serve the Slurm REST API version GCO speaks, and new managed clusters are created on 26.05.
+A cluster in `existing` mode, or one whose `pcs` block sets `slurm_version`, is not affected.
+
+- **A running managed cluster on the default moves to 26.05 on the next deploy.**
+  CloudFormation updates the cluster's scheduler version in place through PCS `UpdateCluster`, which supports 25.11 to 26.05 directly; the cluster is not replaced and keeps its accounting data ([Updating the scheduler version of a cluster in AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/working-with_clusters_version_update.html)).
+  The update typically takes 5 to 15 minutes.
+  While it runs, running jobs keep running, but submissions and scheduler commands fail, the Slurm REST API is down (so `gco slurm` and the Slurm API fail for the PCS backend), and PCS does not scale.
+- **Nodes move as they are replaced.**
+  The deploy looks up each node group's AMI again for 26.05; the PCS sample AMI and the PCS-ready DLAMI both list 25.05, 25.11 and 26.05, and PCS starts the Slurm version the controller runs.
+  When the lookup returns a newer AMI, PCS drains the group's nodes, lets their jobs finish and replaces them.
+  A node it does not replace keeps running 25.11's `slurmd`, which the 26.05 controller accepts, until it scales down; a node group with `min_nodes` above 0 and the login node never do.
+  After the deploy, `sinfo -N -o "%N %T %v"` in `gco slurm shell` lists each node's version, and `scontrol update NodeName=<node> State=POWER_DOWN_ASAP Reason="Slurm version update"` replaces a node still on 25.11 once its jobs finish.
+- **A node group on an AMI of your own** (`ami: ami-...`) needs an AMI that carries Slurm 26.05: point `ami` at one in the same deploy or before it.
+  An AMI that carries both 25.11 and 26.05 with AWS PCS agent 1.5.1-1 or later lets the nodes move without stopping jobs, as PCS's rolling update describes.
+- **Do not add 26.05-only settings yet.**
+  Keep the cluster's and node groups' Slurm custom settings to options 25.11 also accepts until no node runs 25.11: PCS sends the configuration to every node.
+- **To stay on 25.11**, set `"slurm_version": "25.11"` under `pcs.managed` (or in `pcs_regions.<region>.managed`) in `cdk.json` before you deploy.
+
+### EMR Serverless `emr-spark-8.2.0`
+
+Since the release after v9.5.0.
+
+With `analytics_environment.enabled`, the EMR Serverless application moves from `emr-spark-8.1.0` to `emr-spark-8.2.0` (Spark 4.1.1 to 4.1.3; Iceberg, Delta and Hudi unchanged).
+
+- **Updated in place.**
+  CloudFormation updates `ReleaseLabel` with some interruption rather than a replacement, so the application keeps its ID and its name, `<project>-spark-<region>`, and Studio and `start_job_run` callers keep finding it.
+  EMR Serverless updates an application only while it is `CREATED` or `STOPPED`, so deploy while no job run or session is active; the application stops by itself 15 minutes after its last job.
+  If the update fails because the application is started, stop it (`aws emr-serverless stop-application --application-id <id>`) and deploy again.
+- **Jobs add executors more slowly by default.**
+  On `emr-spark-8.2.0` a job or session that does not set `spark.emr-serverless.scalingProfile` runs with the [`balanced` profile](https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/scaling-profiles.html) instead of Spark's dynamic-allocation defaults: it waits longer between executor requests and aims for half the executors, so it can run longer and cost less.
+  To keep the earlier behavior, set `spark.emr-serverless.scalingProfile=performance-optimized` for the job (`--conf` in `sparkSubmitParameters`, or `%%configure` in a notebook).
+
+### Autopilot's DeepWiki companion is the official remote server
+
+Since the release after v9.5.0.
+
+- **New `gco autopilot` sessions connect to `https://mcp.deepwiki.com/mcp`.**
+  The `deepwiki` companion no longer launches the unofficial `mcp-deepwiki` npm package, which its author deprecated with no further security updates.
+  It is DeepWiki's official server, reached over Streamable HTTP with no authentication, so the session's DeepWiki questions and repository names go to DeepWiki's service and nothing is installed with `npx`.
+  The generated configs carry it as `"type": "http"` (Claude Code), `url =` (Codex) and `"type": "remote"` (OpenCode), and the companion keeps its `deepwiki` name, so sessions see the same server name.
+- **Nothing to do for the session configs Autopilot writes.**
+  They are regenerated on every launch, so the next session picks up the change; a resumed session also gets the new entry.
+- **Your own MCP configs keep what you put in them.**
+  If you copied the old `npx -y mcp-deepwiki@latest` entry into `~/.kiro/settings/mcp.json` or another client, replace it with the URL from [gco_mcp/README.md](../gco_mcp/README.md#recommended-companion-mcp-servers).
+  A host without outbound HTTPS to `mcp.deepwiki.com` sees the companion fail to connect; the rest of the session is unaffected, and `--no-companions` leaves every companion out.
+
+### kube-prometheus-stack 94 and the Prometheus Operator CRDs
+
+Since the release after v9.5.0.
+
+With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` chart moves from 92.17.0 to 94.3.0, and the next deploy upgrades the release in place in the `monitoring` namespace.
+
+- **The helm installer upgrades the Prometheus Operator CRDs before the chart.**
+  Helm installs a chart's `crds/` directory only on a first install, so until now a running deployment kept the CRDs of the chart it was first deployed with through every later chart bump.
+  The installer now applies the ten CRD files of Prometheus Operator v0.95.2, the Operator release chart 94.3.0 ships, from the Operator's `v0.95.2` tag (the files the chart's upgrade notes apply), and checks each file's size, SHA-256 and `operator.prometheus.io/version` annotation.
+  It applies them server-side with the `gco-helm-installer` field manager and `--force-conflicts`, taking over the fields Helm set on the first install, and waits until they report `Established`.
+  Only then does it run `helm upgrade --install --skip-crds`, so Helm no longer touches the chart's `crds/`, and a new cluster gets its CRDs the same way.
+  The files are part of the installer's image: the host that builds the image during the deploy downloads and checks them, from `github.com`, its release-asset storage and `raw.githubusercontent.com`, and the installer no longer downloads any CRD file at run time, neither these nor the Gateway API, load balancer controller, JobSet and Ray CRDs it applies.
+  It still pulls each chart from its repository, and several of those are on GitHub.
+  If a check or the apply fails, the chart's task fails before Helm runs and the state machine retries it; the release keeps running its earlier version meanwhile.
+  Release validation now also requires `operator.prometheus.io/version: 0.95.2` and `Established=True` on all ten live CRDs.
+- **Component versions.**
+  Prometheus Operator and its config reloader v0.94.2 → v0.95.2, Prometheus v3.15.1 → v3.16.0, Alertmanager v0.34.2 → v0.35.1, Grafana 13.3.0 → 13.3.2 (dashboard sidecar 2.14.1 → 2.14.3), node-exporter 1.12.1 → 1.13.1 and kube-webhook-certgen 1.11.0 → 1.11.1; kube-state-metrics stays on 2.20.0, so the dashboards' `kube_*` series do not change.
+- **Pods that restart once.**
+  The operator Deployment, the Prometheus and Alertmanager StatefulSets (the operator rolls them onto the new images and keeps their volumes) and the node-exporter DaemonSet roll.
+  Grafana restarts with the `Recreate` strategy GCO sets, so the UI is unavailable for the restart; its database and dashboards stay on its volume, and the chart keeps the admin password the `kube-prometheus-stack-grafana` Secret holds.
+  node-exporter now runs with the chart's restrictive container security context (no privilege escalation, all capabilities dropped, `RuntimeDefault` seccomp) and 5-second probe timeouts; its host mounts and collectors are unchanged.
+  Alertmanager no longer mounts a service account token: neither it nor its config reloader calls the Kubernetes API, and GCO adds no containers to its pods.
+  The standalone admission webhook Deployment, the other component that drops its token, is not enabled in GCO.
+- **Your own PrometheusRules, ServiceMonitors, PodMonitors, Probes and ScrapeConfigs need no change.**
+  Every CRD keeps the same served and storage version (`v1`, and `v1alpha1` for AlertmanagerConfig, PrometheusAgent and ScrapeConfig), so stored objects are read as before.
+  The v0.95 CRDs add fields (for example `extraScrapeMetrics`), and the Operator now rejects some AlertmanagerConfig objects it used to accept: PagerDuty keys that resolve to empty strings, duplicate time interval names, MS Teams v2 receivers without a webhook URL and Webex receivers without credentials ([v0.95.0 changes](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.95.0)).
+  If you create AlertmanagerConfig objects, check the operator's log after the deploy for rejected ones.
+  The operator's ClusterRole gains `alertmanagerconfigs/status` and no longer grants `delete` on pods.
+- **If another tool manages these CRDs,** for example a separate `prometheus-operator-crds` release or an Argo CD application, the installer's forced apply takes their fields back to v0.95.2 on every deploy; keep that tool on v0.95.2 or leave the CRDs to GCO.
+- **Turning cluster observability off still leaves the CRDs in place.**
+  `helm uninstall` removes the release and its Prometheus, Alertmanager and monitor objects, and the CRDs, with any custom resources of your own, stay as before.
+
+### Kueue 0.21.0 and its stored-version check
+
+Since the release after v9.5.0.
+
+The Kueue chart moves from 0.20.4 to 0.21.0, which removes the `v1beta1` API from Kueue's CRDs.
+GCO's manifests and examples use `v1beta2` only, the manager configuration the chart renders with GCO's values is the same as 0.20.4's (`config.kueue.x-k8s.io/v1beta2`), and GCO sets none of the feature gates 0.21.0 removes.
+
+- **The deploy checks the Kueue CRDs before it upgrades the chart.**
+  The chart ships its CRDs as templates, so the upgrade updates them, and the API server rejects a CRD update while the CRD's `status.storedVersions` still lists a version the update leaves out.
+  Before the upgrade, the helm installer reads `status.storedVersions` of every `kueue.x-k8s.io` CRD on the cluster, in one kubectl call.
+  `v1beta2` has been Kueue's storage version since 0.16.0, and GCO has shipped Kueue 0.17.1 or later since its first public release, so on a cluster whose Kueue CRDs GCO created they list only `v1beta2` and nothing else happens.
+- **CRDs that still list `v1beta1` are migrated first.**
+  That is a cluster whose Kueue CRDs were created by Kueue 0.15 or earlier.
+  For each such CRD the installer writes every object back unchanged through `v1beta2`, which makes the API server store it at `v1beta2`, and then sets `status.storedVersions` to `["v1beta2"]`.
+  This is what Kueue's release notes ask for before the upgrade: upstream's `hack/migrate-to-v1beta2.sh` with `--patch-type=apiVersion`, then removing `v1beta1` from `storedVersions`.
+  The objects' content does not change, and an object already stored at `v1beta2` is not written again.
+  The running 0.20.4 controller converts the old objects, so it must be up; the deploy log names each CRD it migrates.
+- **How long it takes.**
+  kubectl sends one request per object, in calls of up to 100 objects of one namespace, and the step stops after 90 seconds so the chart upgrade keeps its full time in the same Lambda invocation.
+  A CRD it finished keeps its trimmed `storedVersions`; a CRD it did not finish keeps `v1beta1` listed and is started over on the state machine's next attempt (up to four more).
+  Workloads are usually the only large set; a cluster with more of them than one attempt gets through (several thousand) needs the manual migration below.
+- **If the migration fails, the chart is not upgraded.**
+  The deploy fails with `kueue stored-version migration did not finish, so the upgrade was not attempted`, naming each CRD and up to five object errors, and Kueue keeps running 0.20.4.
+  An object the conversion webhook or a validating webhook rejects has to be fixed or deleted (`kubectl delete workload <name> -n <namespace>` for a finished Workload); then deploy again, and the step finishes what is left.
+  To migrate by hand instead, run upstream's script from the 0.21.0 tag with `--kubectl-get-api-version=v1beta2` (0.20.x no longer serves `v1beta1`), check that it reports no failures, and remove `v1beta1` from each CRD it migrated: `kubectl patch crd <name> --subresource=status --type=merge -p '{"status":{"storedVersions":["v1beta2"]}}'`.
+  `kubectl get crd -o custom-columns=NAME:.metadata.name,STORED:.status.storedVersions | grep kueue` shows what is left.
+
+### Kubeflow Trainer 2.4.0
+
+Since the release after v9.5.0.
+
+The `kubeflow-trainer` chart moves from 2.3.0 to 2.4.0, with the trainer controller on v2.4.0 and its bundled JobSet controller on v0.13.0 (was v0.12.0).
+The next deploy upgrades the release in place and both controllers roll once.
+The [v2.4.0 release notes](https://github.com/kubeflow/trainer/releases/tag/v2.4.0) list these changes for a running cluster:
+
+- **Suspended MPI TrainJobs do not resume.**
+  A TrainJob that uses the MPI plugin (DeepSpeed or MLX, for example), was created before the upgrade and is suspended at the time of it fails to resume, because v2.4.0 adds `PRTE_MCA_*` variables that cannot be applied to its existing JobSet.
+  GCO ships only the `torch-distributed` runtime, which does not use MPI, so the TrainJobs GCO creates are not affected.
+  If you added an MPI runtime of your own, let its TrainJobs finish before you deploy, or delete and recreate the suspended ones afterwards.
+- **New TrainJobs on `torch-distributed` run PyTorch 2.15.0.**
+  The runtime's image moves from `pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime` to `2.15.0-cuda13.4-cudnn9-runtime`, the image the 2.4.0 runtime ships; a TrainJob that sets its own image keeps it.
+- **Disabling the trainer still deletes its CRDs.**
+  Upstream 2.4.0 keeps its CRDs on `helm uninstall` by default (`crds.keep`); GCO sets `crds.keep: false`, so turning `helm.kubeflow_trainer` off deletes the TrainJob, TrainingRuntime, ClusterTrainingRuntime and OptimizationJob CRDs, and every object of those kinds, as it did with 2.3.0.
+- **The installer updates the JobSet CRD to v0.13.0.**
+  The JobSet CRD ships in the subchart's `crds/` directory, which `helm upgrade` never updates, so a cluster first deployed with Trainer 2.3.0 still has the v0.12.0 CRD.
+  Before the chart's Helm step, the next deploy applies the v0.13.0 CRD server-side, as the installer does for the Prometheus Operator CRDs, waits until it is Established, and then runs Helm with `--skip-crds`.
+  The CRD keeps its one version, `v1alpha2`, so existing JobSets are not rewritten and need no migration.
+  It adds the fields of three alpha features whose controller feature gates are off by default (`spec.scheduling`, `spec.activeDeadlineSeconds` with `status.startTime`, and `status.executionAttempts`) and the pod-template fields of newer Kubernetes releases; until the update, the API server silently dropped them from any JobSet that set them.
+  It also rejects a negative `replicatedJobs[].replicas`, and its new CEL rules apply only to `spec.scheduling`.
+  Release validation now fails while the live CRD's versions or schema differ from the v0.13.0 file's.
+  Disabling the trainer still leaves the JobSet CRD in place, as before: `helm uninstall` removes the JobSet controller, and the JobSets of the deleted TrainJobs go with them.
+  If your cluster runs its own JobSet and you set `jobset.install: false` for the chart, the installer leaves the JobSet CRD alone.
+
+### AWS Load Balancer Controller 3.7.0
+
+Since the release after v9.5.0.
+
+The `aws-load-balancer-controller` chart moves from 3.6.2 to 3.7.0, and the next deploy rolls the controller once onto `public.ecr.aws/eks/aws-load-balancer-controller:v3.7.0`.
+
+- **The controller's IAM policy gains `ec2:ValidateSecurityGroupQuotasForInterface`.**
+  Elastic Load Balancing now checks security group quotas while it creates a load balancer, and the [v3.7.0 release notes](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.0) add the action to the controller's policy for load balancer creation and security group changes ([#4953](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4953)).
+  GCO's `AwsLoadBalancerControllerPolicy` was still upstream's v3.4.2 `iam_policy.json` and is now v3.7.0's, which differs from it only by that action.
+  The deploy updates the inline policy in place.
+- **The Gateway CRDs move to v3.7.0 before the controller.**
+  The helm installer applies the controller's `gateway-crds.yaml` from the v3.7.0 tag before it upgrades the chart; the only schema change is the NLB-only `clientCertificateIdentityFilters` field.
+  The Gateway API standard CRDs stay at v1.6.0, which v3.7.0 is still built against.
+- **The installer now updates the chart's TargetGroupBinding, IngressClassParams, ALBTargetControlConfig and GlobalAccelerator CRDs.**
+  They ship in the chart's `crds/crds.yaml`, which Helm installs only once, so a running cluster still has the file of the chart its first deploy installed.
+  Before the chart's Helm step, the next deploy applies chart 3.7.0's file server-side together with the Gateway CRDs, waits until its CRDs are Established, and runs Helm with `--skip-crds`; a new cluster gets them the same way.
+  The apply updates each CRD in place and creates any that is missing; every chart GCO has pinned (3.4.2 onward) ships all four with the same versions, so none is missing and nothing is migrated.
+  The update adds `GENEVE` to the TargetGroupBinding protocols and, where the chart was first installed at 3.5.0 or earlier (GCO releases before v8.11.0), the TargetGroupBinding field `spec.registerTargetsWithPodAvailabilityZone`; nothing GCO creates uses either.
+  You no longer need to apply `crds.yaml` by hand.
+  Release validation now fails while a live CRD's versions or schema differ from the 3.7.0 file's.
+  Controller v3.7.0 runs its GlobalAccelerator controller and ALBTargetControlConfig agent only behind the `GlobalAcceleratorController` and `ALBTargetControlAgent` feature gates, which are off by default and GCO does not set.
+- **ALB listeners with mutual TLS fail to reconcile on v3.7.0.**
+  The controller fails to create or update an ALB mTLS listener when its enhanced default behavior is on, which it is by default for Gateway API load balancers; [v3.7.1](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.1) fixes it ([#4981](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4981)).
+  GCO's Gateway ALB uses no mutual TLS, so it is not affected.
+  If you added an ALB listener with mutual authentication of your own, through a Gateway or through an Ingress with `EnhancedDefaultBehavior` on, stay on the earlier release until GCO pins chart 3.7.1; on 2026-12-01 the newest chart in the repository is 3.7.0.
+
+### MLflow 3.18.0 and its database migration
+
+Since the release after v9.5.0.
+
+With `cluster_observability.mlflow` on (the default), the MLflow chart and server move from 3.17.2 to 3.18.0 (`ghcr.io/mlflow/mlflow:v3.18.0-full`).
+The tracking server restarts once, with the chart's `Recreate` strategy, so the UI and the API are unavailable until the new pod is ready.
+
+- **The database is migrated on the first start, and 3.17.2 cannot open it afterwards.**
+  3.18.0 adds three schema revisions, and its [release notes](https://github.com/mlflow/mlflow/releases/tag/v3.18.0) ask for `mlflow db upgrade` before the new server starts.
+  The pod now runs that step first, in a new `mlflow-db-upgrade` init container, on the SQLite database in its `mlflow` claim; on a new claim it does nothing, and the server creates the database.
+  Experiments, runs and their S3 artifacts are kept.
+  Going back to 3.17.2 needs the database from before the migration, so snapshot the `mlflow` volume in `monitoring` first if you might roll back.
+- **Client code of your own may need changes.**
+  3.18.0's breaking changes reach the client: `search_logged_models` filters and sorts on a metric's highest step, then its latest timestamp, and `models:/` downloads no longer include `registered_model_meta`.
+
+### Argo CD 3.6
+
+Since the release after v9.5.0.
+
+With `helm.argocd` on, the `argo-cd` chart moves from 10.11.6 to 10.20.2, which runs Argo CD v3.6.3 instead of v3.5.6, and every Argo CD workload rolls once.
+GCO sets none of the variables and options the [3.5 to 3.6 upgrade guide](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/3.5-3.6/) renames or changes, so its `charts.yaml` values keep their meaning.
+
+- **The repo server and Redis run without a service account token.**
+  Chart 10.20.0 sets `automountServiceAccountToken: false` on both pods and on the repo server's ServiceAccount, because neither calls the Kubernetes API ([argo-helm#4249](https://github.com/argoproj/argo-helm/pull/4249)).
+  GCO adds nothing to them that does; a config management plugin sidecar of your own that calls the API needs `repoServer.automountServiceAccountToken: true` in the chart's values in `charts.yaml`.
+- **The application controller gains a headless `argocd-application-controller` Service** for its StatefulSet, and mounts `argocd-tls-certs-cm` for an OTLP collector's CA ([argo-helm#4195](https://github.com/argoproj/argo-helm/pull/4195)).
+- **Applications that sync with `ServerSideApply=true` now diff with Server-Side Diff,** a dry-run apply against the API server.
+  Validating admission, GCO's own policies included, then runs at diff time, so a resource it rejects shows as a diff error before any sync.
+  GCO's root Application does not set the option; to keep the earlier diff for an Application of your own, annotate it `argocd.argoproj.io/compare-options: ServerSideDiff=false`.
+- **The repo server reads `ARGOCD_REPO_SERVER_OTLP_HEADERS`.**
+  If you added `ARGOCD_REPO_OTLP_HEADERS` to it yourself, rename it; 3.6 no longer reads the old name.
+  GCO configures no Argo CD tracing.
+
+### KubeRay 1.8.0
+
+Since the release after v9.5.0.
+
+The `kuberay-operator` chart and the operator move from 1.7.1 to 1.8.0, and the next deploy rolls the operator once.
+The [v1.8.0 release notes](https://github.com/ray-project/kuberay/releases/tag/v1.8.0) list these changes for a running cluster:
+
+- **The installer updates the Ray CRDs to 1.8.0.**
+  The chart ships the RayCluster, RayJob, RayService and RayCronJob CRDs in its `crds/` directory, which `helm upgrade` does not update, so a running cluster still has the CRDs of the chart its first deploy installed.
+  Before the chart's Helm step, the next deploy applies chart 1.8.0's four CRDs server-side, waits until they are Established, and runs Helm with `--skip-crds`; a new cluster gets them the same way.
+  The apply updates each CRD in place and creates any that is missing; every chart GCO has pinned (1.6.1 onward) ships all four, each serving the same versions (`v1`, the storage version, and `v1alpha1` except for RayCronJob), so none is missing, existing objects are not rewritten and nothing is migrated.
+  The update adds the fields 1.8.0 introduces, such as a RayCluster's `idleSuspend`, `idleTerminationOptions`, `labelRefs` and `scaleStrategy.scaleGate`; under the older CRDs `kubectl apply` rejected them as unknown fields and other clients' objects were stored without them.
+  RayCronJob's `jobTemplate` now holds `metadata` and `spec` instead of a bare RayJob spec; the operator's RayCronJob controller stays off, because GCO does not turn on its `RayCronJob` feature gate.
+  You no longer need to apply the CRDs by hand.
+  Release validation now fails while a live Ray CRD's versions or schema differ from the 1.8.0 file's.
+  Disabling KubeRay still leaves the CRDs and every Ray object in place, without an operator, as before.
+- **A RayJob in `HTTPMode` fails when its job disappears from the head,** for example after the head pod is recreated, where 1.7 submitted it again.
+  Set `backoffLimit` above zero to retry; the default `K8sJobMode` is unchanged.
+- **Ray pods without `spec.authOptions.mode` get `RAY_AUTH_MODE=disabled`,** so clusters keep working on Ray 2.61, which turns token authentication on by default.
+  A `RAY_AUTH_MODE` you set is kept.
+- **The examples move to Ray 2.60.1** (`examples/ray-cluster.yaml` and [KUBERAY.md](KUBERAY.md), from 2.59.0); a running RayCluster keeps the image its spec names.
+
+### Crossplane 2.5
+
+Since the release after v9.5.0.
+
+With `helm.crossplane` on, Crossplane moves from v2.4.3 to v2.5.0, and the go-templating composition function from v0.13.2 to v0.13.3, which carries only Go and dependency security updates.
+The deploy rolls Crossplane and the function once.
+Crossplane migrates its stored CRD versions one minor release at a time, so update from a release that runs Crossplane 2.4, as v9.5.0 does.
+The [v2.5.0 release notes](https://github.com/crossplane/crossplane/releases/tag/v2.5.0) list these changes for a running control plane:
+
+- **`status.crossplane` is reserved on XRs.**
+  Crossplane now records its own state there and replaces any `status.crossplane` that an XRD's schema declares.
+  GCO's example XRD (`examples/crossplane-batch-api.yaml`) declares no status; move the status fields of XRDs of your own out of `status.crossplane` before you deploy.
+- **A namespaced XR can no longer compose a cluster-scoped resource** by having its function set `metadata.namespace` on it ([#8050](https://github.com/crossplane/crossplane/pull/8050)).

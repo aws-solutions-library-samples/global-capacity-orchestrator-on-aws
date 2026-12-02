@@ -247,7 +247,7 @@ def _global_template(*, accelerator: bool = True, analytics: bool = True) -> dic
             _function(
                 "StreamFn789",
                 "InferenceStreamingProxyFunction",
-                runtime="nodejs24.x",
+                runtime="nodejs26.x",
                 handler="index.handler",
             )
         )
@@ -526,7 +526,7 @@ def test_integration_describes_lambda_and_mock_backends(gen: ModuleType) -> None
     assert backend["lambda"] == {
         "name": "inference-streaming-proxy",
         "source": "lambda/inference-streaming-proxy/index.mjs",
-        "runtime": "nodejs24.x",
+        "runtime": "nodejs26.x",
         "handler": "index.handler",
         "timeoutSeconds": 29,
         "memorySizeMb": 256,

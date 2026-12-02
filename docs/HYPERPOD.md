@@ -77,7 +77,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: train
-          image: public.ecr.aws/docker/library/python:3.14.9-slim
+          image: public.ecr.aws/docker/library/python:3.14.10-slim
           command: ["python", "-c", "print('hello from hyperpod')"]
           resources:
             limits:
@@ -177,7 +177,10 @@ unsupported minor has to wait for HyperPod to add it. The preflight's
 **The tree can list a minor before `CreateCluster` accepts it.** On
 2026-11-23 it carried `eks-1.37` while `CreateCluster` refused 1.37 an hour
 into a deploy ("Specified EKS cluster version is not supported. Supported
-versions are 1.29, ..., 1.36"). No API lists the minors `CreateCluster`
+versions are 1.29, ..., 1.36"). The docs can too: on 2026-12-01 the
+[EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html)
+page listed 1.31 through 1.37, and `CreateCluster` in us-east-1 refused 1.37
+the same way. No API lists the minors `CreateCluster`
 accepts and it has no dry run, so the check also fails a minor above
 `HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.36),
 the newest minor a release run has created a HyperPod cluster at. The monthly

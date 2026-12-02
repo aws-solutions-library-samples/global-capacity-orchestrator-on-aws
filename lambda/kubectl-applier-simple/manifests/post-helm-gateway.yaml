@@ -1,4 +1,5 @@
-# GCO Gateway API entrypoint managed by AWS Load Balancer Controller v3.4.2.
+# GCO Gateway API entrypoint managed by the AWS Load Balancer Controller
+# (the aws-load-balancer-controller chart in lambda/helm-installer/charts.yaml).
 # The ALB is internal and HTTPS-only. Global Accelerator and the regional VPC
 # proxy remain the only supported callers. The ALB re-encrypts every request
 # to hot-reloading TLS proxy sidecars on the API workload pods; request-bound

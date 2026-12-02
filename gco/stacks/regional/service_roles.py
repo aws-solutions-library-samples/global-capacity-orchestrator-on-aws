@@ -531,7 +531,7 @@ class ServiceRolesMixin(RegionalStackBase):
         return " " + _TRACING_EXPORT_NAG_REASON
 
     def _create_aws_load_balancer_controller_role(self) -> None:
-        """Create the controller's exact OIDC-only IRSA role and v3.4.2 policy."""
+        """Create the controller's exact OIDC-only IRSA role and v3.7.0 policy."""
         self.aws_load_balancer_controller_role = RegionalStackBase._create_irsa_role(
             self,
             "AwsLoadBalancerControllerRole",
@@ -560,7 +560,7 @@ class ServiceRolesMixin(RegionalStackBase):
                 {
                     "id": "AwsSolutions-IAM5",
                     "reason": (
-                        "This is the exact upstream AWS Load Balancer Controller v3.4.2 "
+                        "This is the exact upstream AWS Load Balancer Controller v3.7.0 "
                         "IAM policy. Its Resource::* entries cover AWS APIs that cannot "
                         "be resource-scoped, while its wildcard ARN segments are limited "
                         "to the controller's supported EC2 and ELB resource types and "

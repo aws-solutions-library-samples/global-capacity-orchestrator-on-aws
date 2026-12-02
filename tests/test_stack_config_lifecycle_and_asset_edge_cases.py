@@ -459,6 +459,33 @@ def test_load_balancer_policy_returns_fresh_partition_specific_documents() -> No
     assert "arn:aws-us-gov:" in json.dumps(first)
 
 
+def test_load_balancer_policy_is_the_upstream_v3_7_0_file() -> None:
+    """The pinned body is byte-for-byte upstream's v3.7.0 docs/install/iam_policy.json.
+
+    v3.7.0's file adds ec2:ValidateSecurityGroupQuotasForInterface, which ELB
+    calls with the controller's credentials during CreateLoadBalancer
+    (kubernetes-sigs/aws-load-balancer-controller#4953); v3.4.2's file, pinned
+    before, lacked it.
+    """
+    import hashlib
+
+    from gco.stacks import aws_load_balancer_controller_policy as policy
+
+    body = policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_7_0.removeprefix("\n")
+    assert (
+        hashlib.sha256(body.encode()).hexdigest()
+        == "0d028fc8a4e35db73618098b3f6b9bdd2941425fde8c0e054c4f89fc6d667bb8"
+    )
+    actions = {
+        action
+        for statement in policy.aws_load_balancer_controller_policy_document("aws")["Statement"]
+        for action in (
+            statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        )
+    }
+    assert "ec2:ValidateSecurityGroupQuotasForInterface" in actions
+
+
 # ---------------------------------------------------------------------------
 # gco_mcp/tools/stacks.py -- isolated import-time registry and option matrices
 # ---------------------------------------------------------------------------

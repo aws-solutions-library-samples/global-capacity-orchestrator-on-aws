@@ -687,6 +687,16 @@ async def slurm_job(job_id: int, backend: str | None = BackendParam) -> Response
         )
     try:
         accounted = await client.accounting_job(job_id)
+    except slurm_client.SlurmAccountingDisabledError as exc:
+        # Without accounting slurmctld held the only record, and it is gone.
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"Slurm job {job_id} not found: slurmctld no longer knows it and this "
+                "cluster runs without accounting, which keeps finished jobs only for "
+                "MinJobAge after they end"
+            ),
+        ) from exc
     except Exception as exc:
         raise _raise(exc, f"reading job {job_id} from accounting") from exc
     records = [j for j in accounted.get("jobs", []) if isinstance(j, dict)]

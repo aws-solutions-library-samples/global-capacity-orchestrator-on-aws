@@ -57,6 +57,7 @@ from scripts.live_release_validation.checks.inference import (
     ManagedInferenceLifecycle,
     ManagedInferenceValidationError,
     build_configure_store_command,
+    build_decisions_command,
     build_delete_command,
     build_deploy_command,
     build_endpoint_plans,
@@ -68,11 +69,14 @@ from scripts.live_release_validation.checks.inference import (
     build_model_uri_command,
     build_models_command,
     build_structured_decision_command,
+    extract_decisions,
     extract_generated_text,
     extract_structured_decision,
     initialize_run_state,
 )
 from scripts.live_release_validation.inference_contract import (
+    DECISIONS_PATH,
+    DECISIONS_QUESTIONS,
     INFERENCE_CONTRACT_VERSION,
     MOONCAKE_CONFIG_DIGEST_ANNOTATION,
     MOONCAKE_STORE_RECONFIGURED_LOCAL_BUFFER_BYTES,
@@ -114,8 +118,10 @@ TRITON_ECHO = {
     "model_name": TRITON_MODEL_NAME,
     "outputs": [{"name": "OUTPUT0", "datatype": "FP32", "shape": [3], "data": [1.0, 2.0, 3.0]}],
 }
-#: vLLM v0.32.0's /v1/systemone answer to the harness's three questions, in the
-#: shape vllm/entrypoints/generate/structured_decisions/question_types.py builds.
+#: vLLM's /v1/systemone answer to the harness's three questions, in the shape
+#: vllm/entrypoints/openai/decisions/question_types.py builds (v0.34.0; the
+#: module was vllm/entrypoints/generate/structured_decisions/ in v0.32.0, with
+#: the same answers).
 STRUCTURED_DECISION_RESPONSE: dict[str, Any] = {
     "id": "decision-1",
     "object": "structured_decision",
@@ -147,6 +153,45 @@ STRUCTURED_DECISION_RESPONSE: dict[str, Any] = {
         "topic": {"label_mass": 0.98, "argmax_is_label": True},
         "late": {"label_mass": 0.97, "argmax_is_label": True},
         "urgency": {"label_mass": 0.92, "argmax_is_label": True},
+    },
+}
+#: vLLM's /v1/decisions answer to the same questions, exactly as v0.34.0's
+#: vllm/entrypoints/openai/decisions/protocol.py ``DecisionResponse`` dumps
+#: it (serving.py and adapters.make_answer): the model, the answers in
+#: question order with their names, and the usage summed over the three
+#: one-token reads. It has no ``object`` field.
+DECISIONS_RESPONSE: dict[str, Any] = {
+    "model": "test/qwen3-vllm-model",
+    "answers": [
+        {
+            "type": "choice",
+            "name": "topic",
+            "choice": "shipping",
+            "probabilities": [
+                {"value": "shipping", "probability": 0.97},
+                {"value": "weather", "probability": 0.03},
+            ],
+            "confidence": 0.95,
+        },
+        {"type": "predicate", "name": "late", "probability": 0.98},
+        {
+            "type": "score",
+            "name": "urgency",
+            "score": 1.6,
+            "probabilities": [
+                {"value": 0, "label": "low", "probability": 0.05},
+                {"value": 1, "label": "medium", "probability": 0.3},
+                {"value": 2, "label": "high", "probability": 0.65},
+            ],
+            "confidence": 0.6,
+        },
+    ],
+    "usage": {
+        "input_tokens": 204,
+        "input_tokens_details": {"cached_tokens": 96, "cache_write_tokens": 0},
+        "output_tokens": 3,
+        "output_tokens_details": {"reasoning_tokens": 0},
+        "total_tokens": 207,
     },
 }
 
@@ -342,6 +387,7 @@ def _prove_leg(plan: EndpointPlan, record: dict[str, Any]) -> None:
     record["restart_audit"] = {"pods": ["pod"], "restarted": []}
     if plan.structured_decision:
         record["structured_decision"] = {"phase": "verified"}
+        record["decisions"] = {"phase": "verified"}
     if plan.runtime.uses_model_registry:
         record["model_repository"] = {"phase": "uploaded", "cleanup": "absent"}
     if plan.mooncake_store:
@@ -981,6 +1027,8 @@ class TestSequentialAndFinallyBehavior:
         }
         assert summary["model_registry"] == {"uploaded": 1, "removed": 1}
         assert summary["mooncake_store"] == {"cold_tier_verified": 1, "reconfigure_rolled": 1}
+        assert summary["structured_decisions"] == {"required": 1, "verified": 1}
+        assert summary["decisions"] == {"required": 1, "verified": 1}
         assert summary["restart_audits"] == {"required": PLAN_COUNT, "clean": PLAN_COUNT}
         assert summary["all_endpoints_absent"] is True
         assert runner.state["phase"] == "complete"
@@ -997,7 +1045,7 @@ class TestSequentialAndFinallyBehavior:
         _verified_shared_proxy(runner)
         for plan, record in zip(plans, records, strict=True):
             _prove_leg(plan, record)
-            for key in ("restart_audit", "structured_decision", "store_reconfigure"):
+            for key in ("restart_audit", "structured_decision", "decisions", "store_reconfigure"):
                 record.pop(key, None)
             if plan.runtime.framework == "triton":
                 del record["invoke_evidence"], record["backend_probe_evidence"]
@@ -1015,7 +1063,8 @@ class TestSequentialAndFinallyBehavior:
             match=(
                 r"did not prove its whole contract: invocations: 5 of 6; clean restart "
                 r"audits: 0 of 6; triton invocations: 0 of 1; triton model-info probes: "
-                r"0 of 1; store reconfigurations: 0 of 1; structured decisions: 0 of 1$"
+                r"0 of 1; store reconfigurations: 0 of 1; structured decisions: 0 of 1; "
+                r"decisions: 0 of 1$"
             ),
         ):
             runner.execute()
@@ -1027,6 +1076,7 @@ class TestSequentialAndFinallyBehavior:
             "triton model-info probes: 0 of 1",
             "store reconfigurations: 0 of 1",
             "structured decisions: 0 of 1",
+            "decisions: 0 of 1",
         ]
         # The verdict comes after every cleanup, as for any other failure.
         assert cleaned == [*range(1, PLAN_COUNT + 1), *range(1, PLAN_COUNT + 1)]
@@ -1051,6 +1101,7 @@ class TestSequentialAndFinallyBehavior:
             "model_registry": {"uploaded": 1, "removed": 0},
             "mooncake_store": {"cold_tier_verified": 0, "reconfigure_rolled": 0},
             "structured_decisions": {"required": 1, "verified": 0},
+            "decisions": {"required": 1, "verified": 0},
             "shared_proxy_autoscaling_verified": False,
             "all_endpoints_absent": False,
         }
@@ -1065,6 +1116,7 @@ class TestSequentialAndFinallyBehavior:
             "store cold tiers: 0 of 1",
             "store reconfigurations: 0 of 1",
             "structured decisions: 0 of 1",
+            "decisions: 0 of 1",
             "shared inference-proxy autoscaling was not verified",
             "not every endpoint was proven absent",
         ]
@@ -2124,6 +2176,7 @@ class TestAdditionalResumeAndDeadlineSafety:
         "wait_for_ddb_running",
         "wait_for_kubernetes_ready",
         "verify_structured_decision",
+        "verify_decisions",
         "verify_store_reconfigure",
         "verify_no_container_restarts",
     )
@@ -2182,6 +2235,20 @@ class TestAdditionalResumeAndDeadlineSafety:
                 },
                 tuple(step for step in _STEPS_AFTER_INVOKE if step != "verify_structured_decision"),
             ),
+            # Both decision APIs were proven before the crash.
+            (
+                1,
+                {
+                    "phase": "decisions-verified",
+                    "structured_decision": {"phase": "verified"},
+                    "decisions": {"phase": "verified"},
+                },
+                tuple(
+                    step
+                    for step in _STEPS_AFTER_INVOKE
+                    if step not in ("verify_structured_decision", "verify_decisions")
+                ),
+            ),
             # The store leg's reconfiguration had rolled and answered.
             (
                 3,
@@ -2189,7 +2256,12 @@ class TestAdditionalResumeAndDeadlineSafety:
                 tuple(step for step in _STEPS_AFTER_INVOKE if step != "verify_store_reconfigure"),
             ),
         ],
-        ids=["right-after-invoke", "after-structured-decision", "after-store-reconfigure"],
+        ids=[
+            "right-after-invoke",
+            "after-structured-decision",
+            "after-decisions",
+            "after-store-reconfigure",
+        ],
     )
     def test_a_leg_resumed_after_its_invocation_finishes_the_steps_after_it(
         self,
@@ -2318,6 +2390,7 @@ class TestAdditionalResumeAndDeadlineSafety:
             "wait_for_kubernetes_ready",
             "verify_backend_probes",
             "verify_structured_decision",
+            "verify_decisions",
             "verify_store_reconfigure",
             "verify_no_container_restarts",
         ):
@@ -4341,7 +4414,7 @@ class TestStructuredDecisionContract:
     def test_identity_carries_the_decision_contract_for_vllm_only(self, tmp_path: Path) -> None:
         settings = _settings(tmp_path)
         identity = settings.identity()["inference"]
-        assert identity["contract_version"] == INFERENCE_CONTRACT_VERSION == 5
+        assert identity["contract_version"] == INFERENCE_CONTRACT_VERSION == 6
         contracts = {
             runtime["framework"]: runtime["structured_decision_contract"]
             for runtime in identity["runtimes"]
@@ -4370,7 +4443,6 @@ class TestStructuredDecisionContract:
             "Qwen/Qwen3-0.6B",
             "Qwen/Qwen3.5-4B",
             "LiquidAI/d1-3B",
-            "Cloudflare/clef-omni",
             "qwen3-local-mirror",
         ],
     )
@@ -4381,12 +4453,20 @@ class TestStructuredDecisionContract:
         assert settings.inference_runtimes[0].model_id == model_id
 
     @pytest.mark.parametrize(
-        "model_id", ["facebook/opt-125m", "Qwen/Qwen2.5-1.5B-Instruct", "meta-llama/Llama-3.2-1B"]
+        "model_id",
+        [
+            "facebook/opt-125m",
+            "Qwen/Qwen2.5-1.5B-Instruct",
+            "meta-llama/Llama-3.2-1B",
+            # Serves /v1/systemone, but as a token classification model it
+            # has no /v1/decisions handler.
+            "Cloudflare/clef-omni",
+        ],
     )
     def test_models_without_a_read_strategy_are_refused_up_front(
         self, tmp_path: Path, model_id: str
     ) -> None:
-        with pytest.raises(ValueError, match="/v1/systemone"):
+        with pytest.raises(ValueError, match="/v1/systemone and /v1/decisions"):
             _settings(
                 tmp_path,
                 inference_runtimes=_runtime_matrix(vllm=_runtime("vllm", model_id=model_id)),
@@ -4576,6 +4656,7 @@ class TestStructuredDecisionContract:
             "verify_backend_probes",
             "invoke",
             "verify_structured_decision",
+            "verify_decisions",
             "verify_store_reconfigure",
             "verify_no_container_restarts",
         ):
@@ -4604,3 +4685,352 @@ class TestStructuredDecisionContract:
         runner._prepare_incarnation_for_resume(plans[0], record)
         assert record["incarnation"] == 2
         assert "structured_decision" not in record
+
+
+def _decisions(**changes: Any) -> dict[str, Any]:
+    """A deep copy of the recorded /v1/decisions answer with overrides applied.
+
+    A path separates its keys with ``__``; a numeric key indexes a list.
+    """
+    payload = json.loads(json.dumps(DECISIONS_RESPONSE))
+    for path, value in changes.items():
+        target: Any = payload
+        keys: list[Any] = [int(key) if key.isdigit() else key for key in path.split("__")]
+        for key in keys[:-1]:
+            target = target[key]
+        if value is _DELETE:
+            del target[keys[-1]]
+        else:
+            target[keys[-1]] = value
+    return payload
+
+
+class TestDecisionsContract:
+    """vLLM v0.34.0's OpenAI Decisions API, /v1/decisions, after /v1/systemone."""
+
+    MODEL = "test/qwen3-vllm-model"
+
+    def test_body_asks_the_systemone_questions_in_the_decisions_shape(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        # Exactly DecisionRequest's fields (it forbids extra ones), and the
+        # same state and questions /v1/systemone is asked.
+        assert settings.decisions_body(settings.inference_runtimes[0]) == {
+            "model": self.MODEL,
+            "input": STRUCTURED_DECISION_STATE,
+            "questions": [
+                {
+                    "type": "choice",
+                    "name": "topic",
+                    "instructions": "What is this message mainly about?",
+                    "choices": [
+                        {"value": "shipping", "description": "Delivery dates or delays"},
+                        {"value": "weather", "description": "The weather forecast"},
+                    ],
+                },
+                {"type": "predicate", "name": "late", "instructions": "Did the order ship late?"},
+                {
+                    "type": "score",
+                    "name": "urgency",
+                    "instructions": "How urgent is a reply?",
+                    "levels": [{"label": "low"}, {"label": "medium"}, {"label": "high"}],
+                },
+            ],
+        }
+        assert [question["name"] for question in DECISIONS_QUESTIONS] == list(
+            STRUCTURED_DECISION_QUESTIONS
+        )
+
+    def test_body_is_an_independent_copy(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        body = settings.decisions_body(settings.inference_runtimes[0])
+        body["questions"][0]["choices"].append({"value": "other"})
+        body["questions"].pop()
+        assert len(DECISIONS_QUESTIONS) == 3
+        assert len(DECISIONS_QUESTIONS[0]["choices"]) == 2
+
+    def test_identity_carries_the_decisions_contract_for_vllm_only(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        contracts = {
+            runtime["framework"]: runtime["decisions_contract"]
+            for runtime in settings.identity()["inference"]["runtimes"]
+        }
+        assert contracts["sglang"] is None
+        assert contracts["triton"] is None
+        vllm = contracts["vllm"]
+        assert vllm["path"] == DECISIONS_PATH == "/v1/decisions"
+        assert vllm["roles"] == ["baseline"]
+        assert vllm["body"] == settings.decisions_body(settings.inference_runtimes[0])
+        assert "predicate" in vllm["response"]
+
+    def test_command_is_an_exact_argument_array(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        plan = build_endpoint_plans(settings, OWNER_NONCE)[0]
+        assert build_decisions_command(settings, plan) == [
+            sys.executable,
+            "-m",
+            "cli.main",
+            "--output",
+            "json",
+            "inference",
+            "invoke",
+            plan.name,
+            "--data",
+            json.dumps(
+                settings.decisions_body(plan.runtime), sort_keys=True, separators=(",", ":")
+            ),
+            "--path",
+            "/v1/decisions",
+            "--region",
+            settings.selected_region,
+        ]
+
+    def test_real_invoke_cli_posts_the_body_to_decisions_unchanged(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings = _settings(tmp_path)
+        plan = build_endpoint_plans(settings, OWNER_NONCE)[0]
+        captured: dict[str, Any] = {}
+
+        class Manager:
+            def get_endpoint(self, endpoint_name: str) -> dict[str, Any]:
+                return {
+                    "endpoint_name": endpoint_name,
+                    "ingress_path": f"/inference/{endpoint_name}",
+                    "spec": {"image": plan.runtime.image, "framework": "vllm"},
+                }
+
+        class Response:
+            ok = True
+            status_code = 200
+            text = ""
+
+            @staticmethod
+            def json() -> Any:
+                return DECISIONS_RESPONSE
+
+        class Client:
+            def make_authenticated_request(self, **kwargs: Any) -> Response:
+                captured.update(kwargs)
+                return Response()
+
+        monkeypatch.setattr("cli.inference.get_inference_manager", lambda config: Manager())
+        monkeypatch.setattr("cli.aws_client.get_aws_client", lambda config: Client())
+        result = CliRunner().invoke(cli, build_decisions_command(settings, plan)[3:])
+
+        assert result.exit_code == 0, result.output
+        assert captured["method"] == "POST"
+        assert captured["path"] == f"/inference/{plan.name}/v1/decisions"
+        # DecisionRequest forbids extra fields, so the CLI must add none.
+        assert captured["body"] == settings.decisions_body(plan.runtime)
+        assert captured["stream"] is False
+        assert extract_decisions(result.output, self.MODEL)["topic"] == "shipping"
+
+    def test_valid_answer_yields_sanitized_evidence(self) -> None:
+        output = "log line\n" + json.dumps(DECISIONS_RESPONSE)
+        assert extract_decisions(output, self.MODEL) == {
+            "questions": 3,
+            "names": ["topic", "late", "urgency"],
+            "types": ["choice", "predicate", "score"],
+            "topic": "shipping",
+            "late_probability": 0.98,
+            "urgency_score": 1.6,
+            "min_confidence": 0.6,
+            "input_tokens": 204,
+            "output_tokens": 3,
+        }
+
+    @pytest.mark.parametrize(
+        ("changes", "reason"),
+        [
+            ({"model": "other/model"}, "model is not the requested model"),
+            ({"answers": {"topic": {"type": "choice"}}}, "answers do not echo"),
+            ({"answers__1": _DELETE}, "answers do not echo"),
+            ({"answers__0__name": None}, "answers do not echo"),
+            ({"answers__1": "late"}, "answers do not echo"),
+            ({"answers__0__type": "predicate"}, "topic is not a choice answer"),
+            ({"answers__1__probability": 1.5}, "late probability is not a probability"),
+            ({"answers__1__probability": True}, "late probability is not a probability"),
+            (
+                {"answers__0__probabilities": {"shipping": 0.97, "weather": 0.03}},
+                "topic probabilities do not cover exactly its options in order",
+            ),
+            ({"answers__0__probabilities__1__value": "billing"}, "topic probabilities do not"),
+            (
+                {
+                    "answers__0__probabilities": [
+                        {"value": "weather", "probability": 0.03},
+                        {"value": "shipping", "probability": 0.97},
+                    ]
+                },
+                "topic probabilities do not cover exactly its options in order",
+            ),
+            ({"answers__2__probabilities__0__value": False}, "urgency probabilities do not"),
+            ({"answers__2__probabilities__1__value": 1.0}, "urgency probabilities do not"),
+            ({"answers__2__probabilities__2__label": "urgent"}, "urgency probabilities do not"),
+            ({"answers__2__probabilities__2": _DELETE}, "urgency probabilities do not"),
+            ({"answers__2__probabilities__0": "low"}, "urgency probabilities do not"),
+            (
+                {"answers__0__probabilities__0__probability": 0.5},
+                "topic probabilities are not a distribution",
+            ),
+            (
+                {"answers__2__probabilities__0__probability": "0.05"},
+                "urgency probabilities are not a distribution",
+            ),
+            ({"answers__0__confidence": 1.5}, "topic confidence is not a probability"),
+            ({"answers__2__confidence": None}, "urgency confidence is not a probability"),
+            ({"answers__0__choice": "billing"}, "topic choice is not one of its values"),
+            ({"answers__0__choice": True}, "topic choice is not one of its values"),
+            ({"answers__2__score": 2.5}, "urgency score is outside its scale"),
+            ({"answers__2__score": -0.1}, "urgency score is outside its scale"),
+            ({"answers__2__score": True}, "urgency score is outside its scale"),
+            ({"answers__2__score": "1.6"}, "urgency score is outside its scale"),
+            ({"usage": _DELETE}, "usage is not an object"),
+            ({"usage__total_tokens": 206}, "usage does not count the reads' tokens"),
+            (
+                {"usage__input_tokens": 0, "usage__total_tokens": 3},
+                "usage does not count the reads' tokens",
+            ),
+            (
+                {"usage__output_tokens": -1, "usage__total_tokens": 203},
+                "usage does not count the reads' tokens",
+            ),
+            ({"usage__input_tokens": True}, "usage does not count the reads' tokens"),
+            ({"usage__output_tokens": None}, "usage does not count the reads' tokens"),
+            ({"usage__total_tokens": "207"}, "usage does not count the reads' tokens"),
+            ({"usage__input_tokens_details": _DELETE}, "usage token details are not counts"),
+            (
+                {"usage__input_tokens_details__cached_tokens": None},
+                "usage token details are not counts",
+            ),
+            (
+                {"usage__input_tokens_details__cache_write_tokens": 1.5},
+                "usage token details are not counts",
+            ),
+            ({"usage__output_tokens_details": None}, "usage token details are not counts"),
+            (
+                {"usage__output_tokens_details__reasoning_tokens": -1},
+                "usage token details are not counts",
+            ),
+            (
+                {
+                    "answers__0__choice": "weather",
+                    "answers__0__probabilities__0__probability": 0.1,
+                    "answers__0__probabilities__1__probability": 0.9,
+                },
+                "topic was not answered as shipping",
+            ),
+            ({"answers__1__probability": 0.2}, "late was not answered true"),
+        ],
+    )
+    def test_malformed_or_implausible_answers_are_rejected(
+        self, changes: dict[str, Any], reason: str
+    ) -> None:
+        with pytest.raises(ManagedInferenceValidationError, match=re.escape(reason)):
+            extract_decisions(json.dumps(_decisions(**changes)), self.MODEL)
+
+    def test_answers_out_of_question_order_are_rejected(self) -> None:
+        payload = _decisions()
+        payload["answers"].reverse()
+        with pytest.raises(ManagedInferenceValidationError, match="answers do not echo"):
+            extract_decisions(json.dumps(payload), self.MODEL)
+
+    def test_neither_decision_api_answer_passes_for_the_other(self) -> None:
+        with pytest.raises(ManagedInferenceValidationError, match="answers do not echo"):
+            extract_decisions(json.dumps(STRUCTURED_DECISION_RESPONSE), self.MODEL)
+        with pytest.raises(ManagedInferenceValidationError, match="structured_decision"):
+            extract_structured_decision(json.dumps(DECISIONS_RESPONSE))
+
+    @pytest.mark.parametrize(
+        "payload", [{"choices": [{"text": "ok"}]}, [DECISIONS_RESPONSE]], ids=["completion", "list"]
+    )
+    def test_a_payload_that_is_not_a_decision_is_rejected(self, payload: Any) -> None:
+        with pytest.raises(ManagedInferenceValidationError, match="not the requested model"):
+            extract_decisions(json.dumps(payload), self.MODEL)
+
+    def test_verify_records_evidence_for_the_vllm_baseline(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, plans, records, _ = _lifecycle(tmp_path)
+        calls: list[tuple[str, list[str]]] = []
+
+        def run_command(record: dict[str, Any], stage: str, command: list[str], **_: Any) -> str:
+            calls.append((stage, command))
+            return json.dumps(DECISIONS_RESPONSE)
+
+        monkeypatch.setattr(runner, "_run_command", run_command)
+        runner.verify_decisions(plans[0], records[0])
+
+        assert calls == [("decisions", build_decisions_command(runner.settings, plans[0]))]
+        assert records[0]["decisions"]["phase"] == "verified"
+        assert records[0]["decisions"]["names"] == ["topic", "late", "urgency"]
+        assert records[0]["phase"] == "decisions-verified"
+
+    def test_verify_is_a_no_op_for_every_other_scenario(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, plans, records, _ = _lifecycle(tmp_path)
+        monkeypatch.setattr(
+            runner,
+            "_run_command",
+            lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("no request expected")),
+        )
+        for plan, record in list(zip(plans, records, strict=True))[1:]:
+            runner.verify_decisions(plan, record)
+            assert "decisions" not in record
+
+    def test_verify_fails_closed_and_records_the_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, plans, records, _ = _lifecycle(tmp_path)
+        monkeypatch.setattr(
+            runner,
+            "_run_command",
+            lambda *args, **kwargs: json.dumps(
+                {"error": {"message": "The model does not support the Decisions API"}}
+            ),
+        )
+        with pytest.raises(ManagedInferenceValidationError, match="Decisions API request failed"):
+            runner.verify_decisions(plans[0], records[0])
+        assert "decisions" not in records[0]
+        assert records[0]["failures"][-1]["stage"] == "decisions"
+        assert records[0]["last_failed_phase"] == "decisions"
+
+    def test_run_endpoint_asks_decisions_right_after_systemone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, plans, records, _ = _lifecycle(tmp_path)
+        order: list[str] = []
+        for step in (
+            "ensure_owned_endpoint",
+            "wait_for_ddb_running",
+            "wait_for_kubernetes_ready",
+            "verify_backend_probes",
+            "invoke",
+            "verify_structured_decision",
+            "verify_decisions",
+            "verify_store_reconfigure",
+            "verify_no_container_restarts",
+        ):
+            monkeypatch.setattr(runner, step, lambda plan, record, _step=step: order.append(_step))
+        assert runner.run_endpoint(plans[0], records[0]) is True
+        assert order[order.index("verify_structured_decision") + 1] == "verify_decisions"
+        assert order.index("verify_decisions") < order.index("verify_no_container_restarts")
+
+    def test_incarnation_rotation_drops_decisions_evidence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, plans, records, _ = _lifecycle(tmp_path)
+        record = records[0]
+        record.update(
+            {
+                "cleanup_phase": "absent",
+                "lifecycle_id": LIFECYCLE_ID,
+                "decisions": {"phase": "verified"},
+            }
+        )
+        monkeypatch.setattr(
+            runner, "prove_absence", lambda record: {"stable_absence_observations": 2}
+        )
+        runner._prepare_incarnation_for_resume(plans[0], record)
+        assert "decisions" not in record

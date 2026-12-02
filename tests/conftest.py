@@ -11,6 +11,7 @@ including mock Kubernetes clients, sample manifests, and configuration objects.
 
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from datetime import UTC, datetime
@@ -288,6 +289,28 @@ def _no_leaked_mock_boto3_default_session():
     leaked = boto3.DEFAULT_SESSION
     if leaked is not previous and isinstance(leaked, NonCallableMock):
         boto3.DEFAULT_SESSION = previous
+
+
+# ============================================================================
+# Function-scoped: put back the __main__ module a test replaced
+# ============================================================================
+#
+# Streamlit's script runner, which the dashboard tests drive through
+# ``AppTest``, installs a fake ``__main__`` module whose ``__file__`` is the
+# test's temporary script and never puts the real one back
+# (``streamlit/runtime/scriptrunner/script_runner.py``). A ``spawn`` child
+# process re-imports its parent's ``__main__`` from that file, so a later test
+# on the same worker that starts one (the advisory-lock tests in
+# ``test_managed_config.py``) had its child run the dashboard test's script,
+# fail with ``NameError: name '__args' is not defined``, and time out: an
+# order-dependent failure that surfaced when sharding changed worker
+# composition.
+@pytest.fixture(autouse=True)
+def _main_module_is_restored():
+    previous = sys.modules.get("__main__")
+    yield
+    if previous is not None and sys.modules.get("__main__") is not previous:
+        sys.modules["__main__"] = previous
 
 
 # ============================================================================

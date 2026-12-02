@@ -9,7 +9,7 @@ Pass the result as ``config=`` where the client is created::
 A client created without ``config=`` gets botocore's defaults: 60-second
 connect and read timeouts, and the retry mode and attempt count that
 ``AWS_RETRY_MODE`` and ``AWS_MAX_ATTEMPTS`` or the shared AWS config file set
-(``legacy`` mode with five attempts in all when nothing sets them, ten for
+(``standard`` mode with three attempts in all when nothing sets them, four for
 DynamoDB).
 
 In ``retries``, ``max_attempts`` counts the retries after the first attempt and
@@ -21,7 +21,7 @@ The functions build a new object on every call because botocore edits a
 ``Config``'s ``retries`` dict in place when it creates a client from it: it
 replaces ``max_attempts`` with ``total_max_attempts`` and, when the dict leaves
 out the mode or the attempt count, writes in what it resolved from the
-environment (``legacy`` for a mode nothing sets). A ``Config`` that several
+environment (``standard`` for a mode nothing sets). A ``Config`` that several
 clients share therefore hands the first client's environment to the later
 ones. A module that builds all its clients from one object
 (``_DYNAMODB_CONFIG`` in ``gco/services/template_store.py``) does so only with
@@ -196,15 +196,14 @@ def in_cluster_store_config() -> Config:
     request, and by ``MetricsPublisher`` (``gco/services/metrics_publisher.py``).
     The calls run inside an API request or a queue worker or reconcile pass, or
     beside the services' request handling, where botocore's 60-second timeouts
-    and legacy retries would hold the caller for minutes on an unreachable
-    endpoint (more than ten for DynamoDB, which gets ten attempts in legacy
-    mode): 3-second connect and 10-second read timeouts, and four attempts in
-    standard mode.
+    would hold the caller for minutes on an unreachable endpoint (about four
+    for DynamoDB, which gets four attempts by default): 3-second connect and
+    10-second read timeouts, and four attempts in standard mode.
 
     ``InferenceEndpointStore`` also serves every ``gco inference`` command
     (``InferenceManager._get_store``, ``cli/inference.py``), and the CLI gets
     the same bounds. A command that cannot reach DynamoDB then fails in under
-    20 seconds instead of more than ten minutes, inside the 120 seconds the
+    20 seconds instead of about four minutes, inside the 120 seconds the
     MCP server's inference tools give a ``gco`` command
     (``gco_mcp/cli_runner.py``), and DynamoDB answers each of the store's calls
     (one item, or one ``Scan`` page of at most 1 MB) well inside the read
@@ -228,14 +227,15 @@ def job_queue_consumer_config() -> Config:
     ``lambda/kubectl-applier-simple/manifests/post-helm-sqs-consumer.yaml``):
     one ``ReceiveMessage`` that long-polls for up to 5 seconds
     (``WaitTimeSeconds``), then a ``DeleteMessage`` once the job is applied or
-    recorded. With botocore's defaults (five attempts with 60-second timeouts)
-    one call to an unreachable endpoint outlasted the Job. The read timeout is
-    the long poll plus the 10 seconds the other in-cluster calls get, so an
-    empty poll is answered well before it: a receive that stops waiting before
-    SQS answers leaves any message SQS returned invisible until the visibility
-    timeout ends, and counts that receive toward the dead-letter limit. The
-    3-second connect timeout and four attempts in standard mode let a pod that
-    cannot reach SQS fail in under 20 seconds, and the Job start another.
+    recorded. With botocore's defaults (three attempts with 60-second timeouts)
+    one call to an unreachable endpoint held the pod for three of the Job's
+    five minutes. The read timeout is the long poll plus the 10 seconds the
+    other in-cluster calls get, so an empty poll is answered well before it: a
+    receive that stops waiting before SQS answers leaves any message SQS
+    returned invisible until the visibility timeout ends, and counts that
+    receive toward the dead-letter limit. The 3-second connect timeout and
+    four attempts in standard mode let a pod that cannot reach SQS fail in
+    under 20 seconds, and the Job start another.
     """
     return Config(
         connect_timeout=3,

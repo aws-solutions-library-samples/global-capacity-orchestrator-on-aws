@@ -144,7 +144,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mariadb
-          image: public.ecr.aws/docker/library/mariadb:11.8.9
+          image: public.ecr.aws/docker/library/mariadb:11.8.10
           imagePullPolicy: IfNotPresent
           # Sized for slurmdbd (SchedMD's accounting guidance): a dedicated
           # buffer pool, redo log room for job-step bursts, and a long lock

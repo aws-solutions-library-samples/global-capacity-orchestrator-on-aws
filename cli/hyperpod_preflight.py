@@ -103,7 +103,8 @@ _HYPERPOD_TARGET = "hyperpod-cluster"
 
 #: The public SSM tree of HyperPod node AMIs for EKS orchestration, one leaf per
 #: EKS minor (``.../eks-1.36-amazon-linux-2023/latest/ami-id``). Which minors
-#: appear is what HyperPod supports; the docs page lags the tree.
+#: appear is which ones HyperPod has node AMIs for; neither the tree nor the
+#: docs page says which minors ``CreateCluster`` accepts (see below).
 HYPERPOD_AMI_PARAMETER_ROOT = "/aws/service/sagemaker-hyperpod/ami/x86_64"
 _HYPERPOD_AMI_MINOR = re.compile(r"/eks-(\d+\.\d+)-amazon-linux-(?:2|2023)/latest/ami-id$")
 
@@ -111,11 +112,13 @@ _HYPERPOD_AMI_MINOR = re.compile(r"/eks-(\d+\.\d+)-amazon-linux-(?:2|2023)/lates
 #: accept. The AMI tree above can run ahead of it: on 2026-11-23 the tree carried
 #: ``eks-1.37`` while ``CreateCluster`` refused 1.37 an hour into a deploy
 #: ("Specified EKS cluster version is not supported. Supported versions are
-#: 1.29, ... 1.36"). ``CreateCluster`` has no dry run and no API lists the
-#: minors it accepts, so the preflight fails a minor above this one. Raise it
-#: once a release run (``gco release validate --kubernetes-version <minor>``)
-#: has created a HyperPod cluster at the next minor; the monthly dependency
-#: scan reports when the AMI tree reaches past it.
+#: 1.29, ... 1.36"). So can the HyperPod EKS prerequisites page: on
+#: 2026-12-01 it listed 1.31 through 1.37, and a release run with this pin
+#: raised to 1.37 was refused the same way in us-east-1. ``CreateCluster`` has
+#: no dry run and no API lists the minors it accepts, so the preflight fails a
+#: minor above this one. Raise it once a release run (``gco release validate
+#: --kubernetes-version <minor>``) has created a HyperPod cluster at the next
+#: minor; the monthly dependency scan reports when the AMI tree reaches past it.
 HYPERPOD_CREATE_CLUSTER_NEWEST_K8S = "1.36"
 
 

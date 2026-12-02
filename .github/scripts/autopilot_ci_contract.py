@@ -75,7 +75,7 @@ from gco.bedrock import (  # noqa: E402
 
 #: Companions deliberately pruned from the curated registry; their names
 #: must never reappear anywhere in a generated session config.
-PRUNED_PACKAGES: tuple[str, ...] = ("mcp-server-fetch", "mcp-server-calculator")
+PRUNED_PACKAGES: tuple[str, ...] = ("mcp-server-fetch", "mcp-server-calculator", "mcp-deepwiki")
 _ENGINE_CHOICES = tuple(engine.value for engine in AutopilotEngine)
 
 #: Dry-run plan fields that must be populated for the selected engine and
@@ -94,6 +94,11 @@ _PLAN_GENERATED_CONFIG_FIELDS: dict[str, AutopilotEngine] = {
 
 #: Permission floor the generated OpenCode config must carry.
 OPENCODE_PERMISSION_FLOOR: dict[str, str] = {"edit": "ask", "bash": "ask"}
+
+
+def remote_companions() -> dict[str, str]:
+    """Return each remote companion's name and its Streamable HTTP URL."""
+    return {companion.name: companion.url for companion in COMPANION_MCP_SERVERS if companion.url}
 
 
 def expected_servers(include_companions: bool = True) -> list[str]:
@@ -122,9 +127,16 @@ def _verify_server_mapping(
         extra = sorted(set(actual) - set(expected))
         problems.append(f"server set mismatch: missing={missing} unexpected={extra}")
 
+    remote = remote_companions()
     for name, entry in sorted(servers.items()):
         if not isinstance(entry, dict):
             problems.append(f"{name}: entry must be a mapping, got {entry!r}")
+            continue
+        if name in remote:
+            if entry.get("url") != remote[name]:
+                problems.append(f"{name}: url must be {remote[name]!r}, got {entry.get('url')!r}")
+            if "command" in entry:
+                problems.append(f"{name}: a remote companion must not carry a launch command")
             continue
         command = entry.get("command")
         if not isinstance(command, str) or not command:
@@ -261,6 +273,12 @@ def _normalize_opencode_servers(servers: Any) -> Any:
             normalized[name] = entry
             continue
         projected: dict[str, Any] = {}
+        if "url" in entry:
+            projected["url"] = entry["url"]
+            if "command" in entry:
+                projected["command"] = entry["command"]
+            normalized[name] = projected
+            continue
         argv = entry.get("command")
         if isinstance(argv, list) and argv and all(isinstance(item, str) for item in argv):
             projected["command"] = argv[0]
@@ -368,11 +386,13 @@ def verify_opencode_config(  # noqa: C901 - predates the complexity limit
         )
     )
     if isinstance(servers, dict):
+        remote = remote_companions()
         for name, entry in sorted(servers.items()):
             if not isinstance(entry, dict):
                 continue
-            if entry.get("type") != "local":
-                problems.append(f"{name}: OpenCode MCP server type must be 'local'")
+            expected_type = "remote" if name in remote else "local"
+            if entry.get("type") != expected_type:
+                problems.append(f"{name}: OpenCode MCP server type must be {expected_type!r}")
             if entry.get("enabled") is not True:
                 problems.append(f"{name}: OpenCode MCP server must be enabled")
             if entry.get("timeout") != OPENCODE_MCP_TIMEOUT_MS:

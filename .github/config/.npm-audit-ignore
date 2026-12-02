@@ -23,34 +23,4 @@
 # Format (exactly five pipe-delimited fields):
 #   package-dir|package|advisory|node-path|exp:YYYY-MM-DD
 # =============================================================================
-
-# GHSA-g3hv-75wg-m249 (CVE-2026-118764, moderate): minimatch denial of
-# service through globparts amplification, published 2026-10-30 23:09 UTC and
-# fixed in 11.0.1 (no fix on the 10.x line).
-#
-# The one reported copy is minimatch 10.2.6, which aws-cdk-lib 2.275.0 bundles
-# inside its published tarball. The root graph reaches aws-cdk-lib only
-# through cdk-dia, the infrastructure diagram generator. A bundled copy is out
-# of reach of `npm audit fix` and `overrides`, Dependabot's security update
-# fails on it for the same reason, and the only "fix" npm offers is a
-# downgrade of cdk-dia to 0.11.0, which predates the aws-cdk-lib dependency
-# and does not render this repository's stacks.
-#
-# Not clearable by a pin bump: re-checked 2026-11-01 by reading the
-# package.json files inside the published aws-cdk-lib 2.275.0 tarball (the
-# newest release, 2026-10-26, and the one this repository's lock now
-# resolves). It moved its bundled minimatch from 10.2.5 to 10.2.6, still on
-# the unfixed 10.x line, and its bundled brace-expansion from 5.0.9 to 5.0.12,
-# which retired the GHSA-6j4f-fj2g-mc7p, GHSA-q2hr-2g5m-vwhr and
-# GHSA-qhr7-859c-m2p7 entries this file used to carry.
-#
-# Low risk: cdk-dia's runtime code never loads aws-cdk-lib. It matches the
-# construct names in the synthesized cdk.out/tree.json as strings, and its only
-# import of the library is a TypeScript type declaration. Diagram generation is
-# contributor/CI tooling that never runs in a deployed service, and the impact
-# is availability only.
-#
-# Remove this entry and refresh package-lock.json as soon as an aws-cdk-lib
-# release bundles minimatch >= 11.0.1.
-# Advisory: https://github.com/advisories/GHSA-g3hv-75wg-m249
-.|minimatch|GHSA-g3hv-75wg-m249|node_modules/aws-cdk-lib/node_modules/minimatch|exp:2026-12-29
+# (no active suppressions)

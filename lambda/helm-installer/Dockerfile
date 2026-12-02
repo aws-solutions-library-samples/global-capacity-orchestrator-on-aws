@@ -21,7 +21,7 @@ WORKDIR ${LAMBDA_TASK_ROOT}
 # run. DNF_SECURITY_EPOCH busts the CI layer cache so a freshly-published patch
 # isn't masked by a stale cached upgrade layer; bump the date when a new fix
 # needs pulling.
-ARG DNF_SECURITY_EPOCH=2026-10-25
+ARG DNF_SECURITY_EPOCH=2026-12-01
 # hadolint ignore=DL3041
 RUN echo "dnf security epoch ${DNF_SECURITY_EPOCH}" \
     && dnf upgrade -y --releasever=latest \
@@ -34,8 +34,8 @@ RUN echo "dnf security epoch ${DNF_SECURITY_EPOCH}" \
 RUN dnf install -y tar gzip \
     && curl --fail --show-error --location --retry 3 \
         --output /tmp/helm.tar.gz \
-        https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz \
-    && echo "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm.tar.gz" \
+        https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz \
+    && echo "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz" \
         | sha256sum -c - \
     && mkdir -p /tmp/helm-install \
     && tar -xzf /tmp/helm.tar.gz -C /tmp/helm-install \
@@ -50,8 +50,8 @@ RUN dnf install -y tar gzip \
 # the exact release binary against a non-overridable trust anchor.
 RUN curl --fail --show-error --location --retry 3 \
         --output /tmp/kubectl \
-        "https://dl.k8s.io/release/v1.37.2/bin/linux/amd64/kubectl" \
-    && echo "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4  /tmp/kubectl" \
+        "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" \
+    && echo "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  /tmp/kubectl" \
         | sha256sum -c - \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
     && rm -f /tmp/kubectl \
@@ -103,6 +103,18 @@ COPY charts.yaml .
 # needed nor possible.
 RUN python -m compileall -q "${LAMBDA_TASK_ROOT}"
 ENV PYTHONDONTWRITEBYTECODE=1
+
+# Bake the CRD files the installer applies (handler.ALL_PINNED_CRD_BUNDLES)
+# into the image, so the installer downloads none of them at run time. The
+# handler's bake_crd_bundles downloads each pinned file, retrying a failed
+# download, runs the checks the installer runs on it (size, SHA-256, objects,
+# version marker) and writes it, mode 0644, as
+# ${GCO_CRD_BUNDLE_DIR}/<bundle name>.yaml. With GCO_CRD_BUNDLE_DIR set, the
+# installer reads the files from there, checks them again, and fails when one
+# is missing instead of downloading it. The pins live only in handler.py, the
+# input of this layer and of the CDK asset hash.
+ENV GCO_CRD_BUNDLE_DIR=/opt/gco-crds
+RUN python -c 'import logging, os; logging.basicConfig(format="%(message)s"); import handler; handler.bake_crd_bundles(os.environ["GCO_CRD_BUNDLE_DIR"])'
 
 # Lambda normally supplies a least-privileged runtime user; declare one
 # explicitly so the image remains non-root in generic container runtimes too

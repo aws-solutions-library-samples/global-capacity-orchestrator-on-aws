@@ -131,8 +131,8 @@ class InferenceEndpointStore:
     (``InferenceManager._get_store``, ``cli/inference.py``). Each store builds
     its client with a new :func:`gco.aws_client_config.in_cluster_store_config`,
     the CLI's included. With botocore's defaults a call to an unreachable
-    DynamoDB took more than ten minutes to fail (ten attempts in legacy mode,
-    each with a 60-second timeout), longer than the 120 seconds the MCP
+    DynamoDB takes about four minutes to fail (four attempts, each with a
+    60-second timeout), longer than the 120 seconds the MCP
     server's inference tools give a ``gco`` command; with the setting it fails
     in under 20 seconds. In exchange the retry settings of the CLI user's
     environment do not reach this client; the setting's docstring has the

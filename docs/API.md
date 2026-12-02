@@ -753,7 +753,7 @@ gco jobs get training-job -r us-west-2 -n ml-jobs
     "parallelism": 1,
     "completions": 1,
     "backoffLimit": 6,
-    "template": {"spec": {"containers": [{"name": "main", "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"}], "initContainers": []}}
+    "template": {"spec": {"containers": [{"name": "main", "image": "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime"}], "initContainers": []}}
   },
   "status": {
     "active": 1,
@@ -1159,7 +1159,7 @@ gco jobs pods training-job -n ml-jobs -r us-west-2
       },
       "spec": {
         "nodeName": "ip-10-0-1-100.ec2.internal",
-        "containers": [{"name": "main", "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"}],
+        "containers": [{"name": "main", "image": "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime"}],
         "initContainers": []
       },
       "status": {
@@ -1172,7 +1172,7 @@ gco jobs pods training-job -n ml-jobs -r us-west-2
             "name": "main",
             "ready": true,
             "restartCount": 0,
-            "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime",
+            "image": "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime",
             "state": "running",
             "startedAt": "2024-01-15T10:00:10+00:00",
             "lastState": null
@@ -1260,7 +1260,7 @@ container reports neither `startedAt` nor `finishedAt`.
   "name": "main",
   "ready": false,
   "restartCount": 0,
-  "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime",
+  "image": "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime",
   "state": "terminated",
   "exitCode": 1,
   "reason": "Error",
@@ -1487,7 +1487,7 @@ gco queue submit job.yaml -r us-east-1 --max-spot-price 0.50 --spot-instance-typ
     "spec": {
       "template": {
         "spec": {
-          "containers": [{"name": "train", "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"}],
+          "containers": [{"name": "train", "image": "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime"}],
           "restartPolicy": "Never"
         }
       }
@@ -1878,7 +1878,7 @@ gco slurm backends -r us-east-1
       "cluster_arn": "arn:aws:pcs:us-east-1:123456789012:cluster/pcs_0123456789abcdef",
       "status": "ACTIVE",
       "size": "SMALL",
-      "slurm_version": "25.11",
+      "slurm_version": "26.05",
       "rest_mode": "STANDARD",
       "accounting_mode": "STANDARD",
       "controller": "10.0.1.5:6817",
@@ -1999,6 +1999,7 @@ DELETE /api/v1/slurm/jobs/{job_id}?signal=SIGTERM
 The queue is slurmctld's live view: pending and running jobs plus jobs finished within `MinJobAge` (anything older is in [accounting](#accounting-history)).
 Each job summary carries `job_id`, `name`, `user`, `account`, `partition`, `state` (a list, as Slurm reports flags such as `["PENDING", "COMPLETING"]`), `state_reason`, `nodes`, `node_count`, `cpus`, `tres_requested`/`tres_allocated`, epoch `submit_time`/`start_time`/`end_time`, `time_limit_minutes`, `exit_code`, `comment`, `working_directory`, `standard_output` and `standard_error`.
 `GET /api/v1/slurm/jobs/{job_id}` returns one job under `job` with `source: slurmctld`; once slurmctld has forgotten a finished job (`MinJobAge`, ten minutes) the same summary comes from the accounting record with `source: slurmdbd` and the expanded output paths, so `gco slurm job` and `gco slurm output` keep working for finished jobs; `404` only when neither daemon knows the id.
+On a cluster without accounting slurmctld is the only record, so a job it has forgotten is a `404` whose detail says the cluster runs without accounting.
 `DELETE` cancels (`scancel`), optionally with a named signal, and answers `{"job_id": 42, "cancelled": true}`.
 
 **CLI:**
@@ -2018,7 +2019,8 @@ GET /api/v1/slurm/accounting/jobs?start=2026-10-01T00:00:00&end=now&user=slurm&p
 The `sacct` equivalent, answered by slurmdbd (enabled by default with `helm.slurm.accounting`).
 Every filter is optional; `start`/`end` take Slurm's time forms.
 Each row carries `job_id`, `name`, `user`, `account`, `partition`, `cluster`, `state`, `state_reason`, `nodes`, epoch `submit_time`/`start_time`/`end_time`, `elapsed_seconds`, `time_limit_minutes`, `exit_code`, `tres_allocated` and the `comment` the submit stamped (`gco:<caller> ...`).
-With accounting disabled slurmrestd's "unable to contact slurmdbd" surfaces as `502`.
+With accounting disabled slurmrestd serves no `/slurmdb/` paths (the Slinky operator starts it with only `openapi/slurmctld`), and the route answers `404` with a detail that names the setting to turn on (`helm.slurm.accounting.enabled` or `pcs.managed.accounting.enabled`).
+With accounting on but slurmdbd unreachable, slurmrestd's "unable to contact slurmdbd" surfaces as `502`.
 
 **CLI:**
 
@@ -2065,7 +2067,7 @@ POST /api/v1/templates
 gco templates create job.yaml --name gpu-training-template -d "GPU training template"
 
 # With default parameters
-gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime -p gpus=4
+gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime -p gpus=4
 ```
 
 **Request Body:**
@@ -2094,7 +2096,7 @@ gco templates create job.yaml -n my-template -p image=pytorch/pytorch:2.13.0-cud
     }
   },
   "parameters": {
-    "image": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime",
+    "image": "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime",
     "gpu_count": "1"
   }
 }
@@ -2416,6 +2418,7 @@ the allowlist are rejected before any upstream connection is made.
 | `v1/models` and `v1/models/{model}` | `v1/models`, `v1/models/my-llm` |
 | `v1/chat/completions`, `v1/completions`, `v1/embeddings`, `v1/responses` | OpenAI-compatible generation calls |
 | `v1/systemone` (`POST`) | vLLM's structured decisions API (v0.32.0+); see [INFERENCE.md → Structured decisions](INFERENCE.md#structured-decisions-v1systemone) |
+| `v1/decisions` (`POST`) | vLLM's implementation of OpenAI's Decisions API (v0.33.0+); see [INFERENCE.md → The OpenAI Decisions API](INFERENCE.md#the-openai-decisions-api-v1decisions) |
 | `generate` (`POST`) | SGLang's native generation API; streaming is the `stream` body flag on the same path |
 | `server_info` (`GET`/`HEAD`) | SGLang's read-only identity document — the launcher arguments the running server resolved, which is how `gco inference models` reads the exact `model_path` and `revision` |
 | `v2/models/...` with optional `config`, `infer`, `ready`, `stats` | `v2/models/my-llm/infer` (Triton) |
@@ -2836,7 +2839,7 @@ awscurl --service execute-api --region "$API_REGION" \
           "spec": {
             "containers": [{
               "name": "main",
-              "image": "python:3.14.9-slim",
+              "image": "python:3.14.10-slim",
               "command": ["python", "-c", "print(\"Hello World\")"]
             }],
             "restartPolicy": "Never"
@@ -2897,7 +2900,7 @@ awscurl --service execute-api --region "$API_REGION" \
         }
       }
     },
-    "parameters": {"image": "python:3.14.9-slim"}
+    "parameters": {"image": "python:3.14.10-slim"}
   }'
 
 # Create job from template

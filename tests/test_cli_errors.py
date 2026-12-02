@@ -260,10 +260,20 @@ def test_the_console_script_is_cli_main_main() -> None:
 def test_a_real_command_raises_it_under_cli_runner(manifest: Path, mode: list[str]) -> None:
     from cli.main import cli
 
-    result = CliRunner().invoke(cli, [*mode, *_gate_argv(manifest)])
+    shown: list[GCOError] = []
+    real_show = GCOError.show
+
+    def spy(self: GCOError, file: Any = None) -> None:
+        shown.append(self)
+        real_show(self, file)
+
+    # Click shows the error after leaving its ``except`` block (from 8.5.1),
+    # so the SystemExit no longer names it; the spy sees Click show it.
+    with patch.object(GCOError, "show", spy):
+        result = CliRunner().invoke(cli, [*mode, *_gate_argv(manifest)])
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", f"✗ {GATE_MESSAGE}\n")
     assert isinstance(result.exception, SystemExit)
-    assert isinstance(result.exception.__context__, GCOError)
+    assert [error.message for error in shown] == [GATE_MESSAGE]
 
 
 @pytest.mark.parametrize("mode", OUTPUT_MODES[:2], ids=["table", "json"])
@@ -311,6 +321,50 @@ class TestErrorMessages:
     def test_printed_only(self) -> None:
         result, formatter = self._run(raise_after=False)
         assert error_messages(result, formatter) == ["printed first"]
+        assert error_messages(result) == []
+
+    def test_a_raised_message_with_line_breaks_is_read_whole(self) -> None:
+        @click.command()
+        def command() -> None:
+            raise GCOError("first line\nsecond line")
+
+        result = CliRunner().invoke(command, [])
+        assert result.stderr == "✗ first line\nsecond line\n"
+        assert error_messages(result) == ["first line\nsecond line"]
+
+    def test_a_handler_that_shows_the_error_and_exits_is_read(self) -> None:
+        @click.command()
+        def command() -> None:
+            try:
+                raise GCOError("shown by the handler")
+            except GCOError as error:
+                error.show()
+                sys.exit(1)
+
+        result = CliRunner().invoke(command, [])
+        assert isinstance(result.exception, SystemExit)
+        assert isinstance(result.exception.__context__, GCOError)
+        assert error_messages(result) == ["shown by the handler"]
+
+    def test_an_error_line_printed_before_exiting_is_not_a_raised_error(self) -> None:
+        """Only an error Click showed counts: the same bytes printed by hand do not."""
+
+        @click.command()
+        def command() -> None:
+            print_error_line("printed, not raised")
+            sys.exit(1)
+
+        result = CliRunner().invoke(command, [])
+        assert result.stderr == "✗ printed, not raised\n"
+        assert error_messages(result) == []
+
+    def test_a_run_that_succeeds_reports_no_raised_error(self) -> None:
+        @click.command()
+        def command() -> None:
+            print_error_line("printed, then the command succeeded")
+
+        result = CliRunner().invoke(command, [])
+        assert result.exit_code == 0
         assert error_messages(result) == []
 
     def test_a_raised_error_a_handler_swallowed_fails_the_check(self) -> None:

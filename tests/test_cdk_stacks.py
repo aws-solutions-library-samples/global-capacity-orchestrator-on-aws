@@ -17,6 +17,11 @@ after refactors without needing a real AWS environment.
 """
 
 import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import aws_cdk as cdk
 import pytest
@@ -24,6 +29,41 @@ from aws_cdk import assertions
 from aws_cdk import aws_lambda as lambda_
 
 from gco.stacks.constants import LAMBDA_NODEJS_RUNTIME
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_jsii_has_tested_the_pinned_node_major() -> None:
+    """jsii runs every Python synth in a Node child process, which prints
+    "This software has not been tested with node vX" (or an end-of-life
+    notice) on stderr when its ``@jsii/check-node`` table does not list the
+    Node line as tested. A Node major that moves ahead of the locked jsii
+    would print it on every synth, for every user. Runs under the ``.nvmrc``
+    major only, which is what CI's ``node-version-file`` installs."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not on PATH")
+    version = subprocess.run(
+        [node, "--version"], capture_output=True, text=True, timeout=30, check=True
+    ).stdout.strip()
+    pinned = (ROOT / ".nvmrc").read_text(encoding="utf-8").strip()
+    if version.removeprefix("v").split(".")[0] != pinned.removeprefix("v").split(".")[0]:
+        pytest.skip(f"node {version} on PATH is not the .nvmrc major {pinned}")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("JSII_SILENCE")}
+    result = subprocess.run(
+        [sys.executable, "-c", "import aws_cdk; aws_cdk.App().synth()"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=300,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    for notice in ("has not been tested with node", "end-of-life"):
+        assert notice not in result.stderr, (
+            f"jsii warns under node {version}; move the Node major only with a jsii "
+            f"that lists it (docs/MAINTENANCE.md):\n{result.stderr}"
+        )
 
 
 def _methods_for_child_resource(

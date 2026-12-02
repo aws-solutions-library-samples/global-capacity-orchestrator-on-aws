@@ -59,7 +59,9 @@ make_fakes() {
     # the GitHub API helper's `-D FILE` header dump, from which it reads the
     # status and quota). FAKE_NETWORK=down fails every request.
     # FAKE_COMPANIONS=unhealthy answers deprecated/yanked for packages the
-    # catalog does not know; =missing 404s. FAKE_GITHUB=ratelimit exhausts the
+    # catalog does not know; =missing 404s. FAKE_REMOTE_COMPANION=gone 404s the
+    # remote companion endpoint, =dns fails its lookup, =down refuses the
+    # connection. FAKE_GITHUB=ratelimit exhausts the
     # api.github.com quota for every caller; =refuse-token answers 403 with
     # quota left to *authenticated* api.github.com calls only, the way an
     # organisation that blocks the GitHub Actions app does.
@@ -113,6 +115,18 @@ github_gate() {
 }
 [ "${FAKE_NETWORK:-up}" = "down" ] && unreachable
 case "$url" in
+    https://mcp.example.test/mcp)
+        # A remote companion: curl -sS exits 0 with any HTTP status, and
+        # MCP servers answer a plain GET with 405.
+        case "${FAKE_REMOTE_COMPANION:-up}" in
+            gone) code=404 ;;
+            dns) printf '000'; exit 6 ;;
+            down) printf '000'; exit 7 ;;
+            *) code=405 ;;
+        esac
+        [ -n "$write_out" ] && printf '%s' "$code"
+        exit 0
+        ;;
     *pypi.org/pypi/*/json)
         pkg="${url#*pypi.org/pypi/}"; pkg="${pkg%/json}"
         known="$(catalog_get pypi "$pkg")"
@@ -171,7 +185,13 @@ case "$url" in
         reply 200 "{\"v${major}\": {\"lts\": \"2020-10-01\", \"end\": \"2999-04-30\"}, \"v9999\": {\"lts\": \"2999-01-01\"}, \"v1\": {\"lts\": \"2010-01-01\", \"end\": \"2011-01-01\"}}"
         ;;
     *nodejs.org/dist/index.json)
-        reply 200 "[{\"version\": \"$(answer node dist v24.0.0)\"}, {\"version\": \"v1.0.0\"}]"
+        # Newest first, as upstream. Under drift the pinned major also has a
+        # newer patch: the Dockerfile.dev check reports it as the pin's line.
+        # FAKE_NODE_LINE=current keeps the pinned major at the pin: a newer
+        # LTS major with nothing newer in the pin's own line.
+        line="$(catalog_get node dist)"
+        [ "${FAKE_DRIFT:-0}" = "1" ] && [ -n "$line" ] && [ "${FAKE_NODE_LINE:-newer}" != "current" ] && line="$(bump_last "$line")"
+        reply 200 "[{\"version\": \"$(answer node dist v24.0.0)\"}, {\"version\": \"${line:-v24.0.0}\"}, {\"version\": \"v1.0.0\"}]"
         ;;
     *dl.k8s.io/release/stable-*.txt)
         minor="${url#*stable-}"; minor="${minor%.txt}"
@@ -209,6 +229,7 @@ case "$url" in
             fi
         done < <(catalog_values pcs-slurm supported | sort -V)
         [ "${FAKE_DRIFT:-0}" = "1" ] && supported="<tr><td>$(bump "$newest")</td><td>1/1/2026</td><td>6/1/2026</td><td>12/31/2999</td><td>1.0.0-1</td><td>aws-pcs-sample_ami-al2023-x86_64</td></tr>${supported}"
+        [ "${FAKE_PCS_SLURM:-ok}" = "expiring" ] && supported="${supported}<tr><td>20.99</td><td>1/1/2020</td><td>6/1/2020</td><td>${soon}</td><td>1.0.0-1</td><td>aws-pcs-sample_ami-al2023-x86_64</td></tr>"
         reply 200 "<html><body><h2>Supported Slurm versions in AWS PCS</h2><table><tr><th>Slurm version</th><th>SchedMD release date</th><th>AWS PCS release date</th><th>AWS PCS EOL date</th><th>Minimum compatible AWS PCS agent version</th><th>Supported AWS PCS sample AMIs</th></tr>${supported}</table><h2>Unsupported Slurm versions in AWS PCS</h2><table><tr><th>Slurm version</th><th>SchedMD release date</th><th>AWS PCS release date</th><th>AWS PCS EOL date</th></tr>${unsupported}</table></body></html>"
         ;;
     *raw.githubusercontent.com/aws/sagemaker-hyperpod-cli/*/helm_chart/*)
@@ -686,6 +707,11 @@ case "${1:-}" in
                 # is a broken interpreter, the one way that filter can fail.
                 [ "${FAKE_PIP_FILTER:-ok}" = "fail" ] && exit 1
                 ;;
+            *"ECR_LIBRARY = 'docker/library/'"*)
+                # merge_image_spellings; FAKE_MERGE_SPELLINGS=fail is that
+                # inline script failing.
+                [ "${FAKE_MERGE_SPELLINGS:-ok}" = "fail" ] && exit 1
+                ;;
             *"from aws_cdk import aws_lambda"*)
                 case "${2:-}" in
                     *PYTHON_*) answer cdk-enum LAMBDA_PYTHON_RUNTIME; echo ;;
@@ -720,6 +746,7 @@ build_catalog() {
                     BUILDX_VERSION) echo "github-release|docker/buildx|$value" ;;
                     UV_VERSION) echo "github-release|astral-sh/uv|$value" ;;
                     SESSION_MANAGER_PLUGIN_VERSION) echo "github-release|aws/session-manager-plugin|$value" ;;
+                    PIP_VERSION) echo "pypi|pip|$value" ;;
                 esac
             done
             echo "npm|@anthropic-ai/claude-code|$(extract_claude_code_pin cli/autopilot.py)"
@@ -971,7 +998,7 @@ PY
     # The TLS sidecar's image, split across two literals as the real constant
     # is; the Slurm smoke Job below carries its Docker Hub copy.
     printf 'ENDPOINT_TLS_PROXY_IMAGE = (\n    "public.ecr.aws/docker/library/python:3.14.9-slim@"\n    "sha256:%s"\n)\n' "$DIGEST_A" > "$root/gco/services/inference_monitor_tls.py"
-    printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\n' > "$root/gco/slurm_config.py"
+    printf 'SLURM_IMAGE_TAG = "26.05.5-ubuntu24.04"\nSLURM_API_VERSION = "v0.0.45"\n' > "$root/gco/slurm_config.py"
     # The AWS PCS pins the scan reads without importing: the lifecycle
     # scripts beside CDK code, the annotated tuple and nested default, and
     # the lookup Lambda's name patterns.
@@ -1087,6 +1114,7 @@ OPENCODE_VERSION = "1.18.31"
 COMPANION_MCP_SERVERS = (
     CompanionServer(name="aws-docs", registry="pypi", package="awslabs.aws-documentation-mcp-server", command="uvx"),
     CompanionServer(name="memory", registry="npm", package="@modelcontextprotocol/server-memory", command="npx"),
+    CompanionServer(name="wiki", url="https://mcp.example.test/mcp"),
 )
 PY
     cat > "$root/Dockerfile.dev" <<EOF
@@ -1344,8 +1372,19 @@ findings_path() {
     [[ "$output" == *"  - SAMPLE_NAME_PATTERN: al2023 -> al2024 (newer sample AMI base)"* ]]
     [[ "$output" == *"PCS Slurm versions:       1"* ]]
     [[ "$output" == *"PCS scripts and AMIs:     5"* ]]
-    [[ "$output" == *"  - NODE_VERSION: v24.21.0 -> v25.21.0"* ]]
+    # The newest LTS major and the pinned major's own newest release.
+    [[ "$output" == *"  - NODE_VERSION: v24.21.0 -> v25.21.0 (newest in its line: v24.21.1)"* ]]
+    grep -qF -- '| `NODE_VERSION` | v24.21.0 | v25.21.0 | v24.21.1 |' "$(report_path)"
+    grep -qF -- '| `UV_VERSION` | 0.12.11 | 1.12.11 | — |' "$(report_path)"
     [[ "$output" == *"  - UV_VERSION: 0.12.11 -> 1.12.11"* ]]
+    # The smoke Job's Docker Hub python and the TLS sidecar's ECR Public copy
+    # are looked up in their own registries and reported as one image, with
+    # the newest tag in the pin's own 3.14 line beside the newest overall.
+    [[ "$output" == *"  - docker.io/library/python:3.14.9-slim -> 4.14.9-slim (newest in its line: 3.14.10-slim)"* ]]
+    grep -qF -- "| docker.io/library/python, public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim | 3.14.10-slim |" "$(report_path)"
+    [ "$(grep -cF -- "| public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim |" "$(report_path)")" = "0" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Docker Images") | .findings[] | select(.current == "3.14.9-slim") | "\(.image) \(.latest) \(.latest_in_line) \(.spellings | join(","))"' "$(findings_path)")" = "docker.io/library/python 4.14.9-slim 3.14.10-slim docker.io/library/python,public.ecr.aws/docker/library/python" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Dockerfile.dev Pins") | .findings[] | select(.pin == "NODE_VERSION") | .latest_in_line' "$(findings_path)")" = "v24.21.1" ]
     [[ "$output" == *"  - SESSION_MANAGER_PLUGIN_VERSION: 1.2.896.0 -> 2.2.896.0"* ]]
     [[ "$output" == *"  - CLAUDE_CODE_VERSION: 2.1.252 -> 3.1.252"* ]]
     [[ "$output" == *"  - CODEX_VERSION: 0.152.0 -> 1.152.0"* ]]
@@ -1404,7 +1443,14 @@ findings_path() {
     grep -qF -- "| [PCS Slurm Versions](#pcs-slurm-versions) | 1 update(s) | act soon |" "$report"
     grep -qF -- "| 2.27 | GET /api/v1/nodes | response field nodes[].gpuInfo.gpuType missing | update cli/capacity/runai.py and gco/config/runai_api_contract.json |" "$report"
     grep -qF -- "| [NVIDIA Run:ai API](#nvidia-runai-api) | 1 update(s) | act soon |" "$report"
-    grep -qF -- "| PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py) | 25.11, 26.05 | 27.05 supported (EOL 2999-12-31) | add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.44 |" "$report"
+    # The OpenAPI version in the add row is the tree's SLURM_API_VERSION.
+    grep -qF -- "| PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py) | 25.11, 26.05 | 27.05 supported (EOL 2999-12-31) | add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.45 |" "$report"
+    # The runtime enum rows say the series moves with its copies, and with
+    # the new series' enum already offered the Python Release section stops
+    # saying to wait for it (the 2026-11-30 report still did).
+    grep -qF -- "lint:pins:consistency\` fails a pull request that moves" "$report"
+    grep -qF -- "already exposes \`Runtime.PYTHON_4_14\`" "$report"
+    ! grep -qF -- "wait for the" "$report"
     grep -qF -- "| PCS_MOUNT_EFS_SCRIPT (gco/stacks/pcs_cluster.py) | mount-efs-v1.0.0.sh | mount-efs-v1.0.1.sh |" "$report"
     grep -qF -- "| DLAMI_SSM_PARAMETER (lambda/pcs-lookup/handler.py) | dlami-base-ubuntu2404 | dlami-base-ubuntu2405 (newer PCS-ready DLAMI base) |" "$report"
     grep -qF -- "| \`.\` | aws-cdk | 2.1140.0 | 3.1140.0 | [npm](https://www.npmjs.com/package/aws-cdk) |" "$report"
@@ -1713,6 +1759,38 @@ STUB
     [ "$status" -eq 0 ]
     [[ "$output" == *"  - companion memory: missing"* ]]
     [[ "$output" == *"  - companion aws-docs: missing"* ]]
+    # A remote companion that is gone or whose host no longer resolves is
+    # drift too; its healthy 405 answer above reported nothing.
+    run_scan "$root" FAKE_REMOTE_COMPANION=gone
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - companion wiki: gone: HTTP 404"* ]]
+    grep -qF -- "| companion wiki (remote) | \`launch-time (unpinned)\` | gone: HTTP 404 |" "$(report_path)"
+    run_scan "$root" FAKE_REMOTE_COMPANION=dns
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - companion wiki: unreachable: DNS lookup failed"* ]]
+}
+
+@test "an image merge that fails keeps one row per lookup, and a Node.js pin current in its line drops the line column" {
+    local root="$BATS_TEST_TMPDIR/checkout"
+    make_consistent_checkout "$root"
+    build_catalog "$root"
+
+    # The per-image merge failing leaves the scan incomplete but reports each
+    # lookup's row as it came: the ECR Public spelling keeps a row of its own.
+    run_scan "$root" FAKE_DRIFT=1 FAKE_MERGE_SPELLINGS=fail
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Could not merge the image sweep's rows by image."* ]]
+    grep -qF -- "| public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim |" "$(report_path)"
+
+    # A newer LTS major, while the pinned v24.21.0 is the newest v24 release:
+    # no line to report, so the Dockerfile.dev table has no line column.
+    build_catalog "$root"
+    run_scan "$root" FAKE_DRIFT=1 FAKE_NODE_LINE=current
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - NODE_VERSION: v24.21.0 -> v25.21.0"* ]]
+    [[ "$output" != *"NODE_VERSION: v24.21.0 -> v25.21.0 (newest in its line"* ]]
+    grep -qxF -- '| `NODE_VERSION` | v24.21.0 | v25.21.0 |' "$(report_path)"
+    grep -qxF -- '| `UV_VERSION` | 0.12.11 | 1.12.11 |' "$(report_path)"
 }
 
 @test "pre-commit revisions that are not semver are handled: full SHAs pass, mutable refs and other hosts are incomplete" {
@@ -1835,6 +1913,8 @@ YAML
     make_consistent_checkout "$root"
     sed -i.bak 's/^ARG APT_SECURITY_EPOCH=.*/ARG APT_SECURITY_EPOCH=2020-01-01/' "$root/Dockerfile.dev"
     printf 'FROM python:3.14.9-slim AS builder\nARG APT_SECURITY_EPOCH=2020-01-02\n' > "$root/Dockerfile.dashboard"
+    mkdir -p "$root/lambda/tls-certificate-manager"
+    printf 'FROM public.ecr.aws/lambda/python:3.14\nARG DNF_SECURITY_EPOCH=2020-01-03\n' > "$root/lambda/tls-certificate-manager/Dockerfile"
     printf 'CVE-2026-0002 exp:%s justification\n' "$(date +%Y-%m-%d)" > "$root/.github/config/.trivyignore"
     printf 'boto3==1.39.0\nruff==0.16.5\n' > "$root/requirements-lock.txt"
     rm -f "$root"/*.bak
@@ -1844,6 +1924,7 @@ YAML
     [ "$status" -eq 0 ]
     [[ "$output" == *"  - Dockerfile.dev (APT_SECURITY_EPOCH): 2020-01-01 ("*" days old)"* ]]
     [[ "$output" == *"  - Dockerfile.dashboard (APT_SECURITY_EPOCH): 2020-01-02 ("*" days old)"* ]]
+    [[ "$output" == *"  - lambda/tls-certificate-manager/Dockerfile (DNF_SECURITY_EPOCH): 2020-01-03 ("*" days old)"* ]]
     [[ "$output" == *"  - .trivyignore: CVE-2026-0002 expires "*" (0 days)"* ]]
     [[ "$output" == *"  - direct dep version mismatch: boto3==1.40.0 (lock has 1.39.0)"* ]]
     local report
@@ -2083,6 +2164,14 @@ YAML
     grep -qF -- " (30 days) | move the default to 26.05 |" "$(report_path)"
     grep -qF -- "slurmrestd OpenAPI plugin version every GCO" "$(report_path)"
 
+    # A supported version the tuple lacks whose EOL is inside the window is
+    # not suggested: the 2026-11-30 scan suggested adding 25.05 on its EOL day.
+    run_scan "$root" FAKE_PCS_SLURM=expiring
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  PCS_SUPPORTED_SLURM_VERSIONS: 20.99 is supported upstream but not suggested: EOL "*" (30 days, within 180)"* ]]
+    [[ "$output" != *"20.99 is supported upstream (EOL"* ]]
+    [[ "$output" == *"PCS Slurm versions:       0"* ]]
+    grep -qx 'scan_complete=true' "$GITHUB_OUTPUT"
     # A listed version the guide has retired (the fixture's oldest, which is
     # also the default) is a remove-and-move row.
     run_scan "$root" FAKE_PCS_SLURM=unsupported
@@ -2363,6 +2452,12 @@ PY
     run_scan "$root" FAKE_COMPANIONS=unreachable
     [ "$status" -eq 0 ]
     [[ "$output" == *"Registry lookup failed for awslabs.aws-documentation-mcp-server (pypi); companion liveness incomplete."* ]]
+    [[ "$output" == *"GCO autopilot pins:       (skipped)"* ]]
+    grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
+    # A remote companion endpoint the network cannot reach is a skip too.
+    run_scan "$root" FAKE_REMOTE_COMPANION=down
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Endpoint probe failed for https://mcp.example.test/mcp; companion liveness incomplete."* ]]
     [[ "$output" == *"GCO autopilot pins:       (skipped)"* ]]
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
 }

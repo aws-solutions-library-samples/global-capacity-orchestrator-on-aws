@@ -82,7 +82,7 @@ spec:
       - name: vllm
         # Same pinned release as inference-vllm.yaml; includes Gemma 4 support
         # and CUDA 13 for Blackwell.
-        image: vllm/vllm-openai:v0.32.0
+        image: vllm/vllm-openai:v0.34.0
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:

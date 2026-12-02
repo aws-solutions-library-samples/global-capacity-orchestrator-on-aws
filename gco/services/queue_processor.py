@@ -400,7 +400,7 @@ def _inject_security_defaults(manifest: dict[str, Any]) -> dict[str, Any]:
 
     A TrainJob is left as it is: its pod template comes from the runtime, and
     a runtime patch's pod spec has no ``automountServiceAccountToken`` (Kubeflow
-    Trainer 2.3.0's TrainJob CRD), so the API server would drop an injected
+    Trainer 2.4.0's TrainJob CRD), so the API server would drop an injected
     one. The shipped ``torch-distributed`` ClusterTrainingRuntime sets it to
     false (docs/DISTRIBUTED_TRAINING.md, Runtimes).
     """

@@ -2850,7 +2850,7 @@ export GCO_MISSION_BEDROCK_MODEL_ID="us.anthropic.claude-sonnet-4-6"
 export GCO_MISSION_BEDROCK_REGION="eu-west-1"                    # default: us-east-1
 export GCO_AUTOPILOT_MODEL="us.anthropic.claude-sonnet-4-6"      # shared/Claude model
 export GCO_AUTOPILOT_ENGINE="codex"                              # or "opencode"
-export GCO_AUTOPILOT_CODEX_MODEL="global.openai.gpt-6.1-sol"     # Codex-specific
+export GCO_AUTOPILOT_CODEX_MODEL="global.openai.gpt-6.2-sol"     # Codex-specific
 export GCO_AUTOPILOT_OPENCODE_MODEL="global.moonshotai.kimi-k3"  # OpenCode-specific
 ```
 
@@ -2860,7 +2860,7 @@ export GCO_AUTOPILOT_OPENCODE_MODEL="global.moonshotai.kimi-k3"  # OpenCode-spec
 gco stacks bedrock set-mission-model global.anthropic.claude-opus-5-5 -y
 gco stacks bedrock set-capacity-advisor-model global.anthropic.claude-opus-5-5 -y
 gco stacks bedrock set-claude-code-model us.anthropic.claude-sonnet-4-6 -y
-gco stacks bedrock set-codex-model global.openai.gpt-6.1-sol -y
+gco stacks bedrock set-codex-model global.openai.gpt-6.2-sol -y
 gco stacks bedrock set-codex-reasoning-effort xhigh -y
 gco stacks bedrock set-opencode-model global.moonshotai.kimi-k3 -y
 ```
@@ -2938,7 +2938,7 @@ newer than OpenCode's catalog still launches. See
   etc.) where a residency boundary is required. Prefer a profile id over a
   bare model id where one exists.
 - **Converse API support** — GCO calls the Bedrock **Converse** API, so the model must support it (the defaults and every entry in the curated set in `scripts/capture_scaffold_fixtures.py` do).
-  Some lines reject individual sampling controls — OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 refuse `temperature` — and the shared request builder in `gco/bedrock.py` drops those fields for the verified lines so Mission and the capacity advisor keep working with them.
+  Some lines reject individual sampling controls — OpenAI GPT, xAI Grok, and Moonshot AI Kimi K3 refuse `temperature`, and Amazon Ergo 1.0 refuses `temperature`, `topP` and `stopSequences` — and the shared request builder in `gco/bedrock.py` drops those fields for the verified lines so Mission and the capacity advisor keep working with them.
 
 ### Staying current
 

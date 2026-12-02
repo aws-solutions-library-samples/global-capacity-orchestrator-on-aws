@@ -4,7 +4,7 @@ CloudFormation stack's `Pcs*` outputs and an absent stack as `{}`;
 `find_login_node` picking the newest running instance carrying the node group
 tag (launched under a stand-in key, since Floci refuses caller-set `aws:` keys
 and models no PCS to stamp `aws:pcs:compute-node-group-id`;
-docs/FLOCI_TESTING.md gap 9) while a stopped predecessor and another group's
+docs/FLOCI_TESTING.md gap 7) while a stopped predecessor and another group's
 instance are ignored, and naming each undeployed shape's remedy (no PCS, an
 operator-run `pcs.mode existing` cluster, a managed cluster whose login group
 is off, a node not running yet); `read_file` giving up at its deadline against
@@ -21,11 +21,11 @@ whose outputs carry the published ids, instances tagged the way PCS tags them
 in every state the finder has to tell apart, and an SSM command the emulator
 registers but never executes, which is exactly the shape the read's deadline
 exists for. The PCS API itself is absent from Floci (docs/FLOCI_TESTING.md,
-gap 8), and so is the tag it stamps: PCS writes
+gap 6), and so is the tag it stamps: PCS writes
 ``aws:pcs:compute-node-group-id`` as a system tag, which no caller can set
 (EC2 and Floci alike answer ``InvalidParameterValue: Tag keys starting with
 'aws:' are reserved for internal use``), so this module launches its instances
-under a stand-in key and points the finder's filter at it (gap 9). The
+under a stand-in key and points the finder's filter at it (gap 7). The
 ``aws ssm start-session`` argv builders are pure and stay in the unit suite.
 """
 

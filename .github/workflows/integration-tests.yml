@@ -72,8 +72,8 @@ env:
   # re-pushes the same version tag for every kind release, so the tag alone
   # names a different image after each one. The digest is the v0.33.0 build.
   KIND_NODE_IMAGE: "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
-  CALICO_VERSION: "v3.33.0"
-  CALICO_SHA256: "2de8f47595fb9c41b3f47d7b767a1f8e72ecf84057af834738ff12689a234da5"
+  CALICO_VERSION: "v3.33.1"
+  CALICO_SHA256: "3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"
   # Bound every cache restore (setup-python's pip cache, setup-node's npm cache,
   # actions/cache). A segment download that has not finished in this many minutes
   # is abandoned and the job falls back to a fresh install. The default is ten
@@ -1097,7 +1097,7 @@ jobs:
       # Bump the tag+digest in lockstep with floci-tests.yml; the deps-scan
       # Docker-image section tracks both.
       floci:
-        image: floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c
+        image: floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5
         ports:
           - 4566:4566
         env:
@@ -1348,6 +1348,28 @@ jobs:
           if not callable(lambda_handler):
               sys.exit("handler.lambda_handler is not callable")
           print("handler.lambda_handler imports from", root)
+          '
+      - name: Read every baked CRD file with the network off
+        # The build bakes the installer's pinned CRD files into
+        # GCO_CRD_BUNDLE_DIR, and at run time the handler must read them from
+        # there, never download them: with no network, a read-only root and
+        # any download made to fail, every pinned bundle still verifies.
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            -e AWS_REGION=us-east-1 -e AWS_DEFAULT_REGION=us-east-1 \
+            --entrypoint python helm-installer:ci -I -B -c '
+          import os, site, sys
+          root = os.environ["LAMBDA_TASK_ROOT"]
+          sys.path.insert(0, root)
+          site.addsitedir(root)
+          import handler
+          def offline(*args, **kwargs):
+              raise SystemExit("the installer tried to download a CRD file")
+          handler.urllib3.PoolManager = offline
+          for bundle in handler.ALL_PINNED_CRD_BUNDLES:
+              with handler._verified_crd_bundle(bundle):
+                  pass
+          print(len(handler.ALL_PINNED_CRD_BUNDLES), "baked CRD files verified offline")
           '
       - name: Verify helm + kubectl binaries
         # Require each installed binary to match the reviewed, authenticated
@@ -1661,12 +1683,12 @@ jobs:
               print(f"OK: {binary} e_machine=0x{e_machine:X}")
           PY
       - name: Pre-pull the DinD probe base image (with retry)
-        # The inner build below is FROM alpine:3.24.3; warming the host
+        # The inner build below is FROM alpine:3.24.4; warming the host
         # daemon's cache here (the inner build talks to that same daemon
         # over the socket) keeps a registry blip from failing the probe.
         uses: ./.github/actions/docker-pull-with-retry
         with:
-          images: alpine:3.24.3
+          images: alpine:3.24.4
       - name: Verify Docker-in-Docker via host socket pass-through
         # `gco stacks deploy-all` drives `cdk deploy`, which shells out to
         # Docker to bundle Lambda assets. The dev container ships only the
@@ -1683,7 +1705,7 @@ jobs:
           # the container can see it via the workspace bind mount.
           mkdir -p /tmp/dind-probe
           cat > /tmp/dind-probe/Dockerfile <<'DOCKERFILE'
-          FROM alpine:3.24.3
+          FROM alpine:3.24.4
           RUN echo "dind-probe" > /ok
           CMD ["cat", "/ok"]
           DOCKERFILE
@@ -1701,7 +1723,7 @@ jobs:
           docker run --rm dind-probe:ci | grep -q '^dind-probe$'
 
           # Clean up the probe image so this job leaves the runner tidy.
-          docker image rm dind-probe:ci alpine:3.24.3 >/dev/null 2>&1 || true
+          docker image rm dind-probe:ci alpine:3.24.4 >/dev/null 2>&1 || true
 
   # --------------------------------------------------------------------------
   # Kind cluster E2E — applies the Kubernetes manifests to a real API server
@@ -1752,7 +1774,7 @@ jobs:
       # digest-pinned emulator the floci suites and
       # integration:docker:queue-processor use; tests/test_pinned_floci_version.py
       # requires every workflow occurrence to carry the identical tag+digest.
-      CI_SQS_EMULATOR_IMAGE: "floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c"
+      CI_SQS_EMULATOR_IMAGE: "floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5"
       # Tag the emulator is loaded into the kind node under. Digest-pinned
       # references cannot be addressed by `kind load`, and the pod must never
       # reach a registry, so the pinned image is retagged locally and the
@@ -3593,7 +3615,7 @@ jobs:
       # Same digest-pinned emulator floci-tests.yml and cluster-e2e run;
       # tests/test_pinned_floci_version.py holds every occurrence to the
       # identical tag+digest. Here it is the cost report bucket's S3.
-      CI_S3_EMULATOR_IMAGE: "floci/floci:2.4.0@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c"
+      CI_S3_EMULATOR_IMAGE: "floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5"
       # Digest references cannot be addressed by `kind load`; retagged
       # locally and pulled with imagePullPolicy: Never (see cluster-e2e).
       CI_S3_LOCAL_IMAGE: "gco-ci-s3-emulator:local"
@@ -3916,10 +3938,26 @@ jobs:
           aws s3api create-bucket --bucket "${COST_REPORT_BUCKET}"
           aws s3api head-bucket --bucket "${COST_REPORT_BUCKET}"
           echo "bucket ${COST_REPORT_BUCKET} exists in the emulator"
+      - name: Apply kube-prometheus-stack's CRDs with the installer's code
+        # Helm installs a chart's crds/ once and never upgrades them, so the
+        # installer Lambda applies the ten Prometheus Operator CRDs itself
+        # (_apply_chart_crds: the pinned, digest-verified files, server-side,
+        # then a wait for Established) and runs Helm with --skip-crds
+        # (skip_crds: true in charts.yaml). The script runs that code on this
+        # cluster, then release validation's check of the live CRDs
+        # (_validate_crd_bundles), and prints both steps' evidence; a failure
+        # is an ::error:: line naming the bundle and what kubectl or the
+        # comparison reported.
+        run: >-
+          python3 .github/scripts/apply_installer_crds.py
+          --kubeconfig "${HOME}/.kube/config" kube-prometheus-stack
       - name: Install pinned kube-prometheus-stack with shipped values
         # The chart, version, namespace and static hardening values are the
-        # installer Lambda's (charts.yaml). The overlay is the deploy-time
-        # layer GCORegionalStack._observability_chart_values deep-merges
+        # installer Lambda's (charts.yaml), and so is --skip-crds: the step
+        # above applied the CRDs the way the installer does, and the
+        # ServiceMonitors and the Prometheus this job reads use them. The
+        # overlay is the deploy-time layer
+        # GCORegionalStack._observability_chart_values deep-merges
         # over them — the same sizes and retention read from cdk.json, the
         # same gp3 class name (aliased above) — plus three CI-only omissions
         # that sit outside the Prometheus -> OpenCost -> monitor path:
@@ -3969,7 +4007,7 @@ jobs:
           PY
           cat "${RUNNER_TEMP}/kps-ci-overlay.yaml"
           helm install kube-prometheus-stack "${KPS_CHART_ARCHIVE}" \
-            --namespace "${namespace}" --create-namespace \
+            --namespace "${namespace}" --create-namespace --skip-crds \
             --values "${RUNNER_TEMP}/kps-values.yaml" \
             --values "${RUNNER_TEMP}/kps-ci-overlay.yaml" \
             --wait --timeout 10m
@@ -5134,10 +5172,27 @@ jobs:
           test -n "$(kubectl get validatingwebhookconfiguration trust-manager \
             -o jsonpath='{.webhooks[0].clientConfig.caBundle}')"
           echo "trust-manager chart upgrade is idempotent."
+      - name: Apply the JobSet CRD with the installer's code
+        # The trainer chart's JobSet subchart keeps its CRD in crds/, which
+        # Helm installs once and never upgrades, so the installer Lambda
+        # applies the pinned, digest-verified file itself (_apply_chart_crds:
+        # server-side, then a wait for Established) and runs Helm with
+        # --skip-crds (skip_crds: true in charts.yaml). The script runs that
+        # code on this cluster, then release validation's check of the live
+        # CRD (_validate_crd_bundles), which compares its versions and
+        # schemas with the pinned file (match_live_schema), and prints both
+        # steps' evidence; a failure is an ::error:: line naming the bundle
+        # and what kubectl or the comparison reported.
+        run: >-
+          python3 .github/scripts/apply_installer_crds.py
+          --kubeconfig "${HOME}/.kube/config" kubeflow-trainer
       - name: Install pinned kubeflow-trainer chart with shipped values
-        # Exactly what the installer Lambda does for this chart: the OCI ref,
+        # What the installer Lambda does for this chart: the OCI ref,
         # version, namespace, values, and the blocking wait all come from
-        # charts.yaml (wait: true / 8m for this entry).
+        # charts.yaml (wait: true / 8m for this entry), and Helm runs with
+        # --skip-crds (skip_crds: true) on the JobSet CRD the step above
+        # applied with the installer's code. The trainer's own CRDs are
+        # templates, which --skip-crds leaves in the release.
         run: |
           set -euo pipefail
           read -r _ref _version namespace _repo_url < <(
@@ -5146,7 +5201,7 @@ jobs:
           python3 .github/scripts/validate_helm_charts.py --emit-values kubeflow-trainer \
             > "${RUNNER_TEMP}/trainer-values.yaml"
           helm install kubeflow-trainer "${TRAINER_CHART_ARCHIVE}" \
-            --namespace "${namespace}" --create-namespace \
+            --namespace "${namespace}" --create-namespace --skip-crds \
             --values "${RUNNER_TEMP}/trainer-values.yaml" \
             --wait --timeout 8m
           kubectl get crd trainjobs.trainer.kubeflow.org \
@@ -5165,14 +5220,19 @@ jobs:
         #
         # The fix is jobset.certManager.enable in charts.yaml. This step is
         # the regression gate: it repeats the exact install the installer
-        # Lambda performs, which is an upgrade the second time around.
+        # Lambda performs, which is an upgrade the second time around: the
+        # JobSet CRD applied again over the one the running controller
+        # serves, its live check after the chart's first Helm step, then the
+        # Helm upgrade with --skip-crds.
         run: |
           set -euo pipefail
           read -r _ref _version namespace _repo_url < <(
             python3 .github/scripts/validate_helm_charts.py --emit-ref kubeflow-trainer
           )
+          python3 .github/scripts/apply_installer_crds.py \
+            --kubeconfig "${HOME}/.kube/config" kubeflow-trainer
           if ! helm upgrade kubeflow-trainer "${TRAINER_CHART_ARCHIVE}" \
-              --namespace "${namespace}" \
+              --namespace "${namespace}" --skip-crds \
               --values "${RUNNER_TEMP}/trainer-values.yaml" \
               --wait --timeout 8m; then
             echo "::error::helm upgrade of kubeflow-trainer failed — the chart is not"
@@ -6141,6 +6201,11 @@ jobs:
   # kro and ACK are AWS-managed EKS Capabilities with no kind equivalent: the
   # example harness covers them live (examples/kro-batch-job.yaml,
   # examples/ack-sqs-queue.yaml) and cluster-e2e proves the kro tenant RBAC.
+  #
+  # The cluster also takes the load balancer controller's and KubeRay's CRDs
+  # from the helm installer's own CRD code (apply_installer_crds.py), whose
+  # live schema comparison would otherwise first meet an API server in a
+  # deployment's release validation.
   # --------------------------------------------------------------------------
   integration-kind-platform-addons:
     name: "integration:kind:platform-addons"
@@ -6291,6 +6356,22 @@ jobs:
           cluster_name: "gco-platform-addons"
       - name: Apply the platform namespaces
         run: kubectl apply -f lambda/kubectl-applier-simple/manifests/00-namespaces.yaml
+      - name: Apply the load balancer controller's and KubeRay's CRDs with the installer's code
+        # Neither controller runs on kind, but the installer Lambda applies
+        # their CRDs before each chart's Helm step (_apply_chart_crds: the
+        # Gateway API bundles and the controller's crds.yaml, KubeRay's four
+        # Ray CRDs; pinned, digest-verified, server-side, then a wait for
+        # Established), and release validation checks them live on every
+        # deployment (the controller is mandatory). Their files carry no
+        # release marker, so that check compares each live CRD's versions
+        # and schemas with the pinned file (match_live_schema); here it runs
+        # on this API server's answer. The script prints both steps'
+        # evidence; a failure is an ::error:: line naming the chart, the
+        # bundle and what kubectl or the comparison reported.
+        run: >-
+          python3 .github/scripts/apply_installer_crds.py
+          --kubeconfig "${HOME}/.kube/config"
+          aws-load-balancer-controller kuberay-operator
       - name: Render the Argo CD chart values and post-Helm manifests like the stack
         # One helm.argocd block, validated by gco.argocd_config (the config
         # loader's rules) and rendered by the two helpers the regional stack

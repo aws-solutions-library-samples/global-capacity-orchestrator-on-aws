@@ -23,7 +23,8 @@ Scanner contract (``.github/scripts/lib_dependency_scan.sh``):
   regexes — keep all three as single-line, double-quoted assignments.
 * ``extract_companion_mcp_packages`` pairs the ``registry=`` / ``package=``
   keywords inside each ``CompanionServer(`` block — keep those two fields
-  on their own lines when editing the registry below.
+  on their own lines when editing the registry below. A remote companion
+  (``url=``) has no package, so the scan does not list it.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from gco.bedrock import (
+    INFERENCE_PROFILE_GEO_PREFIX_RE,
     get_default_claude_code_model_id,
     get_default_codex_model_id,
     get_default_codex_reasoning_effort,
@@ -50,14 +52,14 @@ from . import __version__
 #: Exact Claude Code release installed by ``gco autopilot`` when the
 #: ``claude`` binary is absent. Pinned (never ``latest``) so installs are
 #: reproducible; the monthly deps-scan reports drift against npm.
-CLAUDE_CODE_VERSION = "2.1.316"
+CLAUDE_CODE_VERSION = "2.1.333"
 
 #: npm package that ships the ``claude`` binary.
 CLAUDE_CODE_PACKAGE = "@anthropic-ai/claude-code"
 
 #: Exact Codex CLI release installed by the Codex engine.
 #: Keep this literal assignment scanner-friendly like CLAUDE_CODE_VERSION.
-CODEX_VERSION = "0.166.0"
+CODEX_VERSION = "0.172.0"
 
 #: npm package that ships the ``codex`` binary.
 CODEX_PACKAGE = "@openai/codex"
@@ -72,7 +74,7 @@ CODEX_MCP_STARTUP_TIMEOUT_SECONDS = 60.0
 
 #: Exact OpenCode CLI release installed by the OpenCode engine.
 #: Keep this literal assignment scanner-friendly like CLAUDE_CODE_VERSION.
-OPENCODE_VERSION = "1.19.5"
+OPENCODE_VERSION = "1.19.6"
 
 #: npm package that ships the ``opencode`` binary.
 OPENCODE_PACKAGE = "opencode-ai"
@@ -160,31 +162,16 @@ _OPENCODE_AWS_CREDENTIAL_SOURCE_ENV: tuple[str, ...] = (
 
 #: Bedrock model lines OpenCode's models.dev catalog does not list yet. The
 #: generated config declares the selected model so OpenCode can load it (an
-#: undeclared, uncatalogued model is a hard ``ModelNotFoundError``), and the
-#: metadata lets OpenCode size context compaction and report cost. Keys are
+#: undeclared, uncatalogued model is a hard ``ModelNotFoundError``), and a
+#: card here lets OpenCode size context compaction and report cost. Keys are
 #: geography-stripped inference-profile ids, matching the allowlist discipline
-#: in :mod:`gco.bedrock`; values follow OpenCode's config model schema. The
-#: Kimi K3 entry mirrors the Amazon Bedrock model card (1M-token context,
-#: native vision, always-on reasoning, tool calling, Global CRIS pricing per
-#: million tokens).
-_OPENCODE_BEDROCK_MODEL_METADATA: dict[str, dict[str, object]] = {
-    "moonshotai.kimi-k3": {
-        "name": "Kimi K3",
-        "family": "kimi-k3",
-        "attachment": True,
-        "reasoning": True,
-        "tool_call": True,
-        "temperature": False,
-        "modalities": {"input": ["text", "image"], "output": ["text"]},
-        "limit": {"context": 1_048_576, "output": 131_072},
-        "cost": {"input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75},
-        "release_date": "2026-09-18",
-    },
-}
-
-#: Geography prefixes Bedrock uses for cross-Region inference profiles.
-_OPENCODE_MODEL_GEO_PREFIX_RE = re.compile(r"^(?:global|us|us-gov|eu|apac|jp|au|ca|sa|il|mx)\.")
-
+#: in :mod:`gco.bedrock`; values follow OpenCode's config model schema. An
+#: entry overrides the catalog field by field, so retire it once models.dev
+#: lists the line: Kimi K3's card was retired when models.dev catalogued all
+#: three of its Bedrock profiles (``global.``, ``us.``, ``in.``) with the
+#: per-geography prices the Bedrock model card documents, which the GCO card
+#: had overridden with the Global price.
+_OPENCODE_BEDROCK_MODEL_METADATA: dict[str, dict[str, object]] = {}
 #: Model override environment variable (the ``--model`` flag wins over it).
 _MODEL_ENV = "GCO_AUTOPILOT_MODEL"
 
@@ -213,17 +200,24 @@ _SHELL_ALLOW_COMMANDS = "ls,cat,pwd,grep,wc,touch,find"
 class CompanionServer:
     """One recommended companion MCP server from ``gco_mcp/README.md``.
 
-    ``registry`` + ``package`` identify the distribution (``npm`` or
-    ``pypi``) for the deps-scan liveness check; ``command`` + ``args`` +
-    ``env`` are the stdio launch recipe written into the session config.
+    A local companion sets ``registry`` + ``package`` (the ``npm`` or
+    ``pypi`` distribution the deps-scan liveness check resolves) and the
+    stdio launch recipe ``command`` + ``args`` + ``env``. A remote companion
+    sets only ``url``, a Streamable HTTP endpoint every engine connects to
+    natively, so nothing is downloaded or run locally.
     """
 
     name: str
-    registry: str
-    package: str
-    command: str
-    args: tuple[str, ...]
+    registry: str = ""
+    package: str = ""
+    command: str = ""
+    args: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
+    url: str = ""
+
+    def __post_init__(self) -> None:
+        if bool(self.url) == bool(self.command):
+            raise ValueError(f"companion {self.name!r} needs exactly one of command or url")
 
 
 #: The companion MCP servers wired into every autopilot session, one entry
@@ -277,10 +271,7 @@ COMPANION_MCP_SERVERS: tuple[CompanionServer, ...] = (
     ),
     CompanionServer(
         name="deepwiki",
-        registry="npm",
-        package="mcp-deepwiki",
-        command="npx",
-        args=("-y", "mcp-deepwiki@latest"),
+        url="https://mcp.deepwiki.com/mcp",
     ),
     CompanionServer(
         name="playwright",
@@ -451,6 +442,9 @@ def build_mcp_config(
     servers: dict[str, dict[str, object]] = {"gco": _gco_server_entry(gco_mcp_env)}
     if include_companions:
         for companion in COMPANION_MCP_SERVERS:
+            if companion.url:
+                servers[companion.name] = {"type": "http", "url": companion.url}
+                continue
             entry: dict[str, object] = {
                 "command": companion.command,
                 "args": [
@@ -531,6 +525,20 @@ def build_codex_config_toml(
     servers = mcp_config["mcpServers"]
     for name in sorted(servers):
         entry = servers[name]
+        url = entry.get("url")
+        if url is not None:
+            if not isinstance(url, str) or not url:
+                raise ValueError(f"Codex MCP server {name!r} url must be a non-empty string")
+            lines.extend(
+                [
+                    "",
+                    f"[mcp_servers.{_toml_string(name)}]",
+                    f"url = {_toml_string(url)}",
+                    "enabled = true",
+                    f"startup_timeout_sec = {CODEX_MCP_STARTUP_TIMEOUT_SECONDS}",
+                ]
+            )
+            continue
         command = entry.get("command")
         args = entry.get("args", [])
         if not isinstance(command, str) or not command:
@@ -611,7 +619,7 @@ def opencode_model_declaration(model: str) -> dict[str, object]:
     :data:`_OPENCODE_BEDROCK_MODEL_METADATA` carry their full metadata, with
     the geography folded into the display name the way models.dev does.
     """
-    base = _OPENCODE_MODEL_GEO_PREFIX_RE.sub("", model)
+    base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model)
     metadata = _OPENCODE_BEDROCK_MODEL_METADATA.get(base)
     if metadata is None:
         return {}
@@ -670,6 +678,17 @@ def build_opencode_config(
     rendered: dict[str, object] = {}
     for name in sorted(servers):
         entry = servers[name]
+        url = entry.get("url")
+        if url is not None:
+            if not isinstance(url, str) or not url:
+                raise ValueError(f"OpenCode MCP server {name!r} url must be a non-empty string")
+            rendered[name] = {
+                "type": "remote",
+                "url": url,
+                "enabled": True,
+                "timeout": OPENCODE_MCP_TIMEOUT_MS,
+            }
+            continue
         command = entry.get("command")
         args = entry.get("args", [])
         if not isinstance(command, str) or not command:

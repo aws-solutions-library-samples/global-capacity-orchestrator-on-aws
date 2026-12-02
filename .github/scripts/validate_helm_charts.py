@@ -49,7 +49,15 @@ slurmrestd image against ``SLURM_API_VERSION`` in ``gco/slurm_config.py``
 (the online half runs ``slurmrestd -d list`` inside the pinned image, so it
 needs a container runtime: ``docker`` by default, ``--container-runtime``
 for podman/finch), and Volcano's pinned image tags against the Volcano
-chart's release (the online half reads the chart's ``appVersion``).
+chart's release (the online half reads the chart's ``appVersion``). Online
+only, the CRDs the helm-installer owns are checked against the pinned charts
+(``validate_installer_crd_pins``): kube-prometheus-stack's Operator CRD files
+and ``appVersion``, the Kubeflow Trainer chart's bundled JobSet CRD, the
+``crds/`` files of the load balancer controller and KubeRay charts, and the
+versions Kueue's CRDs serve against ``stored_version_migration``. Every chart
+that would install a CRD from a ``crds/`` directory must leave it to the
+installer (``validate_crds_directory_ownership``): ``skip_crds: true`` and
+pins holding exactly those CRDs.
 
 Usage::
 
@@ -1480,6 +1488,583 @@ def validate_volcano_image_lockstep(
     return errors
 
 
+# ---------------------------------------------------------------------------
+# Installer-owned CRD pins
+#
+# The helm installer applies CRDs that Helm would leave stale, and migrates
+# stored versions Helm would trip over, from pins in
+# lambda/helm-installer/handler.py and charts.yaml:
+#   * kube-prometheus-stack: PROMETHEUS_OPERATOR_CRDS_CHART_VERSION,
+#     PROMETHEUS_OPERATOR_VERSION and PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES,
+#     the Operator release's single-CRD files, which the chart copies into
+#     charts/crds/crds/ with a one-line source comment;
+#   * kubeflow-trainer: JOBSET_CRDS_CHART_VERSION, JOBSET_VERSION and
+#     PINNED_JOBSET_CRD_BUNDLES, the CRD file of the bundled JobSet subchart;
+#   * aws-load-balancer-controller and kuberay-operator:
+#     LBC_CRDS_CHART_VERSION and KUBERAY_CRDS_CHART_VERSION, and their
+#     CHART_CRDS_DIRECTORY_BUNDLES, the upstream copies of the charts' crds/
+#     files at the chart's tag;
+#   * kueue: stored_version_migration.served_versions, the versions every
+#     kueue.x-k8s.io CRD of the chart serves.
+# A chart bump that leaves one of them behind deploys the old CRDs under the
+# new controller, or migrates against the wrong versions. Online only (the
+# installer tests pin the version pairing offline): pull each pinned chart
+# and compare its Chart.yaml and CRD files with the pins, downloading each
+# pinned file through the installer's own size and SHA-256 verification.
+
+_KPS_CHART_KEY = "kube-prometheus-stack"
+_KUEUE_CHART_KEY = "kueue"
+_KPS_CRD_DIR = Path("charts") / "crds" / "crds"
+_JOBSET_SUBCHART_DIR = Path("charts") / "jobset"
+#: Charts whose own crds/ files the installer pins as the upstream files at
+#: the chart's tag, with the handler constant naming the chart version.
+_CRDS_DIRECTORY_PIN_CHARTS = (
+    (_LBC_CHART_KEY, "LBC_CRDS_CHART_VERSION"),
+    ("kuberay-operator", "KUBERAY_CRDS_CHART_VERSION"),
+)
+
+
+def load_installer(path: Path = _HANDLER_PATH) -> Any:
+    """Import the helm installer's handler for its pins and manifest helpers.
+
+    The import runs module-level definitions only (constants, classes,
+    functions): no AWS client, kubeconfig, Helm or kubectl call happens until
+    a function runs, and this script runs none of the Lambda's entry points.
+    The handler's directory is on ``sys.path`` only for its one local import
+    (``eks_bearer_token``), and the root-logger level it sets is restored.
+    """
+    import importlib.util
+    import logging
+
+    spec = importlib.util.spec_from_file_location("_gco_helm_installer_pins", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    root = logging.getLogger()
+    level = root.level
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(path.parent))
+        root.setLevel(level)
+    return module
+
+
+def pull_chart(entry: dict[str, Any], chart_key: str, helm_binary: str, dest: Path) -> Path:
+    """``helm pull --untar`` the pinned chart under ``dest``; return its directory."""
+    refs = build_refs({chart_key: entry})
+    if not refs:
+        raise RuntimeError(
+            f"cannot build a Helm reference from the {chart_key!r} charts.yaml entry"
+        )
+    ref = refs[0]
+    env = _helm_env(dest / "helm-home")
+    if not ref.use_oci:
+        _sync_classic_repos({ref.repo_name: ref.repo_url}, helm_binary, env)
+    untar_dir = dest / "chart"
+    rc, _out, err = _run_with_retry(
+        [
+            helm_binary,
+            "pull",
+            ref.reference(),
+            "--version",
+            ref.version,
+            "--untar",
+            "--untardir",
+            str(untar_dir),
+        ],
+        env,
+        timeout=180,
+        description=f"helm pull {ref.name}",
+    )
+    if rc != 0:
+        raise RuntimeError(f"helm pull {ref.reference()} at {ref.version!r} failed: {_tail(err)}")
+    chart_dir = untar_dir / ref.chart
+    if not (chart_dir / "Chart.yaml").is_file():
+        raise RuntimeError(f"helm pull {ref.reference()} left no {ref.chart}/Chart.yaml")
+    return chart_dir
+
+
+def render_chart(entry: dict[str, Any], chart_key: str, helm_binary: str, dest: Path) -> str:
+    """Pull the pinned chart and ``helm template`` it with its charts.yaml values."""
+    chart_dir = pull_chart(entry, chart_key, helm_binary, dest)
+    return _template_pulled_chart(entry, chart_key, chart_dir, helm_binary, dest)
+
+
+def _template_pulled_chart(
+    entry: dict[str, Any],
+    chart_key: str,
+    chart_dir: Path,
+    helm_binary: str,
+    dest: Path,
+    *extra_args: str,
+) -> str:
+    """``helm template`` a pulled chart with its charts.yaml values (no cluster)."""
+    values_path = dest / "values.yaml"
+    values = entry.get("values")
+    values_path.write_text(yaml.safe_dump(values if isinstance(values, dict) else {}), "utf-8")
+    rc, out, err = _run(
+        [
+            helm_binary,
+            "template",
+            chart_key,
+            str(chart_dir),
+            "--namespace",
+            str(entry.get("namespace", "default")),
+            "--values",
+            str(values_path),
+            *extra_args,
+        ],
+        _helm_env(dest / "helm-home"),
+        timeout=180,
+    )
+    if rc != 0:
+        raise RuntimeError(f"helm template of the pulled {chart_key} chart failed: {_tail(err)}")
+    return out
+
+
+def crds_directory_crds(
+    entry: dict[str, Any], chart_key: str, helm_binary: str, dest: Path, load_documents: Any
+) -> set[str]:
+    """Names of the CRDs the chart installs from ``crds/`` directories with GCO's values.
+
+    The CRDs ``helm template --include-crds`` renders, minus those plain
+    ``helm template`` renders: Helm adds the ``crds/`` of the chart and of
+    every subchart its values enable, the objects it installs only once.
+    """
+    chart_dir = pull_chart(entry, chart_key, helm_binary, dest)
+    plain = _template_pulled_chart(entry, chart_key, chart_dir, helm_binary, dest)
+    with_crds = _template_pulled_chart(
+        entry, chart_key, chart_dir, helm_binary, dest, "--include-crds"
+    )
+    rendered = set(_crd_names(with_crds.encode("utf-8"), load_documents))
+    return rendered - set(_crd_names(plain.encode("utf-8"), load_documents))
+
+
+def fetch_pinned_bundle(installer: Any, bundle: Any) -> bytes:
+    """Download one pinned bundle through the installer's size/SHA-256 verification."""
+    with installer._verified_crd_bundle(bundle) as (manifest_path, _resources):
+        return Path(manifest_path).read_bytes()
+
+
+def _chart_metadata(chart_dir: Path) -> dict[str, Any]:
+    metadata = yaml.safe_load((chart_dir / "Chart.yaml").read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict):
+        raise RuntimeError(f"{chart_dir.name}/Chart.yaml is not a mapping")
+    return metadata
+
+
+def _yaml_files(directory: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted(directory.glob("*.yaml"))}
+
+
+def _crd_names(data: bytes, load_documents: Any) -> list[str]:
+    return [
+        str((document.get("metadata") or {}).get("name", ""))
+        for document in load_documents(data.decode("utf-8"))
+        if isinstance(document, dict) and document.get("kind") == "CustomResourceDefinition"
+    ]
+
+
+def compare_chart_crds(
+    label: str,
+    chart_files: dict[str, bytes],
+    pinned: list[tuple[str, str, bytes]],
+    load_documents: Any,
+    *,
+    source_comment: bool = False,
+) -> list[str]:
+    """Compare a chart's CRD files with pinned ``(name, url, bytes)`` bundles.
+
+    Files and bundles pair by CRD name, and each must hold exactly one CRD,
+    so the two sets of CRDs must be the same. A paired file must be the
+    pinned bytes; with ``source_comment`` it may instead be the single line
+    ``# <bundle URL>`` followed by the pinned bytes, the line
+    kube-prometheus-stack adds to every file it copies, and nothing else.
+    """
+    errors: list[str] = []
+    in_chart: dict[str, tuple[str, bytes]] = {}
+    for path, data in sorted(chart_files.items()):
+        names = _crd_names(data, load_documents)
+        if len(names) != 1:
+            errors.append(f"{label}: chart file {path} holds {len(names)} CRDs, expected one")
+            continue
+        in_chart[names[0]] = (path, data)
+    in_pins: dict[str, tuple[str, str, bytes]] = {}
+    for bundle_name, url, body in pinned:
+        names = _crd_names(body, load_documents)
+        if len(names) != 1:
+            errors.append(f"{label}: pinned bundle {bundle_name} holds {len(names)} CRDs")
+            continue
+        in_pins[names[0]] = (bundle_name, url, body)
+
+    unpinned = sorted(set(in_chart) - set(in_pins))
+    if unpinned:
+        errors.append(
+            f"{label}: the chart ships CRDs no pinned bundle covers: {', '.join(unpinned)}"
+        )
+    dropped = sorted(set(in_pins) - set(in_chart))
+    if dropped:
+        errors.append(
+            f"{label}: pinned bundles cover CRDs the chart does not ship: {', '.join(dropped)}"
+        )
+    for crd in sorted(set(in_chart) & set(in_pins)):
+        path, data = in_chart[crd]
+        bundle_name, url, body = in_pins[crd]
+        allowed = [body]
+        if source_comment:
+            allowed.append(f"# {url}\n".encode() + body)
+        if data not in allowed:
+            beyond = " beyond its one-line source comment" if source_comment else ""
+            errors.append(
+                f"{label}: chart file {path} ({crd}) differs from pinned bundle "
+                f"{bundle_name}{beyond}; re-pin it in lambda/helm-installer/handler.py"
+            )
+    return errors
+
+
+def served_versions_by_crd(
+    render_text: str, api_group: str, load_documents: Any
+) -> dict[str, list[str]]:
+    """Return ``{CRD name: sorted served versions}`` for the group's rendered CRDs."""
+    served: dict[str, list[str]] = {}
+    for document in load_documents(render_text):
+        if not isinstance(document, dict) or document.get("kind") != "CustomResourceDefinition":
+            continue
+        spec = document.get("spec") or {}
+        if spec.get("group") != api_group:
+            continue
+        name = str((document.get("metadata") or {}).get("name", ""))
+        served[name] = sorted(
+            str(version.get("name"))
+            for version in spec.get("versions") or []
+            if isinstance(version, dict) and version.get("served")
+        )
+    return served
+
+
+def _pin_entry(charts: dict[str, Any], key: str, label: str, require_entry: bool) -> Any:
+    """Return the chart entry, or the error list to report when it is unusable."""
+    entry = charts.get(key)
+    if isinstance(entry, dict) and entry.get("version"):
+        return entry
+    if require_entry:
+        return [f"{label}: no {key!r} entry with a version in charts.yaml"]
+    return []
+
+
+def _kube_prometheus_stack_pin_errors(
+    entry: dict[str, Any], installer: Any, helm_binary: str, puller: Any, fetcher: Any
+) -> list[str]:
+    label = "kube-prometheus-stack CRD pins"
+    errors: list[str] = []
+    pinned_chart = installer.PROMETHEUS_OPERATOR_CRDS_CHART_VERSION
+    if str(entry["version"]) != pinned_chart:
+        errors.append(
+            f"{label}: charts.yaml pins {entry['version']} but handler.py pins the CRDs of "
+            f"chart {pinned_chart} (PROMETHEUS_OPERATOR_CRDS_CHART_VERSION); bump them together"
+        )
+    with tempfile.TemporaryDirectory(prefix="gco-crd-pins-") as tmp:
+        try:
+            chart_dir = puller(entry, _KPS_CHART_KEY, helm_binary, Path(tmp))
+            app_version = str(_chart_metadata(chart_dir).get("appVersion", ""))
+            chart_files = _yaml_files(chart_dir / _KPS_CRD_DIR)
+            pinned = [
+                (bundle.name, bundle.url, fetcher(installer, bundle))
+                for bundle in installer.PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES
+            ]
+        except Exception as exc:
+            return [*errors, f"{label}: {exc}"]
+    operator = installer.PROMETHEUS_OPERATOR_VERSION
+    if app_version.lstrip("v") != operator:
+        errors.append(
+            f"{label}: chart {entry['version']} ships Operator {app_version} (appVersion) but "
+            f"PROMETHEUS_OPERATOR_VERSION is {operator}; re-pin the CRD bundles to its release"
+        )
+    errors.extend(
+        compare_chart_crds(
+            label, chart_files, pinned, installer._load_manifest_documents, source_comment=True
+        )
+    )
+    return errors
+
+
+def _trainer_jobset_pin_errors(
+    entry: dict[str, Any], installer: Any, helm_binary: str, puller: Any, fetcher: Any
+) -> list[str]:
+    label = "kubeflow-trainer JobSet CRD pin"
+    errors: list[str] = []
+    pinned_chart = installer.JOBSET_CRDS_CHART_VERSION
+    if str(entry["version"]) != pinned_chart:
+        errors.append(
+            f"{label}: charts.yaml pins {entry['version']} but handler.py pins the JobSet CRD "
+            f"of chart {pinned_chart} (JOBSET_CRDS_CHART_VERSION); bump them together"
+        )
+    with tempfile.TemporaryDirectory(prefix="gco-crd-pins-") as tmp:
+        try:
+            chart_dir = puller(entry, _TRAINER_CHART_KEY, helm_binary, Path(tmp))
+            subchart = chart_dir / _JOBSET_SUBCHART_DIR
+            app_version = str(_chart_metadata(subchart).get("appVersion", ""))
+            chart_files = _yaml_files(subchart / "crds")
+            pinned = [
+                (bundle.name, bundle.url, fetcher(installer, bundle))
+                for bundle in installer.PINNED_JOBSET_CRD_BUNDLES
+            ]
+        except Exception as exc:
+            return [*errors, f"{label}: {exc}"]
+    if app_version.lstrip("v") != installer.JOBSET_VERSION:
+        errors.append(
+            f"{label}: chart {entry['version']} bundles JobSet {app_version} but JOBSET_VERSION "
+            f"is {installer.JOBSET_VERSION}; re-pin PINNED_JOBSET_CRD_BUNDLES to its release"
+        )
+    errors.extend(
+        compare_chart_crds(label, chart_files, pinned, installer._load_manifest_documents)
+    )
+    return errors
+
+
+def _kueue_served_version_errors(
+    entry: dict[str, Any], installer: Any, helm_binary: str, renderer: Any
+) -> list[str]:
+    label = "kueue stored-version migration"
+    migration = entry.get("stored_version_migration")
+    if not isinstance(migration, dict):
+        return []
+    api_group = str(migration.get("api_group", ""))
+    expected = sorted({str(version) for version in migration.get("served_versions") or []})
+    with tempfile.TemporaryDirectory(prefix="gco-crd-pins-") as tmp:
+        try:
+            rendered = renderer(entry, _KUEUE_CHART_KEY, helm_binary, Path(tmp))
+            served = served_versions_by_crd(rendered, api_group, installer._load_manifest_documents)
+        except Exception as exc:
+            return [f"{label}: {exc}"]
+    if not served:
+        return [f"{label}: chart {entry['version']} renders no {api_group!r} CRDs"]
+    mismatched = {
+        name: versions for name, versions in sorted(served.items()) if versions != expected
+    }
+    if not mismatched:
+        return []
+    details = "; ".join(f"{name} serves {versions}" for name, versions in mismatched.items())
+    return [
+        f"{label}: charts.yaml stored_version_migration.served_versions is {expected}, but in "
+        f"chart {entry['version']} {details}; set it to the versions every {api_group} CRD "
+        "serves (the migration keeps objects only at those versions)"
+    ]
+
+
+def compare_crd_files(
+    label: str, chart_files: dict[str, bytes], pinned: list[tuple[str, str, bytes]]
+) -> list[str]:
+    """Compare a chart's ``crds/`` files with pinned ``(name, url, bytes)`` bundles.
+
+    Each pinned bundle is the upstream copy of one chart file and carries its
+    file name as the last segment of its URL, so files and bundles pair by
+    file name: every file must be pinned, every pin must still be a file of
+    the chart, and each pair must be the same bytes.
+    """
+    errors: list[str] = []
+    by_file = {url.rsplit("/", 1)[-1]: (name, body) for name, url, body in pinned}
+    unpinned = sorted(set(chart_files) - set(by_file))
+    if unpinned:
+        errors.append(f"{label}: crds/ files no pinned bundle covers: {', '.join(unpinned)}")
+    dropped = sorted(set(by_file) - set(chart_files))
+    if dropped:
+        errors.append(
+            f"{label}: pinned bundles name files the chart's crds/ no longer has: "
+            f"{', '.join(dropped)}"
+        )
+    for file_name in sorted(set(chart_files) & set(by_file)):
+        bundle_name, body = by_file[file_name]
+        if chart_files[file_name] != body:
+            errors.append(
+                f"{label}: chart file crds/{file_name} differs from pinned bundle "
+                f"{bundle_name}; re-pin it in lambda/helm-installer/handler.py"
+            )
+    return errors
+
+
+def _crds_directory_pin_errors(
+    entry: dict[str, Any],
+    chart_key: str,
+    version_constant: str,
+    installer: Any,
+    helm_binary: str,
+    puller: Any,
+    fetcher: Any,
+) -> list[str]:
+    """Check one chart's ``crds/`` pins: the chart version, then the files' bytes."""
+    label = f"{chart_key} crds/ pins"
+    errors: list[str] = []
+    pinned_chart = getattr(installer, version_constant)
+    if str(entry["version"]) != pinned_chart:
+        errors.append(
+            f"{label}: charts.yaml pins {entry['version']} but handler.py pins the crds/ "
+            f"files of chart {pinned_chart} ({version_constant}); bump them together"
+        )
+    with tempfile.TemporaryDirectory(prefix="gco-crd-pins-") as tmp:
+        try:
+            chart_dir = puller(entry, chart_key, helm_binary, Path(tmp))
+            chart_files = _yaml_files(chart_dir / "crds")
+            pinned = [
+                (bundle.name, bundle.url, fetcher(installer, bundle))
+                for bundle in installer.CHART_CRDS_DIRECTORY_BUNDLES[chart_key]
+            ]
+        except Exception as exc:
+            return [*errors, f"{label}: {exc}"]
+    errors.extend(compare_crd_files(label, chart_files, pinned))
+    return errors
+
+
+def validate_crds_directory_ownership(
+    charts: dict[str, Any],
+    *,
+    online: bool = False,
+    helm_binary: str = "helm",
+    require_entry: bool = True,
+    installer_loader: Any = None,
+    crd_lister: Any = None,
+    bundle_fetcher: Any = None,
+) -> list[str]:
+    """Fail for every chart that would install a CRD from a ``crds/`` directory unowned.
+
+    Helm installs ``crds/`` on a first install and never upgrades it, so a
+    chart that starts shipping one leaves every running cluster with its
+    first CRDs. For each chart, the CRDs ``helm template --include-crds``
+    adds with GCO's values must be none, or the chart must set ``skip_crds:
+    true`` and the installer's ``CHART_CRDS_DIRECTORY_BUNDLES`` for it must
+    hold exactly those CRDs. Online only, and only for the repository's
+    charts.yaml (``require_entry``), whose charts the installer's pins belong
+    to: one pull and two local renders per chart, and one download per pin.
+    """
+    if not (online and require_entry):
+        return []
+    label = "crds/ ownership"
+    try:
+        installer = (installer_loader or load_installer)()
+    except Exception as exc:
+        return [f"{label}: cannot import lambda/helm-installer/handler.py: {exc}"]
+    lister = crd_lister or crds_directory_crds
+    fetcher = bundle_fetcher or fetch_pinned_bundle
+    owned = installer.CHART_CRDS_DIRECTORY_BUNDLES
+    errors: list[str] = []
+    for ref in build_refs(charts):
+        entry = charts[ref.name]
+        with tempfile.TemporaryDirectory(prefix="gco-crds-dir-") as tmp:
+            try:
+                added = lister(
+                    entry, ref.name, helm_binary, Path(tmp), installer._load_manifest_documents
+                )
+                pinned = {
+                    name
+                    for bundle in owned.get(ref.name, ())
+                    for name in _crd_names(
+                        fetcher(installer, bundle), installer._load_manifest_documents
+                    )
+                }
+            except Exception as exc:
+                errors.append(f"{label}: {ref.name}: {exc}")
+                continue
+        if ref.name not in owned:
+            if added:
+                errors.append(
+                    f"{label}: {ref.name} {ref.version} installs CRDs from a crds/ directory "
+                    f"({', '.join(sorted(added))}), which Helm never upgrades; pin them in "
+                    "lambda/helm-installer/handler.py (CHART_CRDS_DIRECTORY_BUNDLES and "
+                    "_apply_chart_crds) and set skip_crds: true in charts.yaml"
+                )
+            continue
+        if entry.get("skip_crds") is not True:
+            errors.append(
+                f"{label}: {ref.name}: the installer applies its crds/ CRDs but charts.yaml "
+                "does not set skip_crds: true, so Helm also installs them on a first install"
+            )
+            continue
+        missing = sorted(added - pinned)
+        stale = sorted(pinned - added)
+        if missing or stale:
+            errors.append(
+                f"{label}: {ref.name} {ref.version} installs {', '.join(missing) or 'no other'} "
+                f"CRDs from crds/ beyond the installer's pins, and the pins hold "
+                f"{', '.join(stale) or 'no other'} CRDs the chart's crds/ does not; make "
+                "CHART_CRDS_DIRECTORY_BUNDLES hold exactly the chart's crds/ CRDs"
+            )
+    return errors
+
+
+def validate_installer_crd_pins(
+    charts: dict[str, Any],
+    *,
+    online: bool = False,
+    helm_binary: str = "helm",
+    require_entry: bool = True,
+    installer_loader: Any = None,
+    chart_puller: Any = None,
+    chart_renderer: Any = None,
+    bundle_fetcher: Any = None,
+) -> list[str]:
+    """Check the installer's CRD pins against the pinned charts; return error strings.
+
+    Online only: one ``helm pull`` each for kube-prometheus-stack,
+    kubeflow-trainer, aws-load-balancer-controller and kuberay-operator, a
+    pull and local ``helm template`` for Kueue, and one download per pinned
+    bundle. With ``require_entry`` (the repository's real charts.yaml) a
+    missing chart entry is reported; ``main()`` disables it for ``--charts``
+    fixture files.
+    """
+    if not online:
+        return []
+    entries = {
+        key: _pin_entry(charts, key, label, require_entry)
+        for key, label in (
+            (_KPS_CHART_KEY, "kube-prometheus-stack CRD pins"),
+            (_TRAINER_CHART_KEY, "kubeflow-trainer JobSet CRD pin"),
+            (_KUEUE_CHART_KEY, "kueue stored-version migration"),
+            *((key, f"{key} crds/ pins") for key, _constant in _CRDS_DIRECTORY_PIN_CHARTS),
+        )
+    }
+    errors = [error for value in entries.values() if isinstance(value, list) for error in value]
+    present = {key: value for key, value in entries.items() if isinstance(value, dict)}
+    if not present:
+        return errors
+    try:
+        installer = (installer_loader or load_installer)()
+    except Exception as exc:
+        return [
+            *errors,
+            f"installer CRD pins: cannot import lambda/helm-installer/handler.py: {exc}",
+        ]
+    puller = chart_puller or pull_chart
+    fetcher = bundle_fetcher or fetch_pinned_bundle
+    if _KPS_CHART_KEY in present:
+        errors.extend(
+            _kube_prometheus_stack_pin_errors(
+                present[_KPS_CHART_KEY], installer, helm_binary, puller, fetcher
+            )
+        )
+    if _TRAINER_CHART_KEY in present:
+        errors.extend(
+            _trainer_jobset_pin_errors(
+                present[_TRAINER_CHART_KEY], installer, helm_binary, puller, fetcher
+            )
+        )
+    if _KUEUE_CHART_KEY in present:
+        errors.extend(
+            _kueue_served_version_errors(
+                present[_KUEUE_CHART_KEY], installer, helm_binary, chart_renderer or render_chart
+            )
+        )
+    for key, version_constant in _CRDS_DIRECTORY_PIN_CHARTS:
+        if key in present:
+            errors.extend(
+                _crds_directory_pin_errors(
+                    present[key], key, version_constant, installer, helm_binary, puller, fetcher
+                )
+            )
+    return errors
+
+
 def emit_chart_ref(charts: dict[str, Any], chart_name: str) -> tuple[str, str]:
     """Return ``(text, error)`` for --emit-ref.
 
@@ -1685,6 +2270,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     errors.extend(
         validate_volcano_image_lockstep(
+            charts,
+            online=run_online,
+            helm_binary=args.helm_binary,
+            require_entry=is_default_charts,
+        )
+    )
+    errors.extend(
+        validate_installer_crd_pins(
+            charts,
+            online=run_online,
+            helm_binary=args.helm_binary,
+            require_entry=is_default_charts,
+        )
+    )
+    errors.extend(
+        validate_crds_directory_ownership(
             charts,
             online=run_online,
             helm_binary=args.helm_binary,

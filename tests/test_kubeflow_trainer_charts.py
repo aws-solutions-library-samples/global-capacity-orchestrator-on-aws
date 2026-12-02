@@ -239,6 +239,15 @@ class TestKubeflowTrainerChartEntry:
         assert values["crds"]["enabled"] is True
         assert values["jobset"]["install"] is True
 
+    def test_crds_are_deleted_with_the_release(self, charts):
+        """Disabling the trainer removes its CRDs and objects, as 2.3.0 did.
+
+        Trainer 2.4.0 defaults ``crds.keep`` to true, which annotates the
+        CRDs ``helm.sh/resource-policy: keep``: ``helm uninstall`` would
+        leave the CRDs, every TrainJob and the JobSets they own (with their
+        pods) behind with no controller."""
+        assert charts["kubeflow-trainer"]["values"]["crds"]["keep"] is False
+
     def test_jobset_webhook_cert_is_owned_by_cert_manager(self, charts):
         """Live incident pin: without this, the SECOND deploy fails.
 
@@ -581,6 +590,8 @@ class TestHelmInstallerConvergence:
     def test_enabled_chart_installs(self, helm_handler):
         with (
             patch.object(helm_handler, "configure_kubeconfig", return_value="/tmp/kc"),
+            # The pinned JobSet CRD step (tests/test_helm_installer_jobset_crds.py).
+            patch.object(helm_handler, "_apply_jobset_crds", return_value=[]) as mock_crds,
             patch.object(
                 helm_handler,
                 "install_chart",
@@ -592,6 +603,7 @@ class TestHelmInstallerConvergence:
 
         assert result["status"] == "installed"
         assert result["chart"] == "kubeflow-trainer"
+        mock_crds.assert_called_once_with("/tmp/kc")
         mock_install.assert_called_once()
 
     def test_disabled_chart_uninstalls_on_the_same_pass(self, helm_handler):
@@ -606,6 +618,7 @@ class TestHelmInstallerConvergence:
                 return_value=(True, "Successfully uninstalled"),
             ) as mock_uninstall,
             patch.object(helm_handler, "install_chart") as mock_install,
+            patch.object(helm_handler, "_apply_jobset_crds") as mock_crds,
             patch.object(helm_handler.os, "remove"),
         ):
             result = helm_handler.handle_task(self._event(enabled=False))
@@ -613,10 +626,12 @@ class TestHelmInstallerConvergence:
         assert result["status"] == "uninstalled"
         mock_uninstall.assert_called_once()
         mock_install.assert_not_called()
+        mock_crds.assert_not_called()
 
     def test_trainer_is_not_a_finalizer_purge_chart(self, helm_handler):
-        """Trainer v2.3.0 never ADDS its resource-in-use finalizer (verified
-        against upstream source: controllers only remove it, legacy cleanup),
-        so uninstall needs no kueue-style pre-purge. If a future bump starts
-        attaching finalizers, add the API group and delete this pin."""
+        """Trainer v2.4.0 never ADDS its resource-in-use finalizer (verified
+        against upstream source: controllers only remove it, legacy cleanup,
+        and the new OptimizationJob controller adds none), so uninstall needs
+        no kueue-style pre-purge. If a future bump starts attaching
+        finalizers, add the API group and delete this pin."""
         assert "kubeflow-trainer" not in helm_handler.CHART_CUSTOM_RESOURCE_API_GROUPS

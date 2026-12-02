@@ -420,16 +420,22 @@ async def _capture_one(
     # parse/normalize/validate path. Fail closed before the per-model file is
     # published; a later live run can retry a model that emitted malformed or
     # semantically ambiguous criteria.
-    parsed = criteria_scaffold._parse_response(raw)
-    if len(parsed) > criteria_scaffold.DEFAULT_MAX_CRITERIA:
-        parsed = parsed[: criteria_scaffold.DEFAULT_MAX_CRITERIA]
-    parsed = criteria_scaffold._normalize_sampled_criteria(parsed)
-    validated = validate_criteria(parsed)
-    criteria_scaffold._validate_sampled_criteria_context(
-        validated,
-        directive=directive.text,
-        allowlist=list(directive.allowlist),
-    )
+    try:
+        parsed = criteria_scaffold._parse_response(raw)
+        if len(parsed) > criteria_scaffold.DEFAULT_MAX_CRITERIA:
+            parsed = parsed[: criteria_scaffold.DEFAULT_MAX_CRITERIA]
+        parsed = criteria_scaffold._normalize_sampled_criteria(parsed)
+        validated = validate_criteria(parsed)
+        criteria_scaffold._validate_sampled_criteria_context(
+            validated,
+            directive=directive.text,
+            allowlist=list(directive.allowlist),
+        )
+    except (MissionValidationError, ValueError) as exc:
+        # The rejected answer is what tells a model's mistake from a defect
+        # in the validators, and a rejected capture is not written anywhere.
+        exc.add_note(f"raw response:\n{raw}")
+        raise
 
     return {
         "prompt_directive": directive.text,
@@ -479,9 +485,10 @@ async def _capture_model(
             details = (
                 f"; details={exc.details!r}" if isinstance(exc, MissionValidationError) else ""
             )
+            notes = "".join(f"\n{note}" for note in getattr(exc, "__notes__", ()))
             print(
                 f"[{model_id}] capture rejected for {directive.slug!r}: "
-                f"{type(exc).__name__}: {exc}{details}",
+                f"{type(exc).__name__}: {exc}{details}{notes}",
                 file=sys.stderr,
             )
             return False
@@ -522,7 +529,13 @@ async def _capture_model(
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
-    print(f"[{model_id}] wrote {output_path.relative_to(_REPO_ROOT)}")
+    # --output-dir can point outside the checkout; name such a file in full.
+    shown = (
+        output_path.relative_to(_REPO_ROOT)
+        if output_path.is_relative_to(_REPO_ROOT)
+        else output_path
+    )
+    print(f"[{model_id}] wrote {shown}")
     return True
 
 

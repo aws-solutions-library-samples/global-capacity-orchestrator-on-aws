@@ -8,7 +8,7 @@
 # to enable Slurm, set "helm": { "slurm": { "enabled": true } } in cdk.json.
 # The cdk.json setting always takes precedence over the value here.
 #
-# Last updated: 2026-11-01
+# Last updated: 2026-11-30
 # Version check sources:
 #   - KEDA: https://artifacthub.io/packages/helm/kedacore/keda
 #   - OpenCost: https://github.com/opencost/opencost-helm-chart/releases
@@ -41,11 +41,19 @@ charts:
     # (its release notes; upgrading the controller first silently stops
     # gateway reconciliation — the 2026-08 live validation caught exactly
     # that under the older v1.5.0 CRD bundle). Bump this version only in
-    # lockstep with PINNED_GATEWAY_CRD_BUNDLES in
-    # lambda/helm-installer/handler.py.
-    version: "3.6.2"
+    # lockstep with PINNED_GATEWAY_CRD_BUNDLES, PINNED_LBC_CRD_BUNDLES and
+    # LBC_CRDS_CHART_VERSION in lambda/helm-installer/handler.py.
+    version: "3.7.0"
     namespace: kube-system
     create_namespace: false
+    # The chart's crds/ (crds.yaml with the TargetGroupBinding,
+    # IngressClassParams, ALBTargetControlConfig and GlobalAccelerator CRDs,
+    # and gateway-crds.yaml) is installed by Helm once and never upgraded, so
+    # the installer applies the pinned copies of both files server-side before
+    # every install and upgrade, and Helm skips crds/. helm uninstall never
+    # deleted a crds/ CRD, so an uninstall (teardown, or disabling the chart)
+    # leaves these CRDs in place as before.
+    skip_crds: true
     wait: true
     wait_timeout: "8m"
     values:
@@ -112,7 +120,7 @@ charts:
     repo_name: kedacore
     repo_url: https://kedacore.github.io/charts
     chart: keda
-    version: "2.21.0"
+    version: "2.21.1"
     namespace: keda
     create_namespace: true
     values:
@@ -230,7 +238,7 @@ charts:
     repo_name: volcano-sh
     repo_url: https://volcano-sh.github.io/helm-charts
     chart: volcano
-    version: "1.16.0"
+    version: "1.16.1"
     namespace: volcano-system
     create_namespace: true
     # Per-chart readiness gate (honored by handler.install_chart):
@@ -261,7 +269,7 @@ charts:
         # for UPDATE, which a v1.15 webhook manager rejects, so no Volcano Job
         # got its pods). .github/scripts/validate_helm_charts.py fails CI when
         # they differ. Bump both together; the next deploy mirrors the new tag.
-        image_tag_version: "v1.16.0"
+        image_tag_version: "v1.16.1"
         controller_podAnnotations:
           karpenter.sh/do-not-disrupt: "true"
         scheduler_podAnnotations:
@@ -292,14 +300,25 @@ charts:
     repo_name: kuberay
     repo_url: https://ray-project.github.io/kuberay-helm
     chart: kuberay-operator
-    version: "1.7.1"
+    # Pinned with the Ray CRD bundles the installer applies before this chart
+    # (KUBERAY_CRDS_CHART_VERSION and PINNED_KUBERAY_CRD_BUNDLES in
+    # handler.py): bump them together.
+    version: "1.8.0"
     namespace: ray-system
     create_namespace: true
+    # The RayCluster, RayJob, RayService and RayCronJob CRDs ship in the
+    # chart's crds/, which Helm installs once and never upgrades, so the
+    # installer applies the pinned 1.8.0 CRDs server-side and waits for them
+    # before every install and upgrade, and Helm skips crds/ (the chart has no
+    # other CRDs). helm uninstall never deleted a crds/ CRD, so disabling the
+    # chart leaves the CRDs and every Ray object in place, without an
+    # operator, as before.
+    skip_crds: true
     values:
       # Use Quay.io images (official KubeRay images)
       image:
         repository: quay.io/kuberay/operator
-        tag: v1.7.1
+        tag: v1.8.0
       # Resource configuration
       resources:
         requests:
@@ -431,7 +450,7 @@ charts:
     repo_name: slinky-oci
     repo_url: oci://ghcr.io/slinkyproject/charts
     chart: slurm-operator
-    version: "1.2.4"
+    version: "1.3.0"
     namespace: slurm-operator
     create_namespace: true
     use_oci: true
@@ -445,7 +464,7 @@ charts:
         replicas: 1
         image:
           repository: ghcr.io/slinkyproject/slurm-operator
-          tag: "1.2.4"
+          tag: "1.3.0"
         resources:
           requests:
             cpu: 100m
@@ -462,7 +481,7 @@ charts:
         enabled: true
         image:
           repository: ghcr.io/slinkyproject/slurm-operator-webhook
-          tag: "1.2.4"
+          tag: "1.3.0"
         resources:
           requests:
             cpu: 50m
@@ -494,7 +513,7 @@ charts:
     repo_name: slinky-oci
     repo_url: oci://ghcr.io/slinkyproject/charts
     chart: slurm
-    version: "1.2.4"
+    version: "1.3.0"
     namespace: gco-jobs
     create_namespace: false
     use_oci: true
@@ -536,7 +555,7 @@ charts:
             repository: ghcr.io/slinkyproject/slurmctld
             # SLURM_IMAGE_TAG in gco/slurm_config.py, the one tag of every Slinky
             # image; the others below name it through the alias.
-            tag: &slurm_image_tag "26.05.5-ubuntu24.04"
+            tag: &slurm_image_tag "26.11.0-ubuntu26.04"
           resources:
             requests:
               cpu: "1"
@@ -562,7 +581,7 @@ charts:
             repository: public.ecr.aws/docker/library/alpine
             # SLURM_SIDECAR_IMAGE in gco/slurm_config.py; the other sidecars below
             # name it through the alias.
-            tag: &slurm_sidecar_tag "3.24.3"
+            tag: &slurm_sidecar_tag "3.24.4"
           resources:
             requests:
               cpu: 50m
@@ -757,9 +776,15 @@ charts:
     repo_name: prometheus-community
     repo_url: https://prometheus-community.github.io/helm-charts
     chart: kube-prometheus-stack
-    version: "92.17.0"
+    # Pinned with the Prometheus Operator CRD bundles the installer applies
+    # before this chart (PROMETHEUS_OPERATOR_CRDS_CHART_VERSION and
+    # PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES in handler.py): bump them together.
+    version: "94.3.0"
     namespace: monitoring
     create_namespace: true
+    # The installer applies the chart's CRDs itself, server-side and pinned,
+    # so Helm skips the chart's crds/ (which it never upgrades anyway).
+    skip_crds: true
     wait: false
     wait_timeout: "8m"
     values:
@@ -936,7 +961,7 @@ charts:
   # amd64 nodeSelector) are driven by GCORegionalStack,
   # so the default here is enabled: false — mirroring kube-prometheus-stack.
   # Must install AFTER kube-prometheus-stack: the ServiceMonitor below needs
-  # the Prometheus Operator CRDs that chart applies.
+  # the Prometheus Operator CRDs the installer applies in that chart's task.
   # Access is via `gco monitoring open --service opencost` or
   # `gco costs dashboard` (kubectl port-forward over the PRIVATE EKS
   # endpoint); there is no public endpoint. See docs/COST_MONITORING.md.
@@ -947,7 +972,7 @@ charts:
     repo_name: opencost
     repo_url: https://opencost.github.io/opencost-helm-chart
     chart: opencost
-    version: "2.5.33"
+    version: "2.5.35"
     namespace: monitoring
     create_namespace: false
     wait: false
@@ -1055,7 +1080,7 @@ charts:
     repo_name: mlflow-oci
     repo_url: oci://ghcr.io/mlflow/charts
     chart: mlflow
-    version: "3.17.2"
+    version: "3.18.0"
     namespace: monitoring
     create_namespace: false
     use_oci: true
@@ -1073,7 +1098,7 @@ charts:
         # to v<appVersion>-full) so the monthly deps-drift report covers
         # it. -full carries the server extras (SQLAlchemy backend, boto3
         # for the S3 artifact proxy) the tracking server needs.
-        tag: "v3.17.2-full"
+        tag: "v3.18.0-full"
       # SQLite run-metadata store on the chart's own gp3 PVC (first-class
       # storage support; mounted at /mlflow). The claim size is a
       # deployment token (cluster_observability.mlflow.persistence_size).
@@ -1200,6 +1225,49 @@ charts:
         path: /metrics
       serviceMonitor:
         enabled: true
+      # Schema migration before the server starts: the `mlflow db upgrade`
+      # step MLflow's release notes ask for on every upgrade (3.18.0's
+      # adds three Alembic revisions). The chart migrates nothing, and
+      # `mlflow server` migrates by itself only when one of its tables is
+      # missing; on a database with every table but an older revision it
+      # refuses to start ("Detected out-of-date database schema"). The
+      # Recreate strategy stops the old server first, so nothing else
+      # writes during the migration, and at the current revision the command
+      # changes nothing. A new claim has no database file yet: the server
+      # creates it at its own revision, as before. The image must stay the
+      # server's (image.repository:image.tag above); tests pin the pair.
+      extraInitContainers:
+        - name: mlflow-db-upgrade
+          image: ghcr.io/mlflow/mlflow:v3.18.0-full
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              if [ -s /mlflow/mlflow.db ]; then
+              exec mlflow db upgrade sqlite:////mlflow/mlflow.db; fi
+          env:
+            - name: MLFLOW_DISABLE_TELEMETRY
+              value: "true"
+            - name: DO_NOT_TRACK
+              value: "true"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "1"
+              memory: 3Gi
+          volumeMounts:
+            - name: mlflow-storage
+              mountPath: /mlflow
+            - name: tmp
+              mountPath: /tmp
 
   # Kubeflow Trainer v2 - distributed training operator (TrainJob CRD)
   # Runs multi-node training through TrainJob CRs against ClusterTrainingRuntime
@@ -1215,20 +1283,55 @@ charts:
     repo_name: kubeflow-oci
     repo_url: oci://ghcr.io/kubeflow/charts
     chart: kubeflow-trainer
-    version: "2.3.0"
+    # Pinned with the JobSet CRD bundle the installer applies before this
+    # chart (JOBSET_CRDS_CHART_VERSION and PINNED_JOBSET_CRD_BUNDLES in
+    # handler.py): bump them together.
+    version: "2.4.0"
     namespace: kubeflow-trainer
     create_namespace: true
     use_oci: true
+    # The bundled JobSet subchart ships its CRD in crds/, which Helm installs
+    # once and never upgrades, so the installer applies the pinned JobSet CRD
+    # itself, server-side, and waits for it before every install and upgrade.
+    # Helm skips crds/ so the installer stays the CRD's one owner on a fresh
+    # install too. That skips nothing else: Trainer's own CRDs are templates,
+    # and the LeaderWorkerSet subchart's crds/ belongs to dataCache, which is
+    # off. helm uninstall never deletes a crds/ CRD, so disabling the chart
+    # leaves the JobSet CRD in place as before (see the crds comment below).
+    skip_crds: true
     wait: true
     wait_timeout: "8m"
     values:
-      # CRDs (TrainJob, TrainingRuntime, ClusterTrainingRuntime) are chart
-      # templates in Trainer 2.x, so install AND upgrade keep them current
-      # (no crds/-directory install-only gap). JobSet's own CRD still ships
-      # from the subchart's crds/ directory (install-time only).
+      # CRDs (TrainJob, TrainingRuntime, ClusterTrainingRuntime,
+      # OptimizationJob) are chart templates in Trainer 2.x, so install AND
+      # upgrade keep them current (no crds/-directory install-only gap).
+      # JobSet's CRD comes from the installer (skip_crds above).
+      #
+      # keep: false restores the 2.3.0 disable behavior. Trainer 2.4.0
+      # annotates its CRDs helm.sh/resource-policy: keep by default
+      # (crds.keep, kubeflow/trainer#4122), so `helm uninstall` would leave
+      # the CRDs and every TrainJob, TrainingRuntime, ClusterTrainingRuntime
+      # and OptimizationJob behind with no controller, and the JobSets the
+      # TrainJobs own would keep their pods (and GPU nodes) running. With
+      # keep off, disabling the chart (cdk.json helm.kubeflow_trainer.enabled:
+      # false) deletes the CRDs and with them every Trainer object in the
+      # cluster, as uninstalling 2.3.0 did. No Trainer 2.4.0 controller adds
+      # a finalizer, so the CRD deletion cannot wedge.
+      #
+      # The JobSet CRD is not part of the release (crds/ objects never are,
+      # and with skip_crds Helm never creates it), so disabling the chart
+      # keeps it, as it did before the installer applied it. helm uninstall
+      # removes the JobSet controller and its webhooks; the JobSets the
+      # deleted TrainJobs owned are garbage-collected with them, and a JobSet
+      # created directly stays with no controller. Deleting the CRD would
+      # delete every JobSet in the cluster, including ones GCO did not
+      # create; re-enabling the chart applies the pinned CRD again first.
       crds:
         enabled: true
+        keep: false
       jobset:
+        # An override to false (a cluster with its own JobSet) also turns
+        # off the installer's JobSet CRD step and its release validation.
         install: true
         # Let cert-manager own the JobSet webhook certificate instead of the
         # JobSet controller.
@@ -1276,7 +1379,7 @@ charts:
         # chart (post-helm-kubeflow-trainer-runtimes.yaml) — the extraction
         # side is CI-enforced by the trainer runtime lockstep in
         # .github/scripts/validate_helm_charts.py.
-        tag: "v2.3.0"
+        tag: "v2.4.0"
       manager:
         replicas: 1
         # Never voluntarily consolidate the training control plane.
@@ -1319,7 +1422,7 @@ charts:
     repo_name: argo
     repo_url: https://argoproj.github.io/argo-helm
     chart: argo-cd
-    version: "10.11.6"
+    version: "10.20.2"
     namespace: argocd
     create_namespace: true
     wait: true
@@ -1423,7 +1526,7 @@ charts:
     repo_name: crossplane-stable
     repo_url: https://charts.crossplane.io/stable
     chart: crossplane
-    version: "2.4.3"
+    version: "2.5.0"
     namespace: crossplane-system
     create_namespace: true
     wait: true
@@ -1462,7 +1565,7 @@ charts:
     repo_name: crossview
     repo_url: https://crossplane-contrib.github.io/crossview
     chart: crossview
-    version: "4.7.0"
+    version: "4.8.0"
     namespace: crossplane-system
     create_namespace: false
     wait: true
@@ -1470,7 +1573,7 @@ charts:
     values:
       image:
         repository: ghcr.io/crossplane-contrib/crossview
-        tag: "v4.7.0"
+        tag: "v4.8.0"
         pullPolicy: IfNotPresent
       app:
         replicas: 1
@@ -1521,7 +1624,7 @@ charts:
     repo_name: nvdp
     repo_url: https://nvidia.github.io/k8s-device-plugin
     chart: nvidia-device-plugin
-    version: "0.20.1"
+    version: "0.20.2"
     namespace: kube-system
     create_namespace: false
     values:
@@ -1563,10 +1666,22 @@ charts:
     repo_name: kueue-oci
     repo_url: oci://registry.k8s.io/kueue/charts
     chart: kueue
-    version: "0.20.4"
+    version: "0.21.0"
     namespace: kueue-system
     create_namespace: true
     use_oci: true
+    # The chart ships its CRDs as templates (templates/crd/), so every upgrade
+    # updates them, and the API server rejects a CRD update that drops a
+    # version still listed in the CRD's status.storedVersions. Kueue 0.21.0
+    # removed v1beta1 (v1beta2 has been the storage version since 0.16.0 and
+    # the only served one since 0.20.0), so before each upgrade the installer
+    # rewrites the objects of every kueue.x-k8s.io CRD whose storedVersions
+    # lists a version outside served_versions, then trims storedVersions
+    # (_migrate_stored_versions in handler.py). served_versions are the
+    # versions every CRD of the pinned chart serves: check them on each bump.
+    stored_version_migration:
+      api_group: kueue.x-k8s.io
+      served_versions: ["v1beta2"]
     values:
       # The chart reads pod-level settings only under controllerManager.manager
       # and silently drops keys outside its own layout. Its one workload, the

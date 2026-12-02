@@ -384,7 +384,7 @@ Streaming access to deployed inference endpoints. `{proxy+}` is `<endpoint-name>
 
 **Backend**
 
-- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs24.x, index.handler, 900 s timeout)
+- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs26.x, index.handler, 900 s timeout)
 - **Behaviour:** Node.js response-streaming proxy (ROUTING_MODE=global). Accepts GET, HEAD and POST under /inference/<endpoint>/..., caps the body at 1 MiB, signs the HMAC envelope and streams the model server's response for up to 15 minutes.
 - **Then:**
     1. AWS Global Accelerator: TCP/443 pass-through to the regional internal ALB
@@ -417,7 +417,7 @@ Streaming access to deployed inference endpoints. `{proxy+}` is `<endpoint-name>
 
 **Backend**
 
-- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs24.x, index.handler, 900 s timeout)
+- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs26.x, index.handler, 900 s timeout)
 - **Behaviour:** Node.js response-streaming proxy (ROUTING_MODE=global). Accepts GET, HEAD and POST under /inference/<endpoint>/..., caps the body at 1 MiB, signs the HMAC envelope and streams the model server's response for up to 15 minutes.
 - **Then:**
     1. AWS Global Accelerator: TCP/443 pass-through to the regional internal ALB
@@ -450,7 +450,7 @@ Streaming access to deployed inference endpoints. `{proxy+}` is `<endpoint-name>
 
 **Backend**
 
-- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs24.x, index.handler, 900 s timeout)
+- **Lambda:** `inference-streaming-proxy` (`lambda/inference-streaming-proxy/index.mjs`; nodejs26.x, index.handler, 900 s timeout)
 - **Behaviour:** Node.js response-streaming proxy (ROUTING_MODE=global). Accepts GET, HEAD and POST under /inference/<endpoint>/..., caps the body at 1 MiB, signs the HMAC envelope and streams the model server's response for up to 15 minutes.
 - **Then:**
     1. AWS Global Accelerator: TCP/443 pass-through to the regional internal ALB

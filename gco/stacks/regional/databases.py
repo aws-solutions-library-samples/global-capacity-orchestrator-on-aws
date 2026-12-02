@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from aws_cdk import Acknowledgment, CfnOutput, CfnTag, Duration, RemovalPolicy, Validations
+from aws_cdk import CfnOutput, CfnTag, Duration, RemovalPolicy
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_secretsmanager as secretsmanager
@@ -240,51 +240,6 @@ class DatabasesMixin(RegionalStackBase):
         # outlive it on delete (reverse order) so late writes cannot recreate
         # an unowned group.
         self.aurora_cluster.node.add_dependency(aurora_log_group)
-
-        # aws-cdk-lib >= 2.262 ships a built-in "CloudFormation Validate"
-        # pack whose W9008 wants StorageEncrypted on every CfnDBInstance. The
-        # cluster above sets storage_encrypted=True, and Aurora cluster
-        # members inherit the cluster's storage encryption — the
-        # instance-level property is not applicable to Aurora members, so the
-        # finding cannot be satisfied at the instance. ``Validations.acknowledge``
-        # is the API that feeds the validation report's suppression pass
-        # (``Annotations.acknowledge_warning`` only silences the console
-        # annotation). Note: the current CDK implementation collects these
-        # acknowledgments app-wide per rule ID, so this quiets W9008
-        # everywhere — attaching it here records this cluster as the
-        # provenance in the report, and the five cdk-nag packs' own
-        # RDS storage-encryption rules remain scoped and would still fail
-        # a genuinely unencrypted instance elsewhere.
-        Validations.of(self.aurora_cluster).acknowledge(
-            Acknowledgment(
-                id="CloudFormation-Validate::W9008",
-                reason=(
-                    "Aurora cluster members inherit the cluster's "
-                    "storage_encrypted=True; StorageEncrypted is not applicable "
-                    "on Aurora member DBInstances."
-                ),
-            )
-        )
-
-        # E9006 checks EngineVersion against the enum embedded in the CDK's
-        # bundled CloudFormation resource spec, which lags new Aurora minor
-        # releases (at 17.10's release the spec listed 17.9 and even 18.3,
-        # but not 17.10). The pin in constants.py is validated against the
-        # authoritative source instead: the monthly dependency scan compares
-        # it with live ``rds describe-db-engine-versions`` output, and the
-        # live release validation deploys it for real. Same app-wide
-        # collection caveat as W9008 above; the compensating controls are
-        # those live checks, which a stale spec enum cannot see.
-        Validations.of(self.aurora_cluster).acknowledge(
-            Acknowledgment(
-                id="CloudFormation-Validate::E9006",
-                reason=(
-                    "EngineVersion is validated against live RDS (monthly "
-                    "dependency scan + live release validation); the CDK's "
-                    "embedded CloudFormation spec enum lags new Aurora minors."
-                ),
-            )
-        )
 
         # Construct-level cdk-nag suppressions for Aurora pgvector
         from gco.stacks.nag_suppressions import NagSuppression, acknowledge_nag_findings

@@ -31,7 +31,7 @@
 # liveness/readiness probes in lambda/kubectl-applier-simple/manifests/ are the
 # real check, and the distroless runtime stage has no shell for a Docker
 # HEALTHCHECK to exec anyway.
-FROM python:3.14.9-slim AS builder
+FROM python:3.14.10-slim AS builder
 
 # Set working directory
 WORKDIR /app
@@ -44,7 +44,7 @@ WORKDIR /app
 # this remains the mechanism that ships fresh glibc/OpenSSL fixes.
 #
 # No OS packages are installed beyond the patched base.
-ARG APT_SECURITY_EPOCH=2026-11-25
+ARG APT_SECURITY_EPOCH=2026-12-01
 RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
     && apt-get update \
     && apt-get upgrade -y \
@@ -134,9 +134,11 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin \
 
 WORKDIR /app
 
-# Switch to non-root user (synthesized in the rootfs /etc/passwd as uid 1000,
-# matching the pod securityContext)
-USER gco
+# Switch to the non-root user, synthesized in the rootfs /etc/passwd as gco
+# (uid 1000, gid 1000) and matching the pod securityContext. By number: the
+# kubelet verifies runAsNonRoot only for a numeric image user, and a name may
+# not resolve on the host that runs the container (hadolint DL3066).
+USER 1000:1000
 
 # ---------------------------------------------------------------------------
 # Service stages, one per image: FROM runtime AS <service>.

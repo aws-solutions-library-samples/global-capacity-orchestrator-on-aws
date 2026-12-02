@@ -435,12 +435,20 @@ check_image() {
     return
   fi
 
-  local latest_tag
+  local latest_tag line_tag=""
   latest_tag="$(printf '%s\n' "$raw_tags" | newer_same_variant_tag "$current_tag")" || latest_tag=""
 
   if [ -n "$latest_tag" ]; then
-    echo "  - ${image}:${current_tag} -> ${latest_tag}"
-    echo "${image}|${current_tag}|${latest_tag}" >> "$DOCKER_RESULTS"
+    # The newest tag in the pin's own major.minor line too, so a held line
+    # (Python by .python-version, MariaDB's long-term release) still shows
+    # the patch it can take beside the newest overall.
+    line_tag="$(printf '%s\n' "$raw_tags" | newer_same_variant_tag "$current_tag" 2)" || line_tag=""
+    if [ -n "$line_tag" ] && [ "$line_tag" != "$latest_tag" ]; then
+      echo "  - ${image}:${current_tag} -> ${latest_tag} (newest in its line: ${line_tag})"
+    else
+      echo "  - ${image}:${current_tag} -> ${latest_tag}"
+    fi
+    echo "${image}|${current_tag}|${latest_tag}|${line_tag}" >> "$DOCKER_RESULTS"
     return
   fi
 
@@ -543,7 +551,7 @@ check_pinned_digest() {
   fi
   if [ "$committed" != "$published" ]; then
     echo "  - ${repository}:${tag}: committed digest does not match the tag (${origin})"
-    echo "${repository}|${tag}@${committed}|${tag}@${published}" >> "$DOCKER_RESULTS"
+    echo "${repository}|${tag}@${committed}|${tag}@${published}|" >> "$DOCKER_RESULTS"
   fi
 }
 
@@ -639,7 +647,17 @@ dedupe_image_refs < "$ALL_IMAGES" | while read -r img; do
   tag="$(echo "$img" | cut -d':' -f2)"
   check_image "$image" "$tag"
 done
-rm -f "$ALL_IMAGES"
+
+# One row per image: a Docker Official Image and its ECR Public mirror were
+# looked up separately above, and their rows merge here when the lookups
+# agree, naming every spelling the tree uses (merge_image_spellings).
+DOCKER_RESULTS_BY_LOOKUP="$DOCKER_RESULTS"
+DOCKER_RESULTS="$(mktemp)"
+if ! merge_image_spellings "$ALL_IMAGES" < "$DOCKER_RESULTS_BY_LOOKUP" > "$DOCKER_RESULTS"; then
+  mark_scan_incomplete "Could not merge the image sweep's rows by image."
+  cp "$DOCKER_RESULTS_BY_LOOKUP" "$DOCKER_RESULTS"
+fi
+rm -f "$ALL_IMAGES" "$DOCKER_RESULTS_BY_LOOKUP"
 
 DOCKER_COUNT="$(wc -l < "$DOCKER_RESULTS" | tr -d ' ')"
 [ -z "$DOCKER_COUNT" ] && DOCKER_COUNT=0
@@ -1075,7 +1093,7 @@ VALKEY_COUNT="$(wc -l < "$VALKEY_RESULTS" 2>/dev/null | tr -d ' ')"
 #
 # AWS CLI note: the `list-release-labels` subcommand lives on the classic
 # `aws emr` service, not on `aws emr-serverless`. Classic EMR and EMR
-# Serverless share the same release-label namespace (e.g. emr-7.13.0),
+# Serverless share the same release-label namespace,
 # so calling the classic service returns the labels usable by Serverless
 # applications. The IAM action is ``elasticmapreduce:ListReleaseLabels``
 # (which is what the OIDC policy grants) and is shared between the two
@@ -1083,7 +1101,7 @@ VALKEY_COUNT="$(wc -l < "$VALKEY_RESULTS" 2>/dev/null | tr -d ' ')"
 #
 # Two label families are in play. The classic line is ``emr-N.x.y``; the
 # current major line is the "AWS runtime for Apache Spark", ``emr-spark-N.x.y``
-# (``emr-spark-8.0.0`` GA, then ``emr-spark-8.1.0``), which the service lists
+# (generally available since ``emr-spark-8.0.0``), which the service lists
 # on the *last* page of a paged response. ``list_emr_release_labels`` follows
 # every page and ``newest_emr_label`` ranks by version across both families,
 # so a newer patch in the pinned line and a newer major in either family are
@@ -1107,7 +1125,8 @@ else
   else
     while read -r current_label; do
       [ -z "$current_label" ] && continue
-      # current_label is "emr-7.14.0" or "emr-spark-8.1.0". Within the pinned
+      # current_label is EMR_SERVERLESS_RELEASE_LABEL, in either family
+      # (emr-N.x.y or emr-spark-N.x.y). Within the pinned
       # major line, the newest GA label is a routine bump; the newest GA label
       # across both families is the new-major signal. Preview, beta and
       # release-candidate labels carry a suffix and never qualify.
@@ -1137,7 +1156,7 @@ else
       elif [ "$current_label" != "$latest_any" ] \
            && [ "$(compare_semver "$current_version" "$(emr_label_version "$latest_any")")" = "newer" ]; then
         # No newer release in the pinned major line, but a newer major exists
-        # (today that is the emr-spark-8.x.y family).
+        # in either family.
         echo "  - emr-serverless: ${current_label} -> ${latest_any} (new major available)"
         echo "emr-serverless|${current_label}|${latest_any}" >> "$EMR_RESULTS"
       fi
@@ -1255,8 +1274,9 @@ BEDROCK_MODEL_COUNT="$(wc -l < "$BEDROCK_MODEL_RESULTS" 2>/dev/null | tr -d ' ')
 # Three findings, each with the action in the row:
 #   * a version the guide supports that the tuple does not list — a candidate
 #     to add, once a cluster on it is confirmed to serve the slurmrestd
-#     OpenAPI plugin version every GCO surface addresses (v0.0.44; see the
-#     constant's comment);
+#     OpenAPI plugin version every GCO surface addresses (SLURM_API_VERSION
+#     in gco/slurm_config.py; see the constant's comment), unless its EOL is past or within
+#     PCS_SLURM_EOL_WARN_DAYS (then only the job log names it);
 #   * a version the tuple lists that the guide no longer supports — remove it
 #     (and move the default if it was the default);
 #   * the default version within PCS_SLURM_EOL_WARN_DAYS of its EOL — move
@@ -1272,6 +1292,11 @@ PCS_SLURM_RESULTS="$(mktemp)"
 PCS_SLURM_SKIP_REASON=""
 PCS_SLURM_SUPPORTED_PIN="$(extract_python_literal_constant PCS_SUPPORTED_SLURM_VERSIONS gco/pcs_config.py)"
 PCS_SLURM_DEFAULT_PIN="$(extract_python_literal_constant PCS_DEFAULTS gco/pcs_config.py managed.slurm_version)"
+# The add row names the slurmrestd OpenAPI version the tree addresses, read
+# from gco/slurm_config.py rather than written here, so the advice follows a
+# SLURM_API_VERSION bump.
+PCS_SLURM_API_VERSION="$(extract_python_string_constant SLURM_API_VERSION gco/slurm_config.py)"
+PCS_SLURM_API_VERSION="${PCS_SLURM_API_VERSION:-the SLURM_API_VERSION in gco/slurm_config.py}"
 
 if [ -z "$PCS_SLURM_SUPPORTED_PIN" ] || [ -z "$PCS_SLURM_DEFAULT_PIN" ]; then
   PCS_SLURM_SKIP_REASON="Could not read PCS_SUPPORTED_SLURM_VERSIONS and the managed slurm_version default from gco/pcs_config.py."
@@ -1284,12 +1309,24 @@ else
   else
     pcs_supported_listed="${PCS_SLURM_SUPPORTED_PIN//,/, }"
     pcs_newest_listed="$(printf '%s\n' "${PCS_SLURM_SUPPORTED_PIN//,/$'\n'}" | sort -V | tail -1)"
-    # Versions the guide supports that the tuple does not list.
+    # Versions the guide supports that the tuple does not list. One whose EOL
+    # is past or inside PCS_SLURM_EOL_WARN_DAYS is not suggested: the default
+    # would have to leave it at once, and adding it costs a live validation
+    # (the slurmrestd confirmation below) for a version PCS is about to stop
+    # creating clusters with. The 2026-11-30 scan suggested adding 25.05 on
+    # its EOL day. The job log still names it.
     while IFS='|' read -r pcs_version pcs_status pcs_eol; do
       [ "$pcs_status" = "supported" ] || continue
       case ",${PCS_SLURM_SUPPORTED_PIN}," in *",${pcs_version},"*) continue ;; esac
+      if [ -n "$pcs_eol" ]; then
+        pcs_days_left="$(days_until "$pcs_eol")"
+        if [ -n "$pcs_days_left" ] && [ "$pcs_days_left" -le "$PCS_SLURM_EOL_WARN_DAYS" ]; then
+          echo "  PCS_SUPPORTED_SLURM_VERSIONS: ${pcs_version} is supported upstream but not suggested: EOL ${pcs_eol} (${pcs_days_left} days, within ${PCS_SLURM_EOL_WARN_DAYS})"
+          continue
+        fi
+      fi
       echo "  - PCS_SUPPORTED_SLURM_VERSIONS: ${pcs_version} is supported upstream (EOL ${pcs_eol:-unannounced}) but not listed"
-      echo "PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py)|${pcs_supported_listed}|${pcs_version} supported (EOL ${pcs_eol:-unannounced})|add it once a cluster on it is confirmed to serve slurmrestd OpenAPI v0.0.44" >> "$PCS_SLURM_RESULTS"
+      echo "PCS_SUPPORTED_SLURM_VERSIONS (gco/pcs_config.py)|${pcs_supported_listed}|${pcs_version} supported (EOL ${pcs_eol:-unannounced})|add it once a cluster on it is confirmed to serve slurmrestd OpenAPI ${PCS_SLURM_API_VERSION}" >> "$PCS_SLURM_RESULTS"
     done <<< "$PCS_SLURM_UPSTREAM"
     # Versions the tuple lists that the guide no longer supports, and the
     # default's distance from its EOL.
@@ -1580,6 +1617,7 @@ HMA_COUNT="$(wc -l < "$HMA_RESULTS" 2>/dev/null | tr -d ' ')"
 #   SESSION_MANAGER_PLUGIN_VERSION
 #                  github://aws/session-manager-plugin/releases/latest
 #                  (bare four-part version, e.g. 1.2.896.0)
+#   PIP_VERSION    pypi.org/pypi/pip/json (info.version)
 #
 # All endpoints are public — no AWS credentials needed.
 # ---------------------------------------------------------------------------
@@ -1590,7 +1628,7 @@ DOCKERFILE_RESULTS="$(mktemp)"
 DOCKERFILE_PIN_FILE="Dockerfile.dev"
 
 check_dockerfile_pin() {
-  local name="$1" current="$2" latest=""
+  local name="$1" current="$2" latest="" line_latest=""
   case "$name" in
     NODE_VERSION)
       # Two drift signals folded into one compare. First pick the
@@ -1631,10 +1669,19 @@ if candidates:
       fi
       # index.json is newest-first per line, so the first entry whose
       # version sits on the LTS major is that major's latest release.
-      latest="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
-        "https://nodejs.org/dist/index.json" 2>/dev/null \
-        | jq -r --arg prefix "v${lts_major}." \
-          '[.[].version | select(startswith($prefix))][0] // empty' 2>/dev/null)" || true
+      local node_index pin_major
+      node_index="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
+        "https://nodejs.org/dist/index.json" 2>/dev/null)" || node_index=""
+      latest="$(jq -r --arg prefix "v${lts_major}." \
+        '[.[].version | select(startswith($prefix))][0] // empty' <<< "$node_index" 2>/dev/null)" || true
+      # Node's release lines are its majors. The pinned major's own newest
+      # release is reported beside the newest LTS, so a pin held on its
+      # major (Node 26 waited a month for aws-cdk-lib's NODEJS_26_X) still
+      # shows the patch it can take.
+      pin_major="${current#v}"
+      pin_major="${pin_major%%.*}"
+      line_latest="$(jq -r --arg prefix "v${pin_major}." \
+        '[.[].version | select(startswith($prefix))][0] // empty' <<< "$node_index" 2>/dev/null)" || true
       ;;
     CDK_VERSION)
       latest="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
@@ -1702,6 +1749,15 @@ if candidates:
         "https://api.github.com/repos/aws/session-manager-plugin/releases/latest" \
         | jq -r '.tag_name // empty' 2>/dev/null)" || true
       ;;
+    PIP_VERSION)
+      # The dev image upgrades the base image's bundled pip to this exact
+      # release, because the container scan reads the versions pip records
+      # for the packages it vendors (msgpack, urllib3, setuptools). PyPI's
+      # newest release is the reference.
+      latest="$(curl -fsSL --max-time 15 "${SCAN_CURL_RETRY[@]}" \
+        "https://pypi.org/pypi/pip/json" 2>/dev/null \
+        | jq -r '.info.version // empty' 2>/dev/null)" || true
+      ;;
   esac
   # extract_dockerfile_pins only emits the names above. Should its allowlist
   # ever grow without a matching arm here, ``latest`` stays empty and the
@@ -1727,8 +1783,17 @@ if candidates:
   relation="$(compare_semver "$current" "$latest")"
 
   if [ "$relation" = "newer" ]; then
-    echo "  - ${name}: ${current} -> ${latest}"
-    echo "${name}|${current}|${latest}" >> "$DOCKERFILE_RESULTS"
+    # Only NODE_VERSION tracks a line (above); a line release that is not
+    # newer than the pin is no finding.
+    if [ -n "$line_latest" ] && [ "$(compare_semver "$current" "$line_latest")" != "newer" ]; then
+      line_latest=""
+    fi
+    if [ -n "$line_latest" ] && [ "$line_latest" != "$latest" ]; then
+      echo "  - ${name}: ${current} -> ${latest} (newest in its line: ${line_latest})"
+    else
+      echo "  - ${name}: ${current} -> ${latest}"
+    fi
+    echo "${name}|${current}|${latest}|${line_latest}" >> "$DOCKERFILE_RESULTS"
   fi
 }
 
@@ -1860,6 +1925,29 @@ else
         ;;
     esac
   done < <(extract_companion_mcp_packages "$AUTOPILOT_SOURCE")
+  # Remote companion endpoints (``url=`` entries). A host that does not
+  # resolve, a failed TLS handshake or a 404/410 is drift; any other answer
+  # is healthy, because MCP servers answer a plain GET with 405/406/400.
+  while IFS='|' read -r companion_name companion_endpoint; do
+    [ -z "$companion_name" ] && continue
+    companion_status="$(get_mcp_endpoint_status "$companion_endpoint")"
+    if [ -z "$companion_status" ]; then
+      if [ -z "$AUTOPILOT_SKIP_REASON" ]; then
+        AUTOPILOT_SKIP_REASON="Endpoint probe failed for ${companion_endpoint}; companion liveness incomplete."
+        echo "  $AUTOPILOT_SKIP_REASON"
+      fi
+      continue
+    fi
+    case "$companion_status" in
+      ok\|*)
+        ;;
+      *)
+        companion_verdict="${companion_status%%|*}: ${companion_status#*|}"
+        echo "  - companion ${companion_name}: ${companion_verdict}"
+        echo "companion ${companion_name} (remote)|launch-time (unpinned)|${companion_verdict}|${companion_endpoint}" >> "$AUTOPILOT_RESULTS"
+        ;;
+    esac
+  done < <(extract_companion_mcp_urls "$AUTOPILOT_SOURCE")
 fi
 
 AUTOPILOT_COUNT="$(wc -l < "$AUTOPILOT_RESULTS" 2>/dev/null | tr -d ' ')"
@@ -2490,9 +2578,10 @@ CONSISTENCY_COUNT="$(wc -l < "$CONSISTENCY_RESULTS" 2>/dev/null | tr -d ' ')"
 # ---------------------------------------------------------------------------
 # Base-image security epochs (no network)
 #
-# The service and dashboard images (Debian) and the helm-installer Lambda
-# (AL2023) pull OS security patches at build time behind a hand-bumped
-# ``*_SECURITY_EPOCH`` ARG that busts the CI layer cache. Nothing else
+# The service, dashboard and dev images (Debian) and the helm-installer and
+# tls-certificate-manager Lambdas (AL2023) pull OS security patches at build
+# time behind a hand-bumped ``*_SECURITY_EPOCH`` ARG that busts the CI layer
+# cache. Nothing else
 # reminds anyone to move the date, so a stale epoch silently reuses an old
 # upgrade layer. Trivy's container scan is the backstop; this flags an epoch
 # older than the window as the proactive nudge. Only the real Dockerfiles
@@ -2502,7 +2591,7 @@ echo ""
 echo "=== Checking base-image security epochs ==="
 
 EPOCH_RESULTS="$(mktemp)"
-EPOCH_FILES=(dockerfiles/Dockerfile.* Dockerfile.dev Dockerfile.dashboard lambda/helm-installer/Dockerfile)
+EPOCH_FILES=(dockerfiles/Dockerfile.* Dockerfile.dev Dockerfile.dashboard lambda/helm-installer/Dockerfile lambda/tls-certificate-manager/Dockerfile)
 for df in "${EPOCH_FILES[@]}"; do
   [ -f "$df" ] || continue
   extract_security_epochs "$df" | while IFS='|' read -r epoch_arg epoch_date; do
@@ -2845,7 +2934,12 @@ PYTHON_FINDINGS="$(printf '%s' "${PYTHON_OUTDATED:-[]}" \
   | jq '[.[] | {name: .name, current: .version, latest: .latest_version}]')"
 findings_surface_json "Python Packages" "routine" "$PYTHON_COUNT" "" "$PYTHON_FINDINGS"
 findings_surface "npm Packages"             "routine" "$NPM_COUNT"            ""                           "graph|package|current|latest" "$NPM_RESULTS"
-findings_surface "Docker Images"            "routine" "$DOCKER_COUNT"         ""                           "image|current|latest" "$DOCKER_RESULTS"
+# The image rows add two fields to the original image|current|latest:
+# latest_in_line ("" when the pin's own line has nothing newer) and
+# spellings, the array of every spelling the tree uses for the image.
+DOCKER_FINDINGS="$(findings_rows "image|current|latest|latest_in_line|spellings" "$DOCKER_RESULTS" \
+  | jq -c 'map(.spellings = (if .spellings == "" then [.image] else (.spellings | split(", ")) end))')"
+findings_surface_json "Docker Images" "routine" "$DOCKER_COUNT" "" "$DOCKER_FINDINGS"
 findings_surface "Helm Charts"              "routine" "$HELM_COUNT"           ""                           "chart|name|current|latest" "$HELM_RESULTS"
 findings_surface "EKS Add-ons"              "routine" "$ADDON_COUNT"          "$ADDON_SKIP_REASON"         "addon|current|latest" "$ADDON_RESULTS"
 findings_surface "EKS Kubernetes Version"   "act soon" "$EKS_K8S_COUNT"       "$EKS_K8S_SKIP_REASON"       "pin|current|latest|standard_support_ends" "$EKS_K8S_RESULTS"
@@ -2859,7 +2953,7 @@ findings_surface "HyperPod Health Monitoring Agent" "routine" "$HMA_COUNT"      
 ACCELERATOR_EXTRA="$(jq -n --rawfile offline "$ACCELERATOR_OFFLINE_REPORT" --rawfile online "$ACCELERATOR_ONLINE_REPORT" \
   '{offline_report_markdown: $offline, online_report_markdown: $online}')"
 findings_surface_json "Accelerator Catalog and NodePools" "act soon" "$ACCELERATOR_COUNT" "$ACCELERATOR_SUMMARY_SKIP_REASON" "[]" "$ACCELERATOR_EXTRA"
-findings_surface "Dockerfile.dev Pins"      "routine" "$DOCKERFILE_COUNT"     ""                           "pin|current|latest" "$DOCKERFILE_RESULTS"
+findings_surface "Dockerfile.dev Pins"      "routine" "$DOCKERFILE_COUNT"     ""                           "pin|current|latest|latest_in_line" "$DOCKERFILE_RESULTS"
 findings_surface "GCO Autopilot Pins"       "act soon" "$AUTOPILOT_COUNT"     "$AUTOPILOT_SKIP_REASON"     "surface|current|latest|url" "$AUTOPILOT_RESULTS"
 findings_surface "Pre-commit Hooks"         "routine" "$PRECOMMIT_COUNT"      ""                           "repo|current|latest" "$PRECOMMIT_RESULTS"
 findings_surface "CDK Enum Constants"       "routine" "$CDK_ENUM_COUNT"       "$CDK_ENUM_SKIP_REASON"      "constant|enum_class|current|latest" "$CDK_ENUM_RESULTS"
@@ -3125,7 +3219,19 @@ rm -f "$FINDINGS_SURFACES"
   if [ "$DOCKER_COUNT" -gt 0 ]; then
     echo "## Docker Images"
     echo ""
-    emit_md_table "Image|Current|Latest" "$DOCKER_RESULTS"
+    echo "One row per image, naming every spelling the repository uses for it (a"
+    echo "Docker Official Image and its Amazon ECR Public \`docker/library\` mirror"
+    echo "are one image): move every copy together. **Latest** is the newest tag in"
+    echo "the pin's variant family; **Newest in its line** is the newest tag in the"
+    echo "pin's own major.minor line and variant, the patch to take while the line"
+    echo "itself is held (— when the line has nothing newer than the pin)."
+    echo ""
+    docker_disp="$(mktemp)"
+    while IFS='|' read -r image cur lat line_tag spellings; do
+      echo "${spellings:-$image}|${cur}|${lat}|${line_tag:-—}"
+    done < "$DOCKER_RESULTS" > "$docker_disp"
+    emit_md_table "Image|Current|Latest|Newest in its line" "$docker_disp"
+    rm -f "$docker_disp"
     echo ""
   fi
 
@@ -3299,12 +3405,24 @@ rm -f "$FINDINGS_SURFACES"
     echo "## Dockerfile.dev Pins"
     echo ""
     echo "Tooling versions pinned as build-time ARGs in \`Dockerfile.dev\`."
-    echo ""
     dockerfile_disp="$(mktemp)"
-    while IFS='|' read -r pin cur lat; do
-      echo "\`${pin}\`|${cur}|${lat}"
-    done < "$DOCKERFILE_RESULTS" > "$dockerfile_disp"
-    emit_md_table "Pin|Current|Latest" "$dockerfile_disp"
+    if cut -d'|' -f4 "$DOCKERFILE_RESULTS" | grep -q .; then
+      # Only NODE_VERSION tracks a line: its newest LTS and its own major.
+      echo "For \`NODE_VERSION\`, **Latest** is the newest release of the newest"
+      echo "active LTS major and **Newest in its line** the newest release of the"
+      echo "pinned major; the other pins compare against their single latest release."
+      while IFS='|' read -r pin cur lat line_latest; do
+        echo "\`${pin}\`|${cur}|${lat}|${line_latest:-—}"
+      done < "$DOCKERFILE_RESULTS" > "$dockerfile_disp"
+      dockerfile_header="Pin|Current|Latest|Newest in its line"
+    else
+      while IFS='|' read -r pin cur lat _; do
+        echo "\`${pin}\`|${cur}|${lat}"
+      done < "$DOCKERFILE_RESULTS" > "$dockerfile_disp"
+      dockerfile_header="Pin|Current|Latest"
+    fi
+    echo ""
+    emit_md_table "$dockerfile_header" "$dockerfile_disp"
     rm -f "$dockerfile_disp"
     echo ""
   fi
@@ -3355,8 +3473,18 @@ rm -f "$FINDINGS_SURFACES"
     echo ""
     echo "Enum-name constants in \`gco/stacks/constants.py\` are behind the highest"
     echo "enum member exposed by the installed \`aws-cdk-lib\`. Update the constant"
-    echo "in \`constants.py\` (and any related deployment notes) so new stacks"
-    echo "construct the latest CDK enum."
+    echo "in \`constants.py\` so new stacks construct the latest CDK enum."
+    # The two runtime constants are series pins with copies across the tree:
+    # check_version_pins.py fails a pull request that moves one alone, and a
+    # Lambda runtime change reaches running deployments.
+    if grep -qE '^LAMBDA_(PYTHON|NODEJS)_RUNTIME\|' "$CDK_ENUM_RESULTS" 2>/dev/null; then
+      echo "\`LAMBDA_PYTHON_RUNTIME\` and \`LAMBDA_NODEJS_RUNTIME\` are the Python series and"
+      echo "Node.js major the whole tree runs: move each with every copy"
+      echo "\`python3 .github/scripts/check_version_pins.py\` lists (\`.python-version\` and"
+      echo "the workflows' \`python-version\`; \`.nvmrc\`, \`engines.node\` and \`Dockerfile.dev\`"
+      echo "\`NODE_VERSION\`), since \`lint:pins:consistency\` fails a pull request that moves"
+      echo "one alone, and add a \`docs/UPGRADING.md\` note for running deployments."
+    fi
     echo ""
     emit_md_table "Constant|CDK enum class|Current|Latest" "$CDK_ENUM_RESULTS" code
     echo ""
@@ -3366,10 +3494,26 @@ rm -f "$FINDINGS_SURFACES"
     echo "## Python Release"
     echo ""
     echo "A newer stable Python release is available on python.org than the version"
-    echo "encoded by \`LAMBDA_PYTHON_RUNTIME\`. AWS Lambda may lag the upstream"
-    echo "release by a few months — wait for the matching \`Runtime.PYTHON_X_Y\`"
-    echo "enum to appear in \`aws-cdk-lib\` (tracked by the **CDK Enum Constants**"
-    echo "section above) before bumping. See <https://www.python.org/downloads/>."
+    echo "encoded by \`LAMBDA_PYTHON_RUNTIME\`."
+    # Once aws-cdk-lib exposes the new series' Runtime enum (the CDK Enum
+    # Constants row), waiting for Lambda is no longer the advice: the
+    # 2026-11-30 report still said to wait while that row offered PYTHON_3_15.
+    python_release_latest="$(cut -d'|' -f3 "$PYTHON_RELEASE_RESULTS" | head -1)"
+    cdk_python_enum="$(awk -F'|' '$1 == "LAMBDA_PYTHON_RUNTIME" { print $4; exit }' "$CDK_ENUM_RESULTS" 2>/dev/null)"
+    cdk_python_series="${cdk_python_enum#PYTHON_}"
+    cdk_python_series="${cdk_python_series//_/.}"
+    if [ -n "$cdk_python_enum" ] && [ -n "$python_release_latest" ] \
+       && [ "$(compare_semver "$python_release_latest" "$cdk_python_series")" != "older" ]; then
+      echo "\`aws-cdk-lib\` already exposes \`Runtime.${cdk_python_enum}\` (the **CDK Enum"
+      echo "Constants** section above), so Lambda is not what holds the series: before"
+      echo "moving it, confirm every compiled package in \`requirements-lock.txt\` publishes"
+      echo "wheels for the new series. See <https://www.python.org/downloads/>."
+    else
+      echo "AWS Lambda may lag the upstream release by a few months — wait for the"
+      echo "matching \`Runtime.PYTHON_X_Y\` enum to appear in \`aws-cdk-lib\` (tracked by"
+      echo "the **CDK Enum Constants** section above) before bumping."
+      echo "See <https://www.python.org/downloads/>."
+    fi
     echo ""
     emit_md_table "Surface|Current|Latest" "$PYTHON_RELEASE_RESULTS"
     echo ""

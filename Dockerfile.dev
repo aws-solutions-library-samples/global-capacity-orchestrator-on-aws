@@ -79,7 +79,7 @@
 # checkov:skip=CKV_DOCKER_3:Contributors bind-mount their own checkout and AWS
 # credentials and run host-side gco/cdk/kubectl commands inside this image, so it
 # has to run as the invoking host user. It is never deployed.
-FROM python:3.14.9-slim
+FROM python:3.14.10-slim
 
 # Multi-arch build args. BuildKit auto-populates TARGETARCH with the build
 # platform's Go-style arch name (`amd64` / `arm64`). We additionally derive
@@ -100,7 +100,9 @@ RUN case "${TARGETARCH}" in \
 # APT_SECURITY_EPOCH busts the CI layer cache so a freshly-published
 # trixie-security patch isn't masked by a stale cached upgrade layer;
 # bump the date when a new fix needs pulling.
-ARG APT_SECURITY_EPOCH=2026-11-25
+# libatomic1 is a runtime library of the official Node.js 26 linux binaries
+# (installed below), which the slim base does not ship.
+ARG APT_SECURITY_EPOCH=2026-12-01
 RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
     && apt-get update \
     && apt-get upgrade -y \
@@ -110,6 +112,7 @@ RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
         unzip \
         groff \
         less \
+        libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -135,9 +138,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #      https://nodejs.org/dist/<NODE_VERSION>/SHASUMS256.txt
 #      for node-<NODE_VERSION>-linux-{x64,arm64}.tar.gz.
 # Node's tarballs use x64/arm64 arch tags; amd64 maps to x64 below.
-ARG NODE_VERSION=v24.22.2
-ARG NODE_SHA256_AMD64=361718c444e49af2ca5a110c83ba6a8901143f23ab285ebbef0341f391f482a9
-ARG NODE_SHA256_ARM64=95c264150aceb7f3437a29fd6984924f5f8d1511ea3cbd6c508b83f6c555dae2
+ARG NODE_VERSION=v26.14.0
+ARG NODE_SHA256_AMD64=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c
+ARG NODE_SHA256_ARM64=206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7
 RUN case "${TARGETARCH}" in \
         amd64)  NODE_ARCH="x64";   NODE_SHA256="${NODE_SHA256_AMD64}" ;; \
         arm64)  NODE_ARCH="arm64"; NODE_SHA256="${NODE_SHA256_ARM64}" ;; \
@@ -161,7 +164,7 @@ RUN case "${TARGETARCH}" in \
 #
 # Bump in lockstep with the deps-scan report; the value flows through
 # as ``NPM_VERSION`` in the Dockerfile.dev pins section.
-ARG NPM_VERSION=12.2.1
+ARG NPM_VERSION=12.2.3
 RUN npm install -g "npm@${NPM_VERSION}" \
     && npm --version
 
@@ -170,7 +173,7 @@ RUN npm install -g "npm@${NPM_VERSION}" \
 # (``aws-cdk``) and the CDK library (``aws-cdk-lib``) are versioned
 # independently — do not assume the two version strings match. Bump the
 # CLI in lockstep with `npm view aws-cdk version` when rebuilding.
-ARG CDK_VERSION=2.1147.0
+ARG CDK_VERSION=2.1149.0
 RUN npm install -g "aws-cdk@${CDK_VERSION}" \
     && cdk --version
 
@@ -184,11 +187,11 @@ RUN npm install -g "aws-cdk@${CDK_VERSION}" \
 # copied from the release's published
 # https://dl.k8s.io/release/<version>/bin/linux/<arch>/kubectl.sha256 files.
 # Overriding KUBECTL_VERSION alone fails closed until they are updated too.
-ARG KUBECTL_VERSION=v1.37.2
+ARG KUBECTL_VERSION=v1.37.3
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in \
-        amd64) KUBECTL_SHA256="c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4" ;; \
-        arm64) KUBECTL_SHA256="fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509" ;; \
+        amd64) KUBECTL_SHA256="9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c" ;; \
+        arm64) KUBECTL_SHA256="da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f" ;; \
         *)     echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
@@ -209,10 +212,10 @@ RUN case "${TARGETARCH}" in \
 # 4672 475C, published in the AWS CLI install guide. To bump: download both
 # zips and their .sig files, `gpg --verify` each, then copy each zip's
 # SHA-256 here. Overriding AWSCLI_VERSION alone fails closed.
-ARG AWSCLI_VERSION=2.39.3
+ARG AWSCLI_VERSION=2.42.7
 RUN case "${TARGETARCH}" in \
-        amd64) AWSCLI_SHA256="14cb35809ad7547dd3c69fa9899a3975fbd850b6a6791f3fe264856490cd9a63" ;; \
-        arm64) AWSCLI_SHA256="f6eb845fbacb11bee87de3f5fbe8043773cbe89d0414607b44b71e216eb9226b" ;; \
+        amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec" ;; \
+        arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73" ;; \
         *)     echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && GNU_ARCH=$(cat /tmp/gnu_arch) \
@@ -263,10 +266,10 @@ RUN case "${TARGETARCH}" in \
 # pin time (each archive's MD5 matched its object ETag) and are literal,
 # non-overridable trust anchors: overriding DOCKER_VERSION alone fails
 # closed until they are updated too.
-ARG DOCKER_VERSION=29.9.2
+ARG DOCKER_VERSION=29.10.1
 RUN case "${TARGETARCH}" in \
-        amd64) DOCKER_SHA256="9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb" ;; \
-        arm64) DOCKER_SHA256="873b3e0207857c3b2f28392fb922f3ea6efe37620c16d4d4aaf2fef409c90b73" ;; \
+        amd64) DOCKER_SHA256="061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962" ;; \
+        arm64) DOCKER_SHA256="a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e" ;; \
         *)     echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && GNU_ARCH=$(cat /tmp/gnu_arch) \
@@ -300,13 +303,14 @@ RUN case "${TARGETARCH}" in \
 # Keep the per-architecture checksums as literal, non-overridable trust
 # anchors from the release's checksums.txt. Overriding BUILDX_VERSION alone
 # must fail closed until these reviewed hashes are updated too.
-# v0.38.2 links containerd v2.4.2, the fix for CVE-2026-95839 (v0.38.1
-# linked v2.4.1).
-# https://github.com/docker/buildx/releases/tag/v0.38.2
-ARG BUILDX_VERSION=v0.38.2
+# Keep it at v0.38.2 or newer: v0.38.2 was the first release to link
+# containerd v2.4.2, the fix for CVE-2026-95839 (v0.38.1 linked v2.4.1), and
+# v0.39.1 still links v2.4.2 (`go version -m` on the release binary).
+# https://github.com/docker/buildx/releases/tag/v0.39.1
+ARG BUILDX_VERSION=v0.39.1
 RUN case "${TARGETARCH}" in \
-        amd64) BUILDX_SHA256="7992ec09413b80ff57ba4e081f56fc833d7bac1d5e71143c6c809e7e6065f6d6" ;; \
-        arm64) BUILDX_SHA256="46c0f334772de3cb0b341cc415caf7339fb5cfc8b8438ebcb5a10e7f23800d36" ;; \
+        amd64) BUILDX_SHA256="903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4" ;; \
+        arm64) BUILDX_SHA256="05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8" ;; \
         *)     echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && mkdir -p /usr/local/lib/docker/cli-plugins \
@@ -326,9 +330,9 @@ RUN case "${TARGETARCH}" in \
 # binary tool above: pinned direct vendor download + checksum. Bump procedure
 # (keep the three ARGs in lockstep, hashes from the per-artifact *.sha256
 # files on https://github.com/astral-sh/uv/releases):
-ARG UV_VERSION=0.13.6
-ARG UV_SHA256_AMD64=f29c3e94ffabd7e6f3ba521dba169a9b7ec12100bf3257087f0f24f6123f3645
-ARG UV_SHA256_ARM64=229e194255c7958d86d56e8790d969a6f74736592133f0dfd0076f754c642c1d
+ARG UV_VERSION=0.13.10
+ARG UV_SHA256_AMD64=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+ARG UV_SHA256_ARM64=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2
 RUN case "${TARGETARCH}" in \
         amd64)  UV_TARGET="x86_64-unknown-linux-gnu";  UV_SHA256="${UV_SHA256_AMD64}" ;; \
         arm64)  UV_TARGET="aarch64-unknown-linux-gnu"; UV_SHA256="${UV_SHA256_ARM64}" ;; \
@@ -367,6 +371,13 @@ ENV GCO_DEV_CONTAINER=1
 # Set working directory
 WORKDIR /workspace
 
+# Upgrade pip itself to an exact release. Contributors install with it, and
+# the base image's pip 26.2.2 vendors msgpack 1.1.2 and urllib3 2.7.0, which
+# the container scan reports (CVE-2026-114613, GHSA-6v7p-g79w-8964,
+# CVE-2026-97687, CVE-2026-97689); pip 26.3 vendors msgpack 1.2.4 and urllib3
+# 2.8.0. The deps scan reports a newer pip on PyPI as drift.
+ARG PIP_VERSION=26.3
+RUN pip install --no-cache-dir --retries 10 --timeout 120 "pip==${PIP_VERSION}"
 # Copy project metadata first for better caching
 COPY pyproject.toml requirements-lock.txt ./
 COPY gco/_version.py ./gco/_version.py

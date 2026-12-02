@@ -165,10 +165,34 @@ jobs:
       - name: Resolve the Grafana image from the chart pin
         id: image
         run: |
-          helm repo add prometheus-community "${{ steps.chart.outputs.repo_url }}"
-          helm repo update prometheus-community
-          image="$(helm template gco prometheus-community/kube-prometheus-stack \
-            --version "${{ steps.chart.outputs.version }}" \
+          # Pull with retries, then render the local archive: the chart's
+          # release asset download from GitHub can fail transiently (an
+          # expired object-storage token once failed this step), and the
+          # integration jobs pull their charts the same way.
+          pull_dir="${RUNNER_TEMP}/kps-chart"
+          mkdir -p "${pull_dir}"
+          success=0
+          for attempt in 1 2 3 4; do
+            rm -f "${pull_dir}"/*.tgz
+            if timeout 60s helm pull kube-prometheus-stack \
+                --repo "${{ steps.chart.outputs.repo_url }}" \
+                --version "${{ steps.chart.outputs.version }}" \
+                --destination "${pull_dir}"; then
+              success=1
+              break
+            fi
+            if [ "${attempt}" -lt 4 ]; then
+              delay=$((2 ** attempt))
+              echo "::warning::Chart pull failed; retrying in ${delay}s."
+              sleep "${delay}"
+            fi
+          done
+          if [ "${success}" -ne 1 ]; then
+            echo "::error::Failed to pull kube-prometheus-stack ${{ steps.chart.outputs.version }} after 4 attempts."
+            exit 1
+          fi
+          archive="$(find "${pull_dir}" -maxdepth 1 -name 'kube-prometheus-stack-*.tgz' | head -1)"
+          image="$(helm template gco "${archive}" \
             --set grafana.enabled=true \
             | grep -Eo '(docker\.io/)?grafana/grafana:[A-Za-z0-9._-]+' | sort -u | head -1)"
           if [ -z "${image}" ]; then

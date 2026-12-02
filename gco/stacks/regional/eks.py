@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import aws_cdk.aws_eks_v2 as eks
-from aws_cdk import Annotations, CfnOutput, RemovalPolicy
+from aws_cdk import Acknowledgment, Annotations, CfnOutput, RemovalPolicy, Validations
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_eks as eks_l1  # L1 constructs (CfnPodIdentityAssociation)
 from aws_cdk import aws_iam as iam
@@ -215,6 +215,31 @@ class EksClusterMixin(RegionalStackBase):
             ],
             # SECURITY: Enable envelope encryption for Kubernetes secrets using KMS
             secrets_encryption_key=self.eks_encryption_key,
+        )
+
+        # aws-cdk-lib 2.278's bundled CloudFormation resource spec marks
+        # AWS::EKS::Cluster EncryptionConfig[].Resources as deprecated, and its
+        # built-in "CloudFormation Validate" pack reports that as W9009. The
+        # Cluster construct writes Resources: ["secrets"] itself for
+        # secrets_encryption_key, and EKS cannot turn a cluster's secrets
+        # encryption off once it is on, so a running deployment's template keeps
+        # the property. CDK suppresses an acknowledged finding only on the
+        # construct the acknowledgment is made on and below it (aws-cdk-lib
+        # 2.278 core/lib/private/synthesis-validation.js, findClosestAck,
+        # walks the violating resource's construct path up to the root), so
+        # this is made on the AWS::EKS::Cluster resource itself: a W9009 on any
+        # other resource of the cluster construct (its security groups, node
+        # pool role and kubectl barrier parameter) is still reported. The five
+        # cdk-nag packs are unaffected.
+        Validations.of(cast(eks.CfnCluster, self.cluster.node.default_child)).acknowledge(
+            Acknowledgment(
+                id="CloudFormation-Validate::W9009",
+                reason=(
+                    "The EKS Cluster construct writes EncryptionConfig Resources "
+                    "['secrets'] for secrets_encryption_key, and a cluster's secrets "
+                    "encryption cannot be removed once enabled."
+                ),
+            )
         )
 
         # Every ingress rule GCO adds to the EKS cluster security group names a

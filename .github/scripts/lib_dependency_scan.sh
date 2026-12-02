@@ -279,6 +279,14 @@ compare_semver() {
 # CalVer tags). Without this, ``alpine:3.21`` was "upgraded" to the
 # ``20260805`` date tag, ``kuberay/operator:v1.6.2`` to a ``9831375``
 # commit-numbered tag, and ``ray:2.56.1`` to the ``2.57.0.397131`` nightly.
+#
+# With [line_parts] (the sweep passes 2, major.minor), a candidate must also
+# share the pin's first <line_parts> numeric components: the newest tag in
+# the pin's own release line. That is the patch a maintainer can take while
+# the line itself is held: the 2026-11-30 report offered only
+# ``python:3.14.9-slim -> 3.15.2-slim`` while ``.python-version`` holds 3.14
+# and ``3.14.10-slim`` existed, and only ``mariadb:11.8.9 -> 13.1.2`` while
+# ``11.8.10`` patched the long-term line the repository pins.
 newer_same_variant_tag() {
   python3 -c "
 import re, sys
@@ -286,6 +294,7 @@ import re, sys
 WIDE = 10000  # five digits: build number, date stamp, or commit counter
 
 current = sys.argv[1]
+line_parts = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else 0
 match = re.match(r'^v?(\d+(?:\.\d+)*)(.*)\$', current)
 if not match:
     raise SystemExit(0)
@@ -306,13 +315,94 @@ for line in sys.stdin:
     key = [int(part) for part in candidate.group(1).split('.')]
     if not current_is_calver and any(part >= WIDE for part in key):
         continue
+    if line_parts and key[:line_parts] != current_key[:line_parts]:
+        continue
     if key <= current_key:
         continue
     if best_key is None or key > best_key:
         best_key, best_tag = key, tag
 if best_tag:
     print(best_tag)
-" "$1" 2>/dev/null
+" "$1" "${2:-}" 2>/dev/null
+}
+
+# merge_image_spellings <refs-file>
+#
+# Reads the image sweep's rows (``image|current|latest|latest_in_line``, one
+# per registry lookup) on stdin and prints one row per image as
+# ``image|current|latest|latest_in_line|spellings``. <spellings> names every
+# spelling of the image the repository uses at the pinned tag (the sweep's
+# ``image:tag`` input, <refs-file>), joined with ", ", shortest first; the
+# shortest is also the row's ``image``, as in dedupe_image_refs.
+#
+# One image is one canonical ``registry/repo`` (parse_image_registry), with
+# Amazon ECR Public's ``docker/library/<name>`` mirror counted as the Docker
+# Official Image it mirrors: it publishes the same tags, and
+# scripts/sync_image_refs.py ``spellings()`` moves every copy together. The
+# 2026-11-30 report listed ``alpine`` and
+# ``public.ecr.aws/docker/library/alpine`` (and ``python``) as two rows each.
+# Each registry is still looked up on its own, because a mirror's tag list or
+# digest can differ: rows of one image merge only when their lookups agree,
+# and rows that disagree (a mirror that lags, a digest that differs) stay
+# apart, each naming only its own spellings, since the difference is the
+# finding. First-appearance order is kept.
+merge_image_spellings() {
+  python3 -c "
+import sys
+
+ECR_LIBRARY = 'docker/library/'
+
+
+def registry_ref(image):
+    first, slash, rest = image.partition('/')
+    if slash and ('.' in first or ':' in first or first == 'localhost'):
+        registry, repo = first, rest
+        if registry == 'docker.io' and '/' not in repo:
+            repo = 'library/' + repo
+    else:
+        registry, repo = 'docker.io', image if slash else 'library/' + image
+    return registry, repo
+
+
+def identity(image):
+    registry, repo = registry_ref(image)
+    name = repo[len(ECR_LIBRARY):]
+    if registry == 'public.ecr.aws' and repo.startswith(ECR_LIBRARY) and name and '/' not in name:
+        registry, repo = 'docker.io', 'library/' + name
+    return registry + '/' + repo
+
+
+spellings_at = {}
+with open(sys.argv[1], encoding='utf-8') as refs:
+    for ref in refs:
+        ref = ref.strip()
+        image, colon, tag = ref.partition(':')
+        if not colon:
+            continue
+        key = (registry_ref(image), tag)
+        spellings_at.setdefault(key, set()).add(image)
+
+order = []
+merged = {}
+for line in sys.stdin:
+    line = line.rstrip('\n')
+    if not line:
+        continue
+    cells = (line.split('|') + ['', '', ''])[:4]
+    image, current, latest, in_line = cells
+    tag = current.split('@', 1)[0]
+    names = spellings_at.get((registry_ref(image), tag), set()) | {image}
+    key = (identity(image), current, latest, in_line)
+    if key not in merged:
+        order.append(key)
+        merged[key] = set()
+    merged[key] |= names
+
+for key in order:
+    names = sorted(merged[key], key=lambda name: (len(name), name))
+    _, current, latest, in_line = key
+    print('|'.join([names[0], current, latest, in_line, ', '.join(names)]))
+" "$1"
 }
 
 # tag_listed <tag> <raw_tags>
@@ -665,8 +755,10 @@ for minor in sorted(pins, key=minor_key):
 # ``/aws/service/sagemaker-hyperpod/ami/x86_64`` (one
 # ``eks-<minor>-amazon-linux-{2,2023}/latest/ami-id`` leaf per minor; the
 # Slurm leaves are ignored). HyperPod picks each node's AMI from the cluster's
-# minor at CreateCluster, so this list is what HyperPod supports — the docs
-# page lags it. IAM: ``ssm:GetParametersByPath``. Fails (non-zero, nothing
+# minor at CreateCluster, so a minor missing here cannot run HyperPod nodes.
+# A minor listed here (or on the docs page) can still be one CreateCluster
+# refuses, which is why the callers cap it at HYPERPOD_CREATE_CLUSTER_NEWEST_K8S.
+# IAM: ``ssm:GetParametersByPath``. Fails (non-zero, nothing
 # printed) when the tree cannot be read, parsed, or names no EKS minor.
 list_hyperpod_eks_minors() {
   local region="${1:-us-east-1}" names
@@ -788,6 +880,7 @@ allowlist = {
     'BUILDX_VERSION',
     'UV_VERSION',
     'SESSION_MANAGER_PLUGIN_VERSION',
+    'PIP_VERSION',
 }
 with open(sys.argv[1]) as f:
     for line in f:
@@ -882,9 +975,10 @@ is_full_git_commit_sha() {
 
 # extract_emr_versions <file>
 #
-# Extracts the pinned EMR Serverless release label from the constants module.
-# Prints the label (e.g. ``emr-7.13.0``) on a single line. Falls back to
-# reading constants.py directly if the module can't be imported.
+# Extracts the pinned EMR Serverless release label from the constants module
+# (``EMR_SERVERLESS_RELEASE_LABEL`` in gco/stacks/constants.py) and prints
+# it on a single line. Falls back to reading constants.py directly if the
+# module can't be imported.
 extract_emr_versions() {
   local file="${1:-gco/stacks/constants.py}"
   python3 -c "
@@ -914,7 +1008,7 @@ except ImportError:
 # labels and the AWS CLI does not paginate it on its own, so a single call
 # sees the first page only. And EMR Serverless' current major line is not
 # named ``emr-8.x.y``: it is the "AWS runtime for Apache Spark" line,
-# ``emr-spark-8.x.y`` (``emr-spark-8.0.0`` GA, then ``emr-spark-8.1.0``),
+# ``emr-spark-8.x.y`` (generally available since ``emr-spark-8.0.0``),
 # and the service lists those labels *after* every classic ``emr-N.x.y``
 # label — on the last page. The one-page, ``^emr-N.N.N$`` scan that this
 # replaces therefore reported the ``emr-7.14.0`` pin as up to date while a
@@ -936,14 +1030,14 @@ list_emr_release_labels() {
   done
 }
 
-#: A GA EMR release label in either family: ``emr-7.14.0`` or ``emr-spark-8.1.0``.
+#: A GA EMR release label in either family: ``emr-N.N.N`` or ``emr-spark-N.N.N``.
 #: Preview, beta and release-candidate labels carry a suffix and do not match.
 EMR_RELEASE_LABEL_RE='^emr-(spark-)?[0-9]+\.[0-9]+\.[0-9]+$'
 
 # emr_label_version <label>
 #
 # The numeric version of a release label in either family:
-# ``emr-7.14.0`` -> ``7.14.0``, ``emr-spark-8.1.0`` -> ``8.1.0``.
+# ``emr-7.14.0`` -> ``7.14.0``, ``emr-spark-8.0.0`` -> ``8.0.0``.
 emr_label_version() {
   local version="${1#emr-}"
   echo "${version#spark-}"
@@ -955,7 +1049,7 @@ emr_label_version() {
 # highest version among the GA labels of both families — restricted to the
 # given major line when <major> is given. Prints nothing when no label
 # qualifies. Ordering is by version, not by label text, so
-# ``emr-spark-8.1.0`` ranks above ``emr-7.14.0`` even though ``sort -V`` on
+# ``emr-spark-8.0.0`` ranks above ``emr-7.14.0`` even though ``sort -V`` on
 # the labels themselves would put every ``emr-spark-`` label first.
 newest_emr_label() {
   local major="${1:-}" label version
@@ -3101,6 +3195,66 @@ for name, registry, package in pattern.findall(text):
 " "$file" 2>/dev/null
 }
 
+# extract_companion_mcp_urls [autopilot_py]
+#
+# Prints one ``name|url`` line per remote companion MCP server in the
+# ``COMPANION_MCP_SERVERS`` registry of ``cli/autopilot.py``: a
+# ``CompanionServer(`` block that sets ``url=`` (a Streamable HTTP endpoint
+# every engine connects to) instead of a package. Nothing is installed for
+# these, so the registry liveness check above cannot see them; the scan
+# probes each endpoint with get_mcp_endpoint_status instead. Parses the
+# source textually like extract_companion_mcp_packages and prints nothing
+# for a missing or unparseable file.
+extract_companion_mcp_urls() {
+  local file="${1:-cli/autopilot.py}"
+  [ -f "$file" ] || return 0
+  python3 -c "
+import re, sys
+with open(sys.argv[1]) as f:
+    text = f.read()
+pattern = re.compile(r'CompanionServer\(\s*name=\"([^\"]+)\",\s*url=\"([^\"]+)\"\s*[,)]')
+for name, url in pattern.findall(text):
+    print(f'{name}|{url}')
+" "$file" 2>/dev/null
+}
+# get_mcp_endpoint_status <url>
+#
+# Probes a remote companion MCP endpoint with one plain GET and prints
+# exactly one of:
+#
+#   ok|<http-code>         the server answered. A Streamable HTTP MCP server
+#                          answers a bare GET with 405, 406, 400 or 401 as
+#                          readily as 200 (mcp.deepwiki.com answers 405), so
+#                          any 2xx, 3xx or 4xx other than 404 and 410 counts
+#   gone|HTTP <code>       404 or 410: the endpoint no longer exists
+#   unreachable|<reason>   the host name does not resolve (curl exit 6) or
+#                          the TLS handshake or certificate check fails
+#
+# Prints nothing for any other failure (connection refused or reset, a
+# timeout, a 5xx, no curl) so the caller marks the check incomplete instead
+# of reporting a transient outage as drift.
+get_mcp_endpoint_status() {
+  local url="$1" code="" rc=0
+  code="$(curl -sS --max-time 15 "${SCAN_CURL_RETRY[@]}" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" || rc=$?
+  case "$rc" in
+    0) ;;
+    6)
+      echo "unreachable|DNS lookup failed"
+      return 0
+      ;;
+    35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+      echo "unreachable|TLS handshake failed (exit ${rc})"
+      return 0
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+  case "$code" in
+    404|410) echo "gone|HTTP ${code}" ;;
+    2??|3??|4??) echo "ok|${code}" ;;
+  esac
+}
 # get_registry_package_status <registry> <package>
 #
 # Resolves a package's publication status on its public registry and prints

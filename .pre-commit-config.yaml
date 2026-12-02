@@ -5,7 +5,7 @@
 # the lock or package.json needs the matching `rev:` edit here.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.3
+    rev: v0.17.6
     hooks:
       # pre-commit matches `exclude` against repository-relative paths, so it
       # is anchored at the start; both hooks skip the virtualenv, cdk.out and
@@ -30,7 +30,7 @@ repos:
       - id: mypy
         additional_dependencies:
           - types-requests==2.33.0.20261030
-          - types-PyYAML==6.0.12.20261030
+          - types-PyYAML==6.0.12.20261122
         # The mirror environment intentionally installs only typing helpers,
         # not the full runtime graph. Keep substantive strict checks here but
         # leave decorator/base typing to CI, which installs the real packages.

@@ -457,6 +457,17 @@ async function validateRegionalEndpointOwnership(
   }
 }
 
+/**
+ * Name a failed backend lookup for the log: the error's name and message,
+ * bounded. The 502 body stays generic; without this the log said only that
+ * resolution failed, not which call failed or how.
+ */
+function describeResolutionFailure(error) {
+  const text =
+    error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return text.slice(0, 300);
+}
+
 async function resolveRegionalEndpoint(now = monotonicSeconds()) {
   const registryRegion = String(process.env.REGISTRY_REGION || "").trim();
   const targetRegion = String(process.env.TARGET_REGION || "").trim();
@@ -1228,9 +1239,11 @@ async function streamingHandler(
       } else {
         endpoint = await dependencies.resolveRegionalEndpoint();
       }
-    } catch {
+    } catch (error) {
       if (mode === "regional") {
-        console.warn("Regional backend resolution failed");
+        console.warn(
+          `Regional backend resolution failed: ${describeResolutionFailure(error)}`,
+        );
         throw new PublicError(502, "Regional backend is temporarily unavailable");
       }
       throw new PublicError(
