@@ -1126,6 +1126,7 @@ from types import MappingProxyType  # noqa: E402
 from typing import Any  # noqa: E402
 
 from . import audit as _audit  # noqa: E402
+from .error_envelope import error_envelope_message  # noqa: E402
 from .types import VerdictReason  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -1431,6 +1432,15 @@ def _make_tool_wrapper(
     plus a truncated error message so the engine's audit path sees
     every invocation.
 
+    A dispatcher that *returns* an application-level error envelope
+    (``{"error": ...}``, ``{"code": ..., "details": {...}}``; see
+    :func:`error_envelope_message`) is recorded the same way —
+    ``status="failed"`` with the envelope's message — but the payload is
+    still handed back to the script, which keeps a script that inspects
+    the dict for an ``error`` key working. The record keeps the payload
+    under ``result_summary`` so the Observation's ``tool_results`` entry
+    shows what the tool said.
+
     On both success and failure the wrapper also emits a
     ``mission_script_call_event`` audit row tagged
     ``via_script=True``. The dispatch into ``tool_dispatcher`` runs
@@ -1449,14 +1459,14 @@ def _make_tool_wrapper(
         args = dict(kwargs)
         started = time.monotonic()
 
-        def record_failure(error_message: str) -> None:
+        def record_failure(error_message: str, result_summary: Any = None) -> None:
             duration_ms = max(int((time.monotonic() - started) * 1000), 0)
             script_call_log.append(
                 {
                     "tool_name": tool_name,
                     "args": args,
                     "status": "failed",
-                    "result_summary": None,
+                    "result_summary": result_summary,
                     "duration_ms": duration_ms,
                     # Truncated to 200 chars to match the audit
                     # module's existing convention for error_message
@@ -1488,6 +1498,12 @@ def _make_tool_wrapper(
         except Exception as exc:
             record_failure(f"{type(exc).__name__}: {exc}")
             raise
+        error_message = error_envelope_message(result)
+        if error_message is not None:
+            # The tool reported its failure as data. Record it as such,
+            # but hand the payload back: the script may inspect it.
+            record_failure(error_message, result)
+            return result
         duration_ms = max(int((time.monotonic() - started) * 1000), 0)
         record: dict[str, Any] = {
             "tool_name": tool_name,
@@ -1530,10 +1546,12 @@ def _annotate_call_result(call: dict[str, Any]) -> Any:
 
     Strategy:
 
-    * **Dict result_summary** — augment in place with ``_status`` and
-      ``tool_name`` only when those keys are absent. This keeps any
-      caller-supplied marker visible while ensuring evaluators always
-      find them.
+    * **Dict result_summary** — augment in place. ``tool_name`` is
+      added only when absent. ``_status`` is added when absent on a
+      successful call, so a marker a tool synthesised itself stays
+      visible; on any other call it is set to the record's status, so
+      an error envelope that calls itself ``ok`` cannot contradict the
+      ``failed`` record the wrapper wrote for it.
     * **Non-dict result_summary** — wrap in a fresh dict carrying
       the call's ``_status`` / ``tool_name`` plus a ``result`` field
       that holds the original payload so predicates can still walk
@@ -1544,7 +1562,10 @@ def _annotate_call_result(call: dict[str, Any]) -> Any:
     tool_name = call.get("tool_name")
     if isinstance(result, dict):
         annotated = dict(result)
-        annotated.setdefault("_status", status)
+        if status == "ok":
+            annotated.setdefault("_status", status)
+        else:
+            annotated["_status"] = status
         annotated.setdefault("tool_name", tool_name)
         return annotated
     return {

@@ -61,6 +61,7 @@ from gco.bedrock import BedrockFTUFormNotAcceptedError
 
 from . import audit, decide, final_report
 from .checkpoints import mark_checkpoint
+from .error_envelope import error_envelope_message
 from .predicate import PredicateRejected, evaluate_predicate, parse_predicate
 from .sampling import SamplingFallback, SamplingUsed
 from .types import (
@@ -881,7 +882,15 @@ class MissionEngine:
         args: dict[str, Any],
         ctx: Any | None,
     ) -> ToolCallRecord:
-        """Invoke one allowlisted tool through the dispatcher."""
+        """Invoke one allowlisted tool through the dispatcher.
+
+        A call is ``failed`` in two cases: the dispatcher raised, or it
+        returned an application-level error envelope (see
+        :func:`error_envelope_message` for the shapes). In the second
+        case ``result_summary`` keeps the payload so the Observation's
+        ``tool_results`` entry still shows what the tool said, while the
+        record's ``status`` and ``error_message`` say it did not succeed.
+        """
         del session  # accepted for symmetry with the execute path; unused
         started = self.now()
         try:
@@ -897,6 +906,16 @@ class MissionEngine:
                 "error_message": f"{type(exc).__name__}: {exc}"[:200],
             }
         duration_ms = self._elapsed_ms(started)
+        error_message = error_envelope_message(result)
+        if error_message is not None:
+            return {
+                "tool_name": tool_name,
+                "args": args,
+                "status": "failed",
+                "result_summary": result,
+                "duration_ms": duration_ms,
+                "error_message": error_message[:200],
+            }
         record: ToolCallRecord = {
             "tool_name": tool_name,
             "args": args,
@@ -1056,11 +1075,13 @@ class MissionEngine:
           executed-call records: ``tool_results`` is the list of
           ``result_summary`` values (one per call, including failed
           ones for stable indexing); ``metrics`` and ``events`` are
-          merged from any call result that carries those keys at the
-          top level; ``errors`` is appended for failed or skipped
-          calls. This is intentionally permissive — a Strategy that
-          doesn't produce metrics or events leaves those slots empty
-          rather than raising.
+          merged from any *successful* call result that carries those
+          keys at the top level; ``errors`` is appended for failed or
+          skipped calls, where "failed" covers both a dispatcher
+          exception and a returned error envelope (see
+          :func:`error_envelope_message`). This is intentionally
+          permissive — a Strategy that doesn't produce metrics or
+          events leaves those slots empty rather than raising.
         """
 
         async def body() -> None:
@@ -1143,11 +1164,13 @@ class MissionEngine:
 
         Strategy:
 
-        * **Dict result_summary** — augment in place with ``_status``
-          and ``tool_name`` only when those keys are absent. This
-          keeps any caller-supplied marker visible (some tools do
-          synthesise them) while ensuring evaluators always find
-          them.
+        * **Dict result_summary** — augment in place. ``tool_name`` is
+          added only when absent. ``_status`` is added when absent on a
+          successful call, so a marker a tool synthesised itself stays
+          visible; on any other call it is set to the record's status,
+          so a payload that calls itself ``ok`` cannot contradict a
+          record the engine marked ``failed`` (an error envelope keeps
+          its payload here, see :meth:`_dispatch_one_call`).
         * **Non-dict result_summary** (None, list, primitive) — wrap
           in a fresh dict carrying the call's ``_status`` /
           ``tool_name`` plus a ``result`` field that holds the
@@ -1158,7 +1181,10 @@ class MissionEngine:
         tool_name = call.get("tool_name")
         if isinstance(result, dict):
             annotated = dict(result)
-            annotated.setdefault("_status", status)
+            if status == "ok":
+                annotated.setdefault("_status", status)
+            else:
+                annotated["_status"] = status
             annotated.setdefault("tool_name", tool_name)
             return annotated
         return {
