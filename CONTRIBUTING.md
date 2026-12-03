@@ -1174,7 +1174,7 @@ Dependency drift is tracked through three layers:
    See `.github/dependabot.yml` and [`.github/CI.md`](.github/CI.md#dependabot).
    Python packages are intentionally excluded because `requirements-lock.txt` is managed through `pip-compile` and bumped intentionally.
 2. **`deps-scan` workflow (monthly issue)** — runs on the 1st of each month at 09:00 UTC.
-   Checks Python packages, Docker images, Helm charts, EKS add-on versions, Aurora PostgreSQL engine versions, the ElastiCache Valkey major version, pre-commit hook revisions, and accelerator catalog/NodePool/watch-list policy.
+   Checks Python packages, Docker images, Helm charts, EKS add-on versions, Aurora PostgreSQL engine versions, the ElastiCache Valkey major version, the dashboard's Region coordinate table against the public Region list, pre-commit hook revisions, and accelerator catalog/NodePool/watch-list policy.
    Deterministic accelerator validation always runs offline; with OIDC credentials the scan also compares the checked-in catalog with the live enabled-Region EC2 union.
    If anything is out of date or an online check cannot run correctly, it updates one GitHub issue labeled `dependencies, automated`.
    The scan logic lives in [`.github/scripts/dependency-scan.sh`](.github/scripts/dependency-scan.sh) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes).

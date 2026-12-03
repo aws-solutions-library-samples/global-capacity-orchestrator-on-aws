@@ -792,6 +792,109 @@ newest_hyperpod_eks_minor() {
   printf '%s\n' "$minors" | tail -n 1
 }
 
+# list_aws_region_codes [region]
+#
+# Prints every Region AWS publishes, one code per line in sorted order, from
+# the public SSM tree ``/aws/service/global-infrastructure/regions`` (one
+# ``String`` parameter per Region whose value is the code, across every
+# partition: ``aws``, ``aws-cn``, ``aws-us-gov`` and the European Sovereign
+# Cloud). This is the list a new Region joins on launch day, ahead of the
+# botocore endpoint data the dashboard labels Regions from, so it is the
+# reference the dashboard's hand-written coordinate table is compared with.
+# The CLI follows the tree's pages itself. IAM: ``ssm:GetParametersByPath``.
+# Fails (non-zero, nothing printed) when the tree cannot be read or parsed or
+# holds no Region code.
+list_aws_region_codes() {
+  local region="${1:-us-east-1}" values
+  values="$(aws ssm get-parameters-by-path --path /aws/service/global-infrastructure/regions \
+    --region "$region" --query 'Parameters[].Value' --output json 2>/dev/null)" || return 1
+  [ -n "$values" ] || return 1
+  printf '%s' "$values" | python3 -c '
+import json, re, sys
+try:
+    values = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+codes = set()
+for value in values if isinstance(values, list) else []:
+    if isinstance(value, str) and re.fullmatch(r"[a-z]{2,4}(-[a-z]+)+-\d+", value):
+        codes.add(value)
+if not codes:
+    sys.exit(1)
+for code in sorted(codes):
+    print(code)
+'
+}
+
+# aws_region_details <code> [region]
+#
+# Prints ``<long name>|<ISO country>|<ISO subdivision>`` for one Region from
+# its leaves under ``/aws/service/global-infrastructure/regions/<code>``
+# (``longName``, ``geolocationCountry``, ``geolocationRegion``; the subdivision
+# is the metro the coordinate table places a Region at). A leaf the tree lacks
+# is an empty field, so a code the tree does not know prints ``||``. Fails
+# (non-zero, nothing printed) when the subtree cannot be read or the response
+# is not a JSON list. IAM: ``ssm:GetParametersByPath``.
+aws_region_details() {
+  local code="$1" region="${2:-us-east-1}" leaves
+  leaves="$(aws ssm get-parameters-by-path --path "/aws/service/global-infrastructure/regions/${code}" \
+    --region "$region" --query 'Parameters[].[Name,Value]' --output json 2>/dev/null)" || return 1
+  [ -n "$leaves" ] || return 1
+  printf '%s' "$leaves" | python3 -c '
+import json, sys
+try:
+    rows = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+if not isinstance(rows, list):
+    sys.exit(1)
+leaves = {}
+for row in rows:
+    if isinstance(row, list) and len(row) == 2 and isinstance(row[0], str) and isinstance(row[1], str):
+        leaves[row[0].rsplit("/", 1)[-1]] = row[1].replace("|", "/")
+print("|".join(leaves.get(key, "") for key in ("longName", "geolocationCountry", "geolocationRegion")))
+'
+}
+
+# extract_region_coordinate_codes <file>
+#
+# Prints the Region codes the dashboard can draw, one per line in sorted
+# order: the keys of the ``REGION_COORDINATES`` dict in
+# ``cli/dashboard/regions.py``, read from the source with ``ast`` (never by
+# importing the module, which pulls in botocore). Fails (non-zero, nothing
+# printed) when the file is missing, does not parse, or holds no such dict
+# with string keys.
+extract_region_coordinate_codes() {
+  local file="$1"
+  [ -f "$file" ] || return 1
+  python3 -c '
+import ast, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+except (OSError, SyntaxError):
+    sys.exit(1)
+codes = set()
+for node in tree.body:
+    if isinstance(node, ast.AnnAssign) and node.value is not None:
+        targets = [node.target]
+    elif isinstance(node, ast.Assign):
+        targets = node.targets
+    else:
+        continue
+    names = {target.id for target in targets if isinstance(target, ast.Name)}
+    if "REGION_COORDINATES" not in names or not isinstance(node.value, ast.Dict):
+        continue
+    for key in node.value.keys:
+        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            codes.add(key.value)
+if not codes:
+    sys.exit(1)
+for code in sorted(codes):
+    print(code)
+' "$file"
+}
+
 # eks_standard_support_minors <describe-cluster-versions JSON>
 #
 # Prints every ``clusterVersion`` in the response, one per line (the scan asks

@@ -479,6 +479,33 @@ case "${1:-} ${2:-}" in
         path=""
         while [ "$#" -gt 0 ]; do [ "$1" = "--path" ] && path="$2"; shift; done
         case "$path" in
+            /aws/service/global-infrastructure/regions)
+                # The public Region list: one parameter per Region whose value
+                # is the code, every Region the fixture's coordinate table
+                # knows, plus a Region the table lacks under FAKE_DRIFT=1
+                # (ap-southeast-7, so the finding carries its long name and
+                # geolocation from the subtree arm below). FAKE_REGION_LIST=fail
+                # refuses the read; =empty answers no Regions; =stale answers
+                # the list without us-west-2, so the table holds a code the
+                # public list does not.
+                [ "${FAKE_REGION_LIST:-ok}" = "fail" ] && { echo "An error occurred (AccessDeniedException) when calling the GetParametersByPath operation" >&2; exit 254; }
+                [ "${FAKE_REGION_LIST:-ok}" = "empty" ] && { echo "[]"; exit 0; }
+                codes=()
+                while IFS= read -r code; do
+                    [ -n "$code" ] || continue
+                    [ "${FAKE_REGION_LIST:-ok}" = "stale" ] && [ "$code" = "us-west-2" ] && continue
+                    codes+=("$code")
+                done < <(catalog_values region code)
+                [ "${FAKE_DRIFT:-0}" = "1" ] && codes+=("ap-southeast-7")
+                json_list "${codes[@]+"${codes[@]}"}"; echo
+                ;;
+            /aws/service/global-infrastructure/regions/*)
+                # One Region's leaves, as [Name, Value] pairs: the long name
+                # and ISO geolocation the finding quotes. FAKE_REGION_DETAILS=fail
+                # refuses the read, so the finding falls back to "unknown".
+                [ "${FAKE_REGION_DETAILS:-ok}" = "fail" ] && { echo "An error occurred (ThrottlingException) when calling the GetParametersByPath operation" >&2; exit 254; }
+                printf '[["%s/longName","Asia Pacific (Thailand)"],["%s/geolocationCountry","TH"],["%s/geolocationRegion","TH-10"],["%s/partition","aws"]]\n' "$path" "$path" "$path" "$path"
+                ;;
             /aws/service/sagemaker-hyperpod/ami/*)
                 # The public HyperPod node AMI tree: an EKS leaf per minor
                 # HyperPod supports — cdk.json's minor and the two before it,
@@ -838,6 +865,7 @@ PY
             echo "k8s|current|$(extract_k8s_version cdk.json)"
             extract_aurora_versions gco/stacks/regional_stack.py | sed 's/^/aurora|current|/'
             extract_valkey_major_version gco/stacks/constants.py | sed 's/^/valkey|current|/'
+            extract_region_coordinate_codes cli/dashboard/regions.py | sed 's/^/region|code|/'
             extract_emr_versions gco/stacks/constants.py | sed 's/^/emr|current|/'
             for leaf in mission_default_model_id capacity_advisor_default_model_id claude_code_default_model_id codex_default_model_id opencode_default_model_id; do
                 echo "bedrock-profile|${leaf}|$(extract_default_bedrock_model cdk.json "$leaf")"
@@ -1107,6 +1135,16 @@ PY
 import boto3  # not importable here: the scan must read, not import
 HYPERPOD_CREATE_CLUSTER_NEWEST_K8S = "1.37"
 PY
+    mkdir -p "$root/cli/dashboard"
+    cat > "$root/cli/dashboard/regions.py" <<'PY'
+"""Where AWS Regions are, for drawing them on the dashboard's map."""
+
+REGION_COORDINATES: dict[str, tuple[float, float]] = {
+    "eu-west-1": (53.35, -6.26),
+    "us-east-1": (39.04, -77.49),
+    "us-west-2": (45.84, -119.70),
+}
+PY
     cat > "$root/cli/autopilot.py" <<'PY'
 CLAUDE_CODE_VERSION = "2.1.252"
 CODEX_VERSION = "0.152.0"
@@ -1248,7 +1286,7 @@ findings_path() {
     [ "$(jq -r '.schema' "$findings")" = "gco.dependency-scan.findings/1" ]
     [ "$(jq -r '.has_drift' "$findings")" = "false" ]
     [ "$(jq -r '.scan_complete' "$findings")" = "true" ]
-    [ "$(jq -r '.surfaces | length' "$findings")" = "28" ]
+    [ "$(jq -r '.surfaces | length' "$findings")" = "29" ]
     [ "$(jq -r '[.surfaces[].count] | add' "$findings")" = "0" ]
     [ "$(jq -r '[.surfaces[] | select(.skipped != null)] | length' "$findings")" = "0" ]
     # Every surface was consulted through the faked tools.
@@ -1294,6 +1332,8 @@ findings_path() {
     grep -q '^aws eks describe-addon-versions --addon-name kube-proxy --kubernetes-version 1.36' "$CALLS"
     [ "$(grep -c '^aws eks describe-addon-versions --addon-name kube-proxy' "$CALLS")" = "2" ]
     grep -q '^aws ssm get-parameters-by-path --path /aws/service/sagemaker-hyperpod/ami/x86_64 --recursive --region us-east-1' "$CALLS"
+    grep -q '^aws ssm get-parameters-by-path --path /aws/service/global-infrastructure/regions --region us-east-1' "$CALLS"
+    [[ "$output" == *"Dashboard Region coords:  0"* ]]
     grep -q '^aws bedrock list-foundation-models --by-output-modality EMBEDDING' "$CALLS"
     grep -q '^curl https://docs.aws.amazon.com/pcs/latest/userguide/slurm-versions.html$' "$CALLS"
     grep -q '^aws s3api list-objects-v2 --bucket aws-pcs-repo-us-east-1 --prefix aws-pcs-node-lifecycle-scripts/ --region us-east-1' "$CALLS"
@@ -1422,7 +1462,7 @@ findings_path() {
     local section
     for section in "## Summary" "## Python Packages" "## npm Packages" "## Docker Images" "## Helm Charts" \
             "## EKS Add-ons" "## EKS Kubernetes Version" "## Aurora PostgreSQL Engine" \
-            "## ElastiCache Valkey Engine" "## EMR Serverless" \
+            "## ElastiCache Valkey Engine" "## Dashboard Region Coordinates" "## EMR Serverless" \
             "## Bedrock Default Model" "## PCS Slurm Versions" "## PCS Lifecycle Scripts and AMIs" \
             "## HyperPod Health Monitoring Agent" "## Accelerator Catalog and NodePools" "## Dockerfile.dev Pins" \
             "## GCO Autopilot Pins" "## Pre-commit Hooks" "## CDK Enum Constants" "## Python Release" \
@@ -1434,6 +1474,9 @@ findings_path() {
     grep -qF -- "| [Ubuntu LTS Base](#ubuntu-lts-base) | 1 update(s) | informational |" "$report"
     grep -qF -- "| [ElastiCache Valkey Engine](#elasticache-valkey-engine) | 1 update(s) | routine |" "$report"
     grep -qF -- "| valkey | 9 | 10 |" "$report"
+    grep -qF -- "| [Dashboard Region Coordinates](#dashboard-region-coordinates) | 1 update(s) | routine |" "$report"
+    grep -qF -- "| ap-southeast-7 | Asia Pacific (Thailand) (TH, TH-10) | missing from REGION_COORDINATES | add the metro's (latitude, longitude) to REGION_COORDINATES in cli/dashboard/regions.py |" "$report"
+    [[ "$output" == *"  - ap-southeast-7: public Region without coordinates on the dashboard map — Asia Pacific (Thailand) (TH, TH-10)"* ]]
     grep -qF -- "| [HyperPod Health Monitoring Agent](#hyperpod-health-monitoring-agent) | 4 update(s) | routine |" "$report"
     grep -qF -- "| health-monitoring-agent nodeAffinity (51-hyperpod-health-monitoring-agent.yaml) | 2 instance types | 3 instance types | add ml.p6.48xlarge |" "$report"
     grep -qF -- "| HEALTH_MONITORING_AGENT_TAG (gco/hyperpod_config.py) | 1.0.2710.0_1.0.501.0 | 2.0.2710.0_1.0.501.0 | bump the tag |" "$report"
@@ -1506,6 +1549,8 @@ findings_path() {
     [[ "$output" == *"No AWS credentials available (scan needs rds:DescribeDBEngineVersions)"* ]]
     [[ "$output" == *"No AWS credentials available (scan needs elasticache:DescribeCacheEngineVersions)"* ]]
     [[ "$output" == *"ElastiCache Valkey:       (skipped)"* ]]
+    [[ "$output" == *"Dashboard Region coords:  (skipped)"* ]]
+    [[ "$output" == *"No AWS credentials available (scan needs ssm:GetParametersByPath on /aws/service/global-infrastructure/regions)"* ]]
     [[ "$output" == *"No AWS credentials available (scan needs elasticmapreduce:ListReleaseLabels)"* ]]
     [[ "$output" == *"No AWS credentials available (scan needs bedrock:ListInferenceProfiles)"* ]]
     [[ "$output" == *"No AWS credentials available for the online EC2 catalog check"* ]]
@@ -1573,6 +1618,7 @@ STUB
     grep -qF -- "<summary>Skipped checks</summary>" "$report"
     grep -qF -- "- **EKS Add-ons:** No AWS credentials available" "$report"
     grep -qF -- "- **ElastiCache Valkey Engine:** No AWS credentials available" "$report"
+    grep -qF -- "- **Dashboard Region Coordinates:** No AWS credentials available" "$report"
     grep -qF -- "- **CDK Enum Constants:** aws-cdk-lib not importable" "$report"
     grep -qF -- "- **Runner Images:** Could not read the actions/runner-images catalog" "$report"
     grep -qF -- "- **NVIDIA Run:ai API:** Could not read the NVIDIA Run:ai API reference" "$report"
@@ -1585,9 +1631,10 @@ STUB
     make_consistent_checkout "$root"
     build_catalog "$root"
     run_scan "$root" FAKE_NETWORK=down FAKE_PIP=list-fails FAKE_AWS_ADDON=invalid FAKE_AWS_K8S=fail \
-        FAKE_AWS_AURORA=invalid FAKE_AWS_VALKEY=invalid FAKE_AWS_EMR=empty FAKE_AWS_BEDROCK=empty FAKE_AWS_PCS=empty FAKE_HELM=oci-fails FAKE_ACCELERATOR=error
+        FAKE_AWS_AURORA=invalid FAKE_AWS_VALKEY=invalid FAKE_REGION_LIST=fail FAKE_AWS_EMR=empty FAKE_AWS_BEDROCK=empty FAKE_AWS_PCS=empty FAKE_HELM=oci-fails FAKE_ACCELERATOR=error
 
     [ "$status" -eq 0 ]
+    [[ "$output" == *"Public Region list lookup failed or returned nothing (ssm get-parameters-by-path /aws/service/global-infrastructure/regions)."* ]]
     [[ "$output" == *"INCOMPLETE: pip list --outdated failed."* ]]
     [[ "$output" == *"INCOMPLETE: PyPI lookup failed or returned an invalid version for build dependency setuptools."* ]]
     [[ "$output" == *"INCOMPLETE: npm registry lookup failed or returned an invalid version for aws-cdk."* ]]
@@ -1965,6 +2012,7 @@ YAML
     [[ "$output" == *"Could not read EKS add-on pins from gco/stacks/regional_stack.py."* ]]
     [[ "$output" == *"Could not read AURORA_POSTGRES_VERSION from gco/stacks/constants.py."* ]]
     [[ "$output" == *"Could not read VALKEY_MAJOR_ENGINE_VERSION from gco/stacks/constants.py."* ]]
+    [[ "$output" == *"Could not read REGION_COORDINATES from cli/dashboard/regions.py."* ]]
     [[ "$output" == *"Could not read the EMR Serverless release-label pin from gco/stacks/constants.py."* ]]
     [[ "$output" == *"Could not read PCS_SUPPORTED_SLURM_VERSIONS and the managed slurm_version default from gco/pcs_config.py."* ]]
     [[ "$output" == *"Could not read the PCS lifecycle script pins from gco/stacks/pcs_cluster.py."* ]]
@@ -2074,6 +2122,7 @@ YAML
     [[ "$notes" == *"GCO autopilot pins skipped: cli/autopilot.py not found."* ]]
     [[ "$notes" == *"CDK enums skipped: aws-cdk-lib not importable."* ]]
     [[ "$notes" == *"Valkey engine skipped: No AWS credentials available (scan needs elasticache:DescribeCacheEngineVersions)."* ]]
+    [[ "$notes" == *"Dashboard Region coordinates skipped: No AWS credentials available (scan needs ssm:GetParametersByPath on /aws/service/global-infrastructure/regions)."* ]]
     [[ "$notes" == *"Python release skipped: endoflife.date query failed"* ]]
     [[ "$notes" == *"Ruby release skipped: endoflife.date query failed"* ]]
     [[ "$notes" == *"Ubuntu LTS base skipped: endoflife.date query failed"* ]]
@@ -2499,5 +2548,33 @@ YAML
     [[ "$output" == *"    Traceback (most recent call last): yaml not importable"* ]]
     [[ "$output" == *"INCOMPLETE: The version-pin consistency check (check_version_pins.py) failed; inspect its error above."* ]]
     [[ "$output" == *"Version consistency:      0"* ]]
+    grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
+}
+
+@test "the dashboard Region coordinate check reports a table entry the public list lacks, falls back when a Region's leaves cannot be read, and degrades by name on an empty list" {
+    local root="$BATS_TEST_TMPDIR/checkout"
+    make_consistent_checkout "$root"
+    build_catalog "$root"
+    # A code in REGION_COORDINATES that the public list does not carry is
+    # drift in the other direction: a typo, or a Region that is gone.
+    run_scan "$root" FAKE_REGION_LIST=stale
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - us-west-2: in REGION_COORDINATES but not in the public Region list"* ]]
+    [[ "$output" == *"Dashboard Region coords:  1"* ]]
+    grep -qF -- "| us-west-2 | not a public Region | not in /aws/service/global-infrastructure/regions | check the code for a typo; remove the entry if the Region is gone |" "$(report_path)"
+    grep -qF -- '"surface": "Dashboard Region Coordinates"' "$(findings_path)"
+    grep -qx 'scan_complete=true' "$GITHUB_OUTPUT"
+    # A new Region whose leaves cannot be read is still reported, placed as
+    # "unknown" rather than dropped or marked incomplete.
+    run_scan "$root" FAKE_DRIFT=1 FAKE_REGION_DETAILS=fail FAKE_NETWORK=down FAKE_PIP=list-fails
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"  - ap-southeast-7: public Region without coordinates on the dashboard map — unknown"* ]]
+    grep -qF -- "| ap-southeast-7 | unknown | missing from REGION_COORDINATES |" "$(report_path)"
+    # An empty public list is a lookup failure, not "every entry is stale".
+    run_scan "$root" FAKE_REGION_LIST=empty
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Public Region list lookup failed or returned nothing (ssm get-parameters-by-path /aws/service/global-infrastructure/regions)."* ]]
+    [[ "$output" == *"Dashboard Region coords:  (skipped)"* ]]
+    [[ "$output" != *"in REGION_COORDINATES but not in the public Region list"* ]]
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
 }
