@@ -184,7 +184,7 @@ def _build_rules(owner: str, repo: str) -> tuple[Rule, ...]:
             name="repo-url-encoded",
             # The README's one-click MCP install buttons embed the git URL
             # percent-encoded inside the Kiro and VS Code deep links. The
-            # Cursor deep link embeds the same URL base64-encoded, which no
+            # Grok Build deep link embeds the same URL base64-encoded, which no
             # string rewrite can reach — _detect_follow_ups points migrators
             # at the scripts/bump_version.py regeneration that fixes all
             # three links at once.
@@ -471,7 +471,7 @@ def _detect_follow_ups() -> list[tuple[str, str]]:
                 "README.md",
                 "The one-click MCP install buttons embed this repository's git URL "
                 "in their deep links. The Kiro and VS Code links carry it "
-                "percent-encoded and are rewritten here, but the Cursor link "
+                "percent-encoded and are rewritten here, but the Grok Build link "
                 "carries it base64-encoded, which a string rewrite cannot reach. "
                 "Regenerate the whole table from its owning script: "
                 "python3 -c \"import sys; sys.path.insert(0, 'scripts'); "

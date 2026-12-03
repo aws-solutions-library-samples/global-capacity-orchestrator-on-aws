@@ -109,8 +109,12 @@ def render_mcp_install_table(version: str) -> str:
     """Render the one-click MCP install table for the top-level README.
 
     Deep-link formats follow https://github.com/awslabs/mcp: Kiro and
-    VS Code take the URL-encoded server-config JSON, Cursor takes it
-    base64-encoded.
+    VS Code take the URL-encoded server-config JSON, Grok Build (Cursor's
+    name since its rename) takes it base64-encoded. Grok Build kept
+    cursor.com, the ``cursor://`` scheme and ``~/.cursor/mcp.json`` through
+    the rename (its docs say so), so only the label and the docs link moved;
+    the install page is ``/install-mcp``, which ``/en/install-mcp`` now
+    redirects to.
     """
     config = _mcp_server_config(version)
     compact = json.dumps(config, separators=(",", ":"))
@@ -118,7 +122,9 @@ def render_mcp_install_table(version: str) -> str:
     b64_encoded = base64.b64encode(compact.encode("utf-8")).decode("ascii")
 
     kiro_href = f"https://kiro.dev/launch/mcp/add?name=gco&config={url_encoded}"
-    cursor_href = f"https://cursor.com/en/install-mcp?name=gco&config={urllib.parse.quote(b64_encoded, safe='')}"
+    grok_build_href = (
+        f"https://cursor.com/install-mcp?name=gco&config={urllib.parse.quote(b64_encoded, safe='')}"
+    )
     vscode_href = f"https://insiders.vscode.dev/redirect/mcp/install?name=gco&config={url_encoded}"
 
     return "\n".join(
@@ -127,12 +133,12 @@ def render_mcp_install_table(version: str) -> str:
             "<table>",
             "  <tr>",
             '    <th><a href="https://kiro.dev/docs/mcp/">Kiro</a></th>',
-            '    <th><a href="https://cursor.com/docs/context/mcp">Cursor</a></th>',
+            '    <th><a href="https://docs.grok.com/build/agents-window/mcp">Grok Build</a></th>',
             '    <th><a href="https://code.visualstudio.com/docs/copilot/chat/mcp-servers">VS Code</a></th>',
             "  </tr>",
             "  <tr>",
             f'    <td><a href="{kiro_href}"><img src="https://kiro.dev/images/add-to-kiro.svg" alt="Add to Kiro"></a></td>',
-            f'    <td><a href="{cursor_href}"><img src="https://cursor.com/deeplink/mcp-install-light.svg" alt="Add to Cursor"></a></td>',
+            f'    <td><a href="{grok_build_href}"><img src="https://cursor.com/deeplink/mcp-install-light.svg" alt="Add to Grok Build"></a></td>',
             f'    <td><a href="{vscode_href}"><img src="https://img.shields.io/badge/Install_on-VS_Code-FF9900?style=flat-square" alt="Install on VS Code" height="28"></a></td>',
             "  </tr>",
             "</table>",
@@ -232,7 +238,7 @@ def update_root_readme_install_table(version: str, dry_run: bool = False) -> Non
     """Regenerate the one-click MCP install table in the top-level README.
 
     The Kiro/VS Code deep links embed the release ref URL-encoded and the
-    Cursor deep link embeds it base64-encoded, so a plain ``@vX.Y.Z`` regex
+    Grok Build deep link embeds it base64-encoded, so a plain ``@vX.Y.Z`` regex
     can't reach them. Instead this script owns the whole marked block and
     rewrites it wholesale from :func:`render_mcp_install_table`.
     """

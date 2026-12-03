@@ -142,7 +142,7 @@ gco autopilot --engine opencode   # the same session with OpenCode (Kimi K3)
 Autopilot installs nothing without asking, wires the project's MCP server and
 recommended companions into the agent, and hands you a session that can
 deploy, check capacity, and submit jobs conversationally. To use the MCP
-server from your own IDE instead (Cursor, Kiro, Claude Desktop), the
+server from your own IDE instead (Grok Build, Kiro, Claude Desktop), the
 [MCP server README](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/gco_mcp/README.md)
 has the copy-paste configuration for each client.
 
