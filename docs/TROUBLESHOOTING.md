@@ -9,6 +9,7 @@ Common issues and their solutions.
   - [`gco: command not found`](#gco-command-not-found)
   - [`gco` Refuses to Run Below the Checkout's Root](#gco-refuses-to-run-below-the-checkouts-root)
   - [Dev Container Ignores an Exported `GCO_ENABLE_*` Flag](#dev-container-ignores-an-exported-gco_enable_-flag)
+  - [Dev Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`](#dev-container-no-module-named-gco_mcp-from-gco-mission-or-gco-swarm)
 - [Deployment Issues](#deployment-issues)
   - [Stack Creation Fails](#stack-creation-fails)
   - [Deploy Fails on Image Mirror or linux/amd64 Asset Build (Apple Silicon)](#deploy-fails-on-image-mirror-or-linuxamd64-asset-build-apple-silicon)
@@ -179,6 +180,35 @@ gco swarm scaffold-plan --directive "Find documentation about inference endpoint
 
 On a release before v9.6.1, set the flag on the container's side of the boundary instead: run `./scripts/setup-dev-alias.sh --print`, copy the emitted function into your profile with `-e GCO_ENABLE_SWARM` added after the `-e CLAUDE_CONFIG_DIR=/root/.claude` argument on both `run` lines, or run the command from a host `pip install -e .` of the checkout, where the shell's variables apply directly.
 Variables that name host paths (`GCO_CACHE_DIR`, `GCO_AUTOPILOT_PLUGIN_DIRS`, `GCO_STORAGE_LOCAL_ROOT`, `GCO_METRICS_LOCAL_ROOT`, `GCO_RUNAI_CA_FILE`) are still not forwarded, because the path would not exist in the container.
+
+### Dev Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`
+
+**Symptom**: `gco` is the dev-container shell function, the feature flag reaches the container, and every `gco mission` or `gco swarm` subcommand ends in a traceback:
+
+```text
+  File "/workspace/cli/commands/mission_cmd.py", line 100, in configure_mission_deployment
+    from gco_mcp.mission import deployment
+ModuleNotFoundError: No module named 'gco_mcp'
+```
+
+Rebuilding the image, even after deleting it, changes nothing. The same commands work from a host `pip install -e .` of the checkout.
+
+**Cause**: `Dockerfile.dev` installs the CLI with `pip install -e .`, and the editable install setuptools produces maps only the packages present in the build context at build time; at run time the function mounts your checkout at `/workspace`, but the mapping is already fixed.
+The root `.dockerignore` allowlists what the build context holds, and from v9.5.0 (when `gco mission` began importing `gco_mcp.mission` as a package) to v9.6.1 it allowlisted `gco/` and `cli/` but not `gco_mcp/`.
+The CLI itself resolves (`/workspace/cli/...` in the traceback) while `gco_mcp` does not, which is the signature of this cause.
+Since v9.6.2 the allowlist holds every package `pyproject.toml` declares, a test keeps the two lists together, and the dev-container CI job runs a Mission and a Swarm command.
+
+**Solution**: Pull v9.6.2 or later and rebuild the image from the checkout's root on the host:
+
+```bash
+git pull
+./scripts/setup-dev-alias.sh
+source ~/.zshrc        # or the profile the script names
+GCO_ENABLE_SWARM=true gco swarm scaffold-plan --directive "Find documentation about inference endpoints." --tool-allowlist find_docs --no-sampling
+```
+
+On v9.5.0 through v9.6.1, put the mounted checkout on the container's module path instead: add `-e PYTHONPATH=/workspace` after the `-e CLAUDE_CONFIG_DIR=/root/.claude` argument on both `run` lines of the installed `gco` function (or add `!gco_mcp/` to `.dockerignore` and rebuild).
+A host install of the checkout (`pip install -e .` in a virtual environment) is unaffected, because its build context is the whole checkout.
 
 ## Deployment Issues
 

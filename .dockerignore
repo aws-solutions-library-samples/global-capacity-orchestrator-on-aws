@@ -3,8 +3,15 @@
 # another service's Docker inputs do not invalidate unrelated image hashes.
 *
 
-# Allow the source packages and build config
+# Allow the source packages and build config. Every package pyproject.toml's
+# [tool.setuptools.packages.find] includes must be here: Dockerfile.dev runs
+# `pip install -e .` on this context, and the editable finder it installs maps
+# only the packages present at build time. From v9.5.0 to v9.6.1 gco_mcp/ was
+# missing, so `gco mission` and `gco swarm` in the dev container failed with
+# "No module named 'gco_mcp'" even though the bind-mounted checkout had it.
+# tests/test_packaging_config.py holds the two lists together.
 !gco/
+!gco_mcp/
 !cli/
 !pyproject.toml
 !requirements-lock.txt
@@ -21,12 +28,15 @@
 # every service image's CDK asset hash between a working checkout and a clean
 # clone of the same commit.
 gco/**/__pycache__/
+gco_mcp/**/__pycache__/
 cli/**/__pycache__/
 dockerfiles/**/__pycache__/
 gco/**/*.pyc
+gco_mcp/**/*.pyc
 cli/**/*.pyc
 dockerfiles/**/*.pyc
 gco/**/*.pyo
+gco_mcp/**/*.pyo
 cli/**/*.pyo
 dockerfiles/**/*.pyo
 

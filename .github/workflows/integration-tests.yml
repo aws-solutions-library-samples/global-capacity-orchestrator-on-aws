@@ -1527,6 +1527,26 @@ jobs:
           docker run --rm -v "$PWD":/workspace -w /workspace gco-dev gco --help
           docker run --rm -v "$PWD":/workspace -w /workspace gco-dev gco capacity --help
           docker run --rm -v "$PWD":/workspace -w /workspace gco-dev gco stacks --help
+      # Mission and Swarm import the gco_mcp package, which the image's
+      # editable install maps only when .dockerignore let gco_mcp/ into the
+      # build context (v9.5.0 to v9.6.1 did not, and these commands failed with
+      # "No module named 'gco_mcp'"). Both commands run offline against the
+      # filesystem backend. The flags cross the boundary with -e, as the gco
+      # function from scripts/setup-dev-alias.sh passes them. The last command
+      # imports the MCP server's module the way the gco-mcp entry point does
+      # (gco-mcp itself serves stdio and never exits), from a directory other
+      # than the checkout and with -P, so the editable install alone resolves it.
+      - name: Mission, Swarm and the MCP server import gco_mcp inside dev container
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD":/workspace -w /workspace -e GCO_ENABLE_MISSION=true gco-dev \
+            gco mission list
+          docker run --rm -v "$PWD":/workspace -w /workspace -e GCO_ENABLE_SWARM=true gco-dev \
+            gco swarm scaffold-plan \
+              --directive "Find documentation about inference endpoints." \
+              --tool-allowlist find_docs --no-sampling
+          docker run --rm -v "$PWD":/workspace -w /tmp gco-dev \
+            python -P -c "import gco_mcp.run_mcp, gco_mcp.mission.engine; print(gco_mcp.run_mcp.__file__)"
       - name: Verify pinned toolchain versions
         # The verifier reads every Dockerfile ARG pin DEV_PIN_NAMES lists and fails
         # when any installed tool reports a different runtime version.
