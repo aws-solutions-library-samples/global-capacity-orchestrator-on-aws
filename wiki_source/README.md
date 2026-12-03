@@ -1,5 +1,13 @@
 # Wiki sources
 
+> [!IMPORTANT]
+> **Looking for the wiki? It is published at
+> <https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/>.**
+> The files in this directory are the *source* that site is built from. Read
+> them there, not here: on GitHub the pages render without their navigation,
+> theme, images, API reference and coverage reports, and some links only
+> resolve on the built site.
+
 This directory is the source of the project's orientation wiki, the site
 published at
 <https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/>.
@@ -57,7 +65,7 @@ build, and `zensical.toml` points `docs_dir` at that tree:
 
 | Site path | Source | How it gets there |
 |-----------|--------|-------------------|
-| `/`, `/<page>/` | this directory | Every `wiki/*.md` except this README is staged as-is. |
+| `/`, `/<page>/` | this directory | Every `wiki_source/*.md` except this README is staged as-is. |
 | `/assets/images/<name>` | [`images/`](../images/README.md) | Every tracked screenshot (not the directory's README) is staged as `assets/images/<name>`. Pages reference that path; the screenshots stay single-source, and the strict build fails if a referenced one is missing. |
 | `/api/` and `/api/<document>/` | [`diagrams/api_specs/`](../diagrams/api_specs/README.md) | The generated API spec sheets (two API Gateways, the in-cluster Gateway, four services) and the interaction diagram they embed are staged as `api/`. They are rendered from `docs/openapi/*.json` by `diagrams/api_specs/generate.py`, which refuses to let a stale sheet through (`--check`); the generator itself is not staged. |
 | `/swagger/` | [`docs/openapi/`](../docs/openapi/README.md) | A Swagger UI console per OpenAPI document, built by the deploy workflow with `diagrams/api_specs/generate.py --swagger-ui-dir` and the pinned `swagger-ui-dist` package served from `/swagger/assets/`, so the site still makes zero third-party asset requests. |
@@ -119,7 +127,7 @@ The site is one GitHub Pages deployment produced by
 one deployment per repository, which is why the wiki, the API consoles and the
 coverage reports ship together. From a change to a live page:
 
-1. **A pull request changes `wiki/`, `zensical.toml` or the staging script.**
+1. **A pull request changes `wiki_source/`, `zensical.toml` or the staging script.**
    The `lint:zensical:strict` job in
    [`.github/workflows/lint.yml`](../.github/workflows/lint.yml) installs the
    `docs` extra and runs `python scripts/build_wiki.py build` — the identical
@@ -188,7 +196,7 @@ those is a PR-time failure:
   that every `gco …` command inside a wiki shell block exists in the CLI and
   that every `examples/…` path the wiki names is a shipped file.
 - **[`tests/test_markdown_links.py`](../tests/test_markdown_links.py)**
-  validates this README's own links (it is the one file in `wiki/` that
+  validates this README's own links (it is the one file in `wiki_source/` that
   resolves against the source tree rather than the built site).
 - **markdownlint** (`npm run lint:markdown`, configured in
   [`.github/config/.markdownlint-cli2.yaml`](../.github/config/.markdownlint-cli2.yaml))
@@ -225,7 +233,7 @@ npm run lint:markdown
 
 To add a page:
 
-1. Create `wiki/<slug>.md` with a single `#` heading; the file name becomes
+1. Create `wiki_source/<slug>.md` with a single `#` heading; the file name becomes
    the URL (`/<slug>/`).
 2. Add it to `nav` in [`zensical.toml`](../zensical.toml) under the right
    section; the strict build and `tests/test_wiki.py` both fail until you do.

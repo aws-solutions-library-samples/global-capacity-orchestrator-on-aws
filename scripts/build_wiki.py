@@ -2,15 +2,15 @@
 """Stage the wiki's source tree and build or preview it with Zensical.
 
 The orientation wiki is published from three places in the repository, none of
-which may be copied by hand into another: the pages under ``wiki/``, the tracked
+which may be copied by hand into another: the pages under ``wiki_source/``, the tracked
 screenshots under ``images/`` and the generated API spec sheets (plus their
 interaction diagram) under ``diagrams/api_specs/``. MkDocs pulled the last two
-into the build through a hook and kept ``wiki/README.md`` out of it with
+into the build through a hook and kept ``wiki_source/README.md`` out of it with
 ``exclude_docs``; Zensical supports neither, so this script does the same three
 jobs explicitly, as a staging step Zensical then reads from (``docs_dir`` in
 ``zensical.toml`` is ``build/wiki``)::
 
-    wiki/*.md                    -> build/wiki/<page>.md        (README.md excluded)
+    wiki_source/*.md             -> build/wiki/<page>.md        (README.md excluded)
     images/*                     -> build/wiki/assets/images/   (README.md excluded)
     diagrams/api_specs/*.md|svg  -> build/wiki/api/
 
@@ -49,7 +49,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: ``docs_dir`` in zensical.toml; tests/test_wiki.py pins the two together.
 STAGE_DIR = Path("build") / "wiki"
 #: The three sources and where each lands inside the staged tree.
-WIKI_DIR = Path("wiki")
+WIKI_DIR = Path("wiki_source")
 IMAGES_DIR = Path("images")
 API_SPECS_DIR = Path("diagrams") / "api_specs"
 ASSETS_PREFIX = Path("assets") / "images"
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser(
-        "stage", help="assemble build/wiki from wiki/, images/ and diagrams/api_specs/"
+        "stage", help="assemble build/wiki from wiki_source/, images/ and diagrams/api_specs/"
     )
     commands.add_parser("build", help="stage, then `zensical build --clean --strict` into site/")
     serve_parser = commands.add_parser(

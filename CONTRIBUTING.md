@@ -910,7 +910,7 @@ Where a change belongs:
 - `TENETS.md`: the normative north star and prioritized decision guidance; `docs/adr/`: the append-only log of significant architectural decisions.
 - `docs/README.md`: the index of every guide under `docs/` (a test keeps it exact); each guide owns its topic — CLI reference, REST API, concepts, customization, troubleshooting, runbooks, the per-feature guides.
 - Package `README.md` files (`cli/`, `gco/`, `gco_mcp/`, `lambda/`, `scripts/`, `tests/`, …): what the directory is for and its inventory; several are test-pinned to the directory contents.
-- `wiki/` + `zensical.toml`: the orientation wiki published to GitHub Pages (see [Developing the wiki](#developing-the-wiki)); it summarizes and links, never restates.
+- `wiki_source/` + `zensical.toml`: the orientation wiki published to GitHub Pages (see [Developing the wiki](#developing-the-wiki)); it summarizes and links, never restates.
 - `CONTRIBUTING.md`: this file.
 
 Repository inventories move in pairs and are guarded by tests. When adding or
@@ -936,10 +936,10 @@ names it and the command that fixes it.
 ### Developing the wiki
 
 The [project wiki](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/)
-is a small [Zensical](https://zensical.org/) site built from `wiki/*.md` and
+is a small [Zensical](https://zensical.org/) site built from `wiki_source/*.md` and
 `zensical.toml`, published to GitHub Pages by `pages.yml` with the three
 coverage reports embedded at `/python-coverage/`, `/bash-coverage/` and
-`/nodejs-coverage/`. [`wiki/README.md`](wiki/README.md) describes every page
+`/nodejs-coverage/`. [`wiki_source/README.md`](wiki_source/README.md) describes every page
 and the full build and publish pipeline; this section is the working checklist.
 It is an orientation layer: pages **summarize and link** to the authoritative
 docs on GitHub — they must not restate reference detail (flags, config keys,

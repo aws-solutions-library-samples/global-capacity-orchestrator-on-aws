@@ -33,12 +33,14 @@ Each regional stack is a VPC with an **EKS Auto Mode cluster** (private API
 endpoint by default), an internal ALB provisioned from shared Gateway API
 resources, Amazon EFS for persistent job outputs, and optional FSx for
 Lustre. Capacity comes from NodePools provisioned on demand: the built-in
-`system` and `general-purpose` pools plus project-managed GPU x86, GPU ARM,
-inference, EFA, Mooncake EFA, Neuron, and CPU pools.
+`system` and `general-purpose` pools plus project-managed GPU x86, GPU
+keep-warm (an empty node waits a short window for the next back-to-back GPU
+Job), GPU ARM, inference, EFA, Mooncake EFA, Neuron, and CPU pools.
 
 Platform services run in the `gco-system` namespace — a health monitor,
-manifest processor, queue processor, inference monitor, and inference proxy —
-while user workloads land in `gco-jobs` and `gco-inference`. Scheduler and
+manifest processor, queue processor, inference monitor, inference proxy, and
+the cost monitor when cost monitoring is on (the default) — while user
+workloads land in `gco-jobs` and `gco-inference`. Scheduler and
 operator Helm charts (KEDA, Volcano, KubeRay, cert-manager, Kueue, and
 opt-ins) are installed asynchronously by a Step Functions state machine with
 per-chart retry, so a slow chart never rolls back the cluster.

@@ -1114,8 +1114,8 @@ def test_public_entry_points_document_all_autopilot_engines() -> None:
         "docs/README.md",
         "docs/CLI.md",
         "gco_mcp/README.md",
-        "wiki/index.md",
-        "wiki/evaluating-and-deploying.md",
+        "wiki_source/index.md",
+        "wiki_source/evaluating-and-deploying.md",
     )
     missing = []
     for relative_path in entry_points:

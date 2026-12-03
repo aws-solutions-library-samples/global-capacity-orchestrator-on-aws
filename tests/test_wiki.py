@@ -1,8 +1,8 @@
-"""Guard tests for the orientation wiki (`wiki/` + `zensical.toml`, published
-to GitHub Pages). Enforces nav ↔ `wiki/*.md` 1:1 symmetry by reading the nav
+"""Guard tests for the orientation wiki (`wiki_source/` + `zensical.toml`, published
+to GitHub Pages). Enforces nav ↔ `wiki_source/*.md` 1:1 symmetry by reading the nav
 with the stdlib `tomllib` (no Zensical import — which also pins `zensical.toml`
 to plain TOML); pins the configuration to the staged tree (`docs_dir` equals
-the directory `scripts/build_wiki.py` writes, `watch` names `wiki`, `images`
+the directory `scripts/build_wiki.py` writes, `watch` names `wiki_source`, `images`
 and `diagrams/api_specs`, `strict = true`, `font = false`, and none of the
 MkDocs-only settings Zensical ignores — `hooks`, `exclude_docs`, `draft_docs`,
 `not_in_nav`); resolves every GitHub `blob`/`tree` deep link to an existing
@@ -12,7 +12,7 @@ bans externally hosted images and relative `docs/` links (which would 404 on
 the built site); and pins the nav's external entries to the canonical Pages
 `/swagger/`, `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`
 URLs where pages.yml merges the consoles and reports (and checks that pages.yml
-places a tree at each). The directory's own `wiki/README.md` is documentation,
+places a tree at each). The directory's own `wiki_source/README.md` is documentation,
 not a page: the page-level guards skip it, and three README-level guards pin
 that the staging step leaves it out of the tree Zensical builds (there is no
 `exclude_docs`; Zensical would otherwise treat it as a competing index page and
@@ -31,12 +31,12 @@ of ``tests/test_mcp_docs_index.py``.
 Deliberately stdlib-only — ``tomllib`` reads the configuration, no Zensical
 import — which is why ``zensical.toml`` stays plain TOML. Zensical reads its
 source tree from ``build/wiki``, which ``scripts/build_wiki.py`` stages from
-``wiki/``, ``images/`` (as ``assets/images/``) and ``diagrams/api_specs/`` (as
+``wiki_source/``, ``images/`` (as ``assets/images/``) and ``diagrams/api_specs/`` (as
 ``api/``); the ``assets/images/`` and ``api/`` mappings asserted here mirror
 that script, and the configuration guard pins ``docs_dir`` to the same
 directory the script writes.
 
-``wiki/README.md`` is the one file in the directory that is *not* a page: it
+``wiki_source/README.md`` is the one file in the directory that is *not* a page: it
 documents the directory for contributors browsing GitHub, and the staging step
 leaves it out of the tree Zensical builds (there is no ``exclude_docs`` in
 Zensical). The page-level guards skip it; the README-level guards at the end
@@ -54,7 +54,7 @@ from pathlib import Path
 from scripts import build_wiki
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-WIKI_DIR = PROJECT_ROOT / "wiki"
+WIKI_DIR = PROJECT_ROOT / "wiki_source"
 ZENSICAL_TOML = PROJECT_ROOT / "zensical.toml"
 
 #: Canonical Pages origin; the nav's external coverage entry must live there.
@@ -122,7 +122,7 @@ WIKI_README = WIKI_DIR / "README.md"
 
 
 def _wiki_pages() -> dict[str, str]:
-    """The published pages: every ``wiki/*.md`` except the directory README."""
+    """The published pages: every ``wiki_source/*.md`` except the directory README."""
     return {
         path.name: path.read_text(encoding="utf-8")
         for path in sorted(WIKI_DIR.glob("*.md"))
@@ -140,7 +140,7 @@ def _link_targets(text: str) -> set[str]:
 
 
 # =============================================================================
-# Nav ↔ wiki/*.md symmetry
+# Nav ↔ wiki_source/*.md symmetry
 # =============================================================================
 
 
@@ -172,7 +172,7 @@ def test_zensical_toml_builds_the_staged_tree_strictly_and_self_contained() -> N
 def test_nav_and_wiki_pages_are_one_to_one() -> None:
     """Every wiki page is reachable from the nav, and the nav lists no ghosts.
 
-    The api/ pages are not files under wiki/: they are the generated spec
+    The api/ pages are not files under wiki_source/: they are the generated spec
     sheets the hook injects, so the nav must list exactly those too — a sheet
     left out of the nav is unreachable, and a nav entry without a sheet fails
     the strict build.
@@ -304,11 +304,11 @@ def test_wiki_pages_carry_no_reference_to_docs_dir_pages_as_relative_links() -> 
 
 
 # =============================================================================
-# The directory README (wiki/README.md): documentation, not a page
+# The directory README (wiki_source/README.md): documentation, not a page
 # =============================================================================
 
 #: Files the README must describe, as the ``](<relative link>)`` targets it
-#: uses for them (relative to wiki/). Each is a moving part of the build or
+#: uses for them (relative to wiki_source/). Each is a moving part of the build or
 #: publish pipeline; a contributor who renames one has to come here, and to
 #: the README, in the same change.
 WIKI_README_SUPPORTING_FILES = (
@@ -335,7 +335,7 @@ def test_wiki_readme_is_excluded_from_the_build_and_the_nav() -> None:
     """
     assert WIKI_README.is_file()
     assert Path("README.md") not in build_wiki.staged_files(PROJECT_ROOT), (
-        "scripts/build_wiki.py must leave wiki/README.md out of the staged tree"
+        "scripts/build_wiki.py must leave wiki_source/README.md out of the staged tree"
     )
     assert "README.md" not in _load_nav(), "the directory README is not a wiki page"
 
@@ -356,7 +356,7 @@ def test_wiki_readme_documents_every_page_in_the_directory() -> None:
     # inventory of the directory.
     for page in sorted(pages):
         assert re.search(rf"^\| \[`{re.escape(page)}`\]\({re.escape(page)}\) \|", text, re.M), (
-            f"wiki/README.md has no table row for {page}"
+            f"wiki_source/README.md has no table row for {page}"
         )
 
 
@@ -368,6 +368,6 @@ def test_wiki_readme_links_every_supporting_file() -> None:
     """
     targets = _link_targets(WIKI_README.read_text(encoding="utf-8"))
     missing = [path for path in WIKI_README_SUPPORTING_FILES if path not in targets]
-    assert not missing, f"wiki/README.md no longer links to: {missing}"
+    assert not missing, f"wiki_source/README.md no longer links to: {missing}"
     for path in WIKI_README_SUPPORTING_FILES:
         assert (WIKI_DIR / path).resolve().is_file(), f"supporting file vanished: {path}"

@@ -949,8 +949,8 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ├── images/                              # Screenshots and visual assets for docs and the wiki
 ├── scripts/                             # Utility scripts (version bump, cluster access setup)
 ├── tests/                               # PyTest + BATS test suites
-├── wiki/                                # Orientation wiki sources, built with Zensical and published to GitHub Pages (wiki/README.md explains how)
-└── zensical.toml                        # Zensical configuration for the GitHub Pages wiki (sources in wiki/, staged by scripts/build_wiki.py)
+├── wiki_source/                         # Orientation wiki sources, built with Zensical and published to GitHub Pages (wiki_source/README.md explains how)
+└── zensical.toml                        # Zensical configuration for the GitHub Pages wiki (sources in wiki_source/, staged by scripts/build_wiki.py)
 ```
 
 </details>

@@ -182,7 +182,7 @@ def test_workflow_inventories_are_complete_and_partitioned() -> None:
     primary = _spelled(len(_PRIMARY_WORKFLOWS))
     satellite = _spelled(len(satellites))
     sentences = {
-        "wiki/build-and-test.md": (
+        "wiki_source/build-and-test.md": (
             f"{primary.capitalize()} primary workflows run on every push",
             f"{satellite.capitalize()} satellite workflows cover",
         ),

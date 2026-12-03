@@ -11,8 +11,9 @@ a GPU, and whether it depends on an opt-in feature.
 
 ## Schedulers for every workload pattern
 
-GCO ships six scheduling and orchestration tools — KEDA, Volcano, KubeRay,
-and Kueue enabled by default, Slurm (Slinky) and YuniKorn opt-in:
+GCO ships seven scheduling and orchestration tools — Volcano, Kueue, KubeRay,
+KEDA and Kubeflow Trainer enabled by default; Slurm (Slinky, or AWS PCS as the
+managed alternative) and YuniKorn opt-in:
 
 - **Volcano** — gang scheduling for distributed training
   ([example](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/volcano-gang-job.yaml))
@@ -22,21 +23,23 @@ and Kueue enabled by default, Slurm (Slinky) and YuniKorn opt-in:
   ([example](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/ray-cluster.yaml))
 - **KEDA** — event-driven autoscaling and scale-to-zero (SQS and 60+ sources)
   ([example](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/keda-scaled-job.yaml))
+- **Kubeflow Trainer** — multi-node PyTorch `TrainJob`s against the
+  platform's shipped runtimes (covered next)
+  ([example](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/kubeflow-trainjob.yaml))
 - **Slurm (Slinky)** — sbatch/srun/sacct workflows and HPC migration: autoscaled CPU and GPU partitions, accounting, a login shell and the `gco slurm` CLI; the same CLI and API also drive **AWS PCS**, AWS's managed Slurm, with `--backend pcs` ([PCS guide](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/PCS.md))
-- **SageMaker HyperPod capacity** — resilient GPU nodes for any of the schedulers above: an EKS-orchestrated HyperPod cluster joins the Region's cluster with deep health checks, a health-monitoring agent and automatic node recovery, and Training Plans reserve the capacity ahead of time;
-  a Job reaches it with the `gco-hyperpod` Kueue queue, an endpoint with `--capacity-type hyperpod` ([docs](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/HYPERPOD.md)).
   ([example](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/slurm-cluster-job.yaml))
 - **YuniKorn** — multi-tenant queues and hierarchical quotas
   ([example](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/yunikorn-job.yaml))
+- **SageMaker HyperPod capacity** — not a scheduler but resilient GPU nodes for any of the schedulers above: an EKS-orchestrated HyperPod cluster joins the Region's cluster with deep health checks, a health-monitoring agent and automatic node recovery, and Training Plans reserve the capacity ahead of time;
+  a Job reaches it with the `gco-hyperpod` Kueue queue, an endpoint with `--capacity-type hyperpod` ([docs](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/HYPERPOD.md)).
 
 They operate at different layers (admission, scaling, pod scheduling, node
 provisioning) and can be combined — the
 [Schedulers Overview](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/SCHEDULERS.md)
 has the comparison table, the decision guide, and the GPU-quota coordination
-warning you should read before enabling several at once. The scheduler set is
-not the whole Helm-managed ecosystem: workload operators ship alongside it,
-most notably Kubeflow Trainer v2 for distributed training (on by default,
-covered next).
+warning you should read before enabling several at once. cert-manager is
+installed alongside them for the schedulers' webhooks and the platform's API
+TLS, but it is not a scheduler.
 
 ![GCO Schedulers and Queues dashboard — pending pods, Kueue workloads, active Jobs](assets/images/grafana-schedulers.png)
 
@@ -127,5 +130,11 @@ behavior are in
 
 Mission is GCO's opt-in iteration loop: five-phase iterations
 (propose → execute → observe → evaluate → decide) against machine-checkable
-success criteria until a verdict is reached — see
+success criteria, under iteration and wall-clock caps, until a deterministic
+verdict is reached. An Amazon Bedrock model of your choosing can shape each
+iteration's strategy, but never the verdict — see
 [docs/MISSION.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/MISSION.md).
+Swarm supervises fleets of Missions: one orchestrator session spawns and
+drives concurrent child sessions under a fleet cap and a pooled iteration
+budget — see
+[docs/SWARM.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/SWARM.md).

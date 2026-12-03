@@ -1,5 +1,5 @@
 """`scripts/build_wiki.py`, the staging step in front of Zensical (which has no
-build hooks or `exclude_docs`): the mapping covers every `wiki/*.md` but the
+build hooks or `exclude_docs`): the mapping covers every `wiki_source/*.md` but the
 directory README, every regular file in `images/` but its README as
 `assets/images/<name>`, and the `.md`/`.svg` files of `diagrams/api_specs/` as
 `api/<name>` — never the generator; the sync copies missing or changed files
@@ -16,7 +16,7 @@ last test checks the real repository's mapping against the published pages,
 tracked images and shipped sheets, and that `build/wiki` is gitignored.
 
 The script owns the one thing Zensical cannot do for this repository: assemble
-the site's source tree (``build/wiki``) from ``wiki/`` (minus its README), the
+the site's source tree (``build/wiki``) from ``wiki_source/`` (minus its README), the
 tracked ``images/`` and the generated API spec sheets, then hand it to
 ``zensical build --clean --strict`` or ``zensical serve``. The staging is a sync,
 so these tests pin what is copied, what is left out, what is removed when a
@@ -45,10 +45,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
-    (root / "wiki").mkdir(parents=True)
-    (root / "wiki" / "index.md").write_text("# Home\n", encoding="utf-8")
-    (root / "wiki" / "page.md").write_text("# Page\n", encoding="utf-8")
-    (root / "wiki" / "README.md").write_text("# Not a page\n", encoding="utf-8")
+    (root / "wiki_source").mkdir(parents=True)
+    (root / "wiki_source" / "index.md").write_text("# Home\n", encoding="utf-8")
+    (root / "wiki_source" / "page.md").write_text("# Page\n", encoding="utf-8")
+    (root / "wiki_source" / "README.md").write_text("# Not a page\n", encoding="utf-8")
     (root / "images").mkdir()
     (root / "images" / "shot.png").write_bytes(b"\x89PNG")
     (root / "images" / "README.md").write_text("# Not an asset\n", encoding="utf-8")
@@ -106,8 +106,8 @@ def test_changed_and_new_sources_are_copied_and_orphans_removed(tmp_path: Path) 
     build_wiki.stage(root)
     stage = root / build_wiki.STAGE_DIR
 
-    (root / "wiki" / "page.md").write_text("# Page, edited\n", encoding="utf-8")
-    (root / "wiki" / "new.md").write_text("# New\n", encoding="utf-8")
+    (root / "wiki_source" / "page.md").write_text("# Page, edited\n", encoding="utf-8")
+    (root / "wiki_source" / "new.md").write_text("# New\n", encoding="utf-8")
     (root / "images" / "shot.png").unlink()
     (stage / "api" / "stale").mkdir()
     (stage / "api" / "stale" / "left-behind.md").write_text("x\n", encoding="utf-8")
@@ -125,7 +125,7 @@ def test_a_source_touched_without_content_change_is_recopied(tmp_path: Path) -> 
     """mtime is part of the comparison, so a save with identical bytes still syncs."""
     root = _repo(tmp_path)
     build_wiki.stage(root)
-    page = root / "wiki" / "index.md"
+    page = root / "wiki_source" / "index.md"
     os.utime(page, ns=(page.stat().st_atime_ns, page.stat().st_mtime_ns + 5_000_000_000))
     copied, _removed = build_wiki.stage(root)
     assert copied == [Path("index.md")]
@@ -135,7 +135,7 @@ def test_snapshot_tracks_every_source_size_and_mtime(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     before = build_wiki.snapshot(root)
     assert set(before) == set(build_wiki.staged_files(root))
-    (root / "wiki" / "index.md").write_text("# Home, longer\n", encoding="utf-8")
+    (root / "wiki_source" / "index.md").write_text("# Home, longer\n", encoding="utf-8")
     after = build_wiki.snapshot(root)
     assert after != before and after[Path("index.md")][0] > before[Path("index.md")][0]
 
@@ -259,7 +259,7 @@ def test_serve_restages_when_a_source_changes_and_returns_the_server_status(
     def sleep(seconds: float) -> None:
         sleeps.append(seconds)
         if len(sleeps) == 2:  # between the second and third poll, a page is edited
-            (root / "wiki" / "page.md").write_text("# Page, edited live\n", encoding="utf-8")
+            (root / "wiki_source" / "page.md").write_text("# Page, edited live\n", encoding="utf-8")
 
     monkeypatch.setattr(build_wiki, "build", lambda repo_root: 0)
     monkeypatch.setattr(build_wiki, "zensical_executable", lambda: "/bin/zensical")
@@ -359,7 +359,7 @@ def test_main_requires_a_command() -> None:
 
 def test_the_real_mapping_covers_the_published_pages_images_and_sheets() -> None:
     mapping = build_wiki.staged_files(REPO_ROOT)
-    pages = {p.name for p in (REPO_ROOT / "wiki").glob("*.md")} - {"README.md"}
+    pages = {p.name for p in (REPO_ROOT / "wiki_source").glob("*.md")} - {"README.md"}
     assert {str(k) for k in mapping if k.parent == Path()} == pages
     images = {p.name for p in (REPO_ROOT / "images").iterdir() if p.is_file()} - {"README.md"}
     assert {k.name for k in mapping if k.parent == build_wiki.ASSETS_PREFIX} == images

@@ -1,6 +1,6 @@
 """Guardrail that fails if internal planning-document references leak into
 shipped content. Walks every shipped tree (`gco_mcp/`, `cli/`, `gco/`,
-`lambda/`, `tests/`, `dockerfiles/`, `examples/`, `docs/`, `scripts/`, `wiki/`,
+`lambda/`, `tests/`, `dockerfiles/`, `examples/`, `docs/`, `scripts/`, `wiki_source/`,
 `diagrams/`, `demo/`, `images/`, `.github/`) plus every regular file at the
 repository root (`README.md`, `zensical.toml`, `pyproject.toml`, `cdk.json`,
 `app.py`, `Dockerfile.dev`, …) and fails if any internal planning-document
@@ -28,7 +28,7 @@ not have those documents get dangling references.
 
 This test walks every shipped top-level directory (``gco_mcp/``, ``cli/``,
 ``gco/``, ``lambda/``, ``tests/``, ``dockerfiles/``, ``examples/``, ``docs/``,
-``scripts/``, ``wiki/``, ``diagrams/``, ``demo/``, ``images/``, ``.github/``) plus
+``scripts/``, ``wiki_source/``, ``diagrams/``, ``demo/``, ``images/``, ``.github/``) plus
 every regular file at the repository root (``README.md``, ``zensical.toml``,
 ``pyproject.toml``, ``cdk.json``, ``app.py``, ``Dockerfile.dev``, …) and fails
 loudly with file paths and line numbers if any prohibited pattern appears.
@@ -68,7 +68,7 @@ SCANNED_DIRS = (
     "examples",
     "docs",
     "scripts",
-    "wiki",
+    "wiki_source",
     "diagrams",
     "demo",
     "images",
