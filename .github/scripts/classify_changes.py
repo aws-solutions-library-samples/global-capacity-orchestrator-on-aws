@@ -83,13 +83,15 @@ MANIFEST_NAMES = frozenset(
 )
 
 #: Trees copied into an image: the service and dev images copy gco/ (and the
-#: dev and dashboard images cli/), and the two container Lambdas copy their
-#: own directories. tests/test_classify_changes.py holds this list to every
-#: COPY source and .dockerignore entry the image builds use.
+#: dev and dashboard images cli/, the dev image gco_mcp/ for its editable
+#: install), and the two container Lambdas copy their own directories.
+#: tests/test_classify_changes.py holds this list to every COPY source and
+#: .dockerignore entry the image builds use.
 IMAGE_TREES = (
     "cli/",
     "dockerfiles/",
     "gco/",
+    "gco_mcp/",
     "lambda/helm-installer/",
     "lambda/tls-certificate-manager/",
 )

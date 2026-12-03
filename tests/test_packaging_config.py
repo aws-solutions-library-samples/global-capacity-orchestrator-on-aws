@@ -10,6 +10,15 @@ setuptools deprecates. These tests hold both halves in place: every directory
 holding a ``.py`` file is a regular package with an ``__init__.py`` (so none
 ships as an implicit namespace package), and no ``package-data`` pattern
 reaches into a subdirectory Python could import as a package.
+
+The last test holds ``.dockerignore`` to the same package list. Dockerfile.dev
+runs ``pip install -e .`` on the root build context, and the editable finder
+setuptools installs maps only the packages present at build time; a package the
+context leaves out is not importable in the container even though the
+bind-mounted checkout has it. From v9.5.0 (when the CLI began importing
+``gco_mcp.mission`` as a package) to v9.6.1, ``gco_mcp/`` was missing from the
+allowlist, so ``gco mission`` and ``gco swarm`` in the dev container failed
+with ``No module named 'gco_mcp'``.
 """
 
 from __future__ import annotations
@@ -81,3 +90,27 @@ def test_the_dashboard_assets_are_covered_by_package_data() -> None:
     shipped = {path.name for pattern in patterns for path in assets.glob(pattern)}
     assert shipped == {path.name for path in assets.iterdir() if path.is_file()}
     assert ".streamlit/config.toml" in SETUPTOOLS["package-data"]["cli.dashboard"]
+
+
+def test_the_dev_image_build_context_holds_every_top_level_package() -> None:
+    """``.dockerignore`` allowlists each package ``packages.find`` includes, bytecode excluded.
+
+    Dockerfile.dev's ``pip install -e .`` maps only the packages in its build
+    context, so a package the root ``.dockerignore`` drops is not importable
+    in the dev container at all. The re-excluded bytecode patterns keep a
+    working checkout's ``__pycache__`` out of the context the way they do for
+    the other packages, so the CDK image assets that share the root context
+    hash the same files from a clean clone and a used checkout.
+    """
+    top_level = sorted({name.split(".")[0] for name in FIND["include"] if not name.endswith("*")})
+    assert top_level == sorted(PACKAGE_ROOTS), top_level
+    lines = [
+        line.strip()
+        for line in (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert lines[0] == "*", "the root .dockerignore must start by excluding everything"
+    for package in top_level:
+        assert f"!{package}/" in lines, f".dockerignore does not allowlist {package}/"
+        for pattern in (f"{package}/**/__pycache__/", f"{package}/**/*.pyc", f"{package}/**/*.pyo"):
+            assert pattern in lines, f".dockerignore does not re-exclude {pattern}"
