@@ -314,6 +314,8 @@ class TestWhatIsRecorded:
         record = _record(pod, deleted=True)
         assert record is not None
         assert record["ended_at"] == "2026-01-15T14:05:00Z"
+        # No deletionTimestamp on the object: the deletion is dated when it was seen.
+        assert record["deleted_at"] == "2026-01-15T14:05:00Z"
         assert record["containers"] == [{"name": "main", "restartCount": 0}]
 
     def test_a_running_pod_is_not_recorded(self) -> None:
@@ -415,6 +417,7 @@ class TestWhatIsRecorded:
             "name": "p",
             "uid": "u",
             "ended_at": "2026-01-15T14:05:00Z",
+            "deleted_at": "2026-01-15T14:05:00Z",
             "observed_at": "2026-01-15T14:05:00Z",
         }
 

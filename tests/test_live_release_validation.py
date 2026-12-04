@@ -5399,6 +5399,8 @@ class TestSmokeManifestSupplyChain:
                 "hyperpod",
                 "nitro-sandbox",
                 "keep-warm",
+                "pod-terminations-oom",
+                "pod-terminations-evict",
             )
         }
         assert {path.name for path in probes} == {

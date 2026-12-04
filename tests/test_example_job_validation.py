@@ -225,6 +225,9 @@ class TestActionRegistry:
                 # Runs two GPU Jobs on the deployed keep-warm pool and reads
                 # their idle records back through the deployed API.
                 "keep-warm",
+                # Has the deployed cluster OOM-kill one Job pod and evict
+                # another, then reads their records back through the API.
+                "pod-terminations",
                 "opencost",
                 "convergence",
                 "platform-workloads",

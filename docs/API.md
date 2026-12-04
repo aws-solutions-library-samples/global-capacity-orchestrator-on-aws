@@ -1002,7 +1002,7 @@ Eviction API, and the container exited on the SIGTERM.
 | `pods[].instance_type`, `capacity_type`, `zone` | That node's labels as the health monitor read them while the node existed. `capacity_type` is `spot`, `on-demand` or `hyperpod` |
 | `pods[].start_time` | When the kubelet accepted the pod (`status.startTime`) |
 | `pods[].ended_at` | The last `finishedAt` of its containers; for a pod none of whose containers finished, when its disruption began, else its `deleted_at`, else `observed_at` |
-| `pods[].deleted_at` | The pod's `metadata.deletionTimestamp`, set when something deleted it: the end of the grace period the deletion gave it |
+| `pods[].deleted_at` | The pod's `metadata.deletionTimestamp`, set when something deleted it: the end of the grace period the deletion gave it. A deletion that carried none is dated when the health monitor saw it |
 | `pods[].disruption_target` | The pod's `DisruptionTarget` condition while it was `True`: `reason`, `message` and `since`. `EvictionByEvictionAPI` is a drain (a Spot reclaim, a consolidation, an expired node); the others are `PreemptionByScheduler`, `DeletionByTaintManager`, `DeletionByPodGC` and `TerminationByKubelet` |
 | `pods[].containers`, `init_containers` | Each container's `name`, `state`, `reason`, `exitCode`, `signal`, `startedAt`, `finishedAt`, `restartCount` and `lastState`, as [Get Job Pods](#get-job-pods) reports them while the pod exists, without the termination `message` |
 | `pods[].observed_at` | When the health monitor first saw the latest of these facts |

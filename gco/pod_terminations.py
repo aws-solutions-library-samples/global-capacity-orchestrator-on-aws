@@ -273,9 +273,11 @@ def termination_record(
     """The record of a pod that ended, or began ending, other than by succeeding.
 
     ``pod`` is the Pod as the API server returns it (JSON), and ``deleted`` says
-    it came from a watch's ``DELETED`` event. ``node`` is what is known about the
-    node in ``spec.nodeName`` (:func:`node_facts`); without it the record still
-    takes the instance ID from the node's name when the name is one.
+    it came from a watch's ``DELETED`` event (``deleted_at`` is then when it was
+    seen, should the object carry no ``deletionTimestamp``). ``node`` is what is
+    known about the node in ``spec.nodeName`` (:func:`node_facts`); without it
+    the record still takes the instance ID from the node's name when the name
+    is one.
 
     ``None`` for a pod that is still running or waiting and for a clean success
     (phase ``Succeeded`` with no ``DisruptionTarget`` and no container
@@ -293,6 +295,9 @@ def termination_record(
         return None
     phase = _string(status.get("phase"))
     deleted_at = _time(metadata.get("deletionTimestamp"))
+    if deleted and deleted_at is None:
+        # A deletion whose object carried no timestamp: when it was seen.
+        deleted_at = format_time(observed_at)
     disruption = _disruption_target(status)
     if not (phase in TERMINAL_PHASES or deleted_at or disruption or deleted):
         return None

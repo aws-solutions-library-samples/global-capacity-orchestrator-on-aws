@@ -174,6 +174,22 @@ cdk.json window (see [GPU_KEEP_WARM.md](../../docs/GPU_KEEP_WARM.md)). It
 deletes both Jobs once every check passes; a failed check leaves them to the
 teardown.
 
+The `pod-terminations` action (`actions/pod_terminations.py`, the probe in
+`checks/pod_terminations.py`) submits
+`manifests/pod-terminations-oom-smoke-job.yaml` and
+`manifests/pod-terminations-evict-smoke-job.yaml` with
+`_submit_api_transport_job`, the submission half of the API-transport
+lifecycle, since neither Job is meant to succeed. Once the first Job fails it
+polls Get Job's `pod_terminations` block for the `OOMKilled` record, deletes
+the pod through the tunnelled kubectl session (`kubectl delete --raw` with a
+UID precondition), and requires the same record from Get Job and Get Job Pods
+once the pod is gone. It evicts the second Job's running pod the same way
+(`kubectl create --raw .../eviction`) and requires `EvictionByEvictionAPI` in
+that pod's record (see [API.md](../../docs/API.md#get-job)). A Job an
+interrupted earlier attempt left is deleted and submitted again, because its
+pod may be gone already. It deletes both Jobs once every check passes; a
+failed check leaves them to the teardown.
+
 The two cluster-facing actions share their kubectl plumbing in
 `checks/cluster.py` (the same access-entry-plus-SSM-tunnel session and isolated
 kubeconfig the `inference` action uses, and a fail-closed JSON read that

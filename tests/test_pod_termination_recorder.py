@@ -437,12 +437,19 @@ class TestRecording:
         _later(clock)
         recorder.run_cycle()
         assert len(batch.patches) == 1
-        FakeWatch.script = [[("MODIFIED", _pod(), "102"), ("DELETED", _pod(), "103")]]
-        result = recorder.run_cycle()
-        assert result.recorded == []
+        FakeWatch.script = [[("MODIFIED", _pod(), "102")]]
+        assert recorder.run_cycle().recorded == []
         _later(clock)
         recorder.run_cycle()
         assert len(batch.patches) == 1
+        # The deletion is a new fact: one more write, dated by the deletion.
+        deleted = _pod(deletion="2026-01-15T11:00:00Z")
+        FakeWatch.script = [[("MODIFIED", deleted, "104"), ("DELETED", deleted, "105")]]
+        assert recorder.run_cycle().recorded == ["gco-jobs/trial-1: trial-1-abcde"]
+        _later(clock)
+        recorder.run_cycle()
+        assert len(batch.patches) == 2
+        assert batch.records()[0][0]["deleted_at"] == "2026-01-15T11:00:00Z"
 
     def test_a_record_already_waiting_is_replaced_only_by_new_facts(self) -> None:
         recorder, _, batch, _ = _recorder()
