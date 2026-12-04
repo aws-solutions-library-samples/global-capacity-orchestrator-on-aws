@@ -1026,6 +1026,14 @@ recorded; that gap lasts up to the Lease's 90 seconds after a replica stops
 without releasing it. Deleting the Job, by hand or through
 `ttlSecondsAfterFinished`, deletes its records.
 
+The records are stored with the Job in the cluster's database (etcd). A
+record takes about 0.6 KB (1.2 KB with a long eviction message), and a Job
+keeps at most 100 records and 64 KiB. A cluster that keeps many finished
+Jobs keeps their records too, so `ttlSecondsAfterFinished` or
+`gco jobs bulk-delete` bounds both. The services that read every Job (List
+Jobs, and the health monitor's webhook dispatcher when it starts or its watch
+expires) read them 500 at a time.
+
 ### Get Job Logs
 
 ```http

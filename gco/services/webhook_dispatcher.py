@@ -13,8 +13,8 @@ Key Features:
 - Implements retry logic with exponential backoff for failed deliveries
 - Publishes delivery metrics to CloudWatch
 
-Job watch: the dispatcher lists the watched Jobs once, then watches from the
-list's ``resourceVersion`` and resumes every later watch request from the last
+Job watch: the dispatcher lists the watched Jobs once, a page at a time, then
+watches from the list's ``resourceVersion`` and resumes every later watch request from the last
 version it processed (bookmarks keep that version current while nothing
 changes). Each request carries a server-side ``timeoutSeconds`` and a client
 read timeout, so a silent connection is noticed. Nothing is delivered until a
@@ -92,7 +92,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.client.models import V1Job
 from kubernetes.watch import Watch
 
-from gco.k8s_objects import present
+from gco.k8s_objects import list_pages, present
 from gco.services.leader_lease import (
     LeaseElector,
     LeaseIdentity,
@@ -991,6 +991,37 @@ class WebhookDispatcher:
             self._resource_version = None
             self._cache_seeded = False
 
+    def _list_watched_jobs(self) -> tuple[dict[str, V1Job], str]:
+        """Every Job in a watched namespace by UID, and the list's resourceVersion.
+
+        Read a page at a time (:func:`gco.k8s_objects.list_pages`), and each
+        Job is kept with only what delivery reads, its status and identifying
+        metadata: its annotations, managed fields and spec are dropped as it
+        is listed. A Job's annotations hold how its pods ended
+        (``gco.aws/pod-terminations``, up to 64 KiB), and an unpaged list of
+        every Job with all of them could take more memory than this process
+        has.
+        """
+        listed: dict[str, V1Job] = {}
+        resource_version: str | None = None
+        for page in list_pages(
+            self.batch_v1.list_job_for_all_namespaces, _request_timeout=self._k8s_timeout
+        ):
+            if resource_version is None:
+                # Every page comes from the first page's snapshot.
+                resource_version = present(
+                    present(page.metadata, "job list metadata").resource_version,
+                    "job list metadata.resourceVersion",
+                )
+            for job in page.items:
+                metadata = present(job.metadata, "job.metadata")
+                if self._is_watched_namespace(metadata.namespace):
+                    metadata.annotations = None
+                    metadata.managed_fields = None
+                    job.spec = None
+                    listed[present(metadata.uid, "job.metadata.uid")] = job
+        return listed, present(resource_version, "job list metadata.resourceVersion")
+
     async def _initialize_job_cache(self, *, deliver_changes: bool = False) -> bool:
         """List the watched Jobs, rebuild the state cache, and record where to watch from.
 
@@ -1008,19 +1039,7 @@ class WebhookDispatcher:
         try:
             # Off the event loop: the synchronous client would otherwise stall
             # every other task for the duration of the list (and its retries).
-            jobs = await asyncio.to_thread(
-                self.batch_v1.list_job_for_all_namespaces,
-                _request_timeout=self._k8s_timeout,
-            )
-            resource_version = present(
-                present(jobs.metadata, "job list metadata").resource_version,
-                "job list metadata.resourceVersion",
-            )
-            listed: dict[str, V1Job] = {}
-            for job in jobs.items:
-                metadata = present(job.metadata, "job.metadata")
-                if self._is_watched_namespace(metadata.namespace):
-                    listed[present(metadata.uid, "job.metadata.uid")] = job
+            listed, resource_version = await asyncio.to_thread(self._list_watched_jobs)
             states = {job_uid: self._compute_job_status(job) for job_uid, job in listed.items()}
         except Exception as e:
             logger.error(f"Failed to initialize job cache: {e}")

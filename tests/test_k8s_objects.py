@@ -5,8 +5,12 @@ field that is set and raises `ObjectShapeError` naming the field when it is
 `None` (a `None` check, so an empty map or a zero count passes), `json_object`
 returns the `dict` a custom-objects answer is and names the answer and the
 offending type when it is anything else, the error stays a `ValueError` so the
-services' generic `except Exception` handlers keep catching it, and the module
-stays standard-library only (every service image copies `gco/` wholesale).
+services' generic `except Exception` handlers keep catching it, `list_pages`
+reads a typed list call a page at a time (500 objects a page or the limit
+given, every page with the caller's arguments, following each continue token,
+ending at a page without one, a missing metadata or a token that is not a
+non-empty string), and the module stays standard-library only (every service
+image copies `gco/` wholesale).
 
 kubernetes client 37 types ``metadata``, ``spec`` and ``status`` as Optional
 on every model. On an object the API server returns they are never absent, so
@@ -23,12 +27,13 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from kubernetes.client.models import V1Job, V1JobStatus, V1ObjectMeta
 
 from gco import k8s_objects
-from gco.k8s_objects import ObjectShapeError, json_object, present
+from gco.k8s_objects import LIST_PAGE_SIZE, ObjectShapeError, json_object, list_pages, present
 
 
 class TestPresent:
@@ -84,11 +89,75 @@ class TestJsonObject:
         assert message.endswith(f"answered with {type_name}")
 
 
+def _page(items: list[str], token: object = None, *, metadata: bool = True) -> SimpleNamespace:
+    if not metadata:
+        return SimpleNamespace(items=items)
+    return SimpleNamespace(items=items, metadata=SimpleNamespace(_continue=token))
+
+
+class TestListPages:
+    def test_follows_each_continue_token_with_the_callers_arguments(self) -> None:
+        pages = [_page(["a", "b"], "t1"), _page(["c"], "t2"), _page(["d"], None)]
+        calls: list[dict[str, object]] = []
+
+        def list_call(**kwargs: object) -> SimpleNamespace:
+            calls.append(kwargs)
+            return pages[len(calls) - 1]
+
+        listed = [
+            item for page in list_pages(list_call, namespace="gco-jobs") for item in page.items
+        ]
+
+        assert listed == ["a", "b", "c", "d"]
+        assert calls == [
+            {"namespace": "gco-jobs", "limit": LIST_PAGE_SIZE},
+            {"namespace": "gco-jobs", "limit": LIST_PAGE_SIZE, "_continue": "t1"},
+            {"namespace": "gco-jobs", "limit": LIST_PAGE_SIZE, "_continue": "t2"},
+        ]
+        assert LIST_PAGE_SIZE == 500
+
+    def test_a_limit_of_the_callers_own(self) -> None:
+        calls: list[dict[str, object]] = []
+
+        def list_call(**kwargs: object) -> SimpleNamespace:
+            calls.append(kwargs)
+            return _page([])
+
+        assert len(list(list_pages(list_call, limit=7))) == 1
+        assert calls == [{"limit": 7}]
+
+    @pytest.mark.parametrize(
+        "page",
+        [_page(["a"], ""), _page(["a"], 42), _page(["a"], metadata=False), _page(["a"], None)],
+        ids=["empty-token", "not-a-string", "no-metadata", "no-token"],
+    )
+    def test_a_page_without_a_usable_token_is_the_last(self, page: SimpleNamespace) -> None:
+        calls: list[dict[str, object]] = []
+
+        def list_call(**kwargs: object) -> SimpleNamespace:
+            calls.append(kwargs)
+            return page
+
+        assert list(list_pages(list_call)) == [page]
+        assert len(calls) == 1
+
+    def test_a_failed_page_fails_the_list(self) -> None:
+        def list_call(**kwargs: object) -> SimpleNamespace:
+            if "_continue" in kwargs:
+                raise RuntimeError("410 Gone: the continue token expired")
+            return _page(["a"], "t1")
+
+        pages = list_pages(list_call)
+        assert next(pages).items == ["a"]
+        with pytest.raises(RuntimeError, match="410 Gone"):
+            next(pages)
+
+
 def test_module_is_standard_library_only() -> None:
     # Every service image copies gco/ wholesale, so this module must not pull
     # the kubernetes client (or anything else) into the import graph of a
     # service that does not already have it.
     source = Path(k8s_objects.__file__).read_text(encoding="utf-8")
     imports = re.findall(r"^(?:import|from)\s+(\S+)", source, flags=re.MULTILINE)
-    assert imports == ["__future__", "typing"]
-    assert all(name in sys.stdlib_module_names for name in imports)
+    assert imports == ["__future__", "collections.abc", "typing"]
+    assert all(name.split(".")[0] in sys.stdlib_module_names for name in imports)

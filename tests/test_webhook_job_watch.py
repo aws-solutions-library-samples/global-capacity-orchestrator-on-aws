@@ -7,8 +7,10 @@ processed instead of replaying every Job, carries a server-side
 only, keeps its resume point after a mid-stream error so no event is skipped,
 lists again on 410 Gone and fires what changed in the gap, delivers nothing
 until a list has succeeded (also as a newly elected deliverer), backs off
-exponentially on failed lists and watches, and replaces the job-state cache on
-a re-seed so deleted Jobs leave it.
+exponentially on failed lists and watches, replaces the job-state cache on
+a re-seed so deleted Jobs leave it, and reads the seed list 500 Jobs a page
+from the first page's snapshot, keeping each Job without its annotations,
+managed fields and spec (a failed page fails the seed).
 
 Drives ``WebhookDispatcher`` against an in-process stand-in for the API
 server's Job list and watch endpoints, read through the real
@@ -398,6 +400,85 @@ class TestNoDeliveryBeforeASeed:
 
         assert await dispatcher._initialize_job_cache() is False
         assert dispatcher._resource_version is None
+
+
+def _job_page(
+    items: list[dict[str, Any]], resource_version: str, token: str | None = None
+) -> V1JobList:
+    metadata: dict[str, Any] = {"resourceVersion": resource_version}
+    if token is not None:
+        metadata["continue"] = token
+    body = {"apiVersion": "batch/v1", "kind": "JobList", "metadata": metadata, "items": items}
+    return ApiClient().deserialize(json.dumps(body), "V1JobList", "application/json")
+
+
+class TestPagedSeed:
+    """The seed list is read a page at a time and keeps only what delivery reads.
+
+    A Job's annotations carry how its pods ended (up to 64 KiB), so an unpaged
+    list of every Job, kept whole, could exhaust the health monitor's memory.
+    """
+
+    @pytest.mark.asyncio
+    async def test_pages_are_followed_and_heavy_fields_dropped(self):
+        heavy = _raw_job("a", 10, "running", "gco-jobs")
+        heavy["metadata"]["labels"] = {"team": "ml"}
+        heavy["metadata"]["annotations"] = {"gco.aws/pod-terminations": "x" * 65536}
+        heavy["metadata"]["managedFields"] = [{"manager": "kube-controller-manager"}]
+        pages = [
+            _job_page([heavy, _raw_job("c", 12, "running", "kube-system")], "100", "next"),
+            _job_page([_raw_job("b", 11, "succeeded", "gco-jobs")], "999"),
+        ]
+        calls: list[dict[str, Any]] = []
+
+        def list_jobs(**kwargs: Any) -> V1JobList:
+            calls.append(kwargs)
+            return pages[len(calls) - 1]
+
+        dispatcher, _ = _dispatcher(FakeJobApi())
+        dispatcher.batch_v1 = MagicMock()
+        dispatcher.batch_v1.list_job_for_all_namespaces.side_effect = list_jobs
+
+        listed, resource_version = dispatcher._list_watched_jobs()
+
+        # Every page comes from the first page's snapshot.
+        assert resource_version == "100"
+        assert [call.get("_continue") for call in calls] == [None, "next"]
+        assert all(call["limit"] == 500 for call in calls)
+        assert sorted(listed) == ["uid-a", "uid-b"]
+        job = listed["uid-a"]
+        assert job.metadata.annotations is None
+        assert job.metadata.managed_fields is None
+        assert job.spec is None
+        # What delivery reads is kept.
+        assert (job.metadata.name, job.metadata.namespace, job.metadata.labels) == (
+            "a",
+            "gco-jobs",
+            {"team": "ml"},
+        )
+        assert dispatcher._build_payload(wd.WebhookEvent.JOB_STARTED, job)["job"]["status"] == (
+            "running"
+        )
+
+        calls.clear()
+        assert await dispatcher._initialize_job_cache() is True
+        assert dispatcher._resource_version == "100"
+        assert dispatcher._job_state_cache.job_states == {
+            "uid-a": "running",
+            "uid-b": "succeeded",
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_page_that_fails_fails_the_seed(self):
+        dispatcher, _ = _dispatcher(FakeJobApi())
+        dispatcher.batch_v1 = MagicMock()
+        dispatcher.batch_v1.list_job_for_all_namespaces.side_effect = [
+            _job_page([_raw_job("a", 10, "running", "gco-jobs")], "100", "next"),
+            ApiException(status=410, reason="Gone"),
+        ]
+        assert await dispatcher._initialize_job_cache() is False
+        assert dispatcher._resource_version is None
+        assert dispatcher._job_state_cache.job_states == {}
 
 
 class TestBackoff:

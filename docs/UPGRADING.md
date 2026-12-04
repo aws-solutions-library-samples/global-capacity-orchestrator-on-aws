@@ -1632,6 +1632,12 @@ after the pods, their nodes and their events are gone.
   no records.
   [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-failed-jobs-pods-are-gone) has
   the Role and RoleBinding.
+- **The records are stored with the Job.** A record takes about 0.6 KB in
+  the cluster's database (etcd), and a Job keeps at most 100 records and
+  64 KiB, so a cluster that keeps many finished Jobs keeps their records too;
+  `ttlSecondsAfterFinished` and `gco jobs bulk-delete` remove both. List Jobs
+  and the health monitor's webhook dispatcher now read Jobs 500 at a time
+  instead of in one list, so neither holds every Job's annotations at once.
 - **Pods that ended before the upgrade have no records.** When the health
   monitor starts, it records the pods that still exist; the pods already
   deleted are not recorded.
