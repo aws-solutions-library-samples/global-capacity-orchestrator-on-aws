@@ -36,7 +36,9 @@ This stack is **standalone** — it does not depend on or affect the main GCO in
    The trust policy restricts access to a specific GitHub repository subject prefix and branch; repositories created or transferred after July 15, 2026 use immutable owner and repository IDs in that prefix.
 3. **IAM Policy** — attached to the role.
    By default grants only the read APIs used by the monthly dependency scan:
-   [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) model/profile discovery, [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) Region and accelerator-catalog discovery, [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) add-on and cluster-version discovery, ElastiCache Valkey engine versions,
+   [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) model/profile discovery, [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) Region and accelerator-catalog discovery,
+   the public Region list behind the dashboard map's coordinate check (SSM public parameters),
+   [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) add-on and cluster-version discovery, ElastiCache Valkey engine versions,
    EMR release labels, RDS engine versions, the [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) node lifecycle script and AMI catalogs (listing the public `aws-pcs-repo-*` buckets, the public `/aws/service/pcs/ami` SSM tree and Amazon's sample AMIs), and [STS](https://docs.aws.amazon.com/STS/latest/APIReference/) caller identity.
    You can expand this for your own needs.
 

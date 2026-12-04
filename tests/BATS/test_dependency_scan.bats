@@ -989,6 +989,123 @@ STUB
     rm -rf "$tmpdir"
 }
 
+_write_region_aws_stub() {
+    # $1: directory for the stub. REGION_STUB_MODE: ok|fail|null|bad-json|noise|bare.
+    cat > "$1/aws" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "${REGION_STUB_CALLS}"
+path=""
+while [ "$#" -gt 0 ]; do [ "$1" = "--path" ] && path="$2"; shift; done
+case "${REGION_STUB_MODE}" in
+    fail) echo "An error occurred (AccessDeniedException) when calling the GetParametersByPath operation" >&2; exit 254 ;;
+    null) echo null ;;
+    bad-json) echo '["unterminated' ;;
+    noise) echo '["US-EAST-1", "us-east", "", 7, "regions"]' ;;
+    bare) echo '[["/aws/service/global-infrastructure/regions/xx-test-1/partition", "aws"]]' ;;
+    *)
+        case "$path" in
+            /aws/service/global-infrastructure/regions)
+                echo '["us-west-2", "eusc-de-east-1", "us-east-1", "us-gov-west-1", "us-east-1", "ap-southeast-7", "cn-north-1"]' ;;
+            *)
+                echo '[["'"$path"'/domain", "amazonaws.com"], ["'"$path"'/geolocationCountry", "TH"], ["'"$path"'/geolocationRegion", "TH-10"], ["'"$path"'/longName", "Asia Pacific (Thailand) | Bangkok"], ["'"$path"'/partition", "aws"], ["odd", "row", 3], "text"]' ;;
+        esac ;;
+esac
+STUB
+    chmod +x "$1/aws"
+}
+
+@test "list_aws_region_codes: every Region code in the public tree, deduplicated and sorted, from one read of the Region list" {
+    tmpdir="$(mktemp -d)"
+    _write_region_aws_stub "$tmpdir"
+    export REGION_STUB_CALLS="$tmpdir/calls" REGION_STUB_MODE=ok
+    PATH="$tmpdir:$PATH" run list_aws_region_codes us-west-2
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf 'ap-southeast-7\ncn-north-1\neusc-de-east-1\nus-east-1\nus-gov-west-1\nus-west-2')" ]
+    grep -qxF -- 'ssm get-parameters-by-path --path /aws/service/global-infrastructure/regions --region us-west-2 --query Parameters[].Value --output json' "$tmpdir/calls"
+    PATH="$tmpdir:$PATH" run list_aws_region_codes
+    [ "$status" -eq 0 ]
+    grep -q -- '--region us-east-1' "$tmpdir/calls"
+    rm -rf "$tmpdir"
+}
+
+@test "list_aws_region_codes: a refused read, a null or malformed response and values that are not Region codes all fail with nothing printed" {
+    tmpdir="$(mktemp -d)"
+    _write_region_aws_stub "$tmpdir"
+    export REGION_STUB_CALLS="$tmpdir/calls"
+    local mode
+    for mode in fail null bad-json noise; do
+        REGION_STUB_MODE="$mode" PATH="$tmpdir:$PATH" run list_aws_region_codes us-east-1
+        [ "$status" -ne 0 ]
+        [ -z "$output" ]
+    done
+    rm -rf "$tmpdir"
+}
+
+@test "aws_region_details: the long name and ISO geolocation of one Region's leaves, pipes escaped, missing leaves empty, bad reads failing" {
+    tmpdir="$(mktemp -d)"
+    _write_region_aws_stub "$tmpdir"
+    export REGION_STUB_CALLS="$tmpdir/calls" REGION_STUB_MODE=ok
+    PATH="$tmpdir:$PATH" run aws_region_details ap-southeast-7 eu-west-1
+    [ "$status" -eq 0 ]
+    [ "$output" = "Asia Pacific (Thailand) / Bangkok|TH|TH-10" ]
+    grep -qxF -- 'ssm get-parameters-by-path --path /aws/service/global-infrastructure/regions/ap-southeast-7 --region eu-west-1 --query Parameters[].[Name,Value] --output json' "$tmpdir/calls"
+    PATH="$tmpdir:$PATH" run aws_region_details ap-southeast-7
+    [ "$status" -eq 0 ]
+    grep -q -- '--region us-east-1' "$tmpdir/calls"
+    # A subtree without the three leaves reads as three empty fields.
+    REGION_STUB_MODE=bare PATH="$tmpdir:$PATH" run aws_region_details xx-test-1
+    [ "$status" -eq 0 ]
+    [ "$output" = "||" ]
+    local mode
+    for mode in fail null bad-json; do
+        REGION_STUB_MODE="$mode" PATH="$tmpdir:$PATH" run aws_region_details ap-southeast-7
+        [ "$status" -ne 0 ]
+        [ -z "$output" ]
+    done
+    rm -rf "$tmpdir"
+}
+
+@test "extract_region_coordinate_codes: the sorted keys of REGION_COORDINATES, annotated or plain, read with ast and not by import" {
+    tmpdir="$(mktemp -d)"
+    cat > "$tmpdir/annotated.py" <<'PY'
+"""Where AWS Regions are."""
+
+from __future__ import annotations
+
+import functools
+from botocore.session import get_session  # never imported by the extractor
+
+OTHER: dict[str, int] = {"ignored": 1}
+#: Approximate (latitude, longitude) of each public Region's metro area.
+REGION_COORDINATES: dict[str, tuple[float, float]] = {
+    "us-west-2": (45.84, -119.70),
+    "af-south-1": (-33.92, 18.42),
+    "us-east-1": (39.04, -77.49),
+}
+PY
+    run extract_region_coordinate_codes "$tmpdir/annotated.py"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf 'af-south-1\nus-east-1\nus-west-2')" ]
+    printf 'REGION_COORDINATES = {"eu-west-1": (53.35, -6.26), 7: (0, 0)}\n' > "$tmpdir/plain.py"
+    run extract_region_coordinate_codes "$tmpdir/plain.py"
+    [ "$status" -eq 0 ]
+    [ "$output" = "eu-west-1" ]
+    # A missing file, a file that does not parse, a module without the dict,
+    # a dict with no string keys and one that is not a dict literal all fail
+    # with nothing printed.
+    printf 'REGION_COORDINATES = {\n' > "$tmpdir/broken.py"
+    printf 'SOMETHING_ELSE = {"us-east-1": (1, 2)}\n' > "$tmpdir/absent.py"
+    printf 'REGION_COORDINATES = {1: (1, 2)}\n' > "$tmpdir/nostr.py"
+    printf 'REGION_COORDINATES = dict(a=(1, 2))\nREGION_COORDINATES2: dict = {}\n' > "$tmpdir/call.py"
+    local file
+    for file in missing.py broken.py absent.py nostr.py call.py; do
+        run extract_region_coordinate_codes "$tmpdir/$file"
+        [ "$status" -ne 0 ]
+        [ -z "$output" ]
+    done
+    rm -rf "$tmpdir"
+}
+
 @test "eks_standard_support_minors and eks_minor_support_end: the minors and dates of a describe-cluster-versions response" {
     local json='{"clusterVersions": [{"clusterVersion": "1.37", "endOfStandardSupportDate": "2027-01-15T00:00:00+00:00"}, {"clusterVersion": "1.36", "endOfStandardSupportDate": "2026-09-15 00:00:00+00:00"}, {"clusterVersion": "1.35"}, {"clusterVersion": "1.36", "endOfStandardSupportDate": "2026-09-15T00:00:00+00:00"}, {"other": "row"}]}'
     [ "$(eks_standard_support_minors "$json")" = "$(printf '1.37\n1.36\n1.35')" ]

@@ -16,6 +16,9 @@
 #   - EKS Kubernetes minor from cdk.json (AWS creds)
 #   - Aurora PostgreSQL engine versions (AWS creds)
 #   - ElastiCache Valkey major engine version (AWS creds)
+#   - Dashboard Region coordinates: the REGION_COORDINATES table in
+#     cli/dashboard/regions.py against the public Region list in SSM
+#     (/aws/service/global-infrastructure/regions), both ways (AWS creds)
 #   - EMR Serverless release labels (AWS creds)
 #   - Bedrock default model ids from cdk.json
 #     context.bedrock.mission_default_model_id (Mission sampling),
@@ -1083,6 +1086,63 @@ fi
 
 VALKEY_COUNT="$(wc -l < "$VALKEY_RESULTS" 2>/dev/null | tr -d ' ')"
 [ -z "$VALKEY_COUNT" ] && VALKEY_COUNT=0
+
+# ---------------------------------------------------------------------------
+# Dashboard Region coordinates (best-effort — requires AWS credentials)
+#
+# The dashboard's Fleet map places each Region at its metro area from the
+# hand-written REGION_COORDINATES table in cli/dashboard/regions.py; a Region
+# AWS launched after the table was written is listed everywhere else in the
+# dashboard but left off the map, and nothing else says so. The public SSM
+# tree /aws/service/global-infrastructure/regions lists every Region across
+# the partitions on launch day, so this compares the two sets both ways: a
+# public Region without coordinates is drift (add its metro's latitude and
+# longitude; the finding carries AWS's long name and ISO geolocation so the
+# metro is not guesswork), and a table entry the public list lacks is drift
+# too (a typo, or a Region that is gone). Same credential gate as the other
+# AWS-backed checks; the same ssm:GetParametersByPath the HyperPod and PCS AMI
+# checks already use.
+# ---------------------------------------------------------------------------
+echo ""
+echo "=== Checking dashboard Region coordinates against the public Region list ==="
+REGION_COORDS_RESULTS="$(mktemp)"
+REGION_COORDS_SKIP_REASON=""
+if ! aws sts get-caller-identity >/dev/null 2>&1; then
+  REGION_COORDS_SKIP_REASON="No AWS credentials available (scan needs ssm:GetParametersByPath on /aws/service/global-infrastructure/regions). Configure OIDC to enable."
+  echo "  $REGION_COORDS_SKIP_REASON"
+else
+  REGION_COORDS_PINNED="$(extract_region_coordinate_codes cli/dashboard/regions.py)" || REGION_COORDS_PINNED=""
+  if [ -z "$REGION_COORDS_PINNED" ]; then
+    REGION_COORDS_SKIP_REASON="Could not read REGION_COORDINATES from cli/dashboard/regions.py."
+    echo "  $REGION_COORDS_SKIP_REASON"
+  else
+    REGION_COORDS_PUBLIC="$(list_aws_region_codes us-east-1)" || REGION_COORDS_PUBLIC=""
+    if [ -z "$REGION_COORDS_PUBLIC" ]; then
+      REGION_COORDS_SKIP_REASON="Public Region list lookup failed or returned nothing (ssm get-parameters-by-path /aws/service/global-infrastructure/regions)."
+      echo "  $REGION_COORDS_SKIP_REASON"
+    else
+      REGION_COORDS_MISSING="$(comm -23 <(printf '%s\n' "$REGION_COORDS_PUBLIC") <(printf '%s\n' "$REGION_COORDS_PINNED"))"
+      REGION_COORDS_STALE="$(comm -13 <(printf '%s\n' "$REGION_COORDS_PUBLIC") <(printf '%s\n' "$REGION_COORDS_PINNED"))"
+      while IFS= read -r rc_code; do
+        [ -n "$rc_code" ] || continue
+        rc_details="$(aws_region_details "$rc_code" us-east-1)" || rc_details=""
+        IFS='|' read -r rc_name rc_country rc_subdivision <<< "$rc_details"
+        [ -n "$rc_name" ] || rc_name="unknown"
+        rc_where="$rc_name"
+        [ -n "$rc_country" ] && rc_where="${rc_where} (${rc_country}${rc_subdivision:+, ${rc_subdivision}})"
+        echo "  - ${rc_code}: public Region without coordinates on the dashboard map — ${rc_where}"
+        echo "${rc_code}|${rc_where}|missing from REGION_COORDINATES|add the metro's (latitude, longitude) to REGION_COORDINATES in cli/dashboard/regions.py" >> "$REGION_COORDS_RESULTS"
+      done <<< "$REGION_COORDS_MISSING"
+      while IFS= read -r rc_code; do
+        [ -n "$rc_code" ] || continue
+        echo "  - ${rc_code}: in REGION_COORDINATES but not in the public Region list"
+        echo "${rc_code}|not a public Region|not in /aws/service/global-infrastructure/regions|check the code for a typo; remove the entry if the Region is gone" >> "$REGION_COORDS_RESULTS"
+      done <<< "$REGION_COORDS_STALE"
+    fi
+  fi
+fi
+REGION_COORDS_COUNT="$(wc -l < "$REGION_COORDS_RESULTS" 2>/dev/null | tr -d ' ')"
+[ -z "$REGION_COORDS_COUNT" ] && REGION_COORDS_COUNT=0
 
 # ---------------------------------------------------------------------------
 # EMR Serverless release labels (best-effort — requires AWS credentials)
@@ -2827,6 +2887,11 @@ if [ -n "$VALKEY_SKIP_REASON" ]; then
 else
   echo "ElastiCache Valkey:       $VALKEY_COUNT"
 fi
+if [ -n "$REGION_COORDS_SKIP_REASON" ]; then
+  echo "Dashboard Region coords:  (skipped)"
+else
+  echo "Dashboard Region coords:  $REGION_COORDS_COUNT"
+fi
 if [ -n "$EMR_SKIP_REASON" ]; then
   echo "EMR Serverless release:   (skipped)"
 else
@@ -2909,6 +2974,7 @@ if ! dependency_scan_is_complete \
   "$EKS_K8S_SKIP_REASON" \
   "$AURORA_SKIP_REASON" \
   "$VALKEY_SKIP_REASON" \
+  "$REGION_COORDS_SKIP_REASON" \
   "$EMR_SKIP_REASON" \
   "$BEDROCK_MODEL_SKIP_REASON" \
   "$ACCELERATOR_SKIP_REASON" \
@@ -2945,6 +3011,7 @@ findings_surface "EKS Add-ons"              "routine" "$ADDON_COUNT"          "$
 findings_surface "EKS Kubernetes Version"   "act soon" "$EKS_K8S_COUNT"       "$EKS_K8S_SKIP_REASON"       "pin|current|latest|standard_support_ends" "$EKS_K8S_RESULTS"
 findings_surface "Aurora PostgreSQL Engine" "routine" "$AURORA_COUNT"         "$AURORA_SKIP_REASON"        "engine|current|latest" "$AURORA_RESULTS"
 findings_surface "ElastiCache Valkey Engine" "routine" "$VALKEY_COUNT"        "$VALKEY_SKIP_REASON"        "engine|current|latest" "$VALKEY_RESULTS"
+findings_surface "Dashboard Region Coordinates" "routine" "$REGION_COORDS_COUNT" "$REGION_COORDS_SKIP_REASON" "region|where|finding|action" "$REGION_COORDS_RESULTS"
 findings_surface "EMR Serverless"           "routine" "$EMR_COUNT"            "$EMR_SKIP_REASON"           "release|current|latest" "$EMR_RESULTS"
 findings_surface "Bedrock Default Model"    "routine" "$BEDROCK_MODEL_COUNT"  "$BEDROCK_MODEL_SKIP_REASON" "key|current|latest" "$BEDROCK_MODEL_RESULTS"
 findings_surface "PCS Slurm Versions"       "act soon" "$PCS_SLURM_COUNT"     "$PCS_SLURM_SKIP_REASON"     "pin|current|upstream|action" "$PCS_SLURM_RESULTS"
@@ -2972,6 +3039,7 @@ if [ "$PYTHON_COUNT" -eq 0 ] && [ "$NPM_COUNT" -eq 0 ] && [ "$DOCKER_COUNT" -eq 
    && [ "$HELM_COUNT" -eq 0 ] && [ "$ADDON_COUNT" -eq 0 ] \
    && [ "$EKS_K8S_COUNT" -eq 0 ] \
    && [ "$AURORA_COUNT" -eq 0 ] && [ "$VALKEY_COUNT" -eq 0 ] \
+   && [ "$REGION_COORDS_COUNT" -eq 0 ] \
    && [ "$EMR_COUNT" -eq 0 ] \
    && [ "$DOCKERFILE_COUNT" -eq 0 ] \
    && [ "$AUTOPILOT_COUNT" -eq 0 ] \
@@ -3008,6 +3076,10 @@ if [ "$PYTHON_COUNT" -eq 0 ] && [ "$NPM_COUNT" -eq 0 ] && [ "$DOCKER_COUNT" -eq 
   if [ -n "$VALKEY_SKIP_REASON" ]; then
     [ -n "$SKIP_NOTES" ] && SKIP_NOTES="$SKIP_NOTES; "
     SKIP_NOTES="${SKIP_NOTES}Valkey engine skipped: $VALKEY_SKIP_REASON"
+  fi
+  if [ -n "$REGION_COORDS_SKIP_REASON" ]; then
+    [ -n "$SKIP_NOTES" ] && SKIP_NOTES="$SKIP_NOTES; "
+    SKIP_NOTES="${SKIP_NOTES}Dashboard Region coordinates skipped: $REGION_COORDS_SKIP_REASON"
   fi
   if [ -n "$EMR_SKIP_REASON" ]; then
     [ -n "$SKIP_NOTES" ] && SKIP_NOTES="$SKIP_NOTES; "
@@ -3073,7 +3145,7 @@ if [ "$PYTHON_COUNT" -eq 0 ] && [ "$NPM_COUNT" -eq 0 ] && [ "$DOCKER_COUNT" -eq 
   echo "$STATUS_MESSAGE"
   write_findings_document "$FINDINGS_FILE" "$SCAN_COMPLETE" false "$INCOMPLETE_REASONS_FILE"
   rm -f "$FINDINGS_SURFACES"
-  rm -f "$NPM_RESULTS" "$DOCKER_RESULTS" "$HELM_RESULTS" "$ADDON_RESULTS" "$EKS_K8S_RESULTS" "$AURORA_RESULTS" "$VALKEY_RESULTS" "$EMR_RESULTS" "$DOCKERFILE_RESULTS" "$AUTOPILOT_RESULTS" "$PRECOMMIT_RESULTS" "$CDK_ENUM_RESULTS" "$PYTHON_RELEASE_RESULTS" "$RUBY_RELEASE_RESULTS" "$UBUNTU_LTS_RESULTS" "$RUNNER_IMAGE_RESULTS" "$RUNNER_IMAGE_NOTES" "$RUNAI_API_RESULTS" "$BEDROCK_MODEL_RESULTS" "$PCS_SLURM_RESULTS" "$PCS_ASSETS_RESULTS" "$CI_TOOLING_RESULTS" "$CONSISTENCY_RESULTS" "$EPOCH_RESULTS" "$SUPPRESSION_RESULTS" "$LOCKFILE_RESULTS" "$HMA_RESULTS" "$ACCELERATOR_OFFLINE_REPORT" "$ACCELERATOR_ONLINE_REPORT" "$ACCELERATOR_ONLINE_SUMMARY" "$ACCELERATOR_OFFLINE_ERROR" "$ACCELERATOR_ONLINE_ERROR" "$INCOMPLETE_REASONS_FILE"
+  rm -f "$NPM_RESULTS" "$DOCKER_RESULTS" "$HELM_RESULTS" "$ADDON_RESULTS" "$EKS_K8S_RESULTS" "$AURORA_RESULTS" "$VALKEY_RESULTS" "$REGION_COORDS_RESULTS" "$EMR_RESULTS" "$DOCKERFILE_RESULTS" "$AUTOPILOT_RESULTS" "$PRECOMMIT_RESULTS" "$CDK_ENUM_RESULTS" "$PYTHON_RELEASE_RESULTS" "$RUBY_RELEASE_RESULTS" "$UBUNTU_LTS_RESULTS" "$RUNNER_IMAGE_RESULTS" "$RUNNER_IMAGE_NOTES" "$RUNAI_API_RESULTS" "$BEDROCK_MODEL_RESULTS" "$PCS_SLURM_RESULTS" "$PCS_ASSETS_RESULTS" "$CI_TOOLING_RESULTS" "$CONSISTENCY_RESULTS" "$EPOCH_RESULTS" "$SUPPRESSION_RESULTS" "$LOCKFILE_RESULTS" "$HMA_RESULTS" "$ACCELERATOR_OFFLINE_REPORT" "$ACCELERATOR_ONLINE_REPORT" "$ACCELERATOR_ONLINE_SUMMARY" "$ACCELERATOR_OFFLINE_ERROR" "$ACCELERATOR_ONLINE_ERROR" "$INCOMPLETE_REASONS_FILE"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
       echo "# Dependency Update Report"
@@ -3159,6 +3231,7 @@ rm -f "$FINDINGS_SURFACES"
   summary_row "EKS Kubernetes Version"   "$EKS_K8S_COUNT"        "$EKS_K8S_SKIP_REASON"      "act soon"
   summary_row "Aurora PostgreSQL Engine" "$AURORA_COUNT"         "$AURORA_SKIP_REASON"       "routine"
   summary_row "ElastiCache Valkey Engine" "$VALKEY_COUNT"        "$VALKEY_SKIP_REASON"       "routine"
+  summary_row "Dashboard Region Coordinates" "$REGION_COORDS_COUNT" "$REGION_COORDS_SKIP_REASON" "routine"
   summary_row "EMR Serverless"           "$EMR_COUNT"            "$EMR_SKIP_REASON"          "routine"
   summary_row "Bedrock Default Model"    "$BEDROCK_MODEL_COUNT"  "$BEDROCK_MODEL_SKIP_REASON" "routine"
   summary_row "PCS Slurm Versions"       "$PCS_SLURM_COUNT"      "$PCS_SLURM_SKIP_REASON"    "act soon"
@@ -3295,6 +3368,20 @@ rm -f "$FINDINGS_SURFACES"
     echo "describe them in \`docs/UPGRADING.md\`."
     echo ""
     emit_md_table "Engine|Current|Latest" "$VALKEY_RESULTS"
+    echo ""
+  fi
+  if [ "$REGION_COORDS_COUNT" -gt 0 ]; then
+    echo "## Dashboard Region Coordinates"
+    echo ""
+    echo "The dashboard's Fleet map places each Region from the hand-written"
+    echo "\`REGION_COORDINATES\` table in \`cli/dashboard/regions.py\`, and the public"
+    echo "Region list (\`/aws/service/global-infrastructure/regions\`) disagrees with it."
+    echo "A public Region without an entry is listed everywhere else in the dashboard"
+    echo "but left off the map: add its metro area's (latitude, longitude), using the"
+    echo "long name and ISO geolocation below to place it. An entry the public list"
+    echo "lacks is a typo or a Region that is gone."
+    echo ""
+    emit_md_table "Region|Where|Finding|Action" "$REGION_COORDS_RESULTS"
     echo ""
   fi
 
@@ -3659,7 +3746,7 @@ rm -f "$FINDINGS_SURFACES"
   fi
 
   # ----- Skipped checks (collapsed) -----
-  if [ -n "${ADDON_SKIP_REASON}${EKS_K8S_SKIP_REASON}${AURORA_SKIP_REASON}${VALKEY_SKIP_REASON}${EMR_SKIP_REASON}${BEDROCK_MODEL_SKIP_REASON}${PCS_SLURM_SKIP_REASON}${PCS_ASSETS_SKIP_REASON}${HMA_SKIP_REASON}${ACCELERATOR_SKIP_REASON}${AUTOPILOT_SKIP_REASON}${CDK_ENUM_SKIP_REASON}${PYTHON_RELEASE_SKIP_REASON}${RUBY_RELEASE_SKIP_REASON}${UBUNTU_LTS_SKIP_REASON}${RUNNER_IMAGE_SKIP_REASON}${RUNAI_API_SKIP_REASON}" ] \
+  if [ -n "${ADDON_SKIP_REASON}${EKS_K8S_SKIP_REASON}${AURORA_SKIP_REASON}${VALKEY_SKIP_REASON}${REGION_COORDS_SKIP_REASON}${EMR_SKIP_REASON}${BEDROCK_MODEL_SKIP_REASON}${PCS_SLURM_SKIP_REASON}${PCS_ASSETS_SKIP_REASON}${HMA_SKIP_REASON}${ACCELERATOR_SKIP_REASON}${AUTOPILOT_SKIP_REASON}${CDK_ENUM_SKIP_REASON}${PYTHON_RELEASE_SKIP_REASON}${RUBY_RELEASE_SKIP_REASON}${UBUNTU_LTS_SKIP_REASON}${RUNNER_IMAGE_SKIP_REASON}${RUNAI_API_SKIP_REASON}" ] \
      || [ -s "$INCOMPLETE_REASONS_FILE" ]; then
     echo "<details>"
     echo "<summary>Skipped checks</summary>"
@@ -3668,6 +3755,7 @@ rm -f "$FINDINGS_SURFACES"
     [ -n "$EKS_K8S_SKIP_REASON" ]       && echo "- **EKS Kubernetes Version:** $EKS_K8S_SKIP_REASON"
     [ -n "$AURORA_SKIP_REASON" ]        && echo "- **Aurora PostgreSQL Engine:** $AURORA_SKIP_REASON"
     [ -n "$VALKEY_SKIP_REASON" ]        && echo "- **ElastiCache Valkey Engine:** $VALKEY_SKIP_REASON"
+    [ -n "$REGION_COORDS_SKIP_REASON" ] && echo "- **Dashboard Region Coordinates:** $REGION_COORDS_SKIP_REASON"
     [ -n "$EMR_SKIP_REASON" ]           && echo "- **EMR Serverless:** $EMR_SKIP_REASON"
     [ -n "$BEDROCK_MODEL_SKIP_REASON" ] && echo "- **Bedrock Default Model:** $BEDROCK_MODEL_SKIP_REASON"
     [ -n "$PCS_SLURM_SKIP_REASON" ]     && echo "- **PCS Slurm Versions:** $PCS_SLURM_SKIP_REASON"
@@ -3713,7 +3801,7 @@ rm -f "$FINDINGS_SURFACES"
   echo "_Automatically created by the \`deps-scan\` workflow._"
 } > "$REPORT_FILE"
 
-rm -f "$NPM_RESULTS" "$DOCKER_RESULTS" "$HELM_RESULTS" "$ADDON_RESULTS" "$EKS_K8S_RESULTS" "$AURORA_RESULTS" "$VALKEY_RESULTS" "$EMR_RESULTS" "$DOCKERFILE_RESULTS" "$AUTOPILOT_RESULTS" "$PRECOMMIT_RESULTS" "$CDK_ENUM_RESULTS" "$PYTHON_RELEASE_RESULTS" "$RUBY_RELEASE_RESULTS" "$UBUNTU_LTS_RESULTS" "$RUNNER_IMAGE_RESULTS" "$RUNNER_IMAGE_NOTES" "$RUNAI_API_RESULTS" "$BEDROCK_MODEL_RESULTS" "$PCS_SLURM_RESULTS" "$PCS_ASSETS_RESULTS" "$CI_TOOLING_RESULTS" "$CONSISTENCY_RESULTS" "$EPOCH_RESULTS" "$SUPPRESSION_RESULTS" "$LOCKFILE_RESULTS" "$HMA_RESULTS" "$ACCELERATOR_OFFLINE_REPORT" "$ACCELERATOR_ONLINE_REPORT" "$ACCELERATOR_ONLINE_SUMMARY" "$ACCELERATOR_OFFLINE_ERROR" "$ACCELERATOR_ONLINE_ERROR" "$INCOMPLETE_REASONS_FILE"
+rm -f "$NPM_RESULTS" "$DOCKER_RESULTS" "$HELM_RESULTS" "$ADDON_RESULTS" "$EKS_K8S_RESULTS" "$AURORA_RESULTS" "$VALKEY_RESULTS" "$REGION_COORDS_RESULTS" "$EMR_RESULTS" "$DOCKERFILE_RESULTS" "$AUTOPILOT_RESULTS" "$PRECOMMIT_RESULTS" "$CDK_ENUM_RESULTS" "$PYTHON_RELEASE_RESULTS" "$RUBY_RELEASE_RESULTS" "$UBUNTU_LTS_RESULTS" "$RUNNER_IMAGE_RESULTS" "$RUNNER_IMAGE_NOTES" "$RUNAI_API_RESULTS" "$BEDROCK_MODEL_RESULTS" "$PCS_SLURM_RESULTS" "$PCS_ASSETS_RESULTS" "$CI_TOOLING_RESULTS" "$CONSISTENCY_RESULTS" "$EPOCH_RESULTS" "$SUPPRESSION_RESULTS" "$LOCKFILE_RESULTS" "$HMA_RESULTS" "$ACCELERATOR_OFFLINE_REPORT" "$ACCELERATOR_ONLINE_REPORT" "$ACCELERATOR_ONLINE_SUMMARY" "$ACCELERATOR_OFFLINE_ERROR" "$ACCELERATOR_ONLINE_ERROR" "$INCOMPLETE_REASONS_FILE"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {

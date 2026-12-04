@@ -56,7 +56,7 @@ classifier = _load()
         "README.md",
         "docs/CLI.md",
         "docs/adr/0006-runai-read-only-capacity-source.md",
-        "wiki/index.md",
+        "wiki_source/index.md",
         ".github/CI.md",
         "gco_mcp/README.md",
         "tests/README.md",

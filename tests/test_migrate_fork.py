@@ -398,7 +398,7 @@ def test_dry_run_reports_the_repository_and_writes_nothing(migrate: Any) -> None
     assert report.changed_files, "expected files to be reported as changing"
     assert report.follow_ups, "expected manual follow-ups to be detected"
     assert any(target == "README.md" for target, _note in report.follow_ups), (
-        "expected a README.md follow-up: the Cursor install button's base64 "
+        "expected a README.md follow-up: the Grok Build install button's base64 "
         "deep link cannot be reached by a string rewrite and needs the "
         "bump_version.py table regeneration"
     )

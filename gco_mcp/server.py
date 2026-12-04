@@ -78,7 +78,7 @@ mcp = FastMCP(
 # backend that survives restarts and spans workers.
 mcp.add_extension(TasksExtension())
 
-# Always-on: tool-only clients (Cursor) get list_resources/read_resource synthetic tools.
+# Always-on: tool-only clients (Grok Build) get list_resources/read_resource synthetic tools.
 # Registered AFTER the catalog-replacement transform below so the synthetic
 # resource tools survive even when BM25/Regex/Code Mode replace the catalog.
 
@@ -151,7 +151,7 @@ else:
 
 # Resources As Tools is added AFTER the catalog-replacement transform so its
 # synthetic ``list_resources`` / ``read_resource`` tools are appended to the
-# catalog the search transform produced. Tool-only clients (Cursor, etc.)
+# catalog the search transform produced. Tool-only clients (Grok Build, etc.)
 # always see the resource surface even under search-mode.
 mcp.add_transform(ResourcesAsTools(mcp))
 

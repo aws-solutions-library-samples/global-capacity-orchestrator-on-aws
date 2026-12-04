@@ -1114,8 +1114,8 @@ def test_public_entry_points_document_all_autopilot_engines() -> None:
         "docs/README.md",
         "docs/CLI.md",
         "gco_mcp/README.md",
-        "wiki/index.md",
-        "wiki/evaluating-and-deploying.md",
+        "wiki_source/index.md",
+        "wiki_source/evaluating-and-deploying.md",
     )
     missing = []
     for relative_path in entry_points:
@@ -1144,7 +1144,7 @@ def test_public_entry_points_document_all_autopilot_engines() -> None:
     assert set(codex_config["mcp_servers"]) == {"gco"}
     assert codex_config["mcp_servers"]["gco"]["enabled"] is True
 
-    opencode_section = mcp_readme.split("### OpenCode", 1)[1].split("### Cursor", 1)[0]
+    opencode_section = mcp_readme.split("### OpenCode", 1)[1].split("### Grok Build", 1)[0]
     opencode_block = re.search(r"```json\n(.*?)```", opencode_section, re.S)
     assert opencode_block is not None
     opencode_config = json.loads(opencode_block.group(1))

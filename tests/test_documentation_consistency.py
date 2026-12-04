@@ -182,7 +182,7 @@ def test_workflow_inventories_are_complete_and_partitioned() -> None:
     primary = _spelled(len(_PRIMARY_WORKFLOWS))
     satellite = _spelled(len(satellites))
     sentences = {
-        "wiki/build-and-test.md": (
+        "wiki_source/build-and-test.md": (
             f"{primary.capitalize()} primary workflows run on every push",
             f"{satellite.capitalize()} satellite workflows cover",
         ),
@@ -367,7 +367,7 @@ def test_readme_mcp_install_table_matches_generator_and_version() -> None:
     ``scripts/bump_version.py`` renders for the current ``VERSION``.
 
     The deep links embed the release ref URL-encoded (Kiro, VS Code) and
-    base64-encoded (Cursor), so the plain ``@vX.Y.Z`` scan above cannot see
+    base64-encoded (Grok Build), so the plain ``@vX.Y.Z`` scan above cannot see
     them; comparing against the generator catches both version drift and
     hand edits inside the generated block.
     """

@@ -10,13 +10,18 @@ door to open. Descriptions below are the packages' own words, condensed.
   EKS clusters, data models, and configuration. `gco/stacks/` defines the
   cloud infrastructure; `gco/services/` holds the in-cluster microservices
   (health monitor, manifest processor, queue processor, inference monitor,
-  inference proxy).
+  inference proxy, cost monitor).
 - [`lambda/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/lambda/README.md)
   — AWS Lambda functions powering the infrastructure layer: cluster
   operations, API routing, security, and cross-region coordination. Deployed
   by the CDK stacks.
 - [`dockerfiles/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/dockerfiles/README.md)
-  — the six Kubernetes service images (two-stage distroless builds).
+  — `Dockerfile.service`, the one Dockerfile behind all six Kubernetes
+  service images: a shared builder stage, a shared distroless `runtime` stage
+  built on a scratch root filesystem, and one final stage per service. The
+  services are discovered from its stages, so an image cannot go unbuilt or
+  unscanned. (`Dockerfile.dashboard` at the repository root is the same build
+  for the local dashboard, never deployed.)
 - `app.py` and `cdk.json` — the CDK app entry point and the deployment
   configuration (regions, features, thresholds).
 
@@ -52,6 +57,10 @@ capacity, and pulling the logs — without leaving the editor.*
   is the index with suggested reading orders.
 - [`images/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/images/README.md)
   — screenshots and visual assets (this wiki serves them too).
+- [`demo/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/demo/README.md)
+  — the demo starter kit: recorded CLI demos (GIFs with their asciinema
+  sources), the walkthroughs behind them, and the scripts that re-record
+  them.
 
 ## The engineering scaffolding
 
@@ -65,7 +74,7 @@ capacity, and pulling the logs — without leaving the editor.*
   — workflows, composite actions, scanner configs, and templates, all
   documented in `.github/CI.md` (see
   [How we build & test](build-and-test.md)).
-- [`wiki/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/wiki/README.md)
+- [`wiki_source/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/wiki_source/README.md)
   — the source of this site. Its README describes every page and the whole
   pipeline behind it: the staging step that assembles the pages, the images
   and the API spec sheets into one source tree, the strict Zensical build, the

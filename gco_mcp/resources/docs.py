@@ -1745,6 +1745,7 @@ PACKAGE_DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
             "gco_enable",
             "kiro",
             "claude desktop",
+            "grok build",
             "cursor",
             "tool search",
             "available tools",

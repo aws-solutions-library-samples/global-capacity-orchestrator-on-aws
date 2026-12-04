@@ -355,7 +355,7 @@ security = [
     "pip-tools==7.7.0",
 ]
 docs = [
-    # Builds the orientation wiki (wiki/ -> GitHub Pages site root) with
+    # Builds the orientation wiki (wiki_source/ -> GitHub Pages site root) with
     # Zensical, through `python scripts/build_wiki.py build` (staging, then
     # `zensical build --clean --strict`); the lint:zensical:strict job and
     # pages.yml both install this extra. Zensical bundles the theme and the

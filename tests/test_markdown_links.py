@@ -1,6 +1,6 @@
-"""Repository-wide Markdown link guard for every tracked `.md` outside `wiki/`
+"""Repository-wide Markdown link guard for every tracked `.md` outside `wiki_source/`
 (the wiki pages are validated by the strict Zensical build and `test_wiki.py`),
-plus `wiki/README.md` — the directory README is left out of the tree Zensical
+plus `wiki_source/README.md` — the directory README is left out of the tree Zensical
 builds and its links resolve against the source tree like every other README's,
 so it is the one wiki file scanned here. Proves that relative path links,
 images, and HTML `src`/`href` targets resolve to paths inside the checkout;
@@ -14,7 +14,7 @@ HTML comments are never scanned; external URLs are deliberately out of scope
 links discovered so an empty scan fails instead of passing vacuously, and
 self-tests the slugger against known GitHub anchors.
 
-Every tracked Markdown file outside ``wiki/`` is scanned and three classes
+Every tracked Markdown file outside ``wiki_source/`` is scanned and three classes
 of link are proven to resolve against the checkout:
 
 * **relative paths** — ``[text](docs/CLI.md)``, ``![img](images/x.png)``,
@@ -29,13 +29,13 @@ of link are proven to resolve against the checkout:
   useful calibration of the slugger below;
 * **repository deep links** — ``https://github.com/<org>/<repo>/blob|tree/main/<path>``
   — must point at a path that exists in the checkout, exactly like the wiki
-  guard in ``tests/test_wiki.py`` does for ``wiki/``.
+  guard in ``tests/test_wiki.py`` does for ``wiki_source/``.
 
-``wiki/`` pages are excluded on purpose: the strict Zensical build and
+``wiki_source/`` pages are excluded on purpose: the strict Zensical build and
 ``tests/test_wiki.py`` already validate them, and their relative links resolve
 against the *built* site, where ``scripts/build_wiki.py`` stages assets that
 do not exist next to the pages in the source tree. The one exception is
-``wiki/README.md``, the directory's GitHub-facing README: the staging step
+``wiki_source/README.md``, the directory's GitHub-facing README: the staging step
 leaves it out of the build and its links (``../zensical.toml``,
 ``../scripts/build_wiki.py``, …) resolve against the source tree like every
 other README's, so it is scanned here.
@@ -88,9 +88,9 @@ EXCLUDED_DIR_NAMES = frozenset(
     }
 )
 #: Top-level trees with their own link validation (see module docstring).
-EXCLUDED_TOP_LEVEL = frozenset({"wiki"})
+EXCLUDED_TOP_LEVEL = frozenset({"wiki_source"})
 #: Files inside an excluded tree that are scanned anyway (see module docstring).
-SCANNED_EXCEPTIONS = frozenset({"wiki/README.md"})
+SCANNED_EXCEPTIONS = frozenset({"wiki_source/README.md"})
 
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _CODE_SPAN = re.compile(r"(`+)(.+?)\1")
@@ -316,8 +316,8 @@ def test_scan_covers_the_documentation_set() -> None:
     """A broken enumeration must fail loudly rather than pass on an empty scan."""
     names = {path.relative_to(PROJECT_ROOT).as_posix() for path in INVENTORY.files}
     assert "README.md" in names and "docs/CLI.md" in names and ".github/CI.md" in names
-    assert {name for name in names if name.startswith("wiki/")} == SCANNED_EXCEPTIONS, (
-        "wiki/ pages have their own guard; only the directory README is scanned here"
+    assert {name for name in names if name.startswith("wiki_source/")} == SCANNED_EXCEPTIONS, (
+        "wiki_source/ pages have their own guard; only the directory README is scanned here"
     )
     assert len(INVENTORY.files) >= 60, f"sanity floor: only {len(INVENTORY.files)} Markdown files"
     assert len(_relative_links()) >= 400, (

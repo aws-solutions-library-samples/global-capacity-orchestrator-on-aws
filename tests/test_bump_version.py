@@ -307,10 +307,11 @@ class TestRenderMcpInstallTable:
         assert "https://insiders.vscode.dev/redirect/mcp/install?name=gco&config=" in table
         assert table.count(encoded_ref) == 2
 
-        # Cursor embeds the same config base64-encoded.
-        cursor_match = re.search(r"cursor\.com/en/install-mcp\?name=gco&config=([^\"]+)", table)
-        assert cursor_match is not None
-        decoded = base64.b64decode(urllib.parse.unquote(cursor_match.group(1))).decode("utf-8")
+        # Grok Build embeds the same config base64-encoded, on the cursor.com
+        # install page it kept through the rename.
+        grok_build_match = re.search(r"cursor\.com/install-mcp\?name=gco&config=([^\"]+)", table)
+        assert grok_build_match is not None
+        decoded = base64.b64decode(urllib.parse.unquote(grok_build_match.group(1))).decode("utf-8")
         config = json.loads(decoded)
         assert config["command"] == "uvx"
         assert config["args"][-1] == "gco-mcp"

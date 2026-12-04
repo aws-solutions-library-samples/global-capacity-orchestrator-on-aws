@@ -218,7 +218,7 @@ def test_every_documented_uvx_invocation_pins_the_project_python() -> None:
 # Wiki quick-start commands
 # =============================================================================
 
-_WIKI_DIR = REPO_ROOT / "wiki"
+_WIKI_DIR = REPO_ROOT / "wiki_source"
 _FENCED_BLOCK = re.compile(r"```(?:bash|sh|shell|console)\n(.*?)```", re.DOTALL)
 #: ``gco <group> [<subcommand>]`` at the start of a shell line (after an
 #: optional prompt or ``&&`` chain), ignoring the global options that may sit

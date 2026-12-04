@@ -21,8 +21,9 @@ draft (draft PRs skip every job until marked ready for review):
   autopilot boot probes, and MCP server tests.
 - **Floci Tests** — an emulated-AWS layer: production code issuing real SDK
   requests against a local emulator, with zero AWS credentials in CI.
-- **Security** — bandit, pip-audit, npm audit, Trivy (filesystem and
-  per-image), trufflehog, gitleaks, semgrep, checkov, KICS, and CodeQL.
+- **Security** — bandit, pip-audit, npm audit, bundler-audit, Trivy
+  (filesystem and per-image), trufflehog, gitleaks, semgrep, checkov, KICS,
+  and CodeQL.
 - **Linting** — actionlint, hadolint, markdownlint, mypy (strict), ruff,
   shellcheck, and yamllint. The strict Zensical build of this wiki runs here
   too.

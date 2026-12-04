@@ -11,7 +11,7 @@ Get Global Capacity Orchestrator (GCO) running in under 60 minutes.
 > See [docs/AUTOPILOT.md](docs/AUTOPILOT.md).
 >
 > **💡 Tip:** the same [MCP server](gco_mcp/) also plugs into your IDE for guided exploration — *"What do I need to deploy?"*, *"Explain the architecture"*.
-> See [MCP Server](#mcp-server-for-cursor--kiro--llm-integration) below.
+> See [MCP Server](#mcp-server-for-grok-build--kiro--llm-integration) below.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Get Global Capacity Orchestrator (GCO) running in under 60 minutes.
 - [Step 6: Run a Test Job](#step-6-run-a-test-job)
 - [Step 7: Deploy an Inference Endpoint](#step-7-deploy-an-inference-endpoint-optional)
 - [Next Steps](#next-steps)
-- [MCP Server](#mcp-server-for-cursor--kiro--llm-integration)
+- [MCP Server](#mcp-server-for-grok-build--kiro--llm-integration)
 - [Common Issues](#common-issues)
 - [Clean Up](#clean-up)
 
@@ -339,16 +339,16 @@ See [docs/INFERENCE.md](docs/INFERENCE.md) for the full inference guide includin
 - When a new release ships, [docs/UPGRADING.md](docs/UPGRADING.md) explains `gco upgrade` — it recreates the regional stacks, so back regional data up to the cluster-shared bucket first
 - For a Region-pinned path, call that Region's [API bridge](docs/CUSTOMIZATION.md#regional-api-gateway-aggregation-bridge-and-direct-regional-access) directly: every Region has one, and the same `execute-api:Invoke` permission covers it
 
-### MCP Server (for Cursor / Kiro / LLM integration)
+### MCP Server (for Grok Build / Kiro / LLM integration)
 
 GCO includes an MCP server with 155 tools by default (up to 216 with all flags enabled) spanning the CLI and project-aware resources.
-The recommended install needs no clone: the one-click buttons in the [README](README.md#install-the-mcp-server) add it to Kiro, Cursor or VS Code pinned to the latest release, and [`gco_mcp/README.md`](gco_mcp/README.md#install-with-uv-recommended) has the equivalent `uvx` command for any other client.
+The recommended install needs no clone: the one-click buttons in the [README](README.md#install-the-mcp-server) add it to Kiro, Grok Build or VS Code pinned to the latest release, and [`gco_mcp/README.md`](gco_mcp/README.md#install-with-uv-recommended) has the equivalent `uvx` command for any other client.
 
 To run it from this checkout instead — when developing GCO, or for the clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`) and the stack lifecycle tools — the dev container already has the `[mcp]` extras installed, so all you need is the client-side config.
-The most portable form passes an absolute path in `args` (works in Cursor, Kiro, Claude Desktop, etc.):
+The most portable form passes an absolute path in `args` (works in Grok Build, Kiro, Claude Desktop, etc.):
 
 ```jsonc
-// MCP client config file (for example, Cursor's ~/.cursor/mcp.json)
+// MCP client config file (for example, Grok Build's ~/.cursor/mcp.json)
 {
   "mcpServers": {
     "gco": {
@@ -360,7 +360,7 @@ The most portable form passes an absolute path in `args` (works in Cursor, Kiro,
 ```
 
 Replace `<ABSOLUTE_REPO_PATH>` with the absolute path to your local GCO clone — the `global-capacity-orchestrator-on-aws` directory created by `git clone` — so `args` resolves to that clone's `gco_mcp/run_mcp.py`.
-Save the snippet in your MCP client's own config file; its location varies by client (Cursor uses `~/.cursor/mcp.json`), so see [`gco_mcp/README.md`](gco_mcp/README.md) for each client's path, including a `cwd`-shorthand variant for Kiro.
+Save the snippet in your MCP client's own config file; its location varies by client (Grok Build uses `~/.cursor/mcp.json`, the path it kept from its days as Cursor), so see [`gco_mcp/README.md`](gco_mcp/README.md) for each client's path, including a `cwd`-shorthand variant for Kiro.
 
 After saving, reload the `gco` server in your MCP client's settings UI so the tool descriptors get picked up. If you're running outside the dev container, install the MCP extras into your venv first:
 

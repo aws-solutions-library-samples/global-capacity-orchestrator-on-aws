@@ -10,10 +10,10 @@
 # on GitHub, never restate them (duplicated reference content rots; the deep
 # docs carry the CI freshness guards).
 #
-# The source Zensical reads is NOT wiki/ directly. `docs_dir` is build/wiki, a
+# The source Zensical reads is NOT wiki_source/ directly. `docs_dir` is build/wiki, a
 # staged tree that scripts/build_wiki.py assembles before every build from
 # three places, so nothing is ever copied by hand into the repository:
-#   wiki/*.md                    -> build/wiki/<page>.md      (all but README.md,
+#   wiki_source/*.md             -> build/wiki/<page>.md      (all but README.md,
 #                                   the directory's GitHub-facing README)
 #   images/*                     -> build/wiki/assets/images/ (the tracked
 #                                   screenshots, single-source)
@@ -63,7 +63,7 @@ strict = true
 # The real sources behind the staged tree, so the preview server rebuilds when
 # a page, screenshot or spec sheet changes (scripts/build_wiki.py serve
 # re-stages them into docs_dir).
-watch = ["wiki", "images", "diagrams/api_specs"]
+watch = ["wiki_source", "images", "diagrams/api_specs"]
 
 # Page order and titles live here and nowhere else. api/* entries are the spec
 # sheets staged from diagrams/api_specs/ (README.md serves /api/ and embeds the

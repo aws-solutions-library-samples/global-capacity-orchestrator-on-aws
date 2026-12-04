@@ -17,7 +17,7 @@ This lets you manage your multi-region [EKS](https://docs.aws.amazon.com/eks/lat
   - [Claude Code](#claude-code)
   - [OpenAI Codex](#openai-codex)
   - [OpenCode](#opencode)
-  - [Cursor](#cursor)
+  - [Grok Build](#grok-build)
   - [Other MCP Clients](#other-mcp-clients)
 - [Feature Flags](#feature-flags)
   - [IAM role (GCO_MCP_ROLE_ARN)](#iam-role-gco_mcp_role_arn)
@@ -208,7 +208,7 @@ Then point any stdio MCP client at that same command. For Kiro (`~/.kiro/setting
 > **Heads-up on `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` (shown above):** a bare `uvx` install runs the AWS-facing cluster tools, but the infra/stack tools this flag gates also need the CDK toolchain and a checkout.
 > On a base install they register and then fail fast with an actionable error — to actually deploy, use the [Deploy-capable setup](#deploy-capable-setup-infrastructure-tools).
 
-The identical `command` / `args` pair works in Claude Desktop, Claude Code, and Cursor — drop the `env` block if you do not need any [feature flags](#feature-flags), or use `@main` to track the latest.
+The identical `command` / `args` pair works in Claude Desktop, Claude Code, and Grok Build — drop the `env` block if you do not need any [feature flags](#feature-flags), or use `@main` to track the latest.
 `uv` caches the build so subsequent launches start quickly.
 
 What this install covers, and what still needs a checkout:
@@ -480,9 +480,9 @@ Use `gco autopilot --engine opencode` for the complete reviewed session configur
 The configuration pins the current reviewed release exactly; update that tag deliberately when adopting a newer release.
 For a local clone, replace the `command` array with the interpreter and absolute `gco_mcp/run_mcp.py` path used by the other clone-based examples above.
 
-### Cursor
+### Grok Build
 
-Add to your MCP config at `~/.cursor/mcp.json`. The recommended `uvx` form:
+Grok Build is Cursor's name since its rename; it kept the `~/.cursor/mcp.json` config path and the `cursor://` deep links ([its docs](https://docs.grok.com/build/agents-window/mcp) say so). Add to your MCP config at `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` in the project. The recommended `uvx` form:
 
 ```json
 {
@@ -506,7 +506,7 @@ Add to your MCP config at `~/.cursor/mcp.json`. The recommended `uvx` form:
 
 Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@v9.6.2` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
-**From a local clone (development).** For the clone-only resources or CDK/stack operations, point Cursor at the absolute path to `run_mcp.py` instead:
+**From a local clone (development).** For the clone-only resources or CDK/stack operations, point Grok Build at the absolute path to `run_mcp.py` instead:
 
 ```json
 {
@@ -520,7 +520,7 @@ Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@
 ```
 
 Replace `/path/to/global-capacity-orchestrator-on-aws` with the absolute path to your GCO clone.
-After saving, hit the reload icon next to the `gco` server in Cursor → Settings → MCP so the tool descriptors get picked up.
+After saving, toggle the `gco` server off and on from **Customize** in the sidebar (or restart Grok Build) so the tool descriptors get picked up; MCP logs are under the Output panel's "MCP Logs" entry.
 
 ### Other MCP Clients
 
@@ -615,7 +615,7 @@ Set the flag in the MCP client `env` block. The same `env` block works whether y
 }
 ```
 
-#### Cursor (`~/.cursor/mcp.json`)
+#### Grok Build (`~/.cursor/mcp.json`)
 
 ```json
 {
