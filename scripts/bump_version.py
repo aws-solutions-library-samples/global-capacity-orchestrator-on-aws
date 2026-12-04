@@ -114,7 +114,8 @@ def render_mcp_install_table(version: str) -> str:
     cursor.com, the ``cursor://`` scheme and ``~/.cursor/mcp.json`` through
     the rename (its docs say so), so only the label and the docs link moved;
     the install page is ``/install-mcp``, which ``/en/install-mcp`` now
-    redirects to.
+    redirects to. Its button is a shields.io badge like VS Code's: the badge
+    cursor.com publishes still reads "Add to Cursor".
     """
     config = _mcp_server_config(version)
     compact = json.dumps(config, separators=(",", ":"))
@@ -138,7 +139,7 @@ def render_mcp_install_table(version: str) -> str:
             "  </tr>",
             "  <tr>",
             f'    <td><a href="{kiro_href}"><img src="https://kiro.dev/images/add-to-kiro.svg" alt="Add to Kiro"></a></td>',
-            f'    <td><a href="{grok_build_href}"><img src="https://cursor.com/deeplink/mcp-install-light.svg" alt="Add to Grok Build"></a></td>',
+            f'    <td><a href="{grok_build_href}"><img src="https://img.shields.io/badge/Add_to-Grok_Build-FF9900?style=flat-square" alt="Add to Grok Build" height="28"></a></td>',
             f'    <td><a href="{vscode_href}"><img src="https://img.shields.io/badge/Install_on-VS_Code-FF9900?style=flat-square" alt="Install on VS Code" height="28"></a></td>',
             "  </tr>",
             "</table>",
