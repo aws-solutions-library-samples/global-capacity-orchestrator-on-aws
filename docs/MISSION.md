@@ -801,7 +801,7 @@ Useful options:
 | `--max-iterations N` | `5` | Hard cap on the iteration count. Pass `-1` to opt out. |
 | `--max-wall-clock SECONDS` | `300` | Hard cap on wall-clock seconds. Pass `-1` to opt out. |
 | `--use-sampling` / `--no-sampling` | auto-detect | Force the sampling path on/off for both the scaffolder and the loop's Strategy_Revision sampler. Default precedence: MCP host capability → Bedrock cred probe → off. |
-| `--bedrock-model-id MODEL_ID` | from env / `claude-sonnet-4-5` | Override the Bedrock model id used by the sampling backend. |
+| `--bedrock-model-id MODEL_ID` | `GCO_MISSION_BEDROCK_MODEL_ID`, else `cdk.json` `context.bedrock.mission_default_model_id` | Override the Bedrock model id used by the sampling backend. |
 | `--save-criteria PATH` | unset | Also write the scaffolded criteria JSON to `PATH` for inspection or reuse. |
 | `--max-criteria N` | `5` | Cap on the number of criterion entries the scaffolder emits. |
 | `--retries N` | `3` | Sampling-path retry budget when the validator rejects the model's response. After exhaustion, falls back to deterministic templates. |
