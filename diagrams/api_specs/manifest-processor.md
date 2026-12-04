@@ -353,6 +353,10 @@ Get resource usage metrics for a Job's pods.
 
 Get pods belonging to a Job, with the hardware each one landed on.
 
+``pod_terminations`` also covers the pods that no longer exist: how each
+pod that did not simply succeed ended, as the health monitor recorded it
+on the Job.
+
 - **Operation ID:** `get_job_pods_api_v1_jobs__namespace___name__pods_get`
 - **Tags:** Jobs
 

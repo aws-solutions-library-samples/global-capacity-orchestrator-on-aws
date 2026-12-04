@@ -22,7 +22,9 @@ from kubernetes import client as kubernetes_client
 from gco.job_admission import parse_cpu_millicores, parse_memory_bytes
 from gco.k8s_api_versions import METRICS_API_GROUP, METRICS_API_VERSION
 from gco.k8s_objects import json_object, present
+from gco.keep_warm import IDLE_ANNOTATION, IDLE_OPEN_LABEL
 from gco.models import ManifestSubmissionRequest
+from gco.pod_terminations import POD_TERMINATIONS_ANNOTATION, pod_terminations_summary
 from gco.services.api_shared import (
     BulkDeleteRequest,
     _check_namespace,
@@ -173,8 +175,20 @@ _JOB_CONTROLLER_LABELS = frozenset(
         "batch.kubernetes.io/job-name",
     }
 )
-# Annotations that describe the original object rather than the workload.
-_NON_PORTABLE_JOB_ANNOTATIONS = frozenset({"kubectl.kubernetes.io/last-applied-configuration"})
+# Annotations that describe the original object rather than the workload: how
+# it was last applied, and the records the health monitor keeps on it (the
+# idle time of the keep-warm nodes its pods left, how its pods ended). A retry
+# starts with no record of its own.
+_NON_PORTABLE_JOB_ANNOTATIONS = frozenset(
+    {
+        "kubectl.kubernetes.io/last-applied-configuration",
+        IDLE_ANNOTATION,
+        POD_TERMINATIONS_ANNOTATION,
+    }
+)
+# Labels that describe the original object's records: an open keep-warm idle
+# interval, which the health monitor would otherwise close on the retry too.
+_NON_PORTABLE_JOB_LABELS = frozenset({IDLE_OPEN_LABEL})
 _RETRY_NAME_SUFFIX_FORMAT = "-retry-%Y%m%d%H%M%S"
 # The Job controller copies the Job name into its pods' job-name label, so the
 # API server rejects Job names longer than a label value.
@@ -219,7 +233,9 @@ def _retry_job_manifest(
     server generated for the original does not: its identity and status, the
     suspend flag, and, unless the Job manages its own selector
     (``manualSelector: true``), the generated selector and the
-    controller-uid/job-name labels that tie pods to the original Job.
+    controller-uid/job-name labels that tie pods to the original Job. Nor do
+    the records the health monitor keeps on the original about its pods: the
+    keep-warm idle intervals they left and how they ended.
     """
     metadata = original.get("metadata") or {}
     spec = copy.deepcopy(original.get("spec") or {})
@@ -244,6 +260,7 @@ def _retry_job_manifest(
         key: value
         for key, value in (metadata.get("labels") or {}).items()
         if not (generated_selector and key in _JOB_CONTROLLER_LABELS)
+        and key not in _NON_PORTABLE_JOB_LABELS
     }
     labels["gco.io/retry-of"] = original_name
     annotations = {
@@ -587,9 +604,41 @@ async def get_job_events(namespace: str, name: str) -> Response:
         raise internal_server_error("getting job events", e) from e
 
 
+def _job_pod_terminations(
+    processor: Any, namespace: str, name: str
+) -> tuple[dict[str, Any] | None, str | None]:
+    """How the Job's pods ended (``pod_terminations``), and why it is missing when it is.
+
+    The records are on the Job, so they outlast the pods the list finds. A
+    Job that is gone has none (and no error). Any other failed read is
+    reported in the second value and never fails the pods read.
+    """
+    try:
+        job = processor.batch_v1.read_namespaced_job(name=name, namespace=namespace)
+    except Exception as exc:
+        status = getattr(exc, "status", None)
+        if status == 404:
+            return None, None
+        logger.warning(
+            "Could not read the pod terminations of %s/%s: %s",
+            sanitize_log_value(namespace),
+            sanitize_log_value(name),
+            sanitize_log_value(exc),
+        )
+        reason = getattr(exc, "reason", None)
+        return None, f"Job read failed: {status or type(exc).__name__} {reason or ''}".strip()
+    metadata = present(job.metadata, "job.metadata")
+    return pod_terminations_summary(metadata.annotations, job_uid=metadata.uid), None
+
+
 @router.get("/{namespace}/{name}/pods")
 async def get_job_pods(namespace: str, name: str) -> Response:
-    """Get pods belonging to a Job, with the hardware each one landed on."""
+    """Get pods belonging to a Job, with the hardware each one landed on.
+
+    ``pod_terminations`` also covers the pods that no longer exist: how each
+    pod that did not simply succeed ended, as the health monitor recorded it
+    on the Job.
+    """
     processor = _check_processor()
     _check_namespace(namespace, processor)
 
@@ -615,6 +664,9 @@ async def get_job_pods(namespace: str, name: str) -> Response:
             scheduling = _empty_scheduling_info()
             scheduling["node_lookup_error"] = str(exc)
 
+        terminations, terminations_error = await asyncio.to_thread(
+            _job_pod_terminations, processor, namespace, name
+        )
         # Denormalized onto each pod so a caller iterating pods does not have to
         # join against the scheduling block to answer "what did this pod run on".
         node_index = {node["name"]: node for node in scheduling["nodes"]}
@@ -640,6 +692,8 @@ async def get_job_pods(namespace: str, name: str) -> Response:
             "count": len(pod_list),
             "pods": pod_list,
             "scheduling": scheduling,
+            "pod_terminations": terminations,
+            "pod_terminations_error": terminations_error,
         }
 
         return JSONResponse(status_code=200, content=response)

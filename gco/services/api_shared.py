@@ -31,6 +31,7 @@ from gco.hyperpod_config import (
 )
 from gco.k8s_objects import present
 from gco.keep_warm import KEEP_WARM_LABEL, keep_warm_summary
+from gco.pod_terminations import pod_terminations_summary, without_records
 from gco.services.manifest_processor import ManifestProcessor
 from gco.services.metrics_publisher import ManifestProcessorMetrics
 from gco.services.request_context import current_request_id
@@ -333,7 +334,8 @@ def _parse_job_to_dict(job: V1Job) -> dict[str, Any]:
                 metadata.creation_timestamp.isoformat() if metadata.creation_timestamp else None
             ),
             "labels": metadata.labels or {},
-            "annotations": metadata.annotations or {},
+            # The pod termination records are reported parsed, below.
+            "annotations": without_records(metadata.annotations),
             "uid": metadata.uid,
         },
         "spec": {
@@ -372,6 +374,9 @@ def _parse_job_to_dict(job: V1Job) -> dict[str, Any]:
         # Idle intervals of keep-warm GPU nodes this Job's pods left behind,
         # recorded by the health monitor (gco.keep_warm); null when none.
         "keep_warm": keep_warm_summary(metadata.annotations),
+        # How each of its pods that did not simply succeed ended, recorded by
+        # the health monitor (gco.pod_terminations); null when none.
+        "pod_terminations": pod_terminations_summary(metadata.annotations, job_uid=metadata.uid),
     }
 
 

@@ -765,6 +765,7 @@ gco jobs get training-job -r us-west-2 -n ml-jobs
   },
   "computed_status": "running",
   "keep_warm": null,
+  "pod_terminations": null,
   "scheduling": {
     "node_name": "ip-10-0-1-100.ec2.internal",
     "node_instance_type": "g5.2xlarge",
@@ -904,6 +905,126 @@ Job's `gco.aws/keep-warm-idle` annotation. It is `null` for every other Job.
 | `idle[].window_seconds` | The pool's `gpu_keep_warm.window` when the interval opened |
 | `idle_seconds` | The closed intervals' `seconds`, summed |
 | `open` | Whether an interval is still open |
+
+**The `pod_terminations` block:** how each of the Job's pods ended, unless it
+simply succeeded, as the health monitor recorded it on the Job's
+`gco.aws/pod-terminations` annotation. The records last as long as the Job,
+so they are still there after the pods, their nodes and their events are
+gone. On EKS Auto Mode a pod is deleted with its node a few minutes after it
+ends, and the API server keeps events for about an hour.
+
+```json
+"pod_terminations": {
+  "pods": [
+    {
+      "name": "trial-007-x2k8f",
+      "uid": "pod-uid-1",
+      "phase": "Failed",
+      "reason": null,
+      "message": null,
+      "node": "ip-10-0-1-100.ec2.internal",
+      "instance_id": "i-1234567890abcdef0",
+      "instance_type": "g6e.xlarge",
+      "capacity_type": "spot",
+      "zone": "us-east-1a",
+      "start_time": "2024-01-15T10:00:05Z",
+      "ended_at": "2024-01-15T10:04:12Z",
+      "deleted_at": null,
+      "disruption_target": null,
+      "containers": [
+        {
+          "name": "main",
+          "state": "terminated",
+          "reason": "OOMKilled",
+          "exitCode": 137,
+          "signal": null,
+          "startedAt": "2024-01-15T10:00:09Z",
+          "finishedAt": "2024-01-15T10:04:12Z",
+          "restartCount": 0,
+          "lastState": null
+        }
+      ],
+      "init_containers": [],
+      "observed_at": "2024-01-15T10:04:13Z"
+    },
+    {
+      "name": "trial-007-m7z2q",
+      "uid": "pod-uid-2",
+      "phase": "Failed",
+      "reason": null,
+      "message": null,
+      "node": "ip-10-0-2-17.ec2.internal",
+      "instance_id": "i-1234567890abcdef1",
+      "instance_type": "g6e.xlarge",
+      "capacity_type": "spot",
+      "zone": "us-east-1b",
+      "start_time": "2024-01-15T10:04:20Z",
+      "ended_at": "2024-01-15T10:21:15Z",
+      "deleted_at": "2024-01-15T10:21:44Z",
+      "disruption_target": {
+        "reason": "EvictionByEvictionAPI",
+        "message": "Eviction API: evicting",
+        "since": "2024-01-15T10:21:14Z"
+      },
+      "containers": [
+        {
+          "name": "main",
+          "state": "terminated",
+          "reason": "Error",
+          "exitCode": 143,
+          "signal": null,
+          "startedAt": "2024-01-15T10:04:31Z",
+          "finishedAt": "2024-01-15T10:21:15Z",
+          "restartCount": 0,
+          "lastState": null
+        }
+      ],
+      "init_containers": [],
+      "observed_at": "2024-01-15T10:21:17Z"
+    }
+  ],
+  "omitted": 0
+}
+```
+
+The first pod was killed at its memory limit. The second was evicted when
+its Spot node was reclaimed: EKS Auto Mode drained the node through the
+Eviction API, and the container exited on the SIGTERM.
+
+| Field | Description |
+|-------|-------------|
+| `pods` | One record per pod that ended in phase `Failed`, was deleted or disrupted (`DisruptionTarget`) before it succeeded, or had a container the kubelet restarted in place. Oldest `ended_at` first |
+| `pods[].name`, `uid` | The pod |
+| `pods[].phase` | The last phase the health monitor saw: `Failed` for most, `Succeeded` for a pod that succeeded after a restart or under a disruption, `Pending` or `Running` for one deleted before it reached either |
+| `pods[].reason`, `message` | The pod's own `status.reason` and `status.message`, such as `Evicted` and the kubelet's explanation for a node-pressure eviction, or `DeadlineExceeded` |
+| `pods[].node` | The node the pod ran on (`spec.nodeName`); `null` for a pod that was never scheduled |
+| `pods[].instance_id` | That node's EC2 instance ID, from the node's `spec.providerID` or, when the node could not be read, from its name (EKS Auto Mode names nodes after their instances, SageMaker HyperPod `hyperpod-i-…`) |
+| `pods[].instance_type`, `capacity_type`, `zone` | That node's labels as the health monitor read them while the node existed. `capacity_type` is `spot`, `on-demand` or `hyperpod` |
+| `pods[].start_time` | When the kubelet accepted the pod (`status.startTime`) |
+| `pods[].ended_at` | The last `finishedAt` of its containers; for a pod none of whose containers finished, when its disruption began, else its `deleted_at`, else `observed_at` |
+| `pods[].deleted_at` | The pod's `metadata.deletionTimestamp`, set when something deleted it: the end of the grace period the deletion gave it |
+| `pods[].disruption_target` | The pod's `DisruptionTarget` condition while it was `True`: `reason`, `message` and `since`. `EvictionByEvictionAPI` is a drain (a Spot reclaim, a consolidation, an expired node); the others are `PreemptionByScheduler`, `DeletionByTaintManager`, `DeletionByPodGC` and `TerminationByKubelet` |
+| `pods[].containers`, `init_containers` | Each container's `name`, `state`, `reason`, `exitCode`, `signal`, `startedAt`, `finishedAt`, `restartCount` and `lastState`, as [Get Job Pods](#get-job-pods) reports them while the pod exists, without the termination `message` |
+| `pods[].observed_at` | When the health monitor first saw the latest of these facts |
+| `omitted` | Records dropped to keep each Job within 100 records and 64 KiB; the pods that ended first are dropped first |
+
+A pod that simply succeeded (phase `Succeeded`, no restart, no disruption) is
+not recorded: `status.succeeded` counts it. Messages are kept to 512
+characters, and times are UTC with a `Z` suffix, as in the `keep_warm` block.
+`metadata.annotations` leaves the raw `gco.aws/pod-terminations` annotation
+out.
+
+`pod_terminations` is `null` for a Job with no record. That includes a Job
+whose pods all ended before its Region ran a release with the recorder, a
+Job outside `gco-jobs` in a namespace where the health monitor has no Role
+([TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-failed-jobs-pods-are-gone)), a
+Job whose other annotations leave no room for the records (Kubernetes allows
+256 KiB of annotations per object), and every Job on a regional bridge that
+predates the field. A pod that ended and
+was deleted while no health-monitor replica held the recorder's Lease is not
+recorded; that gap lasts up to the Lease's 90 seconds after a replica stops
+without releasing it. Deleting the Job, by hand or through
+`ttlSecondsAfterFinished`, deletes its records.
 
 ### Get Job Logs
 
@@ -1212,7 +1333,9 @@ gco jobs pods training-job -n ml-jobs -r us-west-2
     "unscheduled_pods": 0,
     "unscheduled": [],
     "node_lookup_error": null
-  }
+  },
+  "pod_terminations": null,
+  "pod_terminations_error": null
 }
 ```
 
@@ -1221,6 +1344,13 @@ denormalized so a caller iterating pods does not have to join. It is `null` for
 a pod that has not been scheduled; that pod then appears in
 `scheduling.unscheduled` with the scheduler's reason. `scheduling` has the same
 shape and meaning as on [Get Job](#get-job).
+
+`pods` lists the pods that still exist. `pod_terminations` is the Job's
+record of how each pod that did not simply succeed ended, including the pods
+`pods` no longer lists, in the shape [Get Job](#get-job) describes. It is
+`null` when the Job has no record or no longer exists. When the Job could not
+be read, `pod_terminations_error` says why (for example
+`Job read failed: 403 Forbidden`) and the pods are still listed.
 
 Each entry of `status.containerStatuses` and `status.initContainerStatuses`
 carries `name`, `ready`, `restartCount` and `image`, the container's current
@@ -1416,6 +1546,7 @@ Retry a failed job by creating a new job from its spec.
 The new Job is named `<name>-retry-<UTC timestamp>`, with the original name shortened as needed to stay within Kubernetes' 63-character limit for Job names.
 It copies the original's spec, labels and annotations and adds `gco.io/retry-of` and `gco.io/original-job`.
 It leaves out the `suspend` flag, the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the selector and `controller-uid`/`job-name` labels Kubernetes generated for the original Job (a Job with `manualSelector: true` keeps its own selector and labels).
+It also leaves out the records the health monitor keeps about the original's pods: the `gco.aws/keep-warm-idle` annotation and `gco.aws/keep-warm-idle-open` label ([`keep_warm`](#get-job)) and the `gco.aws/pod-terminations` annotation ([`pod_terminations`](#get-job)), so the new Job starts with none.
 It goes through the same manifest validation as a submission.
 
 **CLI:**

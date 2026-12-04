@@ -65,6 +65,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Volcano Jobs get their pods](#volcano-jobs-get-their-pods)
   - [Kueue's controller is not preempted](#kueues-controller-is-not-preempted)
   - [The keep-warm GPU pool](#the-keep-warm-gpu-pool)
+  - [Pod terminations are kept on the Job](#pod-terminations-are-kept-on-the-job)
   - [Log groups earlier upgrades left behind](#log-groups-earlier-upgrades-left-behind)
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
@@ -1606,6 +1607,43 @@ window so that short GPU Jobs run back to back reuse it
   `gco.aws/keep-warm` in every term now counts as selecting the pool, so it
   needs the toleration and an `nvidia.com/gpu` request, and it may not be a
   Deployment or StatefulSet.
+
+### Pod terminations are kept on the Job
+
+Since the release after v9.6.3.
+
+The health monitor records on each Job how its pods ended, unless they simply
+succeeded: each pod's phase, node and EC2 instance, its containers' reason,
+exit code, signal, start and finish, and its `DisruptionTarget` condition.
+Get Job and Get Job Pods report the records as `pod_terminations`
+([API.md](API.md#get-job)), and `gco jobs get` and `gco jobs pods` print them,
+after the pods, their nodes and their events are gone.
+
+- **The health monitor rolls once.** It gets a fourth pre-created election
+  Lease, `gco-health-monitor-pod-terminations`. Its ClusterRole
+  `gco-health-monitor-role` gains `get` on nodes and `watch` on pods and stays
+  read-only. It writes the records with the Role
+  `gco-health-monitor-keep-warm-records`, which already lets it read and patch
+  Jobs in `gco-jobs`.
+- **Another job namespace needs that Role too.** A namespace you added to
+  `job_validation_policy.allowed_namespaces` and bound the Role in for the
+  keep-warm idle records is covered. Elsewhere the health monitor logs once
+  per namespace that it may not read or patch Jobs there, and those Jobs get
+  no records.
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-failed-jobs-pods-are-gone) has
+  the Role and RoleBinding.
+- **Pods that ended before the upgrade have no records.** When the health
+  monitor starts, it records the pods that still exist; the pods already
+  deleted are not recorded.
+- **Get Job's `metadata.annotations` leaves out
+  `gco.aws/pod-terminations`.** The `pod_terminations` block reports it
+  parsed. `kubectl get job -o yaml` still shows the annotation.
+- **A retry starts with no records.** `gco jobs retry` (the Retry Job route)
+  no longer copies the original's `gco.aws/pod-terminations` and
+  `gco.aws/keep-warm-idle` annotations or its `gco.aws/keep-warm-idle-open`
+  label onto the new Job. Before, a retry reported the original's keep-warm
+  idle intervals as its own, and an interval still open on the original was
+  closed on both Jobs.
 
 ### Log groups earlier upgrades left behind
 

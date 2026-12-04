@@ -161,12 +161,13 @@ class TestHealthMonitorRole:
         lease_rule = rules[(("coordination.k8s.io",), ("leases",))]
         assert set(lease_rule["verbs"]) == {"get", "update"}
         # One named Lease per elected duty: ALB-hostname sync, webhook
-        # delivery and the keep-warm idle records. All are pre-created below
-        # so no `create` grant is needed.
+        # delivery, the keep-warm idle records and the pod termination
+        # records. All are pre-created below so no `create` grant is needed.
         assert lease_rule["resourceNames"] == [
             "gco-health-monitor-alb-sync",
             "gco-health-monitor-webhooks",
             "gco-health-monitor-keep-warm",
+            "gco-health-monitor-pod-terminations",
         ]
         assert "create" not in lease_rule["verbs"]
 
@@ -1069,7 +1070,14 @@ class TestNamespaceScopedServiceDoesNotUseClusterAPIs:
 #: group and plural they pass.
 HEALTH_MONITOR_CALL_GRANTS = {
     ("list_node", None, None): {("cluster", "", "nodes", "list")},
-    ("list_pod_for_all_namespaces", None, None): {("cluster", "", "pods", "list")},
+    # The pod termination recorder reads a node it has not seen yet.
+    ("read_node", None, None): {("cluster", "", "nodes", "get")},
+    # The health monitor lists pods; the pod termination recorder lists the
+    # Job pods, then watches them from the list's resourceVersion.
+    ("list_pod_for_all_namespaces", None, None): {
+        ("cluster", "", "pods", "list"),
+        ("cluster", "", "pods", "watch"),
+    },
     # The webhook dispatcher lists, then watches from the list's resourceVersion.
     ("list_job_for_all_namespaces", None, None): {
         ("cluster", "batch", "jobs", "list"),
@@ -1085,8 +1093,9 @@ HEALTH_MONITOR_CALL_GRANTS = {
     ("replace_namespaced_lease", None, None): {
         ("gco-system", "coordination.k8s.io", "leases", "update")
     },
-    # Keep-warm idle records: read the Job, then patch its metadata, in the
-    # job namespace the Role gco-health-monitor-keep-warm-records covers.
+    # Keep-warm idle records and pod termination records: read the Job, then
+    # patch its metadata, in the job namespace the Role
+    # gco-health-monitor-keep-warm-records covers.
     ("read_namespaced_job", None, None): {("gco-jobs", "batch", "jobs", "get")},
     ("patch_namespaced_job", None, None): {("gco-jobs", "batch", "jobs", "patch")},
 }

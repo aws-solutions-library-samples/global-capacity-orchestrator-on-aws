@@ -2522,6 +2522,181 @@ jobs:
           # reached the HPA floor, not fewer.
           test "$(kubectl -n gco-system get deployment manifest-processor -o jsonpath='{.status.readyReplicas}')" = "3"
           test "$(kubectl -n gco-system get deployment health-monitor -o jsonpath='{.status.readyReplicas}')" = "2"
+      - name: Record how Job pods ended on their Jobs
+        # The health monitor's elected recorder
+        # (gco/services/pod_termination_recorder.py) watches Job pods and
+        # keeps how each one ended in its Job's gco.aws/pod-terminations
+        # annotation. Its unit tests drive fakes; here the API server, the
+        # kubelet and the Job controller are real, and the recorder runs in
+        # the health-monitor image under its own RBAC. A container killed at
+        # its memory limit must be recorded as OOMKilled with exit code 137
+        # and stay on the Job after its pod is deleted. A pod evicted through
+        # the Eviction API, which is how an EKS Auto Mode drain removes the
+        # pods of a reclaimed Spot node, must keep its DisruptionTarget
+        # reason. The jobs routes must serve both records with no pod left to
+        # list. The two health-monitor replicas run until the next step.
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/pod-terminations"
+          mkdir -p "${work}"
+          cat > "${work}/jobs.yaml" <<'EOF'
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: pod-terminations-oom
+            namespace: gco-jobs
+          spec:
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                containers:
+                  - name: main
+                    image: busybox:1.38.0
+                    # tail holds /dev/zero in memory while it looks for a
+                    # line end, until the kernel kills it at the limit.
+                    command: ["tail", "/dev/zero"]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {cpu: 100m, memory: 16Mi}
+          ---
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: pod-terminations-evict
+            namespace: gco-jobs
+          spec:
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                terminationGracePeriodSeconds: 10
+                containers:
+                  - name: main
+                    image: busybox:1.38.0
+                    command: ["sh", "-c", "trap 'exit 143' TERM; sleep 600 & wait"]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {cpu: 100m, memory: 32Mi}
+          EOF
+          diagnose() {
+            kubectl -n gco-jobs describe job pod-terminations-oom pod-terminations-evict || true
+            kubectl -n gco-jobs describe pods || true
+            kubectl -n gco-system logs -l app=health-monitor -c health-monitor --tail=100 || true
+          }
+          kubectl apply -f "${work}/jobs.yaml"
+          if ! kubectl -n gco-jobs wait --for=condition=Failed job/pod-terminations-oom --timeout=3m \
+              || ! kubectl -n gco-jobs wait --for=condition=Ready pod \
+                -l batch.kubernetes.io/job-name=pod-terminations-evict --timeout=3m; then
+            echo "::error::the pod termination Jobs did not reach the states under test"
+            diagnose
+            exit 1
+          fi
+          pod_of() {
+            kubectl -n gco-jobs get pods -l "batch.kubernetes.io/job-name=$1" \
+              -o jsonpath='{.items[0].metadata.name}'
+          }
+          oom_pod="$(pod_of pod-terminations-oom)"
+          evict_pod="$(pod_of pod-terminations-evict)"
+          # The OOM-killed pod goes, as it would with its node.
+          kubectl -n gco-jobs delete pod "${oom_pod}" --wait=true --timeout=2m
+          # The other is drained, as from a reclaimed Spot node.
+          printf '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"%s","namespace":"gco-jobs"}}' \
+            "${evict_pod}" > "${work}/eviction.json"
+          kubectl create --raw "/api/v1/namespaces/gco-jobs/pods/${evict_pod}/eviction" \
+            -f "${work}/eviction.json"
+          kubectl -n gco-jobs wait --for=delete "pod/${evict_pod}" --timeout=2m
+          kubectl -n gco-system get deployment manifest-processor -o json \
+            > "${work}/manifest-processor-deployment.json"
+          if ! OOM_POD="${oom_pod}" EVICT_POD="${evict_pod}" python3 - \
+              "${work}/manifest-processor-deployment.json" <<'PY'
+          import asyncio
+          import json
+          import os
+          import re
+          import sys
+          import time
+
+          # The jobs routes run on the runner against the kind API server,
+          # with the validation policy copied from the manifest-processor
+          # Deployment's own env, as the retry check below does.
+          deployment = json.load(open(sys.argv[1], encoding="utf-8"))
+          (container,) = [
+              c
+              for c in deployment["spec"]["template"]["spec"]["containers"]
+              if c["name"] == "manifest-processor"
+          ]
+          policy = re.compile(
+              r"(CLUSTER_NAME|REGION|ALLOWED_\w+|TRUSTED_\w+|BLOCK_\w+|MAX_\w+_PER_MANIFEST"
+              r"|REQUIRE_ACCELERATOR_TOLERATION|VALIDATION_ENABLED|YAML_MAX_DEPTH)"
+          )
+          for entry in container["env"]:
+              if "value" in entry and policy.fullmatch(entry["name"]):
+                  os.environ[entry["name"]] = entry["value"]
+          from gco.services.api_routes import jobs as routes
+          from gco.services.manifest_processor import create_manifest_processor_from_env
+
+          processor = create_manifest_processor_from_env()
+          routes._check_processor = lambda: processor
+
+
+          def read(route, name):
+              response = asyncio.run(route("gco-jobs", name))
+              assert response.status_code == 200, (route.__name__, name, response.body)
+              return json.loads(response.body)
+
+
+          def final(job, pod):
+              """The pod's record once its last facts (the deletion included) are in."""
+              block = job["pod_terminations"] or {"pods": []}
+              record = next((r for r in block["pods"] if r["name"] == pod), None)
+              if record and record["deleted_at"] and record["phase"] == "Failed":
+                  return record
+              return None
+
+
+          jobs = {"pod-terminations-oom": os.environ["OOM_POD"],
+                  "pod-terminations-evict": os.environ["EVICT_POD"]}
+          deadline = time.monotonic() + 120
+          while True:
+              read_jobs = {name: read(routes.get_job, name) for name in jobs}
+              records = {name: final(read_jobs[name], pod) for name, pod in jobs.items()}
+              if all(records.values()) or time.monotonic() > deadline:
+                  break
+              time.sleep(2)
+          for name, job in read_jobs.items():
+              print(f"{name}: {json.dumps(job['pod_terminations'], indent=2)}")
+          assert all(records.values()), "the recorder did not record every pod within 2 minutes"
+
+          oom = records["pod-terminations-oom"]
+          (main,) = oom["containers"]
+          assert (main["state"], main["reason"], main["exitCode"]) == (
+              "terminated", "OOMKilled", 137
+          ), main
+          assert oom["node"] and oom["disruption_target"] is None, oom
+
+          evicted = records["pod-terminations-evict"]
+          assert evicted["disruption_target"]["reason"] == "EvictionByEvictionAPI", evicted
+          (main,) = evicted["containers"]
+          assert (main["state"], main["exitCode"]) == ("terminated", 143), main
+
+          for name, job in read_jobs.items():
+              # The raw annotation is reported parsed, not echoed.
+              assert "gco.aws/pod-terminations" not in job["metadata"]["annotations"], name
+              # Get Job Pods: no pod left to list, the same records served.
+              pods = read(routes.get_job_pods, name)
+              assert pods["count"] == 0, pods["pods"]
+              assert pods["pod_terminations_error"] is None, pods
+              assert pods["pod_terminations"] == job["pod_terminations"], pods
+          print("pod terminations kept: OOMKilled 137 after the pod was deleted, "
+                "EvictionByEvictionAPI after the eviction")
+          PY
+          then
+            echo "::error::the health monitor did not keep how the Job pods ended"
+            diagnose
+            exit 1
+          fi
+          kubectl -n gco-jobs delete job pod-terminations-oom pod-terminations-evict --wait=false
       - name: Wait for inference proxy TLS rollout
         # HPA resource metrics do not exist until kubelet has started the
         # containers. Scale the now-proven API tiers down to release the

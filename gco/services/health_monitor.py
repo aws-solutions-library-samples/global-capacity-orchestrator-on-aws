@@ -50,6 +50,7 @@ from gco.services.leader_lease import (
     LeaseIdentity,
     lease_duration_from_env,
 )
+from gco.services.pod_termination_recorder import PodTerminationRecorder
 from gco.services.structured_logging import configure_structured_logging
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
@@ -244,6 +245,31 @@ class HealthMonitor:
                 request_timeout=_ALB_SYNC_K8S_TIMEOUT,
             ),
             window_seconds=_keep_warm_window_seconds_from_env(),
+            job_namespaces=self.job_namespaces,
+            request_timeout=self._k8s_timeout,
+        )
+        # How each Job pod ended (gco.services.pod_termination_recorder): a
+        # watch on its own thread, elected through its own pre-created Lease,
+        # recorded on Jobs. The lifespan starts and stops it.
+        self.pod_termination_recorder = PodTerminationRecorder(
+            self.core_v1,
+            self.batch_v1,
+            self.coordination_v1,
+            elector=LeaseElector(
+                LeaseIdentity(
+                    name=os.environ.get(
+                        "POD_TERMINATIONS_LEASE_NAME", "gco-health-monitor-pod-terminations"
+                    ),
+                    namespace=self._alb_sync_lease_namespace,
+                    holder=self._alb_sync_holder,
+                    duration_seconds=lease_duration_from_env(
+                        os.environ.get("POD_TERMINATIONS_LEASE_DURATION"),
+                        label="POD_TERMINATIONS_LEASE_DURATION",
+                    ),
+                ),
+                label="pod-terminations",
+                request_timeout=_ALB_SYNC_K8S_TIMEOUT,
+            ),
             job_namespaces=self.job_namespaces,
             request_timeout=self._k8s_timeout,
         )

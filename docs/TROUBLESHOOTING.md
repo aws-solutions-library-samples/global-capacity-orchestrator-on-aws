@@ -30,6 +30,7 @@ Common issues and their solutions.
   - [Pods Stuck in ContainerCreating](#pods-stuck-in-containercreating)
   - [Pods CrashLoopBackOff](#pods-crashloopbackoff)
   - [Job Fails After Its Pod Was Preempted](#job-fails-after-its-pod-was-preempted)
+  - [A Failed Job's Pods Are Gone](#a-failed-jobs-pods-are-gone)
   - [Service Account Issues](#service-account-issues)
 - [Inference Issues](#inference-issues)
   - [Invoke Says the Model Does Not Exist](#invoke-says-the-model-does-not-exist)
@@ -731,6 +732,63 @@ spec:
     - action: Ignore
       onPodConditions:
       - type: DisruptionTarget
+```
+
+### A Failed Job's Pods Are Gone
+
+**Symptom**: `gco jobs get` shows a Job with failed pods, and `gco jobs pods` and `gco jobs events` find no pods and no events.
+
+**Cause**: A pod's container statuses live on the Pod object, and its events last about an hour (the API server's event TTL).
+On EKS Auto Mode a pod is deleted with its node a few minutes after it ends, when the node is consolidated or its Spot capacity is reclaimed.
+
+**Solution**: Read how the pods ended from the Job.
+The health monitor records it on the Job as each pod ends, and the record lasts as long as the Job:
+
+```bash
+gco jobs get my-job -r us-east-1    # a "How pods ended (kept on the Job)" table
+gco -o json jobs get my-job -r us-east-1 \
+  | jq '.pod_terminations.pods[] | {name, instance_id, disruption_target, containers: [.containers[] | {name, reason, exitCode}]}'
+```
+
+A container killed at its memory limit shows `OOMKilled` and exit code 137.
+A pod evicted from a node that was drained, as for a Spot reclaim or a consolidation, shows `disruption_target.reason` `EvictionByEvictionAPI`.
+[Get Job](API.md#get-job) describes every field.
+
+There is no record for:
+
+- a pod that succeeded with no restart and no disruption, which `status.succeeded` already counts;
+- a pod that ended and was deleted before its Region ran a release with the recorder, or while no health-monitor replica held the recorder's Lease;
+- a Job that was deleted, by hand or through `ttlSecondsAfterFinished`, which takes its records with it;
+- a Job in a namespace other than `gco-jobs` where the health monitor has no Role.
+  It logs once per namespace: `The health monitor may not read or patch Jobs in <namespace>, so how their pods ended is not recorded`.
+
+To record the Jobs of another namespace in `job_validation_policy.allowed_namespaces`, give the health monitor the Role it has in `gco-jobs` there.
+The same Role records the [keep-warm idle time](GPU_KEEP_WARM.md#reading-the-idle-time):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gco-health-monitor-keep-warm-records
+  namespace: my-namespace
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gco-health-monitor-keep-warm-records
+  namespace: my-namespace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gco-health-monitor-keep-warm-records
+subjects:
+  - kind: ServiceAccount
+    name: gco-health-monitor-sa
+    namespace: gco-system
 ```
 
 ### Service Account Issues

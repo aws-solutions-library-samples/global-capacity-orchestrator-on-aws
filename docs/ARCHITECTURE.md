@@ -220,7 +220,7 @@ rendered as spec sheets and as the interaction diagram in
 
 **Service Accounts & RBAC**
 
-- `gco-health-monitor-sa`: Lists nodes, pods and node metrics, lists and watches Jobs (lifecycle webhooks), plus the named `gco-gateway` Gateway and its three election Leases (ALB sync, webhook delivery, keep-warm idle recording)
+- `gco-health-monitor-sa`: Lists and reads nodes, lists and watches pods (pod termination records), lists node metrics, lists and watches Jobs (lifecycle webhooks), reads and patches Jobs in `gco-jobs` (keep-warm idle and pod termination records), plus the named `gco-gateway` Gateway and its four election Leases (ALB sync, webhook delivery, keep-warm idle recording, pod termination recording)
 - `gco-manifest-processor-sa`: Job-namespace Kubernetes writes and control-plane table access
 - `gco-inference-monitor-sa`: Inference-namespace reconciliation permissions, `get` and `update` on its one pre-created election Lease (`inference-monitor-leader`, no `create`), and its own IAM role: read, update and delete on the inference endpoints table (no create; the CLI creates endpoints) and the regional bucket's `/name` discovery parameter for the Mooncake cold tier
 - `gco-inference-proxy-sa`: Exact AWS secret/endpoint-read access and no Kubernetes RBAC binding
