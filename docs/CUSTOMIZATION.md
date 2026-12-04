@@ -949,8 +949,9 @@ allocatable leaves out, and running pods can briefly hold more GPUs than the
 nodes report while a device plugin restarts. A value above 100% is compared with
 the threshold like any other. Active jobs are the Jobs in the job namespaces
 (`allowed_namespaces`) with at least one pending or running pod.
+Each reading lists the nodes and the pods that have not finished (phase neither `Succeeded` nor `Failed`), 500 at a time; no figure counts a finished pod.
 
-If a read fails (metrics-server, the node list, or the pod list), the health
+If a read fails (metrics-server, or any page of the node list or the pod list), the health
 monitor keeps judging the last complete reading for up to 60 seconds and says so
 in the status message. After that it reports the cluster unhealthy, naming the
 read that failed; a failed read is never reported as healthy.

@@ -1132,6 +1132,9 @@ exist loses even that. This endpoint therefore reads:
   NodeClaims' `status.nodeName` and from `Nominated` records (which still
   name a NodeClaim that has since been deleted).
 
+A pod's events do not name its Job, so the service reads every pod event in the Job's namespace to find those of its pods.
+It reads them 500 at a time and keeps only the Job's pods' events from each page, so a namespace with tens of thousands of events does not make the request hold them all.
+
 Each event carries its `involvedObject.kind` (`Job`, `Pod`, `Node`,
 `NodeClaim`) and name. The `scope` block says what the read covered, so an
 empty node section can be told apart from a node that could not be resolved:

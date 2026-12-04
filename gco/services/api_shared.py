@@ -29,7 +29,7 @@ from gco.hyperpod_config import (
     INSTANCE_GROUP_LABEL,
     NODE_HEALTH_STATUS_LABEL,
 )
-from gco.k8s_objects import present
+from gco.k8s_objects import list_pages, present
 from gco.keep_warm import KEEP_WARM_LABEL, keep_warm_summary
 from gco.pod_terminations import pod_terminations_summary, without_records
 from gco.services.manifest_processor import ManifestProcessor
@@ -1019,10 +1019,12 @@ def _collect_job_events(
 
     The Job's own events, the pod listing, and the namespace's pod events are
     required and raise on failure (the endpoint has nothing to answer without
-    them). The Job read, the NodeClaim listing, and every Node / NodeClaim
-    event read are best-effort and recorded in ``errors``, so a cluster
-    without Karpenter, or a role that cannot yet read cluster-scoped events,
-    still gets the Job and pod events it always got.
+    them). The namespace's pod events are read 500 a page, and only the
+    events about the Job's pods are kept from each page; a page that fails
+    fails the read. The Job read, the NodeClaim listing, and every Node /
+    NodeClaim event read are best-effort and recorded in ``errors``, so a
+    cluster without Karpenter, or a role that cannot yet read cluster-scoped
+    events, still gets the Job and pod events it always got.
     """
     job_events = core_v1.list_namespaced_event(
         namespace=namespace,
@@ -1030,9 +1032,6 @@ def _collect_job_events(
     ).items
     current_pods = core_v1.list_namespaced_pod(
         namespace=namespace, label_selector=f"job-name={job_name}"
-    ).items
-    namespace_pod_events = core_v1.list_namespaced_event(
-        namespace=namespace, field_selector="involvedObject.kind=Pod"
     ).items
 
     errors: list[str] = []
@@ -1073,14 +1072,21 @@ def _collect_job_events(
     name_pattern = _job_pod_name_pattern(job_name, indexed=indexed)
     pod_events: list[Any] = []
     covered_pod_names: set[str] = set(current_pod_names) | recorded_pod_names
-    for event in namespace_pod_events:
-        pod_name = _event_involved_name(event)
-        if pod_name is None:
-            continue
-        if pod_name not in covered_pod_names and not name_pattern.fullmatch(pod_name):
-            continue
-        covered_pod_names.add(pod_name)
-        pod_events.append(event)
+    # Pod events name their pod but not its Job, so this reads every pod event
+    # in the namespace: tens of thousands in a busy one within the event TTL.
+    # Each page is reduced to the Job's pods' events before the next is read,
+    # so the request holds one page and the events it returns, never them all.
+    for page in list_pages(
+        core_v1.list_namespaced_event, namespace=namespace, field_selector="involvedObject.kind=Pod"
+    ):
+        for event in page.items:
+            pod_name = _event_involved_name(event)
+            if pod_name is None:
+                continue
+            if pod_name not in covered_pod_names and not name_pattern.fullmatch(pod_name):
+                continue
+            covered_pod_names.add(pod_name)
+            pod_events.append(event)
 
     # Where did those pods run? A deleted pod's spec is gone, but the
     # scheduler, the kubelet, and Karpenter each left the node's name on its

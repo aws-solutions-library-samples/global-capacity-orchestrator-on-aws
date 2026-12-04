@@ -38,7 +38,7 @@ from kubernetes.client.exceptions import ApiException
 from gco.aws_client_config import alb_hostname_sync_config
 from gco.job_admission import parse_cpu_millicores, parse_gpu_count, parse_memory_bytes
 from gco.k8s_api_versions import METRICS_API_GROUP, METRICS_API_VERSION
-from gco.k8s_objects import json_object, present
+from gco.k8s_objects import json_object, list_pages, present
 from gco.k8s_quantity import parse_quantity
 from gco.keep_warm import validate_keep_warm_config
 from gco.models import HealthStatus, RequestedResources, ResourceThresholds, ResourceUtilization
@@ -75,6 +75,13 @@ _ALB_SYNC_SSM_CONFIG = alb_hostname_sync_config()
 
 #: Namespaces whose pods never count toward pending pods or active Jobs.
 _SYSTEM_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
+
+#: The pods a reading lists: those that have not finished (phase Pending,
+#: Running or Unknown). Every figure counts pending or running pods only, and
+#: Kubernetes keeps Succeeded and Failed pods until something deletes them: the
+#: pod garbage collector starts only past 12,500 finished pods by default, so a
+#: list of every pod can be mostly finished ones.
+UNFINISHED_PODS_FIELD_SELECTOR = "status.phase!=Succeeded,status.phase!=Failed"
 
 #: How long the last complete reading stands in when a read fails. After this
 #: the cluster is reported unhealthy, naming the failed read.
@@ -282,30 +289,32 @@ class HealthMonitor:
         """Take one complete reading of the cluster.
 
         One metrics-server read (cached for ``_cache_duration`` seconds), one
-        node list, and one pod list; every figure is computed from those.
+        list of the nodes, and one list of the pods that have not finished
+        (:data:`UNFINISHED_PODS_FIELD_SELECTOR`), each list read a page at a
+        time; every figure is computed from those.
         Returns ``(utilization, active_jobs, pending_pods, pending_requested)``.
 
         Raises:
-            ClusterReadError: naming the read that failed. A failed read is
-                never turned into zeros, which would look like an idle,
-                healthy cluster.
+            ClusterReadError: naming the read that failed. A failed read, or
+                any failed page of a list, is never turned into zeros or into
+                figures from part of a list, either of which would look like
+                an idle, healthy cluster.
         """
         node_metrics = await _read(
             "reading node metrics from metrics-server", self._get_node_metrics()
         )
-        node_list = await _read(
-            "listing nodes",
-            asyncio.to_thread(self.core_v1.list_node, _request_timeout=self._k8s_timeout),
+        nodes = await _read(
+            "listing nodes", asyncio.to_thread(self._list_every, self.core_v1.list_node)
         )
-        pod_list = await _read(
+        pods = await _read(
             "listing pods",
             asyncio.to_thread(
-                self.core_v1.list_pod_for_all_namespaces, _request_timeout=self._k8s_timeout
+                self._list_every,
+                self.core_v1.list_pod_for_all_namespaces,
+                field_selector=UNFINISHED_PODS_FIELD_SELECTOR,
             ),
         )
         try:
-            nodes = list(node_list.items)
-            pods = list(pod_list.items)
             # The counts travel with the percentage: it reads 0.0 both for a
             # cluster without GPU nodes and for idle GPUs.
             gpu_allocatable, gpu_requested = self._gpu_counts(nodes, pods)
@@ -329,6 +338,20 @@ class HealthMonitor:
             f"Pending Requested Memory: {pending_requested.memory_gb:.1f} GB"
         )
         return resource_utilization, active_jobs, pending_pods, pending_requested
+
+    def _list_every(self, list_call: Callable[..., Any], **kwargs: Any) -> list[Any]:
+        """Every object a typed list call returns, read a page at a time.
+
+        :func:`gco.k8s_objects.list_pages` asks for 500 objects a page and
+        follows each page's continue token, so no single response holds the
+        whole list. A page that fails raises out of this call, so the list
+        fails as a whole and no figure is computed from the pages before it.
+        """
+        return [
+            item
+            for page in list_pages(list_call, _request_timeout=self._k8s_timeout, **kwargs)
+            for item in page.items
+        ]
 
     async def _get_node_metrics(self) -> dict[str, Any]:
         """Get node metrics from Kubernetes metrics server"""

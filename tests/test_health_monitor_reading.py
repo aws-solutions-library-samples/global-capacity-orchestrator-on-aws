@@ -1,30 +1,34 @@
 """One complete cluster reading per health refresh
 (`gco/services/health_monitor.py`), driven with `V1Node` / `V1Pod` objects
 built from wire JSON: a refresh reads metrics-server once and lists nodes and
-pods once each, concurrent callers share one refresh (and a cancelled caller
-does not cancel it), a failed read is never healthy — the last complete reading
-stands in for up to 60 seconds with a message naming the failed read and its
-age, then the status is unhealthy naming the read — utilization above 100%
-(over-commit) is judged against the thresholds instead of failing validation,
-and `active_jobs` counts distinct Jobs with a pending or running pod in the job
-namespaces (`ALLOWED_NAMESPACES`).
+pods once each, 500 objects a page with every page counted (a Job whose pods
+span pages counts once), the pod list asking only for pods that have not
+finished (`status.phase!=Succeeded,status.phase!=Failed`), concurrent callers
+share one refresh (and a cancelled caller does not cancel it), a failed read is
+never healthy, nor is a failed page counted as part of a list — the last
+complete reading stands in for up to 60 seconds with a message naming the
+failed read and its age, then the status is unhealthy naming the read —
+utilization above 100% (over-commit) is judged against the thresholds instead
+of failing validation, and `active_jobs` counts distinct Jobs with a pending or
+running pod in the job namespaces (`ALLOWED_NAMESPACES`).
 
 Drives ``HealthMonitor.get_health_status`` with typed node and pod objects
 (``V1Node.from_dict`` / ``V1Pod.from_dict`` from wire JSON) behind mocked API
 clients. Pins that a refresh reads metrics-server once and lists nodes and pods
-once each, that concurrent callers share one refresh, that a failed read is
-never reported as healthy (the last complete reading stands in for up to 60
-seconds, after which the status is unhealthy and names the failed read), that
-utilization above 100% (over-commit) is a legal reading judged against the
-thresholds instead of a validation error, that a reading carries its
-allocatable and requested GPU counts (no GPU nodes and idle GPUs both read 0%),
-and that ``active_jobs`` counts Jobs, not pods, in the job namespaces.
+once each, a page at a time, that concurrent callers share one refresh, that a
+failed read is never reported as healthy (the last complete reading stands in
+for up to 60 seconds, after which the status is unhealthy and names the failed
+read), that utilization above 100% (over-commit) is a legal reading judged
+against the thresholds instead of a validation error, that a reading carries
+its allocatable and requested GPU counts (no GPU nodes and idle GPUs both read
+0%), and that ``active_jobs`` counts Jobs, not pods, in the job namespaces.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -32,7 +36,7 @@ from unittest.mock import patch
 import pytest
 from kubernetes import config as k8s_config
 from kubernetes.client.exceptions import ApiException
-from kubernetes.client.models import V1Node, V1Pod
+from kubernetes.client.models import V1ListMeta, V1Node, V1NodeList, V1Pod, V1PodList
 
 from gco.models import ResourceThresholds
 from gco.services import health_monitor as hm
@@ -123,6 +127,33 @@ def _serve(
     monitor.core_v1.list_pod_for_all_namespaces.return_value = SimpleNamespace(items=pods or [])
 
 
+UNFINISHED = "status.phase!=Succeeded,status.phase!=Failed"
+
+
+def _paged(
+    pages: list[list[Any] | Exception],
+    kind: type[V1NodeList] | type[V1PodList],
+    calls: list[dict[str, Any]],
+) -> Callable[..., V1NodeList | V1PodList]:
+    """A typed list call that answers ``pages`` in order, the way the API server pages a list.
+
+    Each page but the last carries a continue token naming the next one; an
+    exception in ``pages`` is raised when its page is asked for. ``calls``
+    records the arguments of every call.
+    """
+
+    def list_call(**kwargs: Any) -> V1NodeList | V1PodList:
+        calls.append(kwargs)
+        index = int(kwargs.get("_continue", "0"))
+        page = pages[index]
+        if isinstance(page, Exception):
+            raise page
+        metadata = {"continue": str(index + 1)} if index + 1 < len(pages) else {}
+        return kind(items=page, metadata=V1ListMeta.from_dict(metadata))
+
+    return list_call
+
+
 class TestOneReadingPerRefresh:
     @pytest.mark.asyncio
     async def test_a_refresh_lists_nodes_and_pods_once(self):
@@ -186,6 +217,128 @@ class TestOneReadingPerRefresh:
 
         assert monitor.core_v1.list_node.call_count == 2
         assert not hasattr(hm.HealthMonitor, "_get_active_jobs_count")
+
+
+class TestPagedLists:
+    """Both lists are read 500 objects a page; the pod list asks only for unfinished pods.
+
+    Kubernetes keeps finished pods until something deletes them (its garbage
+    collector starts past 12,500 by default), no figure counts them, and the
+    health monitor runs in 512 MiB.
+    """
+
+    @pytest.mark.asyncio
+    async def test_every_page_of_both_lists_is_counted(self):
+        monitor = _monitor()
+        _serve(monitor)
+        node_calls: list[dict[str, Any]] = []
+        pod_calls: list[dict[str, Any]] = []
+        monitor.core_v1.list_node.side_effect = _paged(
+            [[_node("g1", gpus=4)], [_node("g2", gpus=4)]], V1NodeList, node_calls
+        )
+        monitor.core_v1.list_pod_for_all_namespaces.side_effect = _paged(
+            [
+                [
+                    _pod("a-0", "gco-jobs", "Running", job="a", gpus=2),
+                    _pod("wait", "gco-jobs", "Pending"),
+                ],
+                [_pod("a-1", "gco-jobs", "Running", job="a", gpus=2)],  # Job a again
+                [_pod("b-0", "gco-jobs", "Pending", job="b", gpus=1)],
+            ],
+            V1PodList,
+            pod_calls,
+        )
+
+        status = await monitor.get_health_status()
+
+        utilization = status.resource_utilization
+        assert (utilization.gpu_allocatable, utilization.gpu_requested) == (8, 4)
+        assert utilization.gpu == 50.0
+        assert status.active_jobs == 2  # a's pods span two pages; a counts once
+        assert status.pending_pods == 2
+        assert status.pending_requested.gpus == 1
+        timeout = monitor._k8s_timeout
+        assert node_calls == [
+            {"limit": 500, "_request_timeout": timeout},
+            {"limit": 500, "_request_timeout": timeout, "_continue": "1"},
+        ]
+        assert pod_calls == [
+            {"limit": 500, "_request_timeout": timeout, "field_selector": UNFINISHED},
+            {
+                "limit": 500,
+                "_request_timeout": timeout,
+                "field_selector": UNFINISHED,
+                "_continue": "1",
+            },
+            {
+                "limit": 500,
+                "_request_timeout": timeout,
+                "field_selector": UNFINISHED,
+                "_continue": "2",
+            },
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_pod_list_asks_only_for_pods_that_have_not_finished(self):
+        monitor = _monitor()
+        _serve(monitor, pods=[_pod("p", "gco-jobs", "Running", job="a")])
+
+        await monitor.get_health_status()
+
+        (pod_call,) = monitor.core_v1.list_pod_for_all_namespaces.call_args_list
+        assert pod_call.kwargs["field_selector"] == UNFINISHED
+        assert hm.UNFINISHED_PODS_FIELD_SELECTOR == UNFINISHED
+        # Every node counts toward allocatable, so the node list selects none.
+        (node_call,) = monitor.core_v1.list_node.call_args_list
+        assert "field_selector" not in node_call.kwargs
+
+    @pytest.mark.asyncio
+    async def test_a_failed_pod_page_is_a_failed_read_not_a_shorter_list(self):
+        clock = FakeClock()
+        monitor = _monitor(clock=clock)
+        _serve(
+            monitor,
+            pods=[_pod("w-0", "gco-jobs", "Pending"), _pod("w-1", "gco-jobs", "Pending")],
+        )
+        assert (await monitor.get_health_status()).pending_pods == 2
+        calls: list[dict[str, Any]] = []
+        monitor.core_v1.list_pod_for_all_namespaces.side_effect = _paged(
+            [[_pod("w-0", "gco-jobs", "Pending")], ApiException(status=410, reason="Gone")],
+            V1PodList,
+            calls,
+        )
+        clock.now += 10
+
+        stale = await monitor.get_health_status()
+
+        assert [call.get("_continue") for call in calls] == [None, "1"]
+        # The last complete reading, not the first page's one pending pod.
+        assert stale.pending_pods == 2
+        assert stale.message == "Using the reading from 10s ago (listing pods failed)"
+
+        clock.now += hm.LAST_GOOD_READING_MAX_AGE_SECONDS
+        expired = await monitor.get_health_status()
+
+        assert expired.status == "unhealthy"
+        assert expired.message == "Health check error: listing pods failed"
+        assert (expired.resource_utilization, expired.pending_pods) == (None, None)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_node_page_is_a_failed_read(self):
+        monitor = _monitor()
+        _serve(monitor)
+        calls: list[dict[str, Any]] = []
+        monitor.core_v1.list_node.side_effect = _paged(
+            [[_node("g1", gpus=4)], TimeoutError("read timed out")], V1NodeList, calls
+        )
+
+        status = await monitor.get_health_status()
+
+        assert len(calls) == 2
+        assert status.status == "unhealthy"
+        assert status.message == "Health check error: listing nodes failed"
+        assert status.resource_utilization is None
+        monitor.core_v1.list_pod_for_all_namespaces.assert_not_called()
 
 
 class TestAFailedReadIsNeverHealthy:
