@@ -35,6 +35,7 @@ from constructs import Construct
 
 from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS
 from gco.config.config_loader import ConfigLoader, read_block_flag
+from gco.stacks.bucket_lifecycle import abort_incomplete_uploads_rule, access_logs_lifecycle_rules
 from gco.stacks.constants import (
     LAMBDA_PYTHON_RUNTIME,
     cluster_shared_ssm_parameter_prefix,
@@ -1884,7 +1885,8 @@ class GCOGlobalStack(Stack):
 
         # Access logs bucket (required for compliance)
         # Retention is configurable via cdk.json context field `s3_access_logs.retention_days`
-        # (default: 90 days). Logs older than the configured retention are expired.
+        # (default: 90 days). Logs older than the configured retention are expired, and
+        # the versions their expiry leaves behind are deleted a day later.
         s3_access_logs_ctx = self.node.try_get_context("s3_access_logs") or {}
         access_logs_retention_days = int(s3_access_logs_ctx.get("retention_days", 90))
 
@@ -1897,16 +1899,12 @@ class GCOGlobalStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
-        # Model weights bucket
+        # Model weights bucket. Weights and their versions stay until someone
+        # deletes them; the one lifecycle rule aborts the multipart uploads an
+        # interrupted `gco models upload` (or any other client) never completed.
         self.model_bucket = s3.Bucket(
             self,
             "ModelWeightsBucket",
@@ -1920,6 +1918,7 @@ class GCOGlobalStack(Stack):
             auto_delete_objects=True,
             server_access_logs_bucket=self.model_bucket_access_logs,
             server_access_logs_prefix="model-bucket-logs/",
+            lifecycle_rules=[abort_incomplete_uploads_rule()],
         )
 
         # CDK-nag suppressions — only replication (not needed for model weights)
@@ -2164,7 +2163,7 @@ class GCOGlobalStack(Stack):
 
         # Dedicated access-logs bucket for Cluster_Shared_Bucket. Kept separate
         # from model_bucket_access_logs so operators can reason about each
-        # bucket's logs independently. Matches the LifecycleRule used on
+        # bucket's logs independently. Same lifecycle rules as
         # `model_bucket_access_logs` so retention is consistent across the two
         # log sinks. SSE-S3 like that bucket: S3 server access logging requires
         # an SSE-S3 destination (ACCESS_LOG_DESTINATION_SSE_S3_REASON).
@@ -2177,13 +2176,7 @@ class GCOGlobalStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
         # Primary Cluster_Shared_Bucket. No ``bucket_name``: the physical name
@@ -2192,7 +2185,9 @@ class GCOGlobalStack(Stack):
         # this way). Downstream grants use the ARN resolved from the SSM
         # parameters published below, never a reconstructed name.
         # `bucket_key_enabled=True` mirrors the model_bucket pattern to reduce
-        # per-object KMS request costs.
+        # per-object KMS request costs. Objects and their versions stay until
+        # someone deletes them; the one lifecycle rule aborts multipart uploads
+        # that never completed.
         self.cluster_shared_bucket = s3.Bucket(
             self,
             "ClusterSharedBucket",
@@ -2206,6 +2201,7 @@ class GCOGlobalStack(Stack):
             auto_delete_objects=True,
             server_access_logs_bucket=self.cluster_shared_access_logs_bucket,
             server_access_logs_prefix="cluster-shared/",
+            lifecycle_rules=[abort_incomplete_uploads_rule()],
         )
 
         # Explicit Deny for insecure transport. `enforce_ssl=True` already adds

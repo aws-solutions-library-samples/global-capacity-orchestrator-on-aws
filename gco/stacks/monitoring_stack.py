@@ -66,6 +66,12 @@ from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 from gco.config.config_loader import ConfigLoader
+from gco.stacks.bucket_lifecycle import (
+    EXPIRED_VERSION_RETENTION_DAYS,
+    abort_incomplete_uploads_rule,
+    access_logs_lifecycle_rules,
+    expire_noncurrent_versions_rule,
+)
 from gco.stacks.constants import (
     COST_ATHENA_RESULTS_PREFIX,
     COST_GLUE_ALLOCATION_TABLE,
@@ -316,13 +322,7 @@ class GCOMonitoringStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
         # No ``bucket_name``: see the S3 bucket naming policy in
@@ -378,6 +378,11 @@ class GCOMonitoringStack(Stack):
                     prefix=f"{COST_ATHENA_RESULTS_PREFIX}/",
                     expiration=Duration.days(int(athena_config["query_results_retention_days"])),
                 ),
+                # The bucket is versioned, so each rule above leaves the object
+                # it expires behind as a noncurrent version; this deletes it a
+                # day later, with the delete marker that then stands alone.
+                expire_noncurrent_versions_rule(EXPIRED_VERSION_RETENTION_DAYS),
+                abort_incomplete_uploads_rule(),
             ],
         )
 

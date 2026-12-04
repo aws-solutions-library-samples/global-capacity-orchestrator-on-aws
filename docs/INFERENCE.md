@@ -887,6 +887,7 @@ AI agents can do the same through the audited `populate_kv_cache` MCP tool, whic
 
 The cold tier is per-region: run `populate-kv` once for each region you want warmed (it resolves and writes to that region's own bucket).
 Writes never cross a region boundary, and cold-tier reads/writes are asynchronous — they never sit on the RDMA hot path.
+No lifecycle rule expires the objects under `mooncake-kv/<endpoint>/`, so they stay in the bucket, also after the endpoint is deleted, until you delete them.
 
 ### How Workloads Access the KV Cache
 

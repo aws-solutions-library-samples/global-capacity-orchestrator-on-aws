@@ -49,6 +49,7 @@ from aws_cdk import custom_resources as cr
 from constructs import Construct
 
 from gco.config.config_loader import ConfigLoader, parse_bool_flag
+from gco.stacks.bucket_lifecycle import abort_incomplete_uploads_rule, access_logs_lifecycle_rules
 from gco.stacks.constants import (
     EMR_SERVERLESS_RELEASE_LABEL,
     LAMBDA_PYTHON_RUNTIME,
@@ -307,6 +308,8 @@ class GCOAnalyticsStack(Stack):
         objects might be delivered encrypted with a key the owner cannot
         use), while the bucket it logs is KMS-encrypted. The SSE-KMS
         default-encryption nag rules are acknowledged on this bucket only.
+        Logs expire after 90 days, and S3 deletes each expired log a day later
+        (:func:`gco.stacks.bucket_lifecycle.access_logs_lifecycle_rules`).
         """
         from gco.stacks.nag_suppressions import acknowledge_access_log_destination_encryption
 
@@ -319,13 +322,7 @@ class GCOAnalyticsStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(90),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(90),
         )
         acknowledge_access_log_destination_encryption(self.access_logs_bucket)
 
@@ -343,7 +340,9 @@ class GCOAnalyticsStack(Stack):
         property.py``) classifies grants by construct token, so it does not
         depend on a name prefix either. KMS-encrypted with ``self.kms_key``;
         every access path goes through the ``SageMaker_Execution_Role`` grant
-        — no other principal is granted access.
+        — no other principal is granted access. Notebook data and its versions
+        stay until someone deletes them; the one lifecycle rule aborts
+        multipart uploads that never completed.
         """
         self.studio_only_bucket = s3.Bucket(
             self,
@@ -358,6 +357,7 @@ class GCOAnalyticsStack(Stack):
             auto_delete_objects=True,
             server_access_logs_bucket=self.access_logs_bucket,
             server_access_logs_prefix="studio-only/",
+            lifecycle_rules=[abort_incomplete_uploads_rule()],
         )
 
         # Belt-and-suspenders Deny for insecure transport, duplicating the

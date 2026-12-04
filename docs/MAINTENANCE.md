@@ -1181,15 +1181,34 @@ a topic in, its own Region.
 Services emit structured JSON (`gco/services/structured_logging.py`, tunable via
 `LOG_FORMAT` / `LOG_LEVEL`) for CloudWatch Logs Insights; inside a traced
 request each line also carries `trace_id`, `span_id`, and `trace_sampled`.
-Retention is bounded, not open-ended:
+Retention is bounded for the logs and reports GCO writes:
 
 - S3 access logs expire per `s3_access_logs.retention_days` in `cdk.json`
-  (default 90 days).
+  (default 90 days; the analytics Studio bucket's logs always after 90 days).
+  The log buckets are versioned, so an expired log first stays as a noncurrent
+  version, and S3 deletes that version one day later.
+- Cost reports and Athena query results expire per the `cost_monitoring`
+  retention settings, and their noncurrent versions one day later
+  ([COST_MONITORING.md → Configuration](COST_MONITORING.md#configuration)).
 - Capacity-history rows carry a DynamoDB TTL (default 90 days).
+- Every GCO bucket aborts a multipart upload that has not completed 7 days
+  after it started, which deletes the upload's parts and nothing else.
 - The exception is the `aws/spans` log group that holds trace spans: it belongs
   to CloudWatch Transaction Search, is shared with every other X-Ray producer in
   the Region, and GCO sets no retention on it, so set one that suits the
   account.
+
+The buckets that hold your data (model weights, cluster-shared, regional-shared
+and the analytics Studio bucket) keep objects and their noncurrent versions
+until someone deletes them, apart from the Slurm accounting dumps in the
+regional-shared bucket
+([SLURM_OPERATOR.md → Accounting](SLURM_OPERATOR.md#accounting)). The
+persistent bucket deletes noncurrent versions after 30 days
+([REGIONAL_PERSISTENT_BUCKET.md → Expiry](REGIONAL_PERSISTENT_BUCKET.md#expiry)).
+`tests/test_cdk_synthesis_matrix.py` checks that every bucket of every matrix
+configuration aborts incomplete multipart uploads, and that every rule expiring
+objects in a versioned bucket comes with a rule that deletes the noncurrent
+versions it leaves.
 
 ### On-call
 

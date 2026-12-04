@@ -13,6 +13,9 @@ concrete shape of those resources:
 * exactly one bucket carrying the ``gco-regional-shared-`` name prefix,
   encrypted with a customer-managed KMS key, with public access fully blocked
   and insecure transport denied;
+* a lifecycle that keeps objects and versions and only aborts incomplete
+  multipart uploads, and an access-logs bucket that expires logs and then
+  their noncurrent versions;
 * exactly the three discovery parameters under the
   ``/gco/regional-shared-bucket`` namespace;
 * the pod role's S3 grant points at only that one bucket (its ARN and its
@@ -254,6 +257,44 @@ class TestRegionalSharedBucketSynthesis:
             "IgnorePublicAcls": True,
             "RestrictPublicBuckets": True,
         }
+
+    def test_regional_bucket_keeps_data_and_aborts_abandoned_uploads(self) -> None:
+        """Objects and their versions stay until someone deletes them, the
+        Mooncake cold tier's ``mooncake-kv/`` uploads included: the bucket
+        aborts multipart uploads that never completed, and expires only the
+        Slurm accounting dumps (on in this configuration). Its access-logs
+        bucket expires logs after 90 days and deletes each expired version a
+        day later.
+        """
+        template = _regional_template_json()
+        resources = template["Resources"]
+        bucket = resources[_regional_bucket_logical_id(template)]["Properties"]
+        abort = {
+            "Id": "AbortIncompleteUploads",
+            "Status": "Enabled",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+        }
+        assert bucket["LifecycleConfiguration"]["Rules"] == [
+            abort,
+            {
+                "Id": "ExpireSlurmAccountingBackups",
+                "Status": "Enabled",
+                "Prefix": "slurm/accounting-backups/",
+                "ExpirationInDays": 30,
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+            },
+        ]
+        logs = resources[bucket["LoggingConfiguration"]["DestinationBucketName"]["Ref"]]
+        assert logs["Properties"]["LifecycleConfiguration"]["Rules"] == [
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            abort,
+        ]
 
     def test_regional_bucket_denies_insecure_transport(self) -> None:
         """A bucket policy denies any request that is not over TLS."""

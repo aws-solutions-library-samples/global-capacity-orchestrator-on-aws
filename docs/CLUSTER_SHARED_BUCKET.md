@@ -28,6 +28,12 @@ the `Cluster_Shared_KMS_Key` that encrypts it are all owned by
 access-logs bucket uses SSE-S3 rather than the key, because S3 server access
 logging requires an SSE-S3 destination bucket.
 
+Objects and their noncurrent versions stay until someone deletes them: the
+bucket's one lifecycle rule aborts multipart uploads that have not completed 7
+days after they started. The access-logs bucket expires logs after
+`s3_access_logs.retention_days` (default 90) and deletes each expired log's
+noncurrent version one day later.
+
 Bucket name: CloudFormation-generated (`gco-global-clustersharedbucket<hash>-<suffix>`).
 S3 bucket names are a global namespace and a deleted name is not reliably reusable, so the name is never reconstructed — resolve it from the SSM parameters or ConfigMap below ([ADR-0005](adr/0005-cloudformation-generated-s3-bucket-names.md)).
 Default global region: `us-east-2` (from `cdk.json::deployment_regions.global`).

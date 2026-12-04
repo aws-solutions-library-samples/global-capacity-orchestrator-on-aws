@@ -330,7 +330,7 @@ platform. Avoid it for your own objects:
 
 | Prefix | Owner | Purpose |
 |--------|-------|---------|
-| `mooncake-kv/<endpoint>/` | inference monitor / `gco inference populate-kv` | Mooncake cold-tier KV objects for a disaggregated inference endpoint. The prefix constant is `MOONCAKE_COLD_TIER_KEY_PREFIX`. |
+| `mooncake-kv/<endpoint>/` | inference monitor / `gco inference populate-kv` | Mooncake cold-tier KV objects for a disaggregated inference endpoint. The prefix constant is `MOONCAKE_COLD_TIER_KEY_PREFIX`. No lifecycle rule expires them, and they stay after the endpoint is deleted. |
 
 The example job writes under `uploads/`, and nothing in the platform reads
 that prefix — it is illustrative only, not reserved.
@@ -397,12 +397,16 @@ Practical consequences under `destroy`:
   ```
 
   or flip the region to `retain` and redeploy before the destroy.
-- The access-logs bucket carries a lifecycle rule expiring objects after
-  `s3_access_logs.retention_days` (default 90). It uses SSE-S3 rather than the
-  KMS key, because S3 server access logging requires an SSE-S3 destination
-  bucket.
+- The access-logs bucket carries lifecycle rules that expire logs after
+  `s3_access_logs.retention_days` (default 90) and delete each expired log's
+  noncurrent version one day later. It uses SSE-S3 rather than the KMS key,
+  because S3 server access logging requires an SSE-S3 destination bucket.
 - Versioning is enabled, which protects against accidental overwrite
-  *within* the bucket's life, not against stack deletion.
+  *within* the bucket's life, not against stack deletion. No lifecycle rule
+  expires your objects or their noncurrent versions. The bucket's lifecycle
+  aborts multipart uploads that have not completed 7 days after they started,
+  and, while Slurm backs up an in-cluster accounting database, expires the
+  dumps under `slurm/accounting-backups/`.
 
 Nothing about a region's bucket is affected by destroying a different
 region's stack.

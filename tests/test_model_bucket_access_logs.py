@@ -6,9 +6,11 @@ asserts against the CloudFormation template that both buckets exist
 (model weights + dedicated access-logs bucket), that LoggingConfiguration
 wires the first to the second, that the access-logs bucket carries a
 lifecycle rule expiring objects at 90 days by default (and honors a
-custom s3_access_logs.retention_days context override), and that
-public access is blocked on both buckets. No Docker or AWS calls —
-pure template assertions.
+custom s3_access_logs.retention_days context override) and deletes each
+expired log's noncurrent version a day later, that both buckets abort
+incomplete multipart uploads after 7 days while the model weights bucket
+expires nothing, and that public access is blocked on both buckets. No
+Docker or AWS calls — pure template assertions.
 """
 
 from __future__ import annotations
@@ -21,6 +23,13 @@ from aws_cdk import assertions
 
 from gco.stacks.global_stack import GCOGlobalStack
 from tests._config_fakes import GlobalStackConfigLoader
+
+#: The rendered rule every GCO bucket carries.
+_ABORT_INCOMPLETE_UPLOADS = {
+    "Id": "AbortIncompleteUploads",
+    "Status": "Enabled",
+    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+}
 
 
 def _synth(app: cdk.App, construct_id: str = "test-global-stack") -> assertions.Template:
@@ -102,12 +111,16 @@ class TestModelBucketAccessLogs:
             f"LoggingConfiguration references {dest['Ref']} but no such S3::Bucket exists"
         )
 
-        # Verify the referenced bucket is the access-logs bucket (i.e. the one
-        # with LifecycleConfiguration).
+        # Verify the referenced bucket is the access-logs bucket (every bucket
+        # has a LifecycleConfiguration; only the log sinks expire their logs).
         access_logs_bucket_props = buckets[dest["Ref"]]["Properties"]
-        assert "LifecycleConfiguration" in access_logs_bucket_props, (
+        rule_ids = {
+            rule.get("Id")
+            for rule in access_logs_bucket_props.get("LifecycleConfiguration", {}).get("Rules", [])
+        }
+        assert "ExpireAccessLogs" in rule_ids, (
             "LoggingConfiguration should point at the access-logs bucket "
-            "(the one with a LifecycleConfiguration)"
+            "(the one with an ExpireAccessLogs lifecycle rule)"
         )
 
         # And the log prefix is set per the implementation.
@@ -145,6 +158,32 @@ class TestModelBucketAccessLogs:
         assert 90 not in expiration_days, (
             "Default 90-day expiration should not be present when retention_days=30"
         )
+
+    def test_access_logs_bucket_deletes_expired_versions(self):
+        """The logs bucket is versioned, so an expired log stays as a noncurrent
+        version; S3 deletes it a day later, then the lone delete marker."""
+        template = _synth(cdk.App())
+
+        rules = _find_access_logs_bucket(template)["Properties"]["LifecycleConfiguration"]["Rules"]
+
+        assert rules == [
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            _ABORT_INCOMPLETE_UPLOADS,
+        ]
+
+    def test_model_bucket_keeps_weights_and_aborts_abandoned_uploads(self):
+        """Model weights and their versions stay until someone deletes them."""
+        template = _synth(cdk.App())
+
+        lifecycle = _find_model_weights_bucket(template)["Properties"]["LifecycleConfiguration"]
+
+        assert lifecycle["Rules"] == [_ABORT_INCOMPLETE_UPLOADS]
 
     def test_both_buckets_block_public_access(self):
         """Both the model weights bucket and the access-logs bucket block all public access."""

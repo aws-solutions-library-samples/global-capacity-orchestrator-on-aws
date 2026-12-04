@@ -21,6 +21,7 @@ from aws_cdk import aws_ssm as ssm
 from aws_cdk import custom_resources as cr
 
 from gco.slurm_config import SLURM_ACCOUNTING_BACKUP_PREFIX, accounting_in_cluster
+from gco.stacks.bucket_lifecycle import abort_incomplete_uploads_rule, access_logs_lifecycle_rules
 from gco.stacks.constants import (
     cluster_shared_ssm_parameter_prefix,
     regional_persistent_ssm_parameter_prefix,
@@ -519,13 +520,7 @@ class BucketsMixin(RegionalStackBase):
             versioned=True,
             removal_policy=regional_shared_removal_policy,
             auto_delete_objects=not retain_regional_shared,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
         # Primary general-purpose regional bucket. No ``bucket_name``: the
@@ -534,7 +529,13 @@ class BucketsMixin(RegionalStackBase):
         # in S3's global namespace; the IAM grants below reference the
         # construct's ARN token and consumers resolve the name from SSM.
         # `bucket_key_enabled=True` mirrors the central-bucket pattern to
-        # reduce per-object KMS request costs.
+        # reduce per-object KMS request costs. Objects and their versions stay
+        # until someone deletes them, under the Mooncake cold tier's
+        # `mooncake-kv/` prefix too: that is where `gco inference populate-kv`
+        # puts the warm-up data an operator uploads. The lifecycle aborts
+        # multipart uploads that never completed, and
+        # `_add_slurm_accounting_backup_lifecycle_rule` adds the Slurm dumps'
+        # retention.
         project_name = self.config.get_project_name()
         regional_shared_prefix = regional_shared_ssm_parameter_prefix(project_name)
         self.regional_shared_bucket = s3.Bucket(
@@ -550,6 +551,7 @@ class BucketsMixin(RegionalStackBase):
             auto_delete_objects=not retain_regional_shared,
             server_access_logs_bucket=self.regional_shared_access_logs_bucket,
             server_access_logs_prefix="regional-shared/",
+            lifecycle_rules=[abort_incomplete_uploads_rule()],
         )
 
         # Explicit Deny for insecure transport. `enforce_ssl=True` already adds

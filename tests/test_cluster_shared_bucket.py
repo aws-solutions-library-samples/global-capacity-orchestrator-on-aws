@@ -14,6 +14,9 @@ synthesized CloudFormation template:
 - the primary bucket is KMS-encrypted with the new ``Cluster_Shared_KMS_Key``,
 - full public-access block and TLS-only posture,
 - ``VersioningConfiguration.Status=Enabled``,
+- a lifecycle that only aborts incomplete multipart uploads on the primary
+  bucket, and expires logs and then their noncurrent versions on the
+  access-logs bucket,
 - destroy-on-teardown for the primary bucket, the access-logs bucket, and
   the KMS key,
 - three SSM parameters at ``/gco-test/cluster-shared-bucket/{name,arn,region}``,
@@ -193,6 +196,30 @@ class TestClusterSharedBucket:
         assert versioning == {"Status": "Enabled"}, (
             f"Expected VersioningConfiguration.Status=Enabled, got {versioning!r}"
         )
+
+    def test_lifecycle_keeps_shared_data_and_bounds_the_logs(self):
+        """The primary bucket only aborts multipart uploads that never completed,
+        so shared data and its versions stay; the access-logs bucket expires logs
+        after 90 days and deletes each expired version a day later."""
+        template = _synth(cdk.App())
+        _, primary = _find_cluster_shared_bucket(template)
+        _, access_logs = _find_cluster_shared_access_logs_bucket(template)
+        abort = {
+            "Id": "AbortIncompleteUploads",
+            "Status": "Enabled",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+        }
+        assert primary["Properties"]["LifecycleConfiguration"]["Rules"] == [abort]
+        assert access_logs["Properties"]["LifecycleConfiguration"]["Rules"] == [
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            abort,
+        ]
 
     def test_primary_bucket_and_access_logs_and_kms_key_deletion_policy_delete(self):
         """Primary bucket, access-logs bucket, and KMS key all carry ``DeletionPolicy=Delete``."""

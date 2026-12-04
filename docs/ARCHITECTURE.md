@@ -805,6 +805,7 @@ What the fence does not cover:
 - **EBS**: gp3 volumes (cost-effective)
 - **EFS**: Pay-per-use elastic storage (no pre-provisioning)
 - **ECR**: Lifecycle policies for image cleanup
+- **S3**: Lifecycle rules expire the access logs and cost reports, and delete the noncurrent version each expiry leaves in these versioned buckets one day later; every bucket aborts multipart uploads that have not completed after 7 days. The buckets that hold your data keep objects and versions until someone deletes them ([MAINTENANCE.md → Logs and rotation](MAINTENANCE.md#logs-and-rotation))
 - **Logs**: Retention policies to control costs
 
 ### Observability Costs

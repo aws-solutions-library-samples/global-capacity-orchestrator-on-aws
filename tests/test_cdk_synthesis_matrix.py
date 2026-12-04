@@ -12,10 +12,12 @@ reads metrics of, and notifies a topic in, its own Region (a dimension's
 metric, CDK's cross-Region reader is another Region, and a metric naming no
 resource must come from a namespace with a known publisher Region); and every
 bucket that receives S3 server access logs is SSE-S3, as S3 requires of a log
-destination. Also holds the knob-coverage guard: every `try_get_context` key
-the `ConfigLoader` reads (AST-extracted) must be varied by at least one matrix
-entry or carry a justification in `MATRIX_COVERAGE_ALLOWLIST` — with staleness
-checks in both directions.
+destination; and every bucket aborts incomplete multipart uploads, and every
+rule that expires objects in a versioned bucket has a rule that deletes the
+noncurrent versions it leaves. Also holds the knob-coverage guard: every
+`try_get_context` key the `ConfigLoader` reads (AST-extracted) must be varied
+by at least one matrix entry or carry a justification in
+`MATRIX_COVERAGE_ALLOWLIST` — with staleness checks in both directions.
 
 Parameterized over every entry in ``tests/_cdk_config_matrix.CONFIGS``
 (the full set a user can pick from cdk.json — multi-region, FSx
@@ -48,7 +50,9 @@ the old script checked, plus two template invariants cdk-nag cannot see:
 every Secrets Manager grant names exactly one secret, and the API Gateway
 auth secret's grants target the Region that secret lives in; every
 CloudWatch alarm reads metrics of, and notifies a topic in, its own Region;
-and every bucket that receives S3 server access logs uses SSE-S3.
+every bucket that receives S3 server access logs uses SSE-S3; and no bucket
+keeps abandoned multipart uploads, or the noncurrent versions an expiry
+leaves in a versioned bucket, without end.
 
 The same synthesis guards logical IDs (``tests/_cdk_logical_ids.py``): a
 configuration in ``SNAPSHOT_CONFIGS`` must synthesize exactly the logical IDs
@@ -725,6 +729,211 @@ def test_access_log_destination_check(resources: dict[str, Any], problem: str | 
         assert len(problems) == 1 and problem in problems[0], problems
 
 
+#: The rule properties that delete noncurrent versions: CDK renders the first,
+#: and CloudFormation still accepts the older second one.
+_NONCURRENT_EXPIRATIONS = ("NoncurrentVersionExpiration", "NoncurrentVersionExpirationInDays")
+
+
+def _rule_covers(rule: Mapping[str, Any], prefix: str) -> bool:
+    """Whether a lifecycle rule applies to every key that starts with ``prefix``.
+
+    It does when it filters on nothing but a prefix of ``prefix`` (no prefix
+    matches every key); tag and size filters leave keys out.
+    """
+    if rule.get("TagFilters") or "ObjectSizeGreaterThan" in rule or "ObjectSizeLessThan" in rule:
+        return False
+    return prefix.startswith(rule.get("Prefix") or "")
+
+
+def _bucket_lifecycle_problems(assembly: Any) -> list[str]:
+    """Every bucket that keeps abandoned uploads or expired data without end.
+
+    The parts of a multipart upload that never completed are billed until a
+    rule aborts the upload, so every bucket needs an enabled
+    ``AbortIncompleteMultipartUpload`` rule over all of its keys. In a
+    versioned bucket an ``Expiration`` action only adds a delete marker, and
+    the expired data stays, billed, as a noncurrent version until a
+    ``NoncurrentVersionExpiration`` action deletes it (S3 User Guide, Expiring
+    objects). So every enabled rule that expires objects in a versioned bucket
+    needs an enabled rule over the same keys that deletes noncurrent versions:
+    the rule itself, or one that covers its prefix.
+    """
+    problems = []
+    for stack in assembly.stacks:
+        for logical_id, resource in (stack.template.get("Resources") or {}).items():
+            if resource.get("Type") != "AWS::S3::Bucket":
+                continue
+            properties = resource.get("Properties") or {}
+            rules = [
+                rule
+                for rule in (properties.get("LifecycleConfiguration") or {}).get("Rules") or []
+                if rule.get("Status") == "Enabled"
+            ]
+            location = f"{stack.stack_name}/{logical_id}"
+            if not any(
+                "AbortIncompleteMultipartUpload" in rule and _rule_covers(rule, "")
+                for rule in rules
+            ):
+                problems.append(f"{location}: no rule aborts incomplete multipart uploads")
+            versioning = (properties.get("VersioningConfiguration") or {}).get("Status")
+            if versioning not in ("Enabled", "Suspended"):
+                continue
+            for rule in rules:
+                if "ExpirationInDays" not in rule and "ExpirationDate" not in rule:
+                    continue
+                prefix = rule.get("Prefix") or ""
+                if not any(
+                    any(key in other for key in _NONCURRENT_EXPIRATIONS)
+                    and (other is rule or _rule_covers(other, prefix))
+                    for other in rules
+                ):
+                    problems.append(
+                        f"{location}: rule {rule.get('Id')!r} expires objects in a versioned "
+                        "bucket, but no rule deletes the noncurrent versions it leaves"
+                    )
+    return problems
+
+
+_ABORT_RULE = {
+    "Id": "Abort",
+    "Status": "Enabled",
+    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+}
+_NONCURRENT_RULE = {
+    "Id": "Noncurrent",
+    "Status": "Enabled",
+    "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+    "ExpiredObjectDeleteMarker": True,
+}
+
+
+def _expiring_rule(prefix: str | None = None, **extra: Any) -> dict[str, Any]:
+    rule: dict[str, Any] = {"Id": "Expire", "Status": "Enabled", "ExpirationInDays": 90, **extra}
+    if prefix is not None:
+        rule["Prefix"] = prefix
+    return rule
+
+
+def _lifecycle_bucket(*rules: dict[str, Any], versioning: str | None = "Enabled") -> dict[str, Any]:
+    properties: dict[str, Any] = {"LifecycleConfiguration": {"Rules": list(rules)}}
+    if versioning is not None:
+        properties["VersioningConfiguration"] = {"Status": versioning}
+    return {"Type": "AWS::S3::Bucket", "Properties": properties}
+
+
+@pytest.mark.parametrize(
+    ("bucket", "problem"),
+    [
+        (_lifecycle_bucket(_expiring_rule(), _NONCURRENT_RULE, _ABORT_RULE), None),
+        (
+            _lifecycle_bucket(
+                _expiring_rule("logs/", NoncurrentVersionExpiration={"NoncurrentDays": 1}),
+                _ABORT_RULE,
+            ),
+            None,
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule("logs/2026/"), {**_NONCURRENT_RULE, "Prefix": "logs/"}, _ABORT_RULE
+            ),
+            None,
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(),
+                {"Id": "Old", "Status": "Enabled", "NoncurrentVersionExpirationInDays": 1},
+                _ABORT_RULE,
+            ),
+            None,
+        ),
+        (_lifecycle_bucket(_expiring_rule(), _ABORT_RULE, versioning=None), None),
+        (_lifecycle_bucket(_ABORT_RULE), None),
+        (
+            _lifecycle_bucket(_expiring_rule(), _ABORT_RULE),
+            "gco-global/Bucket: rule 'Expire' expires objects in a versioned bucket",
+        ),
+        (
+            _lifecycle_bucket(_expiring_rule(), _ABORT_RULE, versioning="Suspended"),
+            "rule 'Expire' expires objects in a versioned bucket",
+        ),
+        (
+            _lifecycle_bucket(
+                {"Id": "Expire", "Status": "Enabled", "ExpirationDate": "2030-01-01T00:00:00Z"},
+                _ABORT_RULE,
+            ),
+            "rule 'Expire' expires objects in a versioned bucket",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule("reports/"), {**_NONCURRENT_RULE, "Prefix": "adhoc/"}, _ABORT_RULE
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(), {**_NONCURRENT_RULE, "Status": "Disabled"}, _ABORT_RULE
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(),
+                {**_NONCURRENT_RULE, "TagFilters": [{"Key": "tier", "Value": "cold"}]},
+                _ABORT_RULE,
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(), {**_NONCURRENT_RULE, "ObjectSizeLessThan": 128}, _ABORT_RULE
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(_expiring_rule(), _NONCURRENT_RULE),
+            "gco-global/Bucket: no rule aborts incomplete multipart uploads",
+        ),
+        ({"Type": "AWS::S3::Bucket"}, "no rule aborts incomplete multipart uploads"),
+        (
+            _lifecycle_bucket({**_ABORT_RULE, "Prefix": "uploads/"}),
+            "no rule aborts incomplete multipart uploads",
+        ),
+        (
+            _lifecycle_bucket({**_ABORT_RULE, "Status": "Disabled"}),
+            "no rule aborts incomplete multipart uploads",
+        ),
+    ],
+    ids=[
+        "noncurrent-rule-over-every-key",
+        "noncurrent-in-the-expiring-rule",
+        "noncurrent-rule-over-a-shorter-prefix",
+        "legacy-noncurrent-property",
+        "unversioned-expiry",
+        "no-expiry",
+        "no-noncurrent-rule",
+        "versioning-suspended",
+        "expiry-by-date",
+        "noncurrent-rule-on-another-prefix",
+        "noncurrent-rule-disabled",
+        "noncurrent-rule-tag-filtered",
+        "noncurrent-rule-size-filtered",
+        "no-abort-rule",
+        "no-lifecycle",
+        "abort-rule-under-a-prefix",
+        "abort-rule-disabled",
+    ],
+)
+def test_bucket_lifecycle_check(bucket: dict[str, Any], problem: str | None) -> None:
+    """The template check behind ``test_synth_succeeds`` accepts each bounded
+    lifecycle and rejects every gap, so it cannot pass vacuously."""
+    stack = SimpleNamespace(stack_name="gco-global", template={"Resources": {"Bucket": bucket}})
+    problems = _bucket_lifecycle_problems(SimpleNamespace(stacks=[stack]))
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problem in problems[0], problems
+
+
 @pytest.mark.parametrize(("config_name", "overrides"), CONFIGS, ids=[c[0] for c in CONFIGS])
 def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     """Every config in the shared matrix must synthesize without raising; every
@@ -732,7 +941,9 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     that secret lives in (see ``_secret_grant_problems``); and every alarm must
     read metrics of, and notify a topic in, its own Region
     (see ``_alarm_region_problems``); and every server access log destination
-    must be SSE-S3 (see ``_access_log_destination_problems``). Its logical IDs
+    must be SSE-S3 (see ``_access_log_destination_problems``); and every bucket
+    must abort incomplete multipart uploads and delete the noncurrent versions
+    its expiry rules leave (see ``_bucket_lifecycle_problems``). Its logical IDs
     must match the snapshot when the snapshot records the config, and its
     stateful resources must be recorded under another config otherwise
     (``tests/_cdk_logical_ids.py``)."""
@@ -762,6 +973,10 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     log_problems = _access_log_destination_problems(assembly)
     assert not log_problems, "Access-log destinations S3 cannot deliver to:\n" + "\n".join(
         log_problems
+    )
+    lifecycle_problems = _bucket_lifecycle_problems(assembly)
+    assert not lifecycle_problems, (
+        "Buckets that keep abandoned uploads or expired versions:\n" + "\n".join(lifecycle_problems)
     )
     ids = logical_ids(assembly)
     if config_name in SNAPSHOT_CONFIGS:
