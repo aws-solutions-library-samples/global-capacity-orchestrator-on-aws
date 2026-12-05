@@ -1620,7 +1620,7 @@ window so that short GPU Jobs run back to back reuse it
 
 ### Pod terminations are kept on the Job
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 The health monitor records on each Job how its pods ended, unless they simply
 succeeded: each pod's phase, node and EC2 instance, its containers' reason,
@@ -1663,7 +1663,7 @@ after the pods, their nodes and their events are gone.
 
 ### The health monitor reads unfinished pods a page at a time
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 Every 30 seconds the health monitor lists the cluster's nodes and pods to
 compute its figures. It now lists only the pods that have not finished, 500
@@ -1697,7 +1697,7 @@ next, so its memory no longer grows with the number of pods and nodes.
 
 ### Prometheus is bounded by size as well as time
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 Prometheus deleted its oldest data only once it was older than `retention`
 (`15d`), so a cluster that writes many series could fill the Prometheus volume
@@ -1722,7 +1722,7 @@ first.
 
 ### Slurm accounting deletes old records
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 With `helm.slurm` enabled, slurmdbd kept every job, step and usage record
 forever, so the accounting database's claim could only grow.
@@ -1779,7 +1779,7 @@ forever, so the accounting database's claim could only grow.
 
 ### Versioned buckets delete expired versions
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 GCO's buckets are versioned, and in a versioned bucket an S3 `Expiration` rule
 only adds a delete marker, so every log and report that the access-logs and
@@ -1827,7 +1827,7 @@ billed without end.
 
 ### ECR repositories get a lifecycle policy
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 Only `gco images init` put GCO's image lifecycle policy (keep the 20 most
 recently pushed tagged images, expire an untagged image 7 days after its push)
@@ -1902,7 +1902,7 @@ old images never expired.
 
 ### Deleting an endpoint removes its model cache
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 An inference endpoint deployed with `--model-source` syncs its weights onto
 the shared `efs-claim` volume under `/models/<endpoint name>` (and
@@ -1944,7 +1944,7 @@ both directories on the volume, so EFS kept every deleted endpoint's weights.
 
 ### Finished queue records and Mission sessions expire
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 The `<project>-jobs` table has DynamoDB TTL enabled on its `ttl` attribute,
 but nothing wrote `ttl`, so every job queued through the global queue, with
@@ -2003,7 +2003,7 @@ its manifest and status history, stayed in the table and its indexes forever.
 
 ### Every log group has a retention
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 Lambda, EKS, API Gateway, the CloudWatch Observability add-on and SageMaker
 HyperPod each create a log group for a resource GCO deploys, outside
@@ -2077,7 +2077,7 @@ and a HyperPod cluster's `/aws/sagemaker/Clusters/<name>/<cluster id>`.
 
 ### `gco vector` uses the deployed vector store settings
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 `gco vector ingest` always uploaded under `vector-corpus/`, and
 `gco vector search` always embedded queries with Titan Text Embeddings V2 at
@@ -2115,7 +2115,7 @@ nothing changes.
 
 ### The Mooncake cold tier is deprecated
 
-Since the release after v9.6.3.
+Since v9.7.0.
 
 With the default vLLM image (v0.34.0, which bundles Mooncake 0.3.14),
 Mooncake's store has no S3 tier and is set up without offload, so
