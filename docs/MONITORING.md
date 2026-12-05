@@ -325,8 +325,10 @@ observability gp3 StorageClass, and is reached through the same tunnel
 commands, so disabling observability switches MLflow off with it.
 
 **Storage.** Run *artifacts* go to the cluster-shared S3 bucket under
-`mlflow-artifacts/<region>/` through a dedicated IAM role scoped to exactly
-that prefix (IRSA on the server's service account); the server proxies
+`mlflow-artifacts/<region>/` through a dedicated IAM role scoped to the
+`mlflow-artifacts/` prefix, the artifacts of every Region's server (IRSA on
+the server's service account; see the bucket's
+[IAM grants](CLUSTER_SHARED_BUCKET.md#iam-grants)); the server proxies
 artifact traffic, so client pods never need S3 credentials of their own. Run
 *metadata* is SQLite on a chart-managed gp3 EBS volume
 (`cluster_observability.mlflow.persistence_size`, default `10Gi`). Disabling

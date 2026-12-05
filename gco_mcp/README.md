@@ -710,7 +710,7 @@ Every gated tool that deploys, destroys, builds, pushes, uploads, deletes or buy
 - `cost_k8s_regions`: queries Athena over the monitoring stack's cost report bucket.
 - `cost_k8s_trend`: queries Athena over the monitoring stack's cost report bucket.
 - `cost_k8s_top`: queries Athena over the monitoring stack's cost report bucket.
-- `images_init`: creates an ECR repository.
+- `images_init`: creates an ECR repository, and puts the default lifecycle policy on one that has none.
 - `images_lifecycle_set`: writes an ECR lifecycle policy.
 - `images_replication_sync`: writes the registry's ECR replication configuration.
 - `deploy_inference`: creates the endpoint's record in the inference endpoints table (DynamoDB PutItem).
@@ -1152,7 +1152,7 @@ The interactive `gco slurm shell` and the streaming `gco slurm output --follow` 
 | `images_orphans` | List `gco/*` tags older than the threshold with no references | safe | — |
 | `images_mirror_plan` | Show which third-party images would be mirrored into ECR (no writes) | safe | — |
 | `images_mirror_status` | Report which managed images are already present in ECR | safe | — |
-| `images_init` | Create the project ECR repo idempotently with default lifecycle | low-risk | — |
+| `images_init` | Create the project ECR repo idempotently; put the default lifecycle policy only on a repo without one, keeping an existing policy | low-risk | — |
 | `images_lifecycle_get` | Read the lifecycle policy on a repository | safe | — |
 | `images_lifecycle_set` | Replace the lifecycle policy on a repository | low-risk | — |
 | `images_replication_sync` | Apply the standard `gco/*` replication rule | low-risk | — |

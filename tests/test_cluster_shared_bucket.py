@@ -22,7 +22,8 @@ synthesized CloudFormation template:
 - three SSM parameters at ``/gco-test/cluster-shared-bucket/{name,arn,region}``,
 - four ``CfnOutput``s with the documented export names,
 - explicit ``aws:SecureTransport=false`` Deny on the primary bucket policy
-  (belt-and-suspenders with ``enforce_ssl=True``),
+  (belt-and-suspenders with ``enforce_ssl=True``), whose only Allow is the
+  statement CDK adds for its auto-delete role,
 - KMS key has ``EnableKeyRotation=true`` and ``PendingWindowInDays=7``,
 - the cluster-shared access-logs bucket exists separately from the
   ``model_bucket_access_logs`` bucket and is SSE-S3, which S3 server access
@@ -295,6 +296,33 @@ class TestClusterSharedBucket:
             "statement with Condition.Bool.aws:SecureTransport=false; "
             f"statements={statements!r}"
         )
+
+    def test_primary_bucket_policy_allows_only_cdks_auto_delete_role(self):
+        """The bucket policy's one Allow is the statement ``auto_delete_objects`` adds.
+
+        Every other grant is role-side, which is what the IAM grants table of
+        docs/CLUSTER_SHARED_BUCKET.md is built on: a new bucket-policy grant
+        belongs in that table.
+        """
+        template = _synth(cdk.App())
+        primary_lid, _ = _find_cluster_shared_bucket(template)
+        policy = _find_cluster_shared_bucket_policy(template, primary_lid)
+
+        allows = [
+            statement
+            for statement in policy["Properties"]["PolicyDocument"]["Statement"]
+            if statement["Effect"] == "Allow"
+        ]
+        (allow,) = allows
+        role_lid, attribute = allow["Principal"]["AWS"]["Fn::GetAtt"]
+        assert role_lid.startswith("CustomS3AutoDeleteObjectsCustomResourceProviderRole")
+        assert attribute == "Arn"
+        assert sorted(allow["Action"]) == [
+            "s3:DeleteObject*",
+            "s3:GetBucket*",
+            "s3:List*",
+            "s3:PutBucketPolicy",
+        ]
 
     def test_kms_key_has_rotation_and_seven_day_pending_window(self):
         """Cluster-shared KMS key sets ``EnableKeyRotation=true`` and ``PendingWindowInDays=7``."""

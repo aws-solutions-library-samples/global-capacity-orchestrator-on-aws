@@ -2181,10 +2181,12 @@ class GCOGlobalStack(Stack):
 
         The key is exposed as ``self.cluster_shared_kms_key`` for tests and for
         ``_create_cluster_shared_bucket`` to reference. Role-side usage grants
-        (``kms:Decrypt`` / ``kms:GenerateDataKey``) are attached by downstream
-        consumers: ``GCORegionalStack`` on the job-pod role (always-on)
-        and ``GCOAnalyticsStack`` on the SageMaker execution role (conditional on
-        the analytics toggle).
+        (``kms:Decrypt`` / ``kms:GenerateDataKey``) are attached by the
+        consumers: ``GCORegionalStack`` on the job-pod role (always-on) and on
+        the MLflow artifact role (while MLflow is on), ``GCOAnalyticsStack`` on
+        the SageMaker execution role (conditional on the analytics toggle), and
+        :meth:`_create_vector_ingest` on the ingest role (``kms:Decrypt`` only,
+        while the vector store is on).
         """
         self.cluster_shared_kms_key = kms.Key(
             self,
@@ -2225,10 +2227,13 @@ class GCOGlobalStack(Stack):
         verifiable in the synthesized template (belt-and-suspenders).
 
         Grants on ``Cluster_Shared_Bucket`` are intentionally not added here —
-        they live on downstream role policies (``GCORegionalStack`` on the
-        job-pod role, ``GCOAnalyticsStack`` on the SageMaker execution role)
-        rather than in this bucket's policy. The bucket policy contains zero
-        ``Principal: "*"`` Allow statements.
+        they live on role policies (``GCORegionalStack`` on the job-pod role
+        and the MLflow artifact role, ``GCOAnalyticsStack`` on the SageMaker
+        execution role, :meth:`_create_vector_ingest` on the ingest role)
+        rather than in this bucket's policy, whose only Allow statement is
+        CDK's, for the auto-delete role ``auto_delete_objects`` adds. The
+        bucket policy contains zero ``Principal: "*"`` Allow statements.
+        docs/CLUSTER_SHARED_BUCKET.md lists every grant.
         """
         # Retention for the access-logs bucket honors the same `s3_access_logs`
         # context field as the model-bucket access-logs bucket (default 90 days).

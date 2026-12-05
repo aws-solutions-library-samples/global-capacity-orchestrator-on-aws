@@ -174,7 +174,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `images_delete_repo` | `gco images delete-repo` — delete a whole repository. |
 | `images_delete_tag` | `gco images delete-tag` — delete a single tag from a repository. |
 | `images_describe` | `gco images describe` — full [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) details for a single image tag. |
-| `images_init` | `gco images init` — create the project ECR repo idempotently with default lifecycle. |
+| `images_init` | `gco images init` — create the project ECR repo idempotently; keep a lifecycle policy it has. A new repository, or one without a policy, gets the default lifecycle policy; the result's `lifecycle_policy` is `put`, `kept` or `failed`. |
 | `images_lifecycle_get` | `gco images lifecycle get` — print the lifecycle policy on a repository. |
 | `images_lifecycle_set` | `gco images lifecycle set` — replace the lifecycle policy on a repository. |
 | `images_list` | `gco images list` — list every gco/* repository in ECR. |

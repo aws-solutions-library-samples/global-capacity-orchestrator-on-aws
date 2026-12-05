@@ -154,10 +154,11 @@ data:
   sharedBucketRegion: "us-east-2"
 ```
 
-The **same ConfigMap is also applied** to `gco-system` (so GCO services
-that need to read/write the bucket can do so using the same env-var
-contract) and to `gco-inference` (so inference endpoints can access
-shared artifacts using the same pattern). Only the `namespace` field
+The **same ConfigMap is also applied** to `gco-system` (so a GCO service
+there finds the bucket through the same env-var contract; no `gco-system`
+role has a grant on it today, see [IAM grants](#iam-grants)) and to
+`gco-inference` (so inference endpoints can access shared artifacts using
+the same pattern). Only the `namespace` field
 differs across the three copies; the three `data` keys are identical in
 every namespace.
 
@@ -217,10 +218,16 @@ gco jobs submit-direct examples/analytics-database-export-job.yaml    -r us-east
 
 ## IAM grants
 
+The stacks grant access to the bucket in role policies.
+The bucket policy denies every request that does not use TLS, and its only Allow statement is the one CDK adds for the role that empties the bucket when CloudFormation deletes it ([below](#removal-cdks-auto-delete-role)); it has no `Principal: "*"` Allow.
+The key policy is CDK's default: it lets IAM policies in the account grant use of `Cluster_Shared_KMS_Key`, and names no service principal and no other account.
+[Summary](#summary-of-grants) lists every principal.
+
 ### Regional job-pod role — unconditional RW
 
 Every `GCORegionalStack` attaches an inline IAM policy to the regional
-job-pod role (the role assumed by `gco-service-account` in `gco-jobs`).
+job-pod role (the role `gco-service-account` assumes in `gco-jobs` and
+`gco-inference`, through IRSA or EKS Pod Identity).
 The policy has two statements, both **always present** regardless of
 `analytics_environment.enabled`:
 
@@ -244,9 +251,8 @@ Statement 2 — KMS access, scoped to S3:
   bucket's objects (S3 sends the bucket ARN as the encryption context when
   the bucket uses an S3 Bucket Key, the object ARN otherwise).
 
-The grant is **role-side**: `Cluster_Shared_Bucket`'s bucket policy
-contains zero `Principal: "*"` Allow statements. Access is always
-gated by the role policy, never by a wildcard on the bucket.
+The grant is **role-side**: both statements are in the role's policy,
+not the bucket's.
 
 ### SageMaker execution role — conditional RW (analytics only)
 
@@ -263,11 +269,42 @@ When `analytics_environment.enabled=false`, the SageMaker role does
 not exist and no grant is attached. The regional job-pod grants are
 unaffected.
 
+### MLflow artifact role — the artifact prefix (MLflow only)
+
+When the [MLflow](MONITORING.md#mlflow-experiment-tracking) tracking server deploys on a regional cluster (`cluster_observability.mlflow.enabled` and `cluster_observability.enabled`, both on by default), `GCORegionalStack._create_mlflow_artifact_role` creates `MlflowArtifactRole`.
+Only the `mlflow` service account in the `monitoring` namespace can assume it (IRSA, without EKS Pod Identity).
+Its policy:
+
+- `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `<arn>/mlflow-artifacts/*`: the artifacts of every Region's server, although each one writes under its own `mlflow-artifacts/<region>/`.
+- `s3:ListBucket` on the bucket with the condition `StringLike: { s3:prefix: mlflow-artifacts/* }`, and `s3:GetBucketLocation` on the bucket.
+- `kms:Decrypt` and `kms:GenerateDataKey` on `"*"` with the one condition `StringEquals: { kms:ViaService: s3.<global-region>.amazonaws.com }`. Unlike the job-pod role's, it has no `kms:EncryptionContext:aws:s3:arn` condition: what keeps it to this bucket is that the role's only S3 access is the artifact prefix.
+
+### Vector-store ingest Lambda — corpus reads (vector store only)
+
+When `vector_store.enabled=true`, `GCOGlobalStack._create_vector_ingest` gives the [ingest Lambda](../lambda/vector-ingest/README.md)'s execution role `s3:GetObject` on `<arn>/<vector_store.corpus_prefix>*` and `kms:Decrypt` on `Cluster_Shared_KMS_Key` (the role is in the key's own stack, so the statement names the key).
+It cannot list, write or delete objects.
+
+The same toggle adds CDK's bucket-notifications handler, a Lambda whose role may `s3:PutBucketNotification` on the bucket: it writes the event notification that invokes the ingest Lambda, and reads no object.
+
+### Removal: CDK's auto-delete role
+
+`auto_delete_objects=True` ([Removal policy](#removal-policy)) makes CDK add the bucket policy's Allow statement: the role of its `Custom::S3AutoDeleteObjects` provider Lambda may `s3:List*`, `s3:GetBucket*`, `s3:DeleteObject*` and `s3:PutBucketPolicy` on the bucket and its objects.
+The Lambda runs when CloudFormation deletes the bucket, and deletes every object and object version first.
+
+### Summary of grants
+
 | Principal | Access | Gated on |
 |-----------|--------|----------|
-| Regional job-pod role (`gco-service-account` in `gco-jobs`) | RW | Always |
-| `SageMaker_Execution_Role` | RW | `analytics_environment.enabled=true` |
-| Any other AWS principal | None | — |
+| Regional job-pod role (`gco-service-account` in `gco-jobs` and `gco-inference`) | RW on every object | Always |
+| `SageMaker_Execution_Role` | RW on every object | `analytics_environment.enabled=true` |
+| MLflow artifact role (`mlflow` in `monitoring`, one per Region) | RW under `mlflow-artifacts/` | MLflow on (`cluster_observability.mlflow.enabled` and `cluster_observability.enabled`, the default) |
+| Vector-store ingest Lambda role | Read under `vector_store.corpus_prefix` | `vector_store.enabled=true` |
+| CDK's bucket-notifications handler role | Writes the bucket's event notifications; no object access | `vector_store.enabled=true` |
+| CDK's auto-delete-objects provider role | Lists and deletes every object and version when CloudFormation deletes the bucket | Always |
+| Other principals in the account | What their own IAM policies allow, as for the operator credentials `gco vector ingest`, `gco storage` and `aws s3` run with; the stacks grant them nothing | — |
+| Principals in other accounts | None: neither the bucket policy nor the key policy names another account | — |
+
+No role of the GCO services in `gco-system` has a grant, although the ConfigMap is applied there too.
 
 ## Reserved key prefixes
 
