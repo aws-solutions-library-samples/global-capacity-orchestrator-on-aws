@@ -1654,11 +1654,13 @@ It creates the group when the group does not exist yet and puts the retention po
 It also sets the policy on a group that already exists, so the groups of a deployment made with an earlier release get the retention on its first deploy with this one.
 CloudWatch Logs then deletes the events older than the retention period.
 The EKS cluster, the CloudWatch Observability add-on and each API stage depend on their groups' resources, so a group exists before the service writes to it and is deleted after the service is gone.
-Deleting a stack deletes its groups, except the group of a retained HyperPod cluster (`hyperpod.removal_policy` set to `retain`), which stays with the cluster.
-A function or service can still write to a group in the minutes a stack deletion takes after the group is gone, and Lambda or the service then creates the group again without a retention; `gco stacks destroy` and `gco stacks destroy-all` delete those groups once the stack is gone (see [`gco stacks destroy-all`](CLI.md#gco-stacks-destroy-all)).
+Deleting a stack deletes its groups, except the group of a retained HyperPod cluster (`hyperpod.removal_policy` set to `retain`), which the stack keeps with the cluster.
+A function or service can still write to a group in the minutes a stack deletion takes after the group is gone, and Lambda or the service then creates the group again without a retention; `gco stacks destroy` and `gco stacks destroy-all` delete those groups once the stack is gone (see [`gco stacks destroy-all`](CLI.md#gco-stacks-destroy-all)), and with them the group of a retained HyperPod cluster.
+A stack deleted another way, from the CloudFormation console or with `cdk destroy`, can leave such a group behind.
 
 aws-cdk-lib backs the `Custom::LogRetention` resources of a stack with one Lambda function of its own.
 That function gives its own log group a retention of one day each time it creates a `Custom::LogRetention`.
+Deleting the stack does not delete that group; `gco stacks destroy` and `gco stacks destroy-all` do.
 The log groups the stacks define themselves keep the retention their stacks set, one week or one month.
 The `aws/spans` log group of CloudWatch Transaction Search is shared with every span producer in the Region and keeps the retention the account sets (see [Distributed Tracing](#distributed-tracing)).
 

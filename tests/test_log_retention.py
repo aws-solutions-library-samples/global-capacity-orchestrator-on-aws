@@ -622,3 +622,10 @@ class TestApiGatewayStacks:
         [stage] = _of_type(resources, "AWS::ApiGateway::Stage").values()
         assert stage["Properties"]["StageName"] == "prod"
         assert retention_id in _depends_on(stage)
+        # A request logged while the stack is deleted can make API Gateway
+        # create the group again after its LogRetention deleted it. The CLI
+        # sweep derives the same name from the stack's REST API and stage (the
+        # API's logical ID stands in for its id, as in the regional test).
+        assert LogGroupCleanupMixin._implicit_log_group_names(
+            "AWS::ApiGateway::RestApi", api_id, stage_names=[stage["Properties"]["StageName"]]
+        ) == (f"API-Gateway-Execution-Logs_{api_id}/prod",)

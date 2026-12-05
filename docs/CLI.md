@@ -7798,14 +7798,18 @@ the vault, it is emptied again and the delete is retried once.
 After stack deletion, `destroy-all` makes a best-effort sweep of known resources
 that CloudFormation never modeled. It targets the implicit CloudWatch log groups
 created out-of-band by Lambda (`/aws/lambda/<function>`), the EKS control plane
-(`/aws/eks/<cluster>/cluster`), and Container Insights
-(`/aws/containerinsights/<cluster>/...`), plus the IAM role and instance
+(`/aws/eks/<cluster>/cluster`), Container Insights
+(`/aws/containerinsights/<cluster>/...`), API Gateway
+(`API-Gateway-Execution-Logs_<api id>/<stage>`, named from the stack's REST API
+and stages) and a HyperPod cluster (`/aws/sagemaker/Clusters/<name>/<id>`),
+plus the IAM role and instance
 profile that every `--via-ssm auto` bastion of the project shares (tunnel
 teardown leaves them in place). A stack deletes these log groups itself, through
 the `Custom::LogRetention` resources that give them their retention (see
 [CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention)), so the
 sweep finds the groups a function or service wrote to again during the
-deletion, and those of stacks an earlier release deployed.
+deletion, the group of the function behind those resources, which the stack
+does not delete, and those of stacks an earlier release deployed.
 
 The sweep also deletes a destroyed stack's own log groups that exist again
 after CloudFormation deleted them. A Lambda function's last log lines can arrive
