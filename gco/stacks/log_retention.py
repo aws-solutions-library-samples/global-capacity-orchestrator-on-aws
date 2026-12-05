@@ -217,8 +217,9 @@ def log_retention_resource(retention: logs.LogRetention) -> CfnResource:
 
 def is_log_retention_provider(function: CfnResource) -> bool:
     """Whether ``function`` is the LogRetention function of its stack."""
-    stack_path = Stack.of(function).node.path
-    return function.node.path == f"{stack_path}/{LOG_RETENTION_PROVIDER_ID}/Resource"
+    stack_path: str = Stack.of(function).node.path
+    path: str = function.node.path
+    return path == f"{stack_path}/{LOG_RETENTION_PROVIDER_ID}/Resource"
 
 
 def names_its_log_group(function: CfnResource) -> bool:
