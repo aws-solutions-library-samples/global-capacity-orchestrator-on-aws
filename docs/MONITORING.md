@@ -66,8 +66,9 @@ stack gives these groups the retention of `cloudwatch_logs.retention_days` in
 `cdk.json` (default 30 days), creates them before the add-on and the cluster
 write to them, and deletes them with the stack; see
 [CUSTOMIZATION.md → CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention).
-The `aws/spans` group that holds the traces is not one of them (see
-[Tracing cost](#tracing-cost)).
+The `aws/spans` group that holds the traces and the
+`/aws/application-signals/data` group of Application Signals are not among them
+(see [Tracing cost](#tracing-cost)).
 
 ## Cost
 
@@ -648,8 +649,20 @@ for each in-cluster hop it makes and the spans of the service it reaches (a cost
 route adds the cost monitor's server span and its OpenCost client spans). GCO
 does not create, configure, or delete the `aws/spans` log group and sets no
 retention on it; it is shared by every span producer in the Region, so choose
-its retention with that in mind. Without an `xray` VPC endpoint, export
-traffic also passes the NAT gateways.
+its retention with that in mind. The same holds for
+`/aws/application-signals/data`, the other group the Transaction Search
+resource policy lets X-Ray write to: CloudWatch Application Signals keeps the
+data of its metrics there as Embedded Metric Format log events, and any
+workload's Application Signals instrumentation in the Region writes to it too.
+A group without a retention keeps its events forever. To set one, in each
+regional Region once the group exists:
+
+```bash
+aws logs put-retention-policy --region <region> --log-group-name aws/spans --retention-in-days 30
+aws logs put-retention-policy --region <region> --log-group-name /aws/application-signals/data --retention-in-days 30
+```
+
+Without an `xray` VPC endpoint, export traffic also passes the NAT gateways.
 
 ### Turning tracing off
 

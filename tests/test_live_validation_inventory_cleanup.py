@@ -15,7 +15,10 @@ a scanner runs in — a service botocore lists no Region for (AWS PCS ships only
 an endpoint ruleset) is placed by the public
 `/aws/service/global-infrastructure/services/<service>/regions` parameters, and
 the collection fails closed when neither names one instead of scanning nowhere
-and calling the scanner complete.
+and calling the scanner complete. The CloudWatch Logs scanner also lists every
+group of the run's own REST APIs by the prefix
+`API-Gateway-Execution-Logs_<api id>/`, which neither the project's name nor its
+tags would claim, and no group of another API.
 
 Covers ``scripts/live_release_validation/inventory/{_shared,ecr,project,scanners,
 stacks}.py``, ``scripts/live_release_validation/cleanup/{ecr,log_groups,retained,

@@ -14,8 +14,11 @@ group the recreated stack derives under a replaced generation's name (EKS
 cluster groups, a named Lambda function's) is rebound when it outlived the old
 stack and superseded then checkpointed afresh when it was deleted or absent,
 while an unstable generation, any other ownership change, and the release
-harness still fail closed (the run pr429-upgrade-513adf93 regression); and a
-prior release's ECR targets merge with the checkout's.
+harness still fail closed (the run pr429-upgrade-513adf93 regression); a
+regional API bridge the upgrade recreates gets a new API, so its old
+execution-log group stays with the replaced generation, and the cleanup deletes
+it and reports it under `deleted_after_teardown` as `replaced`; and a prior
+release's ECR targets merge with the checkout's.
 
 The upgrade harness (``scripts/upgrade_validation``) cannot own its stacks
 through change sets it prepared, because ``gco`` deploys them from another

@@ -813,7 +813,8 @@ What the fence does not cover:
 - **Logs**: A retention on every GCO log group: one week or one month for the
   stacks' own, `cloudwatch_logs.retention_days` (default 30 days) for those AWS
   services create ([CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention));
-  the shared `aws/spans` group keeps the account's setting
+  the shared `aws/spans` and `/aws/application-signals/data` groups keep the
+  account's setting
 
 ### Observability Costs
 

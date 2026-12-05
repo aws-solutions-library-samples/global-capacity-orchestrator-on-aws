@@ -1662,7 +1662,15 @@ aws-cdk-lib backs the `Custom::LogRetention` resources of a stack with one Lambd
 That function gives its own log group a retention of one day each time it creates a `Custom::LogRetention`.
 Deleting the stack does not delete that group; `gco stacks destroy` and `gco stacks destroy-all` do.
 The log groups the stacks define themselves keep the retention their stacks set, one week or one month.
-The `aws/spans` log group of CloudWatch Transaction Search is shared with every span producer in the Region and keeps the retention the account sets (see [Distributed Tracing](#distributed-tracing)).
+Two account-level log groups are not GCO's and keep the retention the account sets: `aws/spans`, where CloudWatch Transaction Search stores the spans of every span producer in the Region, and `/aws/application-signals/data`, where CloudWatch Application Signals keeps the data of its metrics as Embedded Metric Format log events.
+The Transaction Search resource policy GCO writes lets X-Ray write to both (see [Distributed Tracing](#distributed-tracing)), and Application Signals instrumentation, such as a Lambda function with Application Signals turned on, writes to the second.
+GCO neither creates nor deletes these groups and sets no retention on them, and CloudWatch Logs keeps the events of a group without a retention forever.
+To give them one, for example the period of `cloudwatch_logs.retention_days`, run this in each regional Region once the groups exist:
+
+```bash
+aws logs put-retention-policy --region <region> --log-group-name aws/spans --retention-in-days 30
+aws logs put-retention-policy --region <region> --log-group-name /aws/application-signals/data --retention-in-days 30
+```
 
 ## Helm Chart Configuration
 

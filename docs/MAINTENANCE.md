@@ -1200,10 +1200,16 @@ Retention is bounded for the logs and reports GCO writes:
 - Capacity-history rows carry a DynamoDB TTL (default 90 days).
 - Every GCO bucket aborts a multipart upload that has not completed 7 days
   after it started, which deletes the upload's parts and nothing else.
-- The exception is the `aws/spans` log group that holds trace spans: it belongs
-  to CloudWatch Transaction Search, is shared with every other X-Ray producer in
-  the Region, and GCO sets no retention on it, so set one that suits the
-  account.
+- The exceptions are two account-level log groups that GCO neither creates nor
+  deletes and sets no retention on: `aws/spans`, where CloudWatch Transaction
+  Search stores the trace spans of every X-Ray producer in the Region, and
+  `/aws/application-signals/data`, where CloudWatch Application Signals keeps
+  the data of its metrics. The Transaction Search resource policy lets X-Ray
+  write to both, and any workload's Application Signals instrumentation writes
+  to the second. A group without a retention keeps its events forever, so set
+  one that suits the account in each regional Region, once the group exists,
+  with `aws logs put-retention-policy --region <region> --log-group-name <group> --retention-in-days <days>`
+  ([CUSTOMIZATION.md → CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention)).
 
 The buckets that hold your data (model weights, cluster-shared, regional-shared
 and the analytics Studio bucket) keep objects and their noncurrent versions

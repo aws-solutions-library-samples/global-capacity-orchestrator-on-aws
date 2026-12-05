@@ -6,7 +6,12 @@ tag; log groups only when the name derives from a checkpointed stack resource
 with a stable observed generation and both authority tags (a SageMaker HyperPod
 cluster's `/aws/sagemaker/Clusters/<name>/<id>` group through the cluster's
 live `DescribeCluster` identity, or the surviving group itself once a rollback
-has removed the cluster), the stack's resources read only once an in-flight
+has removed the cluster; an API Gateway REST API stage's
+`API-Gateway-Execution-Logs_<api id>/<stage>` group through those of the stack's
+stage resources that `GetStages` lists on the API, followed from the checkpoint
+through the tag-conditioned cleanup, a late write's adoption and a resumed
+cleanup's `deleted_after_teardown`, with another API's group never touched),
+the stack's resources read only once an in-flight
 rollback has settled (the groups a rollback leaves behind are identifiable only
 from the terminal tombstones; a rollback that outlasts the 90-minute budget
 fails closed); KMS keys only as exact `AWS::KMS::Key` stack resources whose
