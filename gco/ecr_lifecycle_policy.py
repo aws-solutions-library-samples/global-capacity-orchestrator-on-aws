@@ -3,13 +3,14 @@
 Every ``<project_name>/*`` repository that GCO creates, or that ECR replication
 creates in a regional Region, gets this one policy:
 
-* ``gco images init`` puts it on the repository it creates (``build`` and
-  ``push`` create theirs through ``init``);
+* ``gco images init`` puts it on the repository it creates, and on an
+  existing one that has no policy (``build`` and ``push`` run ``init``);
 * the image mirror (``cli/_image_mirror.py``) puts it on each
   ``<project_name>/dockerhub/*`` repository it creates, and on an existing
   one that has no policy;
-* ``gco stacks deploy`` puts it on every ``<project_name>/*`` repository of a
-  regional Region it deploys that has no policy (``cli/ecr_lifecycle.py``);
+* ``gco stacks deploy``, once a regional stack is deployed, puts it on every
+  ``<project_name>/*`` repository of the stack's Region that has no policy
+  (``cli/ecr_lifecycle.py``);
 * the regional stack's repository creation template
   (``gco/stacks/regional/images.py``) gives it to each repository that ECR
   replication creates in the stack's Region.

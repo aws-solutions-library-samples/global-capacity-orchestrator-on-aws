@@ -4,9 +4,9 @@ and the lifecycle policies of the project's repositories.
 Deploying or destroying the global stack must not delete or overwrite registry
 replication rules GCO did not create (see ``cli/ecr_replication.py``). When
 ``volcano_image_mirror`` is enabled, a regional deploy first mirrors the
-third-party images into ECR. Every regional deploy then puts the project's
-ECR lifecycle policy on the Region's ``<project_name>/*`` repositories that
-have none (see ``cli/ecr_lifecycle.py``).
+third-party images into ECR. Every regional deploy that succeeds then puts the
+project's ECR lifecycle policy on the Region's ``<project_name>/*``
+repositories that have none (see ``cli/ecr_lifecycle.py``).
 """
 
 from __future__ import annotations
@@ -198,25 +198,37 @@ class EcrMixin(RegionsMixin):
         replication created before the regional stack's repository creation
         template existed get the policy the template gives new copies, and so
         does a repository created some other way. A repository that has a
-        policy keeps it (``cli/ecr_lifecycle.py``). Nothing in the deploy
-        depends on the policy, so an ECR error is printed as a warning and the
-        deploy goes on.
+        policy keeps it (``cli/ecr_lifecycle.py``).
+
+        :meth:`deploy` calls this only after the stack's deploy has succeeded,
+        so in a Region the replication rule copies to, the stack's repository
+        creation template exists. Each copy ECR replication makes there is
+        then either already there for this check (one made from the image
+        mirror's pushes just before the deploy, say) or created later with
+        the template's policy. A failed or cancelled deploy does not call
+        this, and a cancellation while it runs stops it before the next
+        Region; the next successful deploy checks again.
+
+        The stack is deployed by the time this runs and nothing depends on
+        the policy, so it never raises: an error is printed as a warning, the
+        other Regions are still checked, and the deploy's result stands.
         """
         import boto3
-        from botocore.exceptions import BotoCoreError, ClientError
 
         from cli import ecr_lifecycle
 
         prefix = f"{self.config.project_name}/"
         for region in self._mirror_target_regions(stack_name, all_stacks):
+            if self._cdk_cancel_event.is_set():
+                return
             try:
                 backfill = ecr_lifecycle.put_missing_lifecycle_policies(
                     boto3.client("ecr", region_name=region), prefix
                 )
-            except (BotoCoreError, ClientError) as exc:
+            except Exception as exc:  # the deploy succeeded; a warning must not undo that
                 print(
-                    f"  Warning: could not list the ECR repositories in {region} to check "
-                    f"their lifecycle policies (non-fatal): {exc}"
+                    f"  Warning: could not check the lifecycle policies of the ECR "
+                    f"repositories in {region} (non-fatal): {exc}"
                 )
                 continue
             if backfill.put:

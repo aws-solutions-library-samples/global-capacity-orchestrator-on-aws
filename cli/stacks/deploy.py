@@ -99,6 +99,17 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
                 to re-run each time, adding minutes per phase for no
                 actual change.
 
+        Once a regional stack's deploy has succeeded (after the reconciliation
+        with CloudFormation, on the ``cdk deploy`` and the strict change-set
+        path alike), the project's ECR repositories in its Region that have
+        no lifecycle policy get the default one
+        (:meth:`_put_missing_lifecycle_policies`). The stack's repository
+        creation template, which gives the replicas ECR creates from then on
+        the policy, exists by that time, so no replica falls between the two.
+        A deploy that fails, raises or is cancelled skips the step; the next
+        successful deploy does it. The step only prints warnings: it never
+        changes what this returns or raises.
+
         Raises:
             AssetPermissionError: before anything is copied, packaged or
                 uploaded, when a deployable source is owner-only.
@@ -214,10 +225,6 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
             repository_tags=tags,
             on_repository_created=on_ecr_repository_created,
         )
-        # The same Regions' existing project repositories get the ECR
-        # lifecycle policy that the regional stack's repository creation
-        # template gives the copies replication creates from now on.
-        self._put_missing_lifecycle_policies(stack_name, all_stacks)
 
         cmd = self._deploy_command(
             stack_name,
@@ -284,7 +291,11 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
             except Exception:
                 self._diagnose_deploy_failure(stack_name)
                 raise
-            if not success:
+            if success:
+                # The change set has run, so a regional stack's repository
+                # creation template exists (see the docstring).
+                self._put_missing_lifecycle_policies(stack_name, all_stacks)
+            else:
                 self._diagnose_deploy_failure(stack_name)
 
             if success and _is_analytics_stack(stack_name, project_name=self.config.project_name):
@@ -337,6 +348,11 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
 
         if not success and stack_name:
             self._diagnose_deploy_failure(stack_name)
+
+        if success:
+            # The stack is deployed, so a regional stack's repository creation
+            # template exists (see the docstring).
+            self._put_missing_lifecycle_policies(stack_name, all_stacks)
 
         # After deploying gco-analytics, automatically redeploy
         # gco-api-gateway to wire in the /studio/* routes (the API gateway

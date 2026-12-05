@@ -226,9 +226,9 @@ def _cdk_default_outdirs_are_removed_after_each_test(_cdk_default_outdirs_are_se
 # invokes ``_mirror_images_if_enabled`` on every call. Left real, that reaches
 # boto3 STS / a container runtime and fails the many ``test_deploy_*`` cases with
 # ``NoCredentialsError`` (and would attempt real ECR copies) on CI. Every regional
-# deploy also calls ``_put_missing_lifecycle_policies``, which lists the Region's
-# ECR repositories through boto3. No-op each hook for every test except the class
-# that exercises it with ECR mocked.
+# deploy that succeeds also calls ``_put_missing_lifecycle_policies``, which lists
+# the Region's ECR repositories through boto3. No-op each hook for every test
+# except the class that exercises it with ECR mocked.
 _REAL_DEPLOY_ECR_HOOK_TESTS = {
     "_mirror_images_if_enabled": "TestAutoMirrorOnDeploy",
     "_put_missing_lifecycle_policies": "TestLifecyclePoliciesOnDeploy",

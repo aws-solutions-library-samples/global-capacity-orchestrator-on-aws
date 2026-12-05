@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from gco.ecr_lifecycle_policy import lifecycle_policy
+
 from ..constants import (
     RUN_STACK_TAG,
 )
@@ -369,6 +371,63 @@ def _strip_expected_retained_ecr(
             }
         )
 
+    return sanitized, accepted
+
+
+def _strip_added_default_ecr_lifecycle_policies(
+    ctx: RunContext,
+    comparison_baseline: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Accept GCO's default lifecycle policy on a baseline project repository that had none.
+
+    Every regional ``gco stacks deploy`` that succeeds, and the image mirror,
+    put GCO's default ECR lifecycle policy
+    (:func:`gco.ecr_lifecycle_policy.lifecycle_policy`) on each
+    ``<project_name>/`` repository of the Region that has none, so a
+    repository that predates the run without a policy ends the run with that
+    one: the product doing its job, not drift. For each repository named
+    ``<project_name>/...`` whose baseline ``lifecycle_policy`` is ``None``
+    and whose final one is exactly that policy (the inventory holds it as
+    parsed JSON), a copy of ``comparison_baseline`` gets the baseline's
+    ``None`` back, and the repository is reported as
+    ``{"region", "repository"}``.
+
+    Nothing else is accepted, so :func:`compare_baseline` still reports any
+    other policy, a policy that was changed or removed, the same change on a
+    repository outside ``<project_name>/``, and any change to a repository's
+    other fields or tagged images.
+    """
+    sanitized = copy.deepcopy(comparison_baseline)
+    prefix = f"{ctx.config.project_name}/"
+    default_policy = lifecycle_policy()
+    had_no_policy: set[tuple[str, str]] = set()
+    baseline_by_region = (ctx.checkpoint.baseline or {}).get("ecr_repositories") or {}
+    for region, repositories in baseline_by_region.items():
+        if not isinstance(repositories, list):
+            continue
+        for repository in repositories:
+            if (
+                isinstance(repository, dict)
+                and "lifecycle_policy" in repository
+                and repository["lifecycle_policy"] is None
+            ):
+                had_no_policy.add((str(region), str(repository.get("name") or "")))
+
+    accepted: list[dict[str, str]] = []
+    for region, repositories in sorted((sanitized.get("ecr_repositories") or {}).items()):
+        if not isinstance(repositories, list):
+            continue
+        for repository in repositories:
+            if not isinstance(repository, dict):
+                continue
+            name = str(repository.get("name") or "")
+            if (
+                name.startswith(prefix)
+                and (str(region), name) in had_no_policy
+                and repository.get("lifecycle_policy") == default_policy
+            ):
+                repository["lifecycle_policy"] = None
+                accepted.append({"region": str(region), "repository": name})
     return sanitized, accepted
 
 

@@ -1,12 +1,14 @@
 """Put the project's ECR lifecycle policy on repositories that have none.
 
 The policy is :mod:`gco.ecr_lifecycle_policy`'s. The helpers here serve the
-two callers that must not replace a policy someone else set:
+callers that must not replace a policy someone else set:
 
+* ``gco images init`` (``cli/images.py``, which ``build`` and ``push`` run
+  first), for a repository that already existed;
 * the image mirror (``cli/_image_mirror.py``), for a mirror repository that
   already existed;
-* ``gco stacks deploy`` (``cli/stacks/ecr.py``), for every
-  ``<project_name>/*`` repository of each regional Region it deploys: the
+* ``gco stacks deploy`` (``cli/stacks/ecr.py``), once a regional stack is
+  deployed, for every ``<project_name>/*`` repository of its Region: the
   copies ECR replication created before the regional stack's repository
   creation template existed, and repositories created some other way.
 

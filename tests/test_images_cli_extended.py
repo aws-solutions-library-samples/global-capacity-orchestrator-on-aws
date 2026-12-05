@@ -42,9 +42,10 @@ from unittest.mock import MagicMock, patch
 import boto3
 import pytest
 from botocore.exceptions import ClientError
-from botocore.stub import Stubber
+from botocore.stub import ANY, Stubber
 
 from cli.images import ImageManager, _isoformat, get_image_manager
+from gco.ecr_lifecycle_policy import lifecycle_policy_text
 
 # ---------------------------------------------------------------------------
 # Fixtures + helpers
@@ -235,6 +236,7 @@ class TestInit:
         ):
             result = manager.init("svc")
         assert result["created"] is True
+        assert result["lifecycle_policy"] == "failed"
         (warning,) = result["warnings"]
         assert warning.startswith("Could not put the default lifecycle policy on gco/svc: ")
         assert "AccessDeniedException" in warning
@@ -244,7 +246,12 @@ class TestInit:
         ecr = _ecr_mock()
         ecr.create_repository.return_value = {}
         with patch.object(manager, "_ecr_client", return_value=ecr):
-            assert manager.init("svc") == {"name": "gco/svc", "created": True, "retain": False}
+            assert manager.init("svc") == {
+                "name": "gco/svc",
+                "created": True,
+                "retain": False,
+                "lifecycle_policy": "put",
+            }
 
     def test_init_with_retain_applies_resource_tag(self, manager: ImageManager) -> None:
         ecr = _ecr_mock()
@@ -442,6 +449,149 @@ class TestDescribeAgainstTheEcrModel:
             pytest.raises(ClientError, match="RepositoryNotFoundException"),
         ):
             manager.describe("svc", "v1")
+
+
+#: A lifecycle policy of the operator's own (ECR takes 100 to 30,720 characters).
+_OWN_POLICY = json.dumps(
+    {
+        "rules": [
+            {
+                "rulePriority": 1,
+                "description": "Keep the 50 most recently pushed images, tagged or not",
+                "selection": {
+                    "tagStatus": "any",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 50,
+                },
+                "action": {"type": "expire"},
+            }
+        ]
+    }
+)
+
+
+class TestInitLifecyclePolicyAgainstTheEcrModel:
+    """init() puts the default policy on a repository it creates or one without a
+    policy, and keeps a policy an existing repository has (one ``gco images
+    lifecycle set`` put there, say); build and push run init, so they keep it too."""
+
+    @staticmethod
+    def _existing_repository(stubber: Stubber) -> None:
+        stubber.add_client_error(
+            "create_repository", service_error_code="RepositoryAlreadyExistsException"
+        )
+
+    @staticmethod
+    def _put(stubber: Stubber) -> None:
+        stubber.add_response(
+            "put_lifecycle_policy",
+            {"repositoryName": "gco/svc", "lifecyclePolicyText": lifecycle_policy_text()},
+            {"repositoryName": "gco/svc", "lifecyclePolicyText": lifecycle_policy_text()},
+        )
+
+    def test_a_created_repository_gets_the_default_policy_without_a_read(
+        self, manager: ImageManager
+    ) -> None:
+        ecr, stubber = _stubbed_ecr()
+        stubber.add_response(
+            "create_repository",
+            {"repository": {"repositoryName": "gco/svc"}},
+            {
+                "repositoryName": "gco/svc",
+                "imageTagMutability": "MUTABLE",
+                "imageScanningConfiguration": {"scanOnPush": True},
+                "tags": ANY,
+            },
+        )
+        self._put(stubber)
+        with stubber, patch.object(manager, "_ecr_client", return_value=ecr):
+            result = manager.init("svc")
+        stubber.assert_no_pending_responses()
+        assert (result["created"], result["lifecycle_policy"]) == (True, "put")
+
+    def test_an_existing_repository_keeps_its_own_policy(self, manager: ImageManager) -> None:
+        ecr, stubber = _stubbed_ecr()
+        self._existing_repository(stubber)
+        stubber.add_response(
+            "get_lifecycle_policy",
+            {"repositoryName": "gco/svc", "lifecyclePolicyText": _OWN_POLICY},
+            {"repositoryName": "gco/svc"},
+        )
+        # No put_lifecycle_policy is stubbed: a put would fail the test.
+        with stubber, patch.object(manager, "_ecr_client", return_value=ecr):
+            result = manager.init("svc")
+        stubber.assert_no_pending_responses()
+        assert result == {
+            "name": "gco/svc",
+            "created": False,
+            "retain": False,
+            "lifecycle_policy": "kept",
+        }
+
+    def test_an_existing_repository_without_a_policy_gets_the_default(
+        self, manager: ImageManager
+    ) -> None:
+        ecr, stubber = _stubbed_ecr()
+        self._existing_repository(stubber)
+        stubber.add_client_error(
+            "get_lifecycle_policy",
+            service_error_code="LifecyclePolicyNotFoundException",
+            expected_params={"repositoryName": "gco/svc"},
+        )
+        self._put(stubber)
+        with stubber, patch.object(manager, "_ecr_client", return_value=ecr):
+            result = manager.init("svc")
+        stubber.assert_no_pending_responses()
+        assert (result["created"], result["lifecycle_policy"]) == (False, "put")
+        assert "warnings" not in result
+
+    def test_a_refused_read_is_a_warning_and_puts_nothing(
+        self, manager: ImageManager, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        ecr, stubber = _stubbed_ecr()
+        self._existing_repository(stubber)
+        stubber.add_client_error("get_lifecycle_policy", service_error_code="AccessDeniedException")
+        with (
+            stubber,
+            patch.object(manager, "_ecr_client", return_value=ecr),
+            caplog.at_level("WARNING", logger="cli.images"),
+        ):
+            result = manager.init("svc")
+        stubber.assert_no_pending_responses()
+        assert (result["created"], result["lifecycle_policy"]) == (False, "failed")
+        (warning,) = result["warnings"]
+        assert warning.startswith("Could not put the default lifecycle policy on gco/svc: ")
+        assert "GetLifecyclePolicy" in warning and "AccessDeniedException" in warning
+        assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("WARNING", warning)]
+
+    def test_build_and_push_keep_the_repositorys_policy(
+        self, manager: ImageManager, tmp_path: Any
+    ) -> None:
+        context = tmp_path / "ctx"
+        context.mkdir()
+        (context / "Dockerfile").write_text("FROM scratch\n")
+        ecr = _ecr_mock()
+        ecr.create_repository.side_effect = ecr.exceptions.RepositoryAlreadyExistsException(
+            {"Error": {"Code": "RepositoryAlreadyExistsException"}}, "CreateRepository"
+        )
+        ecr.get_lifecycle_policy.return_value = {"lifecyclePolicyText": _OWN_POLICY}
+        ecr.describe_repositories.return_value = {"repositories": []}
+        ecr.get_authorization_token.return_value = {
+            "authorizationData": [{"authorizationToken": "QVdTOnRva2Vu"}]  # base64("AWS:token")
+        }
+        ecr.describe_images.return_value = {"imageDetails": []}
+        with (
+            patch("cli.images.detect_container_runtime", return_value="docker"),
+            patch.object(manager, "_ecr_client", return_value=ecr),
+            patch(
+                "cli.images.subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ),
+        ):
+            manager.build(str(context), name="svc", tag="v1")
+            manager.push("svc", "v2", "svc:local")
+        assert ecr.get_lifecycle_policy.call_count == 2
+        ecr.put_lifecycle_policy.assert_not_called()
 
 
 class TestReplicationGet:

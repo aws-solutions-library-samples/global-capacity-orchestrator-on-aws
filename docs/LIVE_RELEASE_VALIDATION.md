@@ -459,6 +459,11 @@ They are retained because ECR has no conditional repository or tag deletion prim
 Deleting after a separate read would create a time-of-check/time-of-use race and could remove content another principal changed.
 Review and remove accepted ECR residuals manually only under the account's normal ownership and retention procedure.
 
+One change to a baselined repository is accepted as well and reported as `accepted_ecr_lifecycle_policies` (Region and repository): a `<project>/` repository that had no lifecycle policy at baseline and has GCO's default [image lifecycle policy](CUSTOMIZATION.md#image-lifecycle-policy) at `final-inventory`.
+The run's regional deploys and image mirror put that policy on every project repository of a regional Region that has none, the retained mirror repositories included, so the first run against such an account changes them on purpose.
+Any other change still fails the comparison: another policy, a policy changed or removed, the same change on a repository outside `<project>/`, and any change to the repository's other fields or tagged images.
+ECR can apply a new policy at any time within about 24 hours, so a repository that holds more than 20 tagged images can lose the oldest of them during the run that gave it the policy; the comparison reports those tags as changed.
+
 Parameter Store needs a scanner of its own.
 GCO writes every parameter under `/<project>/`, and the ones its Lambdas and `gco capacity traffic-dial` write at runtime (the add-on bookkeeping under `/<project>/addons/<region>/`, the traffic dial's state and overrides under `/<project>/traffic-dial/`) are untagged, so the Tagging API cannot see them.
 The inventory therefore lists every parameter under `/<project>/` in every enabled Region: `baseline` refuses an account that still holds one (teardowns from releases before the add-on purge left them behind; confirm nothing deployed reads them, then delete them with `aws ssm delete-parameters`), and `final-inventory` fails while one remains.

@@ -4,8 +4,10 @@ untagged ones 7 days after their push) whose JSON text ECR and CloudFormation
 take; `cli/ecr_lifecycle.py` reads a repository's policy, puts it only on a
 repository without one, and checks every `<project>/` repository of a registry
 page by page, recording a failed repository and going on; `gco stacks deploy`
-checks the regional Regions the image mirror runs in, after the mirror and
-before CDK, and prints ECR errors as warnings; the regional stack gives the
+checks the regional Regions the image mirror runs in once the stack's deploy
+has succeeded (the plain and the strict change-set path, never after a failed
+or cancelled deploy), stops at a cancellation, and prints every error as a
+warning without changing the deploy's result; the regional stack gives the
 copies ECR replication creates the same policy through a repository creation
 template, only in the Regions the global stack's rule copies to.
 
@@ -280,7 +282,13 @@ class TestLifecyclePoliciesOnDeploy:
 
     @pytest.mark.parametrize(
         "stack_name",
-        ["gco-global", "gco-api-gateway", "gco-monitoring", "gco-regional-api-us-east-1"],
+        [
+            "gco-global",
+            "gco-api-gateway",
+            "gco-monitoring",
+            "gco-analytics",
+            "gco-regional-api-us-east-1",
+        ],
     )
     def test_a_stack_without_a_regional_region_checks_nothing(
         self, manager: Any, stack_name: str
@@ -318,8 +326,8 @@ class TestLifecyclePoliciesOnDeploy:
 
         out = capsys.readouterr().out
         assert (
-            "Warning: could not list the ECR repositories in us-east-1 to check their "
-            "lifecycle policies (non-fatal)" in out
+            "Warning: could not check the lifecycle policies of the ECR repositories in "
+            "us-east-1 (non-fatal)" in out
         )
         assert (
             "Warning: could not put the ECR lifecycle policy on gco/denied in us-west-2 "
@@ -327,31 +335,211 @@ class TestLifecyclePoliciesOnDeploy:
         )
         assert registries["us-west-2"].puts == [("gco/app", POLICY_TEXT)]
 
-    def test_deploy_checks_the_policies_after_the_mirror_and_before_cdk(self, manager: Any) -> None:
-        steps: list[Any] = []
-        with (
-            patch.object(manager, "ensure_asset_sources_readable"),
-            patch.object(manager, "_ecr_replication_deploy_preflight", return_value=None),
-            patch.object(manager, "_sync_lambda_sources"),
-            patch.object(manager, "_ensure_lambda_build"),
-            patch.object(manager, "_get_deploy_region", return_value="us-east-1"),
-            patch.object(manager, "ensure_bootstrapped", return_value=True),
-            patch.object(manager, "_check_and_fix_stuck_stack"),
-            patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"),
-            patch.object(
-                manager, "_mirror_images_if_enabled", side_effect=lambda **_: steps.append("mirror")
-            ),
-            patch.object(
-                manager,
-                "_put_missing_lifecycle_policies",
-                side_effect=lambda *args: steps.append(("policies", args)),
-            ),
-            patch.object(manager, "_run_cdk", side_effect=RuntimeError("stop at cdk")),
-            pytest.raises(RuntimeError, match="stop at cdk"),
-        ):
-            manager.deploy(stack_name="gco-us-east-1")
+    def test_an_unexpected_error_is_a_warning_too(
+        self, manager: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The stack is deployed when the check runs, so nothing it raises may escape."""
+        registries = {"us-west-2": FakeRegistry({"gco/app": None})}
 
-        assert steps == ["mirror", ("policies", ("gco-us-east-1", False))]
+        def client(service: str, region_name: str) -> Any:
+            if region_name == "us-east-1":
+                raise KeyError("credential_provider")
+            return registries[region_name]
+
+        with (
+            patch("boto3.client", side_effect=client),
+            patch(
+                "cli.config._load_cdk_json", return_value={"regional": ["us-east-1", "us-west-2"]}
+            ),
+        ):
+            manager._put_missing_lifecycle_policies(None, True)
+
+        assert (
+            "Warning: could not check the lifecycle policies of the ECR repositories in "
+            "us-east-1 (non-fatal): 'credential_provider'" in capsys.readouterr().out
+        )
+        assert registries["us-west-2"].puts == [("gco/app", POLICY_TEXT)]
+
+    def test_a_cancellation_stops_the_check_before_the_next_region(self, manager: Any) -> None:
+        class CancelledAfterAPut(FakeRegistry):
+            def put_lifecycle_policy(self, **kwargs: Any) -> None:
+                super().put_lifecycle_policy(**kwargs)
+                manager._cdk_cancel_event.set()
+
+        first = CancelledAfterAPut({"gco/app": None})
+        second = FakeRegistry({"gco/app": None})
+        with (
+            _ecr_clients({"us-east-1": first, "us-west-2": second}),
+            patch(
+                "cli.config._load_cdk_json", return_value={"regional": ["us-east-1", "us-west-2"]}
+            ),
+        ):
+            manager._put_missing_lifecycle_policies(None, True)
+
+        assert first.puts == [("gco/app", POLICY_TEXT)]
+        assert second.puts == []
+
+    def test_the_check_never_changes_the_deploys_result(
+        self, manager: Any, deploy_steps: list[Any], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The real check after a successful deploy, with ECR failing in an unexpected way."""
+        del manager._put_missing_lifecycle_policies  # the class's own, real here
+        with patch("boto3.client", side_effect=RuntimeError("no ECR today")):
+            assert manager.deploy(stack_name="gco-us-east-1") is True
+        assert deploy_steps == ["mirror", "cdk"]
+        assert (
+            "Warning: could not check the lifecycle policies of the ECR repositories in "
+            "us-east-1 (non-fatal): no ECR today" in capsys.readouterr().out
+        )
+
+
+def _cdk_exits(steps: list[Any], returncode: int) -> Any:
+    """A ``_run_cdk`` stand-in that records ``"cdk"`` and exits with ``returncode``."""
+
+    def run_cdk(*_args: Any, **_kwargs: Any) -> Any:
+        steps.append("cdk")
+        return SimpleNamespace(returncode=returncode)
+
+    return run_cdk
+
+
+@pytest.fixture
+def deploy_steps(manager: Any) -> Iterator[list[Any]]:
+    """Make ``manager.deploy`` run offline; yields the list its steps are recorded in.
+
+    CDK exits 0 and CloudFormation reports ``UPDATE_COMPLETE`` unless a test
+    says otherwise. The lifecycle check is recorded as
+    ``("policies", (stack_name, all_stacks))``.
+    """
+    steps: list[Any] = []
+    manager.ensure_asset_sources_readable = MagicMock()
+    manager._ecr_replication_deploy_preflight = MagicMock(return_value=None)
+    manager._sync_lambda_sources = MagicMock()
+    manager._ensure_lambda_build = MagicMock()
+    manager._get_deploy_region = MagicMock(return_value="us-east-1")
+    manager.ensure_bootstrapped = MagicMock(return_value=True)
+    manager._validate_bootstrap_stack = MagicMock()
+    manager._check_and_fix_stuck_stack = MagicMock()
+    manager._describe_stack_target = MagicMock(return_value=None)
+    manager._preflight_strict_change_set = MagicMock()
+    manager._mirror_images_if_enabled = MagicMock(side_effect=lambda **_: steps.append("mirror"))
+    manager._run_cdk = MagicMock(side_effect=_cdk_exits(steps, 0))
+    manager._get_stack_status = MagicMock(return_value="UPDATE_COMPLETE")
+    manager._get_stack_last_update_time = MagicMock(return_value=None)
+    manager._diagnose_deploy_failure = MagicMock(side_effect=lambda _name: steps.append("diagnose"))
+    manager._put_missing_lifecycle_policies = MagicMock(
+        side_effect=lambda *args: steps.append(("policies", args))
+    )
+    with patch("cli.stacks.deploy._detect_container_runtime", return_value="docker"):
+        yield steps
+
+
+def _strict(stack_name: str = "gco-us-east-1") -> dict[str, Any]:
+    """The arguments of a strict (live-validation) deploy of ``stack_name``."""
+    return {
+        "stack_name": stack_name,
+        "require_approval": False,
+        "allow_bootstrap": False,
+        "bootstrap_stacks": {"us-east-1": {"stack_id": "toolkit", "status": "ok"}},
+        "expected_stack_ids": {stack_name: None},
+        "prepared_change_sets": {stack_name: {}},
+        "authorize_stack": MagicMock(),
+        "strict_deployment_token": "run",
+        "on_change_set_prepared": MagicMock(),
+    }
+
+
+class TestWhenDeployChecksThePolicies:
+    """``deploy`` runs the check once the stack's deploy has succeeded, and only then."""
+
+    def test_a_deploy_checks_them_after_cdk_and_cloudformation_succeeded(
+        self, manager: Any, deploy_steps: list[Any]
+    ) -> None:
+        assert manager.deploy(stack_name="gco-us-east-1") is True
+        assert deploy_steps == ["mirror", "cdk", ("policies", ("gco-us-east-1", False))]
+
+    def test_a_deploy_of_every_stack_checks_them_for_every_regional_region(
+        self, manager: Any, deploy_steps: list[Any]
+    ) -> None:
+        assert manager.deploy(all_stacks=True) is True
+        assert deploy_steps == ["mirror", "cdk", ("policies", (None, True))]
+
+    def test_a_cdk_failure_cloudformation_shows_completed_checks_them(
+        self, manager: Any, deploy_steps: list[Any]
+    ) -> None:
+        """CDK's polling gave up after CloudFormation finished: a success, once reconciled."""
+        manager._run_cdk.side_effect = _cdk_exits(deploy_steps, 1)
+        manager._reconcile_failed_deploy = MagicMock(return_value=True)
+        assert manager.deploy(stack_name="gco-us-east-1") is True
+        assert deploy_steps == ["mirror", "cdk", ("policies", ("gco-us-east-1", False))]
+
+    @pytest.mark.parametrize(
+        ("returncode", "status"),
+        [(1, "UPDATE_ROLLBACK_COMPLETE"), (0, "UPDATE_ROLLBACK_COMPLETE"), (1, "UPDATE_COMPLETE")],
+        ids=["cdk-and-cloudformation-failed", "rolled-back-after-cdk-success", "stale-complete"],
+    )
+    def test_a_failed_deploy_does_not_check_them(
+        self, manager: Any, deploy_steps: list[Any], returncode: int, status: str
+    ) -> None:
+        manager._run_cdk.side_effect = _cdk_exits(deploy_steps, returncode)
+        manager._get_stack_status.return_value = status
+        assert manager.deploy(stack_name="gco-us-east-1") is False
+        assert deploy_steps == ["mirror", "cdk", "diagnose"]
+
+    def test_a_cancelled_deploy_does_not_check_them(
+        self, manager: Any, deploy_steps: list[Any]
+    ) -> None:
+        def cancelled(*_args: Any, **_kwargs: Any) -> Any:
+            manager._cdk_cancel_event.set()
+            return SimpleNamespace(returncode=0)
+
+        manager._run_cdk.side_effect = cancelled
+        with pytest.raises(RuntimeError, match="cancelled before AWS-side reconciliation"):
+            manager.deploy(stack_name="gco-us-east-1")
+        assert deploy_steps == ["mirror"]
+
+    def test_a_strict_deploy_checks_them_after_its_change_set_ran(
+        self, manager: Any, deploy_steps: list[Any]
+    ) -> None:
+        def change_set_ran(**_kwargs: Any) -> bool:
+            deploy_steps.append("change set")
+            return True
+
+        manager._execute_prepared_change_set = MagicMock(side_effect=change_set_ran)
+        assert manager.deploy(**_strict()) is True
+        assert deploy_steps == [
+            "mirror",
+            "cdk",
+            "change set",
+            ("policies", ("gco-us-east-1", False)),
+        ]
+
+    def test_a_strict_deploy_whose_change_set_failed_does_not_check_them(
+        self, manager: Any, deploy_steps: list[Any]
+    ) -> None:
+        manager._execute_prepared_change_set = MagicMock(return_value=False)
+        assert manager.deploy(**_strict()) is False
+        manager._execute_prepared_change_set.side_effect = RuntimeError("change set failed")
+        with pytest.raises(RuntimeError, match="change set failed"):
+            manager.deploy(**_strict())
+        assert deploy_steps == ["mirror", "cdk", "diagnose"] * 2
+
+    @pytest.mark.parametrize("strict", [False, True], ids=["plain", "strict"])
+    def test_the_analytics_route_refresh_checks_after_each_deploy(
+        self, manager: Any, deploy_steps: list[Any], strict: bool
+    ) -> None:
+        """Neither stack has a regional Region, so each check finds nothing to do."""
+        manager._execute_prepared_change_set = MagicMock(return_value=True)
+        kwargs: dict[str, Any] = {"stack_name": "gco-analytics"}
+        if strict:
+            kwargs = _strict("gco-analytics")
+            kwargs["expected_stack_ids"]["gco-api-gateway"] = None
+            kwargs["prepared_change_sets"]["gco-api-gateway"] = {}
+        assert manager.deploy(**kwargs) is True
+        assert [step for step in deploy_steps if isinstance(step, tuple)] == [
+            ("policies", ("gco-analytics", False)),
+            ("policies", ("gco-api-gateway", False)),
+        ]
 
 
 # ─── the regional stack's repository creation template ──────────────────────

@@ -1812,20 +1812,20 @@ Every `<project_name>/*` repository that GCO creates, or that ECR replication co
 ECR does not expire an image that a manifest list still references, so the per-architecture images of a tagged multi-arch image stay as long as its tag.
 The policy is defined once, in `gco/ecr_lifecycle_policy.py`, and reaches the repositories this way:
 
-- `gco images init` puts it on the repository it names, and so do `gco images build` and `push`, which run `init` first.
+- `gco images init` puts it on the repository it creates, and on an existing repository that has no policy; `gco images build` and `push` run `init` first.
 - The image mirror puts it on each repository it creates, and on an existing mirror repository that has no policy.
 - ECR replication copies neither lifecycle policies nor, with GCO's rule, image deletions, so the copies in a destination Region need a policy of their own.
   ECR creates a missing repository there without one unless a [repository creation template](https://docs.aws.amazon.com/AmazonECR/latest/userguide/repository-creation-templates.html) matches the name.
   The regional stack of each Region the rule copies to therefore has an `AWS::ECR::RepositoryCreationTemplate` for `REPLICATION` with the prefix `<project_name>`, which ECR reads as `<project_name>/`.
   It gives each new copy the policy, mutable tags and AES-256 encryption, the settings replication uses without a template, and sets no tags or KMS key, so it needs no IAM role of its own.
-- A template applies only to repositories ECR creates after it exists, so every `gco stacks deploy` of a regional stack also checks each `<project_name>/*` repository in that Region and puts the policy on the ones that have none.
-  The check needs `ecr:DescribeRepositories`, `ecr:GetLifecyclePolicy` and `ecr:PutLifecyclePolicy` in the Region; an ECR error is printed as a warning and does not stop the deploy.
+- A template applies only to repositories ECR creates after it exists, so every successful `gco stacks deploy` of a regional stack also checks each `<project_name>/*` repository in that Region and puts the policy on the ones that have none.
+  The check runs after the stack is deployed, when the template exists, so a copy is either there to be checked or created later with the policy; a deploy that fails or is cancelled skips it, and the next successful deploy checks again.
+  The check needs `ecr:DescribeRepositories`, `ecr:GetLifecyclePolicy` and `ecr:PutLifecyclePolicy` in the Region; an error is printed as a warning and does not change the deploy's result.
 
-A policy that a repository already has is never replaced by a deploy, the mirror or the template.
-`gco images init`, `build` and `push` are the exception: they put the default policy on the repository they name every time, so a policy you set with `gco images lifecycle set` lasts until the next one of them runs.
+A policy that a repository already has is never replaced by `gco images init`, `build` or `push`, a deploy, the mirror or the template, so a policy you set with `gco images lifecycle set` stays until you set another.
 A registry holds one template per prefix, so a template with the prefix `<project_name>` that you created yourself in a regional Region makes the regional stack's deploy fail; delete it, and the stack creates its own.
 A Region that an explicit `destinations` list names but `deployment_regions.regional` does not has no regional stack, so neither the template nor the deploy check reaches the copies there: give them a policy with `aws ecr put-lifecycle-policy`, or create a template in that Region yourself.
-With `images.replication.enabled` set to `false` no regional stack has a template, so copies that a replication rule of your own creates get the policy at the next deploy of their Region.
+With `images.replication.enabled` set to `false` no regional stack has a template, so copies that a replication rule of your own creates get the policy at the next successful deploy of their Region.
 
 ## Enabling Additional Features
 

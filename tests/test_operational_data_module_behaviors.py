@@ -171,11 +171,13 @@ def test_image_init_suppresses_generic_already_exists_client_error() -> None:
         {},
     )
     ecr.create_repository.side_effect = client_error("RepositoryAlreadyExistsException")
+    # The existing repository has no lifecycle policy, so it gets the default one.
+    ecr.get_lifecycle_policy.side_effect = client_error("LifecyclePolicyNotFoundException")
     manager._ecr_client = lambda: ecr
 
     result = manager.init("service")
 
-    assert result["created"] is False
+    assert (result["created"], result["lifecycle_policy"]) == (False, "put")
     ecr.put_lifecycle_policy.assert_called_once()
 
 

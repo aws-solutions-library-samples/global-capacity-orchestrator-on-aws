@@ -4596,6 +4596,88 @@ class TestFinalInventoryReconciliation:
         ctx.persist.assert_called_once()
 
 
+class TestFinalInventoryEcrLifecyclePolicies:
+    """final-inventory, with the real ECR strips and comparison, accepts the default
+    lifecycle policy the run's deploys put on a baselined mirror repository that had
+    none, reports it, and still fails a run that left any other policy there."""
+
+    #: A baselined mirror repository (identity fields left out; they compare as any other).
+    _MIRROR = {
+        "name": "gco-live/dockerhub/volcanosh/vc-scheduler",
+        "created_at": "2026-07-01T00:00:00+00:00",
+        "tag_mutability": "MUTABLE",
+        "lifecycle_policy": None,
+        "tags": {},
+        "images": [{"digest": "sha256:list", "tags": ["v1.15.2"]}],
+    }
+
+    def _final_inventory(self, final_policy: Any) -> SimpleNamespace:
+        ctx = _context(state={"enabled_regions": ["us-east-1"]})
+        ctx.settings.protected_stack_names = ("CDKToolkit",)
+        ctx.checkpoint.baseline = {
+            "protected_stacks": {},
+            "ecr_regions": ["us-east-1"],
+            "ecr_repositories": {"us-east-1": [json.loads(json.dumps(self._MIRROR))]},
+        }
+        final_capture = {
+            "protected_stacks": {},
+            "ecr_regions": ["us-east-1"],
+            "ecr_repositories": {
+                "us-east-1": [
+                    {**json.loads(json.dumps(self._MIRROR)), "lifecycle_policy": final_policy}
+                ]
+            },
+        }
+        project_inventory = {"cloudformation_stacks": {}, "regional": {}, "global_accelerators": []}
+        with (
+            patch_live_validation_helper(
+                "_verify_target_stack_absence",
+                return_value={"all_absent": True, "absent": [], "residual": []},
+            ),
+            patch_live_validation_helper(
+                "_verify_transaction_search_restored",
+                return_value={"regions": {}, "differences": []},
+            ),
+            patch_live_validation_helper("capture_baseline", return_value=final_capture),
+            patch_live_validation_helper(
+                "collect_project_resources", return_value=project_inventory
+            ),
+            patch_live_validation_helper("_strip_baseline_ecr", return_value=project_inventory),
+            patch_live_validation_helper(
+                "_strip_expected_pending_kms", return_value=(project_inventory, [])
+            ),
+            patch.object(
+                actions_final_inventory,
+                "_strip_accepted_efs_automatic_backup_recovery_points",
+                return_value=(project_inventory, []),
+            ),
+            patch_live_validation_helper("project_resources_are_absent", return_value=True),
+        ):
+            actions_final_inventory.action_final_inventory(ctx)
+        return ctx
+
+    def test_the_default_policy_the_run_put_is_accepted_and_reported(self) -> None:
+        from gco.ecr_lifecycle_policy import lifecycle_policy
+
+        ctx = self._final_inventory(lifecycle_policy())
+
+        result = ctx.report.final_inventory
+        assert result["baseline_differences"] == []
+        assert result["accepted_ecr_lifecycle_policies"] == [
+            {"region": "us-east-1", "repository": self._MIRROR["name"]}
+        ]
+        assert (
+            result["protected_and_ecr_inventory"]["ecr_repositories"]["us-east-1"][0][
+                "lifecycle_policy"
+            ]
+            == lifecycle_policy()
+        )
+
+    def test_another_policy_still_fails_the_run(self) -> None:
+        with pytest.raises(RuntimeError, match="Protected stack/ECR baseline changed"):
+            self._final_inventory({"rules": []})
+
+
 class TestCheckpointPersistence:
     def test_checkpoint_round_trip_preserves_object_state(self, tmp_path: Path) -> None:
         from scripts.live_release_validation import models

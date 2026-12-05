@@ -23,7 +23,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `models.py` | Model weight upload, listing, and [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) URI management |
 | `storage.py` | Human-friendly GCO S3 bucket discovery (including each Region's persistent bucket) and incremental download/upload sync |
 | `ecr_replication.py` | Guard around the global stack's ECR replication configuration: refuses deploys and destroys that would delete or overwrite replication rules GCO did not create, and removes only GCO's rule after the global stack is destroyed |
-| `ecr_lifecycle.py` | Puts the project's ECR lifecycle policy (`gco/ecr_lifecycle_policy.py`) on repositories that have none, never replacing one: the image mirror's repositories and, on every regional `gco stacks deploy`, each `<project>/*` repository of the Region |
+| `ecr_lifecycle.py` | Puts the project's ECR lifecycle policy (`gco/ecr_lifecycle_policy.py`) on repositories that have none, never replacing one: the repository `gco images init` (and `build`/`push`) finds, the image mirror's repositories and, after every successful regional `gco stacks deploy`, each `<project>/*` repository of the Region |
 | `status.py` | Fleet-wide status document assembly: independent section gathers, findings, degradation model |
 | `costs.py` | Cost tracking via AWS [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) |
 | `dag.py` | DAG pipeline execution with dependency ordering |

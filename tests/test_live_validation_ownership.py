@@ -52,7 +52,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from gco.ecr_lifecycle_policy import lifecycle_policy
 from scripts.live_release_validation import constants
+from scripts.live_release_validation.inventory import compare_baseline
 from scripts.live_release_validation.ownership import cleanup_role as ownership_cleanup_role
 from scripts.live_release_validation.ownership import dynamodb_streams as ownership_streams
 from scripts.live_release_validation.ownership import ecr as ownership_ecr
@@ -4180,6 +4182,175 @@ class TestStripAcceptedRetainedEcr:
             {"regional": {_REGION: {"ecr_repositories": [_NEW_REPO]}}}, accepted
         )
         assert residual == {"regional": {}}
+
+
+_MIRROR_REPO = f"{_PROJECT}/dockerhub/volcanosh/vc-scheduler"
+#: A lifecycle policy of the operator's own, as the inventory holds it (parsed JSON).
+_OWN_LIFECYCLE_POLICY = {
+    "rules": [
+        {
+            "rulePriority": 1,
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 50},
+            "action": {"type": "expire"},
+        }
+    ]
+}
+
+
+class TestStripAddedDefaultEcrLifecyclePolicies:
+    """A run's regional deploys (and the image mirror) put GCO's default lifecycle policy
+    on each ``<project>/`` repository of the Region that has none. On a repository that
+    predates the run that is the one change final-inventory accepts and reports; every
+    other change stays a baseline difference."""
+
+    @staticmethod
+    def _repository(
+        name: str = _MIRROR_REPO, *, policy: Any = None, **fields: Any
+    ) -> dict[str, Any]:
+        return {
+            **_repository(name, images=[_image("v1.15.2")], tags={}),
+            "tag_mutability": "MUTABLE",
+            "lifecycle_policy": copy.deepcopy(policy),
+            **fields,
+        }
+
+    @staticmethod
+    def _ctx(*repositories: dict[str, Any]) -> Any:
+        ctx = _ctx({})
+        ctx.checkpoint.baseline = {
+            "protected_stacks": {},
+            "ecr_regions": [_REGION],
+            "ecr_repositories": {_REGION: list(repositories)},
+        }
+        return ctx
+
+    @staticmethod
+    def _compare(ctx: Any, *repositories: dict[str, Any]) -> tuple[list[Any], list[Any]]:
+        """Strip, then compare as final-inventory does: (differences, accepted)."""
+        final = {"protected_stacks": {}, "ecr_repositories": {_REGION: list(repositories)}}
+        sanitized, accepted = ownership_ecr._strip_added_default_ecr_lifecycle_policies(ctx, final)
+        return compare_baseline(ctx.checkpoint.baseline, sanitized), accepted
+
+    def test_the_default_policy_on_a_project_repository_without_one_is_accepted(self) -> None:
+        ctx = self._ctx(self._repository(), self._repository(_BASELINE_REPO))
+        final = self._repository(policy=lifecycle_policy())
+
+        differences, accepted = self._compare(ctx, final, self._repository(_BASELINE_REPO))
+
+        assert differences == []
+        assert accepted == [{"region": _REGION, "repository": _MIRROR_REPO}]
+        # The final inventory itself keeps what ECR reported.
+        assert final["lifecycle_policy"] == lifecycle_policy()
+
+    def test_every_project_repository_and_region_is_considered(self) -> None:
+        names = (f"{_PROJECT}/smoketest2", _MIRROR_REPO)
+        ctx = self._ctx(*(self._repository(name) for name in names))
+        ctx.checkpoint.baseline["ecr_repositories"][_OTHER_REGION] = [self._repository()]
+        final = {
+            "ecr_repositories": {
+                _REGION: [self._repository(name, policy=lifecycle_policy()) for name in names],
+                _OTHER_REGION: [self._repository(policy=lifecycle_policy())],
+            }
+        }
+
+        sanitized, accepted = ownership_ecr._strip_added_default_ecr_lifecycle_policies(ctx, final)
+
+        assert compare_baseline(ctx.checkpoint.baseline, sanitized) == []
+        assert accepted == [
+            {"region": _OTHER_REGION, "repository": _MIRROR_REPO},
+            {"region": _REGION, "repository": names[0]},
+            {"region": _REGION, "repository": names[1]},
+        ]
+
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            pytest.param({}, {"policy": _OWN_LIFECYCLE_POLICY}, id="another-policy-put"),
+            pytest.param(
+                {"policy": _OWN_LIFECYCLE_POLICY}, {"policy": lifecycle_policy()}, id="replaced"
+            ),
+            pytest.param({"policy": lifecycle_policy()}, {}, id="removed"),
+            pytest.param({"policy": _OWN_LIFECYCLE_POLICY}, {}, id="own-policy-removed"),
+            pytest.param(
+                {"name": "team-a/app"},
+                {"name": "team-a/app", "policy": lifecycle_policy()},
+                id="outside-the-project-prefix",
+            ),
+            pytest.param(
+                {"name": f"{_PROJECT}-ml/app"},
+                {"name": f"{_PROJECT}-ml/app", "policy": lifecycle_policy()},
+                id="a-longer-project-name",
+            ),
+            pytest.param(
+                {},
+                {"policy": lifecycle_policy(), "tag_mutability": "IMMUTABLE"},
+                id="another-field-changed-too",
+            ),
+            pytest.param(
+                {},
+                {
+                    "policy": lifecycle_policy(),
+                    "images": [_image("v1.15.2"), _image("v1.16.0", digest="sha256:def")],
+                },
+                id="a-tag-added-too",
+            ),
+            pytest.param({}, {"policy": lifecycle_policy(), "images": []}, id="a-tag-expired-too"),
+        ],
+    )
+    def test_any_other_change_is_still_a_difference(
+        self, before: dict[str, Any], after: dict[str, Any]
+    ) -> None:
+        ctx = self._ctx(self._repository(**before))
+
+        differences, _accepted = self._compare(ctx, self._repository(**after))
+
+        assert [(item["category"], item["region"]) for item in differences] == [
+            ("ecr_repositories", _REGION)
+        ]
+
+    def test_only_the_policy_is_restored_and_the_rest_still_compared(self) -> None:
+        ctx = self._ctx(self._repository())
+        changed = self._repository(policy=lifecycle_policy(), tag_mutability="IMMUTABLE")
+
+        (difference,), accepted = self._compare(ctx, changed)
+
+        assert accepted == [{"region": _REGION, "repository": _MIRROR_REPO}]
+        assert difference["after"] == [{**self._repository(), "tag_mutability": "IMMUTABLE"}]
+
+    def test_the_prefix_is_the_runs_project_name(self) -> None:
+        ctx = self._ctx(self._repository())
+        ctx.config.project_name = "acme"
+
+        differences, accepted = self._compare(ctx, self._repository(policy=lifecycle_policy()))
+
+        assert len(differences) == 1
+        assert accepted == []
+
+    def test_a_repository_the_baseline_lacks_or_records_without_a_policy_field_is_not_accepted(
+        self,
+    ) -> None:
+        legacy = self._repository()
+        del legacy["lifecycle_policy"]
+        ctx = self._ctx(legacy)
+
+        differences, accepted = self._compare(
+            ctx,
+            self._repository(policy=lifecycle_policy()),
+            self._repository(f"{_PROJECT}/unexpected", policy=lifecycle_policy()),
+        )
+
+        assert len(differences) == 1
+        assert accepted == []
+
+    def test_malformed_inventory_shapes_are_left_to_the_comparison(self) -> None:
+        ctx = self._ctx(self._repository())
+        ctx.checkpoint.baseline["ecr_repositories"][_OTHER_REGION] = "opaque"
+        final = {"ecr_repositories": {_REGION: ["not-a-dict"], _OTHER_REGION: "opaque"}}
+
+        sanitized, accepted = ownership_ecr._strip_added_default_ecr_lifecycle_policies(ctx, final)
+
+        assert sanitized == final
+        assert accepted == []
 
 
 class TestExpectedEcrImages:

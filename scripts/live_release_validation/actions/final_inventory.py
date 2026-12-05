@@ -24,6 +24,7 @@ from ..ownership.dynamodb_streams import (
 from ..ownership.ebs_volumes import _strip_deleted_volumes
 from ..ownership.ecr import (
     _strip_accepted_retained_ecr,
+    _strip_added_default_ecr_lifecycle_policies,
     _strip_baseline_ecr,
     _strip_expected_retained_ecr,
 )
@@ -48,6 +49,12 @@ from ..ownership.vpc_endpoints import (
 def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
     """Prove cleanup and exact protected-stack/ECR and Transaction Search baseline preservation.
 
+    The ECR comparison accepts, and reports as
+    ``accepted_ecr_lifecycle_policies``, GCO's default lifecycle policy on a
+    baselined ``<project_name>/`` repository that had none: the run's own
+    deploys and image mirror put it there
+    (:func:`_strip_added_default_ecr_lifecycle_policies`).
+
     Transaction Search is account-level state no stack owns, so it gets its
     own comparison: every regional Region's X-Ray destination, GCO resource
     policy, and span log groups must match the baseline again, except a span
@@ -70,6 +77,9 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
     comparison_baseline, accepted_retained_ecr = _strip_expected_retained_ecr(
         ctx,
         final_baseline,
+    )
+    comparison_baseline, accepted_lifecycle_policies = _strip_added_default_ecr_lifecycle_policies(
+        ctx, comparison_baseline
     )
     differences = compare_baseline(ctx.checkpoint.baseline, comparison_baseline)
     project_inventory = collect_project_resources(
@@ -123,6 +133,7 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
         "protected_and_ecr_inventory": final_baseline,
         "comparison_inventory": comparison_baseline,
         "accepted_retained_ecr": accepted_retained_ecr,
+        "accepted_ecr_lifecycle_policies": accepted_lifecycle_policies,
         "project_resources": project_inventory,
         "accepted_pending_kms_keys": accepted_pending_kms,
         "accepted_efs_automatic_backup_recovery_points": accepted_efs_backups,
