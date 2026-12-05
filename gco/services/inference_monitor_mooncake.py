@@ -61,7 +61,7 @@ _MODEL_CONTAINER = "inference"
 # without offload, so the monitor renders no cold tier at all.
 MOONCAKE_COLD_TIER_UNSUPPORTED = (
     "the cold tier is deprecated and has no effect: the Mooncake store vLLM embeds "
-    "in the role pods has no S3 tier, so nothing reads or writes the regional bucket"
+    "in the role pods has no S3 tier, so no KV is read from or written to S3"
 )
 
 
