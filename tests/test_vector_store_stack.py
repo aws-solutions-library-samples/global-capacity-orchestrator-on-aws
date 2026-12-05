@@ -10,7 +10,9 @@ deadlocks CFN's GlobalTable replica removal into an endless
 `ResourceInUseException` retry, caught live 2026-08-14 as a 2.5h wedge ending
 in `DELETE_FAILED`; `RemovalPolicy.DESTROY` is pinned alongside it because
 deleting the table is what removes the index), table-scoped index role,
-SSM/backup wiring, and the ingest pipeline (prefix-filtered OBJECT_CREATED
+SSM wiring (the names, and the corpus prefix, embedding model and width
+`gco vector` reads, the values the ingest Lambda runs with), backup wiring,
+and the ingest pipeline (prefix-filtered OBJECT_CREATED
 notification, 5min/512MB function with async DLQ and env contract, write-only
 role with no read-path actions). GCORegionalStack: the `{{VECTOR_STORE_*}}`
 ConfigMap replacements as synth-time literals and the workload read grant on
@@ -80,11 +82,51 @@ class _ExplicitReplicasConfig(_EnabledConfig):
         return {**config, "replica_regions": ["eu-west-1", "us-east-2"]}
 
 
+class _CustomSettingsConfig(_EnabledConfig):
+    """Enabled variant with a corpus prefix, model and width other than the defaults."""
+
+    def get_vector_store_config(self):
+        config = super().get_vector_store_config()
+        return {
+            **config,
+            "corpus_prefix": "team-docs/",
+            "embedding_model_id": "amazon.titan-embed-text-v1",
+            "dimensions": 1536,
+        }
+
+
 def _synth(cfg, *, env=_ENV):
     app = cdk.App()
     kwargs = {"env": env} if env is not None else {}
     stack = GCOGlobalStack(app, "id", config=cfg, **kwargs)
     return assertions.Template.from_stack(stack)
+
+
+#: The SSM names, after the project, of the settings ``gco vector`` reads.
+_SETTING_SUFFIXES = (
+    "vector-store-corpus-prefix",
+    "vector-store-embedding-model-id",
+    "vector-store-dimensions",
+)
+
+
+def _published_settings(template):
+    """The value of every published SSM parameter that holds a vector-store setting."""
+    return {
+        res["Properties"]["Name"]: res["Properties"]["Value"]
+        for res in template.find_resources("AWS::SSM::Parameter").values()
+        if str(res["Properties"].get("Name", "")).rsplit("/", 1)[-1] in _SETTING_SUFFIXES
+    }
+
+
+def _ingest_environment(template):
+    """The ingest Lambda's environment variables."""
+    (function,) = [
+        res
+        for res in template.find_resources("AWS::Lambda::Function").values()
+        if "Vector-store ingest" in str(res.get("Properties", {}).get("Description", ""))
+    ]
+    return function["Properties"]["Environment"]["Variables"]
 
 
 def _store_tables(template):
@@ -320,6 +362,38 @@ class TestVectorStoreEnabled:
             value for name, value in names.items() if name.endswith("/vector-store-index-name")
         ]
         assert index_values == ["corpus-embedding-index"]
+
+    def test_ssm_parameters_publish_the_settings_gco_vector_reads(self):
+        # cli/vector_store.py reads these three names; with the shipped
+        # defaults they hold the defaults.
+        settings = _published_settings(_synth(_EnabledConfig()))
+
+        assert settings == {
+            "/gco-test/vector-store-corpus-prefix": "vector-corpus/",
+            "/gco-test/vector-store-embedding-model-id": "amazon.titan-embed-text-v2:0",
+            "/gco-test/vector-store-dimensions": "1024",
+        }
+
+    def test_published_settings_are_the_ones_the_ingest_lambda_runs_with(self):
+        # One deploy writes both, so the CLI's upload prefix and query model
+        # and width cannot drift from the Lambda's.
+        template = _synth(_CustomSettingsConfig())
+        settings = _published_settings(template)
+        env = _ingest_environment(template)
+        (notification,) = template.find_resources("Custom::S3BucketNotifications").values()
+        (lambda_config,) = notification["Properties"]["NotificationConfiguration"][
+            "LambdaFunctionConfigurations"
+        ]
+
+        prefix = settings["/gco-test/vector-store-corpus-prefix"]
+        assert lambda_config["Filter"]["Key"]["FilterRules"] == [
+            {"Name": "prefix", "Value": prefix}
+        ]
+        assert env["CORPUS_PREFIX"] == prefix == "team-docs/"
+        model_id = settings["/gco-test/vector-store-embedding-model-id"]
+        assert env["EMBEDDING_MODEL_ID"] == model_id == "amazon.titan-embed-text-v1"
+        width = settings["/gco-test/vector-store-dimensions"]
+        assert env["EMBEDDING_DIMENSIONS"] == width == "1536"
 
     def test_table_joins_the_backup_plan_selection(self):
         template = _synth(_EnabledConfig())

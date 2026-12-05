@@ -7,12 +7,18 @@ another before any call, `--top-k` as a usage error), status describe walk
 (defensive vector-index key scan), ingest
 upload/suffix-refusal/duplicate-file-name refusal (case-sensitive
 keys)/`--wait` polling with real pagination cursors, cached SSM resolution with
-the ParameterNotFound hint; the deployment target against moto (a non-`gco`
-cdk.json project found in its global Region while `AWS_REGION` names another,
-`--region` retargeting only the data client,
+the ParameterNotFound hint; the deployed settings (uploads under the corpus
+prefix the global stack publishes, queries embedded with its model at its
+width, each read once by the operation that needs it, the defaults with a
+warning for a global stack that publishes none or a parameter the caller may not
+read, other SSM failures and a width that is not a positive integer refused,
+nothing uploaded without a deployed store); the deployment target against moto
+(a non-`gco` cdk.json project found in its global Region while `AWS_REGION`
+names another, `--region` retargeting only the data client,
 `GCO_PROJECT_NAME`/`GCO_GLOBAL_REGION` and the
 `DYNAMODB_REGION`/`GLOBAL_REGION` precedence, the hint naming the project's
-global stack, the library's environment-only fallback); the click veneer via
+global stack, the library's environment-only fallback, `gco vector ingest` and
+`search` following the deployed prefix, model and width); the click veneer via
 CliRunner (option forwarding, envelopes, exit codes); the
 client-defaults-vs-`cdk.json` `vector_store` block agreement; and the
 cross-implementation Titan embedding contract pinning the CLI, the ingest
@@ -29,6 +35,7 @@ import functools
 import hashlib
 import io
 import json
+import logging
 import re
 import subprocess
 from pathlib import Path
@@ -67,11 +74,14 @@ class _FakeBedrock:
     def __init__(self, dims=_DIMS):
         self.dims = dims
         self.bodies = []
+        self.model_ids = []
 
     def invoke_model(self, modelId, body, contentType, accept):
+        self.model_ids.append(modelId)
         self.bodies.append(json.loads(body))
         digest = hashlib.sha256(self.bodies[-1]["inputText"].encode()).digest()
-        vector = [digest[i] / 255.0 for i in range(self.dims)]
+        # The 32 digest bytes repeat for a width above 32.
+        vector = [digest[i % len(digest)] / 255.0 for i in range(self.dims)]
         return {"body": io.BytesIO(json.dumps({"embedding": vector}).encode())}
 
 
@@ -111,12 +121,14 @@ class _FakeS3:
 
 
 def _client(**kwargs):
-    """A client with names injected so SSM is never consulted."""
+    """A client with names and settings injected so SSM is never consulted."""
     defaults = {
         "table_name": "gco-vector-store",
         "index_name": "corpus-embedding-index",
         "bucket_name": "shared-bucket",
         "dimensions": _DIMS,
+        "embedding_model_id": _MODEL,
+        "corpus_prefix": DEFAULT_CORPUS_PREFIX,
     }
     defaults.update(kwargs)
     client = VectorStoreClient(**defaults)
@@ -317,7 +329,8 @@ class TestIngest:
     def test_refuses_two_files_with_one_name_before_any_upload(self, tmp_path):
         # The object key is the corpus prefix plus the file name, so both
         # files would land on vector-corpus/README.md and the second upload
-        # would silently replace the first document.
+        # would silently replace the first document. The message names no
+        # prefix: the check runs before the client reads the deployed one.
         first = tmp_path / "team-a" / "README.md"
         second = tmp_path / "team-b" / "README.md"
         for path, body in ((first, "runbook A"), (second, "runbook B")):
@@ -327,7 +340,7 @@ class TestIngest:
         store._s3_client = _FakeS3()
 
         with pytest.raises(
-            VectorStoreError, match=re.escape("vector-corpus/README.md")
+            VectorStoreError, match=re.escape("as README.md under the corpus prefix")
         ) as exc_info:
             store.ingest([first, second])
 
@@ -496,7 +509,7 @@ class TestSsmResolution:
             return f"resolved-{name.rsplit('/', 1)[-1]}"
 
         monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _resolver)
-        store = VectorStoreClient(dimensions=_DIMS)
+        store = VectorStoreClient(dimensions=_DIMS, embedding_model_id=_MODEL)
         store._bedrock_client = _FakeBedrock()
         store._dynamodb_client = _FakeDynamo()
 
@@ -507,6 +520,268 @@ class TestSsmResolution:
         assert store._dynamodb_client.search_requests[0]["TableName"] == (
             "resolved-vector-store-table-name"
         )
+
+
+#: The names a deployment with the vector store publishes (the cluster-shared
+#: bucket's are there with or without it), by parameter name after the project.
+_DEPLOYED_NAMES = {
+    "vector-store-table-name": "gco-vector-store",
+    "vector-store-index-name": "corpus-embedding-index",
+    "cluster-shared-bucket/name": "shared-bucket",
+    "cluster-shared-bucket/region": "us-east-2",
+}
+
+
+def _fake_ssm(monkeypatch, values, *, errors=None):
+    """Answer ``get_ssm_parameter`` from ``values``, else ParameterNotFound.
+
+    ``values`` and ``errors`` are keyed by the parameter name after the
+    project. Returns the list of names read, in order.
+    """
+    reads = []
+
+    def _get(name, *, region=None):
+        reads.append(name)
+        suffix = name.split("/", 2)[2]
+        if errors and suffix in errors:
+            raise errors[suffix]
+        if suffix in values:
+            return values[suffix]
+        raise client_error("ParameterNotFound")
+
+    monkeypatch.setattr("gco.services.aws_ssm.get_ssm_parameter", _get)
+    return reads
+
+
+class TestDeployedSettings:
+    """The corpus prefix, model and width come from what the global stack publishes.
+
+    The ingest Lambda watches the deployed ``vector_store.corpus_prefix`` and
+    embeds with the deployed model and width; the client used to upload under
+    ``vector-corpus/`` and embed queries with the default model at 1024 whatever
+    the deployment said.
+    """
+
+    def test_ingest_uploads_and_waits_under_the_published_prefix(self, monkeypatch, tmp_path):
+        reads = _fake_ssm(
+            monkeypatch, {**_DEPLOYED_NAMES, "vector-store-corpus-prefix": "team-docs/"}
+        )
+        doc = tmp_path / "guide.md"
+        doc.write_text("# Guide\n\nBody.")
+        store = VectorStoreClient()
+        store._s3_client = _FakeS3()
+        store._dynamodb_client = _FakeDynamo(scan_pages=[{"Count": 2}])
+
+        summary = store.ingest([doc], wait_timeout_seconds=60)
+
+        assert summary["uploaded"] == ["team-docs/guide.md"]
+        assert summary["chunks_by_source"] == {"team-docs/guide.md": 2}
+        assert [key for _bucket, key, _body in store._s3_client.puts] == ["team-docs/guide.md"]
+        (scan,) = store._dynamodb_client.scan_requests
+        assert scan["ExpressionAttributeValues"] == {":source": {"S": "team-docs/guide.md"}}
+        # The table name first (no store, no upload), each name read once.
+        assert reads == [
+            "/gco/vector-store-table-name",
+            "/gco/vector-store-corpus-prefix",
+            "/gco/cluster-shared-bucket/name",
+            "/gco/cluster-shared-bucket/region",
+        ]
+
+    @pytest.mark.parametrize(
+        ("model_id", "width", "body"),
+        [
+            # Titan V2 takes the width in the request ...
+            ("amazon.titan-embed-text-v2:0", 512, {"inputText": "q", "dimensions": 512}),
+            # ... V1 has one width, 1536, and gets the bare body.
+            ("amazon.titan-embed-text-v1", 1536, {"inputText": "q"}),
+        ],
+    )
+    def test_search_embeds_with_the_published_model_and_width(
+        self, monkeypatch, model_id, width, body
+    ):
+        reads = _fake_ssm(
+            monkeypatch,
+            {
+                **_DEPLOYED_NAMES,
+                "vector-store-embedding-model-id": model_id,
+                "vector-store-dimensions": str(width),
+            },
+        )
+        store = VectorStoreClient()
+        store._bedrock_client = _FakeBedrock(dims=width)
+        store._dynamodb_client = _FakeDynamo()
+
+        store.search("q")
+        store.search("q")
+
+        assert store._bedrock_client.model_ids == [model_id, model_id]
+        assert store._bedrock_client.bodies == [body, body]
+        assert len(store._dynamodb_client.search_requests[0]["SearchVector"]) == width
+        # After the names, once per client, and never the upload prefix.
+        assert reads == [
+            "/gco/vector-store-table-name",
+            "/gco/vector-store-index-name",
+            "/gco/vector-store-embedding-model-id",
+            "/gco/vector-store-dimensions",
+        ]
+
+    def test_status_reads_no_setting(self, monkeypatch):
+        reads = _fake_ssm(monkeypatch, _DEPLOYED_NAMES)
+        store = VectorStoreClient()
+        store._dynamodb_client = _FakeDynamo(
+            describe={"TableStatus": "ACTIVE", "ItemCount": 0, "Replicas": []}
+        )
+
+        store.status()
+
+        assert reads == ["/gco/vector-store-table-name", "/gco/vector-store-index-name"]
+
+    def test_given_settings_are_not_read(self, monkeypatch, tmp_path):
+        reads = _fake_ssm(monkeypatch, _DEPLOYED_NAMES)
+        doc = tmp_path / "a.md"
+        doc.write_text("text")
+        store = VectorStoreClient(
+            embedding_model_id=_MODEL, dimensions=_DIMS, corpus_prefix="given/"
+        )
+        store._s3_client = _FakeS3()
+        store._bedrock_client = _FakeBedrock()
+        store._dynamodb_client = _FakeDynamo()
+
+        assert store.ingest([doc])["uploaded"] == ["given/a.md"]
+        store.search("q")
+
+        assert not [name for name in reads if "corpus-prefix" in name or "embedding" in name]
+        assert "/gco/vector-store-dimensions" not in reads
+
+    def test_a_global_stack_that_publishes_no_settings_gets_the_defaults(
+        self, monkeypatch, tmp_path, caplog
+    ):
+        # A global stack deployed by an earlier release publishes the names only.
+        _fake_ssm(monkeypatch, _DEPLOYED_NAMES)
+        doc = tmp_path / "a.md"
+        doc.write_text("text")
+        store = VectorStoreClient()
+        store._s3_client = _FakeS3()
+        store._bedrock_client = _FakeBedrock(dims=DEFAULT_DIMENSIONS)
+        store._dynamodb_client = _FakeDynamo()
+
+        with caplog.at_level(logging.WARNING, logger="cli.vector_store"):
+            summary = store.ingest([doc])
+            store.search("q")
+            store.search("q")
+
+        assert summary["uploaded"] == [f"{DEFAULT_CORPUS_PREFIX}a.md"]
+        assert store._bedrock_client.model_ids == [DEFAULT_EMBEDDING_MODEL_ID] * 2
+        assert store._bedrock_client.bodies[0]["dimensions"] == DEFAULT_DIMENSIONS
+        # One warning per setting, naming its parameter, not one per call.
+        warnings = [record.getMessage() for record in caplog.records]
+        assert len(warnings) == 3
+        for suffix, default in (
+            ("corpus-prefix", DEFAULT_CORPUS_PREFIX),
+            ("embedding-model-id", DEFAULT_EMBEDDING_MODEL_ID),
+            ("dimensions", str(DEFAULT_DIMENSIONS)),
+        ):
+            assert any(
+                f"/gco/vector-store-{suffix} not found" in warning and repr(default) in warning
+                for warning in warnings
+            ), warnings
+
+    @pytest.mark.parametrize("code", ["AccessDeniedException", "NotAuthorized"])
+    def test_a_setting_the_caller_may_not_read_gets_the_default(
+        self, monkeypatch, tmp_path, caplog, code
+    ):
+        # An IAM policy written for an earlier release allows the names only.
+        _fake_ssm(
+            monkeypatch,
+            {**_DEPLOYED_NAMES, "vector-store-corpus-prefix": "team-docs/"},
+            errors={"vector-store-corpus-prefix": client_error(code)},
+        )
+        doc = tmp_path / "a.md"
+        doc.write_text("text")
+        store = VectorStoreClient()
+        store._s3_client = _FakeS3()
+
+        with caplog.at_level(logging.WARNING, logger="cli.vector_store"):
+            summary = store.ingest([doc])
+
+        assert summary["uploaded"] == [f"{DEFAULT_CORPUS_PREFIX}a.md"]
+        (warning,) = [record.getMessage() for record in caplog.records]
+        assert f"Not allowed to read SSM parameter /gco/vector-store-corpus-prefix ({code})" in (
+            warning
+        )
+        assert "ssm:GetParameter" in warning
+
+    @pytest.mark.parametrize(
+        ("error", "exception", "message"),
+        [
+            (
+                client_error("ThrottlingException"),
+                VectorStoreError,
+                "SSM lookup for /gco/vector-store-corpus-prefix failed",
+            ),
+            (
+                EndpointConnectionError(endpoint_url="https://ssm.example.invalid"),
+                VectorStoreUnavailableError,
+                "SSM unreachable resolving /gco/vector-store-corpus-prefix",
+            ),
+        ],
+    )
+    def test_other_failures_reading_a_setting_stop_before_any_upload(
+        self, monkeypatch, tmp_path, error, exception, message
+    ):
+        _fake_ssm(monkeypatch, _DEPLOYED_NAMES, errors={"vector-store-corpus-prefix": error})
+        doc = tmp_path / "a.md"
+        doc.write_text("text")
+        store = VectorStoreClient()
+        store._s3_client = _FakeS3()
+
+        with pytest.raises(exception, match=re.escape(message)) as exc_info:
+            store.ingest([doc])
+
+        assert isinstance(exc_info.value, VectorStoreUnavailableError) is (
+            exception is VectorStoreUnavailableError
+        )
+        assert store._s3_client.puts == []
+
+    @pytest.mark.parametrize("raw", ["wide", "0", "-8"])
+    def test_a_published_width_that_is_not_a_positive_integer_is_refused(self, monkeypatch, raw):
+        _fake_ssm(monkeypatch, {**_DEPLOYED_NAMES, "vector-store-dimensions": raw})
+        store = VectorStoreClient(embedding_model_id=_MODEL)
+        store._bedrock_client = _FakeBedrock()
+        store._dynamodb_client = _FakeDynamo()
+
+        with pytest.raises(
+            VectorStoreError,
+            match=re.escape(
+                f"SSM parameter /gco/vector-store-dimensions holds {raw!r}, not a positive integer"
+            ),
+        ):
+            store.search("q")
+
+        assert store._bedrock_client.bodies == []
+        assert store._dynamodb_client.search_requests == []
+
+    def test_ingest_without_a_deployed_store_uploads_nothing(self, monkeypatch, tmp_path):
+        # The cluster-shared bucket is always on; the vector store is not.
+        reads = _fake_ssm(
+            monkeypatch,
+            {
+                "cluster-shared-bucket/name": "shared-bucket",
+                "cluster-shared-bucket/region": "us-east-2",
+            },
+        )
+        doc = tmp_path / "a.md"
+        doc.write_text("text")
+        store = VectorStoreClient()
+        store._s3_client = _FakeS3()
+
+        with pytest.raises(
+            VectorStoreUnavailableError, match=re.escape("/gco/vector-store-table-name not found")
+        ):
+            store.ingest([doc])
+
+        assert store._s3_client.puts == []
+        assert reads == ["/gco/vector-store-table-name"]
 
 
 _ACME_CDK = {
@@ -523,11 +798,15 @@ _ACME_CDK = {
 }
 
 
-def _vector_store(region="us-east-2", *, project="acme", items=0, parameters=True):
+def _vector_store(region="us-east-2", *, project="acme", items=0, parameters=True, settings=None):
     """Create what a global stack creates for the vector store in ``region``.
 
     ``parameters=False`` creates only the table, the shape of a replica
     Region: the global stack publishes the SSM names in its own Region.
+    ``settings`` maps ``corpus-prefix``, ``embedding-model-id`` or
+    ``dimensions`` to the value published as ``/<project>/vector-store-<key>``;
+    without it the parameters are those of a global stack deployed by an
+    earlier release, the names only.
     """
     table_name = f"{project}-vector-store"
     if parameters:
@@ -540,6 +819,10 @@ def _vector_store(region="us-east-2", *, project="acme", items=0, parameters=Tru
             Value="corpus-embedding-index",
             Type="String",
         )
+        for key, value in (settings or {}).items():
+            ssm.put_parameter(
+                Name=f"/{project}/vector-store-{key}", Value=str(value), Type="String"
+            )
     dynamodb = boto3.client("dynamodb", region_name=region)
     dynamodb.create_table(
         TableName=table_name,
@@ -549,6 +832,25 @@ def _vector_store(region="us-east-2", *, project="acme", items=0, parameters=Tru
     )
     for index in range(items):
         dynamodb.put_item(TableName=table_name, Item={"doc_id": {"S": f"chunk#{index:04d}"}})
+
+
+def _cluster_shared_bucket(region="us-east-2", *, project="acme"):
+    """Create the always-on cluster-shared bucket and its SSM names; return its name."""
+    bucket = f"{project}-global-clustersharedbucket"
+    boto3.client("s3", region_name=region).create_bucket(
+        Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": region}
+    )
+    ssm = boto3.client("ssm", region_name=region)
+    for suffix, value in (("name", bucket), ("region", region)):
+        ssm.put_parameter(
+            Name=f"/{project}/cluster-shared-bucket/{suffix}", Value=value, Type="String"
+        )
+    return bucket
+
+
+def _object_keys(bucket, region="us-east-2"):
+    listing = boto3.client("s3", region_name=region).list_objects_v2(Bucket=bucket)
+    return [entry["Key"] for entry in listing.get("Contents", [])]
 
 
 class TestDeploymentTarget:
@@ -667,6 +969,68 @@ class TestDeploymentTarget:
         status = VectorStoreClient(project_name="acme", global_region="us-east-2").status()
 
         assert (status["table_name"], status["region"]) == ("acme-vector-store", "us-east-2")
+
+    def test_ingest_uploads_under_the_deployed_corpus_prefix(self, acme_root):
+        # acme's ingest Lambda watches acme-docs/, the corpus_prefix its global
+        # stack was deployed with; the CLI used to upload under vector-corpus/,
+        # where nothing ingests.
+        _vector_store(settings={"corpus-prefix": "acme-docs/"})
+        bucket = _cluster_shared_bucket()
+        doc = acme_root / "notes.md"
+        doc.write_text("# Notes\n\nA paragraph.", encoding="utf-8")
+
+        result = CliRunner().invoke(cli, ["vector", "ingest", str(doc)])
+
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == {"bucket": bucket, "uploaded": ["acme-docs/notes.md"]}
+        assert _object_keys(bucket) == ["acme-docs/notes.md"]
+
+    def test_search_embeds_with_the_deployed_model_and_width(self, acme_root, monkeypatch):
+        # Titan V1 answers 1536 values and takes no width in the request: the
+        # default model or 1024 would fail the client's width check.
+        _vector_store(
+            settings={"embedding-model-id": "amazon.titan-embed-text-v1", "dimensions": 1536}
+        )
+        bedrock = _FakeBedrock(dims=1536)
+        dynamo = _FakeDynamo()
+        monkeypatch.setattr(VectorStoreClient, "_get_bedrock_client", lambda self: bedrock)
+        monkeypatch.setattr(VectorStoreClient, "_get_dynamodb_client", lambda self: dynamo)
+
+        result = CliRunner().invoke(cli, ["vector", "search", "capacity blocks"])
+
+        assert result.exit_code == 0, result.output
+        assert bedrock.model_ids == ["amazon.titan-embed-text-v1"]
+        assert bedrock.bodies == [{"inputText": "capacity blocks"}]
+        (request,) = dynamo.search_requests
+        assert request["TableName"] == "acme-vector-store"
+        assert len(request["SearchVector"]) == 1536
+
+    def test_a_global_stack_without_the_settings_gets_the_defaults_and_a_warning(self, acme_root):
+        _vector_store()  # the names only, as an earlier release publishes them
+        bucket = _cluster_shared_bucket()
+        doc = acme_root / "notes.md"
+        doc.write_text("text", encoding="utf-8")
+
+        result = CliRunner().invoke(cli, ["vector", "ingest", str(doc)])
+
+        assert result.exit_code == 0, result.output
+        assert _object_keys(bucket) == [f"{DEFAULT_CORPUS_PREFIX}notes.md"]
+        assert "/acme/vector-store-corpus-prefix not found" in result.stderr
+        assert "Deploy the global stack" in result.stderr
+
+    def test_ingest_without_a_vector_store_uploads_nothing(self, acme_root):
+        # The cluster-shared bucket is always on; with no vector store nothing
+        # would ever ingest the files.
+        bucket = _cluster_shared_bucket()
+        doc = acme_root / "notes.md"
+        doc.write_text("text", encoding="utf-8")
+
+        result = CliRunner().invoke(cli, ["vector", "ingest", str(doc)])
+
+        assert result.exit_code == 1
+        assert "/acme/vector-store-table-name not found" in result.stderr
+        assert "'gco stacks deploy acme-global'" in result.stderr
+        assert _object_keys(bucket) == []
 
 
 class TestDefaultsAgreeWithCdkJson:
@@ -896,6 +1260,9 @@ class TestVectorCommands:
         )
 
         assert result.exit_code == 0, result.output
+        # The deployment's identity only: the client reads the corpus prefix,
+        # model and width that deployment publishes, not this checkout's.
+        assert set(captured["init"]) == {"project_name", "global_region", "query_region"}
         assert captured["init"]["query_region"] == "us-east-1"
         assert captured["search"] == ("how do capacity blocks work", 2, "vector-corpus/a.md")
         assert "0.125" in result.output
@@ -992,7 +1359,10 @@ class TestVectorCommands:
         assert result.exit_code == 1
         envelope = json.loads(result.stderr.strip().splitlines()[-1])
         assert envelope["code"] == "vector_ingest_failed"
-        assert "would both upload to vector-corpus/notes.txt" in envelope["details"]["message"]
+        assert (
+            "would both upload as notes.txt under the corpus prefix"
+            in (envelope["details"]["message"])
+        )
 
     def test_ingest_wait_flag_blocks_and_a_timeout_fails(self, tmp_path, monkeypatch):
         doc = tmp_path / "a.md"

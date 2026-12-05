@@ -277,7 +277,7 @@ Avoid them for your own objects:
 | Prefix | Written by | Purpose | How long objects stay |
 |--------|------------|---------|-----------------------|
 | `mlflow-artifacts/<region>/` | Each Region's [MLflow](MONITORING.md#mlflow-experiment-tracking) tracking server, while `cluster_observability.mlflow.enabled` is on | Run artifacts the server stores for its clients. | No lifecycle rule expires them: they stay until someone deletes them, also after MLflow is turned off. |
-| `vector-corpus/` | [`gco vector ingest`](CLI.md#vector-commands), while `vector_store.enabled` is on | Documents the vector-store ingest Lambda chunks and embeds; the Lambda reads `vector_store.corpus_prefix`, whose default this is. | No lifecycle rule expires them: they stay until someone deletes them. |
+| `vector-corpus/` | [`gco vector ingest`](CLI.md#vector-commands), while `vector_store.enabled` is on | Documents the vector-store ingest Lambda chunks and embeds. This is the default `vector_store.corpus_prefix`: with another value the Lambda watches, and `gco vector ingest` uploads under, that prefix instead, while `gco storage s3-inventory` still reports `vector-corpus/`. | No lifecycle rule expires them: they stay until someone deletes them. |
 
 `gco storage s3-inventory` reports these prefixes as the bucket's
 `reserved_prefixes`. The example jobs above write under `uploads/` and

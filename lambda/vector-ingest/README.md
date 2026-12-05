@@ -42,7 +42,10 @@ packaged via `Code.from_asset("lambda/vector-ingest")`.
 
 Uploading the corpus is a plain S3 write - `gco vector ingest` wraps it,
 but `aws s3 cp docs/ s3://<cluster-shared-bucket>/vector-corpus/ --recursive`
-works identically.
+works identically (with the default prefix; use yours when
+`vector_store.corpus_prefix` sets another). `gco vector ingest` uploads under
+the prefix the stack publishes for it (see [Configuration](#configuration)),
+so it follows a prefix you configure.
 
 ## Supported formats and chunking
 
@@ -137,6 +140,14 @@ to configure on the function directly. All knobs live under the
 | `EMBEDDING_MODEL_ID` | `vector_store.embedding_model_id` (default `amazon.titan-embed-text-v2:0`) |
 | `EMBEDDING_DIMENSIONS` | `vector_store.dimensions` (default 1024) |
 | `CORPUS_PREFIX` | `vector_store.corpus_prefix` (default `vector-corpus/`) |
+
+The same deploy publishes the last three values as SSM parameters in the
+global region, next to the table and index names:
+`/{project}/vector-store-corpus-prefix`,
+`/{project}/vector-store-embedding-model-id` and
+`/{project}/vector-store-dimensions`. `gco vector` reads them, so
+`gco vector ingest` uploads under the prefix this function watches and
+`gco vector search` embeds queries with this function's model at its width.
 
 The `dimensions` request key is sent only to model families known to
 accept it (Titan Text Embeddings V2); other families get the bare

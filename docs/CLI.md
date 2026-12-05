@@ -10033,6 +10033,10 @@ precedence over the configured Region. `AWS_REGION` and the profile Region
 only choose where `gco vector search` calls Bedrock to embed the query
 (after `DYNAMODB_REGION` and `GLOBAL_REGION`).
 
+The global stack also publishes, next to the names, the `vector_store` settings its ingest Lambda runs with: `/{project_name}/vector-store-corpus-prefix`, `/{project_name}/vector-store-embedding-model-id` and `/{project_name}/vector-store-dimensions`.
+`gco vector ingest` uploads under that prefix, and `gco vector search` embeds the query with that model at that width, whatever the `vector_store` block of your checkout's `cdk.json` says: a changed setting reaches the commands when the global stack is deployed.
+A global stack deployed by an earlier release publishes none of the three; for a missing one, or one your credentials may not read (`ssm:GetParameter`), the command uses the default (`vector-corpus/`, `amazon.titan-embed-text-v2:0`, 1024) and prints a warning that names the parameter.
+
 Corpus lifecycle notes: `gco vector ingest` uploads each file to the corpus
 prefix plus its file name (the directory is dropped), so ingesting a name
 that is already in the corpus replaces that document, and two files with
@@ -10111,6 +10115,9 @@ an object put under the prefix some other way) never becomes searchable, so
 `too_large`), and the S3 event ends up in its dead-letter queue. See [Configure the Vector
 Store](CUSTOMIZATION.md#configure-the-vector-store) for every limit.
 
+The files upload under the corpus prefix the global stack publishes (see [Vector Commands](#vector-commands)), the prefix the ingest Lambda watches.
+On a deployment without the vector store nothing watches the bucket, so the command uploads nothing and exits 1 with the same hint as `gco vector status`.
+
 ```bash
 gco vector ingest docs/RUNBOOKS.md operations-notes.txt
 gco vector ingest --demo --wait     # seed with the checkout's docs/*.md
@@ -10135,8 +10142,9 @@ gco vector ingest [OPTIONS] [FILES]...
 #### `gco vector search`
 
 Search the corpus for chunks similar to QUERY. The query is embedded with
-the corpus's own model at the index width (both one-way doors), and a
-lower score is closer under the default COSINE distance.
+the corpus's own model at the index width (both one-way doors), as the
+global stack publishes them, and a lower score is closer under the default
+COSINE distance.
 
 ```bash
 gco vector search "how do capacity blocks work"

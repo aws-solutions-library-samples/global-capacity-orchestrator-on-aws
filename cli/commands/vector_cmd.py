@@ -71,7 +71,10 @@ def _build_client(query_region: str | None = None) -> Any:
     The project name and global Region come from the CLI configuration, so
     ``gco vector`` reads the deployment every other command addresses: the
     SSM names the global stack publishes in its own Region, and that
-    Region's table unless ``query_region`` names a replica.
+    Region's table unless ``query_region`` names a replica. The corpus
+    prefix, embedding model and width are not passed: the client reads the
+    values that deployment's global stack publishes next to the names, the
+    ones its ingest Lambda runs with, rather than this checkout's cdk.json.
     """
     from ..vector_store import VectorStoreClient
 
@@ -96,7 +99,9 @@ def vector() -> None:
 
     The commands read the deployment the CLI configuration names: the
     project_name and deployment_regions.global of cdk.json (or the config
-    file, GCO_PROJECT_NAME and GCO_GLOBAL_REGION).
+    file, GCO_PROJECT_NAME and GCO_GLOBAL_REGION). They upload under the
+    corpus prefix, and embed queries with the model and width, that the
+    deployment's global stack publishes from its vector_store block.
     """
 
 
@@ -170,10 +175,12 @@ def vector_ingest_cmd(files: tuple[Path, ...], demo: bool, wait: bool, output: s
     Lambda, which chunks, embeds, and writes the items; global-table
     replication then fans them out to every replica region.
 
-    Each file uploads to the corpus prefix plus its file name (the
-    directory is dropped), so ingesting a name that is already in the
-    corpus replaces that document, overwriting its chunks in place. Two
-    FILES with the same name are refused before anything is uploaded.
+    Each file uploads to the corpus prefix (the deployed
+    vector_store.corpus_prefix) plus its file name (the directory is
+    dropped), so ingesting a name that is already in the corpus replaces
+    that document, overwriting its chunks in place. Two FILES with the same
+    name are refused before anything is uploaded, and so is every file
+    when the deployment has no vector store.
     """
     from ..vector_store import (
         VectorStoreUnavailableError,

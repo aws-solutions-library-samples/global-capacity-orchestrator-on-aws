@@ -2630,11 +2630,14 @@ searches answer a "still building" hint until it is ACTIVE.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `enabled` | `false` | Provision the table, index, ingest pipeline, and regional wiring |
-| `dimensions` | `1024` | Embedding width. **One-way door**: immutable after index creation and must match the embedding model's output width |
-| `distance_function` | `COSINE` | Similarity metric (`COSINE` or `EUCLIDEAN`); immutable after index creation |
-| `embedding_model_id` | `amazon.titan-embed-text-v2:0` | Bedrock embedding model for ingest and queries, as a foundation-model id (`provider.model[:version]`; the stacks grant `bedrock:InvokeModel` on `foundation-model/<id>`). Deliberately independent of mission memory's `bedrock.embedding_model_id` |
+| `dimensions` | `1024` | Embedding width the ingest Lambda and `gco vector search` embed at. **One-way door**: immutable after index creation and must match the embedding model's output width |
+| `distance_function` | `COSINE` | Similarity metric (`COSINE`, `DOT_PRODUCT` or `EUCLIDEAN`); immutable after index creation |
+| `embedding_model_id` | `amazon.titan-embed-text-v2:0` | Bedrock embedding model for ingest and queries (the ingest Lambda, `gco vector search` and the pods' `gco-vector-store` ConfigMap), as a foundation-model id (`provider.model[:version]`; the stacks grant `bedrock:InvokeModel` on `foundation-model/<id>`). Deliberately independent of mission memory's `bedrock.embedding_model_id` |
 | `replica_regions` | `[]` | Regions to replicate into. Empty means "follow `deployment_regions.regional`", minus the global region (the primary) |
-| `corpus_prefix` | `vector-corpus/` | S3 key prefix on the cluster-shared bucket watched by the ingest Lambda |
+| `corpus_prefix` | `vector-corpus/` | S3 key prefix on the cluster-shared bucket watched by the ingest Lambda, and where `gco vector ingest` uploads |
+
+The global stack publishes `corpus_prefix`, `embedding_model_id` and `dimensions` as SSM parameters next to the table and index names (see [Using the Vector Store in Jobs](#using-the-vector-store-in-jobs)), from the same deploy that configures the ingest Lambda.
+`gco vector` reads them there, not from your checkout's `cdk.json`, so a change reaches the CLI when the global stack is deployed.
 
 Ingest limits, per object (constants in `lambda/vector-ingest/handler.py`;
 none of them is configurable):
@@ -2716,10 +2719,13 @@ corpus. Query vectors must come from the ConfigMap's `embedding_model_id`
 at the ConfigMap's `dimensions`; vectors from any other model or width are
 not comparable to the stored corpus.
 
-For use outside the cluster, the names are also in SSM at
-`/{project}/vector-store-table-name` and
-`/{project}/vector-store-index-name` (global region), and `gco vector
-search` wraps the whole path.
+For use outside the cluster, the names and settings are also in SSM in
+the global region: `/{project}/vector-store-table-name`,
+`/{project}/vector-store-index-name`,
+`/{project}/vector-store-corpus-prefix`,
+`/{project}/vector-store-embedding-model-id` and
+`/{project}/vector-store-dimensions`. `gco vector search` wraps the whole
+path.
 
 ### Corpus lifecycle and limits
 

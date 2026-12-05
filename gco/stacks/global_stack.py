@@ -1080,6 +1080,10 @@ class GCOGlobalStack(Stack):
         ValidationException until then (the CLI's unavailable-hint covers
         it). Index parameters (dimensions, distance function, the INCLUDE
         projection) are one-way doors: immutable after creation.
+
+        SSM parameters in this region publish the table and index names and
+        the ``corpus_prefix``, ``embedding_model_id`` and ``dimensions`` the
+        ingest pipeline runs with, which ``gco vector`` reads.
         """
         from aws_cdk import custom_resources as cr
 
@@ -1220,6 +1224,32 @@ class GCOGlobalStack(Stack):
             parameter_name=f"/{project_name}/vector-store-index-name",
             string_value=index_name,
             description="Vector index name over embedded corpus documents",
+        )
+        # The settings the ingest Lambda runs with (_create_vector_ingest reads
+        # the same block). `gco vector` (cli/vector_store.py) reads them back,
+        # so it uploads under the prefix the Lambda watches and embeds queries
+        # with the corpus's model at the index width: the deployed values, not
+        # those of whatever cdk.json the operator's checkout holds.
+        ssm.StringParameter(
+            self,
+            "VectorStoreCorpusPrefixParam",
+            parameter_name=f"/{project_name}/vector-store-corpus-prefix",
+            string_value=str(store_config["corpus_prefix"]),
+            description="Cluster-shared bucket key prefix the vector-store ingest Lambda watches",
+        )
+        ssm.StringParameter(
+            self,
+            "VectorStoreEmbeddingModelIdParam",
+            parameter_name=f"/{project_name}/vector-store-embedding-model-id",
+            string_value=str(store_config["embedding_model_id"]),
+            description="Bedrock model that embeds the vector-store corpus and its queries",
+        )
+        ssm.StringParameter(
+            self,
+            "VectorStoreDimensionsParam",
+            parameter_name=f"/{project_name}/vector-store-dimensions",
+            string_value=str(dimensions),
+            description="Embedding width of the vector-store index",
         )
         CfnOutput(
             self,

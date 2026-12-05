@@ -14,6 +14,7 @@ here until its descriptor follows.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -66,10 +67,23 @@ def _populate_kv_key(blocks: Path) -> str:
 
 
 def _vector_corpus_key(document: Path) -> str:
-    """``gco vector ingest``: the corpus the vector-store ingest Lambda reads."""
+    """``gco vector ingest``: the corpus the vector-store ingest Lambda reads.
+
+    The client uploads under the prefix the global stack publishes, which is
+    the shipped cdk.json's ``vector_store.corpus_prefix``.
+    """
+    cdk_json = json.loads((REPO_ROOT / "cdk.json").read_text(encoding="utf-8"))
+    published = {
+        "/gco/vector-store-table-name": "gco-vector-store",
+        "/gco/vector-store-corpus-prefix": cdk_json["context"]["vector_store"]["corpus_prefix"],
+    }
     client = VectorStoreClient(bucket_name="cluster-shared")
     client._s3_client = MagicMock()
-    (key,) = client.ingest([document])["uploaded"]
+    with patch(
+        "gco.services.aws_ssm.get_ssm_parameter",
+        side_effect=lambda name, *, region=None: published[name],
+    ):
+        (key,) = client.ingest([document])["uploaded"]
     return str(key)
 
 
