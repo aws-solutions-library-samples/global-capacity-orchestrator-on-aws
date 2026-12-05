@@ -43,9 +43,9 @@ Every regional cluster automatically:
    bucket without extra credentials.
 
 The bucket is general purpose: any in-region workload may use it. The
-platform writes under three prefixes of it, for the cold KV tier of
-inference endpoints that request cold-tier storage, the Slurm accounting
-backups and the HyperPod node lifecycle script; see
+platform writes under three prefixes of it, for the uploads of the
+deprecated `gco inference populate-kv`, the Slurm accounting backups and the
+HyperPod node lifecycle script; see
 [Reserved key prefixes](#reserved-key-prefixes).
 
 ## Choosing between the two shared buckets
@@ -89,18 +89,18 @@ graph TD
     subgraph Regional["regional region (e.g. us-east-1)"]
         RegionalStack["GCORegionalStack<br/>creates Regional_Shared_Bucket<br/>+ access-logs bucket<br/>+ Regional_Shared_KMS_Key<br/>attaches RW policy to job-pod role"]
         SSM["SSM parameters (same region)<br/>/gco/regional-shared-bucket/name<br/>/gco/regional-shared-bucket/arn<br/>/gco/regional-shared-bucket/region"]
-        Bucket[("Regional_Shared_Bucket<br/>gco-regional-shared-&lt;acct&gt;-&lt;region&gt;")]
+        Bucket[("Regional_Shared_Bucket<br/>CloudFormation-generated name")]
         CM["ConfigMap<br/>gco-regional-shared-bucket<br/>in gco-jobs, gco-system, gco-inference"]
         Pod["Job pod in gco-jobs<br/>reads envFrom → regionalBucket* env vars<br/>issues S3 API calls in-region"]
-        Monitor["Inference monitor<br/>resolves cold-tier URI from SSM"]
+        CLI["gco CLI (operator credentials)<br/>resolves the name from SSM"]
 
         RegionalStack --> Bucket
         RegionalStack --> SSM
         RegionalStack --> CM
         CM --> Pod
         Pod -. "S3 API (same region)" .-> Bucket
-        SSM -. getParameter .-> Monitor
-        Monitor -. "mooncake-kv/ cold tier" .-> Bucket
+        SSM -. getParameter .-> CLI
+        CLI -. "uploads, sync, inventory" .-> Bucket
     end
 
     subgraph OtherRegion["another regional region (e.g. us-west-2)"]
@@ -134,17 +134,15 @@ its own region** under the `/gco/regional-shared-bucket/` namespace:
 These parameters are:
 
 - **Published by** `GCORegionalStack._create_regional_shared_bucket`.
-- **Read by** the per-region inference monitor
-  (`_resolve_regional_shared_bucket`) to resolve the Mooncake cold-tier
-  object-store URI, and by the `gco inference populate-kv` upload surface.
+- **Read by** the `gco` CLI, with the operator's credentials:
+  `gco models upload-regional`, `gco inference populate-kv` and the
+  `gco storage` commands.
 - Created once per region. Because the bucket is unconditional, they are
   always present once that region's stack is deployed.
 
 The namespace comes from
 `constants.regional_shared_ssm_parameter_prefix(project_name)`, which is
-the single source of truth. The inference monitor rebuilds the same path at
-runtime from its injected `PROJECT_NAME` environment variable rather than
-importing the CDK constant, so keep the two in lockstep.
+the single source of truth.
 
 Read each parameter manually to confirm the plumbing is in place:
 
@@ -154,9 +152,8 @@ aws ssm get-parameter --name /gco/regional-shared-bucket/arn    --region us-east
 aws ssm get-parameter --name /gco/regional-shared-bucket/region --region us-east-1
 ```
 
-Pods do **not** need these parameters — the job-pod role carries no
-`ssm:GetParameter` grant. Pods read the ConfigMap instead. The `/name`
-read is granted to the inference monitor's own role only.
+Pods do **not** need these parameters, and no in-cluster role carries an
+`ssm:GetParameter` grant on them: pods read the ConfigMap instead.
 
 ## ConfigMap schema
 
@@ -332,7 +329,7 @@ Avoid them for your own objects:
 
 | Prefix | Written by | Purpose | How long objects stay |
 |--------|------------|---------|-----------------------|
-| `mooncake-kv/<endpoint>/` | `gco inference populate-kv` and the MCP `populate_kv_cache` tool | Objects uploaded for a disaggregated inference endpoint's Mooncake cold tier; the inference monitor renders `s3://<bucket>/mooncake-kv/<endpoint>/` as the endpoint's cold-tier URI. The prefix constant is `MOONCAKE_COLD_TIER_KEY_PREFIX`. | No lifecycle rule expires them, and they stay after the endpoint is deleted, until you delete them. |
+| `mooncake-kv/<endpoint>/` | The deprecated `gco inference populate-kv` and MCP `populate_kv_cache` tool | Files uploaded for an inference endpoint's Mooncake cold tier, which is deprecated: nothing reads them, because the Mooncake store in the role pods has no S3 tier. The prefix constant is `MOONCAKE_COLD_TIER_KEY_PREFIX`. | No lifecycle rule expires them, and they stay after the endpoint is deleted, noncurrent versions included, until you delete them ([INFERENCE.md → Mooncake Cold Tier (Deprecated)](INFERENCE.md#mooncake-cold-tier-deprecated) has the commands). |
 | `slurm/accounting-backups/<cluster>/` | The `slinky-slurm-accounting-backup` CronJob in `gco-jobs`, while [Slurm](SLURM_OPERATOR.md#accounting) runs its in-cluster accounting database with backups on | One compressed `mariadb-dump` of the accounting database per run. | The `ExpireSlurmAccountingBackups` lifecycle rule expires a dump after `helm.slurm.accounting.backup.retention_days` (30 by default) and deletes its noncurrent version one day later. The rule exists only while backups are on, so dumps written before they were turned off stay. |
 | `hyperpod/lifecycle/` | The regional stack's custom resource for the Region's [HyperPod](HYPERPOD.md) cluster, while HyperPod is enabled there | `on_create.sh`, the node lifecycle script HyperPod copies onto every node. | Written again when the script changes, and deleted (a delete marker) when HyperPod is turned off or the stack is deleted; its earlier versions stay as noncurrent versions until someone deletes them. |
 
