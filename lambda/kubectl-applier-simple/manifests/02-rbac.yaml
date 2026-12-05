@@ -3,7 +3,7 @@
 #
 # Roles:
 #   gco-health-monitor-role          (ClusterRole)  — read-only cluster-wide
-#   gco-health-monitor-keep-warm-records (Role)     — keep-warm idle records on Jobs in gco-jobs
+#   gco-health-monitor-keep-warm-records (Role)     — keep-warm idle and pod termination records on Jobs in gco-jobs
 #   gco-manifest-processor-role      (Role)         — write in gco-jobs namespace
 #   gco-manifest-processor-cluster-read (ClusterRole) — the cluster-scoped reads it makes
 #   gco-inference-monitor-role       (Role)         — write in gco-inference namespace
@@ -78,10 +78,16 @@ metadata:
 # the source and fails when a grant and a call disagree.
 rules:
   # health_monitor: utilization and pending demand, from one node list and
-  # one pod list across the cluster.
+  # one pod list across the cluster. pod_termination_recorder: lists the
+  # nodes once per Lease tenure and reads one it has not seen.
   - apiGroups: [""]
-    resources: ["nodes", "pods"]
-    verbs: ["list"]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  # pod_termination_recorder: lists the Job pods, then watches them for how
+  # each one ends.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "watch"]
 
   # webhook_dispatcher: lists jobs, then watches them for lifecycle events.
   - apiGroups: ["batch"]
@@ -113,9 +119,9 @@ subjects:
 # Pre-create the election Leases so the service account needs no broad
 # `create leases` permission. Only the named Leases and platform Gateway are
 # readable by the elected paths; all replicas keep serving health endpoints.
-# Three duties, three Leases: the ALB-hostname write to SSM, webhook delivery
-# and the keep-warm idle records each run in exactly one of the two
-# health-monitor replicas.
+# Four duties, four Leases: the ALB-hostname write to SSM, webhook delivery,
+# the keep-warm idle records and the pod termination records each run in
+# exactly one of the two health-monitor replicas.
 ---
 apiVersion: coordination.k8s.io/v1
 kind: Lease
@@ -150,6 +156,17 @@ metadata:
 spec:
   leaseDurationSeconds: 90
 ---
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: gco-health-monitor-pod-terminations
+  namespace: gco-system
+  labels:
+    app: health-monitor
+    project: gco
+spec:
+  leaseDurationSeconds: 90
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -169,6 +186,7 @@ rules:
       - gco-health-monitor-alb-sync
       - gco-health-monitor-webhooks
       - gco-health-monitor-keep-warm
+      - gco-health-monitor-pod-terminations
     verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -188,14 +206,19 @@ subjects:
     name: gco-health-monitor-sa
     namespace: gco-system
 
-# ─── Health Monitor: keep-warm idle records on Jobs in gco-jobs ────
-# The elected replica writes the idle interval a keep-warm GPU node sat
-# through onto the Job whose pod finished last on it: the
-# gco.aws/keep-warm-idle annotation and gco.aws/keep-warm-idle-open label
-# (gco/services/keep_warm_recorder.py). It reads the Job first and patches
-# its metadata only, with the resourceVersion it read. Another job namespace
-# in job_validation_policy.allowed_namespaces needs this Role and binding
-# there too (docs/GPU_KEEP_WARM.md).
+# ─── Health Monitor: records on Jobs in gco-jobs ───────────────────
+# Two elected writers record facts on Jobs, each reading the Job first and
+# patching its metadata only, with the resourceVersion it read:
+# * the idle interval a keep-warm GPU node sat through, on the Job whose pod
+#   finished last on it: the gco.aws/keep-warm-idle annotation and
+#   gco.aws/keep-warm-idle-open label (gco/services/keep_warm_recorder.py);
+# * how each pod that did not simply succeed ended: the
+#   gco.aws/pod-terminations annotation
+#   (gco/services/pod_termination_recorder.py).
+# The Role keeps its first name so the bindings made for it elsewhere cover
+# both. Another job namespace in job_validation_policy.allowed_namespaces
+# needs this Role and binding there too (docs/GPU_KEEP_WARM.md,
+# docs/TROUBLESHOOTING.md).
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -496,6 +519,15 @@ rules:
   - apiGroups: ["keda.sh"]
     resources: ["scaledobjects"]
     verbs: ["create", "get", "list", "watch", "patch", "update", "delete"]
+
+  # Batch — the <name>-rmcache Job that removes a deleted endpoint's model
+  # cache from the efs-claim volume once the endpoint's objects are gone. The
+  # monitor creates it, reads it until it ends, then deletes it by UID and
+  # resourceVersion; its pods are read through the pods rule above. List is
+  # omitted because the Job's name is derived from the endpoint's.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "delete"]
 
   # Coordination — the election Lease pre-created above, by name. The monitor
   # reads it and replaces it with the resourceVersion it read; it never

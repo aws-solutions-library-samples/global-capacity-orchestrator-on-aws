@@ -11,8 +11,11 @@ behind it (`SpotInterrupted`, `TerminatingOnInterruption`) are read from the
 read, NodeClaim listing, a refused Node / NodeClaim event read) lands in
 `scope.errors` as the HTTP status with its standard phrase, or the exception's
 class name, never exception text (the CodeQL py/stack-trace-exposure shape),
-while the required reads still raise. Also the route wiring and a foreign pod
-in the same namespace staying out.
+while the required reads still raise. The namespace's pod events are read 500
+a page and reduced to the Job's page by page: the same answer as one unpaged
+list, other Jobs' events freed before a later page is read, and a failed page
+failing the read. Also the route wiring and a foreign pod in the same
+namespace staying out.
 
 The gap this closes, observed live on a Spot reclamation: the Job's own events
 and its live pods' events never say why a node went away. Karpenter / EKS Auto
@@ -31,8 +34,10 @@ namespace the cluster-scoped reads must use.
 
 from __future__ import annotations
 
+import gc
 import json
 import re
+import weakref
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -93,8 +98,19 @@ def _items(values: list[Any]) -> SimpleNamespace:
     return SimpleNamespace(items=list(values))
 
 
+def _page(values: list[Any], limit: int | None, token: str | None) -> SimpleNamespace:
+    """``values`` as the apiserver pages a list: ``limit`` items from where ``token`` points.
+
+    The continue token here is the offset of the next item; the last page has none.
+    """
+    start = int(token) if token else 0
+    end = len(values) if limit is None else min(start + limit, len(values))
+    following = str(end) if end < len(values) else None
+    return SimpleNamespace(items=values[start:end], metadata=SimpleNamespace(_continue=following))
+
+
 class FakeCoreV1:
-    """Answers event listings by field selector, like the apiserver."""
+    """Answers event listings by field selector, like the apiserver, a page at a time when asked."""
 
     _RELATED = re.compile(r"^involvedObject\.kind=(\w+),involvedObject\.name=(.+)$")
 
@@ -105,21 +121,41 @@ class FakeCoreV1:
         pods: list[Any],
         pod_events: list[Any],
         related: dict[tuple[str, str], Any] | None = None,
+        paginate: bool = True,
+        page_error: Exception | None = None,
     ) -> None:
         self.job_events = job_events
         self.pods = pods
         self.pod_events = pod_events
         self.related = related or {}
+        # An apiserver may ignore ``limit`` and answer with the whole list.
+        self.paginate = paginate
+        # Raised when a page after the first of the pod events is asked for.
+        self.page_error = page_error
         self.event_calls: list[tuple[str, str]] = []
+        # (limit, continue token) of each request for the namespace's pod events.
+        self.pod_event_pages: list[tuple[int | None, str | None]] = []
 
-    def list_namespaced_event(self, namespace: str, field_selector: str) -> SimpleNamespace:
+    def list_namespaced_event(
+        self,
+        namespace: str,
+        field_selector: str,
+        *,
+        limit: int | None = None,
+        _continue: str | None = None,
+    ) -> SimpleNamespace:
         self.event_calls.append((namespace, field_selector))
         if field_selector == f"involvedObject.name={JOB},involvedObject.kind=Job":
             assert namespace == NAMESPACE
             return _items(self.job_events)
         if field_selector == "involvedObject.kind=Pod":
             assert namespace == NAMESPACE
-            return _items(self.pod_events)
+            self.pod_event_pages.append((limit, _continue))
+            if _continue and self.page_error is not None:
+                raise self.page_error
+            if not self.paginate:
+                return _items(self.pod_events)
+            return _page(self.pod_events, limit, _continue)
         match = self._RELATED.match(field_selector)
         assert match, field_selector
         assert namespace == CLUSTER_SCOPED_EVENT_NAMESPACE
@@ -588,6 +624,146 @@ class TestPodNameRecords:
         result = _collect(core)
         assert result["scope"]["nodes"] == []
         assert result["scope"]["nodeclaims"] == []
+
+
+class _Event(SimpleNamespace):
+    """An event a test can hold a weak reference to, which a plain ``SimpleNamespace`` is not."""
+
+
+class PodEventsOnRequest(FakeCoreV1):
+    """Builds each page of the namespace's pod events only when it is asked for.
+
+    As each page is asked for, ``held`` records how many of the events served
+    on the pages before the previous one are still in memory, as (other Jobs'
+    events, this Job's events). The reader may still hold the previous page
+    while it asks for the next, but nothing older than that.
+    """
+
+    def __init__(self, names: list[str]) -> None:
+        super().__init__(job_events=[], pods=[], pod_events=[])
+        self.names = names
+        self.served: list[list[tuple[bool, weakref.ref[_Event]]]] = []
+        self.held: list[tuple[int, int]] = []
+
+    def list_namespaced_event(
+        self,
+        namespace: str,
+        field_selector: str,
+        *,
+        limit: int | None = None,
+        _continue: str | None = None,
+    ) -> SimpleNamespace:
+        if field_selector != "involvedObject.kind=Pod":
+            return super().list_namespaced_event(namespace, field_selector)
+        assert limit is not None
+        self.pod_event_pages.append((limit, _continue))
+        gc.collect()
+        alive = [ours for page in self.served[:-1] for ours, ref in page if ref() is not None]
+        self.held.append((alive.count(False), alive.count(True)))
+        start = int(_continue) if _continue else 0
+        end = min(start + limit, len(self.names))
+        items = [
+            _Event(**vars(_event("Pod", name, "Started", ""))) for name in self.names[start:end]
+        ]
+        self.served.append(
+            [(e.involved_object.name.startswith(f"{JOB}-"), weakref.ref(e)) for e in items]
+        )
+        following = str(end) if end < len(self.names) else None
+        return SimpleNamespace(items=items, metadata=SimpleNamespace(_continue=following))
+
+
+class TestPagedPodEvents:
+    """The namespace's pod events are read 500 a page and reduced to the Job's page by page.
+
+    Pod events do not name their pod's Job, so the read lists every pod event
+    in the namespace, which in a busy one is tens of thousands within the
+    event TTL. Only the events about the Job's pods are kept.
+    """
+
+    _JOB_EVENT_AT = {
+        # Page 1 (events 0-499)
+        10: ("trainer-fghij", "Scheduled", "Successfully assigned gco-jobs/trainer-fghij to i-0a"),
+        30: ("trainer-0-a1b2c", "Started", "an Indexed pod"),
+        # Page 2 (events 500-999)
+        600: ("trainer-abcde", "Evicted", "Evicted pod: Forceful Termination"),
+        # Page 3 (events 1000-1233)
+        1100: ("trainer-12-d3e4f", "Started", "an Indexed pod"),
+        1150: ("trainer-recorded", "Started", "named only by the Job's own record"),
+        1200: ("trainer-fghij", "Started", "the live pod again"),
+    }
+    _OTHER_AT = {
+        # Near misses, one or two a page; every other event is another Job's.
+        20: "retrainer-a1b2c",
+        700: "trainer-a1b2c-extra",
+        800: "trainer",
+        1210: "trainer-d3e4f\n",
+    }
+
+    def _core(self, **overrides: Any) -> FakeCoreV1:
+        pod_events: list[Any] = []
+        for index in range(1234):
+            if index in self._JOB_EVENT_AT:
+                name, reason, message = self._JOB_EVENT_AT[index]
+                pod_events.append(_event("Pod", name, reason, message, host="i-0a"))
+            else:
+                name = self._OTHER_AT.get(index, f"other-{index:05d}")
+                pod_events.append(_event("Pod", name, "Started", "", host="i-0other"))
+        pod_events[900] = SimpleNamespace(**{**vars(pod_events[900]), "involved_object": None})
+        kwargs: dict[str, Any] = {
+            "job_events": [
+                _event("Job", JOB, "SuccessfulCreate", "Created pod: trainer-abcde"),
+                _event("Job", JOB, "SuccessfulCreate", "Created pod: trainer-recorded"),
+            ],
+            "pods": [_pod("trainer-fghij", "i-0a")],
+            "pod_events": pod_events,
+        }
+        kwargs.update(overrides)
+        return FakeCoreV1(**kwargs)
+
+    def test_the_jobs_events_are_kept_from_every_page_and_the_rest_dropped(self) -> None:
+        core = self._core()
+
+        result = _collect(core, batch_v1=_batch("Indexed"))
+
+        assert core.pod_event_pages == [(500, None), (500, "500"), (500, "1000")]
+        pod_events = _by_kind(result["events"], "Pod")
+        assert sorted(e["message"] for e in pod_events) == sorted(
+            message for _name, _reason, message in self._JOB_EVENT_AT.values()
+        )
+        assert result["scope"]["pods"] == [
+            "trainer-0-a1b2c",
+            "trainer-12-d3e4f",
+            "trainer-abcde",
+            "trainer-fghij",
+            "trainer-recorded",
+        ]
+        # The other Jobs' pods ran on i-0other, which stays out.
+        assert result["scope"]["nodes"] == ["i-0a"]
+        # The same answer one unpaged list gives.
+        assert result == _collect(self._core(paginate=False), batch_v1=_batch("Indexed"))
+
+    def test_another_jobs_events_do_not_outlive_their_page(self) -> None:
+        """What the read holds is bounded by the events it returns, not the namespace's."""
+        mine = {3, 777, 1234, 1550}
+        names = [f"{JOB}-{i:05d}" if i in mine else f"other-{i:05d}" for i in range(1600)]
+        core = PodEventsOnRequest(names)
+
+        result = _collect(core)
+
+        assert [token for _limit, token in core.pod_event_pages] == [None, "500", "1000", "1500"]
+        # When the third and fourth pages were asked for, the other Jobs' events
+        # of the first (and second) page were gone, and this Job's were kept.
+        assert core.held == [(0, 0), (0, 0), (0, 1), (0, 2)]
+        assert result["scope"]["pods"] == [f"{JOB}-{i:05d}" for i in sorted(mine)]
+
+    def test_a_page_that_fails_fails_the_read(self) -> None:
+        core = self._core(page_error=ApiException(status=410, reason="Gone"))
+
+        with pytest.raises(ApiException) as error:
+            _collect(core)
+
+        assert error.value.status == 410
+        assert core.pod_event_pages == [(500, None), (500, "500")]
 
 
 class TestNamePattern:

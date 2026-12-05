@@ -857,7 +857,7 @@ class TestSpecChangeOnStoppedEndpoint:
             "adjust prefill",
         ),
         (
-            ["configure-store", "ep", "--offload", "cpu"],
+            ["configure-store", "ep", "--local-buffer-size", "2048"],
             "configure_store",
             "re-render the KV-cache",
         ),
@@ -2656,6 +2656,75 @@ class TestInferenceConfigureStore:
             "cold_tier_enabled": True,
         }
 
+    @pytest.mark.parametrize(
+        ("option_args", "flags"),
+        [
+            (["--cold-tier"], ["--cold-tier"]),
+            (["--no-cold-tier"], ["--no-cold-tier"]),
+            (["--offload", "disk"], ["--offload"]),
+            (["--cold-tier", "--offload", "cpu"], ["--cold-tier", "--offload"]),
+        ],
+    )
+    def test_configure_store_deprecated_flags_warn_on_stderr_only(self, runner, option_args, flags):
+        """Each deprecated flag is still applied, warns on stderr, and keeps JSON parseable."""
+        mock_mgr = MagicMock()
+        mock_mgr.get_endpoint.return_value = self._endpoint({"enabled": True})
+        mock_mgr.configure_store.return_value = {
+            "endpoint_name": "ep",
+            "desired_state": "deploying",
+        }
+        with patch("cli.inference.get_inference_manager", return_value=mock_mgr):
+            result = runner.invoke(
+                cli, ["-o", "json", "inference", "configure-store", "ep", *option_args]
+            )
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == {"endpoint_name": "ep", "desired_state": "deploying"}
+        setting = {
+            "--cold-tier": "store.cold_tier_enabled",
+            "--no-cold-tier": "store.cold_tier_enabled",
+            "--offload": "store.offload",
+        }
+        reason = {
+            "--cold-tier": "the pods' Mooncake store has no S3 tier",
+            "--no-cold-tier": "the pods' Mooncake store has no S3 tier",
+            "--offload": "vLLM sets up the pods' Mooncake store without offload",
+        }
+        assert result.stderr == "".join(
+            f"⚠ {flag} is deprecated and will be removed in the next major release: it is "
+            f"recorded in the endpoint spec ({setting[flag]}) and has no effect on the pods, "
+            f"because {reason[flag]}.\n"
+            for flag in flags
+        )
+
+    @pytest.mark.parametrize(
+        ("previous", "option_args", "rolls"),
+        [
+            ({"enabled": True}, ["--offload", "cpu"], False),
+            ({"enabled": True}, ["--cold-tier"], False),
+            ({"enabled": False}, ["--cold-tier"], True),
+            ({"enabled": True}, ["--local-buffer-size", "2048"], True),
+            (
+                {"enabled": True, "global_segment_size": "4096"},
+                ["--global-segment-size", "4096"],
+                False,
+            ),
+            ({"enabled": True}, ["--disable-store"], True),
+        ],
+    )
+    def test_configure_store_says_whether_the_role_pods_roll(
+        self, runner, previous, option_args, rolls
+    ):
+        """Only the store's state and pool sizes reach mooncake.json and roll the pods."""
+        mock_mgr = MagicMock()
+        mock_mgr.get_endpoint.return_value = self._endpoint(previous)
+        mock_mgr.configure_store.return_value = {"endpoint_name": "ep"}
+        with patch("cli.inference.get_inference_manager", return_value=mock_mgr):
+            result = runner.invoke(cli, ["inference", "configure-store", "ep", *option_args])
+        assert result.exit_code == 0, result.output
+        roll = "re-render the KV-cache store configuration in each region and roll the role pods"
+        keep = "No setting the role pods read changed, so they keep running."
+        assert (roll in result.stdout, keep in result.stdout) == (rolls, not rolls)
+
     def test_configure_store_rejects_no_settings(self, runner):
         mock_mgr = MagicMock()
         mock_mgr.get_endpoint.return_value = self._endpoint()
@@ -2772,8 +2841,12 @@ class TestInferencePopulateKv:
             )
 
         assert result.exit_code == 0
-        assert '"files_uploaded": 3' in result.output
-        assert "s3://region-bucket/mooncake-kv/ep/" in result.output
+        # stdout is exactly the upload result; the deprecation goes to stderr.
+        assert json.loads(result.stdout) == {
+            "files_uploaded": 3,
+            "s3_uri": "s3://region-bucket/mooncake-kv/ep/",
+        }
+        assert "gco inference populate-kv is deprecated" in result.stderr
         mock_mgr.populate_kv_cache.assert_called_once_with("./warm-cache", "us-west-2", "ep")
 
     def test_populate_kv_error(self, runner):

@@ -159,19 +159,14 @@ def in_cluster_lookup_config() -> Config:
     Used for AWS PCS ``GetCluster`` and the cluster's Slurm JWT signing key in
     Secrets Manager (``PcsBackend._pcs_client`` and ``PcsBackend._secrets_client``,
     ``gco/services/pcs_backend.py``), for EC2 Spot prices
-    (``SpotPriceGate._client``, ``gco/services/spot_price_gate.py``), for the
+    (``SpotPriceGate._client``, ``gco/services/spot_price_gate.py``) and for the
     API services' request-signing keys in Secrets Manager
-    (``get_secrets_client``, ``gco/services/auth_middleware.py``) and for the
-    SSM read of the Region's general-purpose bucket that the inference monitor
-    makes for a Mooncake cold tier
-    (``MooncakeMixin._resolve_regional_shared_bucket``,
-    ``gco/services/inference_monitor_mooncake.py``, through
-    ``gco/services/aws_ssm.py``). The calls run inside an API request, a queue
-    worker pass or a reconcile pass, and their callers have an answer for a
-    failed lookup (the PCS backend reports Slurm as unavailable, the Spot gate
-    defers the job, the authentication middleware keeps using the keys it read
-    last for up to ``AUTH_CACHE_MAX_STALE_SECONDS`` and then answers 503, the
-    monitor leaves the cold tier out), so a call gives up after three attempts
+    (``get_secrets_client``, ``gco/services/auth_middleware.py``). The calls run
+    inside an API request or a queue worker pass, and their callers have an
+    answer for a failed lookup (the PCS backend reports Slurm as unavailable,
+    the Spot gate defers the job, the authentication middleware keeps using the
+    keys it read last for up to ``AUTH_CACHE_MAX_STALE_SECONDS`` and then
+    answers 503), so a call gives up after three attempts
     (standard mode) with 3-second connect and 10-second read timeouts instead
     of botocore's 60-second timeouts. The middleware reads the keys in a
     thread of its own, and every authenticated request that arrives while it

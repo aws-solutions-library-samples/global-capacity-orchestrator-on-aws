@@ -17,7 +17,8 @@ from __future__ import annotations
 import importlib
 import json
 import os
-from unittest.mock import MagicMock
+from datetime import datetime
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -49,6 +50,7 @@ _QP_ENV_VARS = (
     "YAML_MAX_DEPTH",
     "JOBS_TABLE_NAME",
     "DYNAMODB_REGION",
+    "CENTRAL_QUEUE_RECORD_RETENTION_DAYS",
     "QP_JOB_QUEUE_MAX_RECEIVE_COUNT",
     "KUBERNETES_SERVICE_HOST",
     "SERVICE_ACCOUNT_NAME",
@@ -798,6 +800,18 @@ class TestRecordJobFailure:
         qp = self._qp(monkeypatch)
         qp.JobStore.return_value.record_job_failure.return_value = False
         assert not qp._record_job_failure("abc123", namespace="gco-jobs", error="e", message="m")
+
+    def test_the_record_expires_after_the_rendered_retention(self, monkeypatch):
+        """The ScaledJob's CENTRAL_QUEUE_RECORD_RETENTION_DAYS reaches the real JobStore."""
+        monkeypatch.setenv("JOBS_TABLE_NAME", "gco-jobs")
+        monkeypatch.setenv("CENTRAL_QUEUE_RECORD_RETENTION_DAYS", "14")
+        qp = _reload()
+        with patch("gco.services.template_store.boto3.resource") as resource:
+            table = resource.return_value.Table.return_value
+            assert qp._record_job_failure("abc123", namespace="gco-jobs", error="e", message="m")
+        item = table.put_item.call_args.kwargs["Item"]
+        finished = int(datetime.fromisoformat(item["completed_at"]).timestamp())
+        assert item["ttl"] == finished + 14 * 86_400
 
 
 class TestDrainAfterConfigFailure:

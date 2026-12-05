@@ -169,9 +169,12 @@ or before `ttlSecondsAfterFinished` deletes it. Records are written only for
 Jobs in `gco-jobs`. The health monitor's Role there
 (`gco-health-monitor-keep-warm-records` in
 [`02-rbac.yaml`](../lambda/kubectl-applier-simple/manifests/02-rbac.yaml))
-lets it read and patch Jobs. Another namespace in
+lets it read and patch Jobs, and it records how each Job's pods ended with
+the same Role ([API.md](API.md#get-job)). Another namespace in
 `job_validation_policy.allowed_namespaces` needs the same Role and RoleBinding
-there; until then the health monitor logs once that it may not patch Jobs in
+there
+([TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-failed-jobs-pods-are-gone) has
+both); until then the health monitor logs once that it may not patch Jobs in
 that namespace. A bare Pod has no Job to hold a record, so its idle time is
 not recorded.
 

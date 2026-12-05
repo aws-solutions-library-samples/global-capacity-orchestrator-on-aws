@@ -113,6 +113,9 @@ class GlobalStackConfigLoader:
             "top_k": 3,
         }
 
+    def get_mission_state_config(self) -> dict[str, Any]:
+        return {"retention_days": 90}
+
     def get_vector_store_enabled(self) -> bool:
         return False
 

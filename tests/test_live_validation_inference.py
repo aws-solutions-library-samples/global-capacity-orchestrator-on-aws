@@ -358,16 +358,8 @@ def _owned_item(
         }
     regional: dict[str, Any] = {"state": "running"}
     if plan.mooncake_store:
-        # The monitor's role-keyed status for a store: master Ready and the
-        # requested cold tier active on the own-Region bucket.
-        regional["store"] = {
-            "ready": True,
-            "master": "mooncake-master:50051",
-            "cold_tier": {
-                "enabled": True,
-                "s3_uri": f"s3://regional-bucket/mooncake-kv/{plan.name}/",
-            },
-        }
+        # The monitor's role-keyed status for a store: the master Ready.
+        regional["store"] = {"ready": True, "master": "mooncake-master:50051"}
     return {
         "endpoint_name": plan.name,
         "desired_state": "running",
@@ -390,8 +382,8 @@ def _prove_leg(plan: EndpointPlan, record: dict[str, Any]) -> None:
         record["decisions"] = {"phase": "verified"}
     if plan.runtime.uses_model_registry:
         record["model_repository"] = {"phase": "uploaded", "cleanup": "absent"}
+        record["model_cache"] = {"present": {"phase": "verified"}, "removed": {"phase": "verified"}}
     if plan.mooncake_store:
-        record["cold_tier_verified"] = True
         record["store_reconfigure"] = {"phase": "verified"}
 
 
@@ -634,7 +626,6 @@ class TestStrictSettings:
         assert contract["mooncake_store"] == {
             "mode": "store",
             "protocol": "tcp",
-            "cold_tier": True,
             "reconfigured_local_buffer_size": MOONCAKE_STORE_RECONFIGURED_LOCAL_BUFFER_BYTES,
         }
 
@@ -790,10 +781,10 @@ class TestCommandsAndResponses:
         assert "--mooncake-mode" not in baseline_command
         assert "--model-source" not in baseline_command
         # The store scenario is the same vLLM image and model as a Mooncake
-        # shared KV-cache store over TCP with the S3 cold tier.
+        # shared KV-cache store over TCP, without the deprecated cold tier.
         assert store_command[store_command.index("--mooncake-mode") + 1] == "store"
         assert store_command[store_command.index("--mooncake-protocol") + 1] == "tcp"
-        assert "--mooncake-cold-tier" in store_command
+        assert "--mooncake-cold-tier" not in store_command
         assert "--autoscale-metric" not in store_command
         assert store_command[store_command.index("--replicas") + 1] == "1"
         assert "MODEL=test/qwen3-vllm-model" in store_command
@@ -1026,7 +1017,7 @@ class TestSequentialAndFinallyBehavior:
             "triton": {"baseline": True, "invocations": 1, "model_info": 1},
         }
         assert summary["model_registry"] == {"uploaded": 1, "removed": 1}
-        assert summary["mooncake_store"] == {"cold_tier_verified": 1, "reconfigure_rolled": 1}
+        assert summary["mooncake_store"] == {"reconfigure_rolled": 1}
         assert summary["structured_decisions"] == {"required": 1, "verified": 1}
         assert summary["decisions"] == {"required": 1, "verified": 1}
         assert summary["restart_audits"] == {"required": PLAN_COUNT, "clean": PLAN_COUNT}
@@ -1099,7 +1090,8 @@ class TestSequentialAndFinallyBehavior:
                 "triton": {"baseline": True, "invocations": 1, "model_info": 1},
             },
             "model_registry": {"uploaded": 1, "removed": 0},
-            "mooncake_store": {"cold_tier_verified": 0, "reconfigure_rolled": 0},
+            "model_cache": {"present": 1, "removed": 0},
+            "mooncake_store": {"reconfigure_rolled": 0},
             "structured_decisions": {"required": 1, "verified": 0},
             "decisions": {"required": 1, "verified": 0},
             "shared_proxy_autoscaling_verified": False,
@@ -1113,7 +1105,7 @@ class TestSequentialAndFinallyBehavior:
             "vllm invocations: 1 of 3",
             "vllm model-info probes: 0 of 3",
             "model registry removals: 0 of 1",
-            "store cold tiers: 0 of 1",
+            "model cache removals: 0 of 1",
             "store reconfigurations: 0 of 1",
             "structured decisions: 0 of 1",
             "decisions: 0 of 1",
@@ -1518,6 +1510,19 @@ def _owned_inventory_item(summary_key: str, endpoint_name: str) -> dict[str, Any
         return {"metadata": {"name": f"{endpoint_name}-admin"}}
     if summary_key == "legacy_ingresses":
         return {"metadata": {"name": f"inference-{endpoint_name}-proxy"}}
+    if summary_key == "jobs":
+        # The model cache cleanup Job, with the labels the monitor stamps on it.
+        return {
+            "metadata": {
+                "name": f"{endpoint_name}-rmcache",
+                "labels": {
+                    "project": "gco",
+                    "gco.io/type": "inference",
+                    "gco.io/endpoint": endpoint_name,
+                    "gco.io/component": "model-cache-cleanup",
+                },
+            }
+        }
     raise AssertionError(f"Unhandled inventory kind: {summary_key}")
 
 
@@ -1613,6 +1618,59 @@ class TestStrongAbsence:
         }
         assert owned == {"inference-llama", "inference-llama-proxy"}
         assert owned == set(_legacy_ingress_names("llama"))
+
+    def test_the_model_cache_cleanup_job_the_monitor_renders_is_the_endpoints(self) -> None:
+        # The <name>-rmcache Job the monitor runs once a deleted endpoint's
+        # objects are gone, rendered by the monitor itself: it is the
+        # endpoint's by the labels the monitor checks before treating a Job as
+        # its own, and so is no Job that lacks one of them.
+        from kubernetes import client as k8s_client
+
+        from tests.test_inference_monitor_model_cache import _authorized
+
+        classify = inventory_module.InferenceInventoryMixin._owned_inventory_item
+        monitor = _authorized()
+        job = k8s_client.ApiClient().sanitize_for_serialization(
+            monitor._model_cache_cleanup_job("chat", "gco-inference", ("/models/chat",))
+        )
+        assert job["metadata"]["name"] == "chat-rmcache"
+        assert classify("jobs", job, "chat", set()) is True
+        assert classify("jobs", job, "chat-v2", set()) is False
+        for label in ("project", "gco.io/type", "gco.io/endpoint", "gco.io/component"):
+            stripped = json.loads(json.dumps(job))
+            del stripped["metadata"]["labels"][label]
+            assert classify("jobs", stripped, "chat", set()) is False, label
+        # A Job at the cleanup Job's name that is not the monitor's.
+        squatter = {"metadata": {"name": "chat-rmcache", "labels": {"app": "chat"}}}
+        assert classify("jobs", squatter, "chat", set()) is False
+
+    def test_the_cleanup_jobs_pods_and_the_model_cache_probe_are_the_endpoints_pods(
+        self,
+    ) -> None:
+        classify = inventory_module.InferenceInventoryMixin._owned_inventory_item
+        # The labels the Job controller and the Job's pod template give its pods.
+        cleanup_pod = {
+            "metadata": {
+                "name": "chat-rmcache-x7k2p",
+                "labels": {
+                    "project": "gco",
+                    "gco.io/component": "model-cache-cleanup",
+                    "batch.kubernetes.io/job-name": "chat-rmcache",
+                    "job-name": "chat-rmcache",
+                },
+                "ownerReferences": [{"kind": "Job", "name": "chat-rmcache"}],
+            }
+        }
+        assert classify("pods", cleanup_pod, "chat", set()) is True
+        assert classify("pods", cleanup_pod, "chat-v2", set()) is False
+        unlabelled = json.loads(json.dumps(cleanup_pod))
+        del unlabelled["metadata"]["labels"]["gco.io/component"]
+        assert classify("pods", unlabelled, "chat", set()) is False
+        # The pod the harness lists the model cache from, by its exact name.
+        probe = {"metadata": {"name": "chat-cache-probe"}}
+        assert classify("pods", probe, "chat", set()) is True
+        assert classify("pods", probe, "chat-v2", set()) is False
+        assert classify("replica_sets", probe, "chat", set()) is False
 
     def test_ddb_presence_blocks_absence_even_when_kubernetes_is_empty(
         self, tmp_path: Path
@@ -3236,7 +3294,7 @@ class TestTritonAndStoreScenarios:
         item = _owned_item(settings, plan, runner.owner_nonce)
         assert item["spec"]["mooncake"] == {
             "mode": "store",
-            "store": {"enabled": True, "cold_tier_enabled": True},
+            "store": {"enabled": True},
             "transfer": {"protocol": "tcp"},
         }
         runner._verify_item_contract(plan, item, record)
@@ -3255,25 +3313,30 @@ class TestTritonAndStoreScenarios:
         with pytest.raises(ManagedInferenceValidationError, match="contract does not match"):
             runner._verify_item_contract(baseline_plan, baseline_item, baseline_record)
 
-    def test_store_ddb_running_requires_a_ready_master_and_an_active_cold_tier(
+    def test_store_ddb_running_requires_a_ready_master(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The store waits for the master's readiness and nothing else.
+
+        A ``cold_tier`` block the monitor reports for a spec that still asks
+        for the deprecated tier (``enabled: false`` with the reason) does not
+        hold the scenario back.
+        """
         settings = _settings(tmp_path, readiness_timeout_seconds=3, poll_interval_seconds=1)
         runner, _, _, _ = _lifecycle(tmp_path, settings=settings)
         plan, record = self._plan(runner, "vllm", "store")
-        dropped = _owned_item(settings, plan, runner.owner_nonce)
-        dropped["region_status"][settings.selected_region]["store"] = {
+        starting = _owned_item(settings, plan, runner.owner_nonce)
+        starting["region_status"][settings.selected_region]["store"] = {
+            "ready": False,
+            "master": "mooncake-master:50051",
+        }
+        ready = _owned_item(settings, plan, runner.owner_nonce)
+        ready["region_status"][settings.selected_region]["store"] = {
             "ready": True,
             "master": "mooncake-master:50051",
-            "cold_tier": {"enabled": False, "s3_uri": None, "error": "bucket unresolved"},
+            "cold_tier": {"enabled": False, "s3_uri": None, "error": "deprecated"},
         }
-        active = _owned_item(settings, plan, runner.owner_nonce)
-        active["region_status"][settings.selected_region]["store"] = {
-            "ready": True,
-            "master": "mooncake-master:50051",
-            "cold_tier": {"enabled": True, "s3_uri": "s3://regional/mooncake-kv/ep/"},
-        }
-        observations = iter((dropped, active))
+        observations = iter((starting, ready))
         monkeypatch.setattr(runner, "_strong_get", lambda rec: next(observations))
         monkeypatch.setattr(runner, "keep_cluster_tunnel_alive", lambda *a, **k: 0.0)
         monkeypatch.setattr(runtime_module.time, "sleep", lambda seconds: None)
@@ -3281,19 +3344,19 @@ class TestTritonAndStoreScenarios:
         runner.wait_for_ddb_running(plan, record)
 
         assert record["phase"] == "ddb-running"
-        assert record["cold_tier_verified"] is True
-        assert record["last_store_observation"]["cold_tier"]["s3_uri"] == (
-            "s3://regional/mooncake-kv/ep/"
-        )
+        assert record["last_store_observation"] == {
+            "ready": True,
+            "master": "mooncake-master:50051",
+            "satisfied": True,
+        }
+        assert "cold_tier_verified" not in record
         # Without a store block at all the scenario keeps waiting until the deadline.
         plain = _owned_item(settings, plan, runner.owner_nonce)
         del plain["region_status"][settings.selected_region]["store"]
-        record.pop("cold_tier_verified")
         monkeypatch.setattr(runner, "_strong_get", lambda rec: plain)
         with pytest.raises(ManagedInferenceValidationError, match="running state was not observed"):
             runner.wait_for_ddb_running(plan, record)
         assert record["last_store_observation"]["satisfied"] is False
-        assert "cold_tier_verified" not in record
         # Classic scenarios have no store condition.
         baseline_plan, baseline_record = self._plan(runner, "vllm", "baseline")
         baseline = _owned_item(settings, baseline_plan, runner.owner_nonce)
@@ -3477,7 +3540,8 @@ class TestTritonAndStoreScenarios:
         _verified_shared_proxy(runner)
         summary = runner.execute()
         assert summary["model_registry"] == {"uploaded": 1, "removed": 1}
-        assert summary["mooncake_store"] == {"cold_tier_verified": 1, "reconfigure_rolled": 1}
+        assert summary["model_cache"] == {"present": 1, "removed": 1}
+        assert summary["mooncake_store"] == {"reconfigure_rolled": 1}
         assert summary["frameworks"]["triton"] == {
             "baseline": True,
             "invocations": 1,
@@ -4414,7 +4478,7 @@ class TestStructuredDecisionContract:
     def test_identity_carries_the_decision_contract_for_vllm_only(self, tmp_path: Path) -> None:
         settings = _settings(tmp_path)
         identity = settings.identity()["inference"]
-        assert identity["contract_version"] == INFERENCE_CONTRACT_VERSION == 6
+        assert identity["contract_version"] == INFERENCE_CONTRACT_VERSION == 7
         contracts = {
             runtime["framework"]: runtime["structured_decision_contract"]
             for runtime in identity["runtimes"]

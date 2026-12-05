@@ -64,9 +64,9 @@ from cli.stacks import (
 )
 from cli.upgrade import split_stacks
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
+from gco.stacks.bucket_lifecycle import INCOMPLETE_UPLOAD_RETENTION_DAYS
 from gco.stacks.constants import regional_persistent_ssm_parameter_prefix
 from gco.stacks.regional_persistent_stack import (
-    INCOMPLETE_UPLOAD_RETENTION_DAYS,
     NONCURRENT_VERSION_RETENTION_DAYS,
     GCORegionalPersistentStack,
     regional_persistent_stack_name,
@@ -286,6 +286,7 @@ class TestPersistentStackTemplate:
         assert "DenyInsecureTransport" in {statement.get("Sid") for statement in statements}
 
     def test_access_logs_bucket_is_sse_s3_and_expires_logs(self) -> None:
+        """Logs expire after 90 days and S3 deletes each expired version a day later."""
         template = _persistent_template()
         _, logs, _ = _ids(template)
         properties = template["Resources"][logs]["Properties"]
@@ -293,7 +294,18 @@ class TestPersistentStackTemplate:
             {"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}
         ]
         assert properties["LifecycleConfiguration"]["Rules"] == [
-            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90}
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            {
+                "Id": "AbortIncompleteUploads",
+                "Status": "Enabled",
+                "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+            },
         ]
 
     def test_by_default_objects_stay_until_they_are_deleted(self) -> None:

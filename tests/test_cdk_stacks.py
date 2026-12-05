@@ -307,6 +307,9 @@ class MockConfigLoader:
             "top_k": 3,
         }
 
+    def get_mission_state_config(self):
+        return {"retention_days": 90}
+
     def get_vector_store_enabled(self):
         return False
 

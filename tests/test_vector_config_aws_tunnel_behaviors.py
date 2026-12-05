@@ -32,11 +32,14 @@ from tests._aws import client_error
 
 
 def _vector_client(**kwargs) -> VectorStoreClient:
+    # Names and settings given, so no test here reads SSM.
     defaults = {
         "table_name": "vectors",
         "index_name": "embedding-index",
         "bucket_name": "corpus",
         "dimensions": 2,
+        "embedding_model_id": "amazon.titan-embed-text-v2:0",
+        "corpus_prefix": "corpus/",
     }
     defaults.update(kwargs)
     return VectorStoreClient(**defaults)

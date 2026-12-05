@@ -11,9 +11,11 @@ endpoints usable end to end, and the surface for warming their KV cache:
   the store connector is wired to the shared master, and a split deploy
   defaults the prefill-decode proxy image to the endpoint image.
 - ``--mooncake-cold-tier`` and the proxy flags thread through to the persisted
-  block, and ``populate-kv`` (CLI + MCP) writes into the same cold-tier key
-  prefix the per-region monitor reads from, so uploaded objects land where the
-  pods look for them.
+  block, and ``populate-kv`` (CLI + MCP) writes under ``mooncake-kv/<endpoint>/``.
+  The cold tier, ``configure-store --cold-tier`` and ``populate-kv`` are
+  deprecated (nothing reads the cold-tier setting or the uploads): the CLI keeps
+  accepting them, prints the deprecation on stderr and leaves stdout parseable,
+  and the MCP tool's result carries it in ``warnings``.
 - The ``populate_kv_cache`` MCP tool uploads host files, so it registers only
   under ``GCO_ENABLE_MODEL_UPLOAD`` and stages a descriptor-backed snapshot of
   a source confined beneath ``GCO_STORAGE_LOCAL_ROOT``.
@@ -266,6 +268,13 @@ class TestDeployFlagThreading:
         kwargs = mock_mgr.deploy.call_args.kwargs
         assert kwargs["mooncake_store"] == {"enabled": True, "cold_tier_enabled": True}
         assert kwargs["mooncake_proxy"] == {"admin_api_key_secret": "pd-admin"}
+        # The deprecated flag still records the setting, and says it does nothing.
+        assert (
+            "⚠ --mooncake-cold-tier is deprecated and will be removed in the next major "
+            "release: it is recorded in the endpoint spec (store.cold_tier_enabled) and has "
+            "no effect on the pods, because the pods' Mooncake store has no S3 tier.\n"
+        ) in result.stderr
+        assert "deprecated" not in result.stdout
 
     def test_cold_tier_rejected_for_disaggregated_mode(self, runner):
         mock_mgr = MagicMock()
@@ -329,6 +338,10 @@ class TestConfigureStoreCommand:
         assert store_arg["cold_tier_enabled"] is True
         assert store_arg["enabled"] is True
         assert store_arg["offload"] == "cpu"
+        assert "--cold-tier is deprecated" in result.stderr
+        # Nothing the pods read changed, so nothing promises them a roll.
+        assert "No setting the role pods read changed, so they keep running." in result.stdout
+        assert "roll the role pods" not in result.stdout
 
     def test_missing_endpoint_reports_and_does_not_configure(self, runner):
         mock_mgr = MagicMock()
@@ -341,12 +354,12 @@ class TestConfigureStoreCommand:
 
 
 # ===========================================================================
-# populate-kv: writes into the cold-tier key prefix the monitor reads from
+# populate-kv (deprecated): writes under mooncake-kv/<endpoint>/
 # ===========================================================================
 
 
 class TestPopulateKvCache:
-    def test_uploads_under_the_cold_tier_prefix(self):
+    def test_uploads_under_the_mooncake_kv_prefix(self):
         from gco.stacks.constants import MOONCAKE_COLD_TIER_KEY_PREFIX
 
         mgr = RegionalBucketManager(config=MagicMock())
@@ -384,6 +397,14 @@ class TestPopulateKvCache:
             )
         assert result.exit_code == 0, result.output
         mock_mgr.populate_kv_cache.assert_called_once_with("./data", "us-east-1", "llama")
+        assert result.stderr.startswith(
+            "⚠ gco inference populate-kv is deprecated and will be removed in the next "
+            "major release: nothing reads the objects it uploads"
+        )
+        assert "Uploading ./data to mooncake-kv/llama/ in the general-purpose bucket of" in (
+            result.stdout
+        )
+        assert "cold tier" not in result.stdout
 
 
 class _RecordingMCP:
@@ -493,7 +514,10 @@ class TestPopulateKvCacheTool:
         ):
             result = asyncio.run(module.populate_kv_cache("llama", "kv-warm-set", "us-east-1"))
 
-        assert result == '{"files_uploaded":1}'
+        assert json.loads(result) == {
+            "files_uploaded": 1,
+            "warnings": [module.POPULATE_KV_DEPRECATION],
+        }
         cmd = seen[0]["cmd"]
         index = cmd.index("populate-kv")
         assert cmd[index - 1] == "inference"
@@ -536,7 +560,9 @@ class TestPopulateKvCacheTool:
             patch.object(module, "stage_upload_path", fake_stage),
             patch.object(module.cli_runner, "_run_cli", return_value="{}") as run_cli,
         ):
-            assert asyncio.run(module.populate_kv_cache("llama", "warm.bin", "us-west-2")) == "{}"
+            result = asyncio.run(module.populate_kv_cache("llama", "warm.bin", "us-west-2"))
+
+        assert json.loads(result) == {"warnings": [module.POPULATE_KV_DEPRECATION]}
 
         run_cli.assert_called_once_with(
             "inference",
@@ -623,6 +649,7 @@ class TestPopulateKvCacheTool:
         payload = json.loads(result)
         assert payload["exit_code"] == 1
         assert "Regional bucket not found" in payload["error"]
+        assert payload["warnings"] == [module.POPULATE_KV_DEPRECATION]
         entries = _audit_entries(caplog)
         assert len(entries) == 1
         assert entries[0]["tool"] == "populate_kv_cache"

@@ -75,6 +75,9 @@ _COLLISION_PRONE_NAME_PROPS: dict[str, tuple[str, ...]] = {
     "AWS::SecretsManager::Secret": ("Name",),
     "AWS::WAFv2::WebACL": ("Name",),
     "AWS::Logs::LogGroup": ("LogGroupName",),
+    # A LogRetention deletes the group it names with its stack, so two
+    # deployments must never name the same one (gco/stacks/log_retention.py).
+    "Custom::LogRetention": ("LogGroupName",),
     "AWS::DynamoDB::Table": ("TableName",),
     "AWS::IAM::Role": ("RoleName",),
     "AWS::IAM::ManagedPolicy": ("ManagedPolicyName",),
@@ -82,6 +85,9 @@ _COLLISION_PRONE_NAME_PROPS: dict[str, tuple[str, ...]] = {
     "AWS::SQS::Queue": ("QueueName",),
     "AWS::SNS::Topic": ("TopicName",),
     "AWS::ECR::Repository": ("RepositoryName",),
+    # A registry holds one repository creation template per prefix; the
+    # regional stack's is the project name (ECR reads it as ``<project>/``).
+    "AWS::ECR::RepositoryCreationTemplate": ("Prefix",),
     "AWS::KMS::Alias": ("AliasName",),
     "AWS::EKS::Cluster": ("Name",),
     "AWS::EMRServerless::Application": ("Name",),
@@ -443,6 +449,20 @@ class TestNoCollisionsAcrossProjectNames:
         assert all(f == "acme/" for f in filters), (
             f"ECR replication filters are not scoped to project_name='acme': {filters}"
         )
+
+    def test_ecr_replica_template_prefix_is_project_scoped(self) -> None:
+        # Each destination Region's repository creation template must apply to
+        # this deployment's own copies only, so another deployment's replicated
+        # repositories keep their own settings.
+        templates = _synth("acme", regional=("us-east-1", "us-west-2"))
+        prefixes = [
+            (resource.get("Properties") or {}).get("Prefix")
+            for template in templates.values()
+            for resource in (template.get("Resources") or {}).values()
+            if resource.get("Type") == "AWS::ECR::RepositoryCreationTemplate"
+        ]
+        # One template in each regional Region the rule copies to (both, here).
+        assert prefixes == ["acme", "acme"], prefixes
 
     @pytest.mark.parametrize("other", ["acme", "gco-staging", "p1team"])
     def test_two_deployments_same_region_share_no_names(self, other: str) -> None:

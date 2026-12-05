@@ -851,6 +851,25 @@ class TestRetryJobManifest:
             model = V1Job.from_dict(manifest)
             assert api.sanitize_for_serialization(model) == manifest
 
+    async def test_the_health_monitors_records_on_the_original_stay_behind(self):
+        # The idle time of the keep-warm nodes the original's pods left, and
+        # how its pods ended, describe the original Job. Copied, the keep-warm
+        # recorder would close an open interval on the retry too.
+        from gco.keep_warm import IDLE_ANNOTATION, IDLE_OPEN_LABEL
+        from gco.pod_terminations import POD_TERMINATIONS_ANNOTATION
+
+        original = _failed_job_object()
+        original["metadata"]["annotations"].update(
+            {IDLE_ANNOTATION: "[]", POD_TERMINATIONS_ANNOTATION: '{"job_uid": "x"}'}
+        )
+        original["metadata"]["labels"][IDLE_OPEN_LABEL] = "true"
+        _, manifest = await _retry(original)
+        assert manifest["metadata"]["annotations"] == {
+            "team": "research",
+            "gco.io/original-job": "trainer",
+        }
+        assert IDLE_OPEN_LABEL not in manifest["metadata"]["labels"]
+
     async def test_controller_labels_copied_onto_an_unlabeled_job_are_dropped(self):
         # A Job created without labels gets its template's labels, generated
         # ones included, as its own.

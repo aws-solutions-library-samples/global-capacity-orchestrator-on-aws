@@ -1505,7 +1505,7 @@
     },
     "/api/v1/jobs/{namespace}/{name}/pods": {
       "get": {
-        "description": "Get pods belonging to a Job, with the hardware each one landed on.",
+        "description": "Get pods belonging to a Job, with the hardware each one landed on.\n\n``pod_terminations`` also covers the pods that no longer exist: how each\npod that did not simply succeed ended, as the health monitor recorded it\non the Job.",
         "operationId": "get_job_pods_api_v1_jobs__namespace___name__pods_get",
         "parameters": [
           {

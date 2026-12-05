@@ -12,6 +12,7 @@ when the accelerator topology exists.
 """
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from aws_cdk import (
@@ -35,6 +36,7 @@ from constructs import Construct
 
 from gco.bedrock import MISSION_MEMORY_EMBEDDING_DIMENSIONS
 from gco.config.config_loader import ConfigLoader, read_block_flag
+from gco.stacks.bucket_lifecycle import abort_incomplete_uploads_rule, access_logs_lifecycle_rules
 from gco.stacks.constants import (
     LAMBDA_PYTHON_RUNTIME,
     cluster_shared_ssm_parameter_prefix,
@@ -118,6 +120,26 @@ def _parse_images_config(cdk_context: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def replication_destination_regions(
+    destinations: str | list[str], *, regional_regions: Iterable[str], source_region: str
+) -> list[str]:
+    """The Regions the image replication rule copies the project's repositories to.
+
+    ``destinations`` is ``images.replication.destinations`` as
+    :func:`_parse_images_config` returns it: the literal
+    ``"all_deployed_regions"`` stands for ``regional_regions``
+    (``deployment_regions.regional``), and a list names the Regions itself.
+    ``source_region``, the global stack's Region, is left out: ECR replication
+    is point-to-point and rejects a destination in the rule's own Region. The
+    global stack writes its rule to these Regions, and the regional stack of
+    each one creates the repository creation template for the copies.
+    """
+    candidate_regions = (
+        list(regional_regions) if isinstance(destinations, str) else list(destinations)
+    )
+    return [region for region in candidate_regions if region != source_region]
+
+
 class GCOGlobalStack(Stack):
     """Global shared resources with optional AWS Global Accelerator.
 
@@ -181,9 +203,11 @@ class GCOGlobalStack(Stack):
         # Container image registry — parses the cdk.json ``images`` block and
         # provisions the optional ECR replication rule for the project's
         # ``<project_name>/*`` repos. The repositories themselves are not stack
-        # resources: the gco CLI creates them through the ECR API, and they
-        # survive a destroy. The lookup-or-create Lambda is provisioned too, but
-        # no custom resource and no CLI command invokes it.
+        # resources: the gco CLI creates them through the ECR API, ECR
+        # replication creates their copies (with the lifecycle policy of each
+        # destination's regional stack's repository creation template), and
+        # they survive a destroy. The lookup-or-create Lambda is provisioned
+        # too, but no custom resource and no CLI command invokes it.
         self.images_config = _parse_images_config(self.node.try_get_context("images"))
         self._create_image_replication_rule()
         self._create_image_lookup_lambda()
@@ -1056,6 +1080,10 @@ class GCOGlobalStack(Stack):
         ValidationException until then (the CLI's unavailable-hint covers
         it). Index parameters (dimensions, distance function, the INCLUDE
         projection) are one-way doors: immutable after creation.
+
+        SSM parameters in this region publish the table and index names and
+        the ``corpus_prefix``, ``embedding_model_id`` and ``dimensions`` the
+        ingest pipeline runs with, which ``gco vector`` reads.
         """
         from aws_cdk import custom_resources as cr
 
@@ -1196,6 +1224,32 @@ class GCOGlobalStack(Stack):
             parameter_name=f"/{project_name}/vector-store-index-name",
             string_value=index_name,
             description="Vector index name over embedded corpus documents",
+        )
+        # The settings the ingest Lambda runs with (_create_vector_ingest reads
+        # the same block). `gco vector` (cli/vector_store.py) reads them back,
+        # so it uploads under the prefix the Lambda watches and embeds queries
+        # with the corpus's model at the index width: the deployed values, not
+        # those of whatever cdk.json the operator's checkout holds.
+        ssm.StringParameter(
+            self,
+            "VectorStoreCorpusPrefixParam",
+            parameter_name=f"/{project_name}/vector-store-corpus-prefix",
+            string_value=str(store_config["corpus_prefix"]),
+            description="Cluster-shared bucket key prefix the vector-store ingest Lambda watches",
+        )
+        ssm.StringParameter(
+            self,
+            "VectorStoreEmbeddingModelIdParam",
+            parameter_name=f"/{project_name}/vector-store-embedding-model-id",
+            string_value=str(store_config["embedding_model_id"]),
+            description="Bedrock model that embeds the vector-store corpus and its queries",
+        )
+        ssm.StringParameter(
+            self,
+            "VectorStoreDimensionsParam",
+            parameter_name=f"/{project_name}/vector-store-dimensions",
+            string_value=str(dimensions),
+            description="Embedding width of the vector-store index",
         )
         CfnOutput(
             self,
@@ -1624,7 +1678,12 @@ class GCOGlobalStack(Stack):
                 point_in_time_recovery_enabled=True
             ),
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
-            time_to_live_attribute="ttl",  # Auto-cleanup old completed jobs
+            # Every write that finishes a record sets ``ttl``, the finish time
+            # plus manifest_processor.central_queue_record_retention_days, and
+            # the regional queue workers backfill records finished before
+            # that (gco/services/template_store.py). Queued and running
+            # records carry none.
+            time_to_live_attribute="ttl",
         )
 
         # Legacy GSI retained for compatibility with existing deployments and
@@ -1774,6 +1833,10 @@ class GCOGlobalStack(Stack):
         # Missions table - persists goal-directed iteration session state
         # Partition by session_id; the status-index GSI supports paginated
         # listing by status (e.g. running, completed, terminated, failed).
+        # A session saved in a finished status carries ``ttl``,
+        # mission_state.retention_days after it ended (gco_mcp/mission/state.py);
+        # running and paused sessions carry none. Enabling TTL on an existing
+        # table is an in-place update.
         self.missions_table = dynamodb.Table(
             self,
             "MissionsTable",
@@ -1788,6 +1851,7 @@ class GCOGlobalStack(Stack):
                 point_in_time_recovery_enabled=True
             ),
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
+            time_to_live_attribute="ttl",
         )
 
         # GSI for paginating sessions by status (sorted by creation time)
@@ -1860,6 +1924,17 @@ class GCOGlobalStack(Stack):
             string_value=self.missions_table.table_name,
             description="DynamoDB table name for mission session state",
         )
+        # Read by the DynamoDB state backend when it saves a finished session,
+        # the way mission memory reads its settings. A global stack deployed
+        # by an earlier release has no such parameter; the backend then uses
+        # 90 days, the config loader's default.
+        ssm.StringParameter(
+            self,
+            "MissionStateRetentionDaysParam",
+            parameter_name=f"/{project_name}/mission-state-retention-days",
+            string_value=str(int(self.config.get_mission_state_config()["retention_days"])),
+            description="Days until DynamoDB expires a finished mission session",
+        )
 
     def _create_model_bucket(self) -> None:
         """Create S3 bucket for model weights.
@@ -1884,7 +1959,8 @@ class GCOGlobalStack(Stack):
 
         # Access logs bucket (required for compliance)
         # Retention is configurable via cdk.json context field `s3_access_logs.retention_days`
-        # (default: 90 days). Logs older than the configured retention are expired.
+        # (default: 90 days). Logs older than the configured retention are expired, and
+        # the versions their expiry leaves behind are deleted a day later.
         s3_access_logs_ctx = self.node.try_get_context("s3_access_logs") or {}
         access_logs_retention_days = int(s3_access_logs_ctx.get("retention_days", 90))
 
@@ -1897,16 +1973,12 @@ class GCOGlobalStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
-        # Model weights bucket
+        # Model weights bucket. Weights and their versions stay until someone
+        # deletes them; the one lifecycle rule aborts the multipart uploads an
+        # interrupted `gco models upload` (or any other client) never completed.
         self.model_bucket = s3.Bucket(
             self,
             "ModelWeightsBucket",
@@ -1920,6 +1992,7 @@ class GCOGlobalStack(Stack):
             auto_delete_objects=True,
             server_access_logs_bucket=self.model_bucket_access_logs,
             server_access_logs_prefix="model-bucket-logs/",
+            lifecycle_rules=[abort_incomplete_uploads_rule()],
         )
 
         # CDK-nag suppressions — only replication (not needed for model weights)
@@ -2108,10 +2181,12 @@ class GCOGlobalStack(Stack):
 
         The key is exposed as ``self.cluster_shared_kms_key`` for tests and for
         ``_create_cluster_shared_bucket`` to reference. Role-side usage grants
-        (``kms:Decrypt`` / ``kms:GenerateDataKey``) are attached by downstream
-        consumers: ``GCORegionalStack`` on the job-pod role (always-on)
-        and ``GCOAnalyticsStack`` on the SageMaker execution role (conditional on
-        the analytics toggle).
+        (``kms:Decrypt`` / ``kms:GenerateDataKey``) are attached by the
+        consumers: ``GCORegionalStack`` on the job-pod role (always-on) and on
+        the MLflow artifact role (while MLflow is on), ``GCOAnalyticsStack`` on
+        the SageMaker execution role (conditional on the analytics toggle), and
+        :meth:`_create_vector_ingest` on the ingest role (``kms:Decrypt`` only,
+        while the vector store is on).
         """
         self.cluster_shared_kms_key = kms.Key(
             self,
@@ -2152,10 +2227,13 @@ class GCOGlobalStack(Stack):
         verifiable in the synthesized template (belt-and-suspenders).
 
         Grants on ``Cluster_Shared_Bucket`` are intentionally not added here —
-        they live on downstream role policies (``GCORegionalStack`` on the
-        job-pod role, ``GCOAnalyticsStack`` on the SageMaker execution role)
-        rather than in this bucket's policy. The bucket policy contains zero
-        ``Principal: "*"`` Allow statements.
+        they live on role policies (``GCORegionalStack`` on the job-pod role
+        and the MLflow artifact role, ``GCOAnalyticsStack`` on the SageMaker
+        execution role, :meth:`_create_vector_ingest` on the ingest role)
+        rather than in this bucket's policy, whose only Allow statement is
+        CDK's, for the auto-delete role ``auto_delete_objects`` adds. The
+        bucket policy contains zero ``Principal: "*"`` Allow statements.
+        docs/CLUSTER_SHARED_BUCKET.md lists every grant.
         """
         # Retention for the access-logs bucket honors the same `s3_access_logs`
         # context field as the model-bucket access-logs bucket (default 90 days).
@@ -2164,7 +2242,7 @@ class GCOGlobalStack(Stack):
 
         # Dedicated access-logs bucket for Cluster_Shared_Bucket. Kept separate
         # from model_bucket_access_logs so operators can reason about each
-        # bucket's logs independently. Matches the LifecycleRule used on
+        # bucket's logs independently. Same lifecycle rules as
         # `model_bucket_access_logs` so retention is consistent across the two
         # log sinks. SSE-S3 like that bucket: S3 server access logging requires
         # an SSE-S3 destination (ACCESS_LOG_DESTINATION_SSE_S3_REASON).
@@ -2177,13 +2255,7 @@ class GCOGlobalStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
         # Primary Cluster_Shared_Bucket. No ``bucket_name``: the physical name
@@ -2192,7 +2264,9 @@ class GCOGlobalStack(Stack):
         # this way). Downstream grants use the ARN resolved from the SSM
         # parameters published below, never a reconstructed name.
         # `bucket_key_enabled=True` mirrors the model_bucket pattern to reduce
-        # per-object KMS request costs.
+        # per-object KMS request costs. Objects and their versions stay until
+        # someone deletes them; the one lifecycle rule aborts multipart uploads
+        # that never completed.
         self.cluster_shared_bucket = s3.Bucket(
             self,
             "ClusterSharedBucket",
@@ -2206,6 +2280,7 @@ class GCOGlobalStack(Stack):
             auto_delete_objects=True,
             server_access_logs_bucket=self.cluster_shared_access_logs_bucket,
             server_access_logs_prefix="cluster-shared/",
+            lifecycle_rules=[abort_incomplete_uploads_rule()],
         )
 
         # Explicit Deny for insecure transport. `enforce_ssl=True` already adds
@@ -2388,13 +2463,15 @@ class GCOGlobalStack(Stack):
         rest of the stack uses for cross-region wiring). When it is an
         explicit list, it is returned as-is. The source region (the global
         stack's deploy region) is excluded — ECR replication is point-to-point
-        and a self-referential destination is rejected by the API.
+        and a self-referential destination is rejected by the API. The
+        regional stacks read the same list from
+        :func:`replication_destination_regions`.
         """
-        if isinstance(destinations, str):
-            candidate_regions = list(self.config.get_regions())
-        else:
-            candidate_regions = list(destinations)
-        return [region for region in candidate_regions if region != self.region]
+        return replication_destination_regions(
+            destinations,
+            regional_regions=self.config.get_regions(),
+            source_region=self.region,
+        )
 
     def _create_image_replication_rule(self) -> None:
         """Provision the ECR replication rule for ``gco/*`` repositories.

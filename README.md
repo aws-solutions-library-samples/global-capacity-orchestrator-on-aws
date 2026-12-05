@@ -341,7 +341,7 @@ gco inference deploy triton-models -i nvcr.io/nvidia/tritonserver:26.11-py3 --he
   These examples use ungated models; for a gated one, upload the weights rather than passing a Hugging Face token with `-e`, which is stored in plain text.
   Other server flags go in `--extra-args`, one token each (`--extra-args=--max-model-len --extra-args 4096`).
 - **Mooncake**: `--mooncake-mode disaggregated` splits prefill and decode into separately sized roles (`--prefill-replicas`, `--decode-replicas`, and later `gco inference set-topology`).
-  `store` adds a shared KV-cache store in each Region, which `gco inference configure-store --cold-tier` extends with an S3 cold tier and `gco inference populate-kv` pre-warms, and `both` combines the two.
+  `store` adds a shared KV-cache store in each Region, each endpoint keeping its own entries in it, and `both` combines the two.
   See [Disaggregated Inference](docs/INFERENCE.md#disaggregated-inference-mooncake).
 - **New versions**: `gco inference canary <name> -i <image> --weight 10` sends 10% of requests to the new image until you `promote` or `rollback` it, and `update-image` replaces the image outright.
 - **From an agent**: the [GCO MCP server](gco_mcp/README.md#inference-endpoints) has tools to deploy (Mooncake included), scale, canary and call endpoints, and `gco autopilot` drives them from a prompt.

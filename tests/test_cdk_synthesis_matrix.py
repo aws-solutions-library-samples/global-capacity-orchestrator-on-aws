@@ -12,10 +12,14 @@ reads metrics of, and notifies a topic in, its own Region (a dimension's
 metric, CDK's cross-Region reader is another Region, and a metric naming no
 resource must come from a namespace with a known publisher Region); and every
 bucket that receives S3 server access logs is SSE-S3, as S3 requires of a log
-destination. Also holds the knob-coverage guard: every `try_get_context` key
-the `ConfigLoader` reads (AST-extracted) must be varied by at least one matrix
-entry or carry a justification in `MATRIX_COVERAGE_ALLOWLIST` — with staleness
-checks in both directions.
+destination; and every bucket aborts incomplete multipart uploads, and every
+rule that expires objects in a versioned bucket has a rule that deletes the
+noncurrent versions it leaves; and every default Lambda log group has exactly
+one `Custom::LogRetention` of the configured period, and no template's
+resources depend on one another in a circle. Also holds the knob-coverage guard: every
+`try_get_context` key the `ConfigLoader` reads (AST-extracted) must be varied
+by at least one matrix entry or carry a justification in
+`MATRIX_COVERAGE_ALLOWLIST` — with staleness checks in both directions.
 
 Parameterized over every entry in ``tests/_cdk_config_matrix.CONFIGS``
 (the full set a user can pick from cdk.json — multi-region, FSx
@@ -48,7 +52,10 @@ the old script checked, plus two template invariants cdk-nag cannot see:
 every Secrets Manager grant names exactly one secret, and the API Gateway
 auth secret's grants target the Region that secret lives in; every
 CloudWatch alarm reads metrics of, and notifies a topic in, its own Region;
-and every bucket that receives S3 server access logs uses SSE-S3.
+every bucket that receives S3 server access logs uses SSE-S3; no bucket
+keeps abandoned multipart uploads, or the noncurrent versions an expiry
+leaves in a versioned bucket, without end; and every default Lambda log group
+gets exactly one retention, with no circular dependency in any template.
 
 The same synthesis guards logical IDs (``tests/_cdk_logical_ids.py``): a
 configuration in ``SNAPSHOT_CONFIGS`` must synthesize exactly the logical IDs
@@ -58,8 +65,10 @@ may synthesize only stateful resources some recorded configuration has.
 
 from __future__ import annotations
 
+import graphlib
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -68,6 +77,7 @@ from typing import Any
 import aws_cdk as cdk
 import pytest
 
+from gco.stacks.log_retention import LOG_RETENTION_PROVIDER_ID
 from tests._cdk_app_builder import load_context, synthesize_app
 from tests._cdk_config_matrix import CONFIGS
 from tests._cdk_logical_ids import (
@@ -725,6 +735,419 @@ def test_access_log_destination_check(resources: dict[str, Any], problem: str | 
         assert len(problems) == 1 and problem in problems[0], problems
 
 
+#: The rule properties that delete noncurrent versions: CDK renders the first,
+#: and CloudFormation still accepts the older second one.
+_NONCURRENT_EXPIRATIONS = ("NoncurrentVersionExpiration", "NoncurrentVersionExpirationInDays")
+
+
+def _rule_covers(rule: Mapping[str, Any], prefix: str) -> bool:
+    """Whether a lifecycle rule applies to every key that starts with ``prefix``.
+
+    It does when it filters on nothing but a prefix of ``prefix`` (no prefix
+    matches every key); tag and size filters leave keys out.
+    """
+    if rule.get("TagFilters") or "ObjectSizeGreaterThan" in rule or "ObjectSizeLessThan" in rule:
+        return False
+    return prefix.startswith(rule.get("Prefix") or "")
+
+
+def _bucket_lifecycle_problems(assembly: Any) -> list[str]:
+    """Every bucket that keeps abandoned uploads or expired data without end.
+
+    The parts of a multipart upload that never completed are billed until a
+    rule aborts the upload, so every bucket needs an enabled
+    ``AbortIncompleteMultipartUpload`` rule over all of its keys. In a
+    versioned bucket an ``Expiration`` action only adds a delete marker, and
+    the expired data stays, billed, as a noncurrent version until a
+    ``NoncurrentVersionExpiration`` action deletes it (S3 User Guide, Expiring
+    objects). So every enabled rule that expires objects in a versioned bucket
+    needs an enabled rule over the same keys that deletes noncurrent versions:
+    the rule itself, or one that covers its prefix.
+    """
+    problems = []
+    for stack in assembly.stacks:
+        for logical_id, resource in (stack.template.get("Resources") or {}).items():
+            if resource.get("Type") != "AWS::S3::Bucket":
+                continue
+            properties = resource.get("Properties") or {}
+            rules = [
+                rule
+                for rule in (properties.get("LifecycleConfiguration") or {}).get("Rules") or []
+                if rule.get("Status") == "Enabled"
+            ]
+            location = f"{stack.stack_name}/{logical_id}"
+            if not any(
+                "AbortIncompleteMultipartUpload" in rule and _rule_covers(rule, "")
+                for rule in rules
+            ):
+                problems.append(f"{location}: no rule aborts incomplete multipart uploads")
+            versioning = (properties.get("VersioningConfiguration") or {}).get("Status")
+            if versioning not in ("Enabled", "Suspended"):
+                continue
+            for rule in rules:
+                if "ExpirationInDays" not in rule and "ExpirationDate" not in rule:
+                    continue
+                prefix = rule.get("Prefix") or ""
+                if not any(
+                    any(key in other for key in _NONCURRENT_EXPIRATIONS)
+                    and (other is rule or _rule_covers(other, prefix))
+                    for other in rules
+                ):
+                    problems.append(
+                        f"{location}: rule {rule.get('Id')!r} expires objects in a versioned "
+                        "bucket, but no rule deletes the noncurrent versions it leaves"
+                    )
+    return problems
+
+
+_ABORT_RULE = {
+    "Id": "Abort",
+    "Status": "Enabled",
+    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+}
+_NONCURRENT_RULE = {
+    "Id": "Noncurrent",
+    "Status": "Enabled",
+    "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+    "ExpiredObjectDeleteMarker": True,
+}
+
+
+def _expiring_rule(prefix: str | None = None, **extra: Any) -> dict[str, Any]:
+    rule: dict[str, Any] = {"Id": "Expire", "Status": "Enabled", "ExpirationInDays": 90, **extra}
+    if prefix is not None:
+        rule["Prefix"] = prefix
+    return rule
+
+
+def _lifecycle_bucket(*rules: dict[str, Any], versioning: str | None = "Enabled") -> dict[str, Any]:
+    properties: dict[str, Any] = {"LifecycleConfiguration": {"Rules": list(rules)}}
+    if versioning is not None:
+        properties["VersioningConfiguration"] = {"Status": versioning}
+    return {"Type": "AWS::S3::Bucket", "Properties": properties}
+
+
+@pytest.mark.parametrize(
+    ("bucket", "problem"),
+    [
+        (_lifecycle_bucket(_expiring_rule(), _NONCURRENT_RULE, _ABORT_RULE), None),
+        (
+            _lifecycle_bucket(
+                _expiring_rule("logs/", NoncurrentVersionExpiration={"NoncurrentDays": 1}),
+                _ABORT_RULE,
+            ),
+            None,
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule("logs/2026/"), {**_NONCURRENT_RULE, "Prefix": "logs/"}, _ABORT_RULE
+            ),
+            None,
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(),
+                {"Id": "Old", "Status": "Enabled", "NoncurrentVersionExpirationInDays": 1},
+                _ABORT_RULE,
+            ),
+            None,
+        ),
+        (_lifecycle_bucket(_expiring_rule(), _ABORT_RULE, versioning=None), None),
+        (_lifecycle_bucket(_ABORT_RULE), None),
+        (
+            _lifecycle_bucket(_expiring_rule(), _ABORT_RULE),
+            "gco-global/Bucket: rule 'Expire' expires objects in a versioned bucket",
+        ),
+        (
+            _lifecycle_bucket(_expiring_rule(), _ABORT_RULE, versioning="Suspended"),
+            "rule 'Expire' expires objects in a versioned bucket",
+        ),
+        (
+            _lifecycle_bucket(
+                {"Id": "Expire", "Status": "Enabled", "ExpirationDate": "2030-01-01T00:00:00Z"},
+                _ABORT_RULE,
+            ),
+            "rule 'Expire' expires objects in a versioned bucket",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule("reports/"), {**_NONCURRENT_RULE, "Prefix": "adhoc/"}, _ABORT_RULE
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(), {**_NONCURRENT_RULE, "Status": "Disabled"}, _ABORT_RULE
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(),
+                {**_NONCURRENT_RULE, "TagFilters": [{"Key": "tier", "Value": "cold"}]},
+                _ABORT_RULE,
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(
+                _expiring_rule(), {**_NONCURRENT_RULE, "ObjectSizeLessThan": 128}, _ABORT_RULE
+            ),
+            "no rule deletes the noncurrent versions it leaves",
+        ),
+        (
+            _lifecycle_bucket(_expiring_rule(), _NONCURRENT_RULE),
+            "gco-global/Bucket: no rule aborts incomplete multipart uploads",
+        ),
+        ({"Type": "AWS::S3::Bucket"}, "no rule aborts incomplete multipart uploads"),
+        (
+            _lifecycle_bucket({**_ABORT_RULE, "Prefix": "uploads/"}),
+            "no rule aborts incomplete multipart uploads",
+        ),
+        (
+            _lifecycle_bucket({**_ABORT_RULE, "Status": "Disabled"}),
+            "no rule aborts incomplete multipart uploads",
+        ),
+    ],
+    ids=[
+        "noncurrent-rule-over-every-key",
+        "noncurrent-in-the-expiring-rule",
+        "noncurrent-rule-over-a-shorter-prefix",
+        "legacy-noncurrent-property",
+        "unversioned-expiry",
+        "no-expiry",
+        "no-noncurrent-rule",
+        "versioning-suspended",
+        "expiry-by-date",
+        "noncurrent-rule-on-another-prefix",
+        "noncurrent-rule-disabled",
+        "noncurrent-rule-tag-filtered",
+        "noncurrent-rule-size-filtered",
+        "no-abort-rule",
+        "no-lifecycle",
+        "abort-rule-under-a-prefix",
+        "abort-rule-disabled",
+    ],
+)
+def test_bucket_lifecycle_check(bucket: dict[str, Any], problem: str | None) -> None:
+    """The template check behind ``test_synth_succeeds`` accepts each bounded
+    lifecycle and rejects every gap, so it cannot pass vacuously."""
+    stack = SimpleNamespace(stack_name="gco-global", template={"Resources": {"Bucket": bucket}})
+    problems = _bucket_lifecycle_problems(SimpleNamespace(stacks=[stack]))
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problem in problems[0], problems
+
+
+def _references(value: Any) -> set[str]:
+    """The names a CloudFormation value refers to: ``Ref``, ``Fn::GetAtt`` and
+    the ``${Name}``/``${Name.Attribute}`` of ``Fn::Sub`` that its own variables
+    do not define. Pseudo parameters and template parameters are included; the
+    caller keeps the names of resources."""
+    if isinstance(value, list):
+        return set().union(*(_references(item) for item in value))
+    if not isinstance(value, dict):
+        return set()
+    found: set[str] = set()
+    for function, argument in value.items():
+        if function == "Ref" and isinstance(argument, str):
+            found.add(argument)
+        elif function == "Fn::GetAtt":
+            found.add(str(argument[0] if isinstance(argument, list) else argument.split(".")[0]))
+        elif function == "Fn::Sub":
+            text, variables = (argument, {}) if isinstance(argument, str) else argument
+            names = {name.split(".")[0] for name in re.findall(r"\$\{([^!}][^}]*)\}", text)}
+            found |= (names - set(variables)) | _references(variables)
+        else:
+            found |= _references(argument)
+    return found
+
+
+def _dependency_cycle(resources: Mapping[str, Any]) -> list[str]:
+    """A circle of references and ``DependsOn`` among ``resources``, or ``[]``.
+
+    CloudFormation rejects a template whose resources depend on one another in
+    a circle, which ``app.synth()`` does not: aws-cdk-lib's own template
+    validation reports it only as a warning unless a feature flag is set.
+    """
+    graph = {
+        logical_id: (
+            _references(resource.get("Properties"))
+            | {str(name) for name in _as_list(resource.get("DependsOn"))}
+        )
+        & resources.keys()
+        for logical_id, resource in resources.items()
+    }
+    try:
+        graphlib.TopologicalSorter(graph).prepare()
+    except graphlib.CycleError as error:
+        return [str(node) for node in error.args[1]]
+    return []
+
+
+def _log_retention_problems(assembly: Any, *, retention_days: int) -> list[str]:
+    """Every default Lambda log group without exactly one retention, and every circle.
+
+    Lambda logs a function that names no group of its own
+    (``LoggingConfig.LogGroup``) to ``/aws/lambda/<function>``, which it creates
+    with no retention. Each such function needs one ``Custom::LogRetention``
+    naming that group, except the stack's LogRetention function, which gives its
+    own group a retention itself (``gco/stacks/log_retention.py``); no other
+    function may have one, no two of a stack may name the same group, and each
+    carries cdk.json's ``cloudwatch_logs.retention_days``. The stack's resources
+    must not depend on one another in a circle: the EKS cluster waits for its
+    group's ``Custom::LogRetention``, and Lambda functions whose groups the same
+    LogRetention function serves wait for the cluster.
+    """
+    problems = []
+    for stack in assembly.stacks:
+        resources = stack.template.get("Resources") or {}
+        retentions = {
+            logical_id: resource.get("Properties") or {}
+            for logical_id, resource in resources.items()
+            if resource.get("Type") == "Custom::LogRetention"
+        }
+        named = Counter(
+            json.dumps(properties.get("LogGroupName"), sort_keys=True)
+            for properties in retentions.values()
+        )
+        problems.extend(
+            f"{stack.stack_name}: {count} Custom::LogRetention resources name {name}"
+            for name, count in named.items()
+            if count > 1
+        )
+        problems.extend(
+            f"{stack.stack_name}/{logical_id}: RetentionInDays is "
+            f"{properties.get('RetentionInDays')!r}, cdk.json asks for {retention_days}"
+            for logical_id, properties in retentions.items()
+            if properties.get("RetentionInDays") != retention_days
+        )
+        for logical_id, resource in resources.items():
+            if resource.get("Type") != "AWS::Lambda::Function":
+                continue
+            logging_config = (resource.get("Properties") or {}).get("LoggingConfig") or {}
+            needs_one = not logging_config.get("LogGroup") and not logical_id.startswith(
+                LOG_RETENTION_PROVIDER_ID
+            )
+            default_group = {"Fn::Join": ["", ["/aws/lambda/", {"Ref": logical_id}]]}
+            count = named[json.dumps(default_group, sort_keys=True)]
+            location = f"{stack.stack_name}/{logical_id}"
+            if needs_one and not count:
+                problems.append(f"{location}: no Custom::LogRetention names its default log group")
+            elif count and not needs_one:
+                problems.append(
+                    f"{location}: a Custom::LogRetention names its default log group, "
+                    "which needs none"
+                )
+        cycle = _dependency_cycle(resources)
+        if cycle:
+            problems.append(f"{stack.stack_name}: circular dependency {' -> '.join(cycle)}")
+    return problems
+
+
+_PROVIDER = f"{LOG_RETENTION_PROVIDER_ID}FD4BFC8A"
+
+
+def _lambda(**properties: Any) -> dict[str, Any]:
+    return {"Type": "AWS::Lambda::Function", "Properties": properties}
+
+
+def _retention(function: str, days: int = 30) -> dict[str, Any]:
+    return {
+        "Type": "Custom::LogRetention",
+        "Properties": {
+            "ServiceToken": {"Fn::GetAtt": [_PROVIDER, "Arn"]},
+            "LogGroupName": {"Fn::Join": ["", ["/aws/lambda/", {"Ref": function}]]},
+            "RetentionInDays": days,
+        },
+    }
+
+
+def _queue(**extra: Any) -> dict[str, Any]:
+    return {"Type": "AWS::SQS::Queue", **extra}
+
+
+_OWN_GROUP = {"LogGroup": {"Ref": "Group"}}
+
+
+@pytest.mark.parametrize(
+    ("resources", "problem"),
+    [
+        ({_PROVIDER: _lambda(), "Fn": _lambda(), "FnLogs": _retention("Fn")}, None),
+        (
+            {
+                "Fn": _lambda(LoggingConfig={**_OWN_GROUP, "LogFormat": "JSON"}),
+                "Group": {"Type": "AWS::Logs::LogGroup"},
+            },
+            None,
+        ),
+        (
+            {
+                # ${B} is the variable, not the resource B, and ${!B} a literal.
+                "A": _queue(Properties={"P": {"Fn::Sub": ["${B}-${AWS::Region}", {"B": "x"}]}}),
+                "B": _queue(Properties={"P": {"Fn::Sub": "${A.Arn}${!B}"}}),
+            },
+            None,
+        ),
+        (
+            {_PROVIDER: _lambda(), "Fn": _lambda(LoggingConfig={"LogFormat": "JSON"})},
+            "gco-global/Fn: no Custom::LogRetention names its default log group",
+        ),
+        (
+            {"Fn": _lambda(), "One": _retention("Fn"), "Two": _retention("Fn")},
+            "gco-global: 2 Custom::LogRetention resources name",
+        ),
+        (
+            {_PROVIDER: _lambda(), "Own": _retention(_PROVIDER)},
+            f"gco-global/{_PROVIDER}: a Custom::LogRetention names its default log group",
+        ),
+        (
+            {"Fn": _lambda(LoggingConfig=_OWN_GROUP), "FnLogs": _retention("Fn")},
+            "gco-global/Fn: a Custom::LogRetention names its default log group, which needs none",
+        ),
+        (
+            {"Fn": _lambda(), "FnLogs": _retention("Fn", days=7)},
+            "gco-global/FnLogs: RetentionInDays is 7, cdk.json asks for 30",
+        ),
+        (
+            {"A": _queue(DependsOn="B"), "B": _queue(DependsOn=["A"])},
+            "gco-global: circular dependency",
+        ),
+        (
+            {
+                "A": _queue(Properties={"P": {"Fn::GetAtt": "B.Arn"}}),
+                "B": _queue(Properties={"P": [{"Fn::Sub": "${C}"}]}),
+                "C": _queue(Properties={"P": {"Fn::Join": ["", [{"Ref": "A"}]]}}),
+            },
+            "gco-global: circular dependency",
+        ),
+    ],
+    ids=[
+        "default-group-retained",
+        "own-group",
+        "sub-variables-and-pseudo-parameters",
+        "default-group-without-retention",
+        "two-retentions-for-one-group",
+        "provider-group-retained",
+        "own-group-retained",
+        "other-retention-period",
+        "depends-on-circle",
+        "reference-circle",
+    ],
+)
+def test_log_retention_check(resources: dict[str, Any], problem: str | None) -> None:
+    """The template check behind ``test_synth_succeeds`` accepts each default
+    Lambda log group with exactly one retention and rejects every gap,
+    duplicate, wrong period and circle, so it cannot pass vacuously."""
+    stack = SimpleNamespace(stack_name="gco-global", template={"Resources": resources})
+    problems = _log_retention_problems(SimpleNamespace(stacks=[stack]), retention_days=30)
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problem in problems[0], problems
+
+
 @pytest.mark.parametrize(("config_name", "overrides"), CONFIGS, ids=[c[0] for c in CONFIGS])
 def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     """Every config in the shared matrix must synthesize without raising; every
@@ -732,7 +1155,12 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     that secret lives in (see ``_secret_grant_problems``); and every alarm must
     read metrics of, and notify a topic in, its own Region
     (see ``_alarm_region_problems``); and every server access log destination
-    must be SSE-S3 (see ``_access_log_destination_problems``). Its logical IDs
+    must be SSE-S3 (see ``_access_log_destination_problems``); and every bucket
+    must abort incomplete multipart uploads and delete the noncurrent versions
+    its expiry rules leave (see ``_bucket_lifecycle_problems``); and every
+    default Lambda log group must get exactly one retention, of the configured
+    period, with no resources depending on one another in a circle (see
+    ``_log_retention_problems``). Its logical IDs
     must match the snapshot when the snapshot records the config, and its
     stateful resources must be recorded under another config otherwise
     (``tests/_cdk_logical_ids.py``)."""
@@ -762,6 +1190,17 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     log_problems = _access_log_destination_problems(assembly)
     assert not log_problems, "Access-log destinations S3 cannot deliver to:\n" + "\n".join(
         log_problems
+    )
+    lifecycle_problems = _bucket_lifecycle_problems(assembly)
+    assert not lifecycle_problems, (
+        "Buckets that keep abandoned uploads or expired versions:\n" + "\n".join(lifecycle_problems)
+    )
+    retention_problems = _log_retention_problems(
+        assembly, retention_days=config.get_cloudwatch_logs_config()["retention_days"]
+    )
+    assert not retention_problems, (
+        "Log groups without exactly one retention, or circular dependencies:\n"
+        + "\n".join(retention_problems)
     )
     ids = logical_ids(assembly)
     if config_name in SNAPSHOT_CONFIGS:

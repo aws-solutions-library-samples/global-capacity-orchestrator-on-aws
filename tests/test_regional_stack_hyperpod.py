@@ -8,9 +8,12 @@ and reciprocal EKS rule, the lifecycle-script custom resource, the
 convergence-trigger dependency, the cluster's dependency on the execution
 role's default policy (CloudFormation deletes the cluster before the policy, so
 HyperPod's node ENI cleanup keeps its permissions — the fourth #502 release
-attempt's teardown lost them mid-way), the replacements, the NVIDIA device
-plugin chart and the exact-key outputs; construct guards for the zone pin and
-an empty subnet list
+attempt's teardown lost them mid-way), the cdk.json `cloudwatch_logs`
+retention on the cluster's `/aws/sagemaker/Clusters/<name>/<id>` log group
+(retained with a retained cluster, deleted with the stack otherwise, under the
+name the teardown cleanup derives), the replacements, the NVIDIA device plugin
+chart and the exact-key outputs; construct guards for the zone pin and an
+empty subnet list
 
 Covers what ``GCORegionalStack`` synthesizes for the ``hyperpod`` block
 through :class:`gco.stacks.hyperpod_cluster.HyperpodCluster`:
@@ -537,6 +540,78 @@ class TestHyperpodOn:
         assert any(dep.startswith("HyperpodVpcCniAddon") for dep in converge)
         assert not any(dep.startswith("HyperpodKubeProxyAddon") for dep in converge)
 
+    def test_a_retained_cluster_keeps_its_log_group_with_a_retention(self, synthesized) -> None:
+        """The group SageMaker writes the nodes' logs to gets a retention and outlives the stack.
+
+        Its name holds the cluster id, the last path segment of the cluster's
+        ARN, so the LogRetention follows the cluster; a retained cluster keeps
+        writing to the group, so the group is retained with it and nothing
+        grants its deletion.
+        """
+        _stack, resources = synthesized
+        [(cluster_id, _cluster)] = _of_type(resources, "AWS::SageMaker::Cluster").items()
+        [retention] = [
+            r
+            for r in _of_type(resources, "Custom::LogRetention").values()
+            if "/aws/sagemaker/Clusters/" in json.dumps(r["Properties"]["LogGroupName"])
+        ]
+        assert retention["Properties"]["LogGroupName"] == {
+            "Fn::Join": [
+                "",
+                [
+                    "/aws/sagemaker/Clusters/research-hyperpod/",
+                    {
+                        "Fn::Select": [
+                            1,
+                            {"Fn::Split": ["/", {"Fn::GetAtt": [cluster_id, "ClusterArn"]}]},
+                        ]
+                    },
+                ],
+            ]
+        }
+        assert retention["Properties"]["RetentionInDays"] == 30
+        assert retention["Properties"]["RemovalPolicy"] == "retain"
+        assert "DependsOn" not in retention
+        assert "/aws/sagemaker/Clusters/" not in json.dumps(
+            [
+                policy
+                for policy in _of_type(resources, "AWS::IAM::Policy").values()
+                if "logs:DeleteLogGroup" in json.dumps(policy)
+            ]
+        )
+
+    def test_a_deleted_cluster_takes_its_log_group_with_it(self) -> None:
+        """With the default removal policy the group goes with the stack, at the configured period.
+
+        The name the LogRetention resolves to for a cluster ARN is the one the
+        teardown cleanup derives for the cluster (``cli/stacks/cleanup_logs.py``).
+        """
+        from cli.stacks.cleanup_logs import LogGroupCleanupMixin
+
+        _stack, resources = _synth(
+            {"enabled": True}, context={"cloudwatch_logs": {"retention_days": 7}}
+        )
+        [retention] = [
+            r
+            for r in _of_type(resources, "Custom::LogRetention").values()
+            if "/aws/sagemaker/Clusters/" in json.dumps(r["Properties"]["LogGroupName"])
+        ]
+        assert retention["Properties"]["RetentionInDays"] == 7
+        assert retention["Properties"]["RemovalPolicy"] == "destroy"
+        [policy_id] = retention["DependsOn"]
+        [statement] = resources[policy_id]["Properties"]["PolicyDocument"]["Statement"]
+        assert statement["Action"] == "logs:DeleteLogGroup"
+        assert "/aws/sagemaker/Clusters/gco-test-hyperpod/" in json.dumps(statement["Resource"])
+
+        arn = f"arn:aws:sagemaker:{_REGION}:{_ACCOUNT}:cluster/k3x9z1"
+        prefix, select = retention["Properties"]["LogGroupName"]["Fn::Join"][1]
+        index, split = select["Fn::Select"]
+        delimiter, _arn = split["Fn::Split"]
+        name = prefix + arn.split(delimiter)[index]
+        assert (name,) == LogGroupCleanupMixin._implicit_log_group_names(
+            "AWS::SageMaker::Cluster", arn, "gco-test-hyperpod"
+        )
+
     def test_default_block_names_the_cluster_after_the_project(self) -> None:
         stack, resources = _synth({"enabled": True})
         [cluster] = _of_type(resources, "AWS::SageMaker::Cluster").values()
@@ -568,6 +643,7 @@ class TestConstructGuards:
             "shared_bucket": bucket,
             "shared_bucket_key": key,
             "custom_resource_role": role,
+            "log_retention_days": 30,
         }
 
     def test_unpinned_kube_proxy_minor_is_refused_at_synth(self) -> None:

@@ -47,11 +47,12 @@ lifecycle over two different transports, and splitting them would duplicate the
 lifecycle rather than clarify it.
 
 The first-class `inference` action lives in `actions/inference.py`; its lifecycle coordinator lives in `checks/inference.py`, with the scenario plan and every argv-only `gco` command plus response parsing in `checks/inference_commands.py`,
-the model-registry upload/removal and Mooncake store reconfigure phases in `checks/inference_scenarios.py`, Kubernetes inventory/stable absence in `checks/inference_inventory.py` and endpoint plus shared-proxy readiness/HPA checks in `checks/inference_runtime.py`.
+the model-registry upload/removal and Mooncake store reconfigure phases in `checks/inference_scenarios.py`, Kubernetes inventory/stable absence in `checks/inference_inventory.py`,
+the probe pod that proves the Triton leg's model cache on EFS present while it serves and gone once it is deleted in `checks/inference_model_cache.py`, and endpoint plus shared-proxy readiness/HPA checks in `checks/inference_runtime.py`.
 `inference_contract.py` defines a required fixed-order vLLM/SGLang/Triton runtime matrix with separate digest-pinned images, immutable model identities, official ports/launcher inputs, request/response schemas, and model-info probes (vLLM through its OpenAI-compatible surface plus, on the baseline scenario, the structured decisions API `/v1/systemone`
 and then OpenAI's Decisions API `/v1/decisions` with the same questions, with `--logprobs-mode raw_logprobs` and a Qwen3-family or LiquidAI d1 model,
 SGLang through its native `/generate` and `/server_info` so the two adapters cannot collapse into one, Triton through KServe v2 `/v2/models/<model>/infer` and `/v2/models/stats` with a harness-generated identity model repository uploaded to the model registry and served through `--model-source`).
-vLLM also runs as a Mooncake shared KV-cache store (`--mooncake-mode store`, TCP, cold tier): the leg requires the monitor to report the master Ready and the cold tier active on the own-Region bucket, then reconfigures the store and requires the role pods to roll onto the re-rendered `mooncake.json` (the `gco.io/mooncake-config-digest` pod-template annotation) and answer again.
+vLLM also runs as a Mooncake shared KV-cache store (`--mooncake-mode store`, TCP): the leg requires the monitor to report the master Ready, then reconfigures the store and requires the role pods to roll onto the re-rendered `mooncake.json` (the `gco.io/mooncake-config-digest` pod-template annotation) and answer again.
 Those inputs and the checked-in TLS-sidecar CPU/HPA expectations are part of the main `RunSettings` checkpoint identity.
 There is no sibling CLI, settings type, report, or registry.
 The main registry, report, isolated kubeconfig, and teardown path are authoritative.
@@ -173,6 +174,22 @@ node to go, and polls for the second Job's `reclaimed` interval against the
 cdk.json window (see [GPU_KEEP_WARM.md](../../docs/GPU_KEEP_WARM.md)). It
 deletes both Jobs once every check passes; a failed check leaves them to the
 teardown.
+
+The `pod-terminations` action (`actions/pod_terminations.py`, the probe in
+`checks/pod_terminations.py`) submits
+`manifests/pod-terminations-oom-smoke-job.yaml` and
+`manifests/pod-terminations-evict-smoke-job.yaml` with
+`_submit_api_transport_job`, the submission half of the API-transport
+lifecycle, since neither Job is meant to succeed. Once the first Job fails it
+polls Get Job's `pod_terminations` block for the `OOMKilled` record, deletes
+the pod through the tunnelled kubectl session (`kubectl delete --raw` with a
+UID precondition), and requires the same record from Get Job and Get Job Pods
+once the pod is gone. It evicts the second Job's running pod the same way
+(`kubectl create --raw .../eviction`) and requires `EvictionByEvictionAPI` in
+that pod's record (see [API.md](../../docs/API.md#get-job)). A Job an
+interrupted earlier attempt left is deleted and submitted again, because its
+pod may be gone already. It deletes both Jobs once every check passes; a
+failed check leaves them to the teardown.
 
 The two cluster-facing actions share their kubectl plumbing in
 `checks/cluster.py` (the same access-entry-plus-SSM-tunnel session and isolated

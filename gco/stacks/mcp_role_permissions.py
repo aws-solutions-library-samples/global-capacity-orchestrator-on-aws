@@ -68,7 +68,9 @@ DEFAULT_TOOLS_OUTSIDE_ROLE: Mapping[str, str] = {
     "cost_k8s_regions": "queries Athena over the monitoring stack's cost report bucket",
     "cost_k8s_trend": "queries Athena over the monitoring stack's cost report bucket",
     "cost_k8s_top": "queries Athena over the monitoring stack's cost report bucket",
-    "images_init": "creates an ECR repository",
+    "images_init": (
+        "creates an ECR repository, and puts the default lifecycle policy on one that has none"
+    ),
     "images_lifecycle_set": "writes an ECR lifecycle policy",
     "images_replication_sync": "writes the registry's ECR replication configuration",
     "deploy_inference": _CREATES_ENDPOINT_RECORD,

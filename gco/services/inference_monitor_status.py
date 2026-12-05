@@ -6,15 +6,45 @@ pass read, so a stale pass cannot overwrite a newer incarnation of the
 endpoint. A Region acknowledges cleanup only after two passes in a row found
 every object the endpoint owns absent, and an endpoint moves from
 ``deploying`` to ``running`` once every target Region reports ``running``
-with its rollout complete. The health watchdog logs a warning when an
-endpoint has no ready replica, and a degraded-state warning on every pass once
-that has lasted ``INFERENCE_UNHEALTHY_THRESHOLD_SECONDS``.
+with its rollout complete. While a deleted endpoint's model cache is removed,
+the status also carries how its cleanup Job ended, so a restarted or new
+leader neither runs the Job again nor waits for it. The health watchdog logs a
+warning when an endpoint has no ready replica, and a degraded-state warning on
+every pass once that has lasted ``INFERENCE_UNHEALTHY_THRESHOLD_SECONDS``.
 """
 
 from datetime import UTC, datetime
 from typing import Any, TypedDict
 
 from gco.services.inference_monitor_base import InferenceMonitorBase, ResourceCleanupResult, logger
+
+# The Region status field that records how the Job removing a deleted
+# endpoint's model cache ended (inference_monitor_cleanup), for the deletion
+# generation the status belongs to.
+MODEL_CACHE_CLEANUP_STATUS = "model_cache_cleanup"
+MODEL_CACHE_CLEANUP_SUCCEEDED = "succeeded"
+MODEL_CACHE_CLEANUP_FAILED = "failed"
+
+
+def recorded_model_cache_cleanup(endpoint: dict[str, Any], region: str) -> str | None:
+    """How ``region``'s model cache cleanup Job ended for ``endpoint``'s deletion, if recorded.
+
+    Only a status written for the endpoint's own lifecycle and deletion
+    generation counts.
+    """
+    raw_statuses = endpoint.get("region_status")
+    statuses = raw_statuses if isinstance(raw_statuses, dict) else {}
+    status = statuses.get(region)
+    if (
+        not isinstance(status, dict)
+        or status.get("lifecycle_id") != endpoint.get("lifecycle_id")
+        or status.get("deletion_generation") != endpoint.get("deletion_generation")
+    ):
+        return None
+    outcome = status.get(MODEL_CACHE_CLEANUP_STATUS)
+    if outcome in (MODEL_CACHE_CLEANUP_SUCCEEDED, MODEL_CACHE_CLEANUP_FAILED):
+        return str(outcome)
+    return None
 
 
 class RegionStatusConditions(TypedDict, total=False):
@@ -98,8 +128,15 @@ class RegionStatusMixin(InferenceMonitorBase):
         self,
         endpoint: dict[str, Any],
         cleanup: ResourceCleanupResult,
+        *,
+        model_cache_cleanup: str | None = None,
     ) -> tuple[str, bool]:
-        """Persist one stable-absence observation for the active lifecycle/generation."""
+        """Persist one stable-absence observation for the active lifecycle/generation.
+
+        ``model_cache_cleanup`` is how the Job removing the model cache of a
+        deleted endpoint ended, written with the observation (as
+        :data:`MODEL_CACHE_CLEANUP_STATUS`) once it is known.
+        """
         lifecycle_id = endpoint.get("lifecycle_id")
         if not isinstance(lifecycle_id, str) or not lifecycle_id:
             raise RuntimeError("Endpoint cleanup requires an immutable lifecycle id")
@@ -134,8 +171,11 @@ class RegionStatusMixin(InferenceMonitorBase):
         )
         observations = previous_observations + 1 if cleanup.complete else 0
         state = "deleted" if observations >= 2 else "deleting"
+        extra: dict[str, Any] = {"absence_observations": observations}
+        if model_cache_cleanup is not None:
+            extra[MODEL_CACHE_CLEANUP_STATUS] = model_cache_cleanup
         status_kwargs: dict[str, Any] = {
-            "extra": {"absence_observations": observations},
+            "extra": extra,
             "expected_lifecycle_id": lifecycle_id,
         }
         if deleting:

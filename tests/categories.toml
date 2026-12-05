@@ -28,6 +28,7 @@ modules = [
     "test_status_gatherer.py",
     "test_storage.py",
     "test_storage_cmd.py",
+    "test_storage_reserved_prefixes.py",
     "test_storage_s3_inventory.py",
     "test_upgrade.py",
 ]
@@ -73,12 +74,14 @@ modules = [
     "test_inference_monitor_behavior.py",
     "test_inference_monitor_fencing_matrix.py",
     "test_inference_monitor_layout.py",
+    "test_inference_monitor_model_cache.py",
     "test_inference_monitor_steady_state.py",
     "test_inference_rollout_readiness.py",
     "test_inference_store_pagination.py",
     "test_internal_tls.py",
     "test_job_admission_policy.py",
     "test_job_node_placement.py",
+    "test_job_record_expiry.py",
     "test_job_policy_checks.py",
     "test_job_submission_validation.py",
     "test_job_validation_policy_readback.py",
@@ -96,6 +99,9 @@ modules = [
     "test_manifest_validation_preservation.py",
     "test_metrics_publisher.py",
     "test_nitro_sandboxes.py",
+    "test_pod_termination_recorder.py",
+    "test_pod_terminations.py",
+    "test_pod_terminations_reporting.py",
     "test_queue_processor.py",
     "test_queue_spot_gate_api.py",
     "test_rbac_manifest.py",
@@ -111,6 +117,7 @@ modules = [
 title = "Model Tests"
 modules = [
     "test_cdk_json_compatibility.py",
+    "test_cloudwatch_logs_config.py",
     "test_config_blocks.py",
     "test_config_loader.py",
     "test_config_loader_from_context.py",
@@ -130,6 +137,7 @@ modules = [
     "test_control_plane_alarms.py",
     "test_dual_stack_http.py",
     "test_inference_monitor_role.py",
+    "test_log_retention.py",
     "test_monitoring_stack.py",
     "test_regional_iam_scoping.py",
     "test_regional_stack.py",
@@ -324,10 +332,11 @@ modules = [
 [[category]]
 title = "Image Registry Tests (CLI + global stack)"
 intro = '''
-Image-registry tests cover the CLI side (`cli/images.py::ImageManager`), the global-stack ECR replication and lookup-or-create custom resource, and the destroy-time inventory guard.
+Image-registry tests cover the CLI side (`cli/images.py::ImageManager`), the global-stack ECR replication and lookup-or-create custom resource, the lifecycle policy of the project's repositories and their replicas, and the destroy-time inventory guard.
 '''
 modules = [
     "test_container_runtime.py",
+    "test_ecr_lifecycle.py",
     "test_ecr_replication.py",
     "test_global_stack_images_config.py",
     "test_image_lookup_handler.py",

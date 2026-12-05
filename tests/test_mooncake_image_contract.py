@@ -33,6 +33,21 @@ than discovered in production:
    name GCO actually emits is present in the image's ``KVConnectorFactory``
    registry.
 
+3a. **The image takes each endpoint's store ``cache_prefix``.** Every
+   ``--kv-transfer-config`` GCO renders loads as the image's
+   ``KVTransferConfig``, and the store worker's ``_resolve_cache_prefix``
+   returns the endpoint's prefix verbatim for every store connector, the one
+   inside ``both`` mode's ``MultiConnector`` included, so store endpoints
+   sharing a Region's master keep their KV apart.
+
+3b. **The store still has no S3, cold or offload tier GCO could wire.** The
+   Mooncake cold tier and ``configure-store --offload`` are deprecated because
+   the image's ``MooncakeStoreConfig`` has no field for such a tier and vLLM's
+   Mooncake modules never turn on offload or name an S3 setting. A vLLM bump
+   that adds such a field, or starts passing ``enable_ssd_offload``,
+   ``ssd_offload_path`` or a ``MOONCAKE_S3*`` setting, fails here so the
+   deprecation is revisited.
+
 4. **Every vLLM path the inference proxy forwards is served by the image.**
    The proxy's POST allowlist (``/v1/completions``, ``/v1/chat/completions``,
    ``/v1/embeddings``, ``/v1/responses``, the structured decisions API
@@ -338,20 +353,23 @@ def test_zero_global_segment_size_is_rejected_by_image(image: str, tmp_path: Pat
 # --------------------------------------------------------------------------
 
 
+#: Every (mode, role) pair GCO renders a ``--kv-transfer-config`` for.
+_MODE_ROLE_PAIRS = (
+    ({"mode": "disaggregated"}, "prefill"),
+    ({"mode": "disaggregated"}, "decode"),
+    ({"mode": "store"}, "single"),
+    ({"mode": "both"}, "prefill"),
+    ({"mode": "both"}, "decode"),
+)
+
+
 def _gco_connector_names() -> set[str]:
     """Every connector name GCO emits across its supported (mode, role) pairs."""
     from gco.services.inference_monitor import build_kv_transfer_config  # lazy import
 
     names: set[str] = set()
-    pairs = [
-        ({"mode": "disaggregated"}, "prefill"),
-        ({"mode": "disaggregated"}, "decode"),
-        ({"mode": "store"}, "single"),
-        ({"mode": "both"}, "prefill"),
-        ({"mode": "both"}, "decode"),
-    ]
-    for mooncake, role in pairs:
-        cfg = json.loads(build_kv_transfer_config(mooncake, role))
+    for mooncake, role in _MODE_ROLE_PAIRS:
+        cfg = json.loads(build_kv_transfer_config(mooncake, role, endpoint_name="chat"))
         names.add(cfg["kv_connector"])
         for sub in cfg.get("kv_connector_extra_config", {}).get("connectors", []):
             names.add(sub["kv_connector"])
@@ -388,6 +406,152 @@ def test_connector_names_registered_in_image(image: str) -> None:
     assert not missing, (
         f"connectors GCO emits are not registered in {image}: {sorted(missing)}. "
         f"Registered: {sorted(registered)}"
+    )
+
+
+# --------------------------------------------------------------------------
+# 3a. The image takes each endpoint's store cache_prefix
+# --------------------------------------------------------------------------
+
+#: Loads every rendered ``--kv-transfer-config`` (one JSON list mounted at
+#: ``/cfg/kv.json``) the way vLLM does and prints the ``cache_prefix`` the
+#: store worker resolves for each ``MooncakeStoreConnector`` in it.
+_CACHE_PREFIX_PROBE = """
+import json, types
+from vllm.config.kv_transfer import KVTransferConfig
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker import (
+    _resolve_cache_prefix,
+)
+resolved = []
+for rendered in json.load(open("/cfg/kv.json")):
+    loaded = KVTransferConfig(**rendered)
+    chain = loaded.kv_connector_extra_config.get("connectors", [rendered])
+    for child in chain:
+        if child["kv_connector"] == "MooncakeStoreConnector":
+            store = KVTransferConfig(**child)
+            resolved.append(_resolve_cache_prefix(types.SimpleNamespace(kv_transfer_config=store)))
+print("PREFIXES=" + json.dumps(resolved))
+"""
+
+
+def test_image_takes_each_endpoints_store_cache_prefix(image: str, tmp_path: Path) -> None:
+    """The image's store worker uses GCO's per-endpoint ``cache_prefix`` verbatim.
+
+    Two endpoints in every mode and role GCO renders: each store connector
+    (store mode's own, and the one inside ``both`` mode's ``MultiConnector``
+    for prefill and decode) resolves to its endpoint's prefix, so the roles of
+    one endpoint share entries and the two endpoints never do. A vLLM that
+    rejects the key, renames the resolver or changes what a literal prefix
+    resolves to fails here.
+    """
+    from gco.services.inference_monitor import build_kv_transfer_config  # lazy import
+    from gco.services.inference_monitor_mooncake_config import (  # lazy import
+        mooncake_store_cache_prefix,
+    )
+
+    endpoints = ("team-a-chat", "team-b-chat")
+    rendered = [
+        json.loads(build_kv_transfer_config(mooncake, role, endpoint_name=name))
+        for name in endpoints
+        for mooncake, role in _MODE_ROLE_PAIRS
+    ]
+    (tmp_path / "kv.json").write_text(json.dumps(rendered), encoding="utf-8")
+
+    result = _python_in_image(image, _CACHE_PREFIX_PROBE, mounts=[f"{tmp_path}:/cfg:ro"])
+    assert result.returncode == 0, f"cache_prefix probe failed:\n{result.stderr[-4000:]}"
+
+    # Per endpoint: store (single), then both's prefill and decode.
+    expected = [mooncake_store_cache_prefix(name) for name in endpoints for _ in range(3)]
+    assert _probe_line(result.stdout, "PREFIXES=") == expected
+    assert len(set(expected)) == len(endpoints)
+
+
+# --------------------------------------------------------------------------
+# 3b. The store still has no S3, cold or offload tier GCO could wire
+# --------------------------------------------------------------------------
+
+#: ``MooncakeStoreConfig``'s fields at vLLM v0.34.0
+#: (``vllm/distributed/mooncake_store.py``). ``enable_offload`` only sizes a
+#: staging buffer in the store worker; the embedded store is set up without
+#: offload.
+_KNOWN_STORE_CONFIG_FIELDS = frozenset(
+    {
+        "metadata_server",
+        "master_server_address",
+        "protocol",
+        "device_name",
+        "mode",
+        "global_segment_size",
+        "local_buffer_size",
+        "enable_offload",
+        "tenant_id",
+        "device_name_per_gpu",
+    }
+)
+
+#: A new field name that looks like an object-store, cold or offload tier.
+_TIER_FIELD = re.compile(r"s3|cold|tier|bucket|object|backend|storage|ssd|disk|offload_", re.I)
+
+#: Text whose appearance in vLLM's Mooncake modules means vLLM wires a tier the
+#: cold tier or ``--offload`` could map to (none appears at v0.34.0).
+_TIER_WIRING = (
+    "enable_ssd_offload",
+    "ssd_offload_path",
+    "MOONCAKE_S3",
+    "MOONCAKE_OFFLOAD_STORAGE_BACKEND",
+    "cold_tier",
+)
+
+_STORE_TIER_PROBE = f"""
+import dataclasses, inspect, json, pathlib
+import vllm.distributed.mooncake_store as store_config
+import vllm.distributed.kv_transfer.kv_connector.v1.mooncake as connectors
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker import (
+    MooncakeStoreConfig,
+)
+sources = [pathlib.Path(inspect.getfile(store_config))]
+sources += sorted(pathlib.Path(connectors.__path__[0]).rglob("*.py"))
+wiring = {{}}
+for path in sources:
+    found = [text for text in {_TIER_WIRING!r} if text in path.read_text()]
+    if found:
+        wiring[str(path)] = found
+print("FIELDS=" + json.dumps(sorted(field.name for field in dataclasses.fields(MooncakeStoreConfig))))
+print("WIRING=" + json.dumps(wiring))
+print("SOURCES=" + json.dumps(len(sources)))
+"""
+
+
+def test_store_has_no_tier_the_deprecated_settings_could_use(image: str) -> None:
+    """A vLLM bump that grows an S3, cold or offload tier fails and prompts a revisit.
+
+    The deprecation of ``--mooncake-cold-tier``, ``configure-store
+    --cold-tier``/``--offload`` and ``populate-kv`` rests on the image's store
+    having no such tier: ``MooncakeStoreConfig`` has no field for it and
+    vLLM's Mooncake modules never pass ``enable_ssd_offload`` or an S3
+    setting. When this fails, read the new field or call upstream and decide
+    whether the settings can be wired (and the deprecation lifted) before
+    adding the field to the known set.
+    """
+    result = _python_in_image(image, _STORE_TIER_PROBE)
+    assert result.returncode == 0, f"store tier probe failed:\n{result.stderr[-4000:]}"
+
+    fields = set(_probe_line(result.stdout, "FIELDS="))
+    # Guards against a probe that read nothing.
+    assert {"metadata_server", "master_server_address", "global_segment_size"} <= fields
+    assert _probe_line(result.stdout, "SOURCES=") > 1
+    new_tier_fields = sorted(
+        name for name in fields - _KNOWN_STORE_CONFIG_FIELDS if _TIER_FIELD.search(name)
+    )
+    assert not new_tier_fields, (
+        f"{image}'s MooncakeStoreConfig gained {new_tier_fields}: revisit the deprecated "
+        "Mooncake cold tier and configure-store --offload (docs/INFERENCE.md) before adding "
+        "them to _KNOWN_STORE_CONFIG_FIELDS"
+    )
+    wiring = _probe_line(result.stdout, "WIRING=")
+    assert not wiring, (
+        f"vLLM's Mooncake modules in {image} now name {wiring}: revisit the deprecated "
+        "Mooncake cold tier and configure-store --offload (docs/INFERENCE.md)"
     )
 
 

@@ -68,7 +68,9 @@ MOONCAKE_MODES: frozenset[str] = frozenset({"disaggregated", "store", "both"})
 #: ``mooncake_protocol`` as ``efa``. ``tcp`` is the non-EFA fallback.
 MOONCAKE_TRANSFER_PROTOCOLS: frozenset[str] = frozenset({"rdma", "tcp"})
 
-#: KV-store offload tiers for spilling cache beyond GPU memory.
+#: Values the deprecated ``store.offload`` accepts (``configure-store --offload``).
+#: The setting is recorded in the spec and never rendered: vLLM sets up the
+#: store it embeds in the role pods without offload.
 MOONCAKE_OFFLOAD_TIERS: frozenset[str] = frozenset({"cpu", "disk", "none"})
 
 
@@ -99,10 +101,10 @@ class MooncakeStoreConfig(TypedDict, total=False):
     """KV-cache store pool configuration.
 
     ``global_segment_size`` and ``local_buffer_size`` are byte counts authored
-    as base-10 integer decimal strings. ``cold_tier_enabled`` opts this
-    endpoint into the asynchronous, per-region object-store cold tier; the
-    cold-tier bucket is resolved by the monitor from regional configuration and
-    is never a user-typed URI.
+    as base-10 integer decimal strings. ``offload`` and ``cold_tier_enabled``
+    are deprecated: they are validated and stored so existing specs stay valid,
+    and the monitor renders neither, because the store vLLM embeds in the role
+    pods has no S3 tier and is set up without offload.
     """
 
     enabled: bool
@@ -283,8 +285,8 @@ def validate_mooncake_spec(mooncake: dict[str, Any]) -> None:
     * ``disaggregated``/``both`` modes require integer ``topology.prefill`` and
       ``topology.decode`` in
       ``[MOONCAKE_TOPOLOGY_MIN, MOONCAKE_TOPOLOGY_MAX]``.
-    * ``store.cold_tier_enabled`` may be true only while ``store.enabled`` is
-      true (the cold tier extends the hot store).
+    * ``store.cold_tier_enabled`` (deprecated, never rendered) may be true only
+      while ``store.enabled`` is true.
     * Autoscaling may be enabled only for ``disaggregated``/``both`` modes, and
       each present role's ``min_replicas``/``max_replicas`` must satisfy
       ``min_replicas >= 1`` and ``max_replicas >= min_replicas``.
@@ -442,8 +444,8 @@ class InferenceManager:
         # store enabled: the both-mode MultiConnector's store half is wired to
         # the shared master address, which the monitor renders only for an
         # enabled store. So a store block is always present for those modes,
-        # defaulting enabled to True; an explicit store block still tunes
-        # offload, sizes, and the cold tier.
+        # defaulting enabled to True; an explicit store block still tunes the
+        # sizes (and records the deprecated offload and cold-tier settings).
         store_block = dict(store) if store is not None else None
         if mode in ("store", "both"):
             store_block = dict(store_block or {})

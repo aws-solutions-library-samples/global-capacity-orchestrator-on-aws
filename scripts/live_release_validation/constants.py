@@ -140,11 +140,13 @@ _LOG_GROUP_RETRYABLE_OBSERVATION_CODES = frozenset(
 
 
 _LOG_GROUP_SOURCE_TYPES = {
+    "AWS::ApiGateway::RestApi",
     "AWS::EKS::Cluster",
     "AWS::Lambda::Function",
     "AWS::Logs::LogGroup",
     "AWS::SageMaker::Cluster",
 }
+
 
 #: Where SageMaker HyperPod writes a cluster's node logs: the service creates
 #: ``/aws/sagemaker/Clusters/<cluster name>/<cluster id>`` with the cluster

@@ -1192,7 +1192,7 @@ def test_inference_configure_store_requires_a_setting() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kwargs", "expected_argv"),
+    ("kwargs", "expected_argv", "deprecated"),
     [
         (
             {
@@ -1215,6 +1215,7 @@ def test_inference_configure_store_requires_a_setting() -> None:
                 "0",
                 "--disable-store",
             ),
+            True,
         ),
         (
             {"cold_tier": True, "enabled": True},
@@ -1225,20 +1226,55 @@ def test_inference_configure_store_requires_a_setting() -> None:
                 "--cold-tier",
                 "--enable-store",
             ),
+            True,
+        ),
+        (
+            {"offload": "cpu"},
+            ("inference", "configure-store", "endpoint-a", "--offload", "cpu"),
+            True,
+        ),
+        (
+            {"global_segment_size": 0, "enabled": False},
+            (
+                "inference",
+                "configure-store",
+                "endpoint-a",
+                "--global-segment-size",
+                "0",
+                "--disable-store",
+            ),
+            False,
         ),
     ],
 )
 def test_inference_configure_store_boolean_and_zero_matrix(
-    kwargs: dict[str, Any], expected_argv: tuple[str, ...]
+    kwargs: dict[str, Any], expected_argv: tuple[str, ...], deprecated: bool
 ) -> None:
+    """Every setting reaches the CLI; a deprecated one adds its warning to the result."""
     with _isolated_tool_module("inference") as loaded:
-        _assert_cli_call(
-            loaded,
-            "configure_mooncake_store",
-            ("endpoint-a",),
-            kwargs,
-            expected_argv,
-        )
+        result = _invoke(loaded.module.configure_mooncake_store, "endpoint-a", **kwargs)
+        loaded.run_cli.assert_called_once_with(*expected_argv)
+        warning = loaded.module.STORE_SETTING_DEPRECATION
+    if deprecated:
+        assert json.loads(result) == {**json.loads(CLI_RESULT), "warnings": [warning]}
+    else:
+        assert result == CLI_RESULT
+
+
+@pytest.mark.parametrize(
+    ("cli_result", "expected"),
+    [
+        ('{"warnings": ["earlier"]}', {"warnings": ["earlier", "W"]}),
+        ('{"warnings": "not-a-list"}', {"warnings": ["W"]}),
+        ("[1, 2]", [1, 2]),
+        ("not json", "not json"),
+    ],
+)
+def test_inference_deprecation_warning_joins_the_cli_result(cli_result: str, expected: Any) -> None:
+    """The warning is appended to a JSON object's ``warnings``; other results pass through."""
+    with _isolated_tool_module("inference") as loaded:
+        result = loaded.module._with_warning(cli_result, "W")
+    assert (json.loads(result) if isinstance(expected, (dict, list)) else result) == expected
 
 
 @pytest.mark.parametrize(

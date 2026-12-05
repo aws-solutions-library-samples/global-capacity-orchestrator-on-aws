@@ -11,6 +11,7 @@ from __future__ import annotations
 from gco.hyperpod_config import hyperpod_enabled
 from gco.pcs_config import pcs_enabled
 from gco.stacks.hyperpod_cluster import HyperpodCluster
+from gco.stacks.log_retention import cloudwatch_logs_retention_days
 from gco.stacks.pcs_cluster import PcsCluster
 from gco.stacks.regional.base import RegionalStackBase
 
@@ -78,6 +79,7 @@ class HpcMixin(RegionalStackBase):
             shared_bucket=self.regional_shared_bucket,
             shared_bucket_key=self.regional_shared_kms_key,
             custom_resource_role=self.aws_custom_resource_role,
+            log_retention_days=cloudwatch_logs_retention_days(self),
         )
         self.hyperpod.cluster.node.add_dependency(self.converge_trigger)
         # The VPC CNI add-on and the kubectl-applier both write

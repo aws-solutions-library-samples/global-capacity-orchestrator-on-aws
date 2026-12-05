@@ -554,7 +554,7 @@ Each flag is opt-in, defaults off, and is read fresh from the environment at ser
 |------|---------|-------------|----------------|
 | `GCO_ENABLE_ALL_TOOLS` | `false` | All flagged tools below | Umbrella switch. Setting this to `true` enables every gated tool at once and overrides any per-flag value (even per-flag values explicitly set to `false`). Use sparingly — prefer per-flag opt-in for production clients. |
 | `GCO_ENABLE_CAPACITY_PURCHASE` | `false` | `reserve_capacity`, `create_reservation` | Reserve capacity that incurs AWS charges — either purchasing a fixed-term [Capacity Block](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) (`reserve_capacity`, not cancellable once committed) or creating an [On-Demand Capacity Reservation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html) (`create_reservation`, billed until cancelled via `cancel_reservation`). |
-| `GCO_ENABLE_MODEL_UPLOAD` | `false` | `models_upload`, `upload_to_regional_bucket`, `populate_kv_cache` | Uploads local model data to central or regional S3 (`populate_kv_cache` writes an endpoint's KV-cache cold-tier prefix in the regional bucket). Every tool requires a source confined beneath `GCO_STORAGE_LOCAL_ROOT` and builds a private descriptor-backed snapshot that rejects symlinks, special files, cross-filesystem entries, and pre-existing hard links; transfers can be many GB and incur network and storage costs. |
+| `GCO_ENABLE_MODEL_UPLOAD` | `false` | `models_upload`, `upload_to_regional_bucket`, `populate_kv_cache` | Uploads local model data to central or regional S3 (the deprecated `populate_kv_cache` writes under an endpoint's `mooncake-kv/` prefix in the regional bucket, which nothing reads). Every tool requires a source confined beneath `GCO_STORAGE_LOCAL_ROOT` and builds a private descriptor-backed snapshot that rejects symlinks, special files, cross-filesystem entries, and pre-existing hard links; transfers can be many GB and incur network and storage costs. |
 | `GCO_ENABLE_IMAGE_PUBLISH` | `false` | `images_build`, `images_push`, `images_mirror` | Builds, publishes, and mirrors container images to ECR. `images_build` / `images_push` run a long-running build (FastMCP background task) and push binaries that get replicated across every deployed region; `images_mirror` copies third-party images (Volcano's docker.io images) into the project's `gco/*` ECR. |
 | `GCO_ENABLE_INFRASTRUCTURE_DEPLOY` | `false` | `deploy_stack`, `deploy_all`, `bootstrap_cdk`, `addons_install` | Creates or updates [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) stacks or starts Helm add-on re-convergence. A full `deploy_all` runs 30-60 minutes wall-clock and can provision EKS clusters, NodePools, and storage that incur ongoing charges. |
 | `GCO_ENABLE_INFRASTRUCTURE_DESTROY` | `false` | `destroy_stack`, `destroy_all` | Tears down CloudFormation stacks. Cancellation mid-flight can leave partial state behind that has to be cleaned up by hand. |
@@ -710,7 +710,7 @@ Every gated tool that deploys, destroys, builds, pushes, uploads, deletes or buy
 - `cost_k8s_regions`: queries Athena over the monitoring stack's cost report bucket.
 - `cost_k8s_trend`: queries Athena over the monitoring stack's cost report bucket.
 - `cost_k8s_top`: queries Athena over the monitoring stack's cost report bucket.
-- `images_init`: creates an ECR repository.
+- `images_init`: creates an ECR repository, and puts the default lifecycle policy on one that has none.
 - `images_lifecycle_set`: writes an ECR lifecycle policy.
 - `images_replication_sync`: writes the registry's ECR replication configuration.
 - `deploy_inference`: creates the endpoint's record in the inference endpoints table (DynamoDB PutItem).
@@ -869,9 +869,9 @@ Each table lists the `Risk Tier` and `Gated By` columns alongside the descriptio
 | `rollback_canary` | Rollback canary (100% traffic to primary) | low-risk | — |
 | `deploy_disaggregated_inference` | Deploy a split prefill/decode (Mooncake) endpoint | low-risk | — |
 | `set_mooncake_topology` | Resize a disaggregated endpoint's prefill/decode replica counts | low-risk | — |
-| `configure_mooncake_store` | Update shared-store, cold-tier, offload, and buffer settings | low-risk | — |
+| `configure_mooncake_store` | Update the shared store's state and buffer sizes (the `cold_tier` and `offload` settings are deprecated and change nothing on the pods; the result's `warnings` says so) | low-risk | — |
 | `mooncake_topology_status` | Show a disaggregated endpoint's per-role topology status | safe | — |
-| `populate_kv_cache` | Upload a confined local file or directory into an endpoint's Mooncake KV-cache cold tier | data-upload | `GCO_ENABLE_MODEL_UPLOAD` |
+| `populate_kv_cache` | Deprecated: upload a confined local file or directory under an endpoint's `mooncake-kv/` prefix, which nothing reads (the result's `warnings` says so) | data-upload | `GCO_ENABLE_MODEL_UPLOAD` |
 | `delete_inference` | Delete an endpoint (irreversible) | destructive | `GCO_ENABLE_DESTRUCTIVE_OPERATIONS` |
 
 ### Cost Tracking
@@ -1152,7 +1152,7 @@ The interactive `gco slurm shell` and the streaming `gco slurm output --follow` 
 | `images_orphans` | List `gco/*` tags older than the threshold with no references | safe | — |
 | `images_mirror_plan` | Show which third-party images would be mirrored into ECR (no writes) | safe | — |
 | `images_mirror_status` | Report which managed images are already present in ECR | safe | — |
-| `images_init` | Create the project ECR repo idempotently with default lifecycle | low-risk | — |
+| `images_init` | Create the project ECR repo idempotently; put the default lifecycle policy only on a repo without one, keeping an existing policy | low-risk | — |
 | `images_lifecycle_get` | Read the lifecycle policy on a repository | safe | — |
 | `images_lifecycle_set` | Replace the lifecycle policy on a repository | low-risk | — |
 | `images_replication_sync` | Apply the standard `gco/*` replication rule | low-risk | — |

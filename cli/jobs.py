@@ -310,6 +310,7 @@ def parse_job_info(job_data: Mapping[str, Any], region: str) -> JobInfo:
     status_data = job_data.get("status") or {}
     spec = job_data.get("spec") or {}
     keep_warm = job_data.get("keep_warm")
+    pod_terminations = job_data.get("pod_terminations")
     return JobInfo(
         name=metadata.get("name", ""),
         namespace=metadata.get("namespace", "default"),
@@ -326,6 +327,7 @@ def parse_job_info(job_data: Mapping[str, Any], region: str) -> JobInfo:
         labels=metadata.get("labels", {}) or {},
         image_refs=_extract_image_refs(dict(spec)),
         keep_warm=keep_warm if isinstance(keep_warm, dict) else None,
+        pod_terminations=pod_terminations if isinstance(pod_terminations, dict) else None,
         uid=metadata.get("uid") if isinstance(metadata.get("uid"), str) else None,
         **_extract_scheduling(dict(job_data)),
     )
@@ -391,6 +393,11 @@ class JobInfo:
     # (``{"idle": [...], "idle_seconds": int, "open": bool}``, gco.keep_warm),
     # or None when there are none or the regional bridge predates them.
     keep_warm: dict[str, Any] | None = None
+    # How each pod that did not simply succeed ended, as the health monitor
+    # recorded it on the Job (``{"pods": [...], "omitted": int}``,
+    # gco.pod_terminations), so it outlasts the pods, their nodes and their
+    # events; None when nothing was recorded or the regional bridge predates it.
+    pod_terminations: dict[str, Any] | None = None
     # The Kubernetes UID of this incarnation of the Job. ``delete_job`` takes
     # it as ``expected_uid`` so a delete aimed at a finished Job can never
     # remove a newer Job that has since reused its name.
@@ -973,6 +980,10 @@ class JobManager:
         scheduling = _extract_scheduling(response if isinstance(response, dict) else {})
         for attr, value in scheduling.items():
             setattr(info, attr, value)
+        # The pods are the child Job's, and so are the records of how they ended.
+        terminations = response.get("pod_terminations") if isinstance(response, dict) else None
+        if isinstance(terminations, dict):
+            info.pod_terminations = terminations
 
     def _parse_trainjob_info(self, resource: dict[str, Any], region: str) -> JobInfo:
         """Map a TrainJob resource payload onto JobInfo.

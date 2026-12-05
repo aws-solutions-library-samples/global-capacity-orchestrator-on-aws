@@ -21,7 +21,8 @@ an AWS PCS cluster definition:
   database the operator already runs), ``metrics`` is slurmctld's native
   OpenMetrics endpoint, ``login`` is the sackd login pod ``gco slurm shell``
   execs into, and ``slurm_conf``/``slurmdbd_conf`` pass extra configuration
-  through to the daemons.
+  through to the daemons (``slurmdbd_conf`` over the accounting purge
+  defaults, :data:`SLURMDBD_PURGE_DEFAULTS`).
 
 This module owns the block's shape so the config loader, the regional stack,
 the kubectl-applier manifests, the ``gco slurm`` CLI and the live validation
@@ -35,7 +36,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from gco.config_blocks import BlockChecks, deep_merge
@@ -183,7 +184,9 @@ CONF_KEY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
 #: slurm.conf keys the operator writes itself; overriding them through
 #: ``extraConf`` either breaks the operator's reconciliation (auth, ports,
 #: hosts) or duplicates a key Slurm rejects. The webhook rejects whole files
-#: named slurm.conf/slurmdbd.conf; this is the per-key equivalent.
+#: named slurm.conf/slurmdbd.conf; this is the per-key equivalent. Slurm reads
+#: parameter names case-insensitively, so they are refused in any letter case
+#: (:func:`_validate_conf_map`).
 OPERATOR_OWNED_SLURM_CONF_KEYS: frozenset[str] = frozenset(
     {
         "ClusterName",
@@ -250,6 +253,37 @@ PARTITION_DEFAULTS: dict[str, Any] = {
     "features": [],
 }
 
+#: The slurmdbd.conf purge periods GCO sets unless ``slurmdbd_conf`` names the
+#: same key: the values of SchedMD's sample slurmdbd.conf
+#: (https://slurm.schedmd.com/slurmdbd.conf.html). slurmdbd deletes job
+#: records after a year, usage rollups (what ``sreport`` reads) after two,
+#: transactions after a year, and events, reservations, job steps and suspend
+#: records after a month. Slurm keeps a record type forever while its key is
+#: unset, and the in-cluster database sits on a fixed-size claim that a
+#: redeploy cannot grow (a StatefulSet's ``volumeClaimTemplates`` are
+#: immutable), so without these it would eventually fill. ``sacct`` and the
+#: API's accounting history see only what is kept. Setting a key to
+#: :data:`SLURMDBD_NEVER_PURGE` leaves it out of the file, which keeps that
+#: record type forever.
+SLURMDBD_PURGE_DEFAULTS: dict[str, str] = {
+    "PurgeEventAfter": "1month",
+    "PurgeJobAfter": "12month",
+    "PurgeResvAfter": "1month",
+    "PurgeStepAfter": "1month",
+    "PurgeSuspendAfter": "1month",
+    "PurgeTXNAfter": "12month",
+    "PurgeUsageAfter": "24month",
+}
+
+#: The ``slurmdbd_conf`` value (any letter case) that leaves one of the
+#: :data:`SLURMDBD_PURGE_DEFAULTS` keys out of slurmdbd.conf, so Slurm never
+#: purges that record type. Slurm has no value that means never (only an
+#: unset key does), and a JSON ``null`` cannot say it: the CDK app drops null
+#: members from its context before GCO reads it
+#: (:func:`gco.config.config_loader.as_app_context_value`), which would leave
+#: the default in place.
+SLURMDBD_NEVER_PURGE = "never"
+
 #: The block with every knob at its default. Slurm is off; when it is on, the
 #: shipped partitions give a CPU partition and a single-GPU partition that
 #: both scale from zero, plus a disabled template for multi-node EFA training
@@ -259,8 +293,10 @@ SLURM_DEFAULTS: dict[str, Any] = {
     # Slurm's ClusterName; also the accounting cluster record.
     "cluster_name": "gco-slurm",
     "controller": {
-        # slurmctld StateSaveLocation: a dedicated gp3 volume (the chart
-        # creates the claim on SLURM_STORAGE_CLASS).
+        # slurmctld StateSaveLocation: a dedicated gp3 volume on
+        # SLURM_STORAGE_CLASS. The slurm-operator creates the claim at this
+        # size with the controller StatefulSet and never resizes it, so a
+        # running cluster's claim grows only with kubectl (docs/SLURM_OPERATOR.md).
         "state_storage_size": "20Gi",
     },
     "restapi": {
@@ -270,7 +306,10 @@ SLURM_DEFAULTS: dict[str, Any] = {
     },
     "accounting": {
         "enabled": True,
-        # In-cluster MariaDB (29-slurm-accounting-db.yaml).
+        # In-cluster MariaDB (29-slurm-accounting-db.yaml): the size of its
+        # data claim when the StatefulSet creates it. Kubernetes refuses a
+        # change to a StatefulSet's claim template, so changing this on a
+        # running cluster fails the deploy; grow the claim with kubectl.
         "storage_size": "20Gi",
         "backup": {
             # Nightly mariadb-dump of slurm_acct_db to the regional shared
@@ -362,8 +401,10 @@ SLURM_DEFAULTS: dict[str, Any] = {
         "scratch": "auto",
     },
     # Extra slurm.conf / slurmdbd.conf lines (key -> value or list of values).
+    # The operator's slurmdbd_conf merges over the purge defaults key by key;
+    # "never" removes one (SLURMDBD_NEVER_PURGE).
     "slurm_conf": {},
-    "slurmdbd_conf": {},
+    "slurmdbd_conf": dict(SLURMDBD_PURGE_DEFAULTS),
 }
 
 #: Image pins GCO keeps in lockstep with the chart version in charts.yaml.
@@ -420,9 +461,28 @@ def _require_quantity(value: object, path: str) -> float:
     return parsed
 
 
-def _validate_conf_map(raw: object, path: str, owned: frozenset[str]) -> dict[str, list[str]]:
-    """Validate an ``extraConfMap``-shaped block: key -> string or list of strings."""
+def _validate_conf_map(
+    raw: object, path: str, owned: Collection[str], defaults: Collection[str]
+) -> dict[str, list[str]]:
+    """Validate an ``extraConfMap``-shaped block: key -> string or list of strings.
+
+    Slurm reads parameter names case-insensitively (slurm.conf(5) and
+    slurmdbd.conf(5): "The contents of the file are case insensitive"), and a
+    parameter set twice takes the value written last. The Slinky chart writes
+    one line per key of the map, after the lines the slurm-operator writes
+    itself, so a key is checked by its lower-case name:
+
+    - ``owned`` keys (the operator's) are refused in any letter case, since a
+      later ``storagehost`` line would replace the operator's ``StorageHost``;
+    - a ``defaults`` key (one GCO merges this block over) must be written as
+      GCO writes it, since only that spelling replaces GCO's line;
+    - two keys that differ only in letter case are refused, since both lines
+      would set one parameter and the one written last would win.
+    """
     block = _require_object(raw, path)
+    owned_by_lower = {key.lower(): key for key in owned}
+    defaults_by_lower = {key.lower(): key for key in defaults}
+    seen_by_lower: dict[str, str] = {}
     normalized: dict[str, list[str]] = {}
     for key, value in block.items():
         key_text = str(key)
@@ -430,9 +490,30 @@ def _validate_conf_map(raw: object, path: str, owned: frozenset[str]) -> dict[st
             raise SlurmConfigError(
                 f"{path} key {key_text!r} is not a Slurm configuration parameter name"
             )
-        if key_text in owned:
+        lower = key_text.lower()
+        owned_key = owned_by_lower.get(lower)
+        if owned_key is not None:
+            spelling = (
+                ""
+                if owned_key == key_text
+                else f": Slurm reads parameter names case-insensitively, so it sets {owned_key}"
+            )
             raise SlurmConfigError(
-                f"{path}.{key_text} is managed by the slurm-operator and cannot be overridden"
+                f"{path}.{key_text} is managed by the slurm-operator and cannot be "
+                f"overridden{spelling}"
+            )
+        default_key = defaults_by_lower.get(lower)
+        if default_key is not None and default_key != key_text:
+            raise SlurmConfigError(
+                f"{path}.{key_text} must be written {default_key}: Slurm reads parameter "
+                "names case-insensitively, and only that spelling replaces GCO's default"
+            )
+        first = seen_by_lower.setdefault(lower, key_text)
+        if first != key_text:
+            raise SlurmConfigError(
+                f"{path} sets both {first} and {key_text}: Slurm reads parameter names "
+                "case-insensitively, so they are one parameter and only the line written "
+                "last would take effect; keep one of them"
             )
         values = value if isinstance(value, list) else [value]
         rendered: list[str] = []
@@ -451,6 +532,35 @@ def _validate_conf_map(raw: object, path: str, owned: frozenset[str]) -> dict[st
             raise SlurmConfigError(f"{path}.{key_text} must not be an empty list")
         normalized[key_text] = rendered
     return normalized
+
+
+def _validate_slurmdbd_conf(raw: object) -> dict[str, list[str]]:
+    """Validate ``slurmdbd_conf`` merged over :data:`SLURMDBD_PURGE_DEFAULTS`.
+
+    :data:`SLURMDBD_NEVER_PURGE` as the whole value of one of those keys
+    leaves the key out of slurmdbd.conf, so Slurm keeps that record type
+    forever. It is refused on any other key: it is not a Slurm value, and an
+    unset ``PurgeJobScriptAfter`` or ``PurgeJobEnvAfter`` follows
+    ``PurgeJobAfter`` instead of keeping records forever. A purge key spelled
+    in other letter case is refused (:func:`_validate_conf_map`): it would be
+    a second line next to GCO's default rather than a replacement for it.
+    """
+    path = "helm.slurm.slurmdbd_conf"
+    conf = _validate_conf_map(raw, path, OPERATOR_OWNED_SLURMDBD_CONF_KEYS, SLURMDBD_PURGE_DEFAULTS)
+    never = {
+        key
+        for key, values in conf.items()
+        if any(value.lower() == SLURMDBD_NEVER_PURGE for value in values)
+    }
+    for key in never:
+        if key not in SLURMDBD_PURGE_DEFAULTS or len(conf[key]) > 1:
+            raise SlurmConfigError(
+                f'{path}.{key} cannot be "{SLURMDBD_NEVER_PURGE}": that value is accepted only '
+                f"as the whole value of {', '.join(SLURMDBD_PURGE_DEFAULTS)}, where it leaves "
+                "the key unset so Slurm keeps those records forever"
+            )
+    # A purge key set to "never" stays out of the file.
+    return {key: values for key, values in conf.items() if key not in never}
 
 
 def _validate_partition(name: str, raw: object) -> dict[str, Any]:
@@ -668,6 +778,9 @@ def validate_slurm_config(
     """
     if raw is None:
         config = copy.deepcopy(SLURM_DEFAULTS)
+        # Normalized like an operator's block, so the purge defaults reach the
+        # chart as lists of values, the shape the renderer copies.
+        config["slurmdbd_conf"] = _validate_slurmdbd_conf(config["slurmdbd_conf"])
         config["partitions"] = _validate_partitions(config["partitions"])
         return config
     block = _require_object(raw, "helm.slurm")
@@ -777,11 +890,12 @@ def validate_slurm_config(
         )
 
     config["slurm_conf"] = _validate_conf_map(
-        config["slurm_conf"], "helm.slurm.slurm_conf", OPERATOR_OWNED_SLURM_CONF_KEYS
+        config["slurm_conf"],
+        "helm.slurm.slurm_conf",
+        OPERATOR_OWNED_SLURM_CONF_KEYS,
+        BASE_SLURM_CONF.keys() | GPU_SLURM_CONF.keys(),
     )
-    config["slurmdbd_conf"] = _validate_conf_map(
-        config["slurmdbd_conf"], "helm.slurm.slurmdbd_conf", OPERATOR_OWNED_SLURMDBD_CONF_KEYS
-    )
+    config["slurmdbd_conf"] = _validate_slurmdbd_conf(config["slurmdbd_conf"])
 
     config["partitions"] = _validate_partitions(config["partitions"])
     if config["enabled"]:

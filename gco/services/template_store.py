@@ -21,6 +21,11 @@ Job Queue Architecture:
     2. Regional manifest processors poll for jobs targeting their region
     3. Processor claims job (status="claimed"), applies to K8s, updates status
     4. Status updates flow back to DynamoDB for global visibility
+    5. Every write that finishes a record (succeeded, failed, cancelled) sets
+       its DynamoDB TTL attribute, ``ttl``, to the finish time plus
+       ``CENTRAL_QUEUE_RECORD_RETENTION_DAYS``; DynamoDB then deletes it.
+       Records that finished before expiry existed get one from
+       :meth:`JobStore.backfill_record_expiry_for_region`.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ import binascii
 import json
 import logging
 import os
+import time
 import uuid
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
@@ -64,6 +70,26 @@ _LEGACY_REGION_STATUS_INDEX = "region-status-index"
 # DynamoDB permits one GSI create/delete per table update.
 _REGION_STATUS_WORK_INDEX = "region-status-work-index"
 _TERMINAL_JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+# Days a finished record stays before DynamoDB deletes it (its ``ttl``), from
+# CENTRAL_QUEUE_RECORD_RETENTION_DAYS, which the regional stack renders from
+# cdk.json manifest_processor.central_queue_record_retention_days. The config
+# loader validates the same default and bounds.
+_DEFAULT_RECORD_RETENTION_DAYS = 90
+_MIN_RECORD_RETENTION_DAYS = 1
+_MAX_RECORD_RETENTION_DAYS = 3_650
+_SECONDS_PER_DAY = 86_400
+# A record the backfill gives a ``ttl`` keeps at least this long from the
+# backfill, so an upgrade never deletes old history the moment it lands.
+_BACKFILL_MINIMUM_REMAINING_SECONDS = 7 * _SECONDS_PER_DAY
+# Records one backfill call reads. Each takes at most one write, so this also
+# bounds the writes a worker pass spends on the backfill.
+_MAX_RECORD_EXPIRY_BACKFILL_EVALUATED_ITEMS = 100
+# Once a sweep has visited every finished record of a Region, the next starts
+# this much later: it finds what a worker of an earlier release finished in
+# the meantime, during a rolling upgrade, without rereading the table nonstop.
+_RECORD_EXPIRY_RESWEEP_SECONDS = 24 * 60 * 60
+# The timestamps a finished record may carry, best first: when it finished.
+_FINISH_TIME_FIELDS = ("completed_at", "cancelled_at", "updated_at", "submitted_at")
 # Every store's DynamoDB calls run inside an API request or a queue worker
 # pass, where botocore's defaults (60 s connect and read timeouts, legacy
 # retries) would hold the caller for minutes on an unreachable endpoint. The
@@ -91,6 +117,32 @@ def _utc_now_iso() -> str:
 def _claim_lease_expiry_iso(lease_seconds: int) -> str:
     """Return a bounded lease expiry for crash-safe regional claims."""
     return _iso_utc(datetime.now(UTC) + timedelta(seconds=lease_seconds))
+
+
+def _epoch_seconds(value: object) -> int | None:
+    """Return an ISO 8601 timestamp as Unix epoch seconds, or ``None`` if it is not one.
+
+    The store writes ``...Z`` (:func:`_iso_utc`); earlier writers wrote
+    ``isoformat()``'s ``+00:00``. A timestamp without an offset is UTC.
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return int(moment.timestamp())
+
+
+def _finished_epoch(item: dict[str, Any]) -> int | None:
+    """When a finished record finished: its first readable :data:`_FINISH_TIME_FIELDS` value."""
+    for field in _FINISH_TIME_FIELDS:
+        epoch = _epoch_seconds(item.get(field))
+        if epoch is not None:
+            return epoch
+    return None
 
 
 class JobSubmissionConflict(RuntimeError):
@@ -481,8 +533,15 @@ class JobStore:
         table_name: str | None = None,
         region: str | None = None,
         claim_lease_seconds: int | None = None,
+        record_retention_days: int | None = None,
     ) -> None:
-        """Initialize the store with bounded DynamoDB timeouts and claim leases."""
+        """Initialize the store with bounded DynamoDB timeouts, claim leases and retention.
+
+        ``record_retention_days`` (else ``CENTRAL_QUEUE_RECORD_RETENTION_DAYS``,
+        else 90) is how many days a finished record stays before DynamoDB
+        deletes it; like the lease, a value that is not an integer reads as
+        the default and one outside 1-3650 is clamped.
+        """
         self.table_name = table_name or os.getenv("JOBS_TABLE_NAME", "gco-jobs")
         self.region = (
             region
@@ -502,6 +561,20 @@ class JobStore:
             max(configured_lease, _MIN_CLAIM_LEASE_SECONDS),
             _MAX_CLAIM_LEASE_SECONDS,
         )
+        configured_retention = record_retention_days
+        if configured_retention is None:
+            try:
+                configured_retention = int(
+                    os.getenv(
+                        "CENTRAL_QUEUE_RECORD_RETENTION_DAYS", str(_DEFAULT_RECORD_RETENTION_DAYS)
+                    )
+                )
+            except ValueError:
+                configured_retention = _DEFAULT_RECORD_RETENTION_DAYS
+        self.record_retention_days = min(
+            max(configured_retention, _MIN_RECORD_RETENTION_DAYS),
+            _MAX_RECORD_RETENTION_DAYS,
+        )
         self._dynamodb = boto3.resource(
             "dynamodb", region_name=self.region, config=_DYNAMODB_CONFIG
         )
@@ -509,12 +582,20 @@ class JobStore:
         self._legacy_migration_cursors: dict[tuple[str, str], dict[str, Any]] = {}
         self._legacy_migration_completed_in_sweep: set[tuple[str, str]] = set()
         self._legacy_migration_next_status: dict[str, int] = {}
+        self._record_expiry_cursors: dict[tuple[str, str], dict[str, Any]] = {}
+        self._record_expiry_completed_in_sweep: set[tuple[str, str]] = set()
+        self._record_expiry_next_status: dict[str, int] = {}
+        self._record_expiry_next_sweep_at: dict[str, float] = {}
 
     @staticmethod
     def _is_conditional_failure(error: ClientError) -> bool:
         return bool(
             error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
         )
+
+    def _expires_at(self, finished: datetime) -> int:
+        """The ``ttl`` of a record that finished at ``finished``: epoch seconds DynamoDB deletes it."""
+        return int(finished.timestamp()) + self.record_retention_days * _SECONDS_PER_DAY
 
     @staticmethod
     def _decode_json(value: Any, default: Any) -> Any:
@@ -739,19 +820,22 @@ class JobStore:
             )
             outcome = "migrated"
         else:
-            now = _utc_now_iso()
+            finished = datetime.now(UTC)
+            now = _iso_utc(finished)
             update_expression = (
                 "SET #status = :failed, region_status = :region_status, "
                 "priority_sort = :priority_sort, work_sort = :work_sort, "
-                "updated_at = :now, completed_at = :now, "
+                "updated_at = :now, completed_at = :now, #ttl = :ttl, "
                 "error_message = :error, status_history = :history "
                 "REMOVE claimed_by, claim_token, lease_expires_at"
             )
+            names["#ttl"] = "ttl"
             values.update(
                 {
                     ":failed": JobStatus.FAILED.value,
                     ":region_status": self._region_status(region, JobStatus.FAILED.value),
                     ":now": now,
+                    ":ttl": self._expires_at(finished),
                     ":error": unsafe_reason,
                     ":history": self._history_with(
                         item,
@@ -885,6 +969,164 @@ class JobStore:
         stats["complete"] = sweep_complete
         return stats
 
+    def _backfill_record_expiry(self, item: dict[str, Any], status: str, now: int) -> bool:
+        """Give one finished record without a ``ttl`` its expiry; ``True`` when written.
+
+        The expiry is the retention after the record finished
+        (:func:`_finished_epoch`, else ``now``), but never sooner than
+        :data:`_BACKFILL_MINIMUM_REMAINING_SECONDS` after ``now``. The write is
+        conditional on the record still having no ``ttl``, so of the Region's
+        manifest-processor replicas, which all sweep its records, one writes
+        each record and the others lose harmlessly.
+        """
+        job_id = item.get("job_id")
+        if not isinstance(job_id, str) or not job_id:
+            logger.error("Ignoring finished queue record without a job_id")
+            return False
+        finished = _finished_epoch(item)
+        if finished is None:
+            finished = now
+        expires_at = max(
+            finished + self.record_retention_days * _SECONDS_PER_DAY,
+            now + _BACKFILL_MINIMUM_REMAINING_SECONDS,
+        )
+        try:
+            self._table.update_item(
+                Key={"job_id": job_id},
+                UpdateExpression="SET #ttl = :ttl",
+                ConditionExpression=(
+                    "attribute_exists(job_id) AND attribute_not_exists(#ttl) AND #status = :status"
+                ),
+                ExpressionAttributeNames={"#ttl": "ttl", "#status": "status"},
+                ExpressionAttributeValues={":ttl": expires_at, ":status": status},
+            )
+        except ClientError as error:
+            if self._is_conditional_failure(error):
+                return False
+            if error.response.get("Error", {}).get("Code") == "ValidationException":
+                # A record DynamoDB refuses one more attribute, such as one at
+                # its 400 KB item limit, keeps no expiry instead of stalling
+                # the sweep behind it on every pass.
+                logger.error("Cannot set the expiry of finished queue record %s: %s", job_id, error)
+                return False
+            raise
+        return True
+
+    def backfill_record_expiry_for_region(
+        self,
+        region: str,
+        evaluation_limit: int = _MAX_RECORD_EXPIRY_BACKFILL_EVALUATED_ITEMS,
+    ) -> dict[str, int | bool]:
+        """Give this Region's finished records an expiry, a bounded slice per call.
+
+        Records that finished before this release have no ``ttl``, so DynamoDB
+        would keep them forever. Like
+        :meth:`migrate_legacy_records_for_region`, each call reads at most
+        ``evaluation_limit`` records through the target-region/status index
+        (every writer's records are in it), with one cursor per finished
+        status, a fair share of the budget for each status not yet swept, and
+        a rotating start. A filter returns only records without a ``ttl``, and
+        each gets one conditional write (:meth:`_backfill_record_expiry`), so a
+        sweep of records that all have one writes nothing.
+
+        Once a sweep has visited every finished status, the next starts
+        :data:`_RECORD_EXPIRY_RESWEEP_SECONDS` later and finds what a worker of
+        an earlier release finished in the meantime. Until then a call reads
+        nothing and reports ``complete``.
+        """
+        stats: dict[str, int | bool] = {"evaluated": 0, "backfilled": 0, "complete": False}
+        next_sweep_at = self._record_expiry_next_sweep_at.get(region)
+        if next_sweep_at is not None and time.monotonic() < next_sweep_at:
+            stats["complete"] = True
+            return stats
+
+        budget = min(max(int(evaluation_limit), 1), 10_000)
+        statuses = (
+            JobStatus.SUCCEEDED.value,
+            JobStatus.FAILED.value,
+            JobStatus.CANCELLED.value,
+        )
+        sweep_keys = {(region, status) for status in statuses}
+        completed_in_sweep = self._record_expiry_completed_in_sweep
+        now = int(time.time())
+
+        start = self._record_expiry_next_status.get(region, 0) % len(statuses)
+        ordered_statuses = statuses[start:] + statuses[:start]
+        attempted: list[str] = []
+        for position, status in enumerate(ordered_statuses):
+            if int(stats["evaluated"]) >= budget:
+                break
+            sweep_key = (region, status)
+            if sweep_key in completed_in_sweep:
+                continue
+
+            unfinished = sum(
+                (region, candidate) not in completed_in_sweep
+                for candidate in ordered_statuses[position:]
+            )
+            status_budget = max(
+                1,
+                (budget - int(stats["evaluated"]) + unfinished - 1) // unfinished,
+            )
+            status_evaluated = 0
+            attempted.append(status)
+            while int(stats["evaluated"]) < budget and status_evaluated < status_budget:
+                kwargs: dict[str, Any] = {
+                    "IndexName": _LEGACY_REGION_STATUS_INDEX,
+                    "KeyConditionExpression": (
+                        "target_region = :target_region AND #status = :status"
+                    ),
+                    "FilterExpression": "attribute_not_exists(#ttl)",
+                    "ExpressionAttributeNames": {"#status": "status", "#ttl": "ttl"},
+                    "ExpressionAttributeValues": {
+                        ":target_region": region,
+                        ":status": status,
+                    },
+                    # Limit counts records read, before the filter.
+                    "Limit": min(
+                        budget - int(stats["evaluated"]),
+                        status_budget - status_evaluated,
+                        100,
+                    ),
+                }
+                cursor = self._record_expiry_cursors.get(sweep_key)
+                if cursor:
+                    kwargs["ExclusiveStartKey"] = cursor
+                response = self._table.query(**kwargs)
+                items = response.get("Items", [])
+                scanned = int(response.get("ScannedCount", 0))
+                if scanned <= 0 and items:
+                    scanned = len(items)
+                stats["evaluated"] = int(stats["evaluated"]) + scanned
+                status_evaluated += scanned
+                for item in items:
+                    if isinstance(item, dict) and self._backfill_record_expiry(item, status, now):
+                        stats["backfilled"] = int(stats["backfilled"]) + 1
+
+                next_cursor = response.get("LastEvaluatedKey")
+                if not isinstance(next_cursor, dict) or not next_cursor:
+                    completed_in_sweep.add(sweep_key)
+                    self._record_expiry_cursors.pop(sweep_key, None)
+                    break
+                self._record_expiry_cursors[sweep_key] = next_cursor
+                if scanned <= 0:
+                    break
+
+        if attempted:
+            self._record_expiry_next_status[region] = (statuses.index(attempted[-1]) + 1) % len(
+                statuses
+            )
+
+        sweep_complete = sweep_keys.issubset(completed_in_sweep)
+        if sweep_complete:
+            completed_in_sweep.difference_update(sweep_keys)
+            self._record_expiry_next_status.pop(region, None)
+            self._record_expiry_next_sweep_at[region] = (
+                time.monotonic() + _RECORD_EXPIRY_RESWEEP_SECONDS
+            )
+        stats["complete"] = sweep_complete
+        return stats
+
     def _query_worker_index(
         self,
         *,
@@ -1012,6 +1254,11 @@ class JobStore:
     ) -> dict[str, Any]:
         """Submit a job exactly once, replaying only identical idempotent requests.
 
+        The queue record is also the idempotency record (the API derives
+        ``job_id`` from the idempotency key). A queued record never carries a
+        ``ttl``; once the job finishes and its record expires, the same key
+        submits a new job.
+
         ``spot_max_price`` (USD/hour, serialized as a string to avoid float
         items in DynamoDB) and ``spot_instance_type`` together form the
         optional spot price gate: the regional queue worker will not dispatch
@@ -1102,9 +1349,11 @@ class JobStore:
         fenced ``transition_job`` discipline, and this method must never
         stomp one. Returns ``True`` when the failure record was created and
         ``False`` when a record already exists (left untouched). Callers
-        are responsible for bounding ``error`` text.
+        are responsible for bounding ``error`` text. The record is finished
+        when it is written, so it carries its ``ttl`` from the start.
         """
-        now = _utc_now_iso()
+        finished = datetime.now(UTC)
+        now = _iso_utc(finished)
         submitted = submitted_at or now
         priority_sort = self._priority_sort_key(priority, submitted, job_id)
         history_entry: dict[str, str] = {
@@ -1127,6 +1376,7 @@ class JobStore:
             "submitted_at": submitted,
             "updated_at": now,
             "completed_at": now,
+            "ttl": self._expires_at(finished),
             "claim_generation": 0,
             "error_message": error,
             "status_history": json.dumps([history_entry], separators=(",", ":")),
@@ -1272,7 +1522,8 @@ class JobStore:
 
         ``None`` means another actor won the race or the caller lost its lease.
         Terminal records are immutable because the transition matrix has no
-        outgoing terminal edges.
+        outgoing terminal edges. A transition into a terminal status also
+        sets ``completed_at`` and the record's ``ttl``.
         """
         expected = (
             expected_status.value if isinstance(expected_status, JobStatus) else expected_status
@@ -1319,7 +1570,8 @@ class JobStore:
         ):
             return None
 
-        now = _utc_now_iso()
+        moment = datetime.now(UTC)
+        now = _iso_utc(moment)
         priority_sort = str(
             item.get("priority_sort")
             or self._priority_sort_key(
@@ -1342,6 +1594,7 @@ class JobStore:
             "status_history = :history",
         ]
         remove_parts: list[str] = []
+        names = {"#status": "status"}
         values: dict[str, Any] = {
             ":destination": destination,
             ":expected": expected,
@@ -1413,7 +1666,9 @@ class JobStore:
             remove_parts.append("error_message")
 
         if destination in _TERMINAL_JOB_STATUSES:
-            update_parts.append("completed_at = :now")
+            update_parts.extend(["completed_at = :now", "#ttl = :ttl"])
+            names["#ttl"] = "ttl"
+            values[":ttl"] = self._expires_at(moment)
         if destination not in {JobStatus.CLAIMED.value, JobStatus.APPLYING.value}:
             remove_parts.extend(["claimed_by", "claim_token", "lease_expires_at"])
 
@@ -1426,7 +1681,7 @@ class JobStore:
                 Key={"job_id": job_id},
                 UpdateExpression=update_expression,
                 ConditionExpression=" AND ".join(conditions),
-                ExpressionAttributeNames={"#status": "status"},
+                ExpressionAttributeNames=names,
                 ExpressionAttributeValues=values,
                 ReturnValues="ALL_NEW",
             )
@@ -1758,11 +2013,15 @@ class JobStore:
         return counts
 
     def cancel_job(self, job_id: str, reason: str | None = None) -> bool:
-        """Cancel only an unclaimed queued job using the same atomic history CAS."""
+        """Cancel only an unclaimed queued job using the same atomic history CAS.
+
+        The cancelled record is finished, so the same write sets its ``ttl``.
+        """
         item = self._get_raw_job(job_id)
         if item is None or item.get("status") != JobStatus.QUEUED.value:
             return False
-        now = _utc_now_iso()
+        finished = datetime.now(UTC)
+        now = _iso_utc(finished)
         history = self._history_with(
             item,
             status=JobStatus.CANCELLED.value,
@@ -1775,13 +2034,13 @@ class JobStore:
                 UpdateExpression=(
                     "SET #status = :cancelled, region_status = :region_status, "
                     "updated_at = :now, completed_at = :now, cancelled_at = :now, "
-                    "cancel_reason = :reason, status_history = :history"
+                    "cancel_reason = :reason, status_history = :history, #ttl = :ttl"
                 ),
                 ConditionExpression=(
                     "attribute_exists(job_id) AND #status = :queued AND "
                     "target_region = :region AND updated_at = :expected_updated_at"
                 ),
-                ExpressionAttributeNames={"#status": "status"},
+                ExpressionAttributeNames={"#status": "status", "#ttl": "ttl"},
                 ExpressionAttributeValues={
                     ":cancelled": JobStatus.CANCELLED.value,
                     ":queued": JobStatus.QUEUED.value,
@@ -1791,6 +2050,7 @@ class JobStore:
                     ":region": item.get("target_region"),
                     ":expected_updated_at": item.get("updated_at"),
                     ":now": now,
+                    ":ttl": self._expires_at(finished),
                     ":reason": reason or "Cancelled by user",
                     ":history": history,
                 },

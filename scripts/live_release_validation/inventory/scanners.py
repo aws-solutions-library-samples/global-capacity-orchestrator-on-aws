@@ -7,7 +7,7 @@ returning nothing rather than guessing when a tag or name is ambiguous.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 from urllib.parse import urlparse
 
@@ -556,7 +556,19 @@ def _list_cloudwatch_log_groups(
     session: Any,
     region: str,
     project_name: str,
+    run_owned_prefixes: Collection[str] = (),
 ) -> list[str]:
+    """Log groups the project's name or tags claim, plus the run's own by prefix.
+
+    API Gateway names a REST API stage's execution-log group
+    ``API-Gateway-Execution-Logs_<rest api id>/<stage>`` and tags it with
+    nothing, so neither rule sees it. The caller passes
+    ``API-Gateway-Execution-Logs_<id>/`` for each REST API the run checkpointed
+    groups of, and every group of any stage of those APIs is listed.
+    """
+    if any(not prefix for prefix in run_owned_prefixes):
+        raise ValueError("A run-owned log-group prefix must not be empty")
+    prefixes = tuple(sorted(set(run_owned_prefixes)))
     client = session.client("logs", region_name=region)
     log_groups: set[str] = set()
     for page in client.get_paginator("describe_log_groups").paginate():
@@ -568,8 +580,10 @@ def _list_cloudwatch_log_groups(
                     f"CloudWatch Logs returned a log group without identity in {region}"
                 )
             tags = _mapping_tags(client.list_tags_for_resource(resourceArn=arn).get("tags"))
-            if _name_or_path_is_project_owned(name, project_name) or _tags_are_project_owned(
-                tags, project_name
+            if (
+                _name_or_path_is_project_owned(name, project_name)
+                or _tags_are_project_owned(tags, project_name)
+                or name.startswith(prefixes)
             ):
                 log_groups.add(name)
     return sorted(log_groups)

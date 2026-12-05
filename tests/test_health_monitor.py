@@ -2,12 +2,17 @@
 Tests for gco/services/health_monitor.HealthMonitor.
 
 Covers construction against a patched kubernetes.config — in-cluster
-config preferred with fallback to kubeconfig — plus the memory string
-parser (Ki/Mi/Gi/Ti) and the broader health-calculation surface.
+config preferred with fallback to kubeconfig — plus a node's allocatable
+memory in every unit (Ki/Mi/Gi/Ti, k/M/G, bytes, empty) and the broader
+health-calculation surface: CPU, memory and GPU utilization of a reading,
+and the active Jobs and pending pods its pod totals count.
 Uses a shared mock_k8s_config fixture that replaces both the config
 loader and the kubernetes client, so tests never touch a real cluster.
 """
 
+from collections.abc import Iterable
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -17,8 +22,45 @@ from gco.models import RequestedResources, ResourceThresholds, ResourceUtilizati
 from gco.services.health_monitor import (
     ClusterReadError,
     HealthMonitor,
+    _add_each,
+    _NodeTotals,
+    _PodTotals,
     create_health_monitor_from_env,
 )
+
+
+def _allocatable_memory(memory: object) -> int:
+    """The bytes a node whose allocatable memory is ``memory`` adds to a reading."""
+    totals = _NodeTotals()
+    _add_each(totals.add, [SimpleNamespace(status=SimpleNamespace(allocatable={"memory": memory}))])
+    return totals.memory_bytes
+
+
+def _pod_totals(monitor: HealthMonitor, pods: Iterable[Any]) -> _PodTotals:
+    """What a reading keeps of ``pods``, listed as one page."""
+    totals = _PodTotals(monitor.job_namespaces)
+    _add_each(totals.add, pods)
+    return totals
+
+
+def _pod_counts(monitor: HealthMonitor, pods: Iterable[Any]) -> tuple[int, int]:
+    """``(active_jobs, pending_pods)`` a reading counts from ``pods``."""
+    totals = _pod_totals(monitor, pods)
+    return totals.active_jobs, totals.pending_pods
+
+
+async def _utilization(
+    monitor: HealthMonitor,
+    node_metrics: dict[str, Any],
+    nodes: Iterable[Any],
+    pods: Iterable[Any] = (),
+) -> ResourceUtilization:
+    """The utilization a reading of these node metrics, nodes and pods reports."""
+    monitor._get_node_metrics = AsyncMock(return_value=node_metrics)
+    monitor.core_v1.list_node.return_value = SimpleNamespace(items=list(nodes))
+    monitor.core_v1.list_pod_for_all_namespaces.return_value = SimpleNamespace(items=list(pods))
+    utilization, *_counts = await monitor.get_cluster_metrics()
+    return utilization
 
 
 @pytest.fixture
@@ -88,117 +130,110 @@ class TestHealthMonitorInit:
 
 
 class TestMemoryParsing:
-    """Tests for memory string parsing."""
+    """A node's allocatable memory, in any unit, counts in bytes."""
 
     def test_parse_ki(self, health_monitor):
         """Test parsing Ki units."""
-        assert health_monitor._parse_memory_string("1024Ki") == 1024 * 1024
+        assert _allocatable_memory("1024Ki") == 1024 * 1024
 
     def test_parse_mi(self, health_monitor):
         """Test parsing Mi units."""
-        assert health_monitor._parse_memory_string("512Mi") == 512 * 1024 * 1024
+        assert _allocatable_memory("512Mi") == 512 * 1024 * 1024
 
     def test_parse_gi(self, health_monitor):
         """Test parsing Gi units."""
-        assert health_monitor._parse_memory_string("4Gi") == 4 * 1024 * 1024 * 1024
+        assert _allocatable_memory("4Gi") == 4 * 1024 * 1024 * 1024
 
     def test_parse_ti(self, health_monitor):
         """Test parsing Ti units."""
-        assert health_monitor._parse_memory_string("1Ti") == 1024 * 1024 * 1024 * 1024
+        assert _allocatable_memory("1Ti") == 1024 * 1024 * 1024 * 1024
 
     def test_parse_decimal_k(self, health_monitor):
         """Test parsing decimal k units."""
-        assert health_monitor._parse_memory_string("1000k") == 1000 * 1000
+        assert _allocatable_memory("1000k") == 1000 * 1000
 
     def test_parse_decimal_m(self, health_monitor):
         """Test parsing decimal M units."""
-        assert health_monitor._parse_memory_string("500M") == 500 * 1000 * 1000
+        assert _allocatable_memory("500M") == 500 * 1000 * 1000
 
     def test_parse_decimal_g(self, health_monitor):
         """Test parsing decimal G units."""
-        assert health_monitor._parse_memory_string("2G") == 2 * 1000 * 1000 * 1000
+        assert _allocatable_memory("2G") == 2 * 1000 * 1000 * 1000
 
     def test_parse_bytes(self, health_monitor):
         """Test parsing raw bytes."""
-        assert health_monitor._parse_memory_string("1048576") == 1048576
+        assert _allocatable_memory("1048576") == 1048576
 
     def test_parse_empty(self, health_monitor):
         """Test parsing empty string."""
-        assert health_monitor._parse_memory_string("") == 0
+        assert _allocatable_memory("") == 0
 
     def test_parse_none(self, health_monitor):
         """Test parsing None."""
-        assert health_monitor._parse_memory_string(None) == 0
+        assert _allocatable_memory(None) == 0
 
 
 class TestCpuCalculation:
     """Tests for CPU utilization calculation."""
 
-    def test_calculate_cpu_utilization_normal(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_utilization_normal(self, health_monitor):
         """Test CPU calculation with normal values."""
-        # Mock node list
         mock_node = MagicMock()
         mock_node.metadata.name = "node-1"
         mock_node.status.allocatable = {"cpu": "4000m"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # Node metrics showing 50% usage
-        node_metrics = {"items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "2000m"}}]}
+        node_metrics = {
+            "items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "2000m", "memory": "0"}}]
+        }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 50.0
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 50.0
 
-    def test_calculate_cpu_utilization_nanocores(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_utilization_nanocores(self, health_monitor):
         """Test CPU calculation with nanocores."""
         mock_node = MagicMock()
         mock_node.metadata.name = "node-1"
         mock_node.status.allocatable = {"cpu": "4"}  # 4 cores = 4000m
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # 1 billion nanocores = 1000 millicores = 1 core
         node_metrics = {
-            "items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "1000000000n"}}]
+            "items": [
+                {"metadata": {"name": "node-1"}, "usage": {"cpu": "1000000000n", "memory": "0"}}
+            ]
         }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 25.0  # 1 core out of 4
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 25.0  # 1 core out of 4
 
-    def test_calculate_cpu_utilization_empty_metrics(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_utilization_empty_metrics(self, health_monitor):
         """Test CPU calculation with empty metrics."""
-        health_monitor.core_v1.list_node.return_value.items = []
-        result = health_monitor._calculate_cpu_utilization(
-            {"items": []}, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 0.0
+        utilization = await _utilization(health_monitor, {"items": []}, [])
+        assert utilization.cpu == 0.0
 
 
 class TestMemoryCalculation:
     """Tests for memory utilization calculation."""
 
-    def test_calculate_memory_utilization_normal(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_memory_utilization_normal(self, health_monitor):
         """Test memory calculation with normal values."""
         mock_node = MagicMock()
         mock_node.status.allocatable = {"memory": "8Gi"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
-        node_metrics = {"items": [{"usage": {"memory": "4Gi"}}]}
+        node_metrics = {"items": [{"usage": {"cpu": "0", "memory": "4Gi"}}]}
 
-        result = health_monitor._calculate_memory_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 50.0
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.memory == 50.0
 
-    def test_calculate_memory_utilization_empty(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_memory_utilization_empty(self, health_monitor):
         """Test memory calculation with empty metrics."""
-        health_monitor.core_v1.list_node.return_value.items = []
-        result = health_monitor._calculate_memory_utilization(
-            {"items": []}, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 0.0
+        utilization = await _utilization(health_monitor, {"items": []}, [])
+        assert utilization.memory == 0.0
 
 
 class TestHealthStatus:
@@ -428,9 +463,7 @@ class TestActiveJobsCount:
         mock_pod4.metadata.owner_references = [MagicMock(kind="ReplicaSet", uid="uid-rs")]
         mock_pod4.status.phase = "Running"
 
-        active, pending = health_monitor._get_pod_counts(
-            [mock_pod1, mock_pod2, mock_pod3, mock_pod4]
-        )
+        active, pending = _pod_counts(health_monitor, [mock_pod1, mock_pod2, mock_pod3, mock_pod4])
 
         assert active == 2  # Jobs a and b
         assert pending == 1
@@ -447,7 +480,7 @@ class TestActiveJobsCount:
         mock_pod2.metadata.owner_references = [MagicMock(kind="Job", uid="uid-a")]
         mock_pod2.status.phase = "Running"
 
-        active, _pending = health_monitor._get_pod_counts([mock_pod1, mock_pod2])
+        active, _pending = _pod_counts(health_monitor, [mock_pod1, mock_pod2])
 
         assert active == 1  # Only non-system namespace pod
 
@@ -461,7 +494,6 @@ class TestGpuCalculation:
         # Mock nodes with GPU capacity
         mock_node = MagicMock()
         mock_node.status.allocatable = {"nvidia.com/gpu": "4"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # Mock pods with GPU requests
         mock_pod = MagicMock()
@@ -470,33 +502,24 @@ class TestGpuCalculation:
         mock_container.resources = MagicMock()
         mock_container.resources.requests = {"nvidia.com/gpu": "2"}
         mock_pod.spec.containers = [mock_container]
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
 
-        result = health_monitor._calculate_gpu_utilization(
-            health_monitor.core_v1.list_node.return_value.items,
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items,
-        )
-        assert result == 50.0  # 2 out of 4 GPUs
+        utilization = await _utilization(health_monitor, {"items": []}, [mock_node], [mock_pod])
+        assert utilization.gpu == 50.0  # 2 out of 4 GPUs
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_no_gpus(self, health_monitor):
         """Test GPU calculation with no GPUs in cluster."""
         mock_node = MagicMock()
         mock_node.status.allocatable = {}  # No GPUs
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
-        result = health_monitor._calculate_gpu_utilization(
-            health_monitor.core_v1.list_node.return_value.items,
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items,
-        )
-        assert result == 0.0
+        utilization = await _utilization(health_monitor, {"items": []}, [mock_node])
+        assert utilization.gpu == 0.0
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_no_requests(self, health_monitor):
         """Test GPU calculation with no GPU requests."""
         mock_node = MagicMock()
         mock_node.status.allocatable = {"nvidia.com/gpu": "4"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # Pod without GPU requests
         mock_pod = MagicMock()
@@ -505,20 +528,15 @@ class TestGpuCalculation:
         mock_container.resources = MagicMock()
         mock_container.resources.requests = {}
         mock_pod.spec.containers = [mock_container]
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
 
-        result = health_monitor._calculate_gpu_utilization(
-            health_monitor.core_v1.list_node.return_value.items,
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items,
-        )
-        assert result == 0.0
+        utilization = await _utilization(health_monitor, {"items": []}, [mock_node], [mock_pod])
+        assert utilization.gpu == 0.0
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_non_running_pods(self, health_monitor):
         """Test GPU calculation excludes non-running pods."""
         mock_node = MagicMock()
         mock_node.status.allocatable = {"nvidia.com/gpu": "4"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # Pending pod with GPU request
         mock_pod = MagicMock()
@@ -527,13 +545,9 @@ class TestGpuCalculation:
         mock_container.resources = MagicMock()
         mock_container.resources.requests = {"nvidia.com/gpu": "2"}
         mock_pod.spec.containers = [mock_container]
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
 
-        result = health_monitor._calculate_gpu_utilization(
-            health_monitor.core_v1.list_node.return_value.items,
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items,
-        )
-        assert result == 0.0  # Pending pods don't count
+        utilization = await _utilization(health_monitor, {"items": []}, [mock_node], [mock_pod])
+        assert utilization.gpu == 0.0  # Pending pods don't count
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_error(self, health_monitor):
@@ -550,15 +564,41 @@ class TestClusterMetrics:
 
     @pytest.mark.asyncio
     async def test_get_cluster_metrics_success(self, health_monitor):
-        """Test getting cluster metrics successfully."""
-        # Mock node metrics
-        health_monitor._get_node_metrics = AsyncMock(return_value={"items": []})
-        health_monitor._calculate_cpu_utilization = MagicMock(return_value=50.0)
-        health_monitor._calculate_memory_utilization = MagicMock(return_value=60.0)
-        health_monitor._gpu_counts = MagicMock(return_value=(10, 3))
-        health_monitor._get_pod_counts = MagicMock(return_value=(10, 2))
-        health_monitor._calculate_pending_requested_resources = MagicMock(
-            return_value=RequestedResources(cpu_vcpus=5.0, memory_gb=10.0)
+        """Every figure of a reading, from the node metrics, the nodes and the pods."""
+        health_monitor.job_namespaces = frozenset({"gco-jobs"})
+
+        def node(cpu: str, memory: str, gpus: str) -> SimpleNamespace:
+            allocatable = {"cpu": cpu, "memory": memory, "nvidia.com/gpu": gpus}
+            return SimpleNamespace(status=SimpleNamespace(allocatable=allocatable))
+
+        def pod(phase: str, job: str, requests: dict[str, str]) -> SimpleNamespace:
+            container = SimpleNamespace(resources=SimpleNamespace(requests=requests))
+            return SimpleNamespace(
+                metadata=SimpleNamespace(
+                    namespace="gco-jobs",
+                    owner_references=[SimpleNamespace(kind="Job", uid=f"uid-{job}")],
+                ),
+                spec=SimpleNamespace(containers=[container]),
+                status=SimpleNamespace(phase=phase),
+            )
+
+        node_metrics = {
+            "items": [
+                {"usage": {"cpu": "2", "memory": "2Gi"}},
+                {"usage": {"cpu": "3", "memory": "4Gi"}},
+            ]
+        }
+        nodes = [node("4", "4Gi", "4"), node("6", "6Gi", "6")]
+        pods = [
+            pod("Pending", "j0", {"cpu": "2", "memory": "4Gi"}),
+            pod("Pending", "j1", {"cpu": "3", "memory": "6Gi"}),
+            pod("Running", "j2", {"cpu": "1", "nvidia.com/gpu": "3"}),
+            *(pod("Running", f"j{index}", {"cpu": "1"}) for index in range(3, 10)),
+        ]
+        health_monitor._get_node_metrics = AsyncMock(return_value=node_metrics)
+        health_monitor.core_v1.list_node.return_value = SimpleNamespace(items=nodes)
+        health_monitor.core_v1.list_pod_for_all_namespaces.return_value = SimpleNamespace(
+            items=pods
         )
 
         (
@@ -573,7 +613,8 @@ class TestClusterMetrics:
         # 3 of 10 GPUs, counted once and carried with the percentage.
         assert utilization.gpu == 30.0
         assert (utilization.gpu_allocatable, utilization.gpu_requested) == (10, 3)
-        health_monitor._gpu_counts.assert_called_once()
+        assert health_monitor.core_v1.list_node.call_count == 1
+        assert health_monitor.core_v1.list_pod_for_all_namespaces.call_count == 1
         assert active_jobs == 10
         assert pending_pods == 2
         assert pending_requested.cpu_vcpus == 5.0
@@ -593,34 +634,34 @@ class TestClusterMetrics:
 class TestCpuParsingEdgeCases:
     """Tests for CPU parsing edge cases."""
 
-    def test_calculate_cpu_with_microcores(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_with_microcores(self, health_monitor):
         """Test CPU calculation with microcores (u suffix)."""
         mock_node = MagicMock()
         mock_node.metadata.name = "node-1"
         mock_node.status.allocatable = {"cpu": "4000m"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # 1 million microcores = 1000 millicores = 1 core
-        node_metrics = {"items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "1000000u"}}]}
+        node_metrics = {
+            "items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "1000000u", "memory": "0"}}]
+        }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 25.0  # 1 core out of 4
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 25.0  # 1 core out of 4
 
-    def test_calculate_cpu_with_cores(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_with_cores(self, health_monitor):
         """Test CPU calculation with whole cores."""
         mock_node = MagicMock()
         mock_node.metadata.name = "node-1"
         mock_node.status.allocatable = {"cpu": "4"}  # 4 cores
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
-        node_metrics = {"items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "2"}}]}
+        node_metrics = {
+            "items": [{"metadata": {"name": "node-1"}, "usage": {"cpu": "2", "memory": "0"}}]
+        }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 50.0  # 2 cores out of 4
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 50.0  # 2 cores out of 4
 
 
 class TestNodeMetricsApiException:
@@ -654,7 +695,7 @@ class TestActiveJobsEdgeCases:
         mock_pod.metadata.owner_references = [MagicMock(kind="Job", uid="uid-1")]
         mock_pod.status.phase = "Pending"
 
-        assert health_monitor._get_pod_counts([mock_pod]) == (0, 0)
+        assert _pod_counts(health_monitor, [mock_pod]) == (0, 0)
 
     def test_exclude_kube_node_lease_namespace(self, health_monitor):
         """kube-node-lease pods never count, even when listed as a job namespace."""
@@ -664,7 +705,7 @@ class TestActiveJobsEdgeCases:
         mock_pod.metadata.owner_references = [MagicMock(kind="Job", uid="uid-1")]
         mock_pod.status.phase = "Pending"
 
-        assert health_monitor._get_pod_counts([mock_pod]) == (0, 0)
+        assert _pod_counts(health_monitor, [mock_pod]) == (0, 0)
 
     @pytest.mark.asyncio
     async def test_active_jobs_count_error(self, health_monitor):

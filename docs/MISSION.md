@@ -801,7 +801,7 @@ Useful options:
 | `--max-iterations N` | `5` | Hard cap on the iteration count. Pass `-1` to opt out. |
 | `--max-wall-clock SECONDS` | `300` | Hard cap on wall-clock seconds. Pass `-1` to opt out. |
 | `--use-sampling` / `--no-sampling` | auto-detect | Force the sampling path on/off for both the scaffolder and the loop's Strategy_Revision sampler. Default precedence: MCP host capability → Bedrock cred probe → off. |
-| `--bedrock-model-id MODEL_ID` | from env / `claude-sonnet-4-5` | Override the Bedrock model id used by the sampling backend. |
+| `--bedrock-model-id MODEL_ID` | `GCO_MISSION_BEDROCK_MODEL_ID`, else `cdk.json` `context.bedrock.mission_default_model_id` | Override the Bedrock model id used by the sampling backend. |
 | `--save-criteria PATH` | unset | Also write the scaffolded criteria JSON to `PATH` for inspection or reuse. |
 | `--max-criteria N` | `5` | Cap on the number of criterion entries the scaffolder emits. |
 | `--retries N` | `3` | Sampling-path retry budget when the validator rejects the model's response. After exhaustion, falls back to deterministic templates. |
@@ -1274,7 +1274,18 @@ The session in memory and the filesystem backend keep everything, so an old iter
 A session that still does not fit (an enormous directive or criteria list) fails its save with `SessionTooLargeError` before anything is written; complete or abort it, or use the filesystem backend.
 Before this, a session past the limit failed every save, and every later `mission iterate` ran the same iteration's tool calls again.
 
-The DynamoDB state table, the mission-memory table and their SSM parameters (`/<project>/missions-table-name`, `/<project>/mission-memory-*`, which also hold mission memory's settings) belong to the global stack, so Mission looks them up with the deployment's project name in the global Region.
+**Session retention.**
+A session the DynamoDB backend saves in a finished status (`completed`, `terminated` or `failed`) carries `ttl`, the table's time-to-live attribute: its `ended_at` plus `mission_state.retention_days` (default 90, from 1 to 3650) in `cdk.json`.
+DynamoDB deletes the session within a few days after that, Final_Report included, since the report is stored on the session.
+Pending, running and paused sessions carry no `ttl` and never expire.
+The global stack publishes the setting as the SSM parameter `/<project>/mission-state-retention-days`, and Mission reads it the first time a process saves a finished session, with the caller's credentials.
+A change takes effect for sessions saved after you deploy the global stack; a running MCP server keeps the value it read until it restarts.
+A global stack deployed by an earlier release publishes no such parameter, and Mission then uses 90 days.
+So does a caller that is not allowed to read it, or a parameter that holds something other than an integer from 1 to 3650, each with a warning; any other failure to read it uses 90 days for that save and is retried on the next.
+A session that finished before this release has no `ttl` and stays in the table until you delete its item.
+The filesystem backend keeps every session until you delete it.
+
+The DynamoDB state table, the mission-memory table and their SSM parameters (`/<project>/missions-table-name`, `/<project>/mission-state-retention-days`, `/<project>/mission-memory-*`, which also hold mission memory's settings) belong to the global stack, so Mission looks them up with the deployment's project name in the global Region.
 The project name is, highest precedence first: the CLI's configuration (cdk.json `project_name`, the config file, `GCO_PROJECT_NAME`) for `gco mission` and `gco swarm`; `GCO_PROJECT_NAME`; cdk.json `project_name` in the project root (the MCP server uses the root its `gco` commands run from, `GCO_PROJECT_ROOT` included); then `gco`.
 The Region is, in the same order, the CLI's `global_region`, `GCO_GLOBAL_REGION`, cdk.json `deployment_regions.global`, then the AWS SDK's default Region.
 Mission memory reads `DYNAMODB_REGION` and `GLOBAL_REGION` first and `AWS_REGION` last, as before.

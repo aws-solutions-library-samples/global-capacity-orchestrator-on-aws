@@ -4,8 +4,10 @@ scaling from zero, a disabled EFA template) copied rather than shared,
 partition merging over the shipped definitions, every validation error named
 (unknown keys at every level, types and bounds, Slurm time limits, feature
 names, node-pool/accelerator coherence, exactly one default partition,
-operator-owned `slurm_conf`/`slurmdbd_conf` keys, the external accounting
-database contract, cron schedules), the deployment-wide coherence checks
+`slurm_conf`/`slurmdbd_conf` keys compared case-insensitively as Slurm reads
+them (operator-owned keys, GCO's spelling of its defaults, two spellings of one
+key), the external accounting database contract, cron schedules), the
+deployment-wide coherence checks
 (autoscaling needs `cluster_observability` and metrics, `storage.scratch: fsx`
 needs FSx, partitions must fit the `gco-jobs` quota per container and at
 `max_nodes`), the derived views, the chart values the regional stack hands the
@@ -59,6 +61,19 @@ def _on(**overrides: Any) -> dict[str, Any]:
     return {"enabled": True, **overrides}
 
 
+#: SchedMD's sample slurmdbd.conf purge periods
+#: (https://slurm.schedmd.com/slurmdbd.conf.html), as the chart receives them.
+SCHEDMD_SAMPLE_PURGE: dict[str, list[str]] = {
+    "PurgeEventAfter": ["1month"],
+    "PurgeJobAfter": ["12month"],
+    "PurgeResvAfter": ["1month"],
+    "PurgeStepAfter": ["1month"],
+    "PurgeSuspendAfter": ["1month"],
+    "PurgeTXNAfter": ["12month"],
+    "PurgeUsageAfter": ["24month"],
+}
+
+
 def _partition(**overrides: Any) -> dict[str, Any]:
     return {"node_pool": "cpu", "cpu": "4", "memory": "16Gi", **overrides}
 
@@ -86,7 +101,9 @@ class TestDefaults:
         assert config["login"] == {"enabled": True, "replicas": 1}
         assert config["storage"] == {"home": "efs", "scratch": "auto"}
         assert config["slurm_conf"] == {}
-        assert config["slurmdbd_conf"] == {}
+        # Normalized like an operator's block: lists of values, never a string
+        # the renderer would split into characters.
+        assert config["slurmdbd_conf"] == SCHEDMD_SAMPLE_PURGE
         assert set(config["partitions"]) == {"cpu", "gpu", "gpu-efa"}
 
     def test_shipped_partitions_are_a_cpu_and_a_single_gpu_partition_scaling_from_zero(
@@ -353,9 +370,94 @@ class TestConfMaps:
         with pytest.raises(sc.SlurmConfigError, match=r"slurmdbd_conf\." + key + " is managed"):
             _validate(_on(slurmdbd_conf={key: "x"}))
 
+    @pytest.mark.parametrize(
+        ("block", "key", "owned"),
+        [
+            ("slurm_conf", "slurmctldhost", "SlurmctldHost"),
+            ("slurm_conf", "PARTITIONNAME", "PartitionName"),
+            ("slurm_conf", "Authtype", "AuthType"),
+            ("slurmdbd_conf", "storagehost", "StorageHost"),
+            ("slurmdbd_conf", "STORAGEPASS", "StoragePass"),
+            ("slurmdbd_conf", "dbdHost", "DbdHost"),
+        ],
+    )
+    def test_operator_owned_keys_are_refused_in_any_letter_case(
+        self, block: str, key: str, owned: str
+    ) -> None:
+        """Slurm reads parameter names case-insensitively and takes the last line
+        of a parameter, and the chart writes these lines after the operator's
+        own: ``storagehost`` would replace the operator's ``StorageHost``."""
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(
+                f"helm.slurm.{block}.{key} is managed by the slurm-operator and cannot be "
+                f"overridden: Slurm reads parameter names case-insensitively, so it sets {owned}"
+            ),
+        ):
+            _validate(_on(**{block: {key: "x"}}))
+
+    @pytest.mark.parametrize(
+        ("block", "keys"),
+        [
+            ("slurm_conf", ("MaxJobCount", "maxjobcount")),
+            ("slurm_conf", ("DebugFlags", "DEBUGFLAGS")),
+            ("slurmdbd_conf", ("CommitDelay", "commitdelay")),
+        ],
+    )
+    def test_two_spellings_of_one_key_are_refused(self, block: str, keys: tuple[str, str]) -> None:
+        """Both would be written, and the one the chart writes last would win."""
+        first, second = keys
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(f"helm.slurm.{block} sets both {first} and {second}:"),
+        ):
+            _validate(_on(**{block: {first: "1", second: "2"}}))
+
+    @pytest.mark.parametrize(
+        ("key", "default"),
+        [
+            ("selecttype", "SelectType"),
+            ("MINJOBAGE", "MinJobAge"),
+            ("Accountingstoreflags", "AccountingStoreFlags"),
+            # A GPU key is refused even on a cluster without GPU partitions.
+            ("grestypes", "GresTypes"),
+        ],
+    )
+    def test_gco_default_slurm_conf_keys_must_keep_gcos_spelling(
+        self, key: str, default: str
+    ) -> None:
+        """Another spelling would be a second line next to GCO's default, so which
+        value Slurm used would depend on how the chart orders the two."""
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(f"helm.slurm.slurm_conf.{key} must be written {default}:"),
+        ):
+            _validate(_on(slurm_conf={key: "x"}, partitions={"gpu": {"enabled": False}}))
+
+    def test_only_the_same_name_in_the_same_file_is_refused(self) -> None:
+        """``AuthAltParameters`` is the operator's in slurmdbd.conf only, GCO's own
+        spelling of a default replaces it, and ``PurgeJobScriptAfter`` is not
+        ``PurgeJobAfter``."""
+        config = _validate(
+            _on(
+                slurm_conf={"AuthAltParameters": "disable_token_creation", "MinJobAge": 30},
+                slurmdbd_conf={"PurgeJobScriptAfter": "6month"},
+            )
+        )
+        assert config["slurm_conf"] == {
+            "AuthAltParameters": ["disable_token_creation"],
+            "MinJobAge": ["30"],
+        }
+        assert config["slurmdbd_conf"]["PurgeJobScriptAfter"] == ["6month"]
+        assert config["slurmdbd_conf"]["PurgeJobAfter"] == ["12month"]
+
     def test_slurmdbd_conf_is_accepted(self) -> None:
-        config = _validate(_on(slurmdbd_conf={"PurgeJobAfter": "12month", "CommitDelay": 1}))
-        assert config["slurmdbd_conf"] == {"PurgeJobAfter": ["12month"], "CommitDelay": ["1"]}
+        config = _validate(_on(slurmdbd_conf={"PurgeJobAfter": "90days", "CommitDelay": 1}))
+        assert config["slurmdbd_conf"] == {
+            **SCHEDMD_SAMPLE_PURGE,
+            "PurgeJobAfter": ["90days"],
+            "CommitDelay": ["1"],
+        }
 
     @pytest.mark.parametrize("value", [True, None, {"a": 1}, [True], [None]])
     def test_values_must_be_strings_or_numbers(self, value: object) -> None:
@@ -372,6 +474,87 @@ class TestConfMaps:
     def test_empty_list_is_rejected(self) -> None:
         with pytest.raises(sc.SlurmConfigError, match=r"must not be an empty list"):
             _validate(_on(slurm_conf={"DebugFlags": []}))
+
+
+class TestAccountingPurge:
+    """slurmdbd keeps every record forever unless a Purge*After key is set,
+    and the in-cluster database's claim cannot grow on a redeploy, so GCO
+    sets SchedMD's sample periods under the operator's slurmdbd_conf."""
+
+    def test_defaults_are_schedmds_sample_periods(self) -> None:
+        sample = {key: value for key, (value,) in SCHEDMD_SAMPLE_PURGE.items()}
+        assert sample == sc.SLURMDBD_PURGE_DEFAULTS
+        assert sc.SLURM_DEFAULTS["slurmdbd_conf"] == sc.SLURMDBD_PURGE_DEFAULTS
+
+    @pytest.mark.parametrize("raw", [None, _on(), _on(slurmdbd_conf={}), _on(slurmdbd_conf=None)])
+    def test_every_cluster_purges_by_default(self, raw: object) -> None:
+        """An absent block (a run-scoped --enable slurm), an empty or null map: the chart
+        gets the seven keys as lists of values."""
+        accounting = sc.slurm_chart_values(_validate(raw), fsx_enabled=False)["accounting"]
+        assert accounting["extraConfMap"] == SCHEDMD_SAMPLE_PURGE
+
+    def test_the_operator_value_wins_for_its_key_only(self) -> None:
+        config = _validate(_on(slurmdbd_conf={"PurgeStepAfter": "7days", "CommitDelay": 1}))
+        assert config["slurmdbd_conf"] == {
+            **SCHEDMD_SAMPLE_PURGE,
+            "PurgeStepAfter": ["7days"],
+            "CommitDelay": ["1"],
+        }
+
+    @pytest.mark.parametrize("never", ["never", "Never", "NEVER", " never "])
+    def test_never_leaves_the_key_out_so_slurm_keeps_those_records(self, never: str) -> None:
+        config = _validate(_on(slurmdbd_conf={"PurgeJobAfter": never}))
+        expected = {k: v for k, v in SCHEDMD_SAMPLE_PURGE.items() if k != "PurgeJobAfter"}
+        assert config["slurmdbd_conf"] == expected
+        values = sc.slurm_chart_values(config, fsx_enabled=False)
+        assert "PurgeJobAfter" not in values["accounting"]["extraConfMap"]
+
+    def test_never_on_every_key_purges_nothing(self) -> None:
+        config = _validate(
+            _on(slurmdbd_conf=dict.fromkeys(sc.SLURMDBD_PURGE_DEFAULTS, sc.SLURMDBD_NEVER_PURGE))
+        )
+        assert config["slurmdbd_conf"] == {}
+        assert sc.slurm_chart_values(config, fsx_enabled=False)["accounting"]["extraConfMap"] == {}
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("CommitDelay", "never"),
+            # Unset, these follow PurgeJobAfter instead of keeping records forever.
+            ("PurgeJobScriptAfter", "never"),
+            ("PurgeJobEnvAfter", "Never"),
+            ("PurgeJobAfter", ["never", "1month"]),
+        ],
+    )
+    def test_never_is_refused_where_it_would_not_mean_forever(
+        self, key: str, value: object
+    ) -> None:
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(f'helm.slurm.slurmdbd_conf.{key} cannot be "never"'),
+        ):
+            _validate(_on(slurmdbd_conf={key: value}))
+
+    @pytest.mark.parametrize("key", ["purgejobafter", "PURGEJOBAFTER", "PurgeJobafter"])
+    @pytest.mark.parametrize("value", ["never", "90days"])
+    def test_purge_keys_in_other_letter_case_are_refused(self, key: str, value: str) -> None:
+        """slurmdbd.conf keys are case-insensitive: another spelling would be a second
+        line next to the default, and its "never" would leave the default purging."""
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(f"helm.slurm.slurmdbd_conf.{key} must be written PurgeJobAfter"),
+        ):
+            _validate(_on(slurmdbd_conf={key: value}))
+
+    def test_operator_owned_keys_are_still_refused(self) -> None:
+        with pytest.raises(sc.SlurmConfigError, match=r"StorageHost is managed"):
+            _validate(_on(slurmdbd_conf={"StorageHost": "never"}))
+
+    def test_defaults_are_copied_not_shared(self) -> None:
+        for raw in (None, _on()):
+            _validate(raw)["slurmdbd_conf"]["PurgeJobAfter"].append("x")
+        assert sc.SLURMDBD_PURGE_DEFAULTS["PurgeJobAfter"] == "12month"
+        assert sc.SLURM_DEFAULTS["slurmdbd_conf"]["PurgeJobAfter"] == "12month"
 
 
 class TestPartitions:
@@ -776,7 +959,7 @@ class TestChartValues:
             "password_key": "pw",
         }
         config = _validate(
-            _on(accounting={"external": external}, slurmdbd_conf={"PurgeJobAfter": "12month"})
+            _on(accounting={"external": external}, slurmdbd_conf={"PurgeJobAfter": "90days"})
         )
         accounting = sc.slurm_chart_values(config, fsx_enabled=False)["accounting"]
         assert accounting["storageConfig"] == {
@@ -786,7 +969,9 @@ class TestChartValues:
             "username": "u",
             "passwordKeyRef": {"name": "slurm-db", "key": "pw"},
         }
-        assert accounting["extraConfMap"] == {"PurgeJobAfter": ["12month"]}
+        # An external database gets the same purge defaults, the operator's
+        # value winning for the key it names.
+        assert accounting["extraConfMap"] == {**SCHEDMD_SAMPLE_PURGE, "PurgeJobAfter": ["90days"]}
 
     def test_accounting_off(self) -> None:
         values = sc.slurm_chart_values(
@@ -1117,6 +1302,20 @@ class TestConfigLoaderWiring:
         assert config["enabled"] is True
         assert config["partitions"]["gpu"]["max_nodes"] == 2
         assert config["accounting"]["enabled"] is True
+        assert config["slurmdbd_conf"] == SCHEDMD_SAMPLE_PURGE
+
+    def test_never_keeps_a_record_type_where_a_null_cannot(
+        self, valid_cdk_context: dict[str, Any]
+    ) -> None:
+        """The App drops null members from its context before the loader reads it, so a
+        null would leave the default purging; "never" is what leaves a key out."""
+        slurmdbd_conf = {"PurgeJobAfter": "never", "PurgeUsageAfter": None}
+        loader = _loader(
+            valid_cdk_context, helm={"slurm": {"enabled": True, "slurmdbd_conf": slurmdbd_conf}}
+        )
+        conf = loader.get_slurm_config()["slurmdbd_conf"]
+        assert "PurgeJobAfter" not in conf
+        assert conf["PurgeUsageAfter"] == ["24month"]
 
     def test_malformed_block_fails_at_construction(self, valid_cdk_context: dict[str, Any]) -> None:
         with pytest.raises(ConfigValidationError, match=r"helm\.slurm\.partitions\.cpu\.node_pool"):

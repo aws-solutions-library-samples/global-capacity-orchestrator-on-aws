@@ -119,7 +119,6 @@ def _reconcile_workers(mode: str, prefill: int, decode: int, protocol: str):
     region_services = {
         "metadata_server": "http://mooncake-master:8080/metadata",
         "master_server_address": "mooncake-master:50051",
-        "cold_tier_s3_uri": "s3://example-bucket/mooncake-kv",
     }
 
     # Hold every step except mode-driven worker materialization constant.

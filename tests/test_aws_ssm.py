@@ -12,8 +12,8 @@ refactor can't silently flip it.
 
 The SSM helpers are the single source of truth for every callsite
 in the tree (``cli/models.py``, ``cli/storage.py``, ``cli/vector_store.py``,
-``cli/analytics_user_mgmt.py``, ``gco/services/inference_monitor_mooncake.py``,
-``gco_mcp/mission/state.py``, ``gco_mcp/mission/memory.py``). This file pins
+``cli/analytics_user_mgmt.py``, ``gco_mcp/mission/state.py``,
+``gco_mcp/mission/memory.py``). This file pins
 their contract so a regression in any of those callsites fails here first.
 
 Three concerns under test:

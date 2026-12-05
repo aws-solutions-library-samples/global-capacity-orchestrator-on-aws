@@ -220,9 +220,9 @@ rendered as spec sheets and as the interaction diagram in
 
 **Service Accounts & RBAC**
 
-- `gco-health-monitor-sa`: Lists nodes, pods and node metrics, lists and watches Jobs (lifecycle webhooks), plus the named `gco-gateway` Gateway and its three election Leases (ALB sync, webhook delivery, keep-warm idle recording)
+- `gco-health-monitor-sa`: Lists and reads nodes, lists and watches pods (pod termination records), lists node metrics, lists and watches Jobs (lifecycle webhooks), reads and patches Jobs in `gco-jobs` (keep-warm idle and pod termination records), plus the named `gco-gateway` Gateway and its four election Leases (ALB sync, webhook delivery, keep-warm idle recording, pod termination recording)
 - `gco-manifest-processor-sa`: Job-namespace Kubernetes writes and control-plane table access
-- `gco-inference-monitor-sa`: Inference-namespace reconciliation permissions, `get` and `update` on its one pre-created election Lease (`inference-monitor-leader`, no `create`), and its own IAM role: read, update and delete on the inference endpoints table (no create; the CLI creates endpoints) and the regional bucket's `/name` discovery parameter for the Mooncake cold tier
+- `gco-inference-monitor-sa`: Inference-namespace reconciliation permissions, `get` and `update` on its one pre-created election Lease (`inference-monitor-leader`, no `create`), and its own IAM role: read, update and delete on the inference endpoints table (no create; the CLI creates endpoints), and nothing else
 - `gco-inference-proxy-sa`: Exact AWS secret/endpoint-read access and no Kubernetes RBAC binding
 - `gco-cost-monitor-sa`: Cost report bucket write access only; no Kubernetes RBAC binding
 - `gco-service-account`: General job and inference workload identity in `gco-jobs` and `gco-inference`.
@@ -685,6 +685,10 @@ What the fence does not cover:
 - HorizontalPodAutoscalers and ScaledObjects (KEDA copies a ScaledObject's
   labels onto its HPA), and the scale subresource: a tenant can change how far a
   managed endpoint scales, not what it runs.
+- Jobs, the monitor's one Job included: `<name>-rmcache` removes a deleted
+  endpoint's model cache from the `efs-claim` volume. A tenant that deletes,
+  suspends or takes the name of that Job only leaves the cache in place, and
+  pods of its own can already mount the volume.
 - An object created before the fence existed is checked only when it changes.
 
 ### IAM Security
@@ -804,16 +808,22 @@ What the fence does not cover:
 
 - **EBS**: gp3 volumes (cost-effective)
 - **EFS**: Pay-per-use elastic storage (no pre-provisioning)
-- **ECR**: Lifecycle policies for image cleanup
-- **Logs**: Retention policies to control costs
+- **ECR**: Project repositories, and their replicas in the regional Regions, keep their 20 newest tagged images and expire untagged ones after 7 days ([Image lifecycle policy](CUSTOMIZATION.md#image-lifecycle-policy))
+- **S3**: Lifecycle rules expire the access logs and cost reports, and delete the noncurrent version each expiry leaves in these versioned buckets one day later; every bucket aborts multipart uploads that have not completed after 7 days. The buckets that hold your data keep objects and versions until someone deletes them ([MAINTENANCE.md → Logs and rotation](MAINTENANCE.md#logs-and-rotation))
+- **Logs**: A retention on every GCO log group: one week or one month for the
+  stacks' own, `cloudwatch_logs.retention_days` (default 30 days) for those AWS
+  services create ([CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention));
+  the shared `aws/spans` and `/aws/application-signals/data` groups keep the
+  account's setting
 
 ### Observability Costs
 
 - **Cluster observability is on by default** — each regional cluster runs
   `kube-prometheus-stack`, whose standing cost is the gp3 EBS volumes backing
   Prometheus (default `50Gi`), [Grafana](https://grafana.com/docs/grafana/latest/) (`10Gi`), and Alertmanager (`5Gi`).
-- **Retention-bounded**: `cluster_observability.prometheus.retention` (default
-  `15d`) caps how much of the TSDB volume fills; persistence sizes are
+- **Retention-bounded**: Prometheus deletes its oldest data once it is older
+  than `cluster_observability.prometheus.retention` (default `15d`) or passes
+  80% of the TSDB volume, whichever comes first; persistence sizes are
   configurable per component.
 - **No load balancer**: Grafana is private (`ClusterIP`, no ALB), so there are no
   load-balancer hours — access is via `gco monitoring open` port-forward.

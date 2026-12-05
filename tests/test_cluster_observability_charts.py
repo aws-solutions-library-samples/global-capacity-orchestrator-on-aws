@@ -184,6 +184,9 @@ def test_override_wires_storage_class_and_sizes(valid_cdk_context) -> None:
     assert values["grafana"]["persistence"]["storageClassName"] == _OBSERVABILITY_STORAGE_CLASS
     prom = values["prometheus"]["prometheusSpec"]
     assert prom["retention"] == "15d"
+    # 80% of the 50Gi volume: Prometheus deletes its oldest blocks past 40 GiB
+    # instead of filling the volume before 15 days pass.
+    assert prom["retentionSize"] == "40960MiB"
     assert (
         prom["storageSpec"]["volumeClaimTemplate"]["spec"]["storageClassName"]
         == _OBSERVABILITY_STORAGE_CLASS
@@ -203,6 +206,8 @@ def test_override_reflects_config_overrides(valid_cdk_context) -> None:
     values = RS._observability_chart_values(stub)["values"]
     prom = values["prometheus"]["prometheusSpec"]
     assert prom["retention"] == "30d"
+    # The size limit follows the volume: no separate knob to keep in step.
+    assert prom["retentionSize"] == "81920MiB"
     assert (
         prom["storageSpec"]["volumeClaimTemplate"]["spec"]["resources"]["requests"]["storage"]
         == "100Gi"
@@ -436,6 +441,9 @@ def test_chart_and_storageclass_invariant_across_region_sets(
     # Configured sizes/retention flow through unchanged.
     assert values["grafana"]["persistence"]["size"] == grafana_size
     assert prom_spec["retention"] == retention
+    # The size limit is 80% of the Prometheus volume, in whole MiB.
+    gibibytes = int(prometheus_size.removesuffix("Gi"))
+    assert prom_spec["retentionSize"] == f"{gibibytes * 1024 * 4 // 5}MiB"
     assert (
         prom_spec["storageSpec"]["volumeClaimTemplate"]["spec"]["resources"]["requests"]["storage"]
         == prometheus_size

@@ -671,6 +671,14 @@ CONFIGS.extend(
             "mission-memory-disabled",
             {"mission_memory": {"enabled": False}},
         ),
+        # How long finished Mission sessions stay in the missions table: one
+        # validated integer the global stack publishes as
+        # /<project>/mission-state-retention-days. Off its default of 90 it
+        # synthesizes the same resources with another parameter value.
+        (
+            "mission-state-retention-30",
+            {"mission_state": {"retention_days": 30}},
+        ),
     ]
 )
 
@@ -869,6 +877,14 @@ CONFIGS.extend(
         (
             "gpu-keep-warm-window",
             {"gpu_keep_warm": {"window": "1h30m"}},
+        ),
+        # The retention of the log groups AWS services create for GCO's
+        # resources off its default (every Custom::LogRetention of every
+        # stack: Lambda default groups, EKS, Container Insights, API Gateway
+        # execution logs).
+        (
+            "cloudwatch-logs-retention-tuned",
+            {"cloudwatch_logs": {"retention_days": 365}},
         ),
         # FSx enabled for a subset of a multi-region topology:
         # fsx_lustre_regions gates which regional stacks grow the FSx

@@ -24,15 +24,20 @@ from ..ownership.dynamodb_streams import (
 from ..ownership.ebs_volumes import _strip_deleted_volumes
 from ..ownership.ecr import (
     _strip_accepted_retained_ecr,
+    _strip_added_default_ecr_lifecycle_policies,
     _strip_baseline_ecr,
     _strip_expected_retained_ecr,
 )
 from ..ownership.efs_automatic_backups import (
     _strip_accepted_efs_automatic_backup_recovery_points,
 )
+from ..ownership.execution_log_groups import EXECUTION_LOG_GROUP_PREFIX
 from ..ownership.hyperpod_clusters import _strip_deleted_hyperpod_clusters
 from ..ownership.kms import (
     _strip_expected_pending_kms,
+)
+from ..ownership.log_groups import (
+    _validated_owned_log_group_identity,
 )
 from ..ownership.stacks import (
     _verify_target_stack_absence,
@@ -45,14 +50,48 @@ from ..ownership.vpc_endpoints import (
 )
 
 
+def _run_owned_log_group_prefixes(ctx: RunContext) -> dict[str, list[str]]:
+    """``API-Gateway-Execution-Logs_<api id>/`` for each REST API the run checkpointed.
+
+    API Gateway names a stage's execution-log group after the API's id alone
+    and tags it with nothing, so the inventory can find what remains of these
+    groups, of any stage, only by the ids of the run's own REST APIs: those of
+    the checkpointed execution-log groups, each record validated again.
+    """
+    records = ctx.checkpoint.state.get("owned_log_groups", [])
+    if not isinstance(records, list):
+        raise RuntimeError("Checkpoint owned_log_groups must be a list")
+    prefixes: dict[str, set[str]] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise RuntimeError("Checkpoint owned_log_groups must contain objects")
+        if record.get("source_resource_type") != "AWS::ApiGateway::RestApi":
+            continue
+        region, _name = _validated_owned_log_group_identity(ctx, record)
+        prefixes.setdefault(region, set()).add(
+            f"{EXECUTION_LOG_GROUP_PREFIX}{record['source_physical_id']}/"
+        )
+    return {region: sorted(values) for region, values in sorted(prefixes.items())}
+
+
 def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
     """Prove cleanup and exact protected-stack/ECR and Transaction Search baseline preservation.
+
+    The ECR comparison accepts, and reports as
+    ``accepted_ecr_lifecycle_policies``, GCO's default lifecycle policy on a
+    baselined ``<project_name>/`` repository that had none: the run's own
+    deploys and image mirror put it there
+    (:func:`_strip_added_default_ecr_lifecycle_policies`).
 
     Transaction Search is account-level state no stack owns, so it gets its
     own comparison: every regional Region's X-Ray destination, GCO resource
     policy, and span log groups must match the baseline again, except a span
     log group that appeared while Transaction Search was already enabled at
     baseline, which is reported as accepted.
+
+    The log-group scan also lists every remaining execution-log group of a
+    REST API the run checkpointed groups of (:func:`_run_owned_log_group_prefixes`),
+    which neither the project's name nor its tags would claim.
     """
     if ctx.checkpoint.baseline is None:
         raise RuntimeError("Final inventory cannot compare without a baseline")
@@ -71,6 +110,9 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
         ctx,
         final_baseline,
     )
+    comparison_baseline, accepted_lifecycle_policies = _strip_added_default_ecr_lifecycle_policies(
+        ctx, comparison_baseline
+    )
     differences = compare_baseline(ctx.checkpoint.baseline, comparison_baseline)
     project_inventory = collect_project_resources(
         ctx.session,
@@ -79,6 +121,7 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
         project_name=ctx.config.project_name,
         seed_region=ctx.config.global_region,
         validation_run_id=ctx.settings.run_id,
+        run_owned_log_group_prefixes=_run_owned_log_group_prefixes(ctx),
     )
     residual_inventory = _strip_baseline_ecr(
         project_inventory,
@@ -123,6 +166,7 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
         "protected_and_ecr_inventory": final_baseline,
         "comparison_inventory": comparison_baseline,
         "accepted_retained_ecr": accepted_retained_ecr,
+        "accepted_ecr_lifecycle_policies": accepted_lifecycle_policies,
         "project_resources": project_inventory,
         "accepted_pending_kms_keys": accepted_pending_kms,
         "accepted_efs_automatic_backup_recovery_points": accepted_efs_backups,

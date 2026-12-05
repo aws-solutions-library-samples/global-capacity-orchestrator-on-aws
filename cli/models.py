@@ -314,20 +314,20 @@ class RegionalBucketManager:
         region: str,
         endpoint_name: str,
     ) -> dict[str, Any]:
-        """Upload data into an endpoint's Mooncake KV-cache cold tier.
+        """Upload files under an endpoint's ``mooncake-kv/`` prefix (deprecated).
 
-        Writes ``local_path`` to the region's general-purpose bucket under the
-        cold-tier key prefix the per-region monitor reads from for this endpoint
-        (``mooncake-kv/<endpoint_name>/``), so an endpoint deployed with the
-        cold tier enabled warm-starts its prefix cache from the uploaded
-        objects. Resolution and upload mechanics are exactly those of
-        :meth:`upload`; the returned mapping additionally carries the endpoint
-        name.
+        Writes ``local_path`` to the region's general-purpose bucket under
+        ``mooncake-kv/<endpoint_name>/``. Nothing reads these objects: the
+        Mooncake store vLLM embeds in the role pods has no S3 tier, and an
+        uploaded object is never a Mooncake cache entry. ``gco inference
+        populate-kv`` will be removed in the next major release. Resolution and
+        upload mechanics are exactly those of :meth:`upload`; the returned
+        mapping additionally carries the endpoint name.
 
         Args:
             local_path: Local file or directory to upload.
-            region: Region whose general-purpose bucket backs the cold tier.
-            endpoint_name: The endpoint whose cold-tier prefix receives the data.
+            region: Region whose general-purpose bucket receives the upload.
+            endpoint_name: The endpoint whose ``mooncake-kv/`` prefix receives the data.
 
         Returns:
             The :meth:`upload` result with an added ``endpoint`` key.

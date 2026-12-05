@@ -65,6 +65,17 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Volcano Jobs get their pods](#volcano-jobs-get-their-pods)
   - [Kueue's controller is not preempted](#kueues-controller-is-not-preempted)
   - [The keep-warm GPU pool](#the-keep-warm-gpu-pool)
+  - [Pod terminations are kept on the Job](#pod-terminations-are-kept-on-the-job)
+  - [The health monitor reads unfinished pods a page at a time](#the-health-monitor-reads-unfinished-pods-a-page-at-a-time)
+  - [Prometheus is bounded by size as well as time](#prometheus-is-bounded-by-size-as-well-as-time)
+  - [Slurm accounting deletes old records](#slurm-accounting-deletes-old-records)
+  - [Versioned buckets delete expired versions](#versioned-buckets-delete-expired-versions)
+  - [ECR repositories get a lifecycle policy](#ecr-repositories-get-a-lifecycle-policy)
+  - [Deleting an endpoint removes its model cache](#deleting-an-endpoint-removes-its-model-cache)
+  - [Finished queue records and Mission sessions expire](#finished-queue-records-and-mission-sessions-expire)
+  - [Every log group has a retention](#every-log-group-has-a-retention)
+  - [`gco vector` uses the deployed vector store settings](#gco-vector-uses-the-deployed-vector-store-settings)
+  - [The Mooncake cold tier is deprecated](#the-mooncake-cold-tier-is-deprecated)
   - [Log groups earlier upgrades left behind](#log-groups-earlier-upgrades-left-behind)
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
@@ -1606,6 +1617,551 @@ window so that short GPU Jobs run back to back reuse it
   `gco.aws/keep-warm` in every term now counts as selecting the pool, so it
   needs the toleration and an `nvidia.com/gpu` request, and it may not be a
   Deployment or StatefulSet.
+
+### Pod terminations are kept on the Job
+
+Since the release after v9.6.3.
+
+The health monitor records on each Job how its pods ended, unless they simply
+succeeded: each pod's phase, node and EC2 instance, its containers' reason,
+exit code, signal, start and finish, and its `DisruptionTarget` condition.
+Get Job and Get Job Pods report the records as `pod_terminations`
+([API.md](API.md#get-job)), and `gco jobs get` and `gco jobs pods` print them,
+after the pods, their nodes and their events are gone.
+
+- **The health monitor rolls once.** It gets a fourth pre-created election
+  Lease, `gco-health-monitor-pod-terminations`. Its ClusterRole
+  `gco-health-monitor-role` gains `get` on nodes and `watch` on pods and stays
+  read-only. It writes the records with the Role
+  `gco-health-monitor-keep-warm-records`, which already lets it read and patch
+  Jobs in `gco-jobs`.
+- **Another job namespace needs that Role too.** A namespace you added to
+  `job_validation_policy.allowed_namespaces` and bound the Role in for the
+  keep-warm idle records is covered. Elsewhere the health monitor logs once
+  per namespace that it may not read or patch Jobs there, and those Jobs get
+  no records.
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-failed-jobs-pods-are-gone) has
+  the Role and RoleBinding.
+- **The records are stored with the Job.** A record takes about 0.6 KB in
+  the cluster's database (etcd), and a Job keeps at most 100 records and
+  64 KiB, so a cluster that keeps many finished Jobs keeps their records too;
+  `ttlSecondsAfterFinished` and `gco jobs bulk-delete` remove both. List Jobs
+  and the health monitor's webhook dispatcher now read Jobs 500 at a time
+  instead of in one list, so neither holds every Job's annotations at once.
+- **Pods that ended before the upgrade have no records.** When the health
+  monitor starts, it records the pods that still exist; the pods already
+  deleted are not recorded.
+- **Get Job's `metadata.annotations` leaves out
+  `gco.aws/pod-terminations`.** The `pod_terminations` block reports it
+  parsed. `kubectl get job -o yaml` still shows the annotation.
+- **A retry starts with no records.** `gco jobs retry` (the Retry Job route)
+  no longer copies the original's `gco.aws/pod-terminations` and
+  `gco.aws/keep-warm-idle` annotations or its `gco.aws/keep-warm-idle-open`
+  label onto the new Job. Before, a retry reported the original's keep-warm
+  idle intervals as its own, and an interval still open on the original was
+  closed on both Jobs.
+
+### The health monitor reads unfinished pods a page at a time
+
+Since the release after v9.6.3.
+
+Every 30 seconds the health monitor lists the cluster's nodes and pods to
+compute its figures. It now lists only the pods that have not finished, 500
+objects a page, and reduces each page to running totals before it reads the
+next, so its memory no longer grows with the number of pods and nodes.
+
+- **Finished pods are no longer listed.** The pod list asks only for pods
+  whose phase is neither `Succeeded` nor `Failed`
+  (`status.phase!=Succeeded,status.phase!=Failed`). No figure ever counted a
+  finished pod, and Kubernetes keeps finished pods until their Job is deleted
+  or, by default, until there are more than 12,500 of them.
+- **A reading holds one page at a time.** Each page of nodes or pods is
+  reduced to the totals the figures need (allocatable CPU, memory and GPUs;
+  the GPUs running pods request; the pending pods and what they request; the
+  active Jobs) before the next page is read. Reading 5,000 running pods used
+  to peak at about 213 MiB of the container's 512 MiB limit; it now peaks at
+  about 29 MiB, as for 500 pods.
+- **No figure changes, and a failed page fails the reading.** Every figure is
+  computed as before. If any page fails (an expired continue token answers 410
+  Gone), the reading fails like any other failed read: the last complete
+  reading stands in for up to 60 seconds, then the cluster is reported
+  unhealthy, naming the list. A reading never reports figures from part of a
+  list.
+- **Get Job Events holds only the Job's pod events.**
+  `GET /api/v1/jobs/{namespace}/{name}/events` reads the namespace's pod
+  events 500 a page and keeps only those about the Job's pods from each page.
+  The response is unchanged.
+- **More, smaller list requests.** A list of more than 500 objects takes one
+  request per 500 objects instead of one request, and `K8S_API_TIMEOUT`
+  applies to each request. No RBAC or configuration change; nothing to do.
+
+### Prometheus is bounded by size as well as time
+
+Since the release after v9.6.3.
+
+Prometheus deleted its oldest data only once it was older than `retention`
+(`15d`), so a cluster that writes many series could fill the Prometheus volume
+first.
+
+- **Prometheus has a size limit too.** The regional stack sets `retentionSize`
+  on the Prometheus resource to 80% of
+  `cluster_observability.prometheus.persistence_size`, in whole MiB
+  (`40960MiB` for the default `50Gi`), next to `retention`. Prometheus deletes
+  its oldest blocks at whichever limit it reaches first. There is no new
+  `cdk.json` key: to keep more history, raise `persistence_size`.
+- **The first deploy may delete old blocks.** If a cluster's Prometheus data
+  is already above 80% of its volume, Prometheus deletes its oldest blocks
+  down to the limit after the deploy. The Prometheus Operator writes the limit
+  into the configuration file and reloads it, so the pod is not restarted.
+- **Keep `persistence_size` equal to the real claim.** The limit is computed
+  from `persistence_size`, not from the live claim. If you expanded the claim
+  by hand, set `persistence_size` to the new size, or the limit stays at 80%
+  of the old size. To raise `persistence_size`, expand the existing claim with
+  `kubectl` first: the Prometheus Operator does not grow an existing claim,
+  and a limit larger than the volume lets the volume fill again.
+
+### Slurm accounting deletes old records
+
+Since the release after v9.6.3.
+
+With `helm.slurm` enabled, slurmdbd kept every job, step and usage record
+forever, so the accounting database's claim could only grow.
+
+- **slurmdbd purges old records by default.** slurmdbd.conf gets SchedMD's
+  sample purge periods unless `helm.slurm.slurmdbd_conf` sets the same key:
+  `PurgeJobAfter=12month`, `PurgeUsageAfter=24month`, `PurgeTXNAfter=12month`,
+  and `1month` for `PurgeEventAfter`, `PurgeResvAfter`, `PurgeStepAfter` and
+  `PurgeSuspendAfter`. This applies to the in-cluster database and to an
+  external one (`accounting.external`).
+- **Older records stop being reported.** At the start of the month after the
+  deploy, slurmdbd deletes the records older than these periods, and `sacct`,
+  `gco slurm accounting` and `/api/v1/slurm/accounting/jobs` stop returning
+  them. The only copies left are in the nightly dumps, which expire after
+  `accounting.backup.retention_days` (30 by default); an external database has
+  no GCO dumps. To keep a record type forever, set its key to `"never"` in
+  `helm.slurm.slurmdbd_conf` before you deploy, for example
+  `"PurgeJobAfter": "never"`. A JSON `null` does not work: the CDK drops
+  `null` members from its context, so the default stays.
+- **slurmdbd restarts once.** The Slinky operator stamps a hash of
+  slurmdbd.conf on the accounting pod, so the new keys roll the slurmdbd pod;
+  slurmctld buffers accounting records while it restarts.
+- **New `cdk synth` errors in `helm.slurm.slurm_conf` and
+  `helm.slurm.slurmdbd_conf`.** Slurm reads parameter names case-insensitively
+  and uses the last line that sets one, and the Slinky chart writes these
+  blocks after the slurm-operator's own lines. The synth now refuses an
+  operator-owned key in another letter case (`storagehost`, `slurmctldhost`),
+  which used to replace the operator's value; a key GCO sets in another letter
+  case (a purge key, or a slurm.conf default such as `selecttype`, `minjobage`
+  or `grestypes`), which used to sit next to GCO's line; two spellings of one
+  key in one block (`MaxJobCount` and `maxjobcount`); and `"never"` on any key
+  other than the seven purge keys, or inside a list. A `cdk.json` that
+  synthesized on v9.6.3 with any of these fails until you correct the key as
+  the error says.
+- **The alert `SlurmControllerStateVolumeFilling` is renamed
+  `SlurmVolumeFilling`.** It now also fires when the accounting database's
+  claim (`data-slinky-slurm-mariadb-0`) is over 90% full, and its summary
+  names the claim. Update Alertmanager routes, silences and inhibit rules that
+  match the old name.
+- **Slurm volume sizes apply only when a claim is created.**
+  `helm.slurm.controller.state_storage_size` and
+  `helm.slurm.accounting.storage_size` size the controller's state claim and
+  the accounting database's claim when they are created, because Kubernetes
+  refuses a change to a StatefulSet's claim templates. If you raised
+  `controller.state_storage_size` on a running cluster, the claim kept its old
+  size; changing `accounting.storage_size` on a running cluster makes the
+  deploy fail. To grow either claim, patch it with `kubectl` (the
+  `gco-slurm-gp3` StorageClass allows expansion), for example
+  `kubectl patch pvc data-slinky-slurm-mariadb-0 -n gco-jobs -p '{"spec":{"resources":{"requests":{"storage":"40Gi"}}}}'`,
+  and leave the key as it was
+  ([SLURM_OPERATOR.md](SLURM_OPERATOR.md#operations)). InnoDB does not shrink
+  its files after a purge, so a full database claim stays full until it is
+  grown.
+
+### Versioned buckets delete expired versions
+
+Since the release after v9.6.3.
+
+GCO's buckets are versioned, and in a versioned bucket an S3 `Expiration` rule
+only adds a delete marker, so every log and report that the access-logs and
+cost-report buckets expired stayed in the bucket as a noncurrent version,
+billed without end.
+
+- **Access-logs buckets delete expired logs.** The next deploy adds two
+  lifecycle rules to each of the six server access logs buckets (model
+  weights, cluster-shared, regional-shared, persistent, cost-report and
+  analytics Studio logs). A log that expires after
+  `s3_access_logs.retention_days` is deleted one day after it expired,
+  together with its delete marker. S3 applies new rules to existing objects,
+  so the logs that expired under earlier releases are deleted in the days
+  after the deploy. If you need them, copy them out first
+  (`aws s3api list-object-versions` lists them).
+- **The analytics Studio access logs follow `s3_access_logs.retention_days`.**
+  They kept 90 days whatever the setting. With the default, 90, nothing
+  changes; with another value, the next deploy of the analytics stack changes
+  their expiry to it.
+- **The cost-report bucket deletes expired reports.** Reports and Athena query
+  results that expire under the `cost_monitoring` retention settings are
+  deleted one day later, and so are the ones that expired under earlier
+  releases. An overwritten or deleted object in this bucket is also gone for
+  good after one day.
+- **Every bucket aborts abandoned multipart uploads.** The model weights,
+  cluster-shared, regional-shared and analytics Studio buckets, and the
+  access-logs and cost-report buckets, abort a multipart upload that has not
+  completed 7 days after it started, which deletes its parts and leaves
+  completed objects alone. The persistent bucket already did this.
+- **Nothing else changes for your data.** Objects and their noncurrent
+  versions in the model weights, cluster-shared, regional-shared and Studio
+  buckets stay until someone deletes them, as before, and the persistent
+  bucket keeps its 30-day noncurrent retention. No bucket is replaced. A
+  regional-shared bucket that an earlier destroy left behind under
+  `regional_shared_bucket.removal_policy: retain` is no longer managed by
+  CloudFormation and does not get the new rules.
+- **`gco storage s3-inventory` lists every prefix the platform writes.** The
+  `reserved_prefixes` of the regional-shared bucket now list
+  `slurm/accounting-backups/` and `hyperpod/lifecycle/` next to
+  `mooncake-kv/`, the model weights bucket lists `models/`, each access-logs
+  bucket lists the prefix its logs land under, and the cluster-shared bucket
+  no longer lists `analytics-data/`, which only the example jobs write.
+  Scripts and agents that read the field (also through the MCP `s3_inventory`
+  tool) see the new lists.
+
+### ECR repositories get a lifecycle policy
+
+Since the release after v9.6.3.
+
+Only `gco images init` put GCO's image lifecycle policy (keep the 20 most
+recently pushed tagged images, expire an untagged image 7 days after its push)
+on a repository. ECR replication created the copies of the project's
+repositories in the regional Regions without a policy, and the image mirror
+created its `<project_name>/dockerhub/*` repositories without one, so their
+old images never expired.
+
+- **Replicas get the policy when ECR creates them.** Each regional stack in a
+  Region that the global stack's replication rule copies to (by default every
+  Region in `deployment_regions.regional` except the global Region) now holds
+  an `AWS::ECR::RepositoryCreationTemplate`, `ImageReplicaRepositoryTemplate`,
+  with the prefix `<project_name>`, applied for `REPLICATION`. Every
+  repository that replication creates there from now on gets the policy, with
+  mutable tags and AES-256 encryption, the settings replication used before.
+  The stack update only adds this resource.
+- **Existing repositories get the policy after the next regional deploy.**
+  Once a regional stack's deploy has succeeded,
+  `gco stacks deploy <project>-<region>` and `gco stacks deploy-all` put the
+  policy on every `<project_name>/*` repository of the Region that has none,
+  the replicas made before the template included. A repository that has a
+  policy keeps it. A deploy that fails or is cancelled skips this step, and an
+  ECR error in it is printed as a warning. `gco upgrade` runs the deploy code
+  of the release it upgrades from, which has no such step, so run
+  `gco stacks deploy <project>-<region>` for each regional Region (or
+  `gco stacks deploy-all`) once after the upgrade.
+- **Old images in those repositories start to expire.** Within about 24 hours
+  of a repository getting the policy, ECR expires its tagged images beyond the
+  20 most recently pushed and its untagged images pushed more than 7 days ago,
+  including an untagged digest that a workload still pulls by digest. ECR does
+  not expire an image that a manifest list references while the list exists,
+  so a tagged multi-arch image keeps its per-architecture images. To keep
+  more, put your own policy on the repository first: neither the deploy nor
+  the image mirror replaces a policy.
+- **Mirrored Volcano repositories keep their 20 newest tags.** The image
+  mirror puts the policy on each `<project_name>/dockerhub/*` repository it
+  creates or finds without one.
+- **`gco images init`, `build` and `push` keep a repository's own policy.** On
+  an existing repository they put the default only when it has none; a
+  repository they create still gets it. Before, they put the default on every
+  call, so a policy set with `gco images lifecycle set` lasted only until the
+  next `init`, `build` or `push`. To put the default back on a repository,
+  delete its policy (`aws ecr delete-lifecycle-policy`) and run
+  `gco images init <name>`. The JSON and YAML output of `gco images init` (and
+  the MCP `images_init` tool) gains a `lifecycle_policy` field, `put`, `kept`
+  or `failed`, and a refused policy is reported under `warnings` instead of in
+  a debug log.
+- **Permissions.** The principal that runs `gco stacks deploy` needs
+  `ecr:DescribeRepositories`, `ecr:GetLifecyclePolicy` and
+  `ecr:PutLifecyclePolicy` in each regional Region, and `gco images init`,
+  `build` and `push` need `ecr:GetLifecyclePolicy` on existing repositories;
+  without them the commands print a warning, put nothing and carry on.
+  CloudFormation creates the template with the CDK bootstrap execution role,
+  which the default (AdministratorAccess) covers. A custom
+  `cdk bootstrap --cloudformation-execution-policies` needs
+  `ecr:CreateRepositoryCreationTemplate`,
+  `ecr:DescribeRepositoryCreationTemplates`,
+  `ecr:UpdateRepositoryCreationTemplate`,
+  `ecr:DeleteRepositoryCreationTemplate`, `ecr:PutLifecyclePolicy`,
+  `ecr:SetRepositoryPolicy`, `ecr:CreateRepository`,
+  `iam:CreateServiceLinkedRole` and `iam:PassRole`. ECR creates the
+  `AWSServiceRoleForECRTemplate` service-linked role the first time.
+- **A template of your own with the same prefix.** A registry holds one
+  repository creation template per prefix. If you created one with the prefix
+  `<project_name>` in a regional Region, delete it before you deploy, or the
+  regional stack update fails and rolls back.
+- **Destination Regions without a regional stack.** If
+  `images.replication.destinations` lists a Region that is not in
+  `deployment_regions.regional`, nothing gives the replicas there a policy.
+  Give them one with `aws ecr put-lifecycle-policy`, or create a template
+  there yourself.
+
+### Deleting an endpoint removes its model cache
+
+Since the release after v9.6.3.
+
+An inference endpoint deployed with `--model-source` syncs its weights onto
+the shared `efs-claim` volume under `/models/<endpoint name>` (and
+`/models/<endpoint name>-canary` for its canary). Deleting the endpoint left
+both directories on the volume, so EFS kept every deleted endpoint's weights.
+
+- **Deleting an endpoint frees its weights on EFS.** For an endpoint deployed
+  with `--model-source`, `gco inference delete` now also removes
+  `/models/<endpoint name>` and `/models/<endpoint name>-canary` from
+  `efs-claim` in every Region the endpoint ran in. The inference monitor does
+  it with a short-lived Job, `<endpoint name>-rmcache`, in `gco-inference`,
+  once the endpoint's Kubernetes objects are gone. Such a deletion takes one
+  to two minutes longer, because each Region acknowledges it only after the
+  Job ran and was deleted.
+- **Move your own files out of an endpoint's directories before deleting it.**
+  The Job removes those two directories whatever they hold. Endpoints deployed
+  with only `--model-path` are not touched, and neither is a directory that
+  another endpoint syncs into.
+- **Caches of endpoints deleted earlier stay.** `gco upgrade` recreates the
+  file system empty, but on a cluster updated in place only deletions that the
+  upgraded monitor acknowledges remove the cache. To reclaim the space, list
+  `/models` from a pod that mounts `efs-claim` in `gco-inference`, compare the
+  directory names with `gco inference list`, and remove the directories of
+  endpoints that no longer exist (and that are not your own data).
+- **The inference monitor may create, read and delete Jobs in
+  `gco-inference`.** `gco-inference-monitor-role` in `02-rbac.yaml` gains
+  `create`, `get` and `delete` on `batch/jobs`. The applier updates the Role
+  before it rolls the monitor, so nothing needs doing.
+- **Removing a Region keeps the weights there.** `gco inference remove-region`
+  leaves the endpoint's cache in that Region until the endpoint is deleted, so
+  adding the Region back syncs only what changed.
+- **A failed removal does not block the deletion.** When the Job fails (three
+  attempts within 10 minutes), has not finished 15 minutes after it was
+  created, or the cluster refuses to create it, the monitor logs a warning
+  naming the directories left on the volume, the Region status records
+  `model_cache_cleanup: failed`, and the deletion carries on. A cluster that
+  set Kueue's `manageJobsWithoutQueueName` to true holds the unlabelled Job
+  suspended, so its deletions take the full 15 minutes and leave the cache.
+
+### Finished queue records and Mission sessions expire
+
+Since the release after v9.6.3.
+
+The `<project>-jobs` table has DynamoDB TTL enabled on its `ttl` attribute,
+but nothing wrote `ttl`, so every job queued through the global queue, with
+its manifest and status history, stayed in the table and its indexes forever.
+
+- **Finished central queue records expire.** Every write that finishes a
+  record (succeeded, failed, cancelled, and the SQS consumer's failure
+  records) sets `ttl` to the finish time plus
+  `manifest_processor.central_queue_record_retention_days` (default 90, from 1
+  to 3650). DynamoDB deletes the record within a few days after that. Queued,
+  claimed, applying, pending and running records never expire.
+- **Records that finished before the upgrade expire too, no sooner than 7 days
+  later.** Once a Region's stack is upgraded, its queue worker gives that
+  Region's older finished records an expiry, at most 100 records a pass for
+  each manifest-processor replica: the finish time plus the retention, but
+  never less than 7 days after the write. With the default, everything that
+  finished more than 83 days before the upgrade is deleted about a week after
+  it. If you need that history, export it first (for example
+  `gco queue list --status succeeded`, page by page), or set a larger
+  `central_queue_record_retention_days` before upgrading. Point-in-time
+  recovery on the table covers deleted records for its 35-day window.
+- **Records no worker sweeps keep no expiry.** Each worker sweeps only its own
+  Region, so a record that finished before the upgrade and targets a Region
+  that is no longer deployed, or one that runs with
+  `central_queue_worker_enabled: false`, keeps no expiry. Delete such records
+  yourself if you want the space back
+  (`aws dynamodb delete-item --region <global region> --table-name <project>-jobs --key '{"job_id": {"S": "<job id>"}}'`).
+- **An `Idempotency-Key` holds only while its record exists.** The queue API
+  derives the job ID from the key. After a finished job's record expires, the
+  same key submits a new job instead of answering `200` (replay) or `409`
+  (conflict). A client that reuses keys over longer periods than the retention
+  should make them unique per job.
+- **Mission sessions in the DynamoDB backend expire.** With
+  `GCO_MISSION_STATE_BACKEND=dynamodb`, the global stack enables TTL on
+  `<project>-missions` (an in-place update) and publishes the SSM parameter
+  `/<project>/mission-state-retention-days`. A session saved as completed,
+  terminated or failed carries `ttl`, its `ended_at` plus
+  `mission_state.retention_days` (default 90, from 1 to 3650), and DynamoDB
+  then deletes it, Final_Report included. Sessions that finished before the
+  upgrade have no `ttl` and stay until you delete their items. A caller whose
+  IAM policy does not allow `ssm:GetParameter` on the new parameter gets 90
+  days, with a warning, and a long-running MCP server reads the value once, so
+  restart it after a change. The filesystem backend is unchanged.
+- **New optional `cdk.json` keys.**
+  `manifest_processor.central_queue_record_retention_days` and
+  `mission_state.retention_days` default to 90 when absent, so an existing
+  `cdk.json` needs no edit. A value that is not an integer from 1 to 3650
+  fails `cdk synth`.
+- **Both tiers carry part of it.** The global stack carries the missions TTL
+  and the new parameter, and the regional stacks carry
+  `CENTRAL_QUEUE_RECORD_RETENTION_DAYS` for the manifest processor and the SQS
+  consumer; `gco upgrade` deploys both. While a Region still runs the previous
+  release, its workers finish records without `ttl`; an upgraded worker sweeps
+  its Region's records again 24 hours after each completed sweep, and on every
+  restart, so those get an expiry too.
+
+### Every log group has a retention
+
+Since the release after v9.6.3.
+
+Lambda, EKS, API Gateway, the CloudWatch Observability add-on and SageMaker
+HyperPod each create a log group for a resource GCO deploys, outside
+CloudFormation and with no retention policy, so CloudWatch kept their events
+forever: each Lambda function's `/aws/lambda/<function>`, the EKS control
+plane's `/aws/eks/<project>-<region>/cluster`, Container Insights'
+`/aws/containerinsights/<project>-<region>/application`, `dataplane`, `host`
+and `performance`, each REST API's `API-Gateway-Execution-Logs_<api id>/prod`,
+and a HyperPod cluster's `/aws/sagemaker/Clusters/<name>/<cluster id>`.
+
+- **These groups get a 30-day retention on the first deploy.** The stacks give
+  each group the new `cloudwatch_logs.retention_days` through a
+  `Custom::LogRetention` resource, which creates the group if it does not
+  exist yet and puts the retention on it if it does. CloudWatch Logs then
+  deletes the events older than the period. Export what you must keep first
+  (for example with `aws logs create-export-task` to S3), or set a longer
+  `cloudwatch_logs.retention_days` before upgrading.
+- **No `cdk.json` change needed.** A `cdk.json` without the new
+  `cloudwatch_logs` block gets 30 days. To choose another period, add
+  `"cloudwatch_logs": {"retention_days": <days>}` with one of the periods
+  CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365,
+  400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653); any other value
+  fails the synth. The log groups the stacks define themselves keep their
+  one-week or one-month retention.
+- **New resources, none replaced.** Each stack gains one
+  `Custom::LogRetention` resource and one `AWS::IAM::Policy` per group, plus
+  aws-cdk-lib's LogRetention function with its role and default policy; the
+  function gives its own log group a one-day retention. The EKS cluster, the
+  CloudWatch Observability add-on and the API Gateway stages gain a
+  `DependsOn` on their groups' resources, which CloudFormation applies without
+  updating them.
+- **Deleting a stack deletes these groups.** In v9.6.3 they outlived the
+  stack; `gco stacks destroy` and `destroy-all` removed the Lambda, EKS,
+  Container Insights and HyperPod groups afterwards, and the API Gateway
+  execution-log groups stayed. Now the stack deletes them itself. A writer
+  that runs again during the deletion (a custom resource's handler after its
+  group's resource is gone, Fluent Bit flushing, a request logged late) makes
+  the service create its group again with no retention; `gco stacks destroy`
+  and `destroy-all` delete those afterwards, now including the API Gateway
+  execution-log groups and the LogRetention function's own group, but a stack
+  deleted from the CloudFormation console or with `cdk destroy` can leave them
+  behind. A HyperPod cluster with `hyperpod.removal_policy: retain` keeps its
+  group, with the retention, when its stack is deleted; `gco stacks destroy`
+  then deletes the group, as v9.6.3 did.
+- **Permissions.** The LogRetention function calls `logs:CreateLogGroup`,
+  `logs:PutRetentionPolicy` and, when its stack is deleted,
+  `logs:DeleteLogGroup`. A service control policy or permissions boundary that
+  denies these to Lambda execution roles fails the `Custom::LogRetention`
+  resources and with them the deploy. aws-cdk-lib grants its role
+  `logs:PutRetentionPolicy` and `logs:DeleteRetentionPolicy` on `*`; GCO
+  grants `logs:DeleteLogGroup` on each named group only.
+- **Delete the execution-log groups that earlier releases left.** Every
+  `gco stacks destroy`, `destroy-all` and `gco upgrade` with v9.6.3 or earlier
+  left `API-Gateway-Execution-Logs_<api id>/prod` behind for each REST API it
+  deleted, with no retention, and `gco upgrade` from v9.6.3 runs v9.6.3's
+  teardown, which leaves the groups of the regional APIs it destroys. List the
+  groups with
+  `aws logs describe-log-groups --region <region> --log-group-name-prefix API-Gateway-Execution-Logs_`,
+  compare their ids with
+  `aws apigateway get-rest-apis --region <region> --query 'items[].id'`, and
+  delete the groups of ids that no longer exist with
+  `aws logs delete-log-group --region <region> --log-group-name <name>` (or
+  give them a retention with `aws logs put-retention-policy`).
+- **Set a retention on the account-level span groups yourself.** GCO's
+  Transaction Search enablement lets X-Ray write to `aws/spans` and
+  `/aws/application-signals/data`. Both are shared with every workload in the
+  Region, GCO sets no retention on them, and a group without one keeps its
+  events forever. In each regional Region, once the groups exist, run
+  `aws logs put-retention-policy --region <region> --log-group-name aws/spans --retention-in-days <days>`
+  and the same for `/aws/application-signals/data`.
+
+### `gco vector` uses the deployed vector store settings
+
+Since the release after v9.6.3.
+
+`gco vector ingest` always uploaded under `vector-corpus/`, and
+`gco vector search` always embedded queries with Titan Text Embeddings V2 at
+1024 dimensions, whatever `vector_store` set. With another `corpus_prefix` the
+ingest Lambda never saw the uploads, and with another `embedding_model_id` or
+`dimensions` searches returned unrelated chunks or failed. With the defaults
+nothing changes.
+
+- **The global stack publishes the settings.** The next deploy of the global
+  stack publishes `vector_store.corpus_prefix`, `embedding_model_id` and
+  `dimensions` as the SSM parameters `/<project>/vector-store-corpus-prefix`,
+  `/<project>/vector-store-embedding-model-id` and
+  `/<project>/vector-store-dimensions`, next to the table and index names
+  (three new `AWS::SSM::Parameter` resources, only with
+  `vector_store.enabled`). From then on `gco vector ingest` uploads under the
+  prefix the ingest Lambda watches, and `gco vector search` embeds the query
+  with the corpus's model at the index width.
+- **Until then, the defaults with a warning.** Before the global stack is
+  deployed with this release, `gco vector` uses the defaults as before and
+  prints a warning naming each missing parameter; it does the same for a
+  parameter your credentials may not read, so a policy that allows
+  `ssm:GetParameter` only on the table and index names needs the three new
+  names.
+- **With another `corpus_prefix`, ingest again what `gco vector ingest` put
+  under `vector-corpus/`.** Those files were never ingested. List them with
+  `aws s3 ls s3://<cluster-shared bucket>/vector-corpus/` (the bucket name is
+  in `/<project>/cluster-shared-bucket/name` in the global Region), run
+  `gco vector ingest` on your copies after the global stack deploy, and delete
+  the objects under `vector-corpus/`, their noncurrent versions too if you
+  want the storage back (the bucket is versioned).
+- **`gco vector ingest` refuses to upload without a vector store.** With
+  `vector_store.enabled` off, it used to upload the files where nothing reads
+  them and exit 0 unless `--wait` was given. It now uploads nothing and exits
+  1 with `vector_store_unavailable` and the same hint as `gco vector status`.
+
+### The Mooncake cold tier is deprecated
+
+Since the release after v9.6.3.
+
+With the default vLLM image (v0.34.0, which bundles Mooncake 0.3.14),
+Mooncake's store has no S3 tier and is set up without offload, so
+`--mooncake-cold-tier`, `configure-store --cold-tier` and `--offload`, and
+`populate-kv` never changed what the pods did: no KV ever went to S3 or came
+back from it ([INFERENCE.md](INFERENCE.md)).
+
+- **The flags are deprecated.** `gco inference deploy --mooncake-cold-tier`,
+  `gco inference configure-store --cold-tier`/`--no-cold-tier` and
+  `--offload`, and `gco inference populate-kv` still parse and still record
+  their setting in the endpoint spec, so scripts and stored specs keep
+  working. Each prints a deprecation warning on stderr; JSON and YAML output
+  on stdout stays parseable. They will be removed in the next major release,
+  so drop them from your scripts. The MCP tools `configure_mooncake_store`
+  (when given `cold_tier` or `offload`) and `populate_kv_cache` return the
+  same deprecation in a new `warnings` list.
+- **`store.cold_tier` reports `enabled: false`.** For an endpoint whose spec
+  still has `store.cold_tier_enabled: true`, `gco -o json inference status`
+  shows `store.cold_tier: {"enabled": false, "s3_uri": null, "error": "..."}`
+  in each Region. Anything that gated on `enabled: true` must stop doing so.
+  `gco inference configure-store <name> --no-cold-tier` clears the setting.
+- **Store endpoints keep their KV apart.** Before, two `store` or `both`
+  endpoints in one Region whose models end in the same name (two revisions of
+  one repository, or two fine-tunes with the same name) could load KV that the
+  other endpoint's weights computed, because they share the Region's Mooncake
+  master. The monitor now gives each endpoint's store connector its own key
+  namespace, `"cache_prefix": "endpoint-<name>"` in `--kv-transfer-config`,
+  shared by its prefill, decode and store pods.
+- **Store and `both` endpoints roll their role pods once.** The upgraded
+  monitor patches the new `--kv-transfer-config` into each existing role
+  Deployment, and drops `cold_tier_s3_uri` from `mooncake.json`, in a single
+  change, so every `store` and `both` endpoint rolls its role pods once when
+  the new monitor starts; `disaggregated` endpoints are not touched. The role
+  Deployments use the default rolling update, so a one-replica role needs room
+  for a second GPU pod during the roll, and the old pod serves until the new
+  one is Ready. The shared prefix cache starts empty.
+- **The inference monitor's role loses its SSM read.** The regional stack
+  update removes the `ssm:GetParameter` statement on
+  `/<project>/regional-shared-bucket/name` from the inference monitor's role;
+  only the cold tier used it.
+- **Delete what `populate-kv` uploaded.** Nothing ever read the objects under
+  `mooncake-kv/<endpoint>/` in each Region's regional-shared bucket, no
+  lifecycle rule expires them, and the bucket is versioned, so they cost
+  storage until every version and delete marker is gone.
+  [INFERENCE.md](INFERENCE.md#mooncake-cold-tier-deprecated) has an AWS CLI
+  loop that deletes them.
 
 ### Log groups earlier upgrades left behind
 

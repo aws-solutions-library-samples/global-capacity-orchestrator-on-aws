@@ -57,6 +57,19 @@ Reach for CloudWatch for cross-region platform health; reach for cluster
 observability to debug what one cluster is doing in detail, and for traces to
 follow one request across the services.
 
+Each cluster also writes logs to CloudWatch Logs. The CloudWatch Observability
+add-on sends container logs to `/aws/containerinsights/<cluster>/application`,
+node and data-plane logs to the `host` and `dataplane` groups beside it, and the
+CloudWatch agent's performance events to `performance`; EKS writes the
+control-plane logs (all five types) to `/aws/eks/<cluster>/cluster`. The regional
+stack gives these groups the retention of `cloudwatch_logs.retention_days` in
+`cdk.json` (default 30 days), creates them before the add-on and the cluster
+write to them, and deletes them with the stack; see
+[CUSTOMIZATION.md → CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention).
+The `aws/spans` group that holds the traces and the
+`/aws/application-signals/data` group of Application Signals are not among them
+(see [Tracing cost](#tracing-cost)).
+
 ## Cost
 
 Cluster observability is **on by default**, so its cost applies to every regional
@@ -68,8 +81,19 @@ cluster unless you opt out. The drivers, per region:
   you enable them. Sizes are configurable under
   `cluster_observability.{prometheus,grafana,alertmanager,mlflow}.persistence_size`
   as positive Kubernetes quantity strings (`"50Gi"`; `cdk synth` rejects
-  `"50GB"`), and Prometheus retention (default `15d`) bounds how much of the
-  50 GiB fills.
+  `"50GB"`). Prometheus has two limits and deletes its oldest data at
+  whichever it reaches first: data older than `prometheus.retention` (default
+  `15d`), or data past 80% of `prometheus.persistence_size` (its
+  `retentionSize`, 40 GiB of the default 50 GiB; the rest is room for
+  compactions). A small cluster reaches the time limit first. A large one
+  reaches the size limit first and keeps less than 15 days of history. To
+  keep more, raise `persistence_size`. A new cluster gets the larger volume,
+  but the Prometheus Operator does not grow an existing claim, so on a running
+  cluster expand the claim with `kubectl` first (`gco-observability-gp3`
+  allows expansion; see the operator's
+  [resizing volumes](https://prometheus-operator.dev/docs/platform/storage/#resizing-volumes)).
+  The size limit follows `persistence_size`, not the claim, so keep the two
+  equal.
 - **Compute** — the component pods (Prometheus, Grafana, Alertmanager, operator,
   `kube-state-metrics`) plus a `node-exporter` DaemonSet pod on each node and a
   DCGM-exporter DaemonSet pod on each NVIDIA GPU node. These are small (tens to
@@ -302,8 +326,10 @@ observability gp3 StorageClass, and is reached through the same tunnel
 commands, so disabling observability switches MLflow off with it.
 
 **Storage.** Run *artifacts* go to the cluster-shared S3 bucket under
-`mlflow-artifacts/<region>/` through a dedicated IAM role scoped to exactly
-that prefix (IRSA on the server's service account); the server proxies
+`mlflow-artifacts/<region>/` through a dedicated IAM role scoped to the
+`mlflow-artifacts/` prefix, the artifacts of every Region's server (IRSA on
+the server's service account; see the bucket's
+[IAM grants](CLUSTER_SHARED_BUCKET.md#iam-grants)); the server proxies
 artifact traffic, so client pods never need S3 credentials of their own. Run
 *metadata* is SQLite on a chart-managed gp3 EBS volume
 (`cluster_observability.mlflow.persistence_size`, default `10Gi`). Disabling
@@ -623,8 +649,20 @@ for each in-cluster hop it makes and the spans of the service it reaches (a cost
 route adds the cost monitor's server span and its OpenCost client spans). GCO
 does not create, configure, or delete the `aws/spans` log group and sets no
 retention on it; it is shared by every span producer in the Region, so choose
-its retention with that in mind. Without an `xray` VPC endpoint, export
-traffic also passes the NAT gateways.
+its retention with that in mind. The same holds for
+`/aws/application-signals/data`, the other group the Transaction Search
+resource policy lets X-Ray write to: CloudWatch Application Signals keeps the
+data of its metrics there as Embedded Metric Format log events, and any
+workload's Application Signals instrumentation in the Region writes to it too.
+A group without a retention keeps its events forever. To set one, in each
+regional Region once the group exists:
+
+```bash
+aws logs put-retention-policy --region <region> --log-group-name aws/spans --retention-in-days 30
+aws logs put-retention-policy --region <region> --log-group-name /aws/application-signals/data --retention-in-days 30
+```
+
+Without an `xray` VPC endpoint, export traffic also passes the NAT gateways.
 
 ### Turning tracing off
 

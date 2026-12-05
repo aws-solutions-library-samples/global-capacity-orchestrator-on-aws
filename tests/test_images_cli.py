@@ -25,6 +25,7 @@ inside ImageManager via :class:`unittest.mock.patch`.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from typing import Any
@@ -43,6 +44,7 @@ from cli.images import (
     ImageManager,
     _rewrite_image_uri_for_region,
 )
+from gco.ecr_lifecycle_policy import lifecycle_policy_text
 from gco.service_images import IMAGE_NAME_RE
 
 # ---------------------------------------------------------------------------
@@ -261,7 +263,11 @@ def _ecr_with_repo_already_exists() -> Any:
 
 
 def test_images_init_idempotent(manager: ImageManager) -> None:
-    """init() is safe to call twice — second call detects the existing repo."""
+    """init() is safe to call twice — second call detects the existing repo.
+
+    The first call puts the default lifecycle policy on the repository it
+    created; the second reads the policy the repository now has and keeps it.
+    """
     mock_ecr, repo_exists = _ecr_with_repo_already_exists()
     calls = {"create": 0}
 
@@ -277,14 +283,18 @@ def test_images_init_idempotent(manager: ImageManager) -> None:
 
     mock_ecr.create_repository.side_effect = create_side
     mock_ecr.put_lifecycle_policy.return_value = {}
+    mock_ecr.get_lifecycle_policy.return_value = {"lifecyclePolicyText": lifecycle_policy_text()}
 
     with patch.object(manager, "_ecr_client", return_value=mock_ecr):
         first = manager.init("my-app")
         second = manager.init("my-app")
 
-    assert first["created"] is True
-    assert second["created"] is False
-    assert mock_ecr.put_lifecycle_policy.call_count == 2
+    assert (first["created"], first["lifecycle_policy"]) == (True, "put")
+    assert (second["created"], second["lifecycle_policy"]) == (False, "kept")
+    mock_ecr.put_lifecycle_policy.assert_called_once_with(
+        repositoryName="gco/my-app", lifecyclePolicyText=lifecycle_policy_text()
+    )
+    mock_ecr.get_lifecycle_policy.assert_called_once_with(repositoryName="gco/my-app")
 
 
 @pytest.mark.parametrize(
@@ -324,8 +334,14 @@ def test_images_uri_with_explicit_tag(manager: ImageManager) -> None:
 def test_default_lifecycle_policy_keeps_20_tagged_expires_untagged_7d(
     manager: ImageManager,
 ) -> None:
-    """The default lifecycle policy matches the documented retention rules."""
-    policy = manager._default_lifecycle_policy()
+    """init() puts the shared policy (gco/ecr_lifecycle_policy.py), the documented retention rules."""
+    mock_ecr, _repo_exists = _ecr_with_repo_already_exists()
+    with patch.object(manager, "_ecr_client", return_value=mock_ecr):
+        manager.init("my-app")
+    kwargs = mock_ecr.put_lifecycle_policy.call_args.kwargs
+    assert kwargs["repositoryName"] == "gco/my-app"
+    assert kwargs["lifecyclePolicyText"] == lifecycle_policy_text()
+    policy = json.loads(kwargs["lifecyclePolicyText"])
     rules = policy["rules"]
     assert len(rules) == 2
 

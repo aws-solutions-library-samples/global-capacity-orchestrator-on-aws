@@ -4328,6 +4328,7 @@ class TestActionDestroy:
 
 class TestActionFinalInventory:
     _PROJECT_INVENTORY = {"cloudformation_stacks": {}, "regional": {}, "global_accelerators": []}
+    _ACCEPTED_POLICY = {"region": "us-east-1", "repository": "gco-live/dockerhub/volcanosh/x"}
 
     def _ctx(self, *, enabled: bool = True) -> Any:
         ctx = _context(state={"enabled_regions": ["us-east-1"]} if enabled else {})
@@ -4358,6 +4359,10 @@ class TestActionFinalInventory:
             patch_live_validation_helper(
                 "_strip_expected_retained_ecr",
                 return_value=(dict(_BASELINE), [{"repository": "accepted"}]),
+            ),
+            patch_live_validation_helper(
+                "_strip_added_default_ecr_lifecycle_policies",
+                return_value=(dict(_BASELINE), [dict(self._ACCEPTED_POLICY)]),
             ),
             patch_live_validation_helper("compare_baseline", return_value=differences),
             patch_live_validation_helper("collect_project_resources", return_value=inventory),
@@ -4415,6 +4420,7 @@ class TestActionFinalInventory:
         assert result["stack_absence"] == absent
         assert result["baseline_differences"] == []
         assert result["accepted_retained_ecr"] == [{"repository": "accepted"}]
+        assert result["accepted_ecr_lifecycle_policies"] == [self._ACCEPTED_POLICY]
         assert result["accepted_pending_kms_keys"] == [{"key": "pending"}]
         assert result["accepted_expired_dynamodb_streams"] == [{"arn": "stream"}]
         assert result["accepted_deleted_vpc_endpoints"] == [{"arn": "vpce"}]

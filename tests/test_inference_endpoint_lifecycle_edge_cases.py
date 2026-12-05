@@ -1391,12 +1391,14 @@ def test_mcp_list_inference_filter_matrix(
 
 def test_mcp_configure_store_false_flags_are_explicit() -> None:
     with _isolated_inference_tool() as (module, run_cli, _get_context):
-        assert (
-            module.configure_mooncake_store("ep", cold_tier=False, enabled=False) == '{"ok":true}'
-        )
+        result = module.configure_mooncake_store("ep", cold_tier=False, enabled=False)
         run_cli.assert_called_once_with(
             "inference", "configure-store", "ep", "--no-cold-tier", "--disable-store"
         )
+        assert json.loads(result) == {
+            "ok": True,
+            "warnings": [module.STORE_SETTING_DEPRECATION],
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -1768,7 +1770,8 @@ def test_cli_configure_store_json_success_prints_updated_record() -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert '"endpoint_name": "ep"' in result.output
+    assert json.loads(result.stdout) == {"endpoint_name": "ep"}
+    assert "--offload is deprecated" in result.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -1856,8 +1859,12 @@ def test_cli_canary_mutation_accepts_interactive_confirmation(command: str) -> N
 
 def test_mcp_configure_store_omits_unspecified_boolean_flags() -> None:
     with _isolated_inference_tool() as (module, run_cli, _get_context):
-        assert module.configure_mooncake_store("ep", offload="cpu") == '{"ok":true}'
+        result = module.configure_mooncake_store("ep", offload="cpu")
         run_cli.assert_called_once_with("inference", "configure-store", "ep", "--offload", "cpu")
+        assert json.loads(result) == {
+            "ok": True,
+            "warnings": [module.STORE_SETTING_DEPRECATION],
+        }
 
 
 def test_cli_text_stream_without_declared_charset_defaults_to_utf8() -> None:

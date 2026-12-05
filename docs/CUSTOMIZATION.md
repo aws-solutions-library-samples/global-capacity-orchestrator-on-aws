@@ -58,9 +58,11 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [nodepool Limits](#nodepool-limits)
   - [Lambda Configuration](#lambda-configuration)
 - [Workload CloudWatch Metrics](#workload-cloudwatch-metrics)
+- [CloudWatch Logs Retention](#cloudwatch-logs-retention)
 - [Helm Chart Configuration](#helm-chart-configuration)
   - [Get Volcano's docker.io images off the rate-limited path (ECR mirror)](#get-volcanos-dockerio-images-off-the-rate-limited-path-ecr-mirror)
 - [ECR Image Replication](#ecr-image-replication)
+  - [Image lifecycle policy](#image-lifecycle-policy)
 - [Enabling Additional Features](#enabling-additional-features)
   - [Enable EKS Logging](#enable-eks-logging)
   - [Add CloudWatch Container Insights](#add-cloudwatch-container-insights)
@@ -92,6 +94,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [Using the Vector Store in Jobs](#using-the-vector-store-in-jobs)
   - [Corpus lifecycle and limits](#corpus-lifecycle-and-limits)
 - [Configure Mission Memory](#configure-mission-memory)
+- [Configure Mission Session Retention](#configure-mission-session-retention)
 - [Infrastructure Version Constants](#infrastructure-version-constants)
 - [Bedrock Model Selection](#bedrock-model-selection)
   - [Accepting the Anthropic first-time-use form](#accepting-the-anthropic-first-time-use-form)
@@ -949,8 +952,10 @@ allocatable leaves out, and running pods can briefly hold more GPUs than the
 nodes report while a device plugin restarts. A value above 100% is compared with
 the threshold like any other. Active jobs are the Jobs in the job namespaces
 (`allowed_namespaces`) with at least one pending or running pod.
+Each reading lists the nodes and the pods that have not finished (phase neither `Succeeded` nor `Failed`), 500 at a time; no figure counts a finished pod.
+Between pages it keeps only running totals and the UID of each active Job, so a reading holds one page of nodes or pods at a time, however large the cluster.
 
-If a read fails (metrics-server, the node list, or the pod list), the health
+If a read fails (metrics-server, or any page of the node list or the pod list), the health
 monitor keeps judging the last complete reading for up to 60 seconds and says so
 in the status message. After that it reports the cluster unhealthy, naming the
 read that failed; a failed read is never reported as healthy.
@@ -1163,7 +1168,8 @@ that starts Jobs from the global job queue (`gco queue submit`):
   "central_queue_batch_size": 5,
   "central_queue_reconcile_limit": 100,
   "central_queue_lease_seconds": 300,
-  "central_queue_lease_renewal_seconds": 60
+  "central_queue_lease_renewal_seconds": 60,
+  "central_queue_record_retention_days": 90
 }
 ```
 
@@ -1176,10 +1182,18 @@ that starts Jobs from the global job queue (`gco queue submit`):
 | `central_queue_reconcile_limit` | `100` | 1-500. Most expired claims one pass returns to the queue, and most pending or running Jobs it checks to update their status |
 | `central_queue_lease_seconds` | `300` | 30-3600. How long a claim lasts. A claim that is not renewed in time goes back to the queue for another replica |
 | `central_queue_lease_renewal_seconds` | `60` | 1-300, and at most half of `central_queue_lease_seconds`. How often the worker renews its claim while it creates a Job |
+| `central_queue_record_retention_days` | `90` | 1-3650. Days a finished job's queue record (succeeded, failed or cancelled) stays in the `<project>-jobs` table before DynamoDB's [time to live](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html) deletes it. Queued and running records never expire. The record is also the job's idempotency record, so once it is gone the same `Idempotency-Key` submits a new job ([API](API.md#submit-to-queue)) |
 
 A value outside these ranges fails `cdk synth`. Apply a change with
 `gco stacks deploy-all -y`: the body cap also reaches the inference streaming
 proxy Lambdas in the API Gateway stack and the regional API stacks.
+
+Each finished queue record gets its expiry, the `ttl` attribute, when it finishes: its finish time plus `central_queue_record_retention_days` at the time.
+A change applies to records that finish after the regional stacks are deployed; records that already have an expiry keep it.
+Records that finished before a release that wrote expiries have none.
+Each Region's queue worker gives its Region's records one, a bounded slice per pass (it reads at most 100 records and writes only those without an expiry): their finish time plus the retention, but never less than 7 days after the worker writes it, so an upgrade never deletes old history at once.
+A Region with `central_queue_worker_enabled` set to `false` runs no worker, so its old records keep no expiry.
+DynamoDB deletes an expired record within a few days of its expiry, and the record stays readable until then.
 
 ### Adjust Replica Counts
 
@@ -1610,6 +1624,54 @@ boto3.client("cloudwatch").put_metric_data(
 )
 ```
 
+## CloudWatch Logs Retention
+
+AWS services create some CloudWatch Logs log groups for GCO's resources on their own, outside CloudFormation, and with no retention policy, so CloudWatch would keep their events forever.
+The `cloudwatch_logs` block sets the retention every stack gives these groups:
+
+```json
+{
+  "cloudwatch_logs": {
+    "retention_days": 30
+  }
+}
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `cloudwatch_logs.retention_days` | `30`, also when the block is absent | Days CloudWatch Logs keeps the events of the groups below. One of the periods CloudWatch Logs accepts: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653. Any other value fails the synth |
+
+| Log group | Created by | Stack |
+|-----------|------------|-------|
+| `/aws/lambda/<function>` | Lambda, for each function that does not log to a group of its own, including the functions aws-cdk-lib creates for custom resources | Every stack |
+| `/aws/eks/<project>-<region>/cluster` | EKS, for the control-plane logs | Regional |
+| `/aws/containerinsights/<project>-<region>/application`, `dataplane`, `host` and `performance` | The CloudWatch Observability add-on | Regional |
+| `API-Gateway-Execution-Logs_<api id>/prod` | API Gateway, for the execution logs of the global API and of each regional API bridge | API Gateway and regional API |
+| `/aws/sagemaker/Clusters/<name>/<cluster id>` | SageMaker HyperPod, when [`hyperpod`](#configure-sagemaker-hyperpod) is on | Regional |
+
+Each group gets a `Custom::LogRetention` resource (aws-cdk-lib's `aws_logs.LogRetention`).
+It creates the group when the group does not exist yet and puts the retention policy on it.
+It also sets the policy on a group that already exists, so the groups of a deployment made with an earlier release get the retention on its first deploy with this one.
+CloudWatch Logs then deletes the events older than the retention period.
+The EKS cluster, the CloudWatch Observability add-on and each API stage depend on their groups' resources, so a group exists before the service writes to it and is deleted after the service is gone.
+Deleting a stack deletes its groups, except the group of a retained HyperPod cluster (`hyperpod.removal_policy` set to `retain`), which the stack keeps with the cluster.
+A function or service can still write to a group in the minutes a stack deletion takes after the group is gone, and Lambda or the service then creates the group again without a retention; `gco stacks destroy` and `gco stacks destroy-all` delete those groups once the stack is gone (see [`gco stacks destroy-all`](CLI.md#gco-stacks-destroy-all)), and with them the group of a retained HyperPod cluster.
+A stack deleted another way, from the CloudFormation console or with `cdk destroy`, can leave such a group behind.
+
+aws-cdk-lib backs the `Custom::LogRetention` resources of a stack with one Lambda function of its own.
+That function gives its own log group a retention of one day each time it creates a `Custom::LogRetention`.
+Deleting the stack does not delete that group; `gco stacks destroy` and `gco stacks destroy-all` do.
+The log groups the stacks define themselves keep the retention their stacks set, one week or one month.
+Two account-level log groups are not GCO's and keep the retention the account sets: `aws/spans`, where CloudWatch Transaction Search stores the spans of every span producer in the Region, and `/aws/application-signals/data`, where CloudWatch Application Signals keeps the data of its metrics as Embedded Metric Format log events.
+The Transaction Search resource policy GCO writes lets X-Ray write to both (see [Distributed Tracing](#distributed-tracing)), and Application Signals instrumentation, such as a Lambda function with Application Signals turned on, writes to the second.
+GCO neither creates nor deletes these groups and sets no retention on them, and CloudWatch Logs keeps the events of a group without a retention forever.
+To give them one, for example the period of `cloudwatch_logs.retention_days`, run this in each regional Region once the groups exist:
+
+```bash
+aws logs put-retention-policy --region <region> --log-group-name aws/spans --retention-in-days 30
+aws logs put-retention-policy --region <region> --log-group-name /aws/application-signals/data --retention-in-days 30
+```
+
 ## Helm Chart Configuration
 
 GCO installs add-ons in dependency order through the Helm installer.
@@ -1754,6 +1816,27 @@ repositories to other Regions. `images.replication` sets it:
 A change takes effect when the global stack is next deployed.
 `gco images replication get` shows the registry's rules.
 
+### Image lifecycle policy
+
+Every `<project_name>/*` repository that GCO creates, or that ECR replication copies into a regional Region, gets one lifecycle policy: it keeps the 20 most recently pushed tagged images and expires an untagged image 7 days after its push.
+ECR does not expire an image that a manifest list still references, so the per-architecture images of a tagged multi-arch image stay as long as its tag.
+The policy is defined once, in `gco/ecr_lifecycle_policy.py`, and reaches the repositories this way:
+
+- `gco images init` puts it on the repository it creates, and on an existing repository that has no policy; `gco images build` and `push` run `init` first.
+- The image mirror puts it on each repository it creates, and on an existing mirror repository that has no policy.
+- ECR replication copies neither lifecycle policies nor, with GCO's rule, image deletions, so the copies in a destination Region need a policy of their own.
+  ECR creates a missing repository there without one unless a [repository creation template](https://docs.aws.amazon.com/AmazonECR/latest/userguide/repository-creation-templates.html) matches the name.
+  The regional stack of each Region the rule copies to therefore has an `AWS::ECR::RepositoryCreationTemplate` for `REPLICATION` with the prefix `<project_name>`, which ECR reads as `<project_name>/`.
+  It gives each new copy the policy, mutable tags and AES-256 encryption, the settings replication uses without a template, and sets no tags or KMS key, so it needs no IAM role of its own.
+- A template applies only to repositories ECR creates after it exists, so every successful `gco stacks deploy` of a regional stack also checks each `<project_name>/*` repository in that Region and puts the policy on the ones that have none.
+  The check runs after the stack is deployed, when the template exists, so a copy is either there to be checked or created later with the policy; a deploy that fails or is cancelled skips it, and the next successful deploy checks again.
+  The check needs `ecr:DescribeRepositories`, `ecr:GetLifecyclePolicy` and `ecr:PutLifecyclePolicy` in the Region; an error is printed as a warning and does not change the deploy's result.
+
+A policy that a repository already has is never replaced by `gco images init`, `build` or `push`, a deploy, the mirror or the template, so a policy you set with `gco images lifecycle set` stays until you set another.
+A registry holds one template per prefix, so a template with the prefix `<project_name>` that you created yourself in a regional Region makes the regional stack's deploy fail; delete it, and the stack creates its own.
+A Region that an explicit `destinations` list names but `deployment_regions.regional` does not has no regional stack, so neither the template nor the deploy check reaches the copies there: give them a policy with `aws ecr put-lifecycle-policy`, or create a template in that Region yourself.
+With `images.replication.enabled` set to `false` no regional stack has a template, so copies that a replication rule of your own creates get the policy at the next successful deploy of their Region.
+
 ## Enabling Additional Features
 
 ### Enable EKS Logging
@@ -1762,14 +1845,17 @@ EKS control-plane logging is already on. The regional stack creates every
 cluster with all five log types (API server, audit, authenticator, controller
 manager and scheduler; `cluster_logging` in `gco/stacks/regional/eks.py`), so
 there is nothing to enable. EKS writes them to the CloudWatch Logs group
-`/aws/eks/<project>-<region>/cluster`.
+`/aws/eks/<project>-<region>/cluster`, which keeps its events for
+`cloudwatch_logs.retention_days` (see [CloudWatch Logs Retention](#cloudwatch-logs-retention)).
 
 ### Add CloudWatch Container Insights
 
 Container Insights is already on as well. Each regional stack installs the
 `amazon-cloudwatch-observability` EKS add-on, which publishes the Container
 Insights metrics and sends container logs to
-`/aws/containerinsights/<project>-<region>/application`. Do not also apply the
+`/aws/containerinsights/<project>-<region>/application`. Its groups keep their
+events for `cloudwatch_logs.retention_days` (see
+[CloudWatch Logs Retention](#cloudwatch-logs-retention)). Do not also apply the
 standalone Container Insights DaemonSet: it would run a second agent that
 collects the same data.
 
@@ -1865,8 +1951,8 @@ its defaults, so a partial one keeps the rest:
 | `grafana.persistence_size` | `10Gi` | Grafana's EBS volume, which holds its user database and dashboards |
 | `grafana.admin_password_rotation_schedule` | `0 4 1 * *` | Five-field cron of the CronJob that rotates Grafana's generated admin password (see [Admin credential rotation](MONITORING.md#admin-credential-rotation)) |
 | `grafana.admin_user` | — | Retired: `cdk synth` warns and ignores it. Nothing ever passed it to Grafana, which creates its admin account only on its first start. The admin account is `admin`, as the chart creates it, and `gco monitoring users list`, which reads the Grafana Secret, shows the real users |
-| `prometheus.persistence_size` | `50Gi` | The Prometheus TSDB's EBS volume |
-| `prometheus.retention` | `15d` | How long Prometheus keeps samples, a non-empty duration string |
+| `prometheus.persistence_size` | `50Gi` | The Prometheus TSDB's EBS volume. Prometheus also caps its data at 80% of it (`retentionSize`, 40 GiB for `50Gi`) and deletes the oldest blocks past that, so a larger volume keeps more history. On a running cluster a larger value does not grow the existing claim; expand the claim too (see [Cost](MONITORING.md#cost)) |
+| `prometheus.retention` | `15d` | How long Prometheus keeps samples, a non-empty duration string. Whichever of this and the size limit is reached first applies |
 | `alertmanager.enabled` | `true` | JSON boolean. Deploys Alertmanager |
 | `alertmanager.persistence_size` | `5Gi` | Alertmanager's EBS volume |
 | `mlflow.enabled` | `true` | JSON boolean. Installs the MLflow tracking server (see [MLflow experiment tracking](MONITORING.md#mlflow-experiment-tracking)) |
@@ -2104,7 +2190,9 @@ GCO bucket:
 | `regional_shared_bucket.removal_policy` | `destroy` | What destroying a regional stack does with the Region's shared bucket, its access-logs bucket and its KMS key: `destroy` deletes them with every object; `retain` leaves all three behind, no longer managed by CloudFormation and still billing. See [Removal policy](REGIONAL_SHARED_BUCKET.md#removal-policy) |
 | `regional_persistent_bucket.enabled` | `true` in the shipped `cdk.json`, `false` when absent | JSON boolean. Adds a `<project>-<region>-persistent` stack with a bucket for every workload Region, which `gco upgrade` and `gco stacks destroy-all --keep-control-plane` leave standing. See [Regional Persistent Bucket](REGIONAL_PERSISTENT_BUCKET.md) |
 | `regional_persistent_bucket.expiration_days` | `null` | `null` keeps objects until someone deletes them; a positive whole number of days expires each object that long after it was written ([Expiry](REGIONAL_PERSISTENT_BUCKET.md#expiry)) |
-| `s3_access_logs.retention_days` | `90` | Days S3 keeps the server access logs of the model, cluster-shared, cost-report, regional-shared and persistent buckets before a lifecycle rule expires them |
+| `s3_access_logs.retention_days` | `90` | Days S3 keeps the server access logs of the model, cluster-shared, cost-report, regional-shared, persistent and analytics Studio buckets before a lifecycle rule expires them. The log buckets are versioned, and S3 deletes each expired log's noncurrent version one day later |
+
+Every GCO bucket also aborts a multipart upload that has not completed 7 days after it started, which deletes the upload's parts and leaves completed objects alone.
 
 ## FSx for Lustre Configuration
 
@@ -2550,11 +2638,14 @@ searches answer a "still building" hint until it is ACTIVE.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `enabled` | `false` | Provision the table, index, ingest pipeline, and regional wiring |
-| `dimensions` | `1024` | Embedding width. **One-way door**: immutable after index creation and must match the embedding model's output width |
-| `distance_function` | `COSINE` | Similarity metric (`COSINE` or `EUCLIDEAN`); immutable after index creation |
-| `embedding_model_id` | `amazon.titan-embed-text-v2:0` | Bedrock embedding model for ingest and queries, as a foundation-model id (`provider.model[:version]`; the stacks grant `bedrock:InvokeModel` on `foundation-model/<id>`). Deliberately independent of mission memory's `bedrock.embedding_model_id` |
+| `dimensions` | `1024` | Embedding width the ingest Lambda and `gco vector search` embed at. **One-way door**: immutable after index creation and must match the embedding model's output width |
+| `distance_function` | `COSINE` | Similarity metric (`COSINE`, `DOT_PRODUCT` or `EUCLIDEAN`); immutable after index creation |
+| `embedding_model_id` | `amazon.titan-embed-text-v2:0` | Bedrock embedding model for ingest and queries (the ingest Lambda, `gco vector search` and the pods' `gco-vector-store` ConfigMap), as a foundation-model id (`provider.model[:version]`; the stacks grant `bedrock:InvokeModel` on `foundation-model/<id>`). Deliberately independent of mission memory's `bedrock.embedding_model_id` |
 | `replica_regions` | `[]` | Regions to replicate into. Empty means "follow `deployment_regions.regional`", minus the global region (the primary) |
-| `corpus_prefix` | `vector-corpus/` | S3 key prefix on the cluster-shared bucket watched by the ingest Lambda |
+| `corpus_prefix` | `vector-corpus/` | S3 key prefix on the cluster-shared bucket watched by the ingest Lambda, and where `gco vector ingest` uploads |
+
+The global stack publishes `corpus_prefix`, `embedding_model_id` and `dimensions` as SSM parameters next to the table and index names (see [Using the Vector Store in Jobs](#using-the-vector-store-in-jobs)), from the same deploy that configures the ingest Lambda.
+`gco vector` reads them there, not from your checkout's `cdk.json`, so a change reaches the CLI when the global stack is deployed.
 
 Ingest limits, per object (constants in `lambda/vector-ingest/handler.py`;
 none of them is configurable):
@@ -2636,10 +2727,13 @@ corpus. Query vectors must come from the ConfigMap's `embedding_model_id`
 at the ConfigMap's `dimensions`; vectors from any other model or width are
 not comparable to the stored corpus.
 
-For use outside the cluster, the names are also in SSM at
-`/{project}/vector-store-table-name` and
-`/{project}/vector-store-index-name` (global region), and `gco vector
-search` wraps the whole path.
+For use outside the cluster, the names and settings are also in SSM in
+the global region: `/{project}/vector-store-table-name`,
+`/{project}/vector-store-index-name`,
+`/{project}/vector-store-corpus-prefix`,
+`/{project}/vector-store-embedding-model-id` and
+`/{project}/vector-store-dimensions`. `gco vector search` wraps the whole
+path.
 
 ### Corpus lifecycle and limits
 
@@ -2688,6 +2782,25 @@ who runs missions against the deployment. It is on by default:
 The global stack publishes `top_k` and `retention_days` as SSM parameters, and Mission reads them there, so a change takes effect when you deploy the global stack; see [Mission memory](MISSION.md#mission-memory).
 Changing `distance_function` after the index exists means deleting and recreating the index.
 The embedding model is `bedrock.embedding_model_id`; see [Bedrock Model Selection](#bedrock-model-selection).
+
+## Configure Mission Session Retention
+
+With `GCO_MISSION_STATE_BACKEND=dynamodb`, Mission keeps its sessions in the global stack's `{project}-missions` DynamoDB table ([Session Lifecycle and Backends](MISSION.md#session-lifecycle-and-backends)).
+A finished session expires on its own:
+
+```json
+"mission_state": {
+  "retention_days": 90
+}
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `retention_days` | `90` | Integer from 1 to 3650. Days a finished session (`completed`, `terminated` or `failed`) stays in the table, counted from its `ended_at`, before DynamoDB's TTL deletes it. Pending, running and paused sessions never expire |
+
+The global stack publishes the value as the SSM parameter `/<project>/mission-state-retention-days`.
+Mission reads it the first time a process saves a finished session, so a change takes effect for sessions saved after you deploy the global stack (`gco stacks deploy <project>-global`); a running MCP server keeps the value it read until it restarts.
+The filesystem backend keeps every session until you delete it.
 
 ## Infrastructure Version Constants
 

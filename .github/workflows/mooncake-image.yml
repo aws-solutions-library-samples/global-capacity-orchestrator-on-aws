@@ -18,7 +18,11 @@
 #   2. The store config GCO renders is accepted by the image's
 #      MooncakeStoreConfig loader (embedded mode rejects global_segment_size=0).
 #   3. The connector names GCO emits (MooncakeConnector / MooncakeStoreConnector
-#      / MultiConnector) are registered in the image's KVConnectorFactory.
+#      / MultiConnector) are registered in the image's KVConnectorFactory, the
+#      image's store worker takes each endpoint's cache_prefix verbatim, and
+#      the image's MooncakeStoreConfig and Mooncake modules still have no S3,
+#      cold or offload tier the deprecated cold-tier and --offload settings
+#      could use.
 #   4. Every vLLM POST path the inference proxy forwards (/v1/completions,
 #      /v1/chat/completions, /v1/embeddings, /v1/responses, /v1/systemone,
 #      /v1/decisions) is a route the image serves, and both decision APIs are

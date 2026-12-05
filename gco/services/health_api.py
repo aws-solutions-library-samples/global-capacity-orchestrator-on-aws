@@ -98,6 +98,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         health_task = asyncio.create_task(background_health_monitor())
         health_check_task = health_task
         logger.info("Health monitoring started")
+        # How each Job pod ended, kept on the Job (elected; its own thread).
+        monitor.pod_termination_recorder.start()
 
         # Start webhook dispatcher for job event notifications
         try:
@@ -123,6 +125,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await health_task
         # Hand the keep-warm Lease over now, not one Lease duration later.
         await asyncio.to_thread(monitor.keep_warm_recorder.release)
+        # Write the pod terminations still waiting, then hand that Lease over too.
+        await asyncio.to_thread(monitor.pod_termination_recorder.stop)
         if webhook_dispatcher:
             await webhook_dispatcher.stop()
             logger.info("Webhook dispatcher stopped")

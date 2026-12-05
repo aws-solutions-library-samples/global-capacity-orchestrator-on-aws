@@ -25,8 +25,7 @@ but ``gco_mcp/`` already imports ``gco/services/...`` for shared service
 helpers. Putting these helpers under ``gco/services/`` lets the CLI
 (:class:`cli.models.ModelManager`, :class:`cli.models.RegionalBucketManager`,
 :mod:`cli.storage`, :mod:`cli.vector_store`, and the analytics checks in
-:mod:`cli.analytics_user_mgmt`), the inference monitor's bucket lookup in
-:mod:`gco.services.inference_monitor_mooncake`,
+:mod:`cli.analytics_user_mgmt`),
 :class:`gco_mcp.mission.state.DynamoDBBackend` and
 :class:`gco_mcp.mission.memory.MissionMemoryStore` share one implementation
 without re-introducing the ``gco_mcp -> cli`` import edge.
@@ -34,11 +33,11 @@ without re-introducing the ``gco_mcp -> cli`` import edge.
 Client settings. :func:`get_ssm_parameter` and
 :func:`get_ssm_parameter_optional` take an optional ``config``, a botocore
 ``Config`` from :mod:`gco.aws_client_config`, for the client they create.
-The CLI and the MCP server pass none and keep botocore's defaults. An
-in-cluster caller passes a bounded setting: the inference monitor's bucket
-lookup runs inside a reconcile pass, which botocore's 60-second timeouts and
-five legacy attempts would hold for five minutes on an unreachable endpoint,
-so it passes :func:`gco.aws_client_config.in_cluster_lookup_config`.
+The CLI and the MCP server pass none and keep botocore's defaults. A caller
+inside a cluster service should pass a bounded setting such as
+:func:`gco.aws_client_config.in_cluster_lookup_config`: a read inside a
+reconcile pass or an API request would otherwise be held for minutes by
+botocore's 60-second timeouts on an unreachable endpoint.
 
 Each function lazy-imports ``boto3`` so the helper module's import
 surface stays free of SDK dependencies; tests that don't exercise SSM

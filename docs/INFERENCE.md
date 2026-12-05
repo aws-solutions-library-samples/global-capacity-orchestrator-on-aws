@@ -314,6 +314,12 @@ The init container runs as `gco-service-account`, whose role reads the model buc
 The inference volume is separate from the `gco-shared-storage` volume that jobs mount in `gco-jobs` (each PVC gets its own EFS access point), so weights a job writes there aren't visible to an endpoint.
 `--model-path` mounts the same `/models` volume without syncing anything.
 
+Deleting the endpoint removes the synced weights again.
+Once the endpoint's Kubernetes objects are gone from a Region, the inference monitor runs a Job, `<endpoint name>-rmcache`, that deletes `/models/<endpoint name>` and `/models/<endpoint name>-canary` (where a [canary](#canary-deployments-ab-testing) synced its copy) from that Region's volume.
+The Job removes those directories whatever they hold, so keep files of your own elsewhere on the volume; a directory another endpoint syncs into is left alone.
+An endpoint deployed without `--model-source` has nothing removed.
+Removing a Region from an endpoint keeps its weights in that Region until the endpoint is deleted, so adding the Region back syncs only what changed.
+
 ## Deploying Inference Endpoints
 
 ### Basic Deployment
@@ -824,7 +830,7 @@ gco inference set-topology my-llm --prefill 3 --decode 6
 | `both` | Disaggregated prefill/decode roles plus the shared store (KV is transferred between roles *and* cached for reuse) |
 
 The `store` and `both` modes enable the shared KV-cache store automatically — there is no separate flag to turn it on.
-See [Shared KV-Cache Store](#shared-kv-cache-store) for how it is wired and extended with a cold tier.
+See [Shared KV-Cache Store](#shared-kv-cache-store) for how it is wired.
 
 ### Architecture
 
@@ -856,47 +862,58 @@ API Gateway (AWS TLS + SigV4) → streaming HMAC proxy → Global Accelerator (T
 The `store` and `both` modes add a shared Mooncake KV-cache store.
 The monitor maintains exactly one `mooncake-master` StatefulSet **per region** (not per endpoint), running the master daemon with its built-in HTTP metadata server — RPC on port 50051 and the metadata endpoint on port 8080.
 There is no etcd dependency.
-Every vLLM pod in the region reaches this one master, so cached KV blocks are shared across instances through hash-based prefix caching.
+Every vLLM pod in the region reaches this one master, so cached KV blocks are shared across an endpoint's instances through hash-based prefix caching.
+Each endpoint's store connector gets its own key namespace, `"cache_prefix": "endpoint-<name>"` in its `kv_connector_extra_config`: without it vLLM keys a store entry only by the last path component of the model name, the parallel layout and the block hash, so two endpoints whose models end in the same name could load KV the other computed.
+The prefill, decode and store pods of one endpoint share the prefix and reuse each other's entries; no other endpoint in the Region reads them.
 
-The store is enabled automatically for `store` and `both` modes. To extend it with an asynchronous, per-region S3 cold tier, add `--mooncake-cold-tier` at deploy time, or update a running endpoint:
+The store is enabled automatically for `store` and `both` modes. To tune a running endpoint's pool sizes (bytes):
 
 ```bash
-# Enable the cold tier on an existing store/both endpoint
-gco inference configure-store my-llm --cold-tier
-
-# Tune the offload tier and buffer sizes (bytes)
-gco inference configure-store my-llm --offload cpu --local-buffer-size 2147483648
+gco inference configure-store my-llm --local-buffer-size 2147483648
+gco inference configure-store my-llm --global-segment-size 8589934592
 ```
 
 `configure-store` merges onto the endpoint's existing store settings and re-triggers reconciliation, so changing one field leaves the others intact.
-Because the Mooncake connectors read `mooncake.json` once at start-up, the monitor stamps a digest of the rendered file on each role pod template and rolls the role pods whenever it changes; a `configure-store` call therefore costs one rolling restart per region.
+Because the Mooncake connectors read `mooncake.json` once at start-up, the monitor stamps a digest of the rendered file on each role pod template and rolls the role pods whenever it changes; a `configure-store` call that turns the store on or off or changes a pool size therefore costs one rolling restart per region.
 
-### Populating the KV Cache (Cold Tier)
+### Mooncake Cold Tier (Deprecated)
 
-The cold tier auto-targets the always-on general-purpose regional bucket (resolved from `/<project>/regional-shared-bucket/name`; the name itself is CloudFormation-generated) and reads/writes under the `mooncake-kv/<endpoint>/` key prefix.
-You can pre-warm it — upload KV blocks or reusable prompt data your workloads will hit — with a single command:
+`--mooncake-cold-tier`, `configure-store --cold-tier`/`--no-cold-tier`, `configure-store --offload` and `gco inference populate-kv` are deprecated and will be removed in the next major release.
+They still parse, print a warning on stderr and record their setting in the spec (`store.cold_tier_enabled`, `store.offload`), so scripts and stored specs keep working, but none of them changes what the pods do.
+The Mooncake store in the default vLLM image (vLLM v0.34.0 with Mooncake 0.3.14) runs inside each role pod, and vLLM sets it up without offload and reads no S3 setting from `mooncake.json`; Mooncake also loads only objects it wrote itself, whose metadata its master holds, so an uploaded object is never a cache entry.
+The monitor renders neither setting, and a Region whose endpoint still has `store.cold_tier_enabled: true` reports `store.cold_tier.enabled: false` with the reason (see [Endpoint States](#endpoint-states)).
+`--cold-tier` still turns the store on, as `--enable-store` does.
+
+`populate-kv`, and the MCP `populate_kv_cache` tool (registered only with `GCO_ENABLE_MODEL_UPLOAD=true`; it says the same in its result's `warnings`), still upload to `mooncake-kv/<endpoint>/` in the Region's general-purpose bucket, and nothing reads those objects.
+No lifecycle rule expires them and the bucket is versioned, so they cost storage, also after the endpoint is deleted, until every version is deleted.
+To delete everything under `mooncake-kv/` in one Region, versions and delete markers included (use `--prefix mooncake-kv/<endpoint>/` for one endpoint, and `/<project>/` instead of `/gco/` for another project name):
 
 ```bash
-# Upload a local file or directory into an endpoint's KV-cache cold tier
-gco inference populate-kv my-llm ./kv-warm-set/ --region us-east-1
+REGION=us-east-1
+BUCKET=$(aws ssm get-parameter --region "$REGION" --name /gco/regional-shared-bucket/name \
+  --query Parameter.Value --output text)
+# One list call returns at most 1,000 versions and delete markers, the most one
+# delete call takes, so repeat until none is left.
+while :; do
+  aws s3api list-object-versions --region "$REGION" --bucket "$BUCKET" --prefix mooncake-kv/ --no-paginate \
+    --query '{Objects: [Versions, DeleteMarkers][].{Key: Key, VersionId: VersionId}, Quiet: `true`}' \
+    --output json > mooncake-kv-page.json
+  grep -q '"Key"' mooncake-kv-page.json || break
+  aws s3api delete-objects --region "$REGION" --bucket "$BUCKET" --delete file://mooncake-kv-page.json
+done
+rm -f mooncake-kv-page.json
 ```
-
-This writes the objects to exactly the prefix the endpoint's pods read from, so a `store`/`both` endpoint deployed with the cold tier enabled warm-starts its prefix cache from them.
-The endpoint must have the cold tier enabled (`--mooncake-cold-tier` at deploy, or `configure-store --cold-tier`) for its pods to consume the data.
-AI agents can do the same through the audited `populate_kv_cache` MCP tool, which registers only when the server runs with `GCO_ENABLE_MODEL_UPLOAD=true` and uploads only sources beneath `GCO_STORAGE_LOCAL_ROOT` (see [Feature Flags](../gco_mcp/README.md#feature-flags)).
-
-The cold tier is per-region: run `populate-kv` once for each region you want warmed (it resolves and writes to that region's own bucket).
-Writes never cross a region boundary, and cold-tier reads/writes are asynchronous — they never sit on the RDMA hot path.
 
 ### How Workloads Access the KV Cache
 
 Each role pod (prefill, decode, or the single store instance) reaches the KV cache without any application changes — the monitor wires it up declaratively:
 
 - The monitor renders a per-endpoint `mooncake.json` into a ConfigMap and mounts it at `/etc/mooncake/mooncake.json`, pointing the connector at it through the `MOONCAKE_CONFIG_PATH` environment variable.
-  That file carries the metadata-server address, the transport (`rdma`/`tcp`) and device, and — when the store is enabled — the `mooncake-master` address plus (when the cold tier is on) the cold-tier S3 URI.
-- vLLM is launched with a `--kv-transfer-config` selecting the right connector for the role: `MooncakeConnector` for `disaggregated` (RDMA transfer of freshly computed KV from prefill to decode), `MooncakeStoreConnector` for `store` (read/write of the shared, hash-keyed prefix cache), and a `MultiConnector` chaining both for `both`.
+  That file carries the metadata-server address, the transport (`rdma`/`tcp`) and device, and — when the store is enabled — the `mooncake-master` address and the pool sizes (`global_segment_size`, `local_buffer_size`).
+- vLLM is launched with a `--kv-transfer-config` selecting the right connector for the role: `MooncakeConnector` for `disaggregated` (RDMA transfer of freshly computed KV from prefill to decode), `MooncakeStoreConnector` for `store` (read/write of the shared, hash-keyed prefix cache, namespaced by the endpoint's `cache_prefix`), and a `MultiConnector` chaining both for `both`.
+  The connectors read it once at start-up, so when the rendered value changes the monitor patches it into each role Deployment, together with a changed `mooncake.json` digest, and the role rolls once.
 - Prefill and decode share freshly computed KV directly over RDMA/RoCE on the EFA fabric (intra-region only).
-  The shared store additionally lets any instance reuse a previously cached prefix, and the optional cold tier extends that cache to S3 for warm starts.
+  The shared store additionally lets any instance reuse a previously cached prefix.
 - The PD proxy does not consult the store itself: it sends every request to a prefill pod first and then streams the answer from a decode pod, and the connectors on those pods reuse whatever KV the store already holds.
 
 No client-side wiring is needed to read the cache — workloads simply serve from the role pods, which the connectors back automatically.
@@ -1030,10 +1047,14 @@ The first delete request creates an immutable deletion generation and snapshots 
 Adding or removing a Region also rotates that Region's membership generation, so a terminal acknowledgement from an earlier remove→re-add cycle can never suppress current cleanup.
 Every authoritative region writes fresh generation-scoped `deleting` and then `deleted` acknowledgements only after two complete absence observations.
 Terminal proof includes Deployments, ReplicaSets, Pods, Services, Endpoints, EndpointSlices, native and `keda-hpa-*` HPAs, KEDA ScaledObjects, ConfigMaps, the lifecycle-owned generated Secret, and the `inference-<name>` and `inference-<name>-proxy` Ingresses that releases up to v4.1.0 created for an endpoint (no release created a per-endpoint HTTPRoute).
+For an endpoint deployed with `--model-source`, it also includes the Job `<name>-rmcache` that removes the synced weights ([How Model Sync Works](#how-model-sync-works)).
+The monitor creates that Job once every object above is absent, records how it ended in the Region's status (`model_cache_cleanup`: `succeeded` or `failed`), then deletes it, and the Region acknowledges only after the Job and its pods are gone.
+The Job tries the removal up to three times within 10 minutes.
+A Job that fails, that has not finished 15 minutes after it was created, or that the cluster refuses to create does not hold the deletion up: the monitor logs a warning naming the directories left on the volume, and the deletion carries on.
 DynamoDB purge requires the full current-generation quorum and is conditioned on lifecycle, generation, and the verified snapshot, so late writers cannot recreate a purged record.
 
 If deletion remains in `deleting`, do not remove the DynamoDB record or retry with a new endpoint of the same name.
-Inspect the named endpoint resources plus ReplicaSets, Pods, Endpoints, and EndpointSlices in `gco-inference`; a retained child or Kubernetes finalizer intentionally blocks purge.
+Inspect the named endpoint resources plus ReplicaSets, Pods, Endpoints, EndpointSlices, and the `<name>-rmcache` Job and its pods in `gco-inference`; a retained child or Kubernetes finalizer intentionally blocks purge.
 Remove a finalizer only after verifying the object's owner references and endpoint lifecycle, then let the monitor obtain two fresh absent observations.
 A conventional `{name}-admin` Secret with missing or mismatched lifecycle provenance is an ownership collision: repair its provenance only from authoritative records or rename/preserve it as an external Secret; never force-delete it by name alone.
 
@@ -1453,7 +1474,7 @@ Readiness for traffic is decided per region: the inference proxy forwards reques
 `gco -o json inference status <name>` exposes the per-region detail the table hides.
 Mooncake endpoints add a `roles` map (prefill/decode ready and desired counts); split endpoints (`disaggregated`, `both`) also add a `proxy` entry with the same counts for the prefill-decode proxy, and report `running` only once the proxy has its configured replicas Ready, because requests reach the roles only through it.
 When the store is enabled, a `store` sub-status carries the master's readiness and address.
-When the cold tier is requested, `store.cold_tier` reports whether it is active (`enabled`, `s3_uri`); `enabled: false` with an `error` means the region's bucket could not be resolved and the hot-path store is serving without its S3 tier.
+When the spec still asks for the deprecated cold tier (`store.cold_tier_enabled: true`), `store.cold_tier` reports `enabled: false`, `s3_uri: null` and an `error` saying the tier has no effect ([Mooncake Cold Tier (Deprecated)](#mooncake-cold-tier-deprecated)).
 
 ## Example Workflows
 

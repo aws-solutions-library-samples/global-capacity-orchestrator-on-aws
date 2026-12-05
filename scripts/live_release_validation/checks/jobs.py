@@ -364,6 +364,23 @@ def _job_pod_controller_uid(pod: dict[str, Any]) -> object:
     return labels.get("batch.kubernetes.io/controller-uid", labels.get("controller-uid"))
 
 
+def _read_owned_job_pods(ctx: RunContext, record: dict[str, Any]) -> dict[str, Any]:
+    """``GET /api/v1/jobs/{namespace}/{name}/pods`` for the record's Job, its identity checked."""
+    actual_name, actual_namespace = _effective_job_identity(record)
+    response = ctx.aws_client.make_authenticated_request(
+        method="GET",
+        path=_job_api_path(record, "/pods"),
+        target_region=record.get("transport_region"),
+    )
+    if not response.ok:
+        raise RuntimeError(f"Job pod lookup failed: {response.status_code} {response.text}")
+    data = _response_json(response, "Job pod lookup")
+    _verify_response_region(data, str(record["region"]), "Job pod lookup")
+    if data.get("job_name") != actual_name or data.get("namespace") != actual_namespace:
+        raise RuntimeError("Job pod lookup returned a different Job identity")
+    return data
+
+
 def _owned_job_pod_times(ctx: RunContext, record: dict[str, Any]) -> list[dict[str, Any]]:
     """Prove the pods route reports how the completed Job's containers ran.
 
@@ -379,17 +396,7 @@ def _owned_job_pod_times(ctx: RunContext, record: dict[str, Any]) -> list[dict[s
     route reports them as the API server holds them, which its unit tests pin.
     """
     actual_name, actual_namespace = _effective_job_identity(record)
-    response = ctx.aws_client.make_authenticated_request(
-        method="GET",
-        path=_job_api_path(record, "/pods"),
-        target_region=record.get("transport_region"),
-    )
-    if not response.ok:
-        raise RuntimeError(f"Job pod lookup failed: {response.status_code} {response.text}")
-    data = _response_json(response, "Job pod lookup")
-    _verify_response_region(data, str(record["region"]), "Job pod lookup")
-    if data.get("job_name") != actual_name or data.get("namespace") != actual_namespace:
-        raise RuntimeError("Job pod lookup returned a different Job identity")
+    data = _read_owned_job_pods(ctx, record)
     owned = [
         pod
         for pod in data.get("pods") or []
@@ -609,29 +616,24 @@ def _register_job(
     return record
 
 
-def _run_api_transport_lifecycle(
+def _submit_api_transport_job(
     ctx: RunContext,
     *,
     manifest_filename: str,
     path: str,
-    marker_prefix: str,
     tokens: Mapping[str, str] | None = None,
-    delete: bool = True,
-) -> dict[str, Any]:
-    """Run one manifest's complete authenticated-API Job lifecycle.
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Submit one manifest's Job through the authenticated API; return its record and the response.
 
     The crash-safe submission dance shared by the ``api`` action and every
     scheduler probe: register the deterministic record, persist the envelope,
-    reconcile any escaped prior submission, submit through the manifest API,
-    then observe appearance, completion, the log marker, and deletion. The
-    marker is ``GCO_LIVE_<MARKER_PREFIX>_<run token>`` and must be emitted by
-    the manifest's workload. ``tokens`` substitutes further placeholders of
-    the manifest, after the run token; ``delete=False`` leaves the completed
-    Job in place (:func:`_complete_job_lifecycle`).
+    reconcile any escaped prior submission, then submit through the manifest
+    API. The response is ``None`` when an earlier attempt's Job was found
+    instead. ``tokens`` substitutes further placeholders of the manifest,
+    after the run token.
     """
     manifests, name, namespace = _load_manifest(ctx, manifest_filename, tokens)
     token = _run_token(ctx.settings.run_id)
-    marker = f"GCO_LIVE_{marker_prefix}_{token}"
     execution_region = ctx.deployment_regions[0]
     record = _register_job(
         ctx,
@@ -725,7 +727,30 @@ def _run_api_transport_lifecycle(
             submission,
             appearance_timeout_seconds=_job_appearance_timeout(ctx),
         )
+    return record, submission
 
+
+def _run_api_transport_lifecycle(
+    ctx: RunContext,
+    *,
+    manifest_filename: str,
+    path: str,
+    marker_prefix: str,
+    tokens: Mapping[str, str] | None = None,
+    delete: bool = True,
+) -> dict[str, Any]:
+    """Run one manifest's complete authenticated-API Job lifecycle.
+
+    :func:`_submit_api_transport_job`, then observe appearance, completion,
+    the log marker, and deletion. The marker is
+    ``GCO_LIVE_<MARKER_PREFIX>_<run token>`` and must be emitted by the
+    manifest's workload. ``delete=False`` leaves the completed Job in place
+    (:func:`_complete_job_lifecycle`).
+    """
+    record, submission = _submit_api_transport_job(
+        ctx, manifest_filename=manifest_filename, path=path, tokens=tokens
+    )
+    marker = f"GCO_LIVE_{marker_prefix}_{_run_token(ctx.settings.run_id)}"
     lifecycle = _complete_job_lifecycle(ctx, record=record, marker=marker, delete=delete)
     lifecycle["submission"] = submission or {"reconciled_existing_job": True}
     return lifecycle

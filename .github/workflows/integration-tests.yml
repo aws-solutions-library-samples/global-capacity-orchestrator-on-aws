@@ -2082,6 +2082,101 @@ jobs:
           kubectl apply --dry-run=server -f "${RUNNER_TEMP}/inference-deployments.yaml" \
             | tee "${RUNNER_TEMP}/inference-dry-run.log"
           test "$(grep -c 'created (server dry run)' "${RUNNER_TEMP}/inference-dry-run.log")" = "3"
+      - name: Server-side dry-run the model cache cleanup Jobs the monitor renders
+        # Once a deleted endpoint with an S3 model source has no object left
+        # in a Region, the inference monitor creates the Job <name>-rmcache,
+        # rendered by InferenceMonitor._model_cache_cleanup_job, which removes
+        # /models/<name> and the /models/<name>-canary its canary's pods sync
+        # into from the efs-claim volume. Its unit tests pin the body; this
+        # step shows it to an API server, which also puts the Job's name on
+        # the pod template as the batch.kubernetes.io/job-name label and
+        # refuses a value over 63 characters, so one render uses the longest
+        # endpoint name (55 characters, a 63-character Job name) and one an
+        # endpoint with a canary. A Job's dry run creates no pod, so it needs
+        # the namespace only: the claim and the pods' ServiceAccount are never
+        # looked up. The pods run as gco-inference's default ServiceAccount,
+        # which the controller manager creates, so the step waits for it, and
+        # what pod admission would only meet on EKS is asserted on the
+        # rendered body: the restricted security context, the literal rm
+        # argv, the pinned image, and the claim 20-storage-efs.yaml creates in
+        # gco-inference.
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > "${RUNNER_TEMP}/model-cache-cleanup-jobs.yaml"
+          from pathlib import Path
+          from unittest.mock import MagicMock, patch
+
+          import yaml
+          from kubernetes import client
+
+          from gco.services.inference_monitor import (
+              AWS_CLI_IMAGE,
+              InferenceMonitor,
+              ReconcileAuthority,
+              model_cache_cleanup_job_name,
+          )
+          from gco.services.inference_monitor_cleanup import _model_cache_directories
+          from gco.services.inference_store import ENDPOINT_NAME_MAX_LENGTH
+
+          # Nothing here reaches a cluster: kubectl does that with the output.
+          with (
+              patch("gco.services.inference_monitor.config.load_incluster_config"),
+              patch("gco.services.inference_monitor.client.AppsV1Api"),
+              patch("gco.services.inference_monitor.client.CoreV1Api"),
+              patch("gco.services.inference_monitor.client.NetworkingV1Api"),
+              patch("gco.services.inference_monitor.client.DiscoveryV1Api"),
+          ):
+              monitor = InferenceMonitor(
+                  cluster_id="gco-ci", region="us-east-1", store=MagicMock(), namespace="gco-inference"
+              )
+          storage = Path("lambda/kubectl-applier-simple/manifests/20-storage-efs.yaml")
+          (claim,) = [
+              document["metadata"]["name"]
+              for document in yaml.safe_load_all(storage.read_text(encoding="utf-8"))
+              if document["kind"] == "PersistentVolumeClaim"
+              and document["metadata"]["namespace"] == "gco-inference"
+          ]
+          longest = ("ci-model-cache-" + "x" * ENDPOINT_NAME_MAX_LENGTH)[:ENDPOINT_NAME_MAX_LENGTH]
+          api = client.ApiClient()
+          documents = []
+          for name in (longest, "ci-chat"):
+              # The deletion pass's authority, which the monitor stamps on the Job.
+              monitor._active_authority = ReconcileAuthority(
+                  endpoint_name=name, lifecycle_id="ci-lifecycle", region_generation="ci-region",
+                  leader_epoch="ci-epoch", deletion_generation="ci-deletion", deleting=True,
+              )
+              directories = _model_cache_directories(name, ())
+              body = api.sanitize_for_serialization(
+                  monitor._model_cache_cleanup_job(name, "gco-inference", directories)
+              )
+              documents.append(body)
+              pod = body["spec"]["template"]["spec"]
+              (container,) = pod["containers"]
+              (volume,) = pod["volumes"]
+              assert body["metadata"]["name"] == model_cache_cleanup_job_name(name), body["metadata"]
+              # The endpoint's own directory and the one its canary's pods sync into.
+              assert directories == (f"/models/{name}", f"/models/{name}-canary"), directories
+              assert container["command"] == ["rm"], container["command"]
+              assert container["args"] == ["-rf", "--", *directories], container["args"]
+              assert container["image"] == AWS_CLI_IMAGE and "@sha256:" in AWS_CLI_IMAGE
+              assert "serviceAccountName" not in pod, pod
+              assert pod["automountServiceAccountToken"] is False, pod
+              assert pod["securityContext"] == {
+                  "runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000,
+                  "seccompProfile": {"type": "RuntimeDefault"},
+              }, pod["securityContext"]
+              assert container["securityContext"] == {
+                  "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
+                  "capabilities": {"drop": ["ALL"]},
+              }, container["securityContext"]
+              assert volume["persistentVolumeClaim"]["claimName"] == claim, volume
+          assert len(documents[0]["metadata"]["name"]) == 63, documents[0]["metadata"]["name"]
+          print(yaml.safe_dump_all(documents, sort_keys=False))
+          PY
+          kubectl -n gco-inference wait --for=create serviceaccount/default --timeout=60s
+          kubectl apply --dry-run=server -f "${RUNNER_TEMP}/model-cache-cleanup-jobs.yaml" \
+            | tee "${RUNNER_TEMP}/model-cache-cleanup-dry-run.log"
+          test "$(grep -c 'created (server dry run)' "${RUNNER_TEMP}/model-cache-cleanup-dry-run.log")" = "2"
       - name: Seed the platform TLS Secrets from a CI internal CA
         # Production issues these Secrets from the gco-internal-ca ClusterIssuer
         # (post-helm-api-workload-certificates.yaml, and the cost monitor's in
@@ -2365,6 +2460,7 @@ jobs:
               "{{CENTRAL_QUEUE_RECONCILE_LIMIT}}": "100",
               "{{CENTRAL_QUEUE_LEASE_SECONDS}}": "300",
               "{{CENTRAL_QUEUE_LEASE_RENEWAL_SECONDS}}": "60",
+              "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}": "90",
               "{{QUEUE_TARGET_REGIONS}}": "us-east-1",
               "{{INFERENCE_PROXY_MAX_REQUEST_BODY_BYTES}}": "1048576",
               "{{COST_REPORT_INTERVAL_MINUTES}}": "60",
@@ -2522,6 +2618,181 @@ jobs:
           # reached the HPA floor, not fewer.
           test "$(kubectl -n gco-system get deployment manifest-processor -o jsonpath='{.status.readyReplicas}')" = "3"
           test "$(kubectl -n gco-system get deployment health-monitor -o jsonpath='{.status.readyReplicas}')" = "2"
+      - name: Record how Job pods ended on their Jobs
+        # The health monitor's elected recorder
+        # (gco/services/pod_termination_recorder.py) watches Job pods and
+        # keeps how each one ended in its Job's gco.aws/pod-terminations
+        # annotation. Its unit tests drive fakes; here the API server, the
+        # kubelet and the Job controller are real, and the recorder runs in
+        # the health-monitor image under its own RBAC. A container killed at
+        # its memory limit must be recorded as OOMKilled with exit code 137
+        # and stay on the Job after its pod is deleted. A pod evicted through
+        # the Eviction API, which is how an EKS Auto Mode drain removes the
+        # pods of a reclaimed Spot node, must keep its DisruptionTarget
+        # reason. The jobs routes must serve both records with no pod left to
+        # list. The two health-monitor replicas run until the next step.
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/pod-terminations"
+          mkdir -p "${work}"
+          cat > "${work}/jobs.yaml" <<'EOF'
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: pod-terminations-oom
+            namespace: gco-jobs
+          spec:
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                containers:
+                  - name: main
+                    image: busybox:1.38.0
+                    # tail holds /dev/zero in memory while it looks for a
+                    # line end, until the kernel kills it at the limit.
+                    command: ["tail", "/dev/zero"]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {cpu: 100m, memory: 16Mi}
+          ---
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: pod-terminations-evict
+            namespace: gco-jobs
+          spec:
+            backoffLimit: 0
+            template:
+              spec:
+                restartPolicy: Never
+                terminationGracePeriodSeconds: 10
+                containers:
+                  - name: main
+                    image: busybox:1.38.0
+                    command: ["sh", "-c", "trap 'exit 143' TERM; sleep 600 & wait"]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {cpu: 100m, memory: 32Mi}
+          EOF
+          diagnose() {
+            kubectl -n gco-jobs describe job pod-terminations-oom pod-terminations-evict || true
+            kubectl -n gco-jobs describe pods || true
+            kubectl -n gco-system logs -l app=health-monitor -c health-monitor --tail=100 || true
+          }
+          kubectl apply -f "${work}/jobs.yaml"
+          if ! kubectl -n gco-jobs wait --for=condition=Failed job/pod-terminations-oom --timeout=3m \
+              || ! kubectl -n gco-jobs wait --for=condition=Ready pod \
+                -l batch.kubernetes.io/job-name=pod-terminations-evict --timeout=3m; then
+            echo "::error::the pod termination Jobs did not reach the states under test"
+            diagnose
+            exit 1
+          fi
+          pod_of() {
+            kubectl -n gco-jobs get pods -l "batch.kubernetes.io/job-name=$1" \
+              -o jsonpath='{.items[0].metadata.name}'
+          }
+          oom_pod="$(pod_of pod-terminations-oom)"
+          evict_pod="$(pod_of pod-terminations-evict)"
+          # The OOM-killed pod goes, as it would with its node.
+          kubectl -n gco-jobs delete pod "${oom_pod}" --wait=true --timeout=2m
+          # The other is drained, as from a reclaimed Spot node.
+          printf '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"%s","namespace":"gco-jobs"}}' \
+            "${evict_pod}" > "${work}/eviction.json"
+          kubectl create --raw "/api/v1/namespaces/gco-jobs/pods/${evict_pod}/eviction" \
+            -f "${work}/eviction.json"
+          kubectl -n gco-jobs wait --for=delete "pod/${evict_pod}" --timeout=2m
+          kubectl -n gco-system get deployment manifest-processor -o json \
+            > "${work}/manifest-processor-deployment.json"
+          if ! OOM_POD="${oom_pod}" EVICT_POD="${evict_pod}" python3 - \
+              "${work}/manifest-processor-deployment.json" <<'PY'
+          import asyncio
+          import json
+          import os
+          import re
+          import sys
+          import time
+
+          # The jobs routes run on the runner against the kind API server,
+          # with the validation policy copied from the manifest-processor
+          # Deployment's own env, as the retry check below does.
+          deployment = json.load(open(sys.argv[1], encoding="utf-8"))
+          (container,) = [
+              c
+              for c in deployment["spec"]["template"]["spec"]["containers"]
+              if c["name"] == "manifest-processor"
+          ]
+          policy = re.compile(
+              r"(CLUSTER_NAME|REGION|ALLOWED_\w+|TRUSTED_\w+|BLOCK_\w+|MAX_\w+_PER_MANIFEST"
+              r"|REQUIRE_ACCELERATOR_TOLERATION|VALIDATION_ENABLED|YAML_MAX_DEPTH)"
+          )
+          for entry in container["env"]:
+              if "value" in entry and policy.fullmatch(entry["name"]):
+                  os.environ[entry["name"]] = entry["value"]
+          from gco.services.api_routes import jobs as routes
+          from gco.services.manifest_processor import create_manifest_processor_from_env
+
+          processor = create_manifest_processor_from_env()
+          routes._check_processor = lambda: processor
+
+
+          def read(route, name):
+              response = asyncio.run(route("gco-jobs", name))
+              assert response.status_code == 200, (route.__name__, name, response.body)
+              return json.loads(response.body)
+
+
+          def final(job, pod):
+              """The pod's record once its last facts (the deletion included) are in."""
+              block = job["pod_terminations"] or {"pods": []}
+              record = next((r for r in block["pods"] if r["name"] == pod), None)
+              if record and record["deleted_at"] and record["phase"] == "Failed":
+                  return record
+              return None
+
+
+          jobs = {"pod-terminations-oom": os.environ["OOM_POD"],
+                  "pod-terminations-evict": os.environ["EVICT_POD"]}
+          deadline = time.monotonic() + 120
+          while True:
+              read_jobs = {name: read(routes.get_job, name) for name in jobs}
+              records = {name: final(read_jobs[name], pod) for name, pod in jobs.items()}
+              if all(records.values()) or time.monotonic() > deadline:
+                  break
+              time.sleep(2)
+          for name, job in read_jobs.items():
+              print(f"{name}: {json.dumps(job['pod_terminations'], indent=2)}")
+          assert all(records.values()), "the recorder did not record every pod within 2 minutes"
+
+          oom = records["pod-terminations-oom"]
+          (main,) = oom["containers"]
+          assert (main["state"], main["reason"], main["exitCode"]) == (
+              "terminated", "OOMKilled", 137
+          ), main
+          assert oom["node"] and oom["disruption_target"] is None, oom
+
+          evicted = records["pod-terminations-evict"]
+          assert evicted["disruption_target"]["reason"] == "EvictionByEvictionAPI", evicted
+          (main,) = evicted["containers"]
+          assert (main["state"], main["exitCode"]) == ("terminated", 143), main
+
+          for name, job in read_jobs.items():
+              # The raw annotation is reported parsed, not echoed.
+              assert "gco.aws/pod-terminations" not in job["metadata"]["annotations"], name
+              # Get Job Pods: no pod left to list, the same records served.
+              pods = read(routes.get_job_pods, name)
+              assert pods["count"] == 0, pods["pods"]
+              assert pods["pod_terminations_error"] is None, pods
+              assert pods["pod_terminations"] == job["pod_terminations"], pods
+          print("pod terminations kept: OOMKilled 137 after the pod was deleted, "
+                "EvictionByEvictionAPI after the eviction")
+          PY
+          then
+            echo "::error::the health monitor did not keep how the Job pods ended"
+            diagnose
+            exit 1
+          fi
+          kubectl -n gco-jobs delete job pod-terminations-oom pod-terminations-evict --wait=false
       - name: Wait for inference proxy TLS rollout
         # HPA resource metrics do not exist until kubelet has started the
         # containers. Scale the now-proven API tiers down to release the
@@ -3174,6 +3445,7 @@ jobs:
               # No DynamoDB in kind: an empty table name disables the terminal
               # failure record, which the success path never writes anyway.
               "{{JOBS_TABLE_NAME}}": "",
+              "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}": "90",
               # The validation policy the REST processor is rendered with in
               # this same job, so both paths enforce one policy here too.
               "{{QP_ALLOWED_NAMESPACES}}": "gco-jobs",
@@ -3979,7 +4251,9 @@ jobs:
         # overlay is the deploy-time layer
         # GCORegionalStack._observability_chart_values deep-merges
         # over them — the same sizes and retention read from cdk.json, the
-        # same gp3 class name (aliased above) — plus three CI-only omissions
+        # same Prometheus size limit derived from its volume (the stack's own
+        # prometheus_retention_size, importable here because gco.config needs
+        # no CDK), the same gp3 class name (aliased above) — plus three CI-only omissions
         # that sit outside the Prometheus -> OpenCost -> monitor path:
         # Grafana and Alertmanager (two more image pulls, two more PVCs and
         # ~600Mi on a single node that has to run Prometheus), and
@@ -3999,6 +4273,8 @@ jobs:
           import json
           import yaml
 
+          from gco.config.config_loader import prometheus_retention_size
+
           obs = json.loads(open("cdk.json", encoding="utf-8").read())["context"]["cluster_observability"]
           storage_class = "gco-observability-gp3"  # _OBSERVABILITY_STORAGE_CLASS
           overlay = {
@@ -4006,6 +4282,7 @@ jobs:
               "prometheus": {
                   "prometheusSpec": {
                       "retention": obs["prometheus"]["retention"],
+                      "retentionSize": prometheus_retention_size(obs["prometheus"]["persistence_size"]),
                       "storageSpec": {
                           "volumeClaimTemplate": {
                               "spec": {

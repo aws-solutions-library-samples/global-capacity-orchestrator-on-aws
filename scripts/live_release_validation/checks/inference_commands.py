@@ -173,17 +173,8 @@ def build_deploy_command(
         else:
             command.extend(("--extra-args", value))
     if plan.mooncake_store:
-        # TCP keeps the scenario off the EFA pool; the cold tier is what
-        # exercises the regional bucket discovery grant and its rendering.
-        command.extend(
-            (
-                "--mooncake-mode",
-                "store",
-                "--mooncake-protocol",
-                "tcp",
-                "--mooncake-cold-tier",
-            )
-        )
+        # TCP keeps the scenario off the EFA pool.
+        command.extend(("--mooncake-mode", "store", "--mooncake-protocol", "tcp"))
     if plan.autoscaling:
         command.extend(
             (

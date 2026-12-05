@@ -90,6 +90,13 @@ name is checkpointed afresh from the new generation. Only a replaced
 generation's record can be handed over, with every field but the stack binding
 unchanged; anything else is still an ownership change and fails closed.
 
+A regional API bridge the upgrade recreates gets a new REST API, so its
+execution-log group (`API-Gateway-Execution-Logs_<api id>/<stage>`) has a new
+name and nothing is handed over: the replaced generation's record stays as it
+is. When the base release's teardown left that group, the run's cleanup deletes
+it and lists it under `deleted_after_teardown` with `stack_generation`
+`replaced`, which tells the base release's leftovers from the candidate's.
+
 The relaxation is gated on the settings class (`allows_run_tag_adoption` is a
 class attribute), so the release and example harnesses cannot record or honor
 an adopted stack.

@@ -495,7 +495,10 @@ them to reach it through a self-terminating SSM bastion.
 ### Submit via Global Job Queue
 
 Use the DynamoDB-backed queue when you need centralized tracking and status
-history. Replace `<JOB_ID>` with a queue job ID from `gco queue list`:
+history. A finished job's record and its history stay for 90 days after it
+finishes by default (`manifest_processor.central_queue_record_retention_days`;
+see [Queue Record Retention](API.md#queue-record-retention)). Replace
+`<JOB_ID>` with a queue job ID from `gco queue list`:
 
 ```bash
 # Submit to queue targeting a region

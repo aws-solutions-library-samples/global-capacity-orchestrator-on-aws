@@ -20,7 +20,7 @@ monitor's label and endpoint label, provenance keys, endpoint ConfigMap
 inventory, shared-master and keypair constants, its Deployment's
 ServiceAccount, the cert-manager and trust-manager releases, the shipped
 Bundle), the unfenced kinds a tenant role reaches are exactly the documented
-HPAs and ScaledObjects, every object the applier ships and every example and
+HPAs, ScaledObjects and the model cache cleanup Job, every object the applier ships and every example and
 harness manifest is admitted, no example labels an object (as opposed to a pod
 template) as the monitor's, and the kind probes expect the messages evaluated
 here.
@@ -1156,7 +1156,8 @@ def test_requests_the_policy_does_not_select(
 
 
 def test_the_unfenced_kinds_a_tenant_can_write_are_the_documented_ones() -> None:
-    """HPAs and ScaledObjects are the monitor's kinds a tenant role reaches unfenced.
+    """HPAs, ScaledObjects and the model cache cleanup Job are the monitor's kinds
+    a tenant role reaches unfenced.
 
     Every other kind the monitor manages is matched, and every matched kind is
     one the tenant roles can write, so the fence neither misses nor overreaches
@@ -1188,6 +1189,7 @@ def test_the_unfenced_kinds_a_tenant_can_write_are_the_documented_ones() -> None
         "configmaps",
         "secrets",
         "statefulsets",
+        "jobs",
     }
     inventory = InferenceMonitor._endpoint_resource_inventory("ep")
     assert {
@@ -1197,9 +1199,11 @@ def test_the_unfenced_kinds_a_tenant_can_write_are_the_documented_ones() -> None
         "scaled_objects",
         "config_maps",
     } <= set(vars(inventory))
-    assert (managed - fenced) & writable == {"horizontalpodautoscalers", "scaledobjects"}
+    assert (managed - fenced) & writable == {"horizontalpodautoscalers", "scaledobjects", "jobs"}
     raw = (MANIFESTS_DIR / FENCE).read_text(encoding="utf-8")
     assert "HorizontalPodAutoscalers and ScaledObjects are not fenced" in raw
+    suffix = inference_monitor.MODEL_CACHE_CLEANUP_JOB_SUFFIX
+    assert f"Jobs are not fenced either. The monitor's one Job, <endpoint>{suffix}," in raw
 
 
 # ─── Everything GCO ships or tells users to apply ──────────────────

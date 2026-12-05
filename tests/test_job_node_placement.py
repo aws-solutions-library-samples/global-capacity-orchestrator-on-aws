@@ -1300,11 +1300,13 @@ class TestJobInfoCarriesPlacement:
         assert pod_state == {
             "pod_phase",
             "pod_phases",
+            "pod_terminations",
             "scheduled_pods",
             "unscheduled_pods",
             "unscheduled",
         }
         assert job.pod_phase is None
+        assert job.pod_terminations is None
         assert job.pod_phases == {}
         assert job.scheduled_pods is None
         assert job.unscheduled_pods is None

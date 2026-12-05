@@ -83,6 +83,7 @@ from gco.stacks.constants import (
 )
 from gco.stacks.control_plane_alarms import add_api_alarms, create_alert_topic
 from gco.stacks.lambda_assets import lambda_source_code
+from gco.stacks.log_retention import retain_execution_log_group
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -1141,6 +1142,7 @@ class GCOApiGatewayGlobalStack(Stack):
         ip_address_type = str(
             self.api_gateway_config.get("ip_address_type", DEFAULT_IP_ADDRESS_TYPE)
         )
+        stage_name = "prod"
         api = apigateway.RestApi(
             self,
             "GCOGlobalApi",
@@ -1152,7 +1154,7 @@ class GCOApiGatewayGlobalStack(Stack):
             ),
             deploy=True,
             deploy_options=apigateway.StageOptions(
-                stage_name="prod",
+                stage_name=stage_name,
                 throttling_rate_limit=self.api_gateway_config["throttle_rate_limit"],
                 throttling_burst_limit=self.api_gateway_config["throttle_burst_limit"],
                 logging_level=logging_levels[configured_log_level],
@@ -1178,6 +1180,7 @@ class GCOApiGatewayGlobalStack(Stack):
             # CDK otherwise retains the generated API Gateway account role.
             cloud_watch_role_removal_policy=RemovalPolicy.DESTROY,
         )
+        retain_execution_log_group(api, stage_name)
 
         # The resource policy grants nothing to IAM callers. For an
         # IAM-authorized method and a caller in this account, API Gateway

@@ -2534,3 +2534,37 @@ class TestGlobalStackMissionsTable:
                 ),
             },
         )
+
+    @pytest.mark.parametrize("retention_days", [90, 30])
+    def test_finished_sessions_and_queue_records_expire_on_ttl(self, retention_days):
+        """Both tables delete items on ``ttl``; Mission reads its retention from SSM."""
+        import aws_cdk as cdk
+        from aws_cdk import assertions
+
+        from gco.stacks.global_stack import GCOGlobalStack
+        from tests.test_regional_stack import MockConfigLoader
+
+        class RetentionConfig(MockConfigLoader):
+            def get_mission_state_config(self):
+                return {"retention_days": retention_days}
+
+        app = cdk.App()
+        stack = GCOGlobalStack(app, f"test-synth-ttl-{retention_days}", config=RetentionConfig(app))
+        template = assertions.Template.from_stack(stack)
+
+        for table_name in ("gco-test-missions", "gco-test-jobs"):
+            template.has_resource_properties(
+                "AWS::DynamoDB::Table",
+                {
+                    "TableName": table_name,
+                    "TimeToLiveSpecification": {"AttributeName": "ttl", "Enabled": True},
+                },
+            )
+        template.has_resource_properties(
+            "AWS::SSM::Parameter",
+            {
+                "Name": "/gco-test/mission-state-retention-days",
+                "Value": str(retention_days),
+                "Type": "String",
+            },
+        )

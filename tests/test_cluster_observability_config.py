@@ -30,7 +30,12 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from gco.config.config_loader import ConfigLoader, ConfigValidationError
+from gco.config.config_loader import (
+    ConfigLoader,
+    ConfigValidationError,
+    prometheus_retention_size,
+)
+from gco.k8s_quantity import memory_bytes
 from tests._config_fakes import ContextApp
 
 
@@ -180,6 +185,61 @@ def test_volume_sizes_must_be_positive_quantities(sub_block: str, size: str) -> 
 def test_volume_sizes_in_any_kubernetes_unit_are_accepted(size: str) -> None:
     cfg = _loader({"prometheus": {"persistence_size": size}}).get_cluster_observability_config()
     assert cfg["prometheus"]["persistence_size"] == size
+
+
+# --- Prometheus size limit (prometheusSpec.retentionSize) --------------------
+#
+# The regional stack derives the limit from prometheus.persistence_size, so a
+# large cluster deletes its oldest blocks before the volume fills instead of
+# failing writes until `retention` passes. This is the ByteSize pattern of the
+# pinned Prometheus Operator's Prometheus CRD (PROMETHEUS_OPERATOR_VERSION in
+# lambda/helm-installer/handler.py), searched as an OpenAPI pattern is.
+_OPERATOR_BYTE_SIZE_PATTERN = re.compile(r"(^0|([0-9]*[.])?[0-9]+((K|M|G|T|E|P)i?)?B)$")
+
+
+@pytest.mark.parametrize(
+    ("persistence_size", "retention_size"),
+    [
+        ("50Gi", "40960MiB"),  # the default volume keeps 40 GiB of blocks
+        ("100Gi", "81920MiB"),
+        ("500Mi", "400MiB"),
+        ("1Ti", "838860MiB"),  # 838860.8 MiB, rounded down
+        ("20G", "15258MiB"),  # decimal units: 16e9 bytes
+        ("1", "1MiB"),  # never 0, which Prometheus reads as no limit
+    ],
+)
+def test_prometheus_size_limit_is_80_percent_of_the_volume_in_whole_mebibytes(
+    persistence_size: str, retention_size: str
+) -> None:
+    assert prometheus_retention_size(persistence_size) == retention_size
+    assert _OPERATOR_BYTE_SIZE_PATTERN.search(retention_size)
+
+
+@given(
+    number=st.integers(min_value=2, max_value=10**6),
+    suffix=st.sampled_from(["Mi", "Gi", "Ti", "M", "G", "T"]),
+)
+def test_every_volume_the_validator_accepts_renders_a_size_limit_within_80_percent(
+    number: int, suffix: str
+) -> None:
+    """A size the validator accepts never fails at render time, and the limit
+    is the largest whole MiB count that Prometheus, reading MiB as 2**20
+    bytes, keeps within 80% of the volume."""
+    persistence_size = f"{number}{suffix}"
+    _loader({"prometheus": {"persistence_size": persistence_size}})
+    rendered = prometheus_retention_size(persistence_size)
+    assert _OPERATOR_BYTE_SIZE_PATTERN.search(rendered)
+    mebibytes = int(rendered.removesuffix("MiB"))
+    volume = memory_bytes(persistence_size)
+    assert mebibytes * 2**20 * 100 <= volume * 80 < (mebibytes + 1) * 2**20 * 100
+
+
+@pytest.mark.parametrize("persistence_size", ["50GB", "50 Gi", "-1Gi", "lots", None])
+def test_prometheus_size_limit_refuses_what_the_validator_refuses(persistence_size: object) -> None:
+    with pytest.raises(ValueError, match=r"is not a Kubernetes quantity|is negative"):
+        prometheus_retention_size(persistence_size)
+    with pytest.raises(ConfigValidationError, match="must be a positive Kubernetes quantity"):
+        _loader({"prometheus": {"persistence_size": persistence_size}})
 
 
 def test_empty_retention_is_rejected() -> None:

@@ -110,6 +110,11 @@ spec:
             value: "{{JOBS_TABLE_NAME}}"
           - name: DYNAMODB_REGION
             value: "{{DYNAMODB_REGION}}"
+          # A failure record is finished when it is written, so it carries
+          # its DynamoDB TTL from the start: the REST Deployment's own token
+          # (cdk.json manifest_processor.central_queue_record_retention_days).
+          - name: CENTRAL_QUEUE_RECORD_RETENTION_DAYS
+            value: "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}"
           # Lets startup failures name the ServiceAccount whose disabled
           # token automount is being compensated by the projected volume
           # below — the diagnostic that identifies a cluster where the two

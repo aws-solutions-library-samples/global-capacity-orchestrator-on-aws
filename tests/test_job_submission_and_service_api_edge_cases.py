@@ -42,9 +42,14 @@ def _bare_job_store() -> Any:
     store = object.__new__(JobStore)
     store._table = MagicMock()
     store.claim_lease_seconds = 300
+    store.record_retention_days = 90
     store._legacy_migration_cursors = {}
     store._legacy_migration_completed_in_sweep = set()
     store._legacy_migration_next_status = {}
+    store._record_expiry_cursors = {}
+    store._record_expiry_completed_in_sweep = set()
+    store._record_expiry_next_status = {}
+    store._record_expiry_next_sweep_at = {}
     return store
 
 
@@ -1755,25 +1760,26 @@ def test_health_monitor_clamps_short_alb_lease(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.asyncio
 async def test_health_monitor_loops_multiple_pending_pods_and_containers() -> None:
+    from gco.services.health_monitor import _add_each, _PodTotals
+
     monitor = _new_health_monitor()
 
     def resources(cpu, memory):
         return SimpleNamespace(resources=SimpleNamespace(requests={"cpu": cpu, "memory": memory}))
 
     first = SimpleNamespace(
-        metadata=SimpleNamespace(namespace="gco-jobs"),
+        metadata=SimpleNamespace(namespace="gco-jobs", owner_references=None),
         status=SimpleNamespace(phase="Pending"),
         spec=SimpleNamespace(containers=[resources("100m", "1Ki"), resources("200m", "2Ki")]),
     )
     second = SimpleNamespace(
-        metadata=SimpleNamespace(namespace="default"),
+        metadata=SimpleNamespace(namespace="default", owner_references=None),
         status=SimpleNamespace(phase="Pending"),
         spec=SimpleNamespace(containers=[resources("300m", "3Ki")]),
     )
-    monitor.core_v1.list_pod_for_all_namespaces.return_value = SimpleNamespace(
-        items=[first, second]
-    )
-    result = monitor._calculate_pending_requested_resources([first, second])
+    totals = _PodTotals(monitor.job_namespaces)
+    _add_each(totals.add, [first, second])
+    result = totals.pending_requested()
     assert result.cpu_vcpus == pytest.approx(0.6)
     assert result.memory_gb == pytest.approx(6 * 1024 / 1024**3)
 
@@ -3661,6 +3667,8 @@ def test_job_store_expired_claim_dedup_ignores_an_older_reappearance() -> None:
 
 @pytest.mark.asyncio
 async def test_health_monitor_counts_multiple_pods_and_skips_unrequested_sidecar() -> None:
+    from gco.services.health_monitor import _add_each, _PodTotals
+
     monitor = _new_health_monitor()
 
     def container(cpu: str, memory: str) -> Any:
@@ -3688,8 +3696,10 @@ async def test_health_monitor_counts_multiple_pods_and_skips_unrequested_sidecar
             spec=None,
         ),
     ]
-    assert monitor._get_pod_counts(pods) == (1, 1)
-    requested = monitor._calculate_pending_requested_resources(pods)
+    totals = _PodTotals(monitor.job_namespaces)
+    _add_each(totals.add, pods)
+    assert (totals.active_jobs, totals.pending_pods) == (1, 1)
+    requested = totals.pending_requested()
     assert requested.cpu_vcpus == pytest.approx(0.1)
     assert requested.memory_gb == pytest.approx(1024 / 1024**3)
 

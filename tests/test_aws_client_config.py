@@ -359,15 +359,6 @@ def _alb_hostname_sync() -> Config:
     return _passed_to("boto3.client", lambda: HealthMonitor._sync_alb_registration(monitor))
 
 
-def _mooncake_bucket_lookup() -> Config:
-    from gco.services.inference_monitor_mooncake import MooncakeMixin
-
-    monitor = SimpleNamespace(region="us-east-1")
-    return _passed_to(
-        "boto3.client", lambda: MooncakeMixin._resolve_regional_shared_bucket(monitor)
-    )
-
-
 def _inference_store() -> Config:
     from gco.services.inference_store import InferenceEndpointStore
 
@@ -528,11 +519,6 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "gco/services/health_monitor.py HealthMonitor._sync_alb_registration",
         _alb_hostname_sync,
         aws_client_config.alb_hostname_sync_config,
-    ),
-    (
-        "gco/services/inference_monitor_mooncake.py MooncakeMixin._resolve_regional_shared_bucket",
-        _mooncake_bucket_lookup,
-        aws_client_config.in_cluster_lookup_config,
     ),
     (
         "gco/services/inference_store.py InferenceEndpointStore",

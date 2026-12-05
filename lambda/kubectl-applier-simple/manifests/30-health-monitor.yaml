@@ -147,6 +147,13 @@ spec:
               value: "90"
             - name: GPU_KEEP_WARM_WINDOW_SECONDS
               value: "{{GPU_KEEP_WARM_WINDOW_SECONDS}}"
+            # Pod termination records (gco.services.pod_termination_recorder):
+            # the same pre-created Lease pattern, for the replica that watches
+            # Job pods and records on each Job how its pods ended.
+            - name: POD_TERMINATIONS_LEASE_NAME
+              value: "gco-health-monitor-pod-terminations"
+            - name: POD_TERMINATIONS_LEASE_DURATION
+              value: "90"
             - name: AUTH_SECRET_ARN
               value: "{{AUTH_SECRET_ARN}}"
             - name: DYNAMODB_REGION

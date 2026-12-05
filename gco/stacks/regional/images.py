@@ -1,15 +1,20 @@
-"""The platform service images of the regional stack.
+"""The platform service images of the regional stack, and its image replicas' settings.
 
 Each service is a stage of ``dockerfiles/Dockerfile.service`` and becomes one
 CDK Docker image asset, published to the bootstrap asset repository under a
 content-hash tag; the manifests receive the URIs through ``{{*_IMAGE}}``
 replacements. The queue-processor and cost-monitor images are built only when
 their features deploy.
+
+In a Region the global stack's ECR replication rule copies the project's
+``<project_name>/*`` repositories to, a repository creation template gives
+each copy ECR creates the project's lifecycle policy.
 """
 
 from __future__ import annotations
 
 from aws_cdk import CfnOutput
+from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_ecr_assets as ecr_assets
 
 from gco.config.config_loader import read_block_flag
@@ -39,7 +44,8 @@ _SERVICE_IMAGE_COMMON_EXCLUDES = (
 
 
 class ServiceImagesMixin(RegionalStackBase):
-    """One Docker image asset per platform service, and their URI outputs."""
+    """One Docker image asset per platform service, their URI outputs, and the
+    repository creation template for the Region's copies of the project's images."""
 
     def _service_image_asset(self, construct_id: str, service: str) -> ecr_assets.DockerImageAsset:
         """Build one platform service image: the ``service`` stage of the service Dockerfile.
@@ -79,7 +85,8 @@ class ServiceImagesMixin(RegionalStackBase):
         stack creates no ECR repositories of its own — three empty
         per-service repositories used to be declared here and were never
         pushed to or referenced; they only added resources to create, scan,
-        and delete on every deploy.
+        and delete on every deploy. It ends with
+        :meth:`_create_replica_repository_template`.
         """
 
         self.health_monitor_image = self._service_image_asset(
@@ -162,3 +169,56 @@ class ServiceImagesMixin(RegionalStackBase):
                 value=self.cost_monitor_image.image_uri,
                 description="Cost Monitor Docker image URI",
             )
+
+        self._create_replica_repository_template()
+
+    def _create_replica_repository_template(self) -> None:
+        """Give the repositories ECR replication creates in this Region the lifecycle policy.
+
+        When this Region is a destination of the global stack's replication
+        rule, ECR copies the project's ``<project_name>/*`` repositories here.
+        It creates a missing destination repository with mutable tags, AES-256
+        encryption and no lifecycle policy, unless a repository creation
+        template for ``REPLICATION`` matches the name. This template matches
+        the project's repositories (ECR reads the prefix ``gco`` as ``gco/``)
+        and gives them the policy of :mod:`gco.ecr_lifecycle_policy`, with the
+        same tag mutability and encryption. It sets no tags and no KMS key, so
+        ECR creates the repositories with its own service-linked role and the
+        template needs no role of ours.
+
+        A template applies only to repositories ECR creates after it exists;
+        ``gco stacks deploy`` puts the policy on the ones already here. A
+        Region the rule does not copy to (the global stack's own, one an
+        explicit ``images.replication.destinations`` list leaves out, or every
+        Region when replication is off) gets no template.
+        """
+        from gco.ecr_lifecycle_policy import lifecycle_policy_text
+        from gco.stacks.global_stack import _parse_images_config, replication_destination_regions
+
+        replication = _parse_images_config(self.node.try_get_context("images"))["replication"]
+        if not replication["enabled"]:
+            return
+        destinations = replication_destination_regions(
+            replication["destinations"],
+            regional_regions=self.config.get_regions(),
+            source_region=self.config.get_global_region(),
+        )
+        if self.deployment_region not in destinations:
+            return
+
+        project_name = self.config.get_project_name()
+        ecr.CfnRepositoryCreationTemplate(
+            self,
+            "ImageReplicaRepositoryTemplate",
+            prefix=project_name,
+            applied_for=["REPLICATION"],
+            description=(
+                f"Settings for the {project_name}/* repositories that ECR replication "
+                "creates in this Region: the GCO image lifecycle policy"
+            ),
+            image_tag_mutability="MUTABLE",
+            encryption_configuration=ecr.CfnRepositoryCreationTemplate.EncryptionConfigurationProperty(
+                encryption_type="AES256"
+            ),
+            lifecycle_policy=lifecycle_policy_text(),
+        )

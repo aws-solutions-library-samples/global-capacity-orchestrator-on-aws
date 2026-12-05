@@ -25,9 +25,15 @@ class LogGroupCleanupMixin(CloudFormationMixin):
     # CloudFormation only deletes the log groups it modeled. Lambda default
     # groups (``/aws/lambda/<function>``), the EKS control-plane group
     # (``/aws/eks/<cluster>/cluster``), the Container Insights groups
-    # (``/aws/containerinsights/<cluster>/…``) and a SageMaker HyperPod
-    # cluster's node-log group (``/aws/sagemaker/Clusters/<name>/<id>``) are
-    # created out-of-band by the services themselves, so ``destroy-all`` used
+    # (``/aws/containerinsights/<cluster>/…``), the API Gateway execution-log
+    # groups (``API-Gateway-Execution-Logs_<rest api id>/<stage>``) and a
+    # SageMaker HyperPod cluster's node-log group
+    # (``/aws/sagemaker/Clusters/<name>/<id>``) are created out-of-band by
+    # the services themselves. The stacks' ``Custom::LogRetention`` resources
+    # delete them with the stack (``gco/stacks/log_retention.py``), but a
+    # function or service that writes again during the deletion creates its
+    # group anew, and stacks of earlier releases have no such resources.
+    # Before those resources existed, ``destroy-all`` used
     # to report success while leaving them behind — a real teardown orphaned
     # 22 of them plus the ephemeral-bastion IAM role/profile, which then
     # failed the live release validation's clean-account baseline gate, and
@@ -53,16 +59,28 @@ class LogGroupCleanupMixin(CloudFormationMixin):
     # ``/aws/sagemaker/Clusters/<cluster name>/<cluster id>``, created with the
     # cluster and never deleted by the service.
     _HYPERPOD_LOG_GROUP_PREFIX = "/aws/sagemaker/Clusters"
+    # Where API Gateway writes the execution logs of a REST API's stage:
+    # ``API-Gateway-Execution-Logs_<rest api id>/<stage name>``, created on
+    # the first request the stage logs and never deleted by the service.
+    _API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX = "API-Gateway-Execution-Logs_"
 
     @staticmethod
     def _implicit_log_group_names(
-        resource_type: str, physical_id: str, cluster_name: str | None = None
+        resource_type: str,
+        physical_id: str,
+        cluster_name: str | None = None,
+        stage_names: Collection[str] = (),
     ) -> tuple[str, ...]:
         """Exact implicit log-group names a stack resource creates out-of-band.
 
         A HyperPod cluster's group carries the cluster *name*, which the
         resource's physical id (the cluster ARN) lacks; the caller passes it
-        from ``describe_cluster`` and gets nothing back without it.
+        from ``describe_cluster`` and gets nothing back without it. A REST
+        API's execution-log groups carry the names of its stages, which the
+        caller passes from the stack's ``AWS::ApiGateway::Stage`` resources.
+        Every name starts with the API's own id, so a stage name paired with
+        another API of the same stack names a group that does not exist,
+        never another API's group.
         """
         if resource_type == "AWS::Lambda::Function":
             return (f"/aws/lambda/{physical_id}",)
@@ -80,6 +98,13 @@ class LogGroupCleanupMixin(CloudFormationMixin):
                 return (
                     f"{LogGroupCleanupMixin._HYPERPOD_LOG_GROUP_PREFIX}/{cluster_name}/{cluster_id}",
                 )
+        if resource_type == "AWS::ApiGateway::RestApi" and "/" not in physical_id:
+            prefix = LogGroupCleanupMixin._API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX
+            return tuple(
+                f"{prefix}{physical_id}/{stage}"
+                for stage in sorted(set(stage_names))
+                if stage and "/" not in stage
+            )
         return ()
 
     @staticmethod
@@ -116,22 +141,33 @@ class LogGroupCleanupMixin(CloudFormationMixin):
                 if target is None:
                     continue
                 region, cloudformation, stack = target
-                names: list[str] = []
                 paginator = cloudformation.get_paginator("list_stack_resources")
-                for page in paginator.paginate(StackName=str(stack["StackId"])):
-                    for item in page.get("StackResourceSummaries", []):
-                        resource_type = str(item.get("ResourceType") or "")
-                        physical_id = str(item.get("PhysicalResourceId") or "")
-                        if not physical_id:
-                            continue
-                        cluster_name = (
-                            self._hyperpod_cluster_name(region, physical_id)
-                            if resource_type == "AWS::SageMaker::Cluster"
-                            else None
+                resources = [
+                    (str(item.get("ResourceType") or ""), str(item.get("PhysicalResourceId") or ""))
+                    for page in paginator.paginate(StackName=str(stack["StackId"]))
+                    for item in page.get("StackResourceSummaries", [])
+                ]
+                # The physical id of an AWS::ApiGateway::Stage is the stage's
+                # name, which its REST API's execution-log group carries.
+                stage_names = [
+                    physical_id
+                    for resource_type, physical_id in resources
+                    if resource_type == "AWS::ApiGateway::Stage"
+                ]
+                names: list[str] = []
+                for resource_type, physical_id in resources:
+                    if not physical_id:
+                        continue
+                    cluster_name = (
+                        self._hyperpod_cluster_name(region, physical_id)
+                        if resource_type == "AWS::SageMaker::Cluster"
+                        else None
+                    )
+                    names.extend(
+                        self._implicit_log_group_names(
+                            resource_type, physical_id, cluster_name, stage_names
                         )
-                        names.extend(
-                            self._implicit_log_group_names(resource_type, physical_id, cluster_name)
-                        )
+                    )
                 if names:
                     collected[stack_name] = {"region": region, "log_groups": sorted(set(names))}
             except Exception as exc:  # best-effort collection
@@ -178,7 +214,7 @@ class LogGroupCleanupMixin(CloudFormationMixin):
         if outcome["deleted"]:
             print(
                 f"  Deleted {len(outcome['deleted'])} implicit CloudWatch log group(s) "
-                "left behind by Lambda/EKS/Container Insights."
+                "left behind by Lambda/EKS/Container Insights/API Gateway/HyperPod."
             )
         for failure in outcome["errors"]:
             logger.warning("Implicit log-group cleanup failed for %s", failure)

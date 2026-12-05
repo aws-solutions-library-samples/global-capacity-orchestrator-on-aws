@@ -88,7 +88,10 @@ def build_all_stacks(app: cdk.App, account: str | None = None) -> None:
     per configured Region, monitoring, and the analytics stack when
     ``analytics_environment.enabled`` is true, wired with app.py's dependencies.
     Only ``description`` may differ from app.py: it is template prose, and all
-    but the analytics stack leave it out.
+    but the analytics stack leave it out. The app's Aspects are registered
+    through app.py's own ``add_app_aspects``, so every function carries X-Ray
+    tracing and every default Lambda log group its ``LogRetention``, as in a
+    ``cdk synth``.
 
     Args:
         app: the CDK app to add the stacks to. Its context is the configuration.
@@ -97,6 +100,7 @@ def build_all_stacks(app: cdk.App, account: str | None = None) -> None:
             render as a literal instead of the ``<AWS::AccountId>`` pseudo
             parameter. ``None`` keeps the stacks environment-agnostic.
     """
+    from app import add_app_aspects
     from gco.config.config_loader import ConfigLoader
     from gco.stacks.analytics_stack import GCOAnalyticsStack
     from gco.stacks.api_gateway_global_stack import (
@@ -113,6 +117,7 @@ def build_all_stacks(app: cdk.App, account: str | None = None) -> None:
     from gco.stacks.regional_stack import GCORegionalStack
 
     config = ConfigLoader(app)
+    add_app_aspects(app, config)
     project_name = config.get_project_name()
     deployment_regions = config.get_deployment_regions()
 

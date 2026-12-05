@@ -174,7 +174,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `images_delete_repo` | `gco images delete-repo` — delete a whole repository. |
 | `images_delete_tag` | `gco images delete-tag` — delete a single tag from a repository. |
 | `images_describe` | `gco images describe` — full [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) details for a single image tag. |
-| `images_init` | `gco images init` — create the project ECR repo idempotently with default lifecycle. |
+| `images_init` | `gco images init` — create the project ECR repo idempotently; keep a lifecycle policy it has. A new repository, or one without a policy, gets the default lifecycle policy; the result's `lifecycle_policy` is `put`, `kept` or `failed`. |
 | `images_lifecycle_get` | `gco images lifecycle get` — print the lifecycle policy on a repository. |
 | `images_lifecycle_set` | `gco images lifecycle set` — replace the lifecycle policy on a repository. |
 | `images_list` | `gco images list` — list every gco/* repository in ECR. |
@@ -207,7 +207,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `list_endpoint_models` | List models loaded on an inference endpoint. |
 | `list_inference_endpoints` | List all inference endpoints. |
 | `mooncake_topology_status` | Show a disaggregated endpoint's per-role topology status. |
-| `populate_kv_cache` | `gco inference populate-kv` — upload a descriptor-backed snapshot of a source confined beneath `GCO_STORAGE_LOCAL_ROOT` into an endpoint's KV-cache cold tier (gated by `GCO_ENABLE_MODEL_UPLOAD`; links, special files, and filesystem crossings fail closed). |
+| `populate_kv_cache` | Deprecated `gco inference populate-kv` — upload a descriptor-backed snapshot of a source confined beneath `GCO_STORAGE_LOCAL_ROOT` under an endpoint's `mooncake-kv/` prefix, which nothing reads; the result's `warnings` says so (gated by `GCO_ENABLE_MODEL_UPLOAD`; links, special files, and filesystem crossings fail closed). |
 | `promote_canary` | Promote canary to primary (100% traffic to new version). |
 | `remove_inference_region` | Remove a Region from an inference endpoint. |
 | `rollback_canary` | Rollback canary (remove canary, 100% traffic to primary). |
@@ -224,11 +224,11 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `check_job_policy` | Check which regions would admit a manifest and whether the regions still agree on policy. Evaluates the manifest against each region's deployed policy using the manifest processor's own checks; any field differing across regions means a region was deployed from a different `cdk.json` checkout. `offline=True` reads `cdk.json` with no AWS calls, reporting the configured rather than deployed policy. Advisory. |
 | `cluster_health` | Get health status of GCO clusters. |
 | `delete_job` | Delete a job. |
-| `get_job` | Get details of a specific job, including the node its pods landed on and that node's instance type and spot/on-demand capacity type, plus the pods' own state: `pod_phase` / `pod_phases`, `scheduled_pods` / `unscheduled_pods`, and `unscheduled` — each pod without a node, with the `PodScheduled` condition's `reason` and `message` — so a Job that is waiting on capacity (its `status` still reads `running`) is told apart from one that is training without a `get_job_events` call. |
+| `get_job` | Get details of a specific job, including the node its pods landed on and that node's instance type and spot/on-demand capacity type, plus the pods' own state: `pod_phase` / `pod_phases`, `scheduled_pods` / `unscheduled_pods`, and `unscheduled` — each pod without a node, with the `PodScheduled` condition's `reason` and `message` — so a Job that is waiting on capacity (its `status` still reads `running`) is told apart from one that is training without a `get_job_events` call; and `pod_terminations`, how each pod that did not simply succeed ended (its node and EC2 instance, its containers' reason and exit code, its `DisruptionTarget` condition), which the health monitor keeps on the Job after the pods, their nodes and their events are gone. |
 | `get_job_events` | Get Kubernetes events for a job (useful for debugging). |
 | `get_job_logs` | Get logs from a job. |
 | `get_job_metrics` | Get CPU and memory usage for all pods in a job. |
-| `get_job_pods` | Get pod details, placement, and container status for a job. Each pod carries the instance type and capacity type of the node it landed on; each exited container carries its exit code and its `startedAt` and `finishedAt` times. |
+| `get_job_pods` | Get pod details, placement, and container status for a job. Each pod carries the instance type and capacity type of the node it landed on; each exited container carries its exit code and its `startedAt` and `finishedAt` times. `pod_terminations` adds how each pod that did not simply succeed ended, including the pods that no longer exist. |
 | `get_job_validation_policy` | Get the job validation policy a region actually enforces, as deployed — per-manifest caps, namespace/kind/registry allowlists, pod-security flags, and the live `LimitRange` / `ResourceQuota` ceilings and per-container GPU cap. Reads the cluster, not a local `cdk.json`. |
 | `get_pod_logs` | Get a bounded log tail from one specific pod belonging to a job. |
 | `list_jobs` | List jobs across GCO clusters. |

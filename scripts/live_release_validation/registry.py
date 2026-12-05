@@ -33,6 +33,7 @@ from .actions import (
     action_network_posture,
     action_opencost,
     action_platform_workloads,
+    action_pod_terminations,
     action_policy,
     action_preflight,
     action_sandboxes,
@@ -136,6 +137,13 @@ def build_action_registry() -> dict[str, ActionDefinition]:
             "Prove back-to-back keep-warm GPU Jobs share one node and their idle time is recorded",
             ("topology",),
             action_keep_warm,
+        ),
+        ActionDefinition(
+            "pod-terminations",
+            "Prove an OOM-killed and an evicted Job pod keep how they ended on their Jobs "
+            "once the pods are gone",
+            ("topology",),
+            action_pod_terminations,
         ),
         ActionDefinition(
             "opencost",

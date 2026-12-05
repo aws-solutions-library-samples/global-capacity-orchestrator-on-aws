@@ -102,7 +102,7 @@ RUN case "${TARGETARCH}" in \
 # bump the date when a new fix needs pulling.
 # libatomic1 is a runtime library of the official Node.js 26 linux binaries
 # (installed below), which the slim base does not ship.
-ARG APT_SECURITY_EPOCH=2026-12-01
+ARG APT_SECURITY_EPOCH=2026-12-04
 RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
     && apt-get update \
     && apt-get upgrade -y \

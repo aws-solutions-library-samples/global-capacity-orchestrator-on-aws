@@ -84,6 +84,7 @@ production (see the
   - [Get Queued Job](#get-queued-job)
   - [Cancel Queued Job](#cancel-queued-job)
   - [Queue Statistics](#queue-statistics)
+  - [Queue Record Retention](#queue-record-retention)
 - [Slurm](#slurm)
   - [Slurm Backends](#slurm-backends)
   - [Slurm Status](#slurm-status)
@@ -765,6 +766,7 @@ gco jobs get training-job -r us-west-2 -n ml-jobs
   },
   "computed_status": "running",
   "keep_warm": null,
+  "pod_terminations": null,
   "scheduling": {
     "node_name": "ip-10-0-1-100.ec2.internal",
     "node_instance_type": "g5.2xlarge",
@@ -905,6 +907,134 @@ Job's `gco.aws/keep-warm-idle` annotation. It is `null` for every other Job.
 | `idle_seconds` | The closed intervals' `seconds`, summed |
 | `open` | Whether an interval is still open |
 
+**The `pod_terminations` block:** how each of the Job's pods ended, unless it
+simply succeeded, as the health monitor recorded it on the Job's
+`gco.aws/pod-terminations` annotation. The records last as long as the Job,
+so they are still there after the pods, their nodes and their events are
+gone. On EKS Auto Mode a pod is deleted with its node a few minutes after it
+ends, and the API server keeps events for about an hour.
+
+```json
+"pod_terminations": {
+  "pods": [
+    {
+      "name": "trial-007-x2k8f",
+      "uid": "pod-uid-1",
+      "phase": "Failed",
+      "reason": null,
+      "message": null,
+      "node": "ip-10-0-1-100.ec2.internal",
+      "instance_id": "i-1234567890abcdef0",
+      "instance_type": "g6e.xlarge",
+      "capacity_type": "spot",
+      "zone": "us-east-1a",
+      "start_time": "2024-01-15T10:00:05Z",
+      "ended_at": "2024-01-15T10:04:12Z",
+      "deleted_at": null,
+      "disruption_target": null,
+      "containers": [
+        {
+          "name": "main",
+          "state": "terminated",
+          "reason": "OOMKilled",
+          "exitCode": 137,
+          "signal": null,
+          "startedAt": "2024-01-15T10:00:09Z",
+          "finishedAt": "2024-01-15T10:04:12Z",
+          "restartCount": 0,
+          "lastState": null
+        }
+      ],
+      "init_containers": [],
+      "observed_at": "2024-01-15T10:04:13Z"
+    },
+    {
+      "name": "trial-007-m7z2q",
+      "uid": "pod-uid-2",
+      "phase": "Failed",
+      "reason": null,
+      "message": null,
+      "node": "ip-10-0-2-17.ec2.internal",
+      "instance_id": "i-1234567890abcdef1",
+      "instance_type": "g6e.xlarge",
+      "capacity_type": "spot",
+      "zone": "us-east-1b",
+      "start_time": "2024-01-15T10:04:20Z",
+      "ended_at": "2024-01-15T10:21:15Z",
+      "deleted_at": "2024-01-15T10:21:44Z",
+      "disruption_target": {
+        "reason": "EvictionByEvictionAPI",
+        "message": "Eviction API: evicting",
+        "since": "2024-01-15T10:21:14Z"
+      },
+      "containers": [
+        {
+          "name": "main",
+          "state": "terminated",
+          "reason": "Error",
+          "exitCode": 143,
+          "signal": null,
+          "startedAt": "2024-01-15T10:04:31Z",
+          "finishedAt": "2024-01-15T10:21:15Z",
+          "restartCount": 0,
+          "lastState": null
+        }
+      ],
+      "init_containers": [],
+      "observed_at": "2024-01-15T10:21:17Z"
+    }
+  ],
+  "omitted": 0
+}
+```
+
+The first pod was killed at its memory limit. The second was evicted when
+its Spot node was reclaimed: EKS Auto Mode drained the node through the
+Eviction API, and the container exited on the SIGTERM.
+
+| Field | Description |
+|-------|-------------|
+| `pods` | One record per pod that ended in phase `Failed`, was deleted or disrupted (`DisruptionTarget`) before it succeeded, or had a container the kubelet restarted in place. Oldest `ended_at` first |
+| `pods[].name`, `uid` | The pod |
+| `pods[].phase` | The last phase the health monitor saw: `Failed` for most, `Succeeded` for a pod that succeeded after a restart or under a disruption, `Pending` or `Running` for one deleted before it reached either |
+| `pods[].reason`, `message` | The pod's own `status.reason` and `status.message`, such as `Evicted` and the kubelet's explanation for a node-pressure eviction, or `DeadlineExceeded` |
+| `pods[].node` | The node the pod ran on (`spec.nodeName`); `null` for a pod that was never scheduled |
+| `pods[].instance_id` | That node's EC2 instance ID, from the node's `spec.providerID` or, when the node could not be read, from its name (EKS Auto Mode names nodes after their instances, SageMaker HyperPod `hyperpod-i-…`) |
+| `pods[].instance_type`, `capacity_type`, `zone` | That node's labels as the health monitor read them while the node existed. `capacity_type` is `spot`, `on-demand` or `hyperpod` |
+| `pods[].start_time` | When the kubelet accepted the pod (`status.startTime`) |
+| `pods[].ended_at` | The last `finishedAt` of its containers; for a pod none of whose containers finished, when its disruption began, else its `deleted_at`, else `observed_at` |
+| `pods[].deleted_at` | The pod's `metadata.deletionTimestamp`, set when something deleted it: the end of the grace period the deletion gave it. A deletion that carried none is dated when the health monitor saw it |
+| `pods[].disruption_target` | The pod's `DisruptionTarget` condition while it was `True`: `reason`, `message` and `since`. `EvictionByEvictionAPI` is a drain (a Spot reclaim, a consolidation, an expired node); the others are `PreemptionByScheduler`, `DeletionByTaintManager`, `DeletionByPodGC` and `TerminationByKubelet` |
+| `pods[].containers`, `init_containers` | Each container's `name`, `state`, `reason`, `exitCode`, `signal`, `startedAt`, `finishedAt`, `restartCount` and `lastState`, as [Get Job Pods](#get-job-pods) reports them while the pod exists, without the termination `message` |
+| `pods[].observed_at` | When the health monitor first saw the latest of these facts |
+| `omitted` | Records dropped to keep each Job within 100 records and 64 KiB; the pods that ended first are dropped first |
+
+A pod that simply succeeded (phase `Succeeded`, no restart, no disruption) is
+not recorded: `status.succeeded` counts it. Messages are kept to 512
+characters, and times are UTC with a `Z` suffix, as in the `keep_warm` block.
+`metadata.annotations` leaves the raw `gco.aws/pod-terminations` annotation
+out.
+
+`pod_terminations` is `null` for a Job with no record. That includes a Job
+whose pods all ended before its Region ran a release with the recorder, a
+Job outside `gco-jobs` in a namespace where the health monitor has no Role
+([TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-failed-jobs-pods-are-gone)), a
+Job whose other annotations leave no room for the records (Kubernetes allows
+256 KiB of annotations per object), and every Job on a regional bridge that
+predates the field. A pod that ended and
+was deleted while no health-monitor replica held the recorder's Lease is not
+recorded; that gap lasts up to the Lease's 90 seconds after a replica stops
+without releasing it. Deleting the Job, by hand or through
+`ttlSecondsAfterFinished`, deletes its records.
+
+The records are stored with the Job in the cluster's database (etcd). A
+record takes about 0.6 KB (1.2 KB with a long eviction message), and a Job
+keeps at most 100 records and 64 KiB. A cluster that keeps many finished
+Jobs keeps their records too, so `ttlSecondsAfterFinished` or
+`gco jobs bulk-delete` bounds both. The services that read every Job (List
+Jobs, and the health monitor's webhook dispatcher when it starts or its watch
+expires) read them 500 at a time.
+
 ### Get Job Logs
 
 ```http
@@ -1002,6 +1132,9 @@ exist loses even that. This endpoint therefore reads:
 - the events of the NodeClaims behind those nodes, resolved from the live
   NodeClaims' `status.nodeName` and from `Nominated` records (which still
   name a NodeClaim that has since been deleted).
+
+A pod's events do not name its Job, so the service reads every pod event in the Job's namespace to find those of its pods.
+It reads them 500 at a time and keeps only the Job's pods' events from each page, so a namespace with tens of thousands of events does not make the request hold them all.
 
 Each event carries its `involvedObject.kind` (`Job`, `Pod`, `Node`,
 `NodeClaim`) and name. The `scope` block says what the read covered, so an
@@ -1212,7 +1345,9 @@ gco jobs pods training-job -n ml-jobs -r us-west-2
     "unscheduled_pods": 0,
     "unscheduled": [],
     "node_lookup_error": null
-  }
+  },
+  "pod_terminations": null,
+  "pod_terminations_error": null
 }
 ```
 
@@ -1221,6 +1356,13 @@ denormalized so a caller iterating pods does not have to join. It is `null` for
 a pod that has not been scheduled; that pod then appears in
 `scheduling.unscheduled` with the scheduler's reason. `scheduling` has the same
 shape and meaning as on [Get Job](#get-job).
+
+`pods` lists the pods that still exist. `pod_terminations` is the Job's
+record of how each pod that did not simply succeed ended, including the pods
+`pods` no longer lists, in the shape [Get Job](#get-job) describes. It is
+`null` when the Job has no record or no longer exists. When the Job could not
+be read, `pod_terminations_error` says why (for example
+`Job read failed: 403 Forbidden`) and the pods are still listed.
 
 Each entry of `status.containerStatuses` and `status.initContainerStatuses`
 carries `name`, `ready`, `restartCount` and `image`, the container's current
@@ -1416,6 +1558,7 @@ Retry a failed job by creating a new job from its spec.
 The new Job is named `<name>-retry-<UTC timestamp>`, with the original name shortened as needed to stay within Kubernetes' 63-character limit for Job names.
 It copies the original's spec, labels and annotations and adds `gco.io/retry-of` and `gco.io/original-job`.
 It leaves out the `suspend` flag, the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the selector and `controller-uid`/`job-name` labels Kubernetes generated for the original Job (a Job with `manualSelector: true` keeps its own selector and labels).
+It also leaves out the records the health monitor keeps about the original's pods: the `gco.aws/keep-warm-idle` annotation and `gco.aws/keep-warm-idle-open` label ([`keep_warm`](#get-job)) and the `gco.aws/pod-terminations` annotation ([`pod_terminations`](#get-job)), so the new Job starts with none.
 It goes through the same manifest validation as a submission.
 
 **CLI:**
@@ -1450,7 +1593,7 @@ The job queue provides centralized job submission with region targeting. Jobs ar
 - Global job submission from any region
 - Centralized job tracking and status updates
 - Priority-based job scheduling
-- Full job history and audit trail
+- Job history and audit trail, kept for a set time after each job finishes ([Queue Record Retention](#queue-record-retention))
 
 ### Submit to Queue
 
@@ -1506,6 +1649,11 @@ gco queue submit job.yaml -r us-east-1 --max-spot-price 0.50 --spot-instance-typ
 When set, the target region's queue worker holds the job in `queued` until the instance type's lowest current spot price across the region's Availability Zones drops to or below the cap; the job record then carries `spot_gate_checked_at` / `spot_gate_observed_price` so `GET /api/v1/queue/jobs/{job_id}` shows why a gated job is waiting.
 Gated jobs wait indefinitely (cancel with `DELETE /api/v1/queue/jobs/{job_id}`) and never block other queued work.
 See [COST_MONITORING.md](COST_MONITORING.md#spot-price-aware-scheduling).
+
+**Idempotency:** an optional `Idempotency-Key` header (1-128 characters from `A-Z`, `a-z`, `0-9` and `._~:/+=-`) makes the request safe to repeat.
+The job ID derives from the key, so repeating an identical request answers `200` with the existing job and the message `Idempotent job replay`, and a different request with the same key answers `409`.
+The key holds only while the job's queue record exists: a finished job's record expires `manifest_processor.central_queue_record_retention_days` (90 by default) after the job finishes, and the same key then submits a new job.
+See [Queue Record Retention](#queue-record-retention).
 
 **Response:**
 
@@ -1707,6 +1855,17 @@ gco queue stats
   }
 }
 ```
+
+Finished jobs count here only until their records expire ([Queue Record Retention](#queue-record-retention)).
+
+### Queue Record Retention
+
+A queue record keeps the job's manifest and status history in the `<project>-jobs` DynamoDB table.
+Queued, claimed, applying, pending and running records never expire.
+When a job finishes (`succeeded`, `failed` or `cancelled`), the write that finishes its record also sets the record's `ttl`, its expiry: the finish time plus `manifest_processor.central_queue_record_retention_days` in `cdk.json` (90 days by default, from 1 to 3650; see [CUSTOMIZATION.md](CUSTOMIZATION.md#request-size-and-central-queue-worker)).
+DynamoDB's [time to live](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html) deletes the record within a few days after that, and until then it still appears in `GET /api/v1/queue/jobs`, `GET /api/v1/queue/jobs/{job_id}` and `GET /api/v1/queue/stats`.
+Once it is deleted, `GET /api/v1/queue/jobs/{job_id}` answers `404`, and the job's `Idempotency-Key` submits a new job.
+Records that finished before this expiry existed get one from each Region's queue worker: their finish time plus the retention, but never less than 7 days after the worker writes it.
 
 ---
 
@@ -2017,6 +2176,7 @@ GET /api/v1/slurm/accounting/jobs?start=2026-10-01T00:00:00&end=now&user=slurm&p
 ```
 
 The `sacct` equivalent, answered by slurmdbd (enabled by default with `helm.slurm.accounting`).
+It returns only the records slurmdbd still keeps: by default, jobs that ended in the last 12 months on the Slinky cluster (`PurgeJobAfter`, see [Accounting](SLURM_OPERATOR.md#accounting)) and in the last 30 days on the AWS PCS backend (`pcs.managed.accounting.purge_days`).
 Every filter is optional; `start`/`end` take Slurm's time forms.
 Each row carries `job_id`, `name`, `user`, `account`, `partition`, `cluster`, `state`, `state_reason`, `nodes`, epoch `submit_time`/`start_time`/`end_time`, `elapsed_seconds`, `time_limit_minutes`, `exit_code`, `tres_allocated` and the `comment` the submit stamped (`gco:<caller> ...`).
 With accounting disabled slurmrestd serves no `/slurmdb/` paths (the Slinky operator starts it with only `openapi/slurmctld`), and the route answers `404` with a detail that names the setting to turn on (`helm.slurm.accounting.enabled` or `pcs.managed.accounting.enabled`).

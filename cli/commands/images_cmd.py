@@ -50,6 +50,9 @@ def images(config: Any) -> None:
 def images_init(config: Any, name: Any, retain: Any) -> None:
     """Create a project repository with the default lifecycle policy.
 
+    An existing repository keeps a lifecycle policy it has; one without a
+    policy gets the default.
+
     \b
     Examples:
         gco images init my-app

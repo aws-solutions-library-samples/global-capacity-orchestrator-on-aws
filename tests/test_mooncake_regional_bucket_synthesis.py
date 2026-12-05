@@ -13,14 +13,17 @@ concrete shape of those resources:
 * exactly one bucket carrying the ``gco-regional-shared-`` name prefix,
   encrypted with a customer-managed KMS key, with public access fully blocked
   and insecure transport denied;
+* a lifecycle that keeps objects and versions and only aborts incomplete
+  multipart uploads, and an access-logs bucket that expires logs and then
+  their noncurrent versions;
 * exactly the three discovery parameters under the
   ``/gco/regional-shared-bucket`` namespace;
 * the pod role's S3 grant points at only that one bucket (its ARN and its
   object-key space) and its KMS grant points at only that bucket's key — no
   other bucket or key is reachable through the regional grant;
-* the pod role's only SSM read is ``ssm:GetParameter`` on the ``/name``
-  discovery parameter, which the inference monitor resolves the cold-tier
-  bucket from.
+* neither the pod role nor the inference monitor's role holds an SSM grant:
+  pods read the bucket's ConfigMap, and the CLI reads the parameters with the
+  operator's credentials.
 
 The Docker + helm-installer patching pattern is borrowed from
 ``tests/test_regional_stack.py`` so the synth needs no Docker daemon, and the
@@ -29,7 +32,6 @@ synthesized template is cached so every assertion reuses one synth.
 
 from __future__ import annotations
 
-import json
 from functools import cache
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -255,6 +257,44 @@ class TestRegionalSharedBucketSynthesis:
             "RestrictPublicBuckets": True,
         }
 
+    def test_regional_bucket_keeps_data_and_aborts_abandoned_uploads(self) -> None:
+        """Objects and their versions stay until someone deletes them, the
+        ``mooncake-kv/`` uploads of the deprecated ``populate-kv`` included: the
+        bucket aborts multipart uploads that never completed, and expires only the
+        Slurm accounting dumps (on in this configuration). Its access-logs
+        bucket expires logs after 90 days and deletes each expired version a
+        day later.
+        """
+        template = _regional_template_json()
+        resources = template["Resources"]
+        bucket = resources[_regional_bucket_logical_id(template)]["Properties"]
+        abort = {
+            "Id": "AbortIncompleteUploads",
+            "Status": "Enabled",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+        }
+        assert bucket["LifecycleConfiguration"]["Rules"] == [
+            abort,
+            {
+                "Id": "ExpireSlurmAccountingBackups",
+                "Status": "Enabled",
+                "Prefix": "slurm/accounting-backups/",
+                "ExpirationInDays": 30,
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+            },
+        ]
+        logs = resources[bucket["LoggingConfiguration"]["DestinationBucketName"]["Ref"]]
+        assert logs["Properties"]["LifecycleConfiguration"]["Rules"] == [
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            abort,
+        ]
+
     def test_regional_bucket_denies_insecure_transport(self) -> None:
         """A bucket policy denies any request that is not over TLS."""
         template = _regional_template_json()
@@ -357,16 +397,13 @@ class TestRegionalSharedBucketSynthesis:
             "regional KMS grant must reference only the regional bucket's key"
         )
 
-    def test_monitor_role_can_read_only_the_bucket_name_parameter(self) -> None:
-        """The inference monitor's role may read the ``/name`` parameter, by literal ARN.
+    def test_no_in_cluster_role_reads_the_bucket_parameters(self) -> None:
+        """Neither the pod role nor the inference monitor's role may read SSM.
 
-        The inference monitor resolves the Mooncake cold-tier bucket from
-        ``/<project>/regional-shared-bucket/name`` at reconcile time. It runs
-        under its own role (``InferenceMonitorRole``); job and model pods share
-        the pod role, which holds no SSM grant. Live validation showed the read denied (the role had S3
-        and KMS on the bucket but no SSM grant), which dropped the cold tier on
-        every pass. The grant is one ``ssm:GetParameter`` statement whose only
-        resource is that parameter's ARN — no wildcard and no other parameter.
+        Pods read the bucket's name from the ``gco-regional-shared-bucket``
+        ConfigMap. The inference monitor read ``/<project>/regional-shared-bucket/name``
+        only for the Mooncake cold tier, which it no longer resolves, so its
+        role (``InferenceMonitorRole``) has no SSM statement left either.
         """
         template = _regional_template_json()
 
@@ -375,33 +412,13 @@ class TestRegionalSharedBucketSynthesis:
                 stmt
                 for stmt in _pod_role_statements(template, role_prefix)
                 if stmt.get("Effect") == "Allow"
-                and _as_action_set(stmt.get("Action", [])) & {"ssm:GetParameter", "ssm:*"}
+                and any(action.startswith("ssm:") for action in _as_action_set(stmt["Action"]))
             ]
 
         assert ssm_grants_of("ServiceAccountRole") == [], "the pod role must hold no SSM grant"
-        ssm_grants = ssm_grants_of("InferenceMonitorRole")
-        assert len(ssm_grants) == 1, (
-            f"expected exactly one SSM read grant on the monitor role, found {len(ssm_grants)}"
+        assert ssm_grants_of("InferenceMonitorRole") == [], (
+            "the inference monitor's role must hold no SSM grant"
         )
-        grant = ssm_grants[0]
-        assert _as_action_set(grant["Action"]) == {"ssm:GetParameter"}
-
-        name_parameter_ids = [
-            logical_id
-            for logical_id, res in template.get("Resources", {}).items()
-            if res.get("Type") == "AWS::SSM::Parameter"
-            and res.get("Properties", {}).get("Name")
-            == f"{REGIONAL_SHARED_SSM_PARAMETER_PREFIX}/name"
-        ]
-        assert len(name_parameter_ids) == 1
-
-        resource_entries = _as_resource_list(grant["Resource"])
-        assert len(resource_entries) == 1
-        rendered = json.dumps(resource_entries[0])
-        assert "*" not in rendered
-        # The ARN is assembled around a Ref to the parameter construct itself
-        # (Ref on an SSM parameter yields its name), so the grant is bound to
-        # exactly the parameter this stack publishes.
-        assert _references_logical_id(resource_entries[0], name_parameter_ids[0]), (
-            f"monitor-role SSM grant must reference the /name discovery parameter, got {rendered}"
-        )
+        # The monitor role keeps its policy (the endpoint table statement), so
+        # removing the SSM statement removes no CloudFormation resource.
+        assert _pod_role_statements(template, "InferenceMonitorRole")

@@ -198,6 +198,8 @@ class TestCostReportBucket:
             "CostReportRetention",
             "AdhocReportRetention",
             "ExpireAthenaResults",
+            "ExpireNoncurrentVersions",
+            "AbortIncompleteUploads",
         }
         scheduled = rules["CostReportRetention"]
         assert scheduled["Prefix"] == "reports/"
@@ -210,6 +212,39 @@ class TestCostReportBucket:
         athena_rule = rules["ExpireAthenaResults"]
         assert athena_rule["Prefix"] == "athena-results/"
         assert athena_rule["ExpirationInDays"] == 30
+        # The bucket is versioned: an expired report or query result stays as a
+        # noncurrent version until this rule deletes it a day later.
+        assert rules["ExpireNoncurrentVersions"] == {
+            "Id": "ExpireNoncurrentVersions",
+            "Status": "Enabled",
+            "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+            "ExpiredObjectDeleteMarker": True,
+        }
+        assert rules["AbortIncompleteUploads"] == {
+            "Id": "AbortIncompleteUploads",
+            "Status": "Enabled",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+        }
+
+    def test_access_logs_bucket_expires_logs_and_their_versions(self, template):
+        destination = _cost_report_bucket(template)["Properties"]["LoggingConfiguration"][
+            "DestinationBucketName"
+        ]
+        logs_bucket = template.find_resources("AWS::S3::Bucket")[destination["Ref"]]
+        assert logs_bucket["Properties"]["LifecycleConfiguration"]["Rules"] == [
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            {
+                "Id": "AbortIncompleteUploads",
+                "Status": "Enabled",
+                "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+            },
+        ]
 
     def test_bucket_denies_insecure_transport_under_a_known_sid(self, template):
         policies = template.find_resources("AWS::S3::BucketPolicy")

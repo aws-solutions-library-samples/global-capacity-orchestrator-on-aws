@@ -898,15 +898,6 @@ def test_metadata_server_url_honors_explicit_environment(
     )
 
 
-def test_regional_bucket_resolution_swallows_ssm_failure() -> None:
-    monitor = _make_monitor()
-    with patch(
-        "gco.services.aws_ssm.get_ssm_parameter_optional",
-        side_effect=RuntimeError("SSM unavailable"),
-    ):
-        assert monitor._resolve_regional_shared_bucket() is None
-
-
 @pytest.mark.parametrize(
     ("address", "expected"),
     [

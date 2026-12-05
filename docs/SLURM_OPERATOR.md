@@ -176,20 +176,50 @@ The `gpu-efa` template (off by default) adds `vpc.amazonaws.com/efa` interfaces 
 - **`/home`** is the shared EFS claim (`gco-shared-storage`) under the `slurm/home` prefix, mounted on every worker and on the login pod; `/home/slurm` is created by the login pod and is the default working directory of API submissions.
   `storage.home: "none"` leaves it out.
 - **`/scratch`** is the FSx for Lustre claim when `fsx_lustre` is enabled (`storage.scratch: "auto"`, the default); `"fsx"` requires it and fails synth without it, `"none"` leaves it out.
-- **Controller state** (`StateSaveLocation`) is a dedicated gp3 RWO claim from the `gco-slurm-gp3` StorageClass, expandable online through `helm.slurm.controller.state_storage_size`; the `SlurmControllerStateVolumeFilling` alert fires at 90%.
+- **Controller state** (`StateSaveLocation`) is a dedicated gp3 RWO claim, `statesave-slinky-slurm-controller-0`, from the `gco-slurm-gp3` StorageClass; the `SlurmVolumeFilling` alert fires when it, or the accounting database's claim, is over 90% full.
+  `helm.slurm.controller.state_storage_size` is the claim's size when the slurm-operator creates the controller StatefulSet.
+  The operator updates an existing StatefulSet without its claim template and never resizes the claim, so raising the key on a running cluster deploys without an error and leaves the claim at its size; to grow it, patch the claim with `kubectl` ([Operations](#operations)).
 
 ## Accounting
 
-Accounting is on by default: slurmdbd in front of an in-cluster MariaDB (`slinky-slurm-mariadb`, gp3 claim sized by `accounting.storage_size`, on-demand node, `do-not-disrupt`).
+Accounting is on by default: slurmdbd in front of an in-cluster MariaDB (`slinky-slurm-mariadb`, gp3 claim `data-slinky-slurm-mariadb-0` created at `accounting.storage_size`, on-demand node, `do-not-disrupt`).
 The password is generated inside the cluster by the kubectl-applier when it first creates the Secret and never leaves it.
 `AccountingStoreFlags=job_comment` keeps each job's comment, which is where the API records the submitting caller.
 A nightly CronJob (`accounting.backup.schedule`, 03:00 UTC) dumps `slurm_acct_db` to the regional shared bucket under `slurm/accounting-backups/<cluster>/` and an S3 lifecycle rule expires dumps after `accounting.backup.retention_days`.
 Disabling accounting removes the database and its volume; the dumps stay.
 
 To use a database you already run (RDS for MariaDB, Aurora MySQL), set `accounting.external.host` (and `port`, `database`, `username`, `password_secret` naming a Secret in `gco-jobs` with the password under `password_key`); the in-cluster database and backup CronJob are then not deployed.
-`helm.slurm.slurmdbd_conf` adds `slurmdbd.conf` keys such as `PurgeJobAfter`.
 
 Query it with `gco slurm accounting -r REGION --since 7d --state COMPLETED,FAILED` or `sacct` on the login pod.
+
+slurmdbd keeps every record of a type forever unless that type's `Purge*After` key is set, and a redeploy cannot grow the database claim (a StatefulSet's claim templates are immutable).
+GCO therefore sets the periods of SchedMD's sample [`slurmdbd.conf`](https://slurm.schedmd.com/slurmdbd.conf.html), for the in-cluster and an external database alike:
+
+| Key | Default | Records purged |
+|-----|---------|----------------|
+| `PurgeJobAfter` | `12month` | Jobs, with their stored scripts and environments: the rows `sacct` lists |
+| `PurgeStepAfter` | `1month` | Job steps (the `batch`, `extern` and `srun` lines of `sacct`) |
+| `PurgeUsageAfter` | `24month` | The usage rollups `sreport` reads |
+| `PurgeTXNAfter` | `12month` | Transactions (`sacctmgr list transactions`) |
+| `PurgeEventAfter` | `1month` | Cluster and node events, such as down times |
+| `PurgeResvAfter` | `1month` | Reservations |
+| `PurgeSuspendAfter` | `1month` | Job suspend records |
+
+`sacct`, `gco slurm accounting` and `/api/v1/slurm/accounting/jobs` therefore return jobs that ended in the last 12 months, and job steps from the last month only.
+slurmdbd purges at the start of each month for these month-based values; a period in days or hours purges daily or hourly.
+To change a period, set its key in `helm.slurm.slurmdbd_conf` (`"PurgeJobAfter": "24month"` or `"90days"`) and redeploy; the other defaults stay.
+To keep a record type forever, set its key to `"never"`, which leaves the key out of `slurmdbd.conf`.
+A JSON `null` does not do that: the CDK drops `null` members from its context, so the default stays.
+A purged record is gone from the database; the nightly dumps taken before the purge keep it until their lifecycle rule expires them.
+GCO's [AWS PCS backend](PCS.md) purges its accounting records after 30 days by default (`pcs.managed.accounting.purge_days`).
+`helm.slurm.slurmdbd_conf` takes other `slurmdbd.conf` keys too.
+Slurm reads parameter names case-insensitively, so the connection keys the operator owns are refused in any letter case, and so are a purge key spelled differently and two spellings of one key.
+
+The `SlurmVolumeFilling` alert watches the database claim (`data-slinky-slurm-mariadb-0`) as well as the controller's.
+When it fires for the database, expand the claim with `kubectl` (the `gco-slurm-gp3` class allows expansion, see [Operations](#operations)), and shorten the purge periods if the database keeps growing.
+`accounting.storage_size` sizes the claim only when the StatefulSet creates it, for example when accounting is turned on.
+Changing the key on a running cluster makes the next deploy fail: the kubectl-applier's update of the `slinky-slurm-mariadb` StatefulSet would change its claim template, which Kubernetes refuses, and the database and its claim stay as they were.
+To deploy again, set the key back to the template's size, which `kubectl get statefulset slinky-slurm-mariadb -n gco-jobs -o jsonpath='{.spec.volumeClaimTemplates[0].spec.resources.requests.storage}'` prints.
 
 ## Monitoring
 
@@ -197,7 +227,7 @@ Slurm 26.05 serves OpenMetrics from slurmctld itself (`MetricsType=metrics/openm
 Metric names are `slurm_*` (for example `slurm_partition_jobs_pending`, `slurm_partition_nodes_alloc`, `slurm_nodes_down`, `slurm_jobs_gpus_alloc`, `slurm_schedule_cycle_last`); the autoscaler and the alerts below use exactly these names.
 
 The *GCO Slurm* Grafana dashboard shows pending and running jobs and the largest pending job per partition, node states, worker pods per NodeSet, allocated CPUs and GPUs, scheduler cycle times and control-plane status.
-The `gco-slurm-alerts` PrometheusRule carries `SlurmControllerDown`, `SlurmRestApiUnavailable`, `SlurmAccountingDown`, `SlurmNodesDown` (DOWN nodes that were not drained for scale-in), `SlurmQueueStalled` (pending work and nothing running for 30 minutes) and `SlurmControllerStateVolumeFilling`.
+The `gco-slurm-alerts` PrometheusRule carries `SlurmControllerDown`, `SlurmRestApiUnavailable`, `SlurmAccountingDown`, `SlurmNodesDown` (DOWN nodes that were not drained for scale-in), `SlurmQueueStalled` (pending work and nothing running for 30 minutes) and `SlurmVolumeFilling` (the controller's state claim or the accounting database's claim over 90% full).
 Open Grafana with `gco monitoring open`.
 
 Every one of these queries, and the KEDA autoscaling queries, selects `job="slinky-slurm-controller"` (the controller Service the ServiceMonitor scrapes).
@@ -250,10 +280,10 @@ Not provided here: an SSH login load balancer (shell access is through the Kuber
 |-----|---------|-------------|
 | `enabled` | `false` | Deploy the two Slinky charts and the gated manifests |
 | `cluster_name` | `gco-slurm` | Slurm `ClusterName` (also the backup prefix) |
-| `controller.state_storage_size` | `20Gi` | gp3 claim for `StateSaveLocation` (expandable online) |
+| `controller.state_storage_size` | `20Gi` | Size of the gp3 `StateSaveLocation` claim when the controller StatefulSet is created; raising it later does not grow the claim ([Storage](#storage)) |
 | `restapi.replicas` | `2` | slurmrestd replicas (a PDB keeps one available above 1) |
 | `accounting.enabled` | `true` | Run slurmdbd |
-| `accounting.storage_size` | `20Gi` | In-cluster MariaDB data claim |
+| `accounting.storage_size` | `20Gi` | Size of the in-cluster MariaDB data claim when its StatefulSet is created; changing it on a running cluster fails the deploy ([Accounting](#accounting)) |
 | `accounting.backup.enabled` / `schedule` / `retention_days` | `true` / `0 3 * * *` / `30` | Nightly dump to the regional shared bucket and its S3 lifecycle |
 | `accounting.external.host` / `port` / `database` / `username` / `password_secret` / `password_key` | `""` / `3306` / `slurm_acct_db` / `slurm` / `""` / `password` | Use an external MySQL-family database instead (host set = external) |
 | `metrics.enabled` | `true` | slurmctld OpenMetrics; required by autoscaling |
@@ -263,7 +293,8 @@ Not provided here: an SSH login load balancer (shell access is through the Kuber
 | `autoscaling.polling_interval_seconds` | `30` | KEDA metric polling interval |
 | `storage.home` | `efs` | `/home` on the shared EFS claim, or `none` |
 | `storage.scratch` | `auto` | `/scratch` on FSx for Lustre when enabled (`auto`), always (`fsx`), or never (`none`) |
-| `slurm_conf` / `slurmdbd_conf` | `{}` | Extra `slurm.conf` / `slurmdbd.conf` keys (operator-owned keys such as `SlurmctldHost`, `NodeName`, `PartitionName` are refused) |
+| `slurm_conf` | `{}` | Extra `slurm.conf` keys, merged key by key over the ones GCO sets (`BASE_SLURM_CONF` and `GPU_SLURM_CONF` in `gco/slurm_config.py`, such as `SelectType` and `MinJobAge`). Slurm reads parameter names case-insensitively, so operator-owned keys such as `SlurmctldHost`, `NodeName`, `PartitionName` are refused in any letter case, a key GCO sets must keep GCO's spelling, and two spellings of one key are refused |
+| `slurmdbd_conf` | the seven `Purge*After` periods | Extra `slurmdbd.conf` keys, merged over the [purge defaults](#accounting); `"never"` leaves a purge key out. Operator-owned keys such as `StorageHost` are refused in any letter case, a purge key must keep its spelling, and two spellings of one key are refused |
 | `partitions.<name>` | `cpu`, `gpu`, `gpu-efa` (disabled) | Merged over the shipped partitions; see below |
 
 Per partition:
@@ -290,6 +321,10 @@ Per partition:
 - **Deploying while jobs run** is safe: KEDA owns each autoscaled NodeSet's replica count after install, and the helm installer applies the live count on every upgrade (`autoscaled_replicas` in `charts.yaml`), so a deploy neither scales workers in nor conflicts with the autoscaler.
   A partition with autoscaling off keeps `min_nodes` as its size and a changed `min_nodes` applies on the next deploy.
 - **Backups:** list `s3://<regional-shared-bucket>/slurm/accounting-backups/<cluster>/`; restore by piping a dump into `mariadb` on the `slinky-slurm-mariadb` pod with the password from its Secret.
+- **Growing a volume:** Kubernetes does not let a StatefulSet's `volumeClaimTemplates` change, so neither `controller.state_storage_size` nor `accounting.storage_size` can grow a claim that exists.
+  Patch the claim instead, which the `gco-slurm-gp3` class allows, for example `kubectl patch pvc data-slinky-slurm-mariadb-0 -n gco-jobs -p '{"spec":{"resources":{"requests":{"storage":"40Gi"}}}}'`, or `statesave-slinky-slurm-controller-0` for the controller's state.
+  A claim can only grow.
+  Leave both keys as they are: the database key must match its StatefulSet's claim template for a deploy to pass, and either key sizes only a claim created later.
 - **Disable:** set `helm.slurm.enabled: false` (or redeploy without `--enable slurm`); the installer deletes the Slinky custom resources before uninstalling, and the applier prunes every gated object, including the accounting database and its volume.
 - **Upgrades:** the chart and image pins live in `charts.yaml`; `SLURM_IMAGE_TAG` and `SLURM_API_VERSION` in `gco/slurm_config.py` name the Slurm image tag and the slurmrestd OpenAPI plugin version every GCO surface addresses, and move together with the Slurm release.
   CI holds them in lockstep: the unit suite binds every `charts.yaml` image tag to `SLURM_IMAGE_TAG`, and `validate_helm_charts.py` checks that the example job, the live-validation probe and the API doc repeat `SLURM_API_VERSION` (offline) and that the pinned slurmrestd image actually serves it (`slurmrestd -d list`, online).

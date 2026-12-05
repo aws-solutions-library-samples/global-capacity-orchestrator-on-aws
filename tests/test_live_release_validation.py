@@ -4596,6 +4596,220 @@ class TestFinalInventoryReconciliation:
         ctx.persist.assert_called_once()
 
 
+class TestFinalInventoryEcrLifecyclePolicies:
+    """final-inventory, with the real ECR strips and comparison, accepts the default
+    lifecycle policy the run's deploys put on a baselined mirror repository that had
+    none, reports it, and still fails a run that left any other policy there."""
+
+    #: A baselined mirror repository (identity fields left out; they compare as any other).
+    _MIRROR = {
+        "name": "gco-live/dockerhub/volcanosh/vc-scheduler",
+        "created_at": "2026-07-01T00:00:00+00:00",
+        "tag_mutability": "MUTABLE",
+        "lifecycle_policy": None,
+        "tags": {},
+        "images": [{"digest": "sha256:list", "tags": ["v1.15.2"]}],
+    }
+
+    def _final_inventory(self, final_policy: Any) -> SimpleNamespace:
+        ctx = _context(state={"enabled_regions": ["us-east-1"]})
+        ctx.settings.protected_stack_names = ("CDKToolkit",)
+        ctx.checkpoint.baseline = {
+            "protected_stacks": {},
+            "ecr_regions": ["us-east-1"],
+            "ecr_repositories": {"us-east-1": [json.loads(json.dumps(self._MIRROR))]},
+        }
+        final_capture = {
+            "protected_stacks": {},
+            "ecr_regions": ["us-east-1"],
+            "ecr_repositories": {
+                "us-east-1": [
+                    {**json.loads(json.dumps(self._MIRROR)), "lifecycle_policy": final_policy}
+                ]
+            },
+        }
+        project_inventory = {"cloudformation_stacks": {}, "regional": {}, "global_accelerators": []}
+        with (
+            patch_live_validation_helper(
+                "_verify_target_stack_absence",
+                return_value={"all_absent": True, "absent": [], "residual": []},
+            ),
+            patch_live_validation_helper(
+                "_verify_transaction_search_restored",
+                return_value={"regions": {}, "differences": []},
+            ),
+            patch_live_validation_helper("capture_baseline", return_value=final_capture),
+            patch_live_validation_helper(
+                "collect_project_resources", return_value=project_inventory
+            ),
+            patch_live_validation_helper("_strip_baseline_ecr", return_value=project_inventory),
+            patch_live_validation_helper(
+                "_strip_expected_pending_kms", return_value=(project_inventory, [])
+            ),
+            patch.object(
+                actions_final_inventory,
+                "_strip_accepted_efs_automatic_backup_recovery_points",
+                return_value=(project_inventory, []),
+            ),
+            patch_live_validation_helper("project_resources_are_absent", return_value=True),
+        ):
+            actions_final_inventory.action_final_inventory(ctx)
+        return ctx
+
+    def test_the_default_policy_the_run_put_is_accepted_and_reported(self) -> None:
+        from gco.ecr_lifecycle_policy import lifecycle_policy
+
+        ctx = self._final_inventory(lifecycle_policy())
+
+        result = ctx.report.final_inventory
+        assert result["baseline_differences"] == []
+        assert result["accepted_ecr_lifecycle_policies"] == [
+            {"region": "us-east-1", "repository": self._MIRROR["name"]}
+        ]
+        assert (
+            result["protected_and_ecr_inventory"]["ecr_repositories"]["us-east-1"][0][
+                "lifecycle_policy"
+            ]
+            == lifecycle_policy()
+        )
+
+    def test_another_policy_still_fails_the_run(self) -> None:
+        with pytest.raises(RuntimeError, match="Protected stack/ECR baseline changed"):
+            self._final_inventory({"rules": []})
+
+
+class TestFinalInventoryExecutionLogGroups:
+    """final-inventory looks for what remains of the run's REST APIs' execution-log groups.
+
+    ``API-Gateway-Execution-Logs_<api id>/<stage>`` holds no project name and
+    carries no tags, so before the scan was given the run's own API ids the
+    inventory passed whether those groups were gone or not.
+    """
+
+    _OWNED = "API-Gateway-Execution-Logs_a1b2c3d4e5/"
+
+    @staticmethod
+    def _record(
+        region: str,
+        name: str,
+        resource_type: str = "AWS::ApiGateway::RestApi",
+        physical_id: str = "a1b2c3d4e5",
+    ) -> dict[str, Any]:
+        return {
+            "region": region,
+            "name": name,
+            "source_resource_type": resource_type,
+            "source_physical_id": physical_id,
+        }
+
+    @staticmethod
+    def _validated(ctx: Any, record: dict[str, Any]) -> tuple[str, str]:
+        return str(record["region"]), str(record["name"])
+
+    def test_the_prefixes_are_those_of_every_checkpointed_rest_api(self) -> None:
+        records = [
+            self._record("us-east-1", f"{self._OWNED}prod"),
+            self._record("us-east-1", f"{self._OWNED}dev"),
+            self._record(
+                "us-west-2", "API-Gateway-Execution-Logs_f6e5d4c3b2/prod", physical_id="f6e5d4c3b2"
+            ),
+            self._record(
+                "us-east-1",
+                "/aws/lambda/gco-live-worker",
+                "AWS::Lambda::Function",
+                "gco-live-worker",
+            ),
+        ]
+        validate = MagicMock(side_effect=self._validated)
+        with patch_live_validation_helper("_validated_owned_log_group_identity", validate):
+            prefixes = actions_final_inventory._run_owned_log_group_prefixes(
+                _context(state={"owned_log_groups": records})
+            )
+            assert actions_final_inventory._run_owned_log_group_prefixes(_context()) == {}
+
+        assert prefixes == {
+            "us-east-1": [self._OWNED],
+            "us-west-2": ["API-Gateway-Execution-Logs_f6e5d4c3b2/"],
+        }
+        # Each REST API record is validated again; the others are not this scan's.
+        assert [call.args[1]["name"] for call in validate.call_args_list] == [
+            record["name"] for record in records[:3]
+        ]
+
+    def test_malformed_or_invalid_records_fail_closed(self) -> None:
+        prefixes = actions_final_inventory._run_owned_log_group_prefixes
+        with pytest.raises(RuntimeError, match="owned_log_groups must be a list"):
+            prefixes(_context(state={"owned_log_groups": {}}))
+        with pytest.raises(RuntimeError, match="must contain objects"):
+            prefixes(_context(state={"owned_log_groups": ["not-a-record"]}))
+        with (
+            patch_live_validation_helper(
+                "_validated_owned_log_group_identity",
+                side_effect=RuntimeError("Log-group checkpoint authority is invalid"),
+            ),
+            pytest.raises(RuntimeError, match="authority is invalid"),
+        ):
+            prefixes(_context(state={"owned_log_groups": [self._record("us-east-1", "x")]}))
+
+    def _final_inventory(self, remaining: list[str]) -> tuple[Any, MagicMock]:
+        from scripts.live_release_validation.inventory._shared import (
+            _PROJECT_RESOURCE_CATEGORIES,
+            _PROJECT_RESOURCE_SCANNERS,
+        )
+
+        ctx = _context(
+            state={
+                "enabled_regions": ["us-east-1"],
+                "owned_log_groups": [self._record("us-east-1", f"{self._OWNED}prod")],
+            }
+        )
+        ctx.settings.protected_stack_names = ("CDKToolkit",)
+        inventory = {
+            "coverage": {
+                "complete": True,
+                "required_scanners": list(_PROJECT_RESOURCE_SCANNERS),
+                "completed_scanners": list(_PROJECT_RESOURCE_SCANNERS),
+                "resource_categories": list(_PROJECT_RESOURCE_CATEGORIES),
+            },
+            "cloudformation_stacks": {},
+            "regional": ({"us-east-1": {"cloudwatch_log_groups": remaining}} if remaining else {}),
+            "global_accelerators": [],
+        }
+        collect = MagicMock(return_value=inventory)
+        with (
+            patch_live_validation_helper(
+                "_verify_target_stack_absence",
+                return_value={"all_absent": True, "absent": [], "residual": []},
+            ),
+            patch_live_validation_helper(
+                "_verify_transaction_search_restored",
+                return_value={"regions": {}, "differences": []},
+            ),
+            patch_live_validation_helper("capture_baseline", return_value=ctx.checkpoint.baseline),
+            patch_live_validation_helper("compare_baseline", return_value=[]),
+            patch_live_validation_helper("collect_project_resources", collect),
+            patch_live_validation_helper(
+                "_validated_owned_log_group_identity", side_effect=self._validated
+            ),
+        ):
+            actions_final_inventory.action_final_inventory(ctx)
+        return ctx, collect
+
+    def test_the_scan_is_given_the_run_owned_prefixes_and_passes_once_they_are_gone(
+        self,
+    ) -> None:
+        ctx, collect = self._final_inventory([])
+
+        assert collect.call_args.kwargs["run_owned_log_group_prefixes"] == {
+            "us-east-1": [self._OWNED]
+        }
+        assert ctx.report.final_inventory["summary"]["cloudwatch_log_groups"] == 0
+
+    def test_a_remaining_group_of_a_run_owned_api_fails_the_inventory(self) -> None:
+        with pytest.raises(RuntimeError, match=f"Project resources remain.*{self._OWNED}prod"):
+            self._final_inventory([f"{self._OWNED}prod"])
+
+
 class TestCheckpointPersistence:
     def test_checkpoint_round_trip_preserves_object_state(self, tmp_path: Path) -> None:
         from scripts.live_release_validation import models
@@ -5156,7 +5370,7 @@ class TestLocalOnlyRuntime:
             "sglang",
             "triton",
         ]
-        assert identity["contract_version"] == 6
+        assert identity["contract_version"] == 7
         assert identity["runtimes"][0]["image"].endswith("b" * 64)
         assert identity["runtimes"][0]["model"] == {
             "id": "publisher/qwen3-vllm-model",
@@ -5399,6 +5613,8 @@ class TestSmokeManifestSupplyChain:
                 "hyperpod",
                 "nitro-sandbox",
                 "keep-warm",
+                "pod-terminations-oom",
+                "pod-terminations-evict",
             )
         }
         assert {path.name for path in probes} == {

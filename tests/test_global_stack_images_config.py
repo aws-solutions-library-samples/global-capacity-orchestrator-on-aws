@@ -6,7 +6,9 @@ replication rule materialises every deployment region as a destination, and the
 `gco/*` repo prefix is enforced. The deprecated `removal_policy`,
 `empty_on_delete` and `lifecycle` keys are not read, and `replication.enabled`
 is read strictly (`"true"` enables; `"false"`, other strings, numbers and
-`null` fail instead of reading by truthiness).
+`null` fail instead of reading by truthiness). `replication_destination_regions`,
+which the global stack's rule and the regional stacks' repository creation
+templates both read, leaves the global Region out of either destination form.
 
 Covers the defaults, explicit pass-through, and validation rules for
 the ``images`` cdk.json block, whose only live setting is
@@ -24,7 +26,7 @@ import re
 import pytest
 
 from gco.config.config_loader import ConfigValidationError
-from gco.stacks.global_stack import _parse_images_config
+from gco.stacks.global_stack import _parse_images_config, replication_destination_regions
 
 
 class TestImagesConfigDefaults:
@@ -122,3 +124,27 @@ class TestImagesReplicationFlag:
     def test_other_types_fail(self, value):
         with pytest.raises(ConfigValidationError, match=r"\(a JSON boolean\), got "):
             _parse_images_config({"replication": {"enabled": value}})
+
+
+class TestReplicationDestinationRegions:
+    """The Regions the rule copies to, which the global and regional stacks both read."""
+
+    REGIONAL = ("us-east-1", "us-east-2", "eu-west-1")
+
+    def test_all_deployed_regions_is_the_regional_list_without_the_source(self):
+        assert replication_destination_regions(
+            "all_deployed_regions", regional_regions=self.REGIONAL, source_region="us-east-2"
+        ) == ["us-east-1", "eu-west-1"]
+
+    def test_an_explicit_list_names_the_regions_itself_without_the_source(self):
+        assert replication_destination_regions(
+            ["ap-south-1", "us-east-2"], regional_regions=self.REGIONAL, source_region="us-east-2"
+        ) == ["ap-south-1"]
+
+    def test_a_single_region_deployment_replicates_nowhere(self):
+        assert (
+            replication_destination_regions(
+                "all_deployed_regions", regional_regions=["us-east-1"], source_region="us-east-1"
+            )
+            == []
+        )

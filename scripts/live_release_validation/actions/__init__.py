@@ -34,6 +34,7 @@ from .keep_warm import action_keep_warm
 from .network_posture import action_network_posture
 from .opencost import action_opencost
 from .platform_workloads import action_platform_workloads
+from .pod_terminations import action_pod_terminations
 from .policy import action_policy
 from .preflight import action_preflight
 from .sandboxes import action_sandboxes
@@ -57,6 +58,7 @@ __all__ = [
     "action_network_posture",
     "action_opencost",
     "action_platform_workloads",
+    "action_pod_terminations",
     "action_policy",
     "action_preflight",
     "action_sandboxes",

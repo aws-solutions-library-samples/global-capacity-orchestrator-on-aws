@@ -1724,8 +1724,53 @@ class TestListJobs:
 
         assert len(jobs) == 1
         processor_with_mocks.batch_v1.list_namespaced_job.assert_called_once_with(
-            namespace="default", _request_timeout=30
+            namespace="default", _request_timeout=30, limit=500
         )
+
+    @pytest.mark.asyncio
+    async def test_list_jobs_reads_each_namespace_a_page_at_a_time(self, processor_with_mocks):
+        """Each namespace is read in pages; a page that fails drops only that namespace."""
+        from types import SimpleNamespace
+
+        def page(jobs, token=None):
+            return SimpleNamespace(items=jobs, metadata=SimpleNamespace(_continue=token))
+
+        pages = {
+            "default": [
+                page([self._create_mock_job("a", "default", active=1)], "t1"),
+                page(
+                    [
+                        self._create_mock_job("b", "default", succeeded=1),
+                        self._create_mock_job("c", "default", active=1),
+                    ]
+                ),
+            ],
+            "gco-jobs": [
+                page([self._create_mock_job("d", "gco-jobs", active=1)], "t2"),
+                ApiException(status=410, reason="Gone"),
+            ],
+        }
+        calls = []
+
+        def list_jobs(*, namespace, **kwargs):
+            calls.append((namespace, kwargs.get("_continue"), kwargs["limit"]))
+            answer = pages[namespace].pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        processor_with_mocks.allowed_namespaces = ["default", "gco-jobs"]
+        processor_with_mocks.batch_v1.list_namespaced_job = MagicMock(side_effect=list_jobs)
+
+        jobs = await processor_with_mocks.list_jobs(status_filter="running")
+
+        assert [job["metadata"]["name"] for job in jobs] == ["a", "c"]
+        assert calls == [
+            ("default", None, 500),
+            ("default", "t1", 500),
+            ("gco-jobs", None, 500),
+            ("gco-jobs", "t2", 500),
+        ]
 
     @pytest.mark.asyncio
     async def test_list_jobs_disallowed_namespace(self, processor_with_mocks):

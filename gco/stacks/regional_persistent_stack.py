@@ -30,16 +30,17 @@ from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 from gco.config.config_loader import ConfigLoader
+from gco.stacks.bucket_lifecycle import (
+    abort_incomplete_uploads_rule,
+    access_logs_lifecycle_rules,
+    expire_noncurrent_versions_rule,
+)
 from gco.stacks.constants import regional_persistent_ssm_parameter_prefix
 
 #: Days S3 keeps an object version after it was overwritten or deleted. The
 #: bucket is versioned so an accidental overwrite of staged data can be undone;
 #: this bounds what the old versions cost.
 NONCURRENT_VERSION_RETENTION_DAYS = 30
-
-#: Days after which S3 aborts a multipart upload that never completed, such as
-#: one a ``gco storage sync`` interrupted. Its parts are billed until then.
-INCOMPLETE_UPLOAD_RETENTION_DAYS = 7
 
 
 def regional_persistent_stack_name(project_name: str, region: str) -> str:
@@ -56,24 +57,16 @@ def persistent_bucket_lifecycle_rules(expiration_days: int | None) -> list[s3.Li
     """The bucket's lifecycle rules for ``regional_persistent_bucket.expiration_days``.
 
     Always: abort incomplete multipart uploads after
-    :data:`INCOMPLETE_UPLOAD_RETENTION_DAYS`, and expire noncurrent versions after
-    :data:`NONCURRENT_VERSION_RETENTION_DAYS` together with the delete markers
-    left once a key has no versions. With ``expiration_days`` set, current
-    objects also expire that many days after they were written; S3 then keeps
-    the expired version as a noncurrent one for the noncurrent retention.
+    :data:`gco.stacks.bucket_lifecycle.INCOMPLETE_UPLOAD_RETENTION_DAYS`, and
+    expire noncurrent versions after :data:`NONCURRENT_VERSION_RETENTION_DAYS`
+    together with the delete markers left once a key has no versions. With
+    ``expiration_days`` set, current objects also expire that many days after
+    they were written; S3 then keeps the expired version as a noncurrent one for
+    the noncurrent retention.
     """
     rules = [
-        s3.LifecycleRule(
-            id="AbortIncompleteUploads",
-            enabled=True,
-            abort_incomplete_multipart_upload_after=Duration.days(INCOMPLETE_UPLOAD_RETENTION_DAYS),
-        ),
-        s3.LifecycleRule(
-            id="ExpireNoncurrentVersions",
-            enabled=True,
-            noncurrent_version_expiration=Duration.days(NONCURRENT_VERSION_RETENTION_DAYS),
-            expired_object_delete_marker=True,
-        ),
+        abort_incomplete_uploads_rule(),
+        expire_noncurrent_versions_rule(NONCURRENT_VERSION_RETENTION_DAYS),
     ]
     if expiration_days is not None:
         rules.append(
@@ -132,13 +125,7 @@ class GCORegionalPersistentStack(Stack):
             versioned=True,
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    id="ExpireAccessLogs",
-                    enabled=True,
-                    expiration=Duration.days(access_logs_retention_days),
-                )
-            ],
+            lifecycle_rules=access_logs_lifecycle_rules(access_logs_retention_days),
         )
 
         # No ``bucket_name``: CloudFormation generates it, so a destroy and

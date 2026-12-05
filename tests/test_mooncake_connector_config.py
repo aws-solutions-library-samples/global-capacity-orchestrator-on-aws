@@ -56,7 +56,7 @@ def test_connector_config_is_json_with_role_appropriate_kv_role(
     """
     mode, role = pair
 
-    rendered = build_kv_transfer_config({"mode": mode}, role)
+    rendered = build_kv_transfer_config({"mode": mode}, role, endpoint_name="chat")
 
     parsed = json.loads(rendered)
     assert isinstance(parsed, dict)

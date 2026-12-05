@@ -78,9 +78,20 @@ from gco.services.inference_monitor_base import (
     ResourceCleanupResult,
 )
 from gco.services.inference_monitor_canary import CanaryMixin
-from gco.services.inference_monitor_cleanup import CleanupMixin
+from gco.services.inference_monitor_cleanup import (
+    MODEL_CACHE_CLEANUP_COMPONENT,
+    MODEL_CACHE_CLEANUP_COMPONENT_LABEL,
+    MODEL_CACHE_CLEANUP_DEADLINE_SECONDS,
+    MODEL_CACHE_CLEANUP_GIVE_UP_SECONDS,
+    MODEL_CACHE_CLEANUP_JOB_SUFFIX,
+    CleanupMixin,
+    ModelCacheCleanup,
+    model_cache_cleanup_job_name,
+)
 from gco.services.inference_monitor_deployments import (
     AWS_CLI_IMAGE,
+    MODEL_CACHE_CLAIM,
+    MODEL_CACHE_MOUNT_DIR,
     _rolled_out_ready_replicas,
     _vllm_args_name_model,
 )
@@ -94,7 +105,6 @@ from gco.services.inference_monitor_mooncake import (
     RegionalScopeResolution,
     RegionServicesResolution,
     RoleStatusReport,
-    _regional_shared_ssm_parameter_prefix,
 )
 from gco.services.inference_monitor_mooncake_config import (
     EFA_NODE_SELECTOR_KEY,
@@ -140,6 +150,11 @@ from gco.services.inference_monitor_pd_proxy import (
 from gco.services.inference_monitor_services import (
     INFERENCE_POD_SELECTOR,
     _inference_service_selector,
+)
+from gco.services.inference_monitor_status import (
+    MODEL_CACHE_CLEANUP_FAILED,
+    MODEL_CACHE_CLEANUP_STATUS,
+    MODEL_CACHE_CLEANUP_SUCCEEDED,
 )
 from gco.services.inference_monitor_tls import (
     ENDPOINT_TLS_MOUNT_DIR,
@@ -207,6 +222,16 @@ __all__ = [
     "LEASE_DURATION_INTERVALS",
     "MAX_BOOTSTRAP_PORT",
     "MIN_BOOTSTRAP_PORT",
+    "MODEL_CACHE_CLAIM",
+    "MODEL_CACHE_CLEANUP_COMPONENT",
+    "MODEL_CACHE_CLEANUP_COMPONENT_LABEL",
+    "MODEL_CACHE_CLEANUP_DEADLINE_SECONDS",
+    "MODEL_CACHE_CLEANUP_FAILED",
+    "MODEL_CACHE_CLEANUP_GIVE_UP_SECONDS",
+    "MODEL_CACHE_CLEANUP_JOB_SUFFIX",
+    "MODEL_CACHE_CLEANUP_STATUS",
+    "MODEL_CACHE_CLEANUP_SUCCEEDED",
+    "MODEL_CACHE_MOUNT_DIR",
     "MODEL_POD_TERMINATION_GRACE_SECONDS",
     "MOONCAKE_BOOTSTRAP_BASE_PORT",
     "MOONCAKE_CONFIG_DIGEST_ANNOTATION",
@@ -235,6 +260,7 @@ __all__ = [
     "ForeignEndpointResourceError",
     "InferenceMonitor",
     "MasterReadinessGate",
+    "ModelCacheCleanup",
     "NetworkPolicyApplyError",
     "ReconcileAuthority",
     "ReconcileFencedError",
@@ -247,7 +273,6 @@ __all__ = [
     "_merge_skip_containers",
     "_model_server_port",
     "_pd_proxy_health_probe",
-    "_regional_shared_ssm_parameter_prefix",
     "_released_tls_proxy_digests",
     "_resolved_mooncake_transfer",
     "_service_publishes_only_tls",
@@ -258,6 +283,7 @@ __all__ = [
     "build_kv_transfer_config",
     "create_inference_monitor_from_env",
     "main",
+    "model_cache_cleanup_job_name",
     "mooncake_config_digest",
     "render_mooncake_config",
 ]
@@ -1040,7 +1066,16 @@ class InferenceMonitor(CleanupMixin, CanaryMixin, MooncakeMixin):
             spec,
             expected_lifecycle_id=lifecycle_id,
         )
-        state, written = self._record_cleanup_observation(endpoint, cleanup)
+        # The model cache goes once nothing of the endpoint can write to it,
+        # and its cleanup Job counts as an object the endpoint owns.
+        model_cache = self._remove_model_cache(
+            endpoint, namespace, spec, objects_absent=cleanup.complete
+        )
+        state, written = self._record_cleanup_observation(
+            endpoint,
+            self._merge_cleanup_results(cleanup, model_cache.cleanup),
+            model_cache_cleanup=model_cache.outcome,
+        )
         return {
             "action": "delete",
             "endpoint": name,

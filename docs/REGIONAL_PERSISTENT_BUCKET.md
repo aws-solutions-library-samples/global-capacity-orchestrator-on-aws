@@ -42,7 +42,10 @@ global one.
 
 The bucket is versioned, encrypted with its own customer-managed KMS key,
 blocks public access, refuses requests without TLS, and logs requests to an
-access-logs bucket in the same stack.
+access-logs bucket in the same stack. That bucket expires logs after
+`s3_access_logs.retention_days` (default 90), deletes each expired log's
+noncurrent version one day later, and aborts multipart uploads that have not
+completed after 7 days.
 
 ## Turning it on
 

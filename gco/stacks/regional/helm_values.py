@@ -22,7 +22,7 @@ from typing import Any
 import yaml
 
 from gco.argocd_config import argocd_chart_values
-from gco.config.config_loader import read_block_flag
+from gco.config.config_loader import prometheus_retention_size, read_block_flag
 from gco.slurm_config import SLURM_CLUSTER_CHART_NAME, slurm_chart_values
 from gco.stacks.regional.base import RegionalStackBase
 from gco.stacks.regional.eks_addons import EksAddonsMixin
@@ -501,7 +501,8 @@ class HelmValuesMixin(RegionalStackBase):
           ``<mirror_registry>/volcanosh/vc-*``.
         - ``kube-prometheus-stack``: inject the ``cdk.json``-derived dynamic
           values (Grafana/Prometheus/Alertmanager persistence sizes, Prometheus
-          retention, the gp3 ``storageClassName``, the GPU/Neuron/EFA
+          retention and the size limit derived from its volume, the gp3
+          ``storageClassName``, the GPU/Neuron/EFA
           node-exporter tolerations, and Grafana's TLS sidecar built from the
           manifest-processor image) over the static hardening values in
           ``charts.yaml`` when ``cluster_observability.enabled`` is true.
@@ -694,7 +695,13 @@ class HelmValuesMixin(RegionalStackBase):
     def _observability_chart_values(self) -> dict[str, Any]:
         """Build the kube-prometheus-stack value overrides from cdk.json.
 
-        Sizes/retention come from ``cluster_observability`` in ``cdk.json``; the
+        Sizes/retention come from ``cluster_observability`` in ``cdk.json``.
+        Prometheus also gets a size limit, ``retentionSize``, of 80% of its
+        volume (:func:`gco.config.config_loader.prometheus_retention_size`):
+        with only the time limit, a large cluster filled the volume before
+        ``retention`` passed and Prometheus then failed its writes. Both
+        limits apply, and whichever is reached first deletes the oldest
+        blocks, so more history needs a larger ``persistence_size``. The
         gp3 ``storageClassName`` is the shared ``_OBSERVABILITY_STORAGE_CLASS``
         (also the name of the gated StorageClass manifest), and the
         node-exporter tolerations reuse the shared accelerator-node tolerations
@@ -737,6 +744,9 @@ class HelmValuesMixin(RegionalStackBase):
                     "prometheusSpec": {
                         "affinity": _LARGE_MEMORY_NODE_AFFINITY,
                         "retention": obs["prometheus"]["retention"],
+                        "retentionSize": prometheus_retention_size(
+                            obs["prometheus"]["persistence_size"]
+                        ),
                         "storageSpec": {
                             "volumeClaimTemplate": {
                                 "spec": {

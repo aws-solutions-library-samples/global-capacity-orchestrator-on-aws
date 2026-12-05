@@ -814,6 +814,78 @@ def _print_keep_warm_idle(job: JobInfo) -> None:
     print(f"  Closed idle time: {summary.get('idle_seconds', 0)} s{open_note}")
 
 
+def _container_ending(record: dict[str, Any]) -> str:
+    """How a recorded pod's containers ended, as one short cell.
+
+    The first container that exited non-zero (or was killed by a signal)
+    speaks for the pod; else the first container. ``OOMKilled (137)``,
+    ``Error (1)``, ``running`` for one deleted before it exited.
+    """
+    containers = [c for c in record.get("containers") or [] if isinstance(c, dict)]
+    failing = [
+        c
+        for c in containers
+        if c.get("state") == "terminated" and (c.get("exitCode") or c.get("signal"))
+    ]
+    container = (failing or containers or [{}])[0]
+    state = container.get("state")
+    if state == "terminated":
+        exit_code = container.get("exitCode")
+        reason = container.get("reason") or "exited"
+        return f"{reason} ({exit_code})" if exit_code is not None else str(reason)
+    if state == "waiting":
+        return f"waiting: {container.get('reason') or '?'}"
+    return str(state or "-")
+
+
+def _print_pod_terminations(summary: dict[str, Any] | None) -> None:
+    """Print how each recorded pod ended: the records the health monitor keeps on the Job.
+
+    One row per pod that did not simply succeed, oldest first, with the EC2
+    instance it ran on (or the node name when the name is not an instance),
+    the instance type, the pod phase, how its containers ended and when. A
+    disruption and a pod-level reason (``Evicted``, ``DeadlineExceeded``)
+    follow as notes, then how many records the Job could not keep.
+    """
+    records = [r for r in (summary or {}).get("pods") or [] if isinstance(r, dict)]
+    omitted = (summary or {}).get("omitted") or 0
+    if not records and not omitted:
+        return
+    print("\n  How pods ended (kept on the Job)")
+    print("  " + "-" * 126)
+    print(
+        "  POD                                 INSTANCE             TYPE          "
+        "PHASE      CONTAINERS              ENDED"
+    )
+    print("  " + "-" * 126)
+    notes: list[str] = []
+    for record in records:
+        name = str(record.get("name") or "-")
+        instance = str(record.get("instance_id") or record.get("node") or "-")[:20]
+        instance_type = str(record.get("instance_type") or "-")[:13]
+        phase = str(record.get("phase") or "-")[:10]
+        ended = str(record.get("ended_at") or "-")
+        print(
+            f"  {name[:35]:<35} {instance:<20} {instance_type:<13} {phase:<10} "
+            f"{_container_ending(record)[:23]:<23} {ended}"
+        )
+        disruption = record.get("disruption_target")
+        if isinstance(disruption, dict):
+            notes.append(
+                f"{name}: disrupted, {disruption.get('reason') or 'no reason'}"
+                f" ({disruption.get('message') or 'no message'})"
+            )
+        if record.get("reason"):
+            notes.append(f"{name}: {record['reason']} ({record.get('message') or 'no message'})")
+    for note in notes:
+        print(f"  ⚠ {note}")
+    if omitted:
+        print(
+            f"  {omitted} earlier pod(s) are not listed: the Job keeps the records of the "
+            "pods that ended last, up to 100 and 64 KiB."
+        )
+
+
 def _print_unscheduled_pods(job: JobInfo) -> None:
     """Print the pods that have no node yet, and why Kubernetes says so.
 
@@ -853,6 +925,12 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
     have no node yet are listed with the scheduler's own reason, so a Job that
     is waiting on capacity is distinguishable from one that is training.
 
+    Each pod that ended other than by succeeding is listed with how it ended:
+    its phase, the EC2 instance and instance type it ran on, its containers'
+    reason and exit code (OOMKilled (137), Error (1)), and any disruption
+    (EvictionByEvictionAPI for a drain). The health monitor keeps this on the
+    Job, so it is there after the pods, their nodes and their events are gone.
+
     \b
     Examples:
         gco jobs get my-job --region us-east-1
@@ -869,6 +947,7 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
                 _print_job_placement(job)
                 _print_unscheduled_pods(job)
                 _print_keep_warm_idle(job)
+                _print_pod_terminations(job.pod_terminations)
         else:
             raise GCOError(f"Job {job_name} not found")
     except GCOError:
@@ -1071,6 +1150,11 @@ def get_job_pods(config: Any, job_name: Any, namespace: Any, region: Any) -> Non
     Shows all pods created by the job with their status, node placement,
     the instance type each node is, and container information.
 
+    Then, from the record the health monitor keeps on the Job, how each pod
+    that did not simply succeed ended, including pods that no longer exist:
+    the EC2 instance it ran on, its containers' reason and exit code, and
+    any disruption. A Job whose pods went with their nodes still answers.
+
     \b
     Examples:
         gco jobs pods my-job -r us-east-1
@@ -1084,8 +1168,10 @@ def get_job_pods(config: Any, job_name: Any, namespace: Any, region: Any) -> Non
 
         if config.output_format == "table":
             pods = result.get("pods", [])
+            terminations = result.get("pod_terminations")
             if not pods:
                 formatter.print_info("No pods found for this job")
+                _print_pod_terminations(terminations if isinstance(terminations, dict) else None)
                 return
 
             print(f"\n  Pods for {job_name} ({result.get('count', 0)} total)")
@@ -1122,6 +1208,7 @@ def get_job_pods(config: Any, job_name: Any, namespace: Any, region: Any) -> Non
                     )
             for line in disruptions:
                 formatter.print_warning(f"Being disrupted: {line}")
+            _print_pod_terminations(terminations if isinstance(terminations, dict) else None)
         else:
             formatter.print(result)
 

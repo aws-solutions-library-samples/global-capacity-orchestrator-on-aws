@@ -6,7 +6,12 @@ tag; log groups only when the name derives from a checkpointed stack resource
 with a stable observed generation and both authority tags (a SageMaker HyperPod
 cluster's `/aws/sagemaker/Clusters/<name>/<id>` group through the cluster's
 live `DescribeCluster` identity, or the surviving group itself once a rollback
-has removed the cluster), the stack's resources read only once an in-flight
+has removed the cluster; an API Gateway REST API stage's
+`API-Gateway-Execution-Logs_<api id>/<stage>` group through those of the stack's
+stage resources that `GetStages` lists on the API, followed from the checkpoint
+through the tag-conditioned cleanup, a late write's adoption and a resumed
+cleanup's `deleted_after_teardown`, with another API's group never touched),
+the stack's resources read only once an in-flight
 rollback has settled (the groups a rollback leaves behind are identifiable only
 from the terminal tombstones; a rollback that outlasts the 90-minute budget
 fails closed); KMS keys only as exact `AWS::KMS::Key` stack resources whose
@@ -52,11 +57,15 @@ from unittest.mock import MagicMock, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from gco.ecr_lifecycle_policy import lifecycle_policy
 from scripts.live_release_validation import constants
+from scripts.live_release_validation.cleanup import log_groups as cleanup_log_groups
+from scripts.live_release_validation.inventory import compare_baseline
 from scripts.live_release_validation.ownership import cleanup_role as ownership_cleanup_role
 from scripts.live_release_validation.ownership import dynamodb_streams as ownership_streams
 from scripts.live_release_validation.ownership import ecr as ownership_ecr
 from scripts.live_release_validation.ownership import efs_automatic_backups as ownership_efs
+from scripts.live_release_validation.ownership import execution_log_groups
 from scripts.live_release_validation.ownership import kms as ownership_kms
 from scripts.live_release_validation.ownership import log_groups as ownership_log_groups
 from scripts.live_release_validation.ownership import stacks as ownership_stacks
@@ -2526,6 +2535,33 @@ def _hyperpod_cluster(status: str = "InService") -> dict[str, str]:
     return {"ClusterName": _HYPERPOD_NAME, "ClusterArn": _HYPERPOD_ARN, "ClusterStatus": status}
 
 
+_REST_API_ID = "a1b2c3d4e5"
+_STAGE = "prod"
+_EXECUTION_LOG_GROUP = f"API-Gateway-Execution-Logs_{_REST_API_ID}/{_STAGE}"
+#: Another account resident's API, whose execution-log group the run never owns.
+_FOREIGN_EXECUTION_LOG_GROUP = "API-Gateway-Execution-Logs_ffffffffff/prod"
+
+
+def _stage_identity(
+    stage: str = _STAGE, status: str = "ACTIVE", rest_api_id: str = _REST_API_ID
+) -> dict[str, str]:
+    """The checkpointed identity of one stage of the fixture REST API."""
+    return {"rest_api_id": rest_api_id, "stage_name": stage, "status": status}
+
+
+def _execution_log_record(**overrides: Any) -> dict[str, Any]:
+    """A checkpointed execution-log group of the fixture REST API's stage."""
+    record = _log_group_record(
+        name=_EXECUTION_LOG_GROUP,
+        source_resource_type="AWS::ApiGateway::RestApi",
+        source_logical_id="GCOGlobalApi",
+        source_physical_id=_REST_API_ID,
+        source_service_identity=_stage_identity(),
+    )
+    record.update(overrides)
+    return record
+
+
 class TestDerivedLogGroupNames:
     def test_each_source_type_derives_its_exact_group_names(self) -> None:
         derive = ownership_log_groups._derived_log_group_names
@@ -2555,6 +2591,117 @@ class TestDerivedLogGroupNames:
         # The ARN check is a fullmatch: ``$`` alone also matches before a final newline.
         derive = ownership_log_groups._derived_log_group_names
         assert derive("AWS::SageMaker::Cluster", f"{_HYPERPOD_ARN}\n", _hyperpod_identity()) == ()
+
+    def test_a_rest_api_group_needs_the_api_id_and_one_stage_identity(self) -> None:
+        """``API-Gateway-Execution-Logs_<api id>/<stage>`` carries the stage, which the id lacks."""
+        derive = ownership_log_groups._derived_log_group_names
+        api = "AWS::ApiGateway::RestApi"
+        assert derive(api, _REST_API_ID, _stage_identity()) == (_EXECUTION_LOG_GROUP,)
+        assert derive(api, _REST_API_ID, _stage_identity(status="DELETED")) == (
+            _EXECUTION_LOG_GROUP,
+        )
+        assert derive(api, _REST_API_ID, _stage_identity("dev_2-x")) == (
+            f"API-Gateway-Execution-Logs_{_REST_API_ID}/dev_2-x",
+        )
+        assert derive(api, _REST_API_ID) == ()
+        # An identity of another API, a malformed id or stage, never names a group.
+        assert derive(api, _REST_API_ID, _stage_identity(rest_api_id="ffffffffff")) == ()
+        for rest_api_id in ("A1B2C3D4E5", "a1/b2", "", f"{_REST_API_ID}\n"):
+            assert derive(api, rest_api_id, _stage_identity(rest_api_id=rest_api_id)) == ()
+        for stage in ("", "a/b", "x" * 129, f"{_STAGE}\n"):
+            assert derive(api, _REST_API_ID, _stage_identity(stage)) == ()
+        # The stage resource itself names no group; only its REST API does.
+        assert derive("AWS::ApiGateway::Stage", _STAGE, _stage_identity()) == ()
+
+
+class TestRestApiStageIdentities:
+    """``ownership/execution_log_groups.py``: which stages of a stack's REST API the run owns."""
+
+    def _ctx(self, *, error: ClientError | None = None, stages: list[Any] | None = None) -> Any:
+        ctx = _ctx()
+        apigateway = MagicMock(name="apigateway")
+        if error is not None:
+            apigateway.get_stages.side_effect = error
+        else:
+            apigateway.get_stages.return_value = {"item": stages}
+        _route(ctx, {"apigateway": apigateway})
+        ctx.apigateway = apigateway
+        return ctx
+
+    def test_a_stage_counts_only_when_api_gateway_lists_it_on_the_api(self) -> None:
+        ctx = self._ctx(stages=[{"stageName": _STAGE}, {"stageName": "manual"}, {}])
+        identities = execution_log_groups.rest_api_stage_identities(
+            ctx, _REGION, _REST_API_ID, ["v2", _STAGE, _STAGE], allow_deleted=False
+        )
+        # "v2" is a stage resource of the same stack on another API; "manual"
+        # is a stage of this API the stack never created.
+        assert identities == [_stage_identity()]
+        ctx.apigateway.get_stages.assert_called_once_with(restApiId=_REST_API_ID)
+        ctx.session.client.assert_called_once_with("apigateway", region_name=_REGION)
+
+        ctx = self._ctx(stages=None)
+        assert (
+            execution_log_groups.rest_api_stage_identities(
+                ctx, _REGION, _REST_API_ID, [_STAGE], allow_deleted=False
+            )
+            == []
+        )
+
+    def test_a_malformed_api_id_is_refused_before_any_call(self) -> None:
+        ctx = self._ctx(stages=[{"stageName": _STAGE}])
+        for rest_api_id in ("a1/b2", "", f"{_REST_API_ID}\n"):
+            with pytest.raises(RuntimeError, match="not an API Gateway id"):
+                execution_log_groups.rest_api_stage_identities(
+                    ctx, _REGION, rest_api_id, [_STAGE], allow_deleted=True
+                )
+        ctx.apigateway.get_stages.assert_not_called()
+
+    def test_a_deleted_api_names_tombstones_only_when_a_rollback_allows_it(self) -> None:
+        not_found = client_error("NotFoundException", operation="GetStages")
+        ctx = self._ctx(error=not_found)
+        with pytest.raises(ClientError):
+            execution_log_groups.rest_api_stage_identities(
+                ctx, _REGION, _REST_API_ID, [_STAGE], allow_deleted=False
+            )
+        assert execution_log_groups.rest_api_stage_identities(
+            ctx, _REGION, _REST_API_ID, ["v2", _STAGE], allow_deleted=True
+        ) == [_stage_identity(status="DELETED"), _stage_identity("v2", "DELETED")]
+
+        ctx = self._ctx(error=client_error("AccessDeniedException", operation="GetStages"))
+        with pytest.raises(ClientError):
+            execution_log_groups.rest_api_stage_identities(
+                ctx, _REGION, _REST_API_ID, [_STAGE], allow_deleted=True
+            )
+
+    def test_the_stack_stage_names_are_its_stage_resources_physical_ids(self) -> None:
+        resources = [
+            _resource("AWS::ApiGateway::Stage", "Stage", _STAGE),
+            _resource("AWS::ApiGateway::Stage", "Again", _STAGE, "UPDATE_COMPLETE"),
+            _resource("AWS::ApiGateway::Stage", "Deleted", "old", "DELETE_COMPLETE"),
+            _resource("AWS::ApiGateway::Stage", "Pending", "", "CREATE_COMPLETE"),
+            _resource("AWS::ApiGateway::RestApi", "Api", _REST_API_ID),
+            {"ResourceType": "AWS::ApiGateway::Stage", "PhysicalResourceId": "unknown-status"},
+        ]
+        settled = {"CREATE_COMPLETE", "UPDATE_COMPLETE"}
+        assert execution_log_groups.stack_stage_names(resources, settled) == [_STAGE]
+        assert execution_log_groups.stack_stage_names(resources, settled | {"DELETE_COMPLETE"}) == [
+            "old",
+            _STAGE,
+        ]
+
+    def test_only_the_exact_identity_shape_is_accepted(self) -> None:
+        exact = execution_log_groups.is_exact_stage_identity
+        assert exact(_stage_identity(), _REST_API_ID)
+        assert exact(_stage_identity(status="DELETED"), _REST_API_ID)
+        for identity in (
+            None,
+            "prod",
+            _stage_identity(status="AVAILABLE"),
+            _stage_identity(rest_api_id="ffffffffff"),
+            {**_stage_identity(), "deployment_id": "dep"},
+            {"rest_api_id": _REST_API_ID, "stage_name": _STAGE},
+        ):
+            assert not exact(identity, _REST_API_ID)
 
 
 class TestHyperpodClusterLogAuthorityIdentity:
@@ -2781,6 +2928,11 @@ class TestValidatedOwnedLogGroupIdentity:
                     source_service_identity=_hyperpod_identity(status),
                 ),
             ) == (_REGION, _HYPERPOD_LOG_GROUP)
+        for status in ("ACTIVE", "DELETED"):
+            assert validate(
+                _ctx(),
+                _execution_log_record(source_service_identity=_stage_identity(status=status)),
+            ) == (_REGION, _EXECUTION_LOG_GROUP)
 
     @pytest.mark.parametrize(
         ("state_override", "record_override", "match"),
@@ -2868,6 +3020,39 @@ class TestValidatedOwnedLogGroupIdentity:
                     },
                 },
                 "lacks exact HyperPod cluster identity",
+            ),
+            # An execution-log record whose name is not its stage's group, or
+            # whose stage identity is not exactly what the checkpoint records.
+            (
+                {},
+                {**_execution_log_record(), "source_service_identity": _stage_identity("dev")},
+                "source is invalid",
+            ),
+            (
+                {},
+                {**_execution_log_record(), "source_service_identity": None},
+                "source is invalid",
+            ),
+            (
+                {},
+                {**_execution_log_record(), "name": _FOREIGN_EXECUTION_LOG_GROUP},
+                "source is invalid",
+            ),
+            (
+                {},
+                {
+                    **_execution_log_record(),
+                    "source_service_identity": _stage_identity(status="AVAILABLE"),
+                },
+                "lacks exact API Gateway stage identity",
+            ),
+            (
+                {},
+                {
+                    **_execution_log_record(),
+                    "source_service_identity": {**_stage_identity(), "deployment_id": "d1"},
+                },
+                "lacks exact API Gateway stage identity",
             ),
             ({"owned_stacks": {}}, {}, "authority is invalid"),
             ({}, {"stack_id": f"{_STACK_ID}-2"}, "authority is invalid"),
@@ -3212,6 +3397,7 @@ class _CheckpointHarness:
         stack_status: str = "CREATE_COMPLETE",
         live_stack: Any = "default",
         state: dict[str, Any] | None = None,
+        logs: Any = None,
     ) -> None:
         self.ctx = _ctx(state if state is not None else _stack_state())
         summaries = (
@@ -3222,13 +3408,15 @@ class _CheckpointHarness:
         self.cfn = _paginated_client(
             {"list_stack_resources": [{"StackResourceSummaries": summaries}]}
         )
-        self.logs = MagicMock(name="logs")
+        self.logs = logs if logs is not None else MagicMock(name="logs")
         self.lambda_client = MagicMock(name="lambda")
         self.lambda_client.get_function_configuration.return_value = {"LoggingConfig": {}}
         self.eks = MagicMock(name="eks")
         self.eks.describe_cluster.return_value = {"cluster": _eks_identity()}
         self.sagemaker = MagicMock(name="sagemaker")
         self.sagemaker.describe_cluster.return_value = _hyperpod_cluster()
+        self.apigateway = MagicMock(name="apigateway")
+        self.apigateway.get_stages.return_value = {"item": [{"stageName": _STAGE}]}
         _route(
             self.ctx,
             {
@@ -3237,6 +3425,7 @@ class _CheckpointHarness:
                 "lambda": self.lambda_client,
                 "eks": self.eks,
                 "sagemaker": self.sagemaker,
+                "apigateway": self.apigateway,
             },
         )
         self.live_stack = (
@@ -3621,6 +3810,92 @@ class TestCheckpointOwnedLogGroups:
         harness.logs.get_paginator.return_value.paginate.return_value = [{"logGroups": []}]
         assert harness.run(observe) == []
 
+    def test_a_rest_apis_execution_log_group_comes_from_the_api_and_the_stacks_stage(
+        self,
+    ) -> None:
+        """API Gateway's ``API-Gateway-Execution-Logs_<api id>/<stage>`` group is owned.
+
+        Its name holds no project name and the group no tags, so until the
+        checkpoint derived it from the stack's REST API and stage resources
+        every validation run left the groups of its APIs behind. A group that
+        does not exist yet (no request logged, or a release whose stack does
+        not create it) is created under the run's tags, like a Lambda
+        function's default group.
+        """
+        harness = _CheckpointHarness(
+            [
+                _resource("AWS::ApiGateway::RestApi", "GCOGlobalApi", _REST_API_ID),
+                _resource("AWS::ApiGateway::Deployment", "Deployment", "d1e2f3"),
+                _resource("AWS::ApiGateway::Stage", "DeploymentStageprod", _STAGE),
+                # A stage resource of the same stack that API Gateway does not
+                # list on this API is another API's.
+                _resource("AWS::ApiGateway::Stage", "OtherApiStage", "v2"),
+            ]
+        )
+        harness.apigateway.get_stages.return_value = {
+            "item": [{"stageName": _STAGE}, {"stageName": "manual"}]
+        }
+        identity = _identity(
+            arn=f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{_EXECUTION_LOG_GROUP}"
+        )
+
+        records = harness.run(
+            [_absent(), _present(identity), _present(identity), _present(identity)]
+        )
+
+        [record] = records
+        for key, value in _execution_log_record().items():
+            assert record[key] == value
+        assert record["observed_identity"] == identity
+        assert harness.observed_names() == [_EXECUTION_LOG_GROUP] * 4
+        harness.apigateway.get_stages.assert_called_once_with(restApiId=_REST_API_ID)
+        harness.logs.create_log_group.assert_called_once_with(
+            logGroupName=_EXECUTION_LOG_GROUP, tags=_AUTHORITY_TAGS
+        )
+
+        # A REST API with no stage of the stack's names no group, and the
+        # stage resource is not a source on its own.
+        harness = _CheckpointHarness([_resource("AWS::ApiGateway::RestApi", "Api", _REST_API_ID)])
+        assert harness.run([]) == []
+        harness.observe.assert_not_called()
+        harness = _CheckpointHarness([_resource("AWS::ApiGateway::Stage", "Stage", _STAGE)])
+        assert harness.run([]) == []
+        harness.apigateway.get_stages.assert_not_called()
+
+    def test_a_rolled_back_rest_api_names_the_deleted_tombstone_of_each_stack_stage(
+        self,
+    ) -> None:
+        """A rolled-back create can delete the API while a group it logged to survives."""
+        not_found = client_error("NotFoundException", operation="GetStages")
+        harness = _CheckpointHarness(
+            [
+                _resource("AWS::ApiGateway::RestApi", "Api", _REST_API_ID, "DELETE_COMPLETE"),
+                _resource("AWS::ApiGateway::Stage", "Stage", _STAGE, "DELETE_COMPLETE"),
+            ],
+            stack_status="ROLLBACK_COMPLETE",
+        )
+        harness.apigateway.get_stages.side_effect = not_found
+        identity = _identity(
+            arn=f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{_EXECUTION_LOG_GROUP}"
+        )
+
+        [record] = harness.run([_present(identity), _present(identity), _present(identity)])
+
+        assert record["name"] == _EXECUTION_LOG_GROUP
+        assert record["source_service_identity"] == _stage_identity(status="DELETED")
+
+        # A settled stack's REST API must exist; its absence fails closed.
+        harness = _CheckpointHarness(
+            [
+                _resource("AWS::ApiGateway::RestApi", "Api", _REST_API_ID),
+                _resource("AWS::ApiGateway::Stage", "Stage", _STAGE),
+            ]
+        )
+        harness.apigateway.get_stages.side_effect = not_found
+        with pytest.raises(ClientError):
+            harness.run([])
+        assert harness.records == []
+
     def test_previous_record_is_revalidated_against_its_own_generation(self) -> None:
         previous = _log_group_record(observed_identity=_identity())
         harness = _CheckpointHarness(state=_stack_state(owned_log_groups=[previous]))
@@ -3767,6 +4042,222 @@ class TestCheckpointOwnedLogGroups:
         with pytest.raises(RuntimeError, match=match):
             harness.run(observations)
         assert harness.records == []
+
+
+class _FakeCloudWatchLogs:
+    """One Region's CloudWatch Logs, enough for the checkpoint, the cleanup and their reads.
+
+    Every group has a generation (creation time) and tags. :meth:`write` is a
+    service creating a group, as Lambda or API Gateway does on its first write
+    after a deletion; :meth:`restricted` is the cleanup role's client, whose
+    ``DeleteLogGroup`` is allowed only on a group carrying both of the run's
+    authority tags, as the role's IAM condition allows it.
+    """
+
+    def __init__(self, groups: Mapping[str, Mapping[str, str]] | None = None) -> None:
+        self._clock = _RUN_STARTED_MS
+        self.groups: dict[str, dict[str, Any]] = {}
+        self.read_prefixes: list[str] = []
+        self.deleted: list[str] = []
+        #: Names whose reads fail as a session that lost its permissions would.
+        self.failing_reads: set[str] = set()
+        for name, tags in (groups or {}).items():
+            self.write(name, tags=tags)
+
+    @staticmethod
+    def arn(name: str) -> str:
+        return f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{name}"
+
+    def write(self, name: str, *, tags: Mapping[str, str] | None = None) -> None:
+        self._clock += 1_000
+        self.groups[name] = {"creationTime": self._clock, "tags": dict(tags or {})}
+
+    def create_log_group(self, *, logGroupName: str, tags: Mapping[str, str]) -> None:
+        if logGroupName in self.groups:
+            raise client_error("ResourceAlreadyExistsException", operation="CreateLogGroup")
+        self.write(logGroupName, tags=tags)
+
+    def describe_log_groups(self, *, logGroupNamePrefix: str, limit: int) -> dict[str, Any]:
+        self.read_prefixes.append(logGroupNamePrefix)
+        if logGroupNamePrefix in self.failing_reads:
+            raise client_error("AccessDeniedException", operation="DescribeLogGroups")
+        return {
+            "logGroups": [
+                {
+                    "logGroupName": name,
+                    "logGroupArn": self.arn(name),
+                    "creationTime": group["creationTime"],
+                }
+                for name, group in sorted(self.groups.items())
+                if name.startswith(logGroupNamePrefix)
+            ]
+        }
+
+    def list_tags_for_resource(self, *, resourceArn: str) -> dict[str, Any]:
+        return {"tags": dict(self.groups[resourceArn.split(":log-group:")[1]]["tags"])}
+
+    def tag_resource(self, *, resourceArn: str, tags: Mapping[str, str]) -> None:
+        self.groups[resourceArn.split(":log-group:")[1]]["tags"].update(tags)
+
+    def delete_log_group(self, *, logGroupName: str) -> None:
+        if logGroupName not in self.groups:
+            raise client_error("ResourceNotFoundException", operation="DeleteLogGroup")
+        del self.groups[logGroupName]
+        self.deleted.append(logGroupName)
+
+    def restricted(self) -> Any:
+        account = self
+
+        class _CleanupRoleLogs:
+            def delete_log_group(self, *, logGroupName: str) -> None:
+                tags = account.groups.get(logGroupName, {}).get("tags", _AUTHORITY_TAGS)
+                if any(tags.get(key) != value for key, value in _AUTHORITY_TAGS.items()):
+                    raise client_error("AccessDeniedException", operation="DeleteLogGroup")
+                account.delete_log_group(logGroupName=logGroupName)
+
+        return _CleanupRoleLogs()
+
+
+def _run_log_group_cleanup(
+    ctx: Any, logs: _FakeCloudWatchLogs
+) -> tuple[dict[str, Any] | None, constants._LogGroupCleanupError | None]:
+    """The real retained log-group cleanup, every target stack absent, against ``logs``."""
+    deleter = MagicMock(name="deleter")
+    deleter.client.side_effect = lambda region: logs.restricted()
+    deleter.authorization = {"needed": True}
+    with (
+        _patched_helpers(
+            {
+                "_verify_target_stack_absence": MagicMock(
+                    return_value={"all_absent": True, "verified_at": "t0"}
+                ),
+                "TagConditionedLogDeleter": MagicMock(return_value=deleter),
+                "_delete_log_cleanup_helper": MagicMock(
+                    return_value={"needed": True, "deleted": True}
+                ),
+            }
+        ),
+        patch("time.sleep"),
+    ):
+        try:
+            return cleanup_log_groups._cleanup_owned_log_groups(ctx), None
+        except constants._LogGroupCleanupError as exc:
+            return None, exc
+
+
+def _checkpoint_against(harness: _CheckpointHarness) -> list[dict[str, Any]]:
+    """The real checkpoint, stability reads included, against the harness's logs."""
+    with (
+        _patched_helpers({"describe_stack": MagicMock(return_value=harness.live_stack)}),
+        patch("time.sleep"),
+    ):
+        return ownership_log_groups._checkpoint_owned_log_groups(harness.ctx)
+
+
+class TestExecutionLogGroupLifecycle:
+    """An API Gateway execution-log group from the checkpoint to confirmed absence.
+
+    The stacks of this release delete their API's group with the stack, so the
+    cleanup usually finds it gone; a request logged during the deletion makes
+    API Gateway create it again with no tags, and the cleanup adopts and
+    deletes that generation. A group of an API the run never owned sits in the
+    same account throughout and is never read, tagged or deleted.
+    """
+
+    _STACK_RESOURCES = [
+        _resource("AWS::ApiGateway::RestApi", "GCOGlobalApi", _REST_API_ID),
+        _resource("AWS::ApiGateway::Stage", "DeploymentStageprod", _STAGE),
+        _resource("AWS::Lambda::Function", "Worker", _FUNCTION),
+    ]
+
+    def _deployed(self) -> tuple[_CheckpointHarness, _FakeCloudWatchLogs]:
+        # The stack's LogRetention created its API's group and Lambda the
+        # function's; another API in the account has a group of its own.
+        logs = _FakeCloudWatchLogs({_FOREIGN_EXECUTION_LOG_GROUP: {"owner": "someone-else"}})
+        logs.write(_EXECUTION_LOG_GROUP)
+        logs.write(f"/aws/lambda/{_FUNCTION}")
+        harness = _CheckpointHarness(self._STACK_RESOURCES, logs=logs)
+        return harness, logs
+
+    def test_a_group_a_late_request_recreated_is_adopted_and_deleted(self) -> None:
+        harness, logs = self._deployed()
+
+        records = _checkpoint_against(harness)
+
+        assert [record["name"] for record in records] == [
+            _EXECUTION_LOG_GROUP,
+            f"/aws/lambda/{_FUNCTION}",
+        ]
+        assert logs.groups[_EXECUTION_LOG_GROUP]["tags"] == _AUTHORITY_TAGS
+        # The teardown deletes both groups with the stack; a request logged
+        # during the deletion makes API Gateway create the API's group again.
+        del logs.groups[_EXECUTION_LOG_GROUP], logs.groups[f"/aws/lambda/{_FUNCTION}"]
+        logs.write(_EXECUTION_LOG_GROUP)
+
+        details, error = _run_log_group_cleanup(harness.ctx, logs)
+
+        assert error is None and details is not None
+        assert _EXECUTION_LOG_GROUP not in logs.groups
+        assert logs.deleted == [_EXECUTION_LOG_GROUP]
+        entries = {entry["name"]: entry for entry in details["log_groups"]}
+        assert entries[_EXECUTION_LOG_GROUP]["deleted"] is True
+        assert entries[_EXECUTION_LOG_GROUP]["adopted"] is True
+        assert entries[f"/aws/lambda/{_FUNCTION}"]["already_absent"] is True
+        [deleted] = details["deleted_after_teardown"]
+        assert deleted["name"] == _EXECUTION_LOG_GROUP
+        assert deleted["source_resource_type"] == "AWS::ApiGateway::RestApi"
+        assert deleted["stack_name"] == _STACK and deleted["stack_id"] == _STACK_ID
+        assert deleted["stack_generation"] == "current"
+        assert deleted["adopted"] is True
+        # The foreign API's group was never read, tagged or deleted.
+        assert logs.groups[_FOREIGN_EXECUTION_LOG_GROUP]["tags"] == {"owner": "someone-else"}
+        assert not any(_FOREIGN_EXECUTION_LOG_GROUP.startswith(p) for p in logs.read_prefixes)
+
+    def test_the_cleanup_role_refuses_a_group_without_the_runs_tags(self) -> None:
+        """Even a record naming a foreign group cannot get it deleted."""
+        logs = _FakeCloudWatchLogs({_FOREIGN_EXECUTION_LOG_GROUP: {"owner": "someone-else"}})
+        restricted = logs.restricted()
+        with pytest.raises(ClientError, match="AccessDenied"):
+            restricted.delete_log_group(logGroupName=_FOREIGN_EXECUTION_LOG_GROUP)
+        assert _FOREIGN_EXECUTION_LOG_GROUP in logs.groups
+
+    def test_a_resumed_cleanup_finishes_the_rest_and_still_lists_what_it_deleted(self) -> None:
+        """The first attempt deleted the API's group and then failed on the next one.
+
+        The resumed cleanup finds the first gone (already absent) and deletes
+        the second, and ``deleted_after_teardown`` lists both: the delete
+        request and the confirmed deletion persist with each record.
+        """
+        harness, logs = self._deployed()
+        _checkpoint_against(harness)
+        lambda_group = f"/aws/lambda/{_FUNCTION}"
+        # Both groups outlived the teardown (a release whose stacks do not
+        # delete them), and the first attempt's session cannot read the second.
+        logs.failing_reads.add(lambda_group)
+
+        first, error = _run_log_group_cleanup(harness.ctx, logs)
+
+        assert first is None and error is not None
+        assert logs.deleted == [_EXECUTION_LOG_GROUP]
+        assert [entry["name"] for entry in error.details["deleted_after_teardown"]] == [
+            _EXECUTION_LOG_GROUP
+        ]
+        assert error.details["errors"][0]["phase"] == "log-groups"
+        assert "AccessDenied" in error.details["errors"][0]["error"]
+
+        logs.failing_reads.clear()
+        second, error = _run_log_group_cleanup(harness.ctx, logs)
+
+        assert error is None and second is not None
+        assert logs.deleted == [_EXECUTION_LOG_GROUP, lambda_group]
+        entries = {entry["name"]: entry for entry in second["log_groups"]}
+        assert entries[_EXECUTION_LOG_GROUP]["already_absent"] is True
+        assert entries[lambda_group]["deleted"] is True
+        assert [
+            (entry["name"], entry["stack_generation"], entry["adopted"])
+            for entry in second["deleted_after_teardown"]
+        ] == [(lambda_group, "current", False), (_EXECUTION_LOG_GROUP, "current", False)]
+        assert _FOREIGN_EXECUTION_LOG_GROUP in logs.groups
 
 
 # ---------------------------------------------------------------------------
@@ -4180,6 +4671,175 @@ class TestStripAcceptedRetainedEcr:
             {"regional": {_REGION: {"ecr_repositories": [_NEW_REPO]}}}, accepted
         )
         assert residual == {"regional": {}}
+
+
+_MIRROR_REPO = f"{_PROJECT}/dockerhub/volcanosh/vc-scheduler"
+#: A lifecycle policy of the operator's own, as the inventory holds it (parsed JSON).
+_OWN_LIFECYCLE_POLICY = {
+    "rules": [
+        {
+            "rulePriority": 1,
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 50},
+            "action": {"type": "expire"},
+        }
+    ]
+}
+
+
+class TestStripAddedDefaultEcrLifecyclePolicies:
+    """A run's regional deploys (and the image mirror) put GCO's default lifecycle policy
+    on each ``<project>/`` repository of the Region that has none. On a repository that
+    predates the run that is the one change final-inventory accepts and reports; every
+    other change stays a baseline difference."""
+
+    @staticmethod
+    def _repository(
+        name: str = _MIRROR_REPO, *, policy: Any = None, **fields: Any
+    ) -> dict[str, Any]:
+        return {
+            **_repository(name, images=[_image("v1.15.2")], tags={}),
+            "tag_mutability": "MUTABLE",
+            "lifecycle_policy": copy.deepcopy(policy),
+            **fields,
+        }
+
+    @staticmethod
+    def _ctx(*repositories: dict[str, Any]) -> Any:
+        ctx = _ctx({})
+        ctx.checkpoint.baseline = {
+            "protected_stacks": {},
+            "ecr_regions": [_REGION],
+            "ecr_repositories": {_REGION: list(repositories)},
+        }
+        return ctx
+
+    @staticmethod
+    def _compare(ctx: Any, *repositories: dict[str, Any]) -> tuple[list[Any], list[Any]]:
+        """Strip, then compare as final-inventory does: (differences, accepted)."""
+        final = {"protected_stacks": {}, "ecr_repositories": {_REGION: list(repositories)}}
+        sanitized, accepted = ownership_ecr._strip_added_default_ecr_lifecycle_policies(ctx, final)
+        return compare_baseline(ctx.checkpoint.baseline, sanitized), accepted
+
+    def test_the_default_policy_on_a_project_repository_without_one_is_accepted(self) -> None:
+        ctx = self._ctx(self._repository(), self._repository(_BASELINE_REPO))
+        final = self._repository(policy=lifecycle_policy())
+
+        differences, accepted = self._compare(ctx, final, self._repository(_BASELINE_REPO))
+
+        assert differences == []
+        assert accepted == [{"region": _REGION, "repository": _MIRROR_REPO}]
+        # The final inventory itself keeps what ECR reported.
+        assert final["lifecycle_policy"] == lifecycle_policy()
+
+    def test_every_project_repository_and_region_is_considered(self) -> None:
+        names = (f"{_PROJECT}/smoketest2", _MIRROR_REPO)
+        ctx = self._ctx(*(self._repository(name) for name in names))
+        ctx.checkpoint.baseline["ecr_repositories"][_OTHER_REGION] = [self._repository()]
+        final = {
+            "ecr_repositories": {
+                _REGION: [self._repository(name, policy=lifecycle_policy()) for name in names],
+                _OTHER_REGION: [self._repository(policy=lifecycle_policy())],
+            }
+        }
+
+        sanitized, accepted = ownership_ecr._strip_added_default_ecr_lifecycle_policies(ctx, final)
+
+        assert compare_baseline(ctx.checkpoint.baseline, sanitized) == []
+        assert accepted == [
+            {"region": _OTHER_REGION, "repository": _MIRROR_REPO},
+            {"region": _REGION, "repository": names[0]},
+            {"region": _REGION, "repository": names[1]},
+        ]
+
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            pytest.param({}, {"policy": _OWN_LIFECYCLE_POLICY}, id="another-policy-put"),
+            pytest.param(
+                {"policy": _OWN_LIFECYCLE_POLICY}, {"policy": lifecycle_policy()}, id="replaced"
+            ),
+            pytest.param({"policy": lifecycle_policy()}, {}, id="removed"),
+            pytest.param({"policy": _OWN_LIFECYCLE_POLICY}, {}, id="own-policy-removed"),
+            pytest.param(
+                {"name": "team-a/app"},
+                {"name": "team-a/app", "policy": lifecycle_policy()},
+                id="outside-the-project-prefix",
+            ),
+            pytest.param(
+                {"name": f"{_PROJECT}-ml/app"},
+                {"name": f"{_PROJECT}-ml/app", "policy": lifecycle_policy()},
+                id="a-longer-project-name",
+            ),
+            pytest.param(
+                {},
+                {"policy": lifecycle_policy(), "tag_mutability": "IMMUTABLE"},
+                id="another-field-changed-too",
+            ),
+            pytest.param(
+                {},
+                {
+                    "policy": lifecycle_policy(),
+                    "images": [_image("v1.15.2"), _image("v1.16.0", digest="sha256:def")],
+                },
+                id="a-tag-added-too",
+            ),
+            pytest.param({}, {"policy": lifecycle_policy(), "images": []}, id="a-tag-expired-too"),
+        ],
+    )
+    def test_any_other_change_is_still_a_difference(
+        self, before: dict[str, Any], after: dict[str, Any]
+    ) -> None:
+        ctx = self._ctx(self._repository(**before))
+
+        differences, _accepted = self._compare(ctx, self._repository(**after))
+
+        assert [(item["category"], item["region"]) for item in differences] == [
+            ("ecr_repositories", _REGION)
+        ]
+
+    def test_only_the_policy_is_restored_and_the_rest_still_compared(self) -> None:
+        ctx = self._ctx(self._repository())
+        changed = self._repository(policy=lifecycle_policy(), tag_mutability="IMMUTABLE")
+
+        (difference,), accepted = self._compare(ctx, changed)
+
+        assert accepted == [{"region": _REGION, "repository": _MIRROR_REPO}]
+        assert difference["after"] == [{**self._repository(), "tag_mutability": "IMMUTABLE"}]
+
+    def test_the_prefix_is_the_runs_project_name(self) -> None:
+        ctx = self._ctx(self._repository())
+        ctx.config.project_name = "acme"
+
+        differences, accepted = self._compare(ctx, self._repository(policy=lifecycle_policy()))
+
+        assert len(differences) == 1
+        assert accepted == []
+
+    def test_a_repository_the_baseline_lacks_or_records_without_a_policy_field_is_not_accepted(
+        self,
+    ) -> None:
+        legacy = self._repository()
+        del legacy["lifecycle_policy"]
+        ctx = self._ctx(legacy)
+
+        differences, accepted = self._compare(
+            ctx,
+            self._repository(policy=lifecycle_policy()),
+            self._repository(f"{_PROJECT}/unexpected", policy=lifecycle_policy()),
+        )
+
+        assert len(differences) == 1
+        assert accepted == []
+
+    def test_malformed_inventory_shapes_are_left_to_the_comparison(self) -> None:
+        ctx = self._ctx(self._repository())
+        ctx.checkpoint.baseline["ecr_repositories"][_OTHER_REGION] = "opaque"
+        final = {"ecr_repositories": {_REGION: ["not-a-dict"], _OTHER_REGION: "opaque"}}
+
+        sanitized, accepted = ownership_ecr._strip_added_default_ecr_lifecycle_policies(ctx, final)
+
+        assert sanitized == final
+        assert accepted == []
 
 
 class TestExpectedEcrImages:

@@ -44,6 +44,11 @@ from typing import Any, Protocol, cast
 import boto3
 
 from gco.argocd_config import ArgoCdConfigError, validate_argocd_config
+from gco.cloudwatch_logs_config import (
+    CLOUDWATCH_LOGS_CONTEXT_KEY,
+    CloudWatchLogsConfigError,
+    validate_cloudwatch_logs_config,
+)
 from gco.config_blocks import deep_merge
 from gco.eks_capabilities_config import (
     EKS_CAPABILITIES_CONTEXT_KEY,
@@ -295,6 +300,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "central_queue_reconcile_limit",
             "central_queue_lease_seconds",
             "central_queue_lease_renewal_seconds",
+            "central_queue_record_retention_days",
         }
     ),
     "manifest_processor.resource_limits": frozenset({"cpu", "memory"}),
@@ -345,6 +351,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
     "images.replication": frozenset({"enabled", "destinations"}),
     "volcano_image_mirror": frozenset({"enabled", "ecr_namespace"}),
     "s3_access_logs": frozenset({"retention_days"}),
+    "cloudwatch_logs": frozenset({"retention_days"}),
     "workload_metrics": frozenset({"cloudwatch_namespace"}),
     "regional_shared_bucket": frozenset({"removal_policy"}),
     "regional_persistent_bucket": frozenset({"enabled", "expiration_days"}),
@@ -357,6 +364,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "dimensions",  # deprecated (DEPRECATED_BLOCK_KEYS)
         }
     ),
+    "mission_state": frozenset({"retention_days"}),
     "vector_store": frozenset(
         {
             "enabled",
@@ -473,6 +481,14 @@ _MANIFEST_PROCESSOR_CONTAINER_REQUESTS: dict[str, str] = {
     "cpu": "500m",
     "memory": "1Gi",
 }
+
+#: Days a finished record stays in DynamoDB before its TTL deletes it, for
+#: central queue records (``manifest_processor.central_queue_record_retention_days``)
+#: and Mission sessions (``mission_state.retention_days``): the default and
+#: the accepted range. The runtime defaults in ``gco/services/template_store.py``
+#: and ``gco_mcp/mission/state.py`` are the same, which tests pin.
+DEFAULT_RECORD_RETENTION_DAYS = 90
+RECORD_RETENTION_DAYS_RANGE = (1, 3_650)
 
 #: Gateway VPC endpoints ``vpc_endpoints.gateway`` may name. Free, route-table
 #: based, same-region only.
@@ -970,6 +986,32 @@ def read_block_flag(
     )
 
 
+#: Prometheus' size limit (``prometheusSpec.retentionSize``) as a percentage of
+#: its volume (``cluster_observability.prometheus.persistence_size``).
+#: Prometheus advises at most 80-85%: a compaction keeps the merged block and
+#: its source blocks on disk side by side, so the data briefly exceeds the
+#: limit (https://prometheus.io/docs/prometheus/latest/storage/#right-sizing-retention-size).
+PROMETHEUS_RETENTION_SIZE_PERCENT = 80
+
+
+def prometheus_retention_size(persistence_size: object) -> str:
+    """The Prometheus size limit for a volume of ``persistence_size``, such as ``"40960MiB"``.
+
+    :data:`PROMETHEUS_RETENTION_SIZE_PERCENT` of the volume in whole mebibytes,
+    rounded down: ``50Gi`` gives ``40960MiB`` (40 GiB). ``<n>MiB`` matches the
+    Prometheus Operator's ``ByteSize`` pattern, and Prometheus reads it in
+    base 2, like the Kubernetes ``Mi`` it comes from. The result is never
+    below ``1MiB``, because Prometheus reads a size of 0 as no limit.
+
+    Raises:
+        ValueError: If ``persistence_size`` is not a Kubernetes quantity
+            (:func:`gco.k8s_quantity.memory_bytes`). The observability
+            validator refuses such a value at synth.
+    """
+    mebibytes = memory_bytes(persistence_size) * PROMETHEUS_RETENTION_SIZE_PERCENT // (100 * 2**20)
+    return f"{max(mebibytes, 1)}MiB"
+
+
 class LoaderNode(Protocol):
     """The part of ``aws_cdk.App.node`` the loader reads.
 
@@ -1271,6 +1313,9 @@ class ConfigLoader:
 
         # Validate the platform ALB target-group health check
         self._validate_gateway_health_check_config()
+
+        # Validate the retention of the log groups AWS services create
+        self.get_cloudwatch_logs_config()
         # Validate the keep-warm GPU pool's window
         self.get_gpu_keep_warm_config()
 
@@ -1319,6 +1364,8 @@ class ConfigLoader:
 
         # Validate mission-memory configuration (recall across mission sessions)
         self._validate_mission_memory_config()
+        # Validate how long finished Mission sessions stay (mission_state)
+        self.get_mission_state_config()
         # Validate the vector-store configuration (global workload RAG corpus)
         self._validate_vector_store_config()
         # Validate each Region's persistent bucket (staging that survives gco upgrade)
@@ -2371,7 +2418,10 @@ class ConfigLoader:
         - ``grafana``/``prometheus``/``alertmanager`` sub-block ``persistence_size``
           and ``prometheus.retention``: must be non-empty strings if present
           (they are passed verbatim to Helm chart values as Kubernetes
-          quantity / duration strings).
+          quantity / duration strings). Each size must also parse as a
+          positive quantity, which is what lets the regional stack derive
+          Prometheus' size limit from its volume
+          (:func:`prometheus_retention_size`).
         - ``alertmanager.enabled``: must be a bool if present.
         """
         obs_ctx = self.app.node.try_get_context("cluster_observability")
@@ -3061,6 +3111,31 @@ class ConfigLoader:
         except GatewayHealthCheckConfigError as exc:
             raise ConfigValidationError(str(exc)) from exc
 
+    def get_cloudwatch_logs_config(self) -> dict[str, int]:
+        """Return the retention of the log groups AWS services create for GCO.
+
+        The ``cloudwatch_logs`` block merged over
+        :data:`gco.cloudwatch_logs_config.CLOUDWATCH_LOGS_DEFAULTS`, so a
+        cdk.json without it (every release before the block existed) gets 30
+        days. The stacks give that retention to each Lambda function's default
+        log group, the EKS control-plane group, the API Gateway execution-log
+        groups, the Container Insights groups and a HyperPod cluster's group
+        (``gco/stacks/log_retention.py``).
+
+        Keys:
+            - retention_days: days CloudWatch Logs keeps their events, one of
+              the periods it accepts (1, 3, 5, 7, 14, 30, ... 3653)
+
+        Raises:
+            ConfigValidationError: If the block is malformed.
+        """
+        try:
+            return validate_cloudwatch_logs_config(
+                self.app.node.try_get_context(CLOUDWATCH_LOGS_CONTEXT_KEY)
+            )
+        except CloudWatchLogsConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
+
     def get_regional_persistent_bucket_config(self) -> dict[str, Any]:
         """Return the validated ``regional_persistent_bucket`` block.
 
@@ -3135,7 +3210,9 @@ class ConfigLoader:
 
         - ``manifest_processor``: service-specific settings (replicas,
           resource_limits, autoscaling, validation_enabled,
-          max_request_body_bytes, yaml_max_depth, the central queue worker)
+          max_request_body_bytes, yaml_max_depth, the central queue worker,
+          and ``central_queue_record_retention_days``, the days a finished
+          central queue record stays before DynamoDB deletes it)
         - ``job_validation_policy``: shared validation policy
           (allowed_namespaces, resource_quotas, trusted_registries,
           trusted_dockerhub_orgs, manifest_security_policy, allowed_kinds).
@@ -3161,6 +3238,7 @@ class ConfigLoader:
             "central_queue_reconcile_limit": 100,
             "central_queue_lease_seconds": 300,
             "central_queue_lease_renewal_seconds": 60,
+            "central_queue_record_retention_days": DEFAULT_RECORD_RETENTION_DAYS,
             # The job_validation_policy keys (allowed_namespaces,
             # resource_quotas, trusted_registries, ...) are merged in below,
             # as written: job_validation_policy requires the first two, and the
@@ -3197,6 +3275,7 @@ class ConfigLoader:
             ("central_queue_reconcile_limit", 1, 500),
             ("central_queue_lease_seconds", 30, 3600),
             ("central_queue_lease_renewal_seconds", 1, 300),
+            ("central_queue_record_retention_days", *RECORD_RETENTION_DAYS_RANGE),
         ):
             value = merged.get(key)
             if type(value) is not int or not minimum <= value <= maximum:
@@ -3703,8 +3782,10 @@ class ConfigLoader:
                 password (default: "0 4 1 * *", monthly)
             - prometheus: Prometheus sub-block
               - persistence_size: EBS PVC size for the Prometheus TSDB
-                (default: "50Gi")
-              - retention: Prometheus retention window (default: "15d")
+                (default: "50Gi"). Prometheus' size limit is derived from
+                it (:func:`prometheus_retention_size`, 80%).
+              - retention: Prometheus retention window (default: "15d").
+                Whichever of the two limits is reached first applies.
             - alertmanager: Alertmanager sub-block
               - enabled: Whether Alertmanager is deployed (default: True)
               - persistence_size: EBS PVC size for Alertmanager (default: "5Gi")
@@ -4073,6 +4154,36 @@ class ConfigLoader:
     def get_mission_memory_enabled(self) -> bool:
         """Return whether mission memory is enabled."""
         return bool(self.get_mission_memory_config()["enabled"])
+
+    def get_mission_state_config(self) -> dict[str, Any]:
+        """Get the Mission session-state settings (the ``mission_state`` block).
+
+        Keys:
+            - retention_days: days a finished Mission session (completed,
+              terminated or failed) stays in the ``{project}-missions``
+              table before DynamoDB's TTL deletes it; an integer from 1 to
+              3650, default 90. The global stack publishes it to SSM, and
+              the DynamoDB state backend gives each session it saves in a
+              finished status that TTL. Sessions in any other status never
+              carry one.
+
+        Raises:
+            ConfigValidationError: ``retention_days`` is not an integer from
+                1 to 3650.
+        """
+        block = self.app.node.try_get_context("mission_state")
+        merged: dict[str, Any] = {
+            "retention_days": DEFAULT_RECORD_RETENTION_DAYS,
+            **(block if isinstance(block, dict) else {}),
+        }
+        minimum, maximum = RECORD_RETENTION_DAYS_RANGE
+        value = merged["retention_days"]
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise ConfigValidationError(
+                f"mission_state.retention_days must be an integer between {minimum} and "
+                f"{maximum}, got {value!r}"
+            )
+        return merged
 
     def get_vector_store_config(self) -> dict[str, Any]:
         """Get the vector-store configuration (global workload RAG corpus).

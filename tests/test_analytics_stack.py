@@ -579,6 +579,44 @@ class TestStudioOnlyBucket:
         )
         assert bucket.get("UpdateReplacePolicy") == "Delete"
 
+    def test_lifecycle_keeps_notebook_data_and_bounds_the_logs(self) -> None:
+        """Studio_Only_Bucket only aborts multipart uploads that never completed,
+        so notebook data and its versions stay; the access-logs bucket expires
+        logs after the default 90 days and deletes each expired version a day
+        later."""
+        template = _synth_analytics()
+        _, studio = self._find_studio_only_bucket(template)
+        _, logs = self._find_access_logs_bucket(template)
+        abort = {
+            "Id": "AbortIncompleteUploads",
+            "Status": "Enabled",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+        }
+        assert studio["Properties"]["LifecycleConfiguration"]["Rules"] == [abort]
+        assert logs["Properties"]["LifecycleConfiguration"]["Rules"] == [
+            {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 90},
+            {
+                "Id": "ExpireNoncurrentVersions",
+                "Status": "Enabled",
+                "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+                "ExpiredObjectDeleteMarker": True,
+            },
+            abort,
+        ]
+
+    def test_access_logs_follow_the_configured_retention(self) -> None:
+        """``s3_access_logs.retention_days`` sets the Studio logs' expiry, as it
+        does for every other access-logs bucket; the other two rules stay."""
+        template = _synth_analytics(app=cdk.App(context={"s3_access_logs": {"retention_days": 30}}))
+        _, logs = self._find_access_logs_bucket(template)
+        rules = logs["Properties"]["LifecycleConfiguration"]["Rules"]
+        assert rules[0] == {"Id": "ExpireAccessLogs", "Status": "Enabled", "ExpirationInDays": 30}
+        assert [rule["Id"] for rule in rules] == [
+            "ExpireAccessLogs",
+            "ExpireNoncurrentVersions",
+            "AbortIncompleteUploads",
+        ]
+
     def test_studio_only_bucket_policy_denies_insecure_transport(self) -> None:
         """The bucket policy contains an explicit ``Deny`` statement
         with ``aws:SecureTransport=false`` on ``Studio_Only_Bucket``.

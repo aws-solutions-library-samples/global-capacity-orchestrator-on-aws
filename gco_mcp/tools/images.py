@@ -197,7 +197,14 @@ async def images_mirror_status(region: str, ecr_namespace: str | None = None) ->
 @mcp.tool(tags={"low-risk", "images"})
 @audit_logged
 async def images_init(name: str, retain: bool = False) -> str:
-    """`gco images init` — create the project ECR repo idempotently with default lifecycle.
+    """`gco images init` — create the project ECR repo idempotently; keep a lifecycle policy it has.
+
+    A repository this creates gets the default lifecycle policy. An existing
+    repository keeps the lifecycle policy it has (one set with
+    ``images_lifecycle_set`` or by hand) and gets the default only when it
+    has none. The result's ``lifecycle_policy`` says which happened:
+    ``put``, ``kept``, or ``failed`` when ECR refused to read or put the
+    policy (the reason is under ``warnings``; the call still succeeds).
 
     Args:
         name: Repository name (without the ``gco/`` prefix).

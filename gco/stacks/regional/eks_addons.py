@@ -2,15 +2,18 @@
 
 The Pod Identity Agent, Metrics Server, EFS CSI driver, CloudWatch
 Observability and (with FSx for Lustre) FSx CSI driver add-ons, the IRSA roles
-the last three run as, the custom resources that attach those roles, and the
-node tolerations and GPU node affinity the add-ons' DaemonSets schedule with.
+the last three run as, the custom resources that attach those roles, the
+node tolerations and GPU node affinity the add-ons' DaemonSets schedule with,
+and the cdk.json ``cloudwatch_logs`` retention on the Container Insights log
+groups the CloudWatch Observability add-on writes.
 """
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import aws_cdk.aws_eks_v2 as eks
+from aws_cdk import CfnResource
 from aws_cdk import aws_eks as eks_l1  # L1 constructs (CfnPodIdentityAssociation)
 from aws_cdk import aws_fsx as fsx
 from aws_cdk import aws_iam as iam
@@ -23,6 +26,13 @@ from gco.stacks.constants import (
     EKS_ADDON_FSX_CSI_DRIVER,
     EKS_ADDON_METRICS_SERVER,
     EKS_ADDON_POD_IDENTITY_AGENT,
+)
+from gco.stacks.log_retention import (
+    CONTAINER_INSIGHTS_LOG_GROUP_SUFFIXES,
+    cloudwatch_logs_retention_days,
+    container_insights_log_group_name,
+    log_retention_resource,
+    retain_log_group,
 )
 from gco.stacks.regional.base import RegionalStackBase
 
@@ -309,6 +319,24 @@ class EksAddonsMixin(RegionalStackBase):
                 },
             },
         )
+
+        # Fluent Bit and the CloudWatch agent create the cluster's Container
+        # Insights groups with no retention. Creating them first, with the
+        # cdk.json cloudwatch_logs retention, makes the add-on write into
+        # them; the add-on depends on them, so CloudFormation deletes them
+        # only after the add-on.
+        retention_days = cloudwatch_logs_retention_days(self)
+        addon_resource = cast(CfnResource, cw_addon.node.default_child)
+        for suffix in CONTAINER_INSIGHTS_LOG_GROUP_SUFFIXES:
+            container_insights_logs = retain_log_group(
+                self,
+                f"ContainerInsights{suffix.capitalize()}LogRetention",
+                log_group_name=container_insights_log_group_name(
+                    self.cluster_config.cluster_name, suffix
+                ),
+                retention_days=retention_days,
+            )
+            addon_resource.add_resource_dependency(log_retention_resource(container_insights_logs))
 
         # Append the PassRole statement for the CloudWatch Observability
         # role to the shared AwsCustomResource execution role. See

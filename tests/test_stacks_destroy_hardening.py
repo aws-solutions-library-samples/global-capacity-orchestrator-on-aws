@@ -922,6 +922,30 @@ class TestImplicitLogGroupCleanup:
             "AWS::EKS::Cluster", "gco-us-east-1", "x"
         ) == StackManager._implicit_log_group_names("AWS::EKS::Cluster", "gco-us-east-1")
 
+    def test_rest_api_derives_the_execution_log_group_of_each_stage(self):
+        """``API-Gateway-Execution-Logs_<api id>/<stage>`` needs the stage names.
+
+        API Gateway creates the group on the first request a stage logs and
+        never deletes it; a request logged while the stack is deleted creates
+        it again after the stack's ``Custom::LogRetention`` deleted it.
+        """
+        from cli.stacks import StackManager
+
+        derive = StackManager._implicit_log_group_names
+        assert derive("AWS::ApiGateway::RestApi", "a1b2c3d4e5", stage_names=["prod"]) == (
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/prod",
+        )
+        assert derive(
+            "AWS::ApiGateway::RestApi", "a1b2c3d4e5", None, ["prod", "", "a/b", "dev", "prod"]
+        ) == (
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/dev",
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/prod",
+        )
+        assert derive("AWS::ApiGateway::RestApi", "a1b2c3d4e5") == ()
+        assert derive("AWS::ApiGateway::RestApi", "a1/b2", stage_names=["prod"]) == ()
+        # The stage itself names no group; only its REST API does.
+        assert derive("AWS::ApiGateway::Stage", "prod", stage_names=["prod"]) == ()
+
     def test_hyperpod_cluster_name_comes_from_the_service_and_degrades_to_none(self):
         from cli.stacks import StackManager
 
@@ -988,6 +1012,31 @@ class TestImplicitLogGroupCleanup:
                     "/aws/eks/gco-us-east-1/cluster",
                     "/aws/lambda/gco-helm-us-east-1",
                     "/aws/sagemaker/Clusters/gco-hyperpod/2b6s56ajc992",
+                ],
+            }
+        }
+
+    def test_collects_the_execution_log_group_of_the_stacks_rest_api(self):
+        """The stage names come from the same stack's ``AWS::ApiGateway::Stage``
+        resources, wherever ``ListStackResources`` lists them."""
+        manager = self._manager()
+        target = self._stack_target(
+            [
+                {"ResourceType": "AWS::ApiGateway::RestApi", "PhysicalResourceId": "a1b2c3d4e5"},
+                {"ResourceType": "AWS::ApiGateway::Deployment", "PhysicalResourceId": "x9y8z7"},
+                {"ResourceType": "AWS::Lambda::Function", "PhysicalResourceId": "gco-api-proxy"},
+                {"ResourceType": "AWS::ApiGateway::Stage", "PhysicalResourceId": "prod"},
+            ]
+        )
+        with patch.object(manager, "_describe_stack_target", return_value=target):
+            collected = manager._collect_implicit_log_groups(["gco-api-gateway"])
+
+        assert collected == {
+            "gco-api-gateway": {
+                "region": "us-east-1",
+                "log_groups": [
+                    "/aws/lambda/gco-api-proxy",
+                    "API-Gateway-Execution-Logs_a1b2c3d4e5/prod",
                 ],
             }
         }

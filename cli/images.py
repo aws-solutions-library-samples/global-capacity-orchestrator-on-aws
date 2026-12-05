@@ -56,6 +56,7 @@ from ._image_uri import (
 )
 from .config import GCOConfig, _load_cdk_json, get_config
 from .costs import PROJECT_TAG_KEY, project_tag_value
+from .ecr_lifecycle import put_lifecycle_policy, put_lifecycle_policy_if_absent
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -110,10 +111,6 @@ _MAINTAINED_IMAGES: tuple[str, ...] = tuple(discover_services())
 # ``gco/stacks/default_images.json``; bump it there when validating a new vLLM
 # release.
 _DISAGGREGATED_DEFAULT_IMAGE = MOONCAKE_MASTER_DEFAULT_IMAGE
-
-# Default lifecycle policy parameters.
-_DEFAULT_KEEP_TAGGED = 20
-_DEFAULT_EXPIRE_UNTAGGED_DAYS = 7
 
 # Digest extraction from ``docker push`` stdout/stderr. The runtime
 # emits a line of the form ``... digest: sha256:... size: ...``.
@@ -245,42 +242,6 @@ class ImageManager:
         """Return ``_git_short_sha()`` when available, else ``"latest"``."""
         sha = self._git_short_sha()
         return sha if sha else "latest"
-
-    def _default_lifecycle_policy(self) -> dict[str, Any]:
-        """Return the default ECR lifecycle policy as a dict.
-
-        The policy keeps the most recent ``_DEFAULT_KEEP_TAGGED`` tagged
-        images and expires untagged images after
-        ``_DEFAULT_EXPIRE_UNTAGGED_DAYS`` days. The structure matches
-        the JSON shape that ``ecr.put_lifecycle_policy`` accepts after
-        being JSON-stringified at the call site.
-        """
-        return {
-            "rules": [
-                {
-                    "rulePriority": 1,
-                    "description": (f"Keep last {_DEFAULT_KEEP_TAGGED} tagged images"),
-                    "selection": {
-                        "tagStatus": "tagged",
-                        "countType": "imageCountMoreThan",
-                        "countNumber": _DEFAULT_KEEP_TAGGED,
-                        "tagPatternList": ["*"],
-                    },
-                    "action": {"type": "expire"},
-                },
-                {
-                    "rulePriority": 2,
-                    "description": (f"Expire untagged after {_DEFAULT_EXPIRE_UNTAGGED_DAYS} days"),
-                    "selection": {
-                        "tagStatus": "untagged",
-                        "countType": "sinceImagePushed",
-                        "countUnit": "days",
-                        "countNumber": _DEFAULT_EXPIRE_UNTAGGED_DAYS,
-                    },
-                    "action": {"type": "expire"},
-                },
-            ],
-        }
 
     # ------------------------------------------------------------------
     # Output helpers
@@ -787,7 +748,23 @@ class ImageManager:
         value the stacks carry (:func:`cli.costs.project_tag_value`), the tag
         ``gco costs`` filters on. If the repository already exists, the
         method becomes a no-op for repository creation but still applies
-        the default lifecycle policy and the optional ``gco:retain`` tag.
+        the optional ``gco:retain`` tag.
+
+        A repository this creates gets the default lifecycle policy
+        (:mod:`gco.ecr_lifecycle_policy`). An existing repository keeps a
+        policy it has, one set with :meth:`lifecycle_set` for instance: its
+        policy is read, and the default is put only when
+        ``GetLifecyclePolicy`` answers that it has none
+        (``cli/ecr_lifecycle.py``). :meth:`build` and :meth:`push` run this
+        first, so they keep a repository's policy too. The result's
+        ``lifecycle_policy`` says what happened: ``"put"`` (the default
+        policy was put), ``"kept"`` (the repository's own policy was kept)
+        or ``"failed"``.
+
+        ECR refusing to read or put the lifecycle policy does not fail the
+        call: the result's ``lifecycle_policy`` is ``"failed"``, and the
+        error is logged as a warning and returned under ``warnings``, which
+        the result carries only when there is one.
         """
         validated = self._validate_name(name)
         repo_name = f"{self._repo_prefix}/{validated}"
@@ -807,21 +784,29 @@ class ImageManager:
         except ecr.exceptions.RepositoryAlreadyExistsException:
             # Idempotent init — re-running ``gco images init`` against an
             # already-provisioned repo is a no-op for create_repository.
-            # We still flow through the lifecycle/retain blocks below so
-            # any drift in policy is healed on every call.
+            # We still flow through the lifecycle/retain blocks below, so a
+            # repository without a lifecycle policy gets the default one.
             logger.debug("repository %s already exists; skipping create", repo_name)
         except ClientError as e:
             code = e.response.get("Error", {}).get("Code", "")
             if code != "RepositoryAlreadyExistsException":
                 raise
 
+        warnings: list[str] = []
         try:
-            ecr.put_lifecycle_policy(
-                repositoryName=repo_name,
-                lifecyclePolicyText=json.dumps(self._default_lifecycle_policy()),
-            )
+            if created:
+                # A repository created just now has no policy to keep.
+                put_lifecycle_policy(ecr, repo_name)
+                lifecycle_policy = "put"
+            elif put_lifecycle_policy_if_absent(ecr, repo_name):
+                lifecycle_policy = "put"
+            else:
+                lifecycle_policy = "kept"
         except ClientError as e:
-            logger.debug("put_lifecycle_policy on %s failed: %s", repo_name, e)
+            lifecycle_policy = "failed"
+            warning = f"Could not put the default lifecycle policy on {repo_name}: {e}"
+            logger.warning("%s", warning)
+            warnings.append(warning)
 
         if retain:
             try:
@@ -829,11 +814,15 @@ class ImageManager:
             except ClientError as e:
                 logger.debug("apply retain tag on %s failed: %s", repo_name, e)
 
-        return {
+        result: dict[str, Any] = {
             "name": repo_name,
             "created": created,
             "retain": retain,
+            "lifecycle_policy": lifecycle_policy,
         }
+        if warnings:
+            result["warnings"] = warnings
+        return result
 
     def lifecycle_get(self, name: str) -> dict[str, Any]:
         """Return the lifecycle policy on a repository, or ``{}``."""

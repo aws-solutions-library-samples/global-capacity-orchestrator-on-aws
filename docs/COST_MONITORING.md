@@ -109,6 +109,10 @@ The feature is deliberately lightweight:
 - **S3** — Parquet allocation reports are a few KiB per interval per region.
   Lifecycle rules transition reports to STANDARD_IA (default 90 days) and
   expire them (default 365 days); Athena query results expire after 30 days.
+  The bucket is versioned, so an expired object stays as a noncurrent version
+  until S3 deletes it one day later. Multipart uploads that have not completed
+  are aborted after 7 days, and the access logs expire per
+  `s3_access_logs.retention_days` (default 90 days).
 - **Athena** — pay-per-query over kilobyte-scale Parquet with partition
   pruning; canned CLI queries scan only the days they aggregate.
 - **Glue** — a single database and table definition (no crawler).
@@ -152,9 +156,9 @@ The `cost_monitoring` block in `cdk.json`:
 |---|---|---|
 | `enabled` | `true` | Master toggle (conjunct with `cluster_observability.enabled`). |
 | `reports.interval_minutes` | `60` | Cadence of scheduled allocation reports (5-1440). Each report covers the most recent *completed* interval-aligned window. |
-| `reports.retention_days` | `365` | S3 lifecycle expiration for report objects. |
+| `reports.retention_days` | `365` | S3 lifecycle expiration for report objects. S3 deletes the expired version one day later. |
 | `reports.transition_to_infrequent_access_days` | `90` | S3 lifecycle transition to STANDARD_IA. Must be smaller than `retention_days` (validated at synth). |
-| `athena.query_results_retention_days` | `30` | S3 lifecycle expiration for Athena query results under `athena-results/`. |
+| `athena.query_results_retention_days` | `30` | S3 lifecycle expiration for Athena query results under `athena-results/`. S3 deletes the expired version one day later. |
 
 OpenCost itself needs no credentials or per-account configuration: it prices
 nodes and volumes from the public AWS list-price API and reads usage from the

@@ -137,7 +137,7 @@ from gco.job_admission import (
 from gco.job_admission import (
     within_nesting_depth as within_nesting_depth,
 )
-from gco.k8s_objects import json_object, present
+from gco.k8s_objects import json_object, list_pages, present
 from gco.manifest_security_policy import (
     MANIFEST_SECURITY_POLICY_DEFAULTS,
     parse_boolean_environment,
@@ -1502,21 +1502,7 @@ class ManifestProcessor:
 
         for ns in namespaces_to_query:
             try:
-                job_list = await asyncio.to_thread(
-                    self.batch_v1.list_namespaced_job,
-                    namespace=ns,
-                    _request_timeout=self._k8s_timeout,
-                )
-                for job in job_list.items:
-                    job_dict = self._job_to_dict(job)
-
-                    # Apply status filter
-                    if status_filter:
-                        job_status = self._get_job_status(job)
-                        if job_status != status_filter:
-                            continue
-
-                    jobs.append(job_dict)
+                jobs.extend(await asyncio.to_thread(self._list_namespace_jobs, ns, status_filter))
             except ApiException as e:
                 logger.warning(
                     "Failed to list jobs in namespace %s: %s", sanitize_log_value(ns), e.reason
@@ -1524,6 +1510,28 @@ class ManifestProcessor:
                 continue
 
         return jobs
+
+    def _list_namespace_jobs(
+        self, namespace: str, status_filter: str | None
+    ) -> list[dict[str, Any]]:
+        """The Jobs of one namespace as :meth:`_job_to_dict` entries, read a page at a time.
+
+        Each page's Jobs are reduced to their entries before the next page is
+        read, so the process never holds every full Job at once: their
+        annotations include how their pods ended (``gco.aws/pod-terminations``,
+        up to 64 KiB a Job), which the entries leave out.
+        """
+        entries: list[dict[str, Any]] = []
+        for page in list_pages(
+            self.batch_v1.list_namespaced_job,
+            namespace=namespace,
+            _request_timeout=self._k8s_timeout,
+        ):
+            for job in page.items:
+                if status_filter and self._get_job_status(job) != status_filter:
+                    continue
+                entries.append(self._job_to_dict(job))
+        return entries
 
     def _job_to_dict(self, job: V1Job) -> dict[str, Any]:
         """Convert a Kubernetes Job object to a dictionary."""

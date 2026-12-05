@@ -222,6 +222,10 @@ def test_mapping_getters_reject_truthy_non_mappings(
             {"central_queue_lease_seconds": 30, "central_queue_lease_renewal_seconds": 16},
             "no more than half",
         ),
+        ({"central_queue_record_retention_days": 0}, "record_retention_days .* 1 and 3650"),
+        ({"central_queue_record_retention_days": 3651}, "record_retention_days .* 1 and 3650"),
+        ({"central_queue_record_retention_days": True}, "record_retention_days"),
+        ({"central_queue_record_retention_days": "90"}, "record_retention_days"),
     ],
 )
 def test_manifest_processor_worker_validation(

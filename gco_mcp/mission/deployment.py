@@ -2,9 +2,9 @@
 
 The global stack creates the ``<project>-missions`` state table, the
 mission-memory table and vector index, and the SSM parameters that name them
-and hold mission memory's settings (``/<project>/missions-table-name``,
-``/<project>/mission-memory-*``), all in
-``deployment_regions.global``. Mission code that reaches them must use the
+and hold their settings (``/<project>/missions-table-name``,
+``/<project>/mission-state-retention-days``, ``/<project>/mission-memory-*``),
+all in ``deployment_regions.global``. Mission code that reaches them must use the
 same project name and Region as the deployment, not ``gco`` and whatever
 Region the caller's AWS configuration defaults to.
 

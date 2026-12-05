@@ -151,6 +151,18 @@ def get_job(job_name: str, region: str, namespace: str = "gco-jobs") -> str:
     ``get_job_events`` call to learn why. Counts are ``null`` (unknown), not
     ``0``, when the region runs a bridge that predates them.
 
+    ``pod_terminations`` is how each pod that did not simply succeed ended,
+    kept on the Job by the health monitor so it outlasts the pods, their
+    nodes and their events: ``{"pods": [...], "omitted": n}``, oldest first.
+    Each record has the pod ``name``, ``uid``, ``phase``, ``node`` and its
+    ``instance_id`` / ``instance_type`` / ``capacity_type`` / ``zone``,
+    ``ended_at``, ``deleted_at``, ``disruption_target`` (``reason``,
+    ``message``, ``since``), the pod-level ``reason`` / ``message``
+    (``Evicted``), and ``containers`` / ``init_containers`` with ``reason``,
+    ``exitCode``, ``signal``, ``startedAt``, ``finishedAt``, ``restartCount``
+    and ``lastState``. ``null`` when nothing was recorded, or when the region
+    runs a health monitor that predates the records.
+
     Args:
         job_name: Name of the job.
         region: AWS region where the job is running.
@@ -254,6 +266,13 @@ def get_job_pods(job_name: str, region: str, namespace: str = "gco-jobs") -> str
     it. ``lastState`` holds the previous termination, in the ``terminated``
     shape, of a container the kubelet restarted in place, and is null
     otherwise.
+
+    ``pod_terminations`` covers the pods ``pods`` no longer lists: how each
+    pod that did not simply succeed ended (``OOMKilled`` with ``exitCode``
+    137, an eviction's ``disruption_target``), recorded on the Job by the
+    health monitor and in the shape ``get_job`` describes;
+    ``pod_terminations_error`` says why it is ``null`` when the Job could
+    not be read.
 
     Args:
         job_name: Name of the owning Kubernetes Job.
