@@ -73,6 +73,7 @@ modules = [
     "test_inference_monitor_behavior.py",
     "test_inference_monitor_fencing_matrix.py",
     "test_inference_monitor_layout.py",
+    "test_inference_monitor_model_cache.py",
     "test_inference_monitor_steady_state.py",
     "test_inference_rollout_readiness.py",
     "test_inference_store_pagination.py",

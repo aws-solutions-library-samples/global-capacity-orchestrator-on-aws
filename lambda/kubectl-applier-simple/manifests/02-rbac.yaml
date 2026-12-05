@@ -520,6 +520,15 @@ rules:
     resources: ["scaledobjects"]
     verbs: ["create", "get", "list", "watch", "patch", "update", "delete"]
 
+  # Batch — the <name>-rmcache Job that removes a deleted endpoint's model
+  # cache from the efs-claim volume once the endpoint's objects are gone. The
+  # monitor creates it, reads it until it ends, then deletes it by UID and
+  # resourceVersion; its pods are read through the pods rule above. List is
+  # omitted because the Job's name is derived from the endpoint's.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "delete"]
+
   # Coordination — the election Lease pre-created above, by name. The monitor
   # reads it and replaces it with the resourceVersion it read; it never
   # creates, lists, watches, patches or deletes a Lease.

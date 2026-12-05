@@ -4195,7 +4195,7 @@ gco inference deploy [OPTIONS] ENDPOINT_NAME
 | `--gpu-type` |  | Preferred instance type (e.g. g5.xlarge), rendered as a preferred node affinity on node.kubernetes.io/instance-type. A hint, not a requirement: the pods prefer it, and Karpenter launches another type when it can't get this one. |
 | `--port` |  | Container port (default: 8000; SGLang's documented default is 30000). 8443 is refused: it is reserved for the pod's TLS sidecar, the only port the endpoint's Service publishes. |
 | `--model-path` |  | Mount the inference namespace's EFS volume (efs-claim, separate from the gco-shared-storage volume jobs use) at /models without syncing anything (--model-source mounts it too); point -e MODEL at a path under it. |
-| `--model-source` |  | S3 URI for model weights in the GCO model bucket (e.g. \$(gco models uri llama3)), synced to /models/\<endpoint name\> in each region by an init container running as gco-service-account. Pods can read no other bucket outside the two shared buckets. |
+| `--model-source` |  | S3 URI for model weights in the GCO model bucket (e.g. \$(gco models uri llama3)), synced to /models/\<endpoint name\> in each region by an init container running as gco-service-account. Pods can read no other bucket outside the two shared buckets. Deleting the endpoint removes that directory. |
 | `--health-path` |  | Health check path (default: /health). |
 | `--env` | `-e` | Environment variable (KEY=VALUE; refused without = or a key). Repeatable. |
 | `--namespace` | `-n` | Kubernetes namespace. Default: `gco-inference`. |

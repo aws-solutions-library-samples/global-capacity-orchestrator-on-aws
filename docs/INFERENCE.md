@@ -314,6 +314,12 @@ The init container runs as `gco-service-account`, whose role reads the model buc
 The inference volume is separate from the `gco-shared-storage` volume that jobs mount in `gco-jobs` (each PVC gets its own EFS access point), so weights a job writes there aren't visible to an endpoint.
 `--model-path` mounts the same `/models` volume without syncing anything.
 
+Deleting the endpoint removes the synced weights again.
+Once the endpoint's Kubernetes objects are gone from a Region, the inference monitor runs a Job, `<endpoint name>-rmcache`, that deletes `/models/<endpoint name>` and `/models/<endpoint name>-canary` (where a [canary](#canary-deployments-ab-testing) synced its copy) from that Region's volume.
+The Job removes those directories whatever they hold, so keep files of your own elsewhere on the volume; a directory another endpoint syncs into is left alone.
+An endpoint deployed without `--model-source` has nothing removed.
+Removing a Region from an endpoint keeps its weights in that Region until the endpoint is deleted, so adding the Region back syncs only what changed.
+
 ## Deploying Inference Endpoints
 
 ### Basic Deployment
@@ -1031,10 +1037,14 @@ The first delete request creates an immutable deletion generation and snapshots 
 Adding or removing a Region also rotates that Region's membership generation, so a terminal acknowledgement from an earlier remove→re-add cycle can never suppress current cleanup.
 Every authoritative region writes fresh generation-scoped `deleting` and then `deleted` acknowledgements only after two complete absence observations.
 Terminal proof includes Deployments, ReplicaSets, Pods, Services, Endpoints, EndpointSlices, native and `keda-hpa-*` HPAs, KEDA ScaledObjects, ConfigMaps, the lifecycle-owned generated Secret, and the `inference-<name>` and `inference-<name>-proxy` Ingresses that releases up to v4.1.0 created for an endpoint (no release created a per-endpoint HTTPRoute).
+For an endpoint deployed with `--model-source`, it also includes the Job `<name>-rmcache` that removes the synced weights ([How Model Sync Works](#how-model-sync-works)).
+The monitor creates that Job once every object above is absent, records how it ended in the Region's status (`model_cache_cleanup`: `succeeded` or `failed`), then deletes it, and the Region acknowledges only after the Job and its pods are gone.
+The Job tries the removal up to three times within 10 minutes.
+A Job that fails, that has not finished 15 minutes after it was created, or that the cluster refuses to create does not hold the deletion up: the monitor logs a warning naming the directories left on the volume, and the deletion carries on.
 DynamoDB purge requires the full current-generation quorum and is conditioned on lifecycle, generation, and the verified snapshot, so late writers cannot recreate a purged record.
 
 If deletion remains in `deleting`, do not remove the DynamoDB record or retry with a new endpoint of the same name.
-Inspect the named endpoint resources plus ReplicaSets, Pods, Endpoints, and EndpointSlices in `gco-inference`; a retained child or Kubernetes finalizer intentionally blocks purge.
+Inspect the named endpoint resources plus ReplicaSets, Pods, Endpoints, EndpointSlices, and the `<name>-rmcache` Job and its pods in `gco-inference`; a retained child or Kubernetes finalizer intentionally blocks purge.
 Remove a finalizer only after verifying the object's owner references and endpoint lifecycle, then let the monitor obtain two fresh absent observations.
 A conventional `{name}-admin` Secret with missing or mismatched lifecycle provenance is an ownership collision: repair its provenance only from authoritative records or rename/preserve it as an external Secret; never force-delete it by name alone.
 

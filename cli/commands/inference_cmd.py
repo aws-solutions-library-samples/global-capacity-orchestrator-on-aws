@@ -131,7 +131,7 @@ def _autoscale_metrics(
     help="S3 URI for model weights in the GCO model bucket (e.g. $(gco models uri "
     "llama3)), synced to /models/<endpoint name> in each region by an init container "
     "running as gco-service-account. Pods can read no other bucket outside the two "
-    "shared buckets.",
+    "shared buckets. Deleting the endpoint removes that directory.",
 )
 @click.option("--health-path", default="/health", help="Health check path (default: /health)")
 @click.option(
@@ -939,7 +939,9 @@ def inference_delete(
 ) -> None:
     """Delete an inference endpoint from all regions.
 
-    The inference_monitor in each region will clean up the K8s resources.
+    The inference_monitor in each region deletes the endpoint's Kubernetes
+    resources, then removes the weights --model-source synced to
+    /models/<endpoint name> on the inference EFS volume.
 
     \b
     Examples:

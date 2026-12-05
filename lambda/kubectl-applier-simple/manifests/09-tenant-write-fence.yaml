@@ -63,6 +63,10 @@
 # HorizontalPodAutoscalers and ScaledObjects are not fenced (KEDA copies a
 # ScaledObject's labels onto the HPA it creates), nor is the scale subresource:
 # a tenant can change how far a managed endpoint scales, not what it runs.
+# Jobs are not fenced either. The monitor's one Job, <endpoint>-rmcache,
+# removes a deleted endpoint's model cache from the efs-claim volume; a tenant
+# that deletes, suspends or takes its name only leaves that cache in place, and
+# its own pods can already mount the volume.
 #
 # Why the base pass: like the issuance fence (08-internal-ca-issuance.yaml),
 # the policy is enforced before Helm installs cert-manager, before the

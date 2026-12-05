@@ -3,7 +3,8 @@ Tests for the RBAC manifest at
 lambda/kubectl-applier-simple/manifests/02-rbac.yaml. RBAC manifest regression
 tests — verifies every runtime API path (pod logs, events, patch, metrics) has
 the Kubernetes RBAC grants the services need, that the inference monitor keeps
-only get/patch/delete on legacy Ingresses and no Gateway API grant, and that
+only get/patch/delete on legacy Ingresses, no Gateway API grant, and exactly the
+create/get/delete on Jobs its model cache cleanup calls, that
 the health monitor's and the manifest processor's grants match the Kubernetes
 API calls their processes make, read from the source by AST over each entry
 point's import closure (the cluster-scoped roles exactly; the manifest
@@ -608,6 +609,7 @@ class TestInferenceMonitorRole:
             ("keda.sh", "scaledobjects"),
             ("networking.k8s.io", "ingresses"),
             ("coordination.k8s.io", "leases"),
+            ("batch", "jobs"),
         }
         assert expected.issubset(resources), f"Missing resources: {expected - resources}"
 
@@ -755,6 +757,24 @@ class TestInferenceMonitorRole:
         calls = _kubernetes_api_calls(_process_modules("gco.services.inference_monitor"))
         lease_calls = {method for method, _group, _plural in calls if "lease" in method}
         assert lease_calls == {"read_namespaced_lease", "replace_namespaced_lease"}
+
+    def test_inference_monitor_job_grant_is_exactly_its_job_calls(self, rbac_docs):
+        """The model cache cleanup Job is created, read and deleted by name.
+
+        No list or watch: the Job's name is derived from the endpoint's, and
+        its pods are read through the read-only pods rule.
+        """
+        verbs = {
+            "create_namespaced_job": "create",
+            "read_namespaced_job": "get",
+            "delete_namespaced_job": "delete",
+        }
+        calls = _kubernetes_api_calls(_process_modules("gco.services.inference_monitor"))
+        job_calls = {method for method, _group, _plural in calls if "namespaced_job" in method}
+        assert job_calls == set(verbs)
+        role = _find_doc(rbac_docs, "Role", "gco-inference-monitor-role")
+        job_grants = {grant for grant in _grants(role) if grant[1] in {"jobs", "cronjobs"}}
+        assert job_grants == {("batch", "jobs", verb) for verb in verbs.values()}
 
 
 # ─── Role Bindings ──────────────────────────────────────────────────

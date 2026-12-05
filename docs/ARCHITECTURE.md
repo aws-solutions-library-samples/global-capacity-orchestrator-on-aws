@@ -685,6 +685,10 @@ What the fence does not cover:
 - HorizontalPodAutoscalers and ScaledObjects (KEDA copies a ScaledObject's
   labels onto its HPA), and the scale subresource: a tenant can change how far a
   managed endpoint scales, not what it runs.
+- Jobs, the monitor's one Job included: `<name>-rmcache` removes a deleted
+  endpoint's model cache from the `efs-claim` volume. A tenant that deletes,
+  suspends or takes the name of that Job only leaves the cache in place, and
+  pods of its own can already mount the volume.
 - An object created before the fence existed is checked only when it changes.
 
 ### IAM Security

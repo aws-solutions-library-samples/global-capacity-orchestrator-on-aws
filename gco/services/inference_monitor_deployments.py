@@ -56,6 +56,22 @@ AWS_CLI_IMAGE = (
     "sha256:ada60c30ec4b9883051944b5bdc75a4cf3f7efd848b5e106a70bb4bdef373aa0"
 )
 
+# The inference namespace's EFS volume (the PVC 20-storage-efs.yaml creates)
+# and where a model pod mounts it. ``model-sync`` copies an S3 model source
+# into the endpoint's own directory under it (``_model_cache_dir``), which the
+# cleanup Job of inference_monitor_cleanup removes once the endpoint is deleted.
+MODEL_CACHE_CLAIM = "efs-claim"
+MODEL_CACHE_MOUNT_DIR = "/models"
+
+
+def _model_cache_dir(name: str) -> str:
+    """The directory ``model-sync`` copies the S3 model source of the pods named ``name`` into.
+
+    ``name`` is the endpoint name for its Deployment and Mooncake roles, and
+    ``<endpoint>-canary`` for its canary.
+    """
+    return f"{MODEL_CACHE_MOUNT_DIR}/{name}"
+
 
 def _vllm_args_name_model(args: list[str]) -> bool:
     """True when vLLM arguments already choose the model to serve.
@@ -509,14 +525,14 @@ class DeploymentMixin(ResourceAuthorityMixin):
             volume_mounts.append(
                 client.V1VolumeMount(
                     name="model-storage",
-                    mount_path="/models",
+                    mount_path=MODEL_CACHE_MOUNT_DIR,
                 )
             )
             volumes.append(
                 client.V1Volume(
                     name="model-storage",
                     persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(
-                        claim_name="efs-claim",
+                        claim_name=MODEL_CACHE_CLAIM,
                     ),
                 )
             )
@@ -560,7 +576,7 @@ class DeploymentMixin(ResourceAuthorityMixin):
         # shell syntax. ``aws s3 sync`` avoids retransferring unchanged
         # objects on reruns while also repairing partial downloads.
         if model_source and model_source.startswith("s3://"):
-            model_dest = f"/models/{name}"
+            model_dest = _model_cache_dir(name)
             init_containers.append(
                 client.V1Container(
                     name="model-sync",
@@ -570,7 +586,7 @@ class DeploymentMixin(ResourceAuthorityMixin):
                     volume_mounts=[
                         client.V1VolumeMount(
                             name="model-storage",
-                            mount_path="/models",
+                            mount_path=MODEL_CACHE_MOUNT_DIR,
                         )
                     ],
                     resources=client.V1ResourceRequirements(
