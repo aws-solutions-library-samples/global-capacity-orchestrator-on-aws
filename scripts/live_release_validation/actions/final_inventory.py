@@ -6,7 +6,6 @@ import copy
 import json
 from typing import Any
 
-from ..constants import _API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX
 from ..context import (
     _topology_regions,
 )
@@ -32,6 +31,7 @@ from ..ownership.ecr import (
 from ..ownership.efs_automatic_backups import (
     _strip_accepted_efs_automatic_backup_recovery_points,
 )
+from ..ownership.execution_log_groups import EXECUTION_LOG_GROUP_PREFIX
 from ..ownership.hyperpod_clusters import _strip_deleted_hyperpod_clusters
 from ..ownership.kms import (
     _strip_expected_pending_kms,
@@ -69,7 +69,7 @@ def _run_owned_log_group_prefixes(ctx: RunContext) -> dict[str, list[str]]:
             continue
         region, _name = _validated_owned_log_group_identity(ctx, record)
         prefixes.setdefault(region, set()).add(
-            f"{_API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX}{record['source_physical_id']}/"
+            f"{EXECUTION_LOG_GROUP_PREFIX}{record['source_physical_id']}/"
         )
     return {region: sorted(values) for region, values in sorted(prefixes.items())}
 

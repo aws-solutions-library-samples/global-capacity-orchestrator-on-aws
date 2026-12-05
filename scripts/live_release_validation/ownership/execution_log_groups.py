@@ -25,8 +25,11 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from ..constants import _API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX
 from ..models import RunContext
+
+#: The start of every execution-log group name; the REST API id and
+#: ``/<stage name>`` follow it.
+EXECUTION_LOG_GROUP_PREFIX = "API-Gateway-Execution-Logs_"
 
 #: A REST API id: lowercase letters and digits (API Gateway issues ten).
 _REST_API_ID = re.compile(r"[a-z0-9]+")
@@ -59,7 +62,7 @@ def execution_log_group_names(
         or not _STAGE_NAME.fullmatch(stage_name)
     ):
         return ()
-    return (f"{_API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX}{rest_api_id}/{stage_name}",)
+    return (f"{EXECUTION_LOG_GROUP_PREFIX}{rest_api_id}/{stage_name}",)
 
 
 def is_exact_stage_identity(stage_identity: Any, rest_api_id: str) -> bool:
