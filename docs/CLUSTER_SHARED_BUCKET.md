@@ -12,6 +12,7 @@ the analytics environment is enabled.
 - [ConfigMap schema](#configmap-schema)
 - [Consuming from job manifests](#consuming-from-job-manifests)
 - [IAM grants](#iam-grants)
+- [Reserved key prefixes](#reserved-key-prefixes)
 - [Cross-region egress](#cross-region-egress)
 - [Removal policy](#removal-policy)
 - [Migration note for first deploy](#migration-note-for-first-deploy)
@@ -267,6 +268,21 @@ unaffected.
 | Regional job-pod role (`gco-service-account` in `gco-jobs`) | RW | Always |
 | `SageMaker_Execution_Role` | RW | `analytics_environment.enabled=true` |
 | Any other AWS principal | None | — |
+
+## Reserved key prefixes
+
+The bucket is general purpose, but the platform writes under two prefixes.
+Avoid them for your own objects:
+
+| Prefix | Written by | Purpose | How long objects stay |
+|--------|------------|---------|-----------------------|
+| `mlflow-artifacts/<region>/` | Each Region's [MLflow](MONITORING.md#mlflow-experiment-tracking) tracking server, while `cluster_observability.mlflow.enabled` is on | Run artifacts the server stores for its clients. | No lifecycle rule expires them: they stay until someone deletes them, also after MLflow is turned off. |
+| `vector-corpus/` | [`gco vector ingest`](CLI.md#vector-commands), while `vector_store.enabled` is on | Documents the vector-store ingest Lambda chunks and embeds; the Lambda reads `vector_store.corpus_prefix`, whose default this is. | No lifecycle rule expires them: they stay until someone deletes them. |
+
+`gco storage s3-inventory` reports these prefixes as the bucket's
+`reserved_prefixes`. The example jobs above write under `uploads/` and
+`analytics-data/`, but nothing in the platform reads either prefix: they hold
+your data and are not reserved.
 
 ## Cross-region egress
 

@@ -43,8 +43,10 @@ Every regional cluster automatically:
    bucket without extra credentials.
 
 The bucket is general purpose: any in-region workload may use it. The
-per-region cold KV tier also auto-targets it when an inference endpoint
-requests cold-tier storage — see [Reserved key prefixes](#reserved-key-prefixes).
+platform writes under three prefixes of it, for the cold KV tier of
+inference endpoints that request cold-tier storage, the Slurm accounting
+backups and the HyperPod node lifecycle script; see
+[Reserved key prefixes](#reserved-key-prefixes).
 
 ## Choosing between the two shared buckets
 
@@ -325,15 +327,20 @@ bucket.
 
 ## Reserved key prefixes
 
-The bucket is general purpose, but one prefix is already in use by the
-platform. Avoid it for your own objects:
+The bucket is general purpose, but the platform writes under three prefixes.
+Avoid them for your own objects:
 
-| Prefix | Owner | Purpose |
-|--------|-------|---------|
-| `mooncake-kv/<endpoint>/` | inference monitor / `gco inference populate-kv` | Mooncake cold-tier KV objects for a disaggregated inference endpoint. The prefix constant is `MOONCAKE_COLD_TIER_KEY_PREFIX`. No lifecycle rule expires them, and they stay after the endpoint is deleted. |
+| Prefix | Written by | Purpose | How long objects stay |
+|--------|------------|---------|-----------------------|
+| `mooncake-kv/<endpoint>/` | `gco inference populate-kv` and the MCP `populate_kv_cache` tool | Objects uploaded for a disaggregated inference endpoint's Mooncake cold tier; the inference monitor renders `s3://<bucket>/mooncake-kv/<endpoint>/` as the endpoint's cold-tier URI. The prefix constant is `MOONCAKE_COLD_TIER_KEY_PREFIX`. | No lifecycle rule expires them, and they stay after the endpoint is deleted, until you delete them. |
+| `slurm/accounting-backups/<cluster>/` | The `slinky-slurm-accounting-backup` CronJob in `gco-jobs`, while [Slurm](SLURM_OPERATOR.md#accounting) runs its in-cluster accounting database with backups on | One compressed `mariadb-dump` of the accounting database per run. | The `ExpireSlurmAccountingBackups` lifecycle rule expires a dump after `helm.slurm.accounting.backup.retention_days` (30 by default) and deletes its noncurrent version one day later. The rule exists only while backups are on, so dumps written before they were turned off stay. |
+| `hyperpod/lifecycle/` | The regional stack's custom resource for the Region's [HyperPod](HYPERPOD.md) cluster, while HyperPod is enabled there | `on_create.sh`, the node lifecycle script HyperPod copies onto every node. | Written again when the script changes, and deleted (a delete marker) when HyperPod is turned off or the stack is deleted; its earlier versions stay as noncurrent versions until someone deletes them. |
 
-The example job writes under `uploads/`, and nothing in the platform reads
-that prefix — it is illustrative only, not reserved.
+`gco storage s3-inventory` reports these prefixes as the bucket's
+`reserved_prefixes`. `gco models upload-regional` and the MCP
+`upload_to_regional_bucket` tool write under `uploads/` unless given another
+prefix, and the example job writes there too, but nothing in the platform
+reads `uploads/`: it holds your data and is not reserved.
 
 ## Removal policy
 

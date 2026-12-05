@@ -27,7 +27,16 @@ import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
+from gco.slurm_config import SLURM_ACCOUNTING_BACKUP_PREFIX
+from gco.stacks.constants import (
+    COST_ATHENA_RESULTS_PREFIX,
+    COST_REPORT_ADHOC_PREFIX,
+    COST_REPORT_SCHEDULED_PREFIX,
+    MOONCAKE_COLD_TIER_KEY_PREFIX,
+)
+
 from .config import GCOConfig, get_config
+from .vector_store import DEFAULT_CORPUS_PREFIX
 
 type _FileSignature = tuple[int, int, int, int, int]
 
@@ -1838,6 +1847,13 @@ class BucketDescriptor:
     this deployment have and which can my pods write to?" gets a complete
     answer even for a region that has not been deployed yet, with each entry
     marked ``not-deployed`` rather than silently missing.
+
+    ``reserved_prefixes`` are the key prefixes the platform itself writes in
+    the bucket (a stack, service, CronJob, CLI command or MCP tool, or S3
+    delivering an access-logs bucket's logs), whether or not the feature that
+    writes one is on. They come from the writers' own constants where the CLI
+    can import them cheaply, and ``tests/test_storage_reserved_prefixes.py``
+    holds every list to what its writers produce.
     """
 
     id: str
@@ -1868,7 +1884,11 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         removal_policy="destroy",
         logical_id_prefix="ClusterSharedBucket",
         sync_alias="cluster-shared",
-        reserved_prefixes=("mlflow-artifacts/", "analytics-data/", "vector-corpus/"),
+        # Each Region's MLflow tracking server keeps run artifacts under
+        # mlflow-artifacts/<region>/ (spelled out in the regional stack's MLflow
+        # values and IAM grant), and `gco vector ingest` uploads the corpus the
+        # vector-store ingest Lambda reads.
+        reserved_prefixes=("mlflow-artifacts/", DEFAULT_CORPUS_PREFIX),
     ),
     BucketDescriptor(
         id="cluster-shared-access-logs",
@@ -1879,6 +1899,7 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="CloudFormation resource of the global stack (CDK-generated name)",
         removal_policy="destroy",
         logical_id_prefix="ClusterSharedAccessLogsBucket",
+        reserved_prefixes=("cluster-shared/",),
     ),
     BucketDescriptor(
         id="model-weights",
@@ -1890,6 +1911,9 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         removal_policy="destroy",
         logical_id_prefix="ModelWeightsBucket",
         sync_alias="model-weights",
+        # `gco models upload` writes models/<name>/, the prefix `gco models
+        # list`, `uri` and `delete` read.
+        reserved_prefixes=("models/",),
     ),
     BucketDescriptor(
         id="model-weights-access-logs",
@@ -1900,6 +1924,7 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="CloudFormation resource of the global stack (CDK-generated name)",
         removal_policy="destroy",
         logical_id_prefix="ModelWeightsAccessLogsBucket",
+        reserved_prefixes=("model-bucket-logs/",),
     ),
     BucketDescriptor(
         id="regional-shared",
@@ -1911,7 +1936,16 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         removal_policy="destroy",
         logical_id_prefix="RegionalSharedBucket",
         sync_alias="regional-shared",
-        reserved_prefixes=("mooncake-kv/",),
+        # `gco inference populate-kv` uploads under mooncake-kv/<endpoint>/,
+        # the Slurm accounting backup CronJob writes its dumps, and the HyperPod
+        # cluster's custom resource puts the node lifecycle script under
+        # hyperpod/lifecycle/ (gco.stacks.hyperpod_cluster.LIFECYCLE_PREFIX,
+        # copied because that module imports the CDK).
+        reserved_prefixes=(
+            f"{MOONCAKE_COLD_TIER_KEY_PREFIX}/",
+            SLURM_ACCOUNTING_BACKUP_PREFIX,
+            "hyperpod/lifecycle/",
+        ),
     ),
     BucketDescriptor(
         id="regional-shared-access-logs",
@@ -1922,6 +1956,7 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="CloudFormation resource of the regional stack (CDK-generated name)",
         removal_policy="destroy",
         logical_id_prefix="RegionalSharedAccessLogsBucket",
+        reserved_prefixes=("regional-shared/",),
     ),
     BucketDescriptor(
         id="regional-persistent",
@@ -1950,6 +1985,7 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="CloudFormation resource of the persistent stack (CDK-generated name)",
         removal_policy="destroy",
         logical_id_prefix="PersistentAccessLogsBucket",
+        reserved_prefixes=("regional-persistent/",),
         opt_in="regional_persistent_bucket.enabled",
     ),
     BucketDescriptor(
@@ -1961,7 +1997,13 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="SSM /<project>/cost-report-bucket/{name,arn} in the monitoring region",
         removal_policy="destroy",
         logical_id_prefix="CostReportBucket",
-        reserved_prefixes=("reports/", "adhoc/", "athena-results/"),
+        # The cost monitors' scheduled and ad-hoc reports, and the Athena
+        # workgroup's query results.
+        reserved_prefixes=(
+            f"{COST_REPORT_SCHEDULED_PREFIX}/",
+            f"{COST_REPORT_ADHOC_PREFIX}/",
+            f"{COST_ATHENA_RESULTS_PREFIX}/",
+        ),
     ),
     BucketDescriptor(
         id="cost-reports-access-logs",
@@ -1972,6 +2014,7 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="CloudFormation resource of the monitoring stack (CDK-generated name)",
         removal_policy="destroy",
         logical_id_prefix="CostReportAccessLogsBucket",
+        reserved_prefixes=("cost-reports/",),
     ),
     BucketDescriptor(
         id="analytics-studio",
@@ -1994,6 +2037,7 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         discovery="CloudFormation resource of the analytics stack (CDK-generated name)",
         removal_policy="destroy",
         logical_id_prefix="AnalyticsAccessLogsBucket",
+        reserved_prefixes=("studio-only/",),
         opt_in="analytics_environment.enabled",
     ),
 )

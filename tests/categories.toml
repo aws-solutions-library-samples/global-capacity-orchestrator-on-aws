@@ -28,6 +28,7 @@ modules = [
     "test_status_gatherer.py",
     "test_storage.py",
     "test_storage_cmd.py",
+    "test_storage_reserved_prefixes.py",
     "test_storage_s3_inventory.py",
     "test_upgrade.py",
 ]

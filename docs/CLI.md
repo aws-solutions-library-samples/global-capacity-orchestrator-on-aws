@@ -9189,7 +9189,7 @@ Each entry carries the deployment-contract facts, not just the name:
 | `owning_stack`, `region` | Which stack creates it, and where |
 | `bucket`, `arn`, `s3_uri` | Physical identity, resolved from SSM or CloudFormation — never reconstructed |
 | `status`, `detail` | `deployed` or `not-deployed`, with the reason |
-| `purpose`, `reserved_prefixes` | What it is for, and which object-key prefixes the platform already owns |
+| `purpose`, `reserved_prefixes` | What it is for, and the object-key prefixes the platform writes in it (for an access-logs bucket, the prefix S3 delivers its logs under) |
 | `pod_access`, `discovery` | `read-write` / `read-only` / `none` for the job-pod role, and the ConfigMap key or SSM path a pod resolves it through |
 | `removal_policy` | What teardown does to it |
 | `sync_alias`, `opt_in` | The alias `storage sync` accepts, and the `cdk.json` toggle if it is optional |
