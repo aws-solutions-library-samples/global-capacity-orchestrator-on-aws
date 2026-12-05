@@ -12,7 +12,9 @@ start with `/dev/null` as stdin (only the login is fed the password),
 `0600` auth file in a `0700` directory (`registry_authfile`, `--dest-authfile`)
 that is removed after the copies or a failed one, never from `--dest-creds` on
 its command line, `ensure_repository`/`tag_exists` cover idempotent create +
-skip-if-mirrored, `read_mirror_config` reads `volcano_image_mirror.enabled`
+skip-if-mirrored (a repository it creates gets the project's ECR lifecycle
+policy, an existing one only when it has none, and a refused policy is a
+logged warning), `read_mirror_config` reads `volcano_image_mirror.enabled`
 with the regional stack's `read_block_flag` rules (`"false"`, `1`, `null` and a
 non-object block are errors, `"true"` reads as true, the namespace alone never
 depends on the flag) and reads a JSON boolean without importing the
@@ -40,6 +42,8 @@ import pytest
 
 from cli import _image_mirror as mirror
 from gco.config.config_loader import ConfigValidationError
+from gco.ecr_lifecycle_policy import lifecycle_policy_text
+from tests._aws import client_error
 
 
 def _sample_charts(**basic_overrides):
@@ -339,6 +343,60 @@ class TestEnsureRepository:
             ],
         )
         ecr.tag_resource.assert_not_called()
+
+    def test_a_created_repository_gets_the_lifecycle_policy_without_a_read(self):
+        ecr = _FakeEcr().client
+        logs: list[str] = []
+
+        assert mirror.ensure_repository(ecr, self._REPOSITORY, log=logs.append) is True
+
+        ecr.get_lifecycle_policy.assert_not_called()
+        ecr.put_lifecycle_policy.assert_called_once_with(
+            repositoryName=self._REPOSITORY, lifecyclePolicyText=lifecycle_policy_text()
+        )
+        assert logs == [
+            f"  created ECR repository {self._REPOSITORY}",
+            f"  put the ECR lifecycle policy on {self._REPOSITORY}",
+        ]
+
+    def test_an_existing_repository_without_a_policy_gets_it(self):
+        ecr = _FakeEcr().client
+        ecr.create_repository.side_effect = ecr.exceptions.RepositoryAlreadyExistsException()
+        ecr.get_lifecycle_policy.side_effect = client_error("LifecyclePolicyNotFoundException")
+
+        assert mirror.ensure_repository(ecr, self._REPOSITORY, log=lambda _line: None) is False
+
+        ecr.get_lifecycle_policy.assert_called_once_with(repositoryName=self._REPOSITORY)
+        ecr.put_lifecycle_policy.assert_called_once_with(
+            repositoryName=self._REPOSITORY, lifecyclePolicyText=lifecycle_policy_text()
+        )
+
+    def test_an_existing_policy_is_never_replaced(self):
+        ecr = _FakeEcr().client
+        ecr.create_repository.side_effect = ecr.exceptions.RepositoryAlreadyExistsException()
+        ecr.get_lifecycle_policy.return_value = {"lifecyclePolicyText": '{"rules": []}'}
+        logs: list[str] = []
+
+        assert mirror.ensure_repository(ecr, self._REPOSITORY, log=logs.append) is False
+
+        ecr.put_lifecycle_policy.assert_not_called()
+        assert logs == [f"  ECR repository {self._REPOSITORY} already exists"]
+
+    @pytest.mark.parametrize("created", [True, False])
+    def test_a_refused_policy_is_a_warning_and_the_mirror_goes_on(self, created):
+        ecr = _FakeEcr().client
+        if not created:
+            ecr.create_repository.side_effect = ecr.exceptions.RepositoryAlreadyExistsException()
+            ecr.get_lifecycle_policy.side_effect = client_error("LifecyclePolicyNotFoundException")
+        ecr.put_lifecycle_policy.side_effect = client_error("AccessDeniedException")
+        logs: list[str] = []
+
+        assert mirror.ensure_repository(ecr, self._REPOSITORY, log=logs.append) is created
+
+        assert logs[-1].startswith(
+            f"  Warning: could not put the ECR lifecycle policy on {self._REPOSITORY}: "
+        )
+        assert "AccessDeniedException" in logs[-1]
 
 
 class TestTagExists:
@@ -1065,6 +1123,14 @@ class TestMirrorImages:
         assert copied_item.dest_ref == new_ref
         assert copy_image.call_args.kwargs["strategy"] == "buildx"
         assert any("skip (already mirrored)" in message for message in logs)
+        # The new repository gets the lifecycle policy; the existing one has a
+        # policy (the mock answers GetLifecyclePolicy), which is kept.
+        ecr.put_lifecycle_policy.assert_called_once_with(
+            repositoryName=new_repo, lifecyclePolicyText=lifecycle_policy_text()
+        )
+        ecr.get_lifecycle_policy.assert_called_once_with(
+            repositoryName="research/dockerhub/example/existing-image"
+        )
 
     def test_skopeo_force_copy_does_not_use_runtime_login_or_presence_probe(self):
         """skopeo gets the ECR login from a private auth file that exists only

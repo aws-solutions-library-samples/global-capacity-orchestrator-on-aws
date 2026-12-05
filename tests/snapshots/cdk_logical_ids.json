@@ -388,6 +388,7 @@
         "HelmTeardownStateMachineLogGroup0D33C3AD": "AWS::Logs::LogGroup",
         "HelmTeardownStateMachineRoleDEF8CB14": "AWS::IAM::Role",
         "HelmTeardownStateMachineRoleDefaultPolicy09C6FD7F": "AWS::IAM::Policy",
+        "ImageReplicaRepositoryTemplate": "AWS::ECR::RepositoryCreationTemplate",
         "InferenceMonitorRole3791DB53": "AWS::IAM::Role",
         "InferenceMonitorRoleDefaultPolicy669E33D3": "AWS::IAM::Policy",
         "InferenceMonitorRoleOidcConditions2EB3E392": "Custom::AWSCDKCfnJson",

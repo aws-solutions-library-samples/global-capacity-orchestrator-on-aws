@@ -58,6 +58,7 @@ The mirror has three moving parts: the **source set**, the **copy**, and the **c
 2. **Copy.**
    For each source ref `<registry>/<repo>:<tag>`, the mirror ensures an ECR repository `<ecr_namespace>/<repo>` exists and copies the image into `<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>/<repo>:<tag>`, preserving the full multi-arch manifest list.
    Copies are idempotent — a tag already present in ECR is skipped.
+   A repository the mirror creates, or finds without a lifecycle policy, gets the project's [image lifecycle policy](CUSTOMIZATION.md#image-lifecycle-policy); a policy the repository has is kept.
 3. **Consumer override.**
    When the mirror is enabled, the regional stack ([`gco/stacks/regional/helm_values.py`](../gco/stacks/regional/helm_values.py)) injects a single Volcano Helm value override — `basic.image_registry` → `<account>.dkr.ecr.<region>.<url-suffix>/<ecr_namespace>` — into the `HelmInstallCharts` custom resource.
    Every Volcano image (controller, scheduler, admission webhook, and the pre-install admission-init hook) renders from `basic.image_registry`, so all of them resolve from the mirror.
@@ -184,7 +185,8 @@ Add a test case alongside the others in [`tests/test_image_mirror.py`](../tests/
   If an enabled mirror can't complete during `gco stacks deploy` (no container runtime, no network, missing credentials), the deploy aborts **before** CloudFormation runs — rather than bringing up a cluster whose Volcano images aren't in ECR yet.
 - **Static, version-pinned mirror.**
   When you bump Volcano's chart `version` / `image_tag_version` in `charts.yaml`, the next `gco stacks deploy` mirrors the new tag automatically (or run `gco images mirror` to do it out of band).
-  Old tags are left in place.
+  Old tags stay until a repository holds more than 20 tagged images; the lifecycle policy then expires the oldest.
+  ECR does not expire the per-architecture images of a tag that is still there.
   The two move together: `image_tag_version` is `v<chart version>`, and [`.github/scripts/validate_helm_charts.py`](../.github/scripts/validate_helm_charts.py) fails CI when they differ, because the chart's templates are written for its own release's components.
 - **Pull-path only.** The mirror changes only *where* images are pulled from. Volcano's behavior, versions, and configuration are unchanged.
 - **Per-region.** ECR is regional, so the mirror runs once per target region. `deploy-all` mirrors each region in `cdk.json`'s `regional` block; a single-region deploy mirrors just that region.
@@ -213,6 +215,10 @@ A value of `installed` means the chart is ready.
 **Deploy aborted with a mirror error before CloudFormation.**
 That is the fail-fast guard.
 Check that the machine running the deploy has a container runtime (Docker Buildx, Finch, or skopeo) and valid AWS credentials, then re-run the deploy.
+
+**`Warning: could not put the ECR lifecycle policy on <repository>`.**
+The caller could not read or put the repository's lifecycle policy, usually for lack of `ecr:GetLifecyclePolicy` or `ecr:PutLifecyclePolicy`.
+The mirror goes on without it; grant those actions and re-run the mirror or the deploy to put the policy.
 
 **A node can't pull a mirrored image.**
 Confirm `ecr_namespace` starts with `<project_name>/` (only `<project_name>/*` repos inherit the node-pull access and trusted-registry allow-list) and that the image is present with `images_mirror_status` or `aws ecr describe-images`.

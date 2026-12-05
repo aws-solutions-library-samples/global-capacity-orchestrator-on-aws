@@ -25,6 +25,7 @@ inside ImageManager via :class:`unittest.mock.patch`.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from typing import Any
@@ -43,6 +44,7 @@ from cli.images import (
     ImageManager,
     _rewrite_image_uri_for_region,
 )
+from gco.ecr_lifecycle_policy import lifecycle_policy_text
 from gco.service_images import IMAGE_NAME_RE
 
 # ---------------------------------------------------------------------------
@@ -324,8 +326,14 @@ def test_images_uri_with_explicit_tag(manager: ImageManager) -> None:
 def test_default_lifecycle_policy_keeps_20_tagged_expires_untagged_7d(
     manager: ImageManager,
 ) -> None:
-    """The default lifecycle policy matches the documented retention rules."""
-    policy = manager._default_lifecycle_policy()
+    """init() puts the shared policy (gco/ecr_lifecycle_policy.py), the documented retention rules."""
+    mock_ecr, _repo_exists = _ecr_with_repo_already_exists()
+    with patch.object(manager, "_ecr_client", return_value=mock_ecr):
+        manager.init("my-app")
+    kwargs = mock_ecr.put_lifecycle_policy.call_args.kwargs
+    assert kwargs["repositoryName"] == "gco/my-app"
+    assert kwargs["lifecyclePolicyText"] == lifecycle_policy_text()
+    policy = json.loads(kwargs["lifecyclePolicyText"])
     rules = policy["rules"]
     assert len(rules) == 2
 

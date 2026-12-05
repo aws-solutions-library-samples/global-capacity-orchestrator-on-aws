@@ -1,9 +1,12 @@
-"""ECR around a deploy: the replication-rule fences and the pre-deploy image mirror.
+"""ECR around a deploy: the replication-rule fences, the pre-deploy image mirror
+and the lifecycle policies of the project's repositories.
 
 Deploying or destroying the global stack must not delete or overwrite registry
 replication rules GCO did not create (see ``cli/ecr_replication.py``). When
 ``volcano_image_mirror`` is enabled, a regional deploy first mirrors the
-third-party images into ECR.
+third-party images into ECR. Every regional deploy then puts the project's
+ECR lifecycle policy on the Region's ``<project_name>/*`` repositories that
+have none (see ``cli/ecr_lifecycle.py``).
 """
 
 from __future__ import annotations
@@ -106,7 +109,8 @@ class EcrMixin(RegionsMixin):
         mirror; the named global / api-gateway / monitoring / analytics stacks do
         not. For ``--all`` the regional regions come straight from cdk.json
         (``deployment_regions.regional``) so no synth is required. Returns a
-        de-duplicated, order-stable list.
+        de-duplicated, order-stable list. The repository lifecycle policies are
+        checked in the same Regions (:meth:`_put_missing_lifecycle_policies`).
         """
         # Derive the prefix from project_name (#139) so a non-``gco``
         # deployment's regional stacks (``<project>-<region>``) are still
@@ -184,3 +188,44 @@ class EcrMixin(RegionsMixin):
                     "then retry. Aborting before CDK so the deploy never points a "
                     "consumer at images that aren't in ECR."
                 ) from exc
+
+    def _put_missing_lifecycle_policies(self, stack_name: str | None, all_stacks: bool) -> None:
+        """Put the project's ECR lifecycle policy on the deploy's repositories that have none.
+
+        Runs in the Regions the image mirror runs in
+        (:meth:`_mirror_target_regions`), whether the mirror is on or not, and
+        checks every ``<project_name>/*`` repository there: the copies ECR
+        replication created before the regional stack's repository creation
+        template existed get the policy the template gives new copies, and so
+        does a repository created some other way. A repository that has a
+        policy keeps it (``cli/ecr_lifecycle.py``). Nothing in the deploy
+        depends on the policy, so an ECR error is printed as a warning and the
+        deploy goes on.
+        """
+        import boto3
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        from cli import ecr_lifecycle
+
+        prefix = f"{self.config.project_name}/"
+        for region in self._mirror_target_regions(stack_name, all_stacks):
+            try:
+                backfill = ecr_lifecycle.put_missing_lifecycle_policies(
+                    boto3.client("ecr", region_name=region), prefix
+                )
+            except (BotoCoreError, ClientError) as exc:
+                print(
+                    f"  Warning: could not list the ECR repositories in {region} to check "
+                    f"their lifecycle policies (non-fatal): {exc}"
+                )
+                continue
+            if backfill.put:
+                print(
+                    f"  Put the ECR lifecycle policy on the repositories in {region} "
+                    f"that had none: {', '.join(backfill.put)}"
+                )
+            for name, error in backfill.failed:
+                print(
+                    f"  Warning: could not put the ECR lifecycle policy on {name} in "
+                    f"{region} (non-fatal): {error}"
+                )

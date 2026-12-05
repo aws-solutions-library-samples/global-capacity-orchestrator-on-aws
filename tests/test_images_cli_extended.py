@@ -218,17 +218,33 @@ class TestInit:
                 manager.init("svc")
             assert "AccessDeniedException" in str(excinfo.value)
 
-    def test_init_lifecycle_error_is_swallowed(self, manager: ImageManager) -> None:
-        """A failing lifecycle policy doesn't surface to callers."""
+    def test_init_lifecycle_error_is_a_warning(
+        self, manager: ImageManager, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A refused lifecycle policy does not fail init: it is logged as a warning
+        (shown at the CLI's default log level) and returned under ``warnings``."""
         ecr = _ecr_mock()
         ecr.create_repository.return_value = {}
         ecr.put_lifecycle_policy.side_effect = ClientError(
-            {"Error": {"Code": "ValidationException", "Message": "bad policy"}},
+            {"Error": {"Code": "AccessDeniedException", "Message": "no lifecycle perms"}},
             "PutLifecyclePolicy",
         )
-        with patch.object(manager, "_ecr_client", return_value=ecr):
+        with (
+            patch.object(manager, "_ecr_client", return_value=ecr),
+            caplog.at_level("WARNING", logger="cli.images"),
+        ):
             result = manager.init("svc")
         assert result["created"] is True
+        (warning,) = result["warnings"]
+        assert warning.startswith("Could not put the default lifecycle policy on gco/svc: ")
+        assert "AccessDeniedException" in warning
+        assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("WARNING", warning)]
+
+    def test_init_without_a_failure_reports_no_warnings(self, manager: ImageManager) -> None:
+        ecr = _ecr_mock()
+        ecr.create_repository.return_value = {}
+        with patch.object(manager, "_ecr_client", return_value=ecr):
+            assert manager.init("svc") == {"name": "gco/svc", "created": True, "retain": False}
 
     def test_init_with_retain_applies_resource_tag(self, manager: ImageManager) -> None:
         ecr = _ecr_mock()

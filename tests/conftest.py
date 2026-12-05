@@ -9,6 +9,7 @@ This module provides common fixtures used across multiple test modules,
 including mock Kubernetes clients, sample manifests, and configuration objects.
 """
 
+import contextlib
 import os
 import shutil
 import sys
@@ -218,23 +219,31 @@ def _cdk_default_outdirs_are_removed_after_each_test(_cdk_default_outdirs_are_se
 
 
 # ============================================================================
-# Function-scoped: never run the real image-mirror hook during unit tests
+# Function-scoped: never run the real ECR deploy hooks during unit tests
 # ============================================================================
 #
 # cdk.json ships ``volcano_image_mirror.enabled=true``, so ``StackManager.deploy()``
 # invokes ``_mirror_images_if_enabled`` on every call. Left real, that reaches
 # boto3 STS / a container runtime and fails the many ``test_deploy_*`` cases with
-# ``NoCredentialsError`` (and would attempt real ECR copies) on CI. No-op the hook
-# for every test except ``TestAutoMirrorOnDeploy``, which exercises the hook itself
-# with the mirror core mocked.
+# ``NoCredentialsError`` (and would attempt real ECR copies) on CI. Every regional
+# deploy also calls ``_put_missing_lifecycle_policies``, which lists the Region's
+# ECR repositories through boto3. No-op each hook for every test except the class
+# that exercises it with ECR mocked.
+_REAL_DEPLOY_ECR_HOOK_TESTS = {
+    "_mirror_images_if_enabled": "TestAutoMirrorOnDeploy",
+    "_put_missing_lifecycle_policies": "TestLifecyclePoliciesOnDeploy",
+}
+
+
 @pytest.fixture(autouse=True)
-def _no_real_image_mirror(request):
-    if request.cls is not None and request.cls.__name__ == "TestAutoMirrorOnDeploy":
-        yield
-        return
+def _no_real_deploy_ecr_hooks(request):
     from cli import stacks as _stacks
 
-    with patch.object(_stacks.StackManager, "_mirror_images_if_enabled", return_value=None):
+    test_class = request.cls.__name__ if request.cls is not None else None
+    with contextlib.ExitStack() as hooks:
+        for hook, exercising_class in _REAL_DEPLOY_ECR_HOOK_TESTS.items():
+            if test_class != exercising_class:
+                hooks.enter_context(patch.object(_stacks.StackManager, hook, return_value=None))
         yield
 
 

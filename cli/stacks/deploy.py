@@ -214,6 +214,10 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
             repository_tags=tags,
             on_repository_created=on_ecr_repository_created,
         )
+        # The same Regions' existing project repositories get the ECR
+        # lifecycle policy that the regional stack's repository creation
+        # template gives the copies replication creates from now on.
+        self._put_missing_lifecycle_policies(stack_name, all_stacks)
 
         cmd = self._deploy_command(
             stack_name,

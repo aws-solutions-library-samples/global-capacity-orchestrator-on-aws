@@ -48,6 +48,9 @@ Resources Created:
         - Docker image assets (CDK bootstrap asset repository, content-hash
           tags) for health-monitor, manifest-processor, inference-proxy,
           inference-monitor, queue-processor, cost-monitor
+        - ECR repository creation template that gives the copies the global
+          stack's replication rule makes of the project's repositories the
+          image lifecycle policy (only in the rule's destination Regions)
 
     SQS:
         - Regional job queue + dead letter queue (for gco jobs submit-sqs)
@@ -339,7 +342,9 @@ class GCORegionalStack(
         # Create SQS queue for job ingestion
         self._create_sqs_queue()
 
-        # Build the platform service images as CDK Docker image assets
+        # Build the platform service images as CDK Docker image assets, and
+        # give the Region's replicated project repositories the image
+        # lifecycle policy (a repository creation template)
         self._create_container_images()
 
         # Pre-create the execution role shared by every ``cr.AwsCustomResource``

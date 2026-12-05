@@ -327,10 +327,11 @@ modules = [
 [[category]]
 title = "Image Registry Tests (CLI + global stack)"
 intro = '''
-Image-registry tests cover the CLI side (`cli/images.py::ImageManager`), the global-stack ECR replication and lookup-or-create custom resource, and the destroy-time inventory guard.
+Image-registry tests cover the CLI side (`cli/images.py::ImageManager`), the global-stack ECR replication and lookup-or-create custom resource, the lifecycle policy of the project's repositories and their replicas, and the destroy-time inventory guard.
 '''
 modules = [
     "test_container_runtime.py",
+    "test_ecr_lifecycle.py",
     "test_ecr_replication.py",
     "test_global_stack_images_config.py",
     "test_image_lookup_handler.py",

@@ -95,6 +95,7 @@ DRIFT_READ_ACTIONS: Mapping[str, tuple[str, ...]] = {
         "ec2:DescribeInternetGateways",
         "ec2:DescribeVpnGateways",
     ),
+    "AWS::ECR::RepositoryCreationTemplate": ("ecr:DescribeRepositoryCreationTemplates",),
     "AWS::EFS::AccessPoint": ("elasticfilesystem:DescribeAccessPoints",),
     "AWS::EFS::FileSystem": (
         "elasticfilesystem:DescribeBackupPolicy",

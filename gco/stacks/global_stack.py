@@ -12,6 +12,7 @@ when the accelerator topology exists.
 """
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from aws_cdk import (
@@ -119,6 +120,26 @@ def _parse_images_config(cdk_context: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def replication_destination_regions(
+    destinations: str | list[str], *, regional_regions: Iterable[str], source_region: str
+) -> list[str]:
+    """The Regions the image replication rule copies the project's repositories to.
+
+    ``destinations`` is ``images.replication.destinations`` as
+    :func:`_parse_images_config` returns it: the literal
+    ``"all_deployed_regions"`` stands for ``regional_regions``
+    (``deployment_regions.regional``), and a list names the Regions itself.
+    ``source_region``, the global stack's Region, is left out: ECR replication
+    is point-to-point and rejects a destination in the rule's own Region. The
+    global stack writes its rule to these Regions, and the regional stack of
+    each one creates the repository creation template for the copies.
+    """
+    candidate_regions = (
+        list(regional_regions) if isinstance(destinations, str) else list(destinations)
+    )
+    return [region for region in candidate_regions if region != source_region]
+
+
 class GCOGlobalStack(Stack):
     """Global shared resources with optional AWS Global Accelerator.
 
@@ -182,9 +203,11 @@ class GCOGlobalStack(Stack):
         # Container image registry — parses the cdk.json ``images`` block and
         # provisions the optional ECR replication rule for the project's
         # ``<project_name>/*`` repos. The repositories themselves are not stack
-        # resources: the gco CLI creates them through the ECR API, and they
-        # survive a destroy. The lookup-or-create Lambda is provisioned too, but
-        # no custom resource and no CLI command invokes it.
+        # resources: the gco CLI creates them through the ECR API, ECR
+        # replication creates their copies (with the lifecycle policy of each
+        # destination's regional stack's repository creation template), and
+        # they survive a destroy. The lookup-or-create Lambda is provisioned
+        # too, but no custom resource and no CLI command invokes it.
         self.images_config = _parse_images_config(self.node.try_get_context("images"))
         self._create_image_replication_rule()
         self._create_image_lookup_lambda()
@@ -2384,13 +2407,15 @@ class GCOGlobalStack(Stack):
         rest of the stack uses for cross-region wiring). When it is an
         explicit list, it is returned as-is. The source region (the global
         stack's deploy region) is excluded — ECR replication is point-to-point
-        and a self-referential destination is rejected by the API.
+        and a self-referential destination is rejected by the API. The
+        regional stacks read the same list from
+        :func:`replication_destination_regions`.
         """
-        if isinstance(destinations, str):
-            candidate_regions = list(self.config.get_regions())
-        else:
-            candidate_regions = list(destinations)
-        return [region for region in candidate_regions if region != self.region]
+        return replication_destination_regions(
+            destinations,
+            regional_regions=self.config.get_regions(),
+            source_region=self.region,
+        )
 
     def _create_image_replication_rule(self) -> None:
         """Provision the ECR replication rule for ``gco/*`` repositories.

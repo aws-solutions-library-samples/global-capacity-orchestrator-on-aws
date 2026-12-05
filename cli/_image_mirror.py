@@ -73,8 +73,10 @@ from typing import Any
 
 import boto3
 import yaml
+from botocore.exceptions import BotoCoreError, ClientError
 
 from ._image_uri import ecr_registry_host
+from .ecr_lifecycle import put_lifecycle_policy, put_lifecycle_policy_if_absent
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -419,7 +421,14 @@ def ensure_repository(
     repository_tags: Mapping[str, str] | None = None,
     on_created: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> bool:
-    """Create a repository and synchronously publish its causal acknowledgement."""
+    """Create a repository and synchronously publish its causal acknowledgement.
+
+    The repository gets the project's ECR lifecycle policy
+    (:mod:`gco.ecr_lifecycle_policy`) when this creates it, and when it
+    already existed without one; a policy it has is kept. No image pull
+    depends on the policy, so a failure to read or put it is logged as a
+    warning and the mirror goes on. Returns whether the repository was created.
+    """
     kwargs: dict[str, Any] = {"repositoryName": repo_name}
     if repository_tags:
         kwargs["tags"] = [
@@ -439,10 +448,29 @@ def ensure_repository(
                 )
             on_created(repository)
         log(f"  created ECR repository {repo_name}")
-        return True
+        created = True
     except ecr_client.exceptions.RepositoryAlreadyExistsException:
         log(f"  ECR repository {repo_name} already exists")
-        return False
+        created = False
+    _give_lifecycle_policy(ecr_client, repo_name, created=created, log=log)
+    return created
+
+
+def _give_lifecycle_policy(ecr_client: Any, repo_name: str, *, created: bool, log: LogFn) -> None:
+    """Put the project's lifecycle policy on a mirror repository that has none.
+
+    A repository :func:`ensure_repository` has just created has no policy, so
+    it is put without reading one first.
+    """
+    try:
+        if created:
+            put_lifecycle_policy(ecr_client, repo_name)
+        elif not put_lifecycle_policy_if_absent(ecr_client, repo_name):
+            return
+    except (BotoCoreError, ClientError) as exc:
+        log(f"  Warning: could not put the ECR lifecycle policy on {repo_name}: {exc}")
+        return
+    log(f"  put the ECR lifecycle policy on {repo_name}")
 
 
 def tag_exists(ecr_client: Any, repo_name: str, tag: str) -> bool:
