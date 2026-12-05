@@ -173,7 +173,7 @@ fastmcp-slim==4.2.6
     #   fastmcp-tasks
 fastmcp-tasks==4.2.6
     # via fastmcp
-filelock==4.2.1
+filelock==4.3.0
     # via
     #   python-discovery
     #   virtualenv
