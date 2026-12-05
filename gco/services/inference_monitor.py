@@ -105,7 +105,6 @@ from gco.services.inference_monitor_mooncake import (
     RegionalScopeResolution,
     RegionServicesResolution,
     RoleStatusReport,
-    _regional_shared_ssm_parameter_prefix,
 )
 from gco.services.inference_monitor_mooncake_config import (
     EFA_NODE_SELECTOR_KEY,
@@ -274,7 +273,6 @@ __all__ = [
     "_merge_skip_containers",
     "_model_server_port",
     "_pd_proxy_health_probe",
-    "_regional_shared_ssm_parameter_prefix",
     "_released_tls_proxy_digests",
     "_resolved_mooncake_transfer",
     "_service_publishes_only_tls",

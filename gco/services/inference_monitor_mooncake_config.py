@@ -224,19 +224,18 @@ def render_mooncake_config(
     The returned dict is written verbatim to a ConfigMap and mounted at the
     path named by ``MOONCAKE_CONFIG_PATH``. It always carries the metadata
     server and the RDMA/TCP transport settings (``protocol`` and
-    ``device_name``); the key-value store and its optional cold tier are layered
-    on only when requested.
+    ``device_name``); the key-value store's master address and pool sizes are
+    layered on only when the store is enabled.
 
-    The transport block (``protocol``/``device_name``) describes the hot
-    RDMA/RoCE path. The cold tier is an asynchronous object-store backend keyed
-    separately as ``cold_tier_s3_uri``; it is never wired into the transport
-    block, so cold-tier reads and writes stay off the RDMA hot path.
+    vLLM's ``MooncakeStoreConfig.from_file`` reads a fixed set of keys and
+    ignores any other. The spec's deprecated ``store.cold_tier_enabled`` and
+    ``store.offload`` are therefore not rendered: no key in that set names an
+    S3 tier, and the store vLLM embeds in each role pod is set up without
+    offload.
 
     Resolution of in-region addresses is the caller's responsibility: this
     function consumes already-resolved values from ``region_services`` and
-    performs no lookups of its own. In particular, the cold-tier URI is the
-    monitor-resolved general-purpose regional bucket for the monitor's own
-    region; any cold-tier bucket URI in the user spec is ignored.
+    performs no lookups of its own.
 
     Args:
         mooncake: The ``spec["mooncake"]`` block.
@@ -245,25 +244,17 @@ def render_mooncake_config(
             {
                 "metadata_server": "http://mooncake-master:8080/metadata",
                 "master_server_address": "mooncake-master:50051",
-                "cold_tier_s3_uri": "s3://gco-regional-shared-<acct>-<region>/...",
             }
 
             ``master_server_address`` is required when the store is enabled.
-            ``cold_tier_s3_uri`` carries the resolved cold-tier bucket; when the
-            caller could not resolve one (see
-            :class:`RegionServicesResolution.cold_tier_unresolved`) the key is
-            absent and the cold tier is left off.
 
     Returns:
         The ``mooncake.json`` contents as a dict, where:
 
-        - ``protocol`` and ``device_name`` are always present.
-        - ``master_server_address`` is present only when the store is enabled.
-        - ``cold_tier_s3_uri`` is present only when the cold tier is enabled,
-          which requires ``cold_tier_enabled`` to be the boolean ``True``, and
-          the caller resolved a URI for it; any other ``cold_tier_enabled``
-          value (absent, null, truthy non-bool) or an unresolved URI leaves the
-          cold tier off so the hot-path store keeps operating.
+        - ``metadata_server``, ``protocol`` and ``device_name`` are always
+          present.
+        - ``master_server_address``, ``global_segment_size`` and
+          ``local_buffer_size`` are present only when the store is enabled.
     """
     protocol, device_name = _resolved_mooncake_transfer(mooncake)
     store = mooncake.get("store", {})
@@ -282,16 +273,6 @@ def render_mooncake_config(
         # does not set one; an operator can tune it via configure-store.
         cfg["global_segment_size"] = store.get("global_segment_size", "4294967296")
         cfg["local_buffer_size"] = store.get("local_buffer_size", "2147483648")
-        # Only the boolean True enables the cold tier; any other value leaves it
-        # off. The URI is resolved by the caller for the monitor's own region —
-        # never authored by the user — and is an object-store backend kept off
-        # the RDMA transport block above. When the caller could not resolve the
-        # own-region bucket it omits the key: the cold tier is dropped for this
-        # pass while the hot-path store stays configured, instead of failing
-        # the whole endpoint on a missing discovery value.
-        cold_tier_s3_uri = region_services.get("cold_tier_s3_uri")
-        if store.get("cold_tier_enabled") is True and cold_tier_s3_uri:
-            cfg["cold_tier_s3_uri"] = cold_tier_s3_uri
     return cfg
 
 

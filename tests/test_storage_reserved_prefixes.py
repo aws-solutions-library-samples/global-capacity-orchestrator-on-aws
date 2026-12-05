@@ -3,7 +3,7 @@
 platform writes in that bucket: every key a writer produces lies under one of the
 bucket's reserved prefixes, and every reserved prefix holds some writer's keys.
 The keys come from the writers themselves: the CLI's model, populate-kv and
-vector-corpus uploads, the inference monitor's cold-tier URI, the Slurm
+vector-corpus uploads, the Slurm
 accounting backup CronJob, the HyperPod lifecycle script, the cost monitor's
 report keys and the Athena results prefix, the MLflow artifact root the regional
 stack renders, and the server access logs prefix each stack gives a bucket (read
@@ -85,13 +85,6 @@ def _vector_corpus_key(document: Path) -> str:
     ):
         (key,) = client.ingest([document])["uploaded"]
     return str(key)
-
-
-def _cold_tier_key() -> str:
-    """The prefix the inference monitor renders as an endpoint's cold-tier URI."""
-    from gco.services.inference_monitor_mooncake import MOONCAKE_COLD_TIER_KEY_PREFIX
-
-    return f"{MOONCAKE_COLD_TIER_KEY_PREFIX}/llama/blocks.bin"
 
 
 def _slurm_backup_key() -> str:
@@ -181,7 +174,6 @@ def written(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
     keys["model-weights"] += [_model_upload_key(weights)]
     keys["regional-shared"] += [
         _populate_kv_key(blocks),
-        _cold_tier_key(),
         _slurm_backup_key(),
         _hyperpod_lifecycle_key(),
     ]

@@ -8,13 +8,14 @@ disaggregated endpoint talks to the KV fabric:
   the transfer connector and the store connector into a single ``MultiConnector``
   chain, and it refuses any role a mode does not support.
 - :func:`render_mooncake_config` renders the ``mooncake.json`` contents mounted
-  into each pod, carrying the RDMA/TCP transport, the optional key-value store,
-  and the optional asynchronous cold tier.
+  into each pod, carrying the RDMA/TCP transport and the optional key-value
+  store, and only keys vLLM's ``MooncakeStoreConfig.from_file`` reads.
 
 These examples pin the exact connector chain for mode ``both``, the explicit
 EFA/TCP connector transport settings, rejection of an unsupported
-``(mode, role)`` pair, and the rendered config across the rdma/tcp transports
-and the store-on/store-off and cold-tier-on/off choices.
+``(mode, role)`` pair, the rendered config across the rdma/tcp transports and
+the store-on/store-off choice, and that the deprecated ``cold_tier_enabled`` and
+``offload`` settings are never rendered.
 """
 
 from __future__ import annotations
@@ -135,8 +136,26 @@ def _region_services() -> dict[str, str]:
     return {
         "metadata_server": "http://mooncake-master:8080/metadata",
         "master_server_address": "mooncake-master:50051",
-        "cold_tier_s3_uri": "s3://gco-regional-shared-acct-region/kv",
     }
+
+
+#: The keys vLLM v0.34.0's ``MooncakeStoreConfig.from_file`` reads
+#: (``vllm/distributed/mooncake_store.py``); it ignores any other key without a
+#: warning, so a rendered key outside this set would configure nothing.
+_VLLM_STORE_CONFIG_KEYS = frozenset(
+    {
+        "metadata_server",
+        "master_server_address",
+        "protocol",
+        "device_name",
+        "mode",
+        "global_segment_size",
+        "local_buffer_size",
+        "enable_offload",
+        "tenant_id",
+        "device_name_per_gpu",
+    }
+)
 
 
 def test_rdma_transport_is_rendered_when_protocol_is_rdma() -> None:
@@ -203,79 +222,62 @@ def test_store_global_segment_size_honors_explicit_value() -> None:
     assert cfg["global_segment_size"] == "1073741824"
 
 
-def test_cold_tier_uri_present_only_when_cold_tier_enabled_is_true() -> None:
-    """The cold-tier URI appears only when ``cold_tier_enabled`` is boolean True."""
-    on = render_mooncake_config(
-        {"store": {"enabled": True, "cold_tier_enabled": True}},
-        _region_services(),
-    )
-    assert on["cold_tier_s3_uri"] == "s3://gco-regional-shared-acct-region/kv"
+@pytest.mark.parametrize(
+    "deprecated",
+    [
+        {"cold_tier_enabled": True},
+        {"offload": "disk"},
+        {"cold_tier_enabled": True, "offload": "cpu", "cold_tier_s3_uri": "s3://elsewhere/kv/"},
+    ],
+)
+def test_deprecated_store_settings_are_not_rendered(deprecated: dict[str, object]) -> None:
+    """``cold_tier_enabled`` and ``offload`` leave ``mooncake.json`` unchanged.
 
-    off = render_mooncake_config(
-        {"store": {"enabled": True, "cold_tier_enabled": False}},
-        _region_services(),
-    )
-    assert "cold_tier_s3_uri" not in off
+    The store vLLM embeds in the role pods has no S3 tier and is set up
+    without offload, so neither setting is rendered, and neither is a
+    ``cold_tier_s3_uri`` typed into the spec or left in the resolved services.
+    """
+    plain = render_mooncake_config({"store": {"enabled": True}}, _region_services())
+    stale_services = dict(_region_services(), cold_tier_s3_uri="s3://regional/mooncake-kv/ep/")
+
+    cfg = render_mooncake_config({"store": {"enabled": True, **deprecated}}, stale_services)
+
+    assert cfg == plain
+    assert "cold_tier_s3_uri" not in cfg
+
+
+@pytest.mark.parametrize(
+    "mooncake",
+    [
+        {},
+        {"store": {"enabled": True}},
+        {
+            "transfer": {"protocol": "tcp", "device_name": "eth0"},
+            "store": {
+                "enabled": True,
+                "global_segment_size": "1073741824",
+                "local_buffer_size": "1073741824",
+                "cold_tier_enabled": True,
+                "offload": "disk",
+            },
+        },
+    ],
+)
+def test_rendered_keys_are_keys_vllm_reads(mooncake: dict[str, object]) -> None:
+    """Every rendered key is one vLLM's store config loader reads."""
+    cfg = render_mooncake_config(mooncake, _region_services())
+
+    assert set(cfg) <= _VLLM_STORE_CONFIG_KEYS
 
 
 def test_config_digest_is_stable_and_tracks_every_rendered_field() -> None:
-    """The digest ignores key order but changes when the cold tier joins the file."""
+    """The digest ignores key order but changes when a rendered field changes."""
     hot = render_mooncake_config({"store": {"enabled": True}}, _region_services())
     reordered = dict(reversed(list(hot.items())))
-    with_cold_tier = render_mooncake_config(
-        {"store": {"enabled": True, "cold_tier_enabled": True}}, _region_services()
+    resized = render_mooncake_config(
+        {"store": {"enabled": True, "local_buffer_size": "1073741824"}}, _region_services()
     )
 
     assert mooncake_config_digest(hot) == mooncake_config_digest(reordered)
     assert len(mooncake_config_digest(hot)) == 64
-    assert mooncake_config_digest(hot) != mooncake_config_digest(with_cold_tier)
-
-
-def test_unresolved_cold_tier_uri_keeps_hot_store_and_drops_cold_tier() -> None:
-    """A requested cold tier whose bucket did not resolve is dropped, not fatal.
-
-    ``_resolve_region_services`` omits ``cold_tier_s3_uri`` when the own-region
-    bucket cannot be resolved (bucket parameter absent or unreadable). Rendering
-    must then still produce the hot-path store configuration rather than raise
-    on the missing key, which is what live validation saw as every reconcile
-    pass of a cold-tier endpoint failing with ``'cold_tier_s3_uri'``.
-    """
-    services = _region_services()
-    del services["cold_tier_s3_uri"]
-
-    cfg = render_mooncake_config(
-        {"store": {"enabled": True, "cold_tier_enabled": True}},
-        services,
-    )
-
-    assert cfg["master_server_address"] == services["master_server_address"]
-    assert "global_segment_size" in cfg
-    assert "cold_tier_s3_uri" not in cfg
-
-
-@pytest.mark.parametrize("cold_value", [None, "true", 1, "yes"])
-def test_non_boolean_true_leaves_cold_tier_off(cold_value: object) -> None:
-    """Any non-``True`` ``cold_tier_enabled`` value keeps the cold tier off."""
-    cfg = render_mooncake_config(
-        {"store": {"enabled": True, "cold_tier_enabled": cold_value}},
-        _region_services(),
-    )
-
-    assert "cold_tier_s3_uri" not in cfg
-
-
-def test_cold_tier_stays_off_the_transport_block() -> None:
-    """The cold tier never reaches into the rdma transport settings."""
-    cfg = render_mooncake_config(
-        {
-            "transfer": {"protocol": "rdma", "device_name": "eth0"},
-            "store": {"enabled": True, "cold_tier_enabled": True},
-        },
-        _region_services(),
-    )
-
-    assert cfg["protocol"] == "rdma"
-    assert cfg["device_name"] == "eth0"
-    assert "cold_tier_s3_uri" in cfg
-    # The cold-tier URI is a separate key, not folded into transport.
-    assert cfg["device_name"] != cfg["cold_tier_s3_uri"]
+    assert mooncake_config_digest(hot) != mooncake_config_digest(resized)

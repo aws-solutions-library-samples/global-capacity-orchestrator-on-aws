@@ -36,6 +36,7 @@ from gco.services.inference_monitor import (
     mooncake_config_digest,
     render_mooncake_config,
 )
+from gco.services.inference_monitor_mooncake import MOONCAKE_COLD_TIER_UNSUPPORTED
 
 NAMESPACE = "gco-inference"
 REGION_SERVICES = {
@@ -968,17 +969,15 @@ async def test_reconcile_mooncake_does_not_promote_while_a_role_rolls_out() -> N
 
 
 @pytest.mark.asyncio
-async def test_reconcile_mooncake_passes_unresolved_cold_tier_reason_to_status() -> None:
-    """An unresolved cold-tier bucket is reported through the role status, not raised."""
+async def test_reconcile_mooncake_renders_no_cold_tier_and_rolls_on_its_digest() -> None:
+    """A spec that still asks for the deprecated cold tier renders and rolls as without it.
+
+    The transport ConfigMap carries no ``cold_tier_s3_uri``, the role
+    Deployments get the digest of exactly that file, and the status write takes
+    no cold-tier reason from the resolution.
+    """
     store = MagicMock()
     monitor = _store_mode_monitor(store, reported_state="running")
-    monitor._resolve_region_services = MagicMock(  # type: ignore[method-assign]
-        return_value=RegionServicesResolution(
-            region_services=dict(REGION_SERVICES),
-            cold_tier_unresolved=True,
-            error="general-purpose regional bucket for region us-east-1 could not be resolved",
-        )
-    )
     spec = {
         "mooncake": {"mode": "store", "store": {"enabled": True, "cold_tier_enabled": True}},
     }
@@ -986,20 +985,22 @@ async def test_reconcile_mooncake_passes_unresolved_cold_tier_reason_to_status()
     action = await monitor._reconcile_mooncake("chat", NAMESPACE, spec, _deploying_endpoint())
 
     assert action == {"action": "reconcile_mooncake", "endpoint": "chat", "state": "running"}
-    # The transport ConfigMap was still rendered (hot path intact) ...
     rendered = monitor._ensure_mooncake_configmap.call_args.args[2]
     assert rendered["master_server_address"] == REGION_SERVICES["master_server_address"]
     assert "cold_tier_s3_uri" not in rendered
-    # ... the degraded render is not rolled onto the pods ...
-    assert monitor._ensure_role_deployment.call_args.kwargs == {"config_digest": None}
-    # ... and the status write carries the reason the cold tier is off.
-    assert monitor._report_role_status.call_args.kwargs["cold_tier_error"] == (
-        "general-purpose regional bucket for region us-east-1 could not be resolved"
-    )
+    assert monitor._ensure_role_deployment.call_args.kwargs == {
+        "config_digest": mooncake_config_digest(rendered)
+    }
+    assert monitor._report_role_status.call_args.kwargs == {}
 
 
-def test_report_role_status_surfaces_cold_tier_state() -> None:
-    """The ``store`` sub-status says whether the requested cold tier is active and why not."""
+def test_report_role_status_reports_a_requested_cold_tier_as_unsupported() -> None:
+    """The ``store`` sub-status says the requested cold tier does nothing.
+
+    Whatever the resolved services carry, a spec with ``cold_tier_enabled: true``
+    reports the tier disabled, without a URI, and with the reason; a spec
+    without the flag reports no ``cold_tier`` block at all.
+    """
     store = MagicMock()
     monitor = _make_monitor(store)
     monitor._get_deployment = MagicMock(  # type: ignore[method-assign]
@@ -1007,17 +1008,22 @@ def test_report_role_status_surfaces_cold_tier_state() -> None:
     )
     monitor._mooncake_master_ready_replicas = MagicMock(return_value=1)  # type: ignore[method-assign]
     mooncake = {"mode": "store", "store": {"enabled": True, "cold_tier_enabled": True}}
+    stale = dict(REGION_SERVICES, cold_tier_s3_uri="s3://regional-bucket/mooncake-kv/chat/")
 
-    resolved = dict(REGION_SERVICES, cold_tier_s3_uri="s3://regional-bucket/mooncake-kv/chat/")
-    monitor._report_role_status("chat", NAMESPACE, mooncake, resolved)
-    active = store.update_region_status.call_args.kwargs["extra"]["store"]["cold_tier"]
-    assert active == {"enabled": True, "s3_uri": "s3://regional-bucket/mooncake-kv/chat/"}
+    monitor._report_role_status("chat", NAMESPACE, mooncake, stale)
+
+    store_status = store.update_region_status.call_args.kwargs["extra"]["store"]
+    assert store_status["cold_tier"] == {
+        "enabled": False,
+        "s3_uri": None,
+        "error": MOONCAKE_COLD_TIER_UNSUPPORTED,
+    }
 
     monitor._report_role_status(
-        "chat", NAMESPACE, mooncake, REGION_SERVICES, cold_tier_error="bucket unresolved"
+        "chat", NAMESPACE, {"mode": "store", "store": {"enabled": True}}, REGION_SERVICES
     )
-    dropped = store.update_region_status.call_args.kwargs["extra"]["store"]["cold_tier"]
-    assert dropped == {"enabled": False, "s3_uri": None, "error": "bucket unresolved"}
+
+    assert "cold_tier" not in store.update_region_status.call_args.kwargs["extra"]["store"]
 
 
 @pytest.mark.asyncio

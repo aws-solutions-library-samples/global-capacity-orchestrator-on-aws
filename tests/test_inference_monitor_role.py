@@ -2,9 +2,10 @@
 `gco-system/gco-inference-monitor-sa` (IRSA and EKS Pod Identity), holding
 exactly the DynamoDB calls the monitor's `InferenceEndpointStore` methods make
 on the inference endpoints table (an AST walk of the monitor and the store pins
-the action list; no PutItem, no index) plus `ssm:GetParameter` on the regional
-bucket's `/name` parameter; the shared workload role trusting only
-`gco-service-account` in `gco-jobs`/`gco-inference` with neither grant; and the
+the action list; no PutItem, no index) and nothing else (no SSM read: the
+Mooncake cold tier it served is no longer resolved); the shared workload role
+trusting only `gco-service-account` in `gco-jobs`/`gco-inference` with neither
+the table nor an SSM grant; and the
 Pod Identity association, IRSA annotation, `AWS_ROLE_ARN` and convergence
 dependency all naming the monitor role.
 
@@ -12,8 +13,8 @@ The monitor used to run as the shared workload role, which every job and model
 pod also assumes as ``gco-service-account``, so any submitted pod could rewrite
 the inference endpoints table. These tests pin the split: the monitor role is
 trusted only by ``gco-system/gco-inference-monitor-sa`` and holds exactly the
-table calls the monitor makes plus the cold-tier bucket lookup; the workload
-role holds neither and trusts only ``gco-service-account`` in the two
+table calls the monitor makes; the workload role holds neither those nor
+an SSM read and trusts only ``gco-service-account`` in the two
 workload namespaces; the Pod Identity association, the IRSA annotation and the
 Deployment's ``AWS_ROLE_ARN`` all name the monitor role.
 """
@@ -181,29 +182,10 @@ def test_monitor_role_trust_and_statements_are_exact(template):
             ],
         ]
     }
-    [name_param_id] = [
-        logical_id
-        for logical_id, resource in resources.items()
-        if logical_id.startswith("RegionalSharedBucketNameParam")
-        and resource["Type"] == "AWS::SSM::Parameter"
-    ]
     assert by_actions == {
         frozenset(
             {"dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:UpdateItem"}
         ): [table_arn],
-        frozenset({"ssm:GetParameter"}): [
-            {
-                "Fn::Join": [
-                    "",
-                    [
-                        "arn:",
-                        {"Ref": "AWS::Partition"},
-                        ":ssm:us-east-1:123456789012:parameter",
-                        {"Ref": name_param_id},
-                    ],
-                ]
-            }
-        ],
     }
 
 

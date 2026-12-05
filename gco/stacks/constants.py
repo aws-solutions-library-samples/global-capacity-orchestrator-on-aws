@@ -598,14 +598,11 @@ def regional_shared_ssm_parameter_prefix(project_name: str) -> str:
     region, unconditionally (no ``cdk.json`` toggle gates its existence), and
     writes ``<prefix>/name``, ``<prefix>/arn``, and ``<prefix>/region`` under
     this path **in its own region's** parameter store, exactly as the model
-    bucket and cluster-shared bucket publish theirs. In-region workloads (and
-    the regional upload surface) read them back to resolve the bucket — its
-    physical name is CloudFormation-generated and never reconstructed.
-
-    The per-region inference monitor builds the same path at runtime from its
-    injected ``PROJECT_NAME`` environment variable rather than importing this
-    helper (it needs no CDK imports at runtime), so keep the two in lockstep.
-    For ``project_name="gco"`` this renders ``/gco/regional-shared-bucket``.
+    bucket and cluster-shared bucket publish theirs. The CLI's regional upload
+    and storage commands read them back to resolve the bucket — its physical
+    name is CloudFormation-generated and never reconstructed — and pods read
+    the ``gco-regional-shared-bucket`` ConfigMap instead. For
+    ``project_name="gco"`` this renders ``/gco/regional-shared-bucket``.
     """
     return f"/{project_name}/regional-shared-bucket"
 
@@ -643,16 +640,12 @@ def s3_bucket_kms_conditions(*, region: str, bucket_arn: str, url_suffix: str) -
 
 
 MOONCAKE_COLD_TIER_KEY_PREFIX = "mooncake-kv"
-"""Object-key prefix for Mooncake cold-tier KV objects in the regional bucket.
+"""Object-key prefix the deprecated ``gco inference populate-kv`` uploads under.
 
-The per-region inference monitor resolves an endpoint's cold-tier object-store
-URI to ``s3://<regional-shared-bucket>/mooncake-kv/<endpoint>/`` (the bucket
-name comes from that region's ``/<project>/regional-shared-bucket/name``
-parameter), and the ``gco inference populate-kv`` upload surface writes under
-the same prefix, so operator-supplied warm-up objects land exactly where an
-endpoint's pods read them. This is the shared contract between the two sides;
-the monitor keeps a local copy of this value so it needs no CDK imports at
-runtime, so keep the two in lockstep if the prefix ever changes.
+``populate-kv`` writes to ``s3://<regional-shared-bucket>/mooncake-kv/<endpoint>/``.
+Nothing reads those objects: the Mooncake store vLLM embeds in the role pods
+has no S3 tier, and a bucket object is never a Mooncake cache entry. The prefix
+stays reserved in the bucket's descriptor while ``populate-kv`` exists.
 """
 
 # ---------------------------------------------------------------------------

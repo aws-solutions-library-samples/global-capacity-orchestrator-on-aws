@@ -49,34 +49,15 @@ from gco.services.inference_monitor_tls import EndpointTLSMixin, _tls_proxy_conf
 MOONCAKE_MASTER_ADDRESS_ENV = "MOONCAKE_MASTER_ADDRESS"
 MOONCAKE_METADATA_SERVER_ENV = "MOONCAKE_METADATA_SERVER"
 
-
-# Object-key prefix under which cold-tier KV objects are written in the
-# general-purpose regional bucket. Mirrors the value the regional stack and the
-# `gco inference populate-kv` upload surface use; kept local so the monitor
-# needs no infrastructure (CDK) imports at runtime.
-MOONCAKE_COLD_TIER_KEY_PREFIX = "mooncake-kv"
-
-# SSM namespace suffix publishing the always-on general-purpose regional
-# bucket's discovery values for a region. The full namespace is
-# ``/<project_name>/regional-shared-bucket`` (see
-# ``constants.regional_shared_ssm_parameter_prefix``); the monitor builds it at
-# runtime from the injected ``PROJECT_NAME`` env var rather than importing the
-# CDK constant, so it needs no infrastructure imports at runtime. Kept as a
-# suffix constant so the ``/name``, ``/arn``, ``/region`` contract stays in one
-# place. See ``_regional_shared_ssm_parameter_prefix``.
-REGIONAL_SHARED_SSM_PARAMETER_SUFFIX = "regional-shared-bucket"
-
-
-def _regional_shared_ssm_parameter_prefix() -> str:
-    """Return this deployment's regional-shared-bucket SSM namespace.
-
-    Built from the ``PROJECT_NAME`` environment variable (default ``"gco"``)
-    so the monitor reads the same project-scoped path the regional stack
-    writes (``/<project_name>/regional-shared-bucket``). Mirrors
-    ``constants.regional_shared_ssm_parameter_prefix`` without importing CDK.
-    """
-    project_name = os.environ.get("PROJECT_NAME", "gco")
-    return f"/{project_name}/{REGIONAL_SHARED_SSM_PARAMETER_SUFFIX}"
+# The ``store.cold_tier.error`` a Region reports for an endpoint whose spec
+# still asks for the deprecated cold tier (``store.cold_tier_enabled: true``).
+# At vLLM v0.34.0 and Mooncake 0.3.14 nothing reads an S3 URI from
+# ``mooncake.json``, and the store vLLM embeds in each role pod is set up
+# without offload, so the monitor renders no cold tier at all.
+MOONCAKE_COLD_TIER_UNSUPPORTED = (
+    "the cold tier is deprecated and has no effect: the Mooncake store vLLM embeds "
+    "in the role pods has no S3 tier, so nothing reads or writes the regional bucket"
+)
 
 
 # Matches an AWS region identifier embedded in an external host, e.g.
@@ -107,16 +88,11 @@ class RegionServicesResolution:
     - ``render_skipped`` is set when the store is enabled but the own-region
       master address is not configured: the existing endpoint configuration is
       left untouched and ``store_master_unresolved`` records why.
-    - ``cold_tier_unresolved`` is set when the cold tier was requested but the
-      own-region general-purpose bucket could not be resolved; the cold tier is
-      dropped while the hot-path store keeps operating, and ``error`` explains
-      the condition.
     """
 
     region_services: dict[str, Any] | None = None
     render_skipped: bool = False
     store_master_unresolved: bool = False
-    cold_tier_unresolved: bool = False
     error: str | None = None
 
 
@@ -374,8 +350,6 @@ class MooncakeMixin(
         mooncake: dict[str, Any],
         region_services: dict[str, Any],
         endpoint: dict[str, Any] | None = None,
-        *,
-        cold_tier_error: str | None = None,
     ) -> RoleStatusReport:
         """Write the role-keyed region status for a Mooncake endpoint.
 
@@ -387,12 +361,12 @@ class MooncakeMixin(
         ``replicas_ready`` / ``replicas_desired`` fields are also populated with
         the totals so consumers that only read the flat shape still see motion.
 
-        When the endpoint asked for the cold tier, the ``store`` sub-status also
-        reports whether it is active (``cold_tier.enabled``) and the resolved
-        ``s3_uri``; an unresolved own-region bucket surfaces as
-        ``cold_tier.enabled: false`` with ``cold_tier_error`` as the reason, so
-        ``gco inference status`` shows that the hot-path store is serving
-        without its S3 tier instead of hiding the downgrade.
+        When the spec still asks for the deprecated cold tier
+        (``store.cold_tier_enabled: true``), the ``store`` sub-status reports
+        ``cold_tier: {"enabled": false, "s3_uri": null, "error": ...}`` with
+        :data:`MOONCAKE_COLD_TIER_UNSUPPORTED` as the reason, so
+        ``gco inference status`` says the tier does nothing instead of
+        reporting it active.
 
         Readiness counts every Ready pod, so a region keeps serving from the
         previous template's pods through a rolling update (after
@@ -400,10 +374,6 @@ class MooncakeMixin(
         done counts only pods of each Deployment's current template, as for a
         classic endpoint: until they meet the floor, a running region reports
         ``rollout_complete: false`` and the endpoint is not promoted.
-
-        Args:
-            cold_tier_error: Why the cold tier was dropped this pass, or
-                ``None`` when it resolved (or was not requested).
 
         Returns:
             The reported state, ``"running"`` once every desired role replica
@@ -465,14 +435,11 @@ class MooncakeMixin(
                 "master": region_services.get("master_server_address"),
             }
             if store.get("cold_tier_enabled") is True:
-                cold_tier_s3_uri = region_services.get("cold_tier_s3_uri")
-                cold_tier_status: dict[str, Any] = {
-                    "enabled": bool(cold_tier_s3_uri),
-                    "s3_uri": cold_tier_s3_uri,
+                store_status["cold_tier"] = {
+                    "enabled": False,
+                    "s3_uri": None,
+                    "error": MOONCAKE_COLD_TIER_UNSUPPORTED,
                 }
-                if cold_tier_error:
-                    cold_tier_status["error"] = cold_tier_error
-                store_status["cold_tier"] = cold_tier_status
             extra["store"] = store_status
             if not master_ready:
                 all_ready = False
@@ -512,8 +479,8 @@ class MooncakeMixin(
         before any role pod, the roles before the front-end, and the front-end
         before status is written:
 
-        1. Resolve the in-region addresses (master, metadata, optional cold
-           tier). When the store is enabled but no own-region master is
+        1. Resolve the in-region addresses (master and metadata server). When
+           the store is enabled but no own-region master is
            configured, nothing further is materialized; the existing
            configuration is left unchanged and the endpoint is reported as
            still coming up with the unresolved-master reason.
@@ -548,7 +515,7 @@ class MooncakeMixin(
 
         # Step 1: resolve in-region addresses. A store without an own-region
         # master is left untouched and reported as still coming up.
-        services = self._resolve_region_services(name, mooncake)
+        services = self._resolve_region_services(mooncake)
         if services.render_skipped:
             self.store.update_region_status(
                 name,
@@ -605,10 +572,8 @@ class MooncakeMixin(
         self._ensure_mooncake_configmap(name, ns, cfg)
         self._ensure_tls_proxy_configmap(name, ns)
         # Role pods start with the file they mount, so a re-render must roll
-        # them (digest stamped on the pod template). A degraded render — the
-        # cold tier dropped because its bucket did not resolve this pass — is
-        # not rolled out: that would flap pods on a transient lookup failure.
-        config_digest = None if services.cold_tier_unresolved else mooncake_config_digest(cfg)
+        # them (digest stamped on the pod template).
+        config_digest = mooncake_config_digest(cfg)
 
         # Steps 5-6: converge ownership before creating/scaling any role
         # Deployment. This is the same recreate/handoff barrier used by classic
@@ -746,14 +711,7 @@ class MooncakeMixin(
         # promotion the classic path performs. Without it a Mooncake endpoint
         # would report ``deploying`` forever despite Ready role pods (the
         # inference proxy still serves a region whose own status is running).
-        report = self._report_role_status(
-            name,
-            ns,
-            mooncake,
-            region_services,
-            endpoint,
-            cold_tier_error=services.error if services.cold_tier_unresolved else None,
-        )
+        report = self._report_role_status(name, ns, mooncake, region_services, endpoint)
         self._promote_deploying_endpoint(
             name, endpoint, report.state, rollout_complete=report.rollout_complete
         )
@@ -917,12 +875,10 @@ class MooncakeMixin(
         return True
 
     # ------------------------------------------------------------------
-    # In-region service resolution (master address + cold-tier bucket)
+    # In-region service resolution (master and metadata server addresses)
     # ------------------------------------------------------------------
 
-    def _resolve_region_services(
-        self, name: str, mooncake: dict[str, Any]
-    ) -> RegionServicesResolution:
+    def _resolve_region_services(self, mooncake: dict[str, Any]) -> RegionServicesResolution:
         """Resolve the in-region addresses an endpoint's ``mooncake.json`` needs.
 
         Everything an endpoint wires to is resolved for the monitor's own
@@ -936,18 +892,12 @@ class MooncakeMixin(
           records the unresolved-master condition so the caller can report it.
         - The metadata server defaults to the master host on the metadata port
           unless regional configuration supplies one explicitly.
-        - When the cold tier is opted in (``store.cold_tier_enabled`` is the
-          boolean ``True``), the cold-tier object-store URI is resolved to the
-          own-region general-purpose regional bucket from that region's
-          ``/name`` discovery value. Any cold-tier bucket URI in the spec is
-          ignored. Whether the endpoint writes to the cold tier is governed
-          solely by the per-endpoint flag, independent of the always-on bucket.
-          When the bucket cannot be resolved (the region's stack is not yet
-          deployed), the cold tier is dropped and the condition is recorded,
-          while the hot-path store stays configured.
+
+        Nothing is resolved for the deprecated cold tier: the store has no S3
+        tier to wire (see :data:`MOONCAKE_COLD_TIER_UNSUPPORTED`), so the
+        regional bucket is never looked up.
 
         Args:
-            name: The endpoint name, used to scope the cold-tier object key.
             mooncake: The ``spec["mooncake"]`` block.
 
         Returns:
@@ -973,27 +923,7 @@ class MooncakeMixin(
         if store_enabled:
             region_services["master_server_address"] = master_address
 
-        result = RegionServicesResolution(region_services=region_services)
-
-        # Cold tier is opt-in per endpoint. The bucket is always resolved for
-        # the monitor's own region; any URI supplied in the spec is ignored.
-        if store_enabled and store.get("cold_tier_enabled") is True:
-            bucket = self._resolve_regional_shared_bucket()
-            if bucket:
-                region_services["cold_tier_s3_uri"] = (
-                    f"s3://{bucket}/{MOONCAKE_COLD_TIER_KEY_PREFIX}/{name}/"
-                )
-            else:
-                # The own-region general-purpose bucket is not resolvable yet.
-                # Drop the cold tier but keep the hot-path store operating.
-                result.cold_tier_unresolved = True
-                result.error = (
-                    "general-purpose regional bucket for region "
-                    f"{self.region} could not be resolved; cold tier disabled, "
-                    "hot-path store still active"
-                )
-
-        return result
+        return RegionServicesResolution(region_services=region_services)
 
     def _metadata_server_url(self, master_address: str) -> str:
         """Return the metadata server URL, deriving it from the master host.
@@ -1008,33 +938,6 @@ class MooncakeMixin(
             return configured
         host = master_address.rsplit(":", 1)[0] if master_address else MOONCAKE_MASTER_SERVICE
         return f"http://{host}:{MOONCAKE_METADATA_PORT}/metadata"
-
-    def _resolve_regional_shared_bucket(self) -> str | None:
-        """Resolve the own-region general-purpose bucket name, or ``None``.
-
-        Reads the monitor's own region's ``/name`` discovery value for the
-        always-on general-purpose regional bucket. Returns ``None`` when the
-        value is absent (the region's stack is not yet deployed) or cannot be
-        read, so the caller can drop the cold tier without disturbing the
-        hot-path store. The read runs inside a reconcile pass, so its client
-        gets :func:`gco.aws_client_config.in_cluster_lookup_config`.
-        """
-        from gco.aws_client_config import in_cluster_lookup_config
-        from gco.services.aws_ssm import get_ssm_parameter_optional
-
-        param_name = f"{_regional_shared_ssm_parameter_prefix()}/name"
-        try:
-            bucket = get_ssm_parameter_optional(
-                param_name, region=self.region, config=in_cluster_lookup_config()
-            )
-            return bucket if isinstance(bucket, str) and bucket else None
-        except Exception as e:  # any read failure means "unresolved"
-            logger.warning(
-                "Failed to resolve general-purpose regional bucket for %s: %s",
-                self.region,
-                e,
-            )
-            return None
 
     # ------------------------------------------------------------------
     # Regional scope boundary (intra-region RDMA enforcement)

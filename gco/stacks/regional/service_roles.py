@@ -719,8 +719,7 @@ class ServiceRolesMixin(RegionalStackBase):
         self._pod_identity_associations.append(inference_proxy_assoc)
 
         # Inference monitor — reconciles endpoints with its own role (endpoint
-        # table writes and the cold-tier bucket lookup), which no job or model
-        # pod can assume.
+        # table writes), which no job or model pod can assume.
         inference_monitor_assoc = eks_l1.CfnPodIdentityAssociation(
             self,
             "PodIdentity-inference-monitor",

@@ -1,8 +1,6 @@
 """Runtime SSM path scoping (issue #139). Issue #139 runtime + CLI
 project-scoping (no CDK synth). Asserts every runtime service/Lambda builds
-project-scoped discovery or storage names, and that the inference monitor's
-locally duplicated regional-shared-bucket namespace stays in lockstep with
-`gco.stacks.constants`: `inference_monitor` prefix, `ga-registration`
+project-scoped discovery or storage names: `ga-registration`
 `/<project>/alb-hostname-<region>` store/delete, cross-region aggregator
 discovery of `<project>-regional-api-<region>` and its `RegionalApiEndpoint`
 CloudFormation output, and kubectl-applier / helm-installer
@@ -23,13 +21,9 @@ account+region would read or overwrite the first deployment's parameters even
 though the stacks themselves never collide.
 
 These are plain unit tests (no CDK synth) that lock in the project-scoping of
-every runtime SSM path builder, and — for the regional-shared-bucket namespace,
-which is intentionally duplicated between the CDK ``constants`` module and the
-inference monitor — that the two stay in lockstep. They run in the normal
-``unit:pytest:core`` job.
+every runtime SSM path builder. They run in the normal ``unit:pytest:core`` job.
 
 Covered runtime writers/readers:
-  * ``gco.services.inference_monitor`` — regional-shared-bucket discovery prefix.
   * ``lambda/ga-registration`` — writes/deletes ``/<project>/alb-hostname-<region>``.
   * ``lambda/cross-region-aggregator`` — discovers deterministic
     ``<project>-regional-api-<region>`` stacks and their
@@ -60,35 +54,6 @@ from tests._lambda_imports import load_lambda_module
 
 # project_name permutations: default, plain, and hyphenated.
 _PROJECTS = ["gco", "acme", "gco-staging"]
-
-
-class TestInferenceMonitorSsmPrefix:
-    """The inference monitor resolves the regional-shared-bucket SSM namespace
-    from ``PROJECT_NAME`` and must agree with the CDK-side constant."""
-
-    @pytest.mark.parametrize("project", _PROJECTS)
-    def test_prefix_is_project_scoped_and_matches_constants(self, project: str) -> None:
-        from gco.services import inference_monitor
-        from gco.stacks.constants import regional_shared_ssm_parameter_prefix
-
-        with patch.dict(os.environ, {"PROJECT_NAME": project}):
-            resolved = inference_monitor._regional_shared_ssm_parameter_prefix()
-
-        assert resolved == f"/{project}/regional-shared-bucket"
-        # Drift guard: the monitor keeps a local copy of this namespace (no CDK
-        # imports at runtime), so it must render identically to the CDK constant
-        # the regional stack writes with.
-        assert resolved == regional_shared_ssm_parameter_prefix(project)
-
-    def test_prefix_defaults_to_gco(self) -> None:
-        from gco.services import inference_monitor
-
-        with patch.dict(os.environ):
-            os.environ.pop("PROJECT_NAME", None)
-            assert (
-                inference_monitor._regional_shared_ssm_parameter_prefix()
-                == "/gco/regional-shared-bucket"
-            )
 
 
 class TestGaRegistrationAlbHostnamePath:

@@ -432,9 +432,7 @@ class BucketsMixin(RegionalStackBase):
         feature flag that can suppress it — in addition to the central buckets
         owned by ``GCOGlobalStack`` (the model bucket and the cluster-shared
         bucket). The bucket is general purpose: any in-region workload may use
-        it, and the per-region cold KV tier auto-targets it when cold-tier
-        storage is requested. Its existence is independent of any endpoint's
-        cold-tier choice.
+        it. Its existence is independent of any endpoint's settings.
 
         Three constructs are created, mirroring the cluster-shared bucket
         pattern in ``GCOGlobalStack``:
@@ -530,9 +528,9 @@ class BucketsMixin(RegionalStackBase):
         # construct's ARN token and consumers resolve the name from SSM.
         # `bucket_key_enabled=True` mirrors the central-bucket pattern to
         # reduce per-object KMS request costs. Objects and their versions stay
-        # until someone deletes them, under the Mooncake cold tier's
-        # `mooncake-kv/` prefix too: that is where `gco inference populate-kv`
-        # puts the warm-up data an operator uploads. The lifecycle aborts
+        # until someone deletes them, under `mooncake-kv/` too: that is where
+        # the deprecated `gco inference populate-kv` uploads files, which
+        # nothing reads. The lifecycle aborts
         # multipart uploads that never completed, and
         # `_add_slurm_accounting_backup_lifecycle_rule` adds the Slurm dumps'
         # retention.
@@ -573,14 +571,15 @@ class BucketsMixin(RegionalStackBase):
 
         # Publish the bucket's identity as three SSM parameters in this
         # region's own parameter store, mirroring how the model bucket and
-        # cluster-shared bucket publish theirs. In-region workloads and the
-        # regional upload surface resolve the always-on regional bucket by
-        # reading these back rather than reconstructing the name. Because the
-        # bucket is unconditional, these parameters are always present once the
-        # region's stack is deployed. The prefix from
+        # cluster-shared bucket publish theirs. The CLI's regional upload and
+        # storage commands resolve the always-on regional bucket by reading
+        # these back rather than reconstructing the name; pods read the
+        # ConfigMap instead. Because the bucket is unconditional, these
+        # parameters are always present once the region's stack is deployed.
+        # The prefix from
         # ``regional_shared_ssm_parameter_prefix(project_name)`` is the single
         # source of truth for the namespace.
-        self.regional_shared_bucket_name_parameter = ssm.StringParameter(
+        ssm.StringParameter(
             self,
             "RegionalSharedBucketNameParam",
             parameter_name=f"{regional_shared_prefix}/name",
@@ -721,7 +720,7 @@ class BucketsMixin(RegionalStackBase):
         )
 
     def _grant_regional_shared_bucket_to_service_account(self) -> None:
-        """Attach RW + KMS on the regional bucket to the pod role, discovery to the monitor.
+        """Attach RW + KMS on the regional bucket to the pod role.
 
         Two ``iam.PolicyStatement``s are added to ``self.service_account_role``
         (the role ``gco-service-account`` assumes in ``gco-jobs`` and
@@ -735,30 +734,17 @@ class BucketsMixin(RegionalStackBase):
            ``DescribeKey`` scoped to the literal ``regional_shared_kms_key``
            ARN — and to no other key.
 
-        One more goes to ``self.inference_monitor_role``: ``ssm:GetParameter``
-        on the literal ARN of the bucket's ``/name`` discovery parameter. The
-        monitor resolves the Mooncake cold-tier bucket from that parameter at
-        reconcile time (``_resolve_regional_shared_bucket``); without the grant
-        every cold-tier endpoint reads ``AccessDenied`` and the tier is
-        dropped. Pods read the bucket's name from the
-        ``gco-regional-shared-bucket`` ConfigMap instead, so the pod role has
-        no SSM grant.
+        Pods read the bucket's name from the ``gco-regional-shared-bucket``
+        ConfigMap, so no in-cluster role gets ``ssm:GetParameter`` on the
+        bucket's SSM parameters; only the CLI reads them, with the operator's
+        credentials.
 
-        Because all three resources are local constructs in this stack, each
-        ARN is a concrete reference rather than a wildcard, so the roles gain
-        access to precisely this bucket, this key, and this parameter. The grant
-        runs unconditionally as part of provisioning the always-on regional
-        bucket.
+        Because both resources are local constructs in this stack, each ARN is
+        a concrete reference rather than a wildcard, so the role gains access
+        to precisely this bucket and this key. The grant runs unconditionally
+        as part of provisioning the always-on regional bucket.
         """
         from gco.stacks.nag_suppressions import acknowledge_nag_findings
-
-        self.inference_monitor_role.add_to_policy(
-            iam.PolicyStatement(
-                effect=iam.Effect.ALLOW,
-                actions=["ssm:GetParameter"],
-                resources=[self.regional_shared_bucket_name_parameter.parameter_arn],
-            )
-        )
 
         self.service_account_role.add_to_policy(
             iam.PolicyStatement(
