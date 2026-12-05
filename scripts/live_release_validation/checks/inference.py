@@ -159,7 +159,7 @@ class ManagedInferenceLifecycle(
     """Run and clean the runtime matrix with durable ownership.
 
     Six strictly sequential scenarios: vLLM baseline, CPU-HPA and Mooncake
-    store (TCP, cold tier, reconfigured mid-leg), SGLang baseline and CPU-HPA,
+    store (TCP, reconfigured mid-leg), SGLang baseline and CPU-HPA,
     and Triton baseline served from a model repository the run uploads to the
     registry and removes afterwards.
     """
@@ -310,8 +310,8 @@ class ManagedInferenceLifecycle(
         expected_base["args"] = list(
             self.settings.deploy_extra_args(runtime, endpoint_name=plan.name)
         )
-        # The scenario's Mooncake block (store mode with the cold tier, plus
-        # the buffer size once ``configure-store`` has run) or none at all.
+        # The scenario's Mooncake block (store mode over TCP, plus the buffer
+        # size once ``configure-store`` has run) or none at all.
         expected_base["mooncake"] = self.settings.mooncake_block(
             plan.role, reconfigured=record.get("store_reconfigured") is True
         )
@@ -1072,7 +1072,7 @@ class ManagedInferenceLifecycle(
         completed = sum(1 for record in self.records if record.get("validation_complete") is True)
         frameworks: dict[str, dict[str, Any]] = {}
         model_registry = {"uploaded": 0, "removed": 0}
-        mooncake_store = {"cold_tier_verified": 0, "reconfigure_rolled": 0}
+        mooncake_store = {"reconfigure_rolled": 0}
         structured_decisions = {"required": 0, "verified": 0}
         decisions = {"required": 0, "verified": 0}
         for plan, record in zip(self.plans, self.records, strict=True):
@@ -1099,7 +1099,6 @@ class ManagedInferenceLifecycle(
                 decisions["required"] += 1
                 decisions["verified"] += _step_verified(record.get("decisions"))
             if plan.mooncake_store:
-                mooncake_store["cold_tier_verified"] += record.get("cold_tier_verified") is True
                 reconfigure = record.get("store_reconfigure")
                 mooncake_store["reconfigure_rolled"] += (
                     isinstance(reconfigure, dict) and reconfigure.get("phase") == "verified"
@@ -1186,7 +1185,6 @@ class ManagedInferenceLifecycle(
         require("model cache removals", summary["model_cache"]["removed"], registry)
         stores = sum(1 for plan in self.plans if plan.mooncake_store)
         store = summary["mooncake_store"]
-        require("store cold tiers", store["cold_tier_verified"], stores)
         require("store reconfigurations", store["reconfigure_rolled"], stores)
         structured = summary["structured_decisions"]
         require("structured decisions", structured["verified"], structured["required"])

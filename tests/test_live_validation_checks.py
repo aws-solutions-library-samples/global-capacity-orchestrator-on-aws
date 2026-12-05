@@ -3982,7 +3982,7 @@ class TestExecuteMatrix:
             "triton": {"baseline": True, "invocations": 1, "model_info": 1},
         }
         assert evidence["model_registry"] == {"uploaded": 1, "removed": 1}
-        assert evidence["mooncake_store"] == {"cold_tier_verified": 1, "reconfigure_rolled": 1}
+        assert evidence["mooncake_store"] == {"reconfigure_rolled": 1}
         assert evidence["structured_decisions"] == {"required": 1, "verified": 1}
         assert evidence["decisions"] == {"required": 1, "verified": 1}
         classic = ("deploy", "health", "models", "invoke", "delete")
@@ -4025,7 +4025,8 @@ class TestExecuteMatrix:
         assert records[2]["store_reconfigure"]["digest_before"] == "a" * 64
         assert records[2]["store_reconfigure"]["digest_after"] == "b" * 64
         assert records[2]["store_reconfigure"]["phase"] == "verified"
-        assert records[2]["cold_tier_verified"] is True
+        assert records[2]["last_store_observation"]["satisfied"] is True
+        assert "cold_tier_verified" not in records[2]
         assert records[5]["model_source"] == MODEL_SOURCE
         assert records[5]["model_repository"]["cleanup"] == "absent"
         assert cli.registry == set()

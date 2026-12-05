@@ -4,10 +4,10 @@ The matrix proves three serving runtimes end to end: vLLM through its
 OpenAI-compatible surface, SGLang through its native surface, and Triton
 Inference Server through the KServe v2 protocol with weights served from the
 model registry (``gco models upload`` and ``--model-source``). vLLM is also
-proven as a Mooncake shared KV-cache store (``--mooncake-mode store`` with the
-S3 cold tier), which is the path that exercises the inference monitor's
-role-keyed reconciliation, the per-region ``mooncake-master``, the regional
-bucket discovery grant, and the rollout that follows ``configure-store``.
+proven as a Mooncake shared KV-cache store (``--mooncake-mode store`` over
+TCP), which is the path that exercises the inference monitor's role-keyed
+reconciliation, the per-region ``mooncake-master``, and the rollout that
+follows ``configure-store``.
 Hugging Face Text Generation Inference used to be the second runtime; it
 entered maintenance mode on 2025-12-11 and its repository was archived
 read-only on 2026-03-21, so it is no longer something a release should be
@@ -28,14 +28,14 @@ from cli._image_reference import immutable_sha256_digest
 Framework = Literal["vllm", "sglang", "triton"]
 #: One scenario of the matrix. ``baseline`` is a static single replica,
 #: ``hpa`` a CPU-autoscaled pair, ``store`` a Mooncake shared KV-cache store
-#: with the cold tier (vLLM only).
+#: (vLLM only).
 EndpointRole = Literal["baseline", "hpa", "store"]
 
 INFERENCE_OWNER_LABEL = "gco-managed-inference-validation-owner"
 # Bump whenever the matrix below changes shape: the version is part of the
 # resume identity, so a checkpoint written under an older contract refuses to
 # resume against a newer one instead of silently mixing adapters.
-INFERENCE_CONTRACT_VERSION = 6
+INFERENCE_CONTRACT_VERSION = 7
 _FRAMEWORK_ORDER: tuple[Framework, ...] = ("vllm", "sglang", "triton")
 #: The scenarios each runtime runs, in order. The classic baseline/HPA pair
 #: covers the single-Deployment path; vLLM adds the Mooncake store scenario.
@@ -537,7 +537,7 @@ def inference_mooncake_block(
     """
     if role != "store":
         return None
-    store: dict[str, Any] = {"enabled": True, "cold_tier_enabled": True}
+    store: dict[str, Any] = {"enabled": True}
     if reconfigured:
         store["local_buffer_size"] = str(MOONCAKE_STORE_RECONFIGURED_LOCAL_BUFFER_BYTES)
     return {"mode": "store", "store": store, "transfer": {"protocol": "tcp"}}
@@ -612,7 +612,6 @@ def inference_identity_fields(settings: Any) -> dict[str, Any]:
             "mooncake_store": {
                 "mode": "store",
                 "protocol": "tcp",
-                "cold_tier": True,
                 "reconfigured_local_buffer_size": MOONCAKE_STORE_RECONFIGURED_LOCAL_BUFFER_BYTES,
             },
             "baseline_replicas": settings.baseline_replicas,

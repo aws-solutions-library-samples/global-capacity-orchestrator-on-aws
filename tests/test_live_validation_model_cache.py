@@ -805,7 +805,7 @@ def test_the_summary_counts_model_cache_proofs_and_a_shortfall_names_them(
         "frameworks": {},
         "model_registry": {"uploaded": 1, "removed": 1},
         "model_cache": {"present": 0, "removed": 0},
-        "mooncake_store": {"cold_tier_verified": 1, "reconfigure_rolled": 1},
+        "mooncake_store": {"reconfigure_rolled": 1},
         "structured_decisions": {"required": 1, "verified": 1},
         "decisions": {"required": 1, "verified": 1},
         "shared_proxy_autoscaling_verified": True,
