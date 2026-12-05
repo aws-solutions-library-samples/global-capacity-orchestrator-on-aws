@@ -1190,7 +1190,8 @@ Retention is bounded for the logs and reports GCO writes:
   `cloudwatch_logs.retention_days` in `cdk.json` (default 30 days); see
   [CUSTOMIZATION.md → CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention).
 - S3 access logs expire per `s3_access_logs.retention_days` in `cdk.json`
-  (default 90 days; the analytics Studio bucket's logs always after 90 days).
+  (default 90 days), in every access-logs bucket including the analytics
+  Studio bucket's.
   The log buckets are versioned, so an expired log first stays as a noncurrent
   version, and S3 deletes that version one day later.
 - Cost reports and Athena query results expire per the `cost_monitoring`

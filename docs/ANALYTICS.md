@@ -227,7 +227,8 @@ deployed, the following resources appear in the API-gateway region
   SageMaker execution role only. Not accessible from cluster pods.
   Comes with a dedicated access-logs bucket. The bucket keeps objects
   and their noncurrent versions until someone deletes them; the
-  access-logs bucket expires logs after 90 days and deletes each
+  access-logs bucket expires logs after `s3_access_logs.retention_days`
+  (default 90), like every GCO access-logs bucket, and deletes each
   expired log's noncurrent version one day later. Both abort
   multipart uploads that have not completed after 7 days.
 - **Analytics_KMS_Key** — customer-managed KMS key encrypting the

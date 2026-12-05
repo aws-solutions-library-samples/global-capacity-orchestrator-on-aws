@@ -2180,7 +2180,7 @@ GCO bucket:
 | `regional_shared_bucket.removal_policy` | `destroy` | What destroying a regional stack does with the Region's shared bucket, its access-logs bucket and its KMS key: `destroy` deletes them with every object; `retain` leaves all three behind, no longer managed by CloudFormation and still billing. See [Removal policy](REGIONAL_SHARED_BUCKET.md#removal-policy) |
 | `regional_persistent_bucket.enabled` | `true` in the shipped `cdk.json`, `false` when absent | JSON boolean. Adds a `<project>-<region>-persistent` stack with a bucket for every workload Region, which `gco upgrade` and `gco stacks destroy-all --keep-control-plane` leave standing. See [Regional Persistent Bucket](REGIONAL_PERSISTENT_BUCKET.md) |
 | `regional_persistent_bucket.expiration_days` | `null` | `null` keeps objects until someone deletes them; a positive whole number of days expires each object that long after it was written ([Expiry](REGIONAL_PERSISTENT_BUCKET.md#expiry)) |
-| `s3_access_logs.retention_days` | `90` | Days S3 keeps the server access logs of the model, cluster-shared, cost-report, regional-shared and persistent buckets before a lifecycle rule expires them. The log buckets are versioned, and S3 deletes each expired log's noncurrent version one day later |
+| `s3_access_logs.retention_days` | `90` | Days S3 keeps the server access logs of the model, cluster-shared, cost-report, regional-shared, persistent and analytics Studio buckets before a lifecycle rule expires them. The log buckets are versioned, and S3 deletes each expired log's noncurrent version one day later |
 
 Every GCO bucket also aborts a multipart upload that has not completed 7 days after it started, which deletes the upload's parts and leaves completed objects alone.
 
