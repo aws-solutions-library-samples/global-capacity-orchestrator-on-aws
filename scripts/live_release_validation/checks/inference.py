@@ -45,6 +45,7 @@ from .inference_common import (
     ManagedInferenceValidationError,
 )
 from .inference_inventory import KUBERNETES_INVENTORY_KINDS, InferenceInventoryMixin
+from .inference_model_cache import InferenceModelCacheMixin
 from .inference_runtime import InferenceRuntimeMixin
 from .inference_scenarios import InferenceScenarioMixin
 
@@ -153,7 +154,7 @@ def initialize_run_state(
 
 
 class ManagedInferenceLifecycle(
-    InferenceInventoryMixin, InferenceRuntimeMixin, InferenceScenarioMixin
+    InferenceInventoryMixin, InferenceModelCacheMixin, InferenceRuntimeMixin, InferenceScenarioMixin
 ):
     """Run and clean the runtime matrix with durable ownership.
 
@@ -835,6 +836,7 @@ class ManagedInferenceLifecycle(
             "last_hpa_replica_observation",
             "last_readiness",
             "last_failed_phase",
+            "model_cache",
         ):
             record.pop(key, None)
         self.state["phase"] = f"endpoint-{plan.ordinal}:incarnation-rotated"
@@ -883,6 +885,8 @@ class ManagedInferenceLifecycle(
         # onto it; the rolled pods are what the restart audit below sees.
         if not _step_verified(record.get("store_reconfigure")):
             self.verify_store_reconfigure(plan, record)
+        # A leg served from S3 must have its model cache on EFS (skipped once proven).
+        self.verify_model_cache_present(plan, record)
         # Last, so it covers the whole leg: a container that crashed or was
         # killed by a probe anywhere between creation and invocation fails
         # the leg even though every wait above was satisfied in between.
@@ -987,8 +991,10 @@ class ManagedInferenceLifecycle(
                         ) from None
 
         try:
+            self.clear_model_cache_probe(record)
             evidence = self.prove_absence(record)
             repository = self.cleanup_model_repository(plan, record)
+            self.verify_model_cache_removed(plan, record)
         except (Exception, KeyboardInterrupt) as exc:
             attempt["completed"] = False
             attempt["error"] = f"{type(exc).__name__}: {exc}"
@@ -1106,6 +1112,7 @@ class ManagedInferenceLifecycle(
             "execution": "strictly-sequential",
             "frameworks": frameworks,
             "model_registry": model_registry,
+            "model_cache": self.model_cache_summary(),
             "mooncake_store": mooncake_store,
             "structured_decisions": structured_decisions,
             "decisions": decisions,
@@ -1175,6 +1182,8 @@ class ManagedInferenceLifecycle(
         registry = sum(1 for plan in self.plans if plan.runtime.uses_model_registry)
         require("model registry uploads", summary["model_registry"]["uploaded"], registry)
         require("model registry removals", summary["model_registry"]["removed"], registry)
+        require("model cache presence checks", summary["model_cache"]["present"], registry)
+        require("model cache removals", summary["model_cache"]["removed"], registry)
         stores = sum(1 for plan in self.plans if plan.mooncake_store)
         store = summary["mooncake_store"]
         require("store cold tiers", store["cold_tier_verified"], stores)

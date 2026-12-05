@@ -1034,6 +1034,86 @@ def test_kind_cluster_e2e_dry_runs_the_inference_deployments_the_monitor_renders
     assert order.index(name) < order.index("Apply ResourceQuotas and LimitRanges")
 
 
+def test_kind_cluster_e2e_dry_runs_the_model_cache_cleanup_jobs_the_monitor_renders() -> None:
+    """The model cache cleanup Job must meet a real apiserver before a live deletion runs it.
+
+    The step renders the Job with the monitor's own function and directory
+    choice (not a hand-written manifest), for the longest endpoint name, so
+    the apiserver checks the 63-character Job name it copies into the pod
+    template's ``batch.kubernetes.io/job-name`` label, and for an endpoint
+    with a canary, whose directory the Job removes too. It asserts on the body
+    what only pod admission on EKS would meet (the restricted security
+    context, the literal argv, the pinned image, the shipped claim), waits for
+    the default ServiceAccount the Job's pods run as, and requires both
+    server-side dry runs to be accepted, after the shipped namespaces exist
+    and before the ResourceQuotas land.
+    """
+    workflow = yaml.safe_load(_read(".github/workflows/integration-tests.yml"))
+    steps = workflow["jobs"]["integration-kind-cluster-e2e"]["steps"]
+    order = [step.get("name") or step.get("uses") for step in steps]
+    name = "Server-side dry-run the model cache cleanup Jobs the monitor renders"
+    run = next(step["run"] for step in steps if step.get("name") == name)
+
+    assert run.startswith("set -euo pipefail\n")
+    assert "monitor._model_cache_cleanup_job(name, " in run
+    assert "directories = _model_cache_directories(name, ())" in run
+    assert "monitor._active_authority = ReconcileAuthority(" in run
+    assert "[:ENDPOINT_NAME_MAX_LENGTH]" in run
+    assert 'assert len(documents[0]["metadata"]["name"]) == 63' in run
+    assert 'f"/models/{name}-canary"' in run
+    assert 'container["args"] == ["-rf", "--", *directories]' in run
+    assert 'container["image"] == AWS_CLI_IMAGE' in run
+    assert '"serviceAccountName" not in pod' in run
+    assert 'pod["automountServiceAccountToken"] is False' in run
+    assert '"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000,' in run
+    assert '"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,' in run
+    assert "20-storage-efs.yaml" in run
+    assert 'volume["persistentVolumeClaim"]["claimName"] == claim' in run
+    assert "kubectl -n gco-inference wait --for=create serviceaccount/default" in run
+    assert "kubectl apply --dry-run=server -f" in run
+    assert """test "$(grep -c 'created (server dry run)' """ in run
+    assert run.rstrip().endswith('= "2"')
+    deployments = "Server-side dry-run the inference Deployments the monitor renders"
+    assert order.index(deployments) + 1 == order.index(name)
+    assert order.index("Apply namespaces + RBAC") < order.index(name)
+    assert order.index(name) < order.index("Apply ResourceQuotas and LimitRanges")
+
+
+def test_kind_cluster_e2e_model_cache_job_render_runs_offline() -> None:
+    """The step's inline Python runs as written against this checkout and prints both Jobs.
+
+    It never reaches a cluster, so the test runs it as CI does (``python3 -``
+    from the repository root) and checks the YAML it prints.
+    """
+    workflow = yaml.safe_load(_read(".github/workflows/integration-tests.yml"))
+    steps = workflow["jobs"]["integration-kind-cluster-e2e"]["steps"]
+    name = "Server-side dry-run the model cache cleanup Jobs the monitor renders"
+    run = next(step["run"] for step in steps if step.get("name") == name)
+    script = run.split("<<'PY'", 1)[1].split("\nPY\n", 1)[0].split("\n", 1)[1]
+
+    result = subprocess.run(
+        [sys.executable, "-"],
+        input=script,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        check=False,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stderr
+    jobs = list(yaml.safe_load_all(result.stdout))
+    assert [job["kind"] for job in jobs] == ["Job", "Job"]
+    assert [len(job["metadata"]["name"]) for job in jobs] == [63, len("ci-chat-rmcache")]
+    assert {job["metadata"]["namespace"] for job in jobs} == {"gco-inference"}
+    assert jobs[1]["spec"]["template"]["spec"]["containers"][0]["args"] == [
+        "-rf",
+        "--",
+        "/models/ci-chat",
+        "/models/ci-chat-canary",
+    ]
+
+
 def test_kind_cluster_e2e_proves_the_gco_jobs_gpu_cap_with_extended_resource_toleration() -> None:
     """04-resource-quotas.yaml in an API server that runs ExtendedResourceToleration.
 

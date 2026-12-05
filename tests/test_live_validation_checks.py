@@ -53,6 +53,7 @@ from scripts.live_release_validation.checks import alb_tls as checks_alb_tls
 from scripts.live_release_validation.checks import central_queue as checks_central_queue
 from scripts.live_release_validation.checks import inference as lifecycle_module
 from scripts.live_release_validation.checks import inference_inventory as inventory_module
+from scripts.live_release_validation.checks import inference_model_cache as model_cache_module
 from scripts.live_release_validation.checks import inference_runtime as runtime_module
 from scripts.live_release_validation.checks import inference_scenarios as scenarios_module
 from scripts.live_release_validation.checks import jobs as checks_jobs
@@ -88,6 +89,7 @@ from tests.test_live_validation_inference import (
     TestSharedProxyAutoscalingProof as _SharedProxyFixtures,
 )
 from tests.test_live_validation_inference import _ctx as _inference_ctx
+from tests.test_live_validation_model_cache import FakeModelCacheCluster
 from tests.test_live_validation_opencost import _completed_report as _opencost_completed_report
 from tests.test_live_validation_opencost import _context as _opencost_ctx
 from tests.test_live_validation_opencost import _report_payload as _opencost_report_payload
@@ -3129,6 +3131,10 @@ class _FakeCli:
         #: Store endpoints whose ``configure-store`` has been applied; the fake
         #: kubectl reads this to roll the Deployment onto a new config digest.
         self.reconfigured: set[str] = set()
+        #: The EFS volume the model cache probe lists, when a test shares one:
+        #: a deploy from an S3 model source syncs ``/models/<name>`` into it,
+        #: and a delete removes it as the monitor's cleanup Job does.
+        self.model_cache_volume: set[str] | None = None
 
     def _registry_command(self, command: list[str]) -> Any:
         index = command.index("models")
@@ -3179,6 +3185,8 @@ class _FakeCli:
         framework = plan.runtime.framework
         if stage == "deploy":
             self.table.item = _owned_item(self.runner.settings, plan, self.runner.owner_nonce)
+            if plan.runtime.uses_model_registry and self.model_cache_volume is not None:
+                self.model_cache_volume.add(plan.name)
             return _completed(command, 0, json.dumps({"endpoint_name": plan.name}))
         if stage == "health":
             return _completed(command, 0, json.dumps({"status": "healthy", "http_status": 200}))
@@ -3219,6 +3227,8 @@ class _FakeCli:
             return _completed(command, 0, json.dumps({"endpoint_name": plan.name}))
         assert stage == "delete"
         self.table.item = None
+        if self.model_cache_volume is not None:
+            self.model_cache_volume.discard(plan.name)
         return _completed(command, 0, "")
 
 
@@ -3259,6 +3269,7 @@ def _inference_clock(monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> _Clock:
         runtime_module,
         inventory_module,
         scenarios_module,
+        model_cache_module,
         **kwargs,
     )
 
@@ -3938,11 +3949,15 @@ class TestExecuteMatrix:
     ) -> None:
         settings = _generous_settings(tmp_path)
         kubectl = _FakeKubectl()
-        runner, plans, records, _ = _lifecycle(tmp_path, settings=settings, kubectl=kubectl)
+        # The model cache probe's pods and the EFS volume they list; every
+        # other call reaches the fake cluster.
+        cluster = FakeModelCacheCluster(fallback=kubectl)
+        runner, plans, records, _ = _lifecycle(tmp_path, settings=settings, kubectl=cluster)
         _ready_kubectl(kubectl, plans, settings)
         _inference_clock(monkeypatch)
         cli = _FakeCli(runner, plans, runner.table)
         kubectl.reconfigured = cli.reconfigured
+        cli.model_cache_volume = cluster.volume
         monkeypatch.setattr(lifecycle_module.subprocess, "run", cli)
         _verified_shared_proxy(runner)
 
@@ -4014,6 +4029,20 @@ class TestExecuteMatrix:
         assert records[5]["model_source"] == MODEL_SOURCE
         assert records[5]["model_repository"]["cleanup"] == "absent"
         assert cli.registry == set()
+        # The Triton cache was on EFS while the leg served and gone after the purge,
+        # each seen by one probe pod that was deleted again.
+        assert evidence["model_cache"] == {"present": 1, "removed": 1}
+        assert records[5]["model_cache"]["present"]["phase"] == "verified"
+        assert records[5]["model_cache"]["removed"] == {
+            "phase": "verified",
+            "present": [],
+            "cleanup_outcome": None,
+        }
+        assert [pod["metadata"]["name"] for pod in cluster.created] == [
+            f"{plans[5].name}-cache-probe"
+        ] * 2
+        assert cluster.pods == {} and cluster.volume == set()
+        assert all("model_cache" not in record for record in records[:5])
         assert runner.state["phase"] == "complete"
 
     def test_completed_resume_only_reproves_absence(

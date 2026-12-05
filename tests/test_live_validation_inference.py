@@ -390,6 +390,7 @@ def _prove_leg(plan: EndpointPlan, record: dict[str, Any]) -> None:
         record["decisions"] = {"phase": "verified"}
     if plan.runtime.uses_model_registry:
         record["model_repository"] = {"phase": "uploaded", "cleanup": "absent"}
+        record["model_cache"] = {"present": {"phase": "verified"}, "removed": {"phase": "verified"}}
     if plan.mooncake_store:
         record["cold_tier_verified"] = True
         record["store_reconfigure"] = {"phase": "verified"}
@@ -1099,6 +1100,7 @@ class TestSequentialAndFinallyBehavior:
                 "triton": {"baseline": True, "invocations": 1, "model_info": 1},
             },
             "model_registry": {"uploaded": 1, "removed": 0},
+            "model_cache": {"present": 1, "removed": 0},
             "mooncake_store": {"cold_tier_verified": 0, "reconfigure_rolled": 0},
             "structured_decisions": {"required": 1, "verified": 0},
             "decisions": {"required": 1, "verified": 0},
@@ -1113,6 +1115,7 @@ class TestSequentialAndFinallyBehavior:
             "vllm invocations: 1 of 3",
             "vllm model-info probes: 0 of 3",
             "model registry removals: 0 of 1",
+            "model cache removals: 0 of 1",
             "store cold tiers: 0 of 1",
             "store reconfigurations: 0 of 1",
             "structured decisions: 0 of 1",
@@ -1518,6 +1521,19 @@ def _owned_inventory_item(summary_key: str, endpoint_name: str) -> dict[str, Any
         return {"metadata": {"name": f"{endpoint_name}-admin"}}
     if summary_key == "legacy_ingresses":
         return {"metadata": {"name": f"inference-{endpoint_name}-proxy"}}
+    if summary_key == "jobs":
+        # The model cache cleanup Job, with the labels the monitor stamps on it.
+        return {
+            "metadata": {
+                "name": f"{endpoint_name}-rmcache",
+                "labels": {
+                    "project": "gco",
+                    "gco.io/type": "inference",
+                    "gco.io/endpoint": endpoint_name,
+                    "gco.io/component": "model-cache-cleanup",
+                },
+            }
+        }
     raise AssertionError(f"Unhandled inventory kind: {summary_key}")
 
 
@@ -1613,6 +1629,59 @@ class TestStrongAbsence:
         }
         assert owned == {"inference-llama", "inference-llama-proxy"}
         assert owned == set(_legacy_ingress_names("llama"))
+
+    def test_the_model_cache_cleanup_job_the_monitor_renders_is_the_endpoints(self) -> None:
+        # The <name>-rmcache Job the monitor runs once a deleted endpoint's
+        # objects are gone, rendered by the monitor itself: it is the
+        # endpoint's by the labels the monitor checks before treating a Job as
+        # its own, and so is no Job that lacks one of them.
+        from kubernetes import client as k8s_client
+
+        from tests.test_inference_monitor_model_cache import _authorized
+
+        classify = inventory_module.InferenceInventoryMixin._owned_inventory_item
+        monitor = _authorized()
+        job = k8s_client.ApiClient().sanitize_for_serialization(
+            monitor._model_cache_cleanup_job("chat", "gco-inference", ("/models/chat",))
+        )
+        assert job["metadata"]["name"] == "chat-rmcache"
+        assert classify("jobs", job, "chat", set()) is True
+        assert classify("jobs", job, "chat-v2", set()) is False
+        for label in ("project", "gco.io/type", "gco.io/endpoint", "gco.io/component"):
+            stripped = json.loads(json.dumps(job))
+            del stripped["metadata"]["labels"][label]
+            assert classify("jobs", stripped, "chat", set()) is False, label
+        # A Job at the cleanup Job's name that is not the monitor's.
+        squatter = {"metadata": {"name": "chat-rmcache", "labels": {"app": "chat"}}}
+        assert classify("jobs", squatter, "chat", set()) is False
+
+    def test_the_cleanup_jobs_pods_and_the_model_cache_probe_are_the_endpoints_pods(
+        self,
+    ) -> None:
+        classify = inventory_module.InferenceInventoryMixin._owned_inventory_item
+        # The labels the Job controller and the Job's pod template give its pods.
+        cleanup_pod = {
+            "metadata": {
+                "name": "chat-rmcache-x7k2p",
+                "labels": {
+                    "project": "gco",
+                    "gco.io/component": "model-cache-cleanup",
+                    "batch.kubernetes.io/job-name": "chat-rmcache",
+                    "job-name": "chat-rmcache",
+                },
+                "ownerReferences": [{"kind": "Job", "name": "chat-rmcache"}],
+            }
+        }
+        assert classify("pods", cleanup_pod, "chat", set()) is True
+        assert classify("pods", cleanup_pod, "chat-v2", set()) is False
+        unlabelled = json.loads(json.dumps(cleanup_pod))
+        del unlabelled["metadata"]["labels"]["gco.io/component"]
+        assert classify("pods", unlabelled, "chat", set()) is False
+        # The pod the harness lists the model cache from, by its exact name.
+        probe = {"metadata": {"name": "chat-cache-probe"}}
+        assert classify("pods", probe, "chat", set()) is True
+        assert classify("pods", probe, "chat-v2", set()) is False
+        assert classify("replica_sets", probe, "chat", set()) is False
 
     def test_ddb_presence_blocks_absence_even_when_kubernetes_is_empty(
         self, tmp_path: Path
@@ -3477,6 +3546,7 @@ class TestTritonAndStoreScenarios:
         _verified_shared_proxy(runner)
         summary = runner.execute()
         assert summary["model_registry"] == {"uploaded": 1, "removed": 1}
+        assert summary["model_cache"] == {"present": 1, "removed": 1}
         assert summary["mooncake_store"] == {"cold_tier_verified": 1, "reconfigure_rolled": 1}
         assert summary["frameworks"]["triton"] == {
             "baseline": True,

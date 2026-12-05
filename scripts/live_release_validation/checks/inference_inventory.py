@@ -4,10 +4,22 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from gco.services.inference_monitor_authority import ENDPOINT_NAME_LABEL
+from gco.services.inference_monitor_cleanup import (
+    MODEL_CACHE_CLEANUP_COMPONENT,
+    MODEL_CACHE_CLEANUP_COMPONENT_LABEL,
+    model_cache_cleanup_job_name,
+)
+
 from .inference_common import ManagedInferenceValidationError
+from .inference_model_cache import model_cache_probe_pod_name
+
+#: The label the Job controller puts on every pod of a Job.
+_JOB_NAME_POD_LABEL = "batch.kubernetes.io/job-name"
 
 
 @dataclass(frozen=True)
@@ -23,6 +35,7 @@ KUBERNETES_INVENTORY_KINDS: tuple[KubernetesInventoryKind, ...] = (
     KubernetesInventoryKind("deployments", "deployments.apps"),
     KubernetesInventoryKind("replica_sets", "replicasets.apps"),
     KubernetesInventoryKind("pods", "pods"),
+    KubernetesInventoryKind("jobs", "jobs.batch"),
     KubernetesInventoryKind("services", "services"),
     KubernetesInventoryKind("endpoints", "endpoints"),
     KubernetesInventoryKind("endpoint_slices", "endpointslices.discovery.k8s.io"),
@@ -56,6 +69,9 @@ class InferenceInventoryMixin:
     @staticmethod
     def _truncated(value: str) -> str:  # pragma: no cover - implemented by lifecycle
         raise NotImplementedError
+
+    # Supplied by the model cache mixin; an annotation only, as in the scenario mixin.
+    observe_model_cache_cleanup: Callable[[dict[str, Any], dict[str, Any] | None], None]
 
     @staticmethod
     def _optional_api_missing(stderr: str) -> bool:
@@ -169,6 +185,29 @@ class InferenceInventoryMixin:
             return isinstance(name, str) and name in service_names
         if summary_key == "endpoint_slices":
             return labels.get("kubernetes.io/service-name") in service_names
+        cleanup_component = labels.get(MODEL_CACHE_CLEANUP_COMPONENT_LABEL) == (
+            MODEL_CACHE_CLEANUP_COMPONENT
+        )
+        if summary_key == "jobs":
+            # The <name>-rmcache Job that removes a deleted endpoint's model
+            # cache, by the labels the monitor requires before it treats a Job
+            # as the endpoint's own.
+            return (
+                cleanup_component
+                and labels.get(ENDPOINT_NAME_LABEL) == endpoint_name
+                and labels.get("project") == "gco"
+                and labels.get("gco.io/type") == "inference"
+            )
+        if summary_key == "pods" and (
+            # A pod of that Job (the monitor waits for them too), and the pod
+            # the harness lists the model cache from.
+            (
+                cleanup_component
+                and labels.get(_JOB_NAME_POD_LABEL) == model_cache_cleanup_job_name(endpoint_name)
+            )
+            or name == model_cache_probe_pod_name(endpoint_name)
+        ):
+            return True
         if summary_key not in {"replica_sets", "pods"}:
             return False
 
@@ -255,6 +294,7 @@ class InferenceInventoryMixin:
                 "managed inference endpoint absence was not proven before timeout"
             )
         item = self._strong_get(record)
+        self.observe_model_cache_cleanup(record, item)
         inventory = self.kubernetes_inventory(record, deadline=deadline)
         counts = {key: len(names) for key, names in inventory.items()}
         absent = item is None and not any(counts.values())

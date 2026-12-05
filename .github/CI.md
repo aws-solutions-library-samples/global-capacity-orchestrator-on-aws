@@ -1159,6 +1159,9 @@ The kind jobs split that in two:
 
 On top of the rollouts, cluster-e2e runs `internal_ssl_context()` inside a live inference-proxy container against its own sidecar (the Service name verifies, any other name is refused), and its NetworkPolicy probes cover the TLS-only ports: the inference monitor's metrics on 9443 admitted and 9090 denied, and model pods on 8443 from the inference proxy only.
 Its server-side dry-run of the monitor's model Deployments checks each one's `endpoint-tls-proxy` sidecar.
+A second dry-run submits the model cache cleanup Job the monitor runs after an endpoint with an S3 model source is deleted (`<name>-rmcache`), rendered by the monitor for the longest endpoint name, whose 63-character Job name the API server copies into the pods' `batch.kubernetes.io/job-name` label, and for an endpoint with a canary.
+A Job's dry run creates no pod, so the step asserts what only pod admission on EKS would meet (the restricted security context, the literal `rm` argv on the pinned AWS CLI image, the `efs-claim` claim `20-storage-efs.yaml` creates in `gco-inference`) and waits for the `default` ServiceAccount the Job's pods run as.
+`test_kind_cluster_e2e_dry_runs_the_model_cache_cleanup_jobs_the_monitor_renders` in `tests/test_supply_chain_integrity.py` pins the step, and `test_kind_cluster_e2e_model_cache_job_render_runs_offline` runs its render against the checkout.
 The cost pipeline's two hops are covered in [The cost pipeline against the real OpenCost](#the-cost-pipeline-against-the-real-opencost).
 Tracing is rendered off in both jobs (`{{TRACING_ENABLED}}` `"false"`): kind has no X-Ray endpoint or credentials.
 Both renders let only listed opaque tokens (role ARNs, table and SSM parameter names, the Mooncake image) fall back to a stub; a new token a service parses fails the render until it gets a CI value.

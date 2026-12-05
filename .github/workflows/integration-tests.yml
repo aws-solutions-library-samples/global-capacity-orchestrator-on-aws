@@ -2082,6 +2082,101 @@ jobs:
           kubectl apply --dry-run=server -f "${RUNNER_TEMP}/inference-deployments.yaml" \
             | tee "${RUNNER_TEMP}/inference-dry-run.log"
           test "$(grep -c 'created (server dry run)' "${RUNNER_TEMP}/inference-dry-run.log")" = "3"
+      - name: Server-side dry-run the model cache cleanup Jobs the monitor renders
+        # Once a deleted endpoint with an S3 model source has no object left
+        # in a Region, the inference monitor creates the Job <name>-rmcache,
+        # rendered by InferenceMonitor._model_cache_cleanup_job, which removes
+        # /models/<name> and the /models/<name>-canary its canary's pods sync
+        # into from the efs-claim volume. Its unit tests pin the body; this
+        # step shows it to an API server, which also puts the Job's name on
+        # the pod template as the batch.kubernetes.io/job-name label and
+        # refuses a value over 63 characters, so one render uses the longest
+        # endpoint name (55 characters, a 63-character Job name) and one an
+        # endpoint with a canary. A Job's dry run creates no pod, so it needs
+        # the namespace only: the claim and the pods' ServiceAccount are never
+        # looked up. The pods run as gco-inference's default ServiceAccount,
+        # which the controller manager creates, so the step waits for it, and
+        # what pod admission would only meet on EKS is asserted on the
+        # rendered body: the restricted security context, the literal rm
+        # argv, the pinned image, and the claim 20-storage-efs.yaml creates in
+        # gco-inference.
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > "${RUNNER_TEMP}/model-cache-cleanup-jobs.yaml"
+          from pathlib import Path
+          from unittest.mock import MagicMock, patch
+
+          import yaml
+          from kubernetes import client
+
+          from gco.services.inference_monitor import (
+              AWS_CLI_IMAGE,
+              InferenceMonitor,
+              ReconcileAuthority,
+              model_cache_cleanup_job_name,
+          )
+          from gco.services.inference_monitor_cleanup import _model_cache_directories
+          from gco.services.inference_store import ENDPOINT_NAME_MAX_LENGTH
+
+          # Nothing here reaches a cluster: kubectl does that with the output.
+          with (
+              patch("gco.services.inference_monitor.config.load_incluster_config"),
+              patch("gco.services.inference_monitor.client.AppsV1Api"),
+              patch("gco.services.inference_monitor.client.CoreV1Api"),
+              patch("gco.services.inference_monitor.client.NetworkingV1Api"),
+              patch("gco.services.inference_monitor.client.DiscoveryV1Api"),
+          ):
+              monitor = InferenceMonitor(
+                  cluster_id="gco-ci", region="us-east-1", store=MagicMock(), namespace="gco-inference"
+              )
+          storage = Path("lambda/kubectl-applier-simple/manifests/20-storage-efs.yaml")
+          (claim,) = [
+              document["metadata"]["name"]
+              for document in yaml.safe_load_all(storage.read_text(encoding="utf-8"))
+              if document["kind"] == "PersistentVolumeClaim"
+              and document["metadata"]["namespace"] == "gco-inference"
+          ]
+          longest = ("ci-model-cache-" + "x" * ENDPOINT_NAME_MAX_LENGTH)[:ENDPOINT_NAME_MAX_LENGTH]
+          api = client.ApiClient()
+          documents = []
+          for name in (longest, "ci-chat"):
+              # The deletion pass's authority, which the monitor stamps on the Job.
+              monitor._active_authority = ReconcileAuthority(
+                  endpoint_name=name, lifecycle_id="ci-lifecycle", region_generation="ci-region",
+                  leader_epoch="ci-epoch", deletion_generation="ci-deletion", deleting=True,
+              )
+              directories = _model_cache_directories(name, ())
+              body = api.sanitize_for_serialization(
+                  monitor._model_cache_cleanup_job(name, "gco-inference", directories)
+              )
+              documents.append(body)
+              pod = body["spec"]["template"]["spec"]
+              (container,) = pod["containers"]
+              (volume,) = pod["volumes"]
+              assert body["metadata"]["name"] == model_cache_cleanup_job_name(name), body["metadata"]
+              # The endpoint's own directory and the one its canary's pods sync into.
+              assert directories == (f"/models/{name}", f"/models/{name}-canary"), directories
+              assert container["command"] == ["rm"], container["command"]
+              assert container["args"] == ["-rf", "--", *directories], container["args"]
+              assert container["image"] == AWS_CLI_IMAGE and "@sha256:" in AWS_CLI_IMAGE
+              assert "serviceAccountName" not in pod, pod
+              assert pod["automountServiceAccountToken"] is False, pod
+              assert pod["securityContext"] == {
+                  "runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000,
+                  "seccompProfile": {"type": "RuntimeDefault"},
+              }, pod["securityContext"]
+              assert container["securityContext"] == {
+                  "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
+                  "capabilities": {"drop": ["ALL"]},
+              }, container["securityContext"]
+              assert volume["persistentVolumeClaim"]["claimName"] == claim, volume
+          assert len(documents[0]["metadata"]["name"]) == 63, documents[0]["metadata"]["name"]
+          print(yaml.safe_dump_all(documents, sort_keys=False))
+          PY
+          kubectl -n gco-inference wait --for=create serviceaccount/default --timeout=60s
+          kubectl apply --dry-run=server -f "${RUNNER_TEMP}/model-cache-cleanup-jobs.yaml" \
+            | tee "${RUNNER_TEMP}/model-cache-cleanup-dry-run.log"
+          test "$(grep -c 'created (server dry run)' "${RUNNER_TEMP}/model-cache-cleanup-dry-run.log")" = "2"
       - name: Seed the platform TLS Secrets from a CI internal CA
         # Production issues these Secrets from the gco-internal-ca ClusterIssuer
         # (post-helm-api-workload-certificates.yaml, and the cost monitor's in

@@ -47,7 +47,8 @@ lifecycle over two different transports, and splitting them would duplicate the
 lifecycle rather than clarify it.
 
 The first-class `inference` action lives in `actions/inference.py`; its lifecycle coordinator lives in `checks/inference.py`, with the scenario plan and every argv-only `gco` command plus response parsing in `checks/inference_commands.py`,
-the model-registry upload/removal and Mooncake store reconfigure phases in `checks/inference_scenarios.py`, Kubernetes inventory/stable absence in `checks/inference_inventory.py` and endpoint plus shared-proxy readiness/HPA checks in `checks/inference_runtime.py`.
+the model-registry upload/removal and Mooncake store reconfigure phases in `checks/inference_scenarios.py`, Kubernetes inventory/stable absence in `checks/inference_inventory.py`,
+the probe pod that proves the Triton leg's model cache on EFS present while it serves and gone once it is deleted in `checks/inference_model_cache.py`, and endpoint plus shared-proxy readiness/HPA checks in `checks/inference_runtime.py`.
 `inference_contract.py` defines a required fixed-order vLLM/SGLang/Triton runtime matrix with separate digest-pinned images, immutable model identities, official ports/launcher inputs, request/response schemas, and model-info probes (vLLM through its OpenAI-compatible surface plus, on the baseline scenario, the structured decisions API `/v1/systemone`
 and then OpenAI's Decisions API `/v1/decisions` with the same questions, with `--logprobs-mode raw_logprobs` and a Qwen3-family or LiquidAI d1 model,
 SGLang through its native `/generate` and `/server_info` so the two adapters cannot collapse into one, Triton through KServe v2 `/v2/models/<model>/infer` and `/v2/models/stats` with a harness-generated identity model repository uploaded to the model registry and served through `--model-source`).
