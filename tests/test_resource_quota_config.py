@@ -4,7 +4,8 @@ manifests applied on the cluster; every manifest placeholder has a replacement
 in the stack sources, and every replacement token the sources render is read by
 a manifest or a Helm installer file; every setting the queue processor reads
 that the REST Deployment sets is set on the SQS ScaledJob too (`YAML_MAX_DEPTH`
-from the REST Deployment's own `{{MP_YAML_MAX_DEPTH}}` token).
+from the REST Deployment's own `{{MP_YAML_MAX_DEPTH}}` token, and the finished
+record retention both paths' `JobStore` reads from one token).
 
 Replays the kubectl-applier Lambda's {{MP_*}} and {{QP_*}} placeholder
 substitutions against 31-manifest-processor.yaml and
@@ -240,6 +241,16 @@ class TestSubmissionPathEnvParity:
         rest = _workload_env("31-manifest-processor.yaml")
         sqs = _workload_env("post-helm-sqs-consumer.yaml")
         assert sqs["YAML_MAX_DEPTH"] == rest["YAML_MAX_DEPTH"] == "{{MP_YAML_MAX_DEPTH}}"
+
+    def test_both_writers_of_finished_records_get_one_retention(self):
+        """JobStore reads it, not the queue processor, so the name check above misses it."""
+        rest = _workload_env("31-manifest-processor.yaml")
+        sqs = _workload_env("post-helm-sqs-consumer.yaml")
+        assert (
+            sqs["CENTRAL_QUEUE_RECORD_RETENTION_DAYS"]
+            == rest["CENTRAL_QUEUE_RECORD_RETENTION_DAYS"]
+            == "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}"
+        )
 
 
 class TestResourceQuotaErrorMessages:

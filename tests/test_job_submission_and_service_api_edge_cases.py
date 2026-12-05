@@ -42,9 +42,14 @@ def _bare_job_store() -> Any:
     store = object.__new__(JobStore)
     store._table = MagicMock()
     store.claim_lease_seconds = 300
+    store.record_retention_days = 90
     store._legacy_migration_cursors = {}
     store._legacy_migration_completed_in_sweep = set()
     store._legacy_migration_next_status = {}
+    store._record_expiry_cursors = {}
+    store._record_expiry_completed_in_sweep = set()
+    store._record_expiry_next_status = {}
+    store._record_expiry_next_sweep_at = {}
     return store
 
 

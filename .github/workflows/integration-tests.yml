@@ -2365,6 +2365,7 @@ jobs:
               "{{CENTRAL_QUEUE_RECONCILE_LIMIT}}": "100",
               "{{CENTRAL_QUEUE_LEASE_SECONDS}}": "300",
               "{{CENTRAL_QUEUE_LEASE_RENEWAL_SECONDS}}": "60",
+              "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}": "90",
               "{{QUEUE_TARGET_REGIONS}}": "us-east-1",
               "{{INFERENCE_PROXY_MAX_REQUEST_BODY_BYTES}}": "1048576",
               "{{COST_REPORT_INTERVAL_MINUTES}}": "60",
@@ -3349,6 +3350,7 @@ jobs:
               # No DynamoDB in kind: an empty table name disables the terminal
               # failure record, which the success path never writes anyway.
               "{{JOBS_TABLE_NAME}}": "",
+              "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}": "90",
               # The validation policy the REST processor is rendered with in
               # this same job, so both paths enforce one policy here too.
               "{{QP_ALLOWED_NAMESPACES}}": "gco-jobs",

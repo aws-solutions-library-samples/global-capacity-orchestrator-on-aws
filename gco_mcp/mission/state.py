@@ -18,12 +18,13 @@ import json
 import logging
 import os
 import tempfile
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol, cast, runtime_checkable
 
 from . import SCHEMA_VERSION, deployment
-from .types import SessionState
+from .types import TERMINAL_STATES, SessionState
 
 logger = logging.getLogger(__name__)
 
@@ -440,6 +441,49 @@ def fit_dynamodb_session(session: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+#: Days a finished session stays in the DynamoDB table before its TTL deletes
+#: it when the global stack publishes no ``mission_state.retention_days`` (one
+#: deployed by an earlier release): the config loader's default.
+DEFAULT_SESSION_RETENTION_DAYS = 90
+
+#: The largest ``mission_state.retention_days`` the config loader accepts.
+_MAX_SESSION_RETENTION_DAYS = 3_650
+
+#: The SSM parameter, under ``/{project}/``, holding ``mission_state.retention_days``.
+_RETENTION_DAYS_PARAM_SUFFIX = "mission-state-retention-days"
+
+#: The codes SSM answers ``GetParameter`` with when the caller may not read the
+#: parameter, as in :mod:`mission.memory`.
+_NOT_ALLOWED_ERROR_CODES = frozenset({"AccessDeniedException", "NotAuthorized"})
+
+
+def _retention_days_value(raw: str) -> int | None:
+    """``raw`` as a retention in days, an integer from 1 to 3650, or ``None``."""
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if 1 <= value <= _MAX_SESSION_RETENTION_DAYS else None
+
+
+def _session_expiry(session: dict[str, Any], retention_days: int) -> int:
+    """The ``ttl`` of a finished session: ``retention_days`` after it ended, in epoch seconds.
+
+    Every path that finishes a session sets ``ended_at``; a session without a
+    readable one counts from now. A timestamp without an offset is UTC.
+    """
+    ended_at = session.get("ended_at")
+    try:
+        ended = datetime.fromisoformat(ended_at) if isinstance(ended_at, str) else None
+    except ValueError:
+        ended = None
+    if ended is None:
+        ended = datetime.now(UTC)
+    elif ended.tzinfo is None:
+        ended = ended.replace(tzinfo=UTC)
+    return int(ended.timestamp()) + retention_days * 86_400
+
+
 def _from_dynamodb_item(value: Any) -> Any:
     """Recursively convert DynamoDB numbers back to plain ``int``/``float``.
 
@@ -497,6 +541,13 @@ class DynamoDBBackend:
     ``gco/services/`` (rather than ``cli/aws_client.py``) keeps
     ``gco_mcp/`` free of the forbidden ``mcp -> cli`` import edge while
     still letting every backend share one implementation.
+
+    A session saved in a finished status (:data:`TERMINAL_STATES`) carries
+    ``ttl``, the table's TTL attribute: ``retention_days`` (else
+    ``mission_state.retention_days``, from the SSM parameter
+    ``/{project_name}/mission-state-retention-days``) after its
+    ``ended_at``, so DynamoDB deletes it then. A session in any other status
+    is written without one, so it never expires.
     """
 
     def __init__(
@@ -505,10 +556,12 @@ class DynamoDBBackend:
         *,
         project_name: str | None = None,
         region: str | None = None,
+        retention_days: int | None = None,
     ) -> None:
         self._table_name: str | None = table_name
         self._project_name = project_name
         self._region = region
+        self._retention_days = retention_days
         self._table: Any = None  # boto3 Table resource, lazily constructed
 
     # ------------------------------------------------------------------ #
@@ -546,6 +599,99 @@ class DynamoDBBackend:
         )
         return self._table
 
+    def _resolve_retention_days(self) -> int:
+        """Return the days a finished session stays, fetched from SSM on first use.
+
+        Reads ``/{project_name}/mission-state-retention-days`` in the global
+        Region, which the global stack publishes from
+        ``mission_state.retention_days``. The setting never fails a save:
+
+        * a parameter that does not exist (a global stack deployed by an
+          earlier release) reads as :data:`DEFAULT_SESSION_RETENTION_DAYS`;
+        * so does one the caller may not read, and one that holds anything
+          but an integer from 1 to 3650, each with a warning;
+        * any other failure (throttling, an unreachable endpoint) uses the
+          default for this save, with a warning, and the next save asks
+          again.
+
+        Every outcome but the last is cached on the backend.
+        """
+        if self._retention_days is not None:
+            return self._retention_days
+
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        from gco.services.aws_ssm import get_ssm_parameter
+
+        param_name = (
+            f"/{deployment.project_name(self._project_name)}/{_RETENTION_DAYS_PARAM_SUFFIX}"
+        )
+        default = DEFAULT_SESSION_RETENTION_DAYS
+        try:
+            raw = get_ssm_parameter(param_name, region=deployment.global_region(self._region))
+        except ClientError as err:
+            code = err.response.get("Error", {}).get("Code")
+            if code == "ParameterNotFound":
+                self._retention_days = default
+            elif code in _NOT_ALLOWED_ERROR_CODES:
+                logger.warning(
+                    "Not allowed to read SSM parameter %s (%s); finished Mission sessions "
+                    "expire after the default %d days. Allow ssm:GetParameter on it for "
+                    "mission_state.retention_days to take effect.",
+                    param_name,
+                    code,
+                    default,
+                )
+                self._retention_days = default
+            else:
+                logger.warning(
+                    "Could not read SSM parameter %s (%s); this finished Mission session "
+                    "expires after the default %d days, and the next save reads it again",
+                    param_name,
+                    code,
+                    default,
+                )
+            return default
+        except BotoCoreError as err:
+            logger.warning(
+                "Could not reach SSM for %s (%s); this finished Mission session expires after "
+                "the default %d days, and the next save reads it again",
+                param_name,
+                type(err).__name__,
+                default,
+            )
+            return default
+        value = _retention_days_value(raw)
+        if value is None:
+            logger.warning(
+                "SSM parameter %s holds %r, not an integer from 1 to %d; finished Mission "
+                "sessions expire after the default %d days",
+                param_name,
+                raw,
+                _MAX_SESSION_RETENTION_DAYS,
+                default,
+            )
+            value = default
+        self._retention_days = value
+        return value
+
+    def _session_item(self, session: SessionState) -> dict[str, Any]:
+        """Return the DynamoDB item :meth:`save_session` writes for ``session``.
+
+        The session is stripped of private fields and compacted to the item
+        budget (:func:`fit_dynamodb_session`). One in a finished status gets
+        ``ttl`` (:func:`_session_expiry`); one in any other status gets none,
+        and a ``ttl`` its payload still carries is dropped, so a session that
+        is not finished never expires.
+        """
+        from .validation import strip_private_fields
+
+        item = fit_dynamodb_session(strip_private_fields(session))
+        item.pop("ttl", None)
+        if item.get("status") in TERMINAL_STATES:
+            item["ttl"] = _session_expiry(item, self._resolve_retention_days())
+        return cast("dict[str, Any]", _to_dynamodb_item(item))
+
     # ------------------------------------------------------------------ #
     # protocol methods
     # ------------------------------------------------------------------ #
@@ -558,6 +704,8 @@ class DynamoDBBackend:
         if raw is None:
             return None
         item = _from_dynamodb_item(raw)
+        # The TTL attribute is the table's, not part of the session payload.
+        item.pop("ttl", None)
         if item.get("version") != SCHEMA_VERSION:
             logger.warning(
                 "Refusing to load Mission session %s: unsupported schema version %r",
@@ -577,13 +725,12 @@ class DynamoDBBackend:
         the JSON path; stripping here keeps both backends symmetric.
         A session over the item budget is compacted first
         (:func:`fit_dynamodb_session`); one that cannot fit raises
-        :class:`SessionTooLargeError` without writing.
+        :class:`SessionTooLargeError` without writing. A session in a
+        finished status is written with its ``ttl`` (:meth:`_session_item`).
         """
-        from .validation import strip_private_fields
-
-        item = fit_dynamodb_session(strip_private_fields(session))
+        item = self._session_item(session)
         table = self._get_table()
-        table.put_item(Item=_to_dynamodb_item(item))
+        table.put_item(Item=item)
 
     def list_sessions(self, filter: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Return summary dicts via the ``status-index`` GSI.

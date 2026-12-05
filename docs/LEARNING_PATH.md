@@ -221,7 +221,7 @@ gco queue list
 ```
 
 The REST API applies the manifest and, with `--wait`, follows the Job until it finishes.
-The global queue stores the job in DynamoDB, where the target Region claims it, and keeps its status history, which `gco queue list` and `gco queue get` read.
+The global queue stores the job in DynamoDB, where the target Region claims it, and keeps its status history, which `gco queue list` and `gco queue get` read, until 90 days after the job finishes (`manifest_processor.central_queue_record_retention_days` in `cdk.json`).
 Submitting a name again replaces a Job that has finished.
 [Core Concepts](CONCEPTS.md#manifest-submission) compares the four submission methods.
 

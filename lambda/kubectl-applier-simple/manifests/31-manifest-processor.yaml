@@ -194,6 +194,10 @@ spec:
               value: "{{CENTRAL_QUEUE_LEASE_SECONDS}}"
             - name: CENTRAL_QUEUE_LEASE_RENEWAL_SECONDS
               value: "{{CENTRAL_QUEUE_LEASE_RENEWAL_SECONDS}}"
+            # Days a finished queue record stays before DynamoDB's TTL deletes
+            # it (cdk.json manifest_processor.central_queue_record_retention_days).
+            - name: CENTRAL_QUEUE_RECORD_RETENTION_DAYS
+              value: "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}"
             - name: QUEUE_TARGET_REGIONS
               value: "{{QUEUE_TARGET_REGIONS}}"
             - name: MAX_CPU_PER_MANIFEST

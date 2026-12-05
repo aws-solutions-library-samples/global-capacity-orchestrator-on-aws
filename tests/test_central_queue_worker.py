@@ -1,7 +1,8 @@
 """Lease-fenced central queue worker behavior — claim processing and heartbeat
 renewal, stale owner/token rejection, retryable apply failures, terminal-state
 reconciliation, cancellation/deletion, and one-shot/continuous-loop
-orchestration against mocked job-store and Kubernetes clients.
+orchestration against mocked job-store and Kubernetes clients, including the
+record-expiry backfill each pass runs last, whose failures never fail a pass.
 """
 
 import asyncio
@@ -132,6 +133,11 @@ def store() -> MagicMock:
     }
     value.get_queued_jobs_for_region.return_value = []
     value.get_active_jobs_for_region.return_value = []
+    value.backfill_record_expiry_for_region.return_value = {
+        "evaluated": 0,
+        "backfilled": 0,
+        "complete": True,
+    }
     return value
 
 
@@ -863,12 +869,80 @@ class TestCentralQueueWorker:
             limit=3,
             stop_event=worker._stop_event,
         )
+        # Stopping during reconciliation skips the pass's housekeeping.
+        store.backfill_record_expiry_for_region.assert_not_called()
         health = worker.health()
         assert health["running"] is False
         assert health["stopping"] is True
         assert health["last_pass_started_at"] is not None
         assert health["last_successful_pass_at"] is not None
         assert health["last_error"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("backfilled", "logged"), [(4, True), (0, False)])
+    async def test_run_backfills_record_expiry_last_in_each_pass(
+        self, processor, store, caplog, backfilled, logged
+    ):
+        store.requeue_expired_jobs.return_value = 0
+        worker = CentralQueueWorker(processor=processor, store=store, owner_id=OWNER)
+        order: list[str] = []
+
+        async def process(*args, **kwargs):
+            order.append("process")
+            return 0, []
+
+        async def reconcile(*args, **kwargs):
+            order.append("reconcile")
+            return 0
+
+        def backfill(region):
+            order.append("backfill")
+            worker.stop()
+            return {"evaluated": 7, "backfilled": backfilled, "complete": False}
+
+        store.backfill_record_expiry_for_region.side_effect = backfill
+        with (
+            patch.object(worker_module, "process_queued_jobs_once", AsyncMock(side_effect=process)),
+            patch.object(
+                worker_module, "reconcile_active_jobs_once", AsyncMock(side_effect=reconcile)
+            ),
+            caplog.at_level("INFO", logger=worker_module.__name__),
+        ):
+            await worker.run()
+
+        assert order == ["process", "reconcile", "backfill"]
+        store.backfill_record_expiry_for_region.assert_called_once_with(REGION)
+        assert worker.last_successful_pass_at is not None
+        assert (
+            f"Central queue record expiry for {REGION}: backfilled=4 sweep_complete=False"
+            in caplog.text
+        ) is logged
+
+    @pytest.mark.asyncio
+    async def test_a_failed_backfill_is_logged_and_never_fails_the_pass(
+        self, processor, store, caplog
+    ):
+        store.requeue_expired_jobs.return_value = 0
+        worker = CentralQueueWorker(processor=processor, store=store, owner_id=OWNER)
+
+        def backfill(region):
+            worker.stop()
+            raise RuntimeError("DynamoDB throttled the backfill")
+
+        store.backfill_record_expiry_for_region.side_effect = backfill
+        with (
+            patch.object(
+                worker_module, "process_queued_jobs_once", AsyncMock(return_value=(0, []))
+            ),
+            patch.object(worker_module, "reconcile_active_jobs_once", AsyncMock(return_value=0)),
+            caplog.at_level("ERROR", logger=worker_module.__name__),
+        ):
+            await worker.run()
+
+        assert worker.last_error is None
+        assert worker.last_successful_pass_at is not None
+        assert f"Central queue record expiry backfill failed for {REGION}" in caplog.text
+        assert "DynamoDB throttled the backfill" in caplog.text
 
     @pytest.mark.asyncio
     async def test_run_records_bounded_error_and_stops_cleanly(self, processor, store):

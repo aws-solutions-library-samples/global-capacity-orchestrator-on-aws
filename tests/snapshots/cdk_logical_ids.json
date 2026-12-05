@@ -149,6 +149,7 @@
         "MissionMemoryTableNameParamEF3FBD50": "AWS::SSM::Parameter",
         "MissionMemoryTopKParam6536AB38": "AWS::SSM::Parameter",
         "MissionMemoryVectorIndex184CFC7E": "Custom::AWS",
+        "MissionStateRetentionDaysParam00A85E86": "AWS::SSM::Parameter",
         "MissionsTableBDB9F796": "AWS::DynamoDB::Table",
         "MissionsTableNameParam716CB182": "AWS::SSM::Parameter",
         "ModelBucketKeyF203E60D": "AWS::KMS::Key",

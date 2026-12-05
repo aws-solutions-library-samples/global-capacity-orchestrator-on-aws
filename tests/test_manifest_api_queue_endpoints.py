@@ -6,7 +6,9 @@ priority/labels, returns a queued job record from the job store),
 listing queued jobs, status retrieval, and the SQS consumer poll
 endpoint. Uses a mock_manifest_processor fixture plus a mocked
 job_store that's patched into the module global, and seeds the auth
-middleware token cache with an autouse fixture.
+middleware token cache with an autouse fixture. One test runs a real
+JobStore on moto: a cancelled job's record carries its expiry, its
+Idempotency-Key replays until the record is gone, then submits a new job.
 """
 
 import hashlib
@@ -1575,3 +1577,93 @@ class TestWebhookServerErrors:
             with TestClient(app, raise_server_exceptions=False) as client:
                 response = client.delete("/api/v1/webhooks/abc123", headers=_REQUEST_HEADERS)
                 assert response.status_code == 500
+
+
+# =============================================================================
+# Queue Record Expiry Through the API
+# =============================================================================
+
+
+class TestQueueRecordExpiry:
+    """A finished record expires, and its Idempotency-Key goes with it (docs/API.md)."""
+
+    def test_an_expired_record_frees_its_idempotency_key(
+        self, mock_manifest_processor, monkeypatch
+    ):
+        from datetime import datetime
+
+        import boto3
+        from fastapi.testclient import TestClient
+        from moto import mock_aws
+
+        import gco.services.manifest_api as api_module
+        from gco.services.manifest_api import app
+        from gco.services.template_store import JobStore
+        from tests._floci import create_jobs_table
+
+        for name, value in {
+            "AWS_ACCESS_KEY_ID": "testing",
+            "AWS_SECRET_ACCESS_KEY": "testing",
+            "AWS_SESSION_TOKEN": "testing",
+            "AWS_DEFAULT_REGION": "us-east-2",
+            "CENTRAL_QUEUE_RECORD_RETENTION_DAYS": "30",
+        }.items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.delenv("CENTRAL_QUEUE_WORKER_ENABLED", raising=False)
+        monkeypatch.delenv("QUEUE_TARGET_REGIONS", raising=False)
+        body = {
+            "manifest": {
+                "apiVersion": "batch/v1",
+                "kind": "Job",
+                "metadata": {"name": "nightly-eval"},
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [{"name": "main", "image": "test:latest"}],
+                            "restartPolicy": "Never",
+                        }
+                    }
+                },
+            },
+            "target_region": "us-east-1",
+            "namespace": "gco-jobs",
+        }
+        key = {"Idempotency-Key": "nightly-eval-2027-01-15"}
+
+        with mock_aws():
+            create_jobs_table(boto3.client("dynamodb", region_name="us-east-2"), "gco-jobs")
+            table = boto3.resource("dynamodb", region_name="us-east-2").Table("gco-jobs")
+            store = JobStore(table_name="gco-jobs", region="us-east-2")
+            monkeypatch.setattr(api_module, "job_store", store)
+            with (
+                patch(
+                    "gco.services.manifest_api.create_manifest_processor_from_env",
+                    return_value=mock_manifest_processor,
+                ),
+                patch("gco.services.manifest_api.get_template_store", return_value=MagicMock()),
+                patch("gco.services.manifest_api.get_webhook_store", return_value=MagicMock()),
+                patch("gco.services.manifest_api.get_job_store", return_value=store),
+                TestClient(app, raise_server_exceptions=False) as client,
+            ):
+                first = client.post("/api/v1/queue/jobs", json=body, headers=key)
+                assert first.status_code == 201
+                job_id = first.json()["job"]["job_id"]
+                assert "ttl" not in table.get_item(Key={"job_id": job_id})["Item"]
+
+                cancelled = client.delete(f"/api/v1/queue/jobs/{job_id}")
+                assert cancelled.status_code == 200
+                record = table.get_item(Key={"job_id": job_id})["Item"]
+                finished = int(datetime.fromisoformat(record["completed_at"]).timestamp())
+                assert int(record["ttl"]) == finished + 30 * 86_400
+
+                # Until DynamoDB deletes the record, the key replays the finished job.
+                replay = client.post("/api/v1/queue/jobs", json=body, headers=key)
+                assert replay.status_code == 200
+                assert replay.json()["job"]["status"] == "cancelled"
+
+                table.delete_item(Key={"job_id": job_id})  # what the TTL does
+                assert client.get(f"/api/v1/queue/jobs/{job_id}").status_code == 404
+                again = client.post("/api/v1/queue/jobs", json=body, headers=key)
+                assert again.status_code == 201
+                assert again.json()["job"]["job_id"] == job_id
+                assert again.json()["job"]["status"] == "queued"

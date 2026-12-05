@@ -295,6 +295,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "central_queue_reconcile_limit",
             "central_queue_lease_seconds",
             "central_queue_lease_renewal_seconds",
+            "central_queue_record_retention_days",
         }
     ),
     "manifest_processor.resource_limits": frozenset({"cpu", "memory"}),
@@ -357,6 +358,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "dimensions",  # deprecated (DEPRECATED_BLOCK_KEYS)
         }
     ),
+    "mission_state": frozenset({"retention_days"}),
     "vector_store": frozenset(
         {
             "enabled",
@@ -473,6 +475,14 @@ _MANIFEST_PROCESSOR_CONTAINER_REQUESTS: dict[str, str] = {
     "cpu": "500m",
     "memory": "1Gi",
 }
+
+#: Days a finished record stays in DynamoDB before its TTL deletes it, for
+#: central queue records (``manifest_processor.central_queue_record_retention_days``)
+#: and Mission sessions (``mission_state.retention_days``): the default and
+#: the accepted range. The runtime defaults in ``gco/services/template_store.py``
+#: and ``gco_mcp/mission/state.py`` are the same, which tests pin.
+DEFAULT_RECORD_RETENTION_DAYS = 90
+RECORD_RETENTION_DAYS_RANGE = (1, 3_650)
 
 #: Gateway VPC endpoints ``vpc_endpoints.gateway`` may name. Free, route-table
 #: based, same-region only.
@@ -1345,6 +1355,8 @@ class ConfigLoader:
 
         # Validate mission-memory configuration (recall across mission sessions)
         self._validate_mission_memory_config()
+        # Validate how long finished Mission sessions stay (mission_state)
+        self.get_mission_state_config()
         # Validate the vector-store configuration (global workload RAG corpus)
         self._validate_vector_store_config()
         # Validate each Region's persistent bucket (staging that survives gco upgrade)
@@ -3164,7 +3176,9 @@ class ConfigLoader:
 
         - ``manifest_processor``: service-specific settings (replicas,
           resource_limits, autoscaling, validation_enabled,
-          max_request_body_bytes, yaml_max_depth, the central queue worker)
+          max_request_body_bytes, yaml_max_depth, the central queue worker,
+          and ``central_queue_record_retention_days``, the days a finished
+          central queue record stays before DynamoDB deletes it)
         - ``job_validation_policy``: shared validation policy
           (allowed_namespaces, resource_quotas, trusted_registries,
           trusted_dockerhub_orgs, manifest_security_policy, allowed_kinds).
@@ -3190,6 +3204,7 @@ class ConfigLoader:
             "central_queue_reconcile_limit": 100,
             "central_queue_lease_seconds": 300,
             "central_queue_lease_renewal_seconds": 60,
+            "central_queue_record_retention_days": DEFAULT_RECORD_RETENTION_DAYS,
             # The job_validation_policy keys (allowed_namespaces,
             # resource_quotas, trusted_registries, ...) are merged in below,
             # as written: job_validation_policy requires the first two, and the
@@ -3226,6 +3241,7 @@ class ConfigLoader:
             ("central_queue_reconcile_limit", 1, 500),
             ("central_queue_lease_seconds", 30, 3600),
             ("central_queue_lease_renewal_seconds", 1, 300),
+            ("central_queue_record_retention_days", *RECORD_RETENTION_DAYS_RANGE),
         ):
             value = merged.get(key)
             if type(value) is not int or not minimum <= value <= maximum:
@@ -4104,6 +4120,36 @@ class ConfigLoader:
     def get_mission_memory_enabled(self) -> bool:
         """Return whether mission memory is enabled."""
         return bool(self.get_mission_memory_config()["enabled"])
+
+    def get_mission_state_config(self) -> dict[str, Any]:
+        """Get the Mission session-state settings (the ``mission_state`` block).
+
+        Keys:
+            - retention_days: days a finished Mission session (completed,
+              terminated or failed) stays in the ``{project}-missions``
+              table before DynamoDB's TTL deletes it; an integer from 1 to
+              3650, default 90. The global stack publishes it to SSM, and
+              the DynamoDB state backend gives each session it saves in a
+              finished status that TTL. Sessions in any other status never
+              carry one.
+
+        Raises:
+            ConfigValidationError: ``retention_days`` is not an integer from
+                1 to 3650.
+        """
+        block = self.app.node.try_get_context("mission_state")
+        merged: dict[str, Any] = {
+            "retention_days": DEFAULT_RECORD_RETENTION_DAYS,
+            **(block if isinstance(block, dict) else {}),
+        }
+        minimum, maximum = RECORD_RETENTION_DAYS_RANGE
+        value = merged["retention_days"]
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise ConfigValidationError(
+                f"mission_state.retention_days must be an integer between {minimum} and "
+                f"{maximum}, got {value!r}"
+            )
+        return merged
 
     def get_vector_store_config(self) -> dict[str, Any]:
         """Get the vector-store configuration (global workload RAG corpus).

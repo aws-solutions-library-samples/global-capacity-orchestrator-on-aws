@@ -93,6 +93,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [Using the Vector Store in Jobs](#using-the-vector-store-in-jobs)
   - [Corpus lifecycle and limits](#corpus-lifecycle-and-limits)
 - [Configure Mission Memory](#configure-mission-memory)
+- [Configure Mission Session Retention](#configure-mission-session-retention)
 - [Infrastructure Version Constants](#infrastructure-version-constants)
 - [Bedrock Model Selection](#bedrock-model-selection)
   - [Accepting the Anthropic first-time-use form](#accepting-the-anthropic-first-time-use-form)
@@ -1165,7 +1166,8 @@ that starts Jobs from the global job queue (`gco queue submit`):
   "central_queue_batch_size": 5,
   "central_queue_reconcile_limit": 100,
   "central_queue_lease_seconds": 300,
-  "central_queue_lease_renewal_seconds": 60
+  "central_queue_lease_renewal_seconds": 60,
+  "central_queue_record_retention_days": 90
 }
 ```
 
@@ -1178,10 +1180,18 @@ that starts Jobs from the global job queue (`gco queue submit`):
 | `central_queue_reconcile_limit` | `100` | 1-500. Most expired claims one pass returns to the queue, and most pending or running Jobs it checks to update their status |
 | `central_queue_lease_seconds` | `300` | 30-3600. How long a claim lasts. A claim that is not renewed in time goes back to the queue for another replica |
 | `central_queue_lease_renewal_seconds` | `60` | 1-300, and at most half of `central_queue_lease_seconds`. How often the worker renews its claim while it creates a Job |
+| `central_queue_record_retention_days` | `90` | 1-3650. Days a finished job's queue record (succeeded, failed or cancelled) stays in the `<project>-jobs` table before DynamoDB's [time to live](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html) deletes it. Queued and running records never expire. The record is also the job's idempotency record, so once it is gone the same `Idempotency-Key` submits a new job ([API](API.md#submit-to-queue)) |
 
 A value outside these ranges fails `cdk synth`. Apply a change with
 `gco stacks deploy-all -y`: the body cap also reaches the inference streaming
 proxy Lambdas in the API Gateway stack and the regional API stacks.
+
+Each finished queue record gets its expiry, the `ttl` attribute, when it finishes: its finish time plus `central_queue_record_retention_days` at the time.
+A change applies to records that finish after the regional stacks are deployed; records that already have an expiry keep it.
+Records that finished before a release that wrote expiries have none.
+Each Region's queue worker gives its Region's records one, a bounded slice per pass (it reads at most 100 records and writes only those without an expiry): their finish time plus the retention, but never less than 7 days after the worker writes it, so an upgrade never deletes old history at once.
+A Region with `central_queue_worker_enabled` set to `false` runs no worker, so its old records keep no expiry.
+DynamoDB deletes an expired record within a few days of its expiry, and the record stays readable until then.
 
 ### Adjust Replica Counts
 
@@ -2713,6 +2723,25 @@ who runs missions against the deployment. It is on by default:
 The global stack publishes `top_k` and `retention_days` as SSM parameters, and Mission reads them there, so a change takes effect when you deploy the global stack; see [Mission memory](MISSION.md#mission-memory).
 Changing `distance_function` after the index exists means deleting and recreating the index.
 The embedding model is `bedrock.embedding_model_id`; see [Bedrock Model Selection](#bedrock-model-selection).
+
+## Configure Mission Session Retention
+
+With `GCO_MISSION_STATE_BACKEND=dynamodb`, Mission keeps its sessions in the global stack's `{project}-missions` DynamoDB table ([Session Lifecycle and Backends](MISSION.md#session-lifecycle-and-backends)).
+A finished session expires on its own:
+
+```json
+"mission_state": {
+  "retention_days": 90
+}
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `retention_days` | `90` | Integer from 1 to 3650. Days a finished session (`completed`, `terminated` or `failed`) stays in the table, counted from its `ended_at`, before DynamoDB's TTL deletes it. Pending, running and paused sessions never expire |
+
+The global stack publishes the value as the SSM parameter `/<project>/mission-state-retention-days`.
+Mission reads it the first time a process saves a finished session, so a change takes effect for sessions saved after you deploy the global stack (`gco stacks deploy <project>-global`); a running MCP server keeps the value it read until it restarts.
+The filesystem backend keeps every session until you delete it.
 
 ## Infrastructure Version Constants
 

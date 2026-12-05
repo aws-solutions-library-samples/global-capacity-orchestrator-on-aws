@@ -484,7 +484,12 @@ async def reconcile_active_jobs_once(
 
 @dataclass
 class CentralQueueWorker:
-    """Continuously activate and reconcile Jobs for one regional cluster."""
+    """Continuously activate and reconcile Jobs for one regional cluster.
+
+    Each pass also gives a bounded slice of the Region's finished queue
+    records that predate record expiry their ``ttl``
+    (:meth:`JobStore.backfill_record_expiry_for_region`).
+    """
 
     processor: ManifestProcessor
     store: JobStore
@@ -522,6 +527,33 @@ class CentralQueueWorker:
         """Stop accepting new records and finish the current bounded SDK call."""
         self.stopping = True
         self._stop_event.set()
+
+    async def _backfill_record_expiry(self) -> None:
+        """Give a bounded slice of this Region's finished records their expiry.
+
+        Runs after the pass has dispatched and reconciled, so it never delays
+        either within a pass. It is housekeeping: a failure is logged and
+        retried on the next pass, and never fails the pass or the worker's
+        health.
+        """
+        try:
+            stats = await asyncio.to_thread(
+                self.store.backfill_record_expiry_for_region,
+                self.processor.region,
+            )
+        except Exception:  # retried on the next pass
+            logger.exception(
+                "Central queue record expiry backfill failed for %s", self.processor.region
+            )
+            return
+        backfilled = int(stats.get("backfilled", 0))
+        if backfilled:
+            logger.info(
+                "Central queue record expiry for %s: backfilled=%d sweep_complete=%s",
+                self.processor.region,
+                backfilled,
+                stats.get("complete", False),
+            )
 
     def health(self) -> dict[str, Any]:
         """Return operator-safe worker health without exposing claim tokens."""
@@ -572,6 +604,8 @@ class CentralQueueWorker:
                             limit=self.reconcile_limit,
                             stop_event=self._stop_event,
                         )
+                    if not self._stop_event.is_set():
+                        await self._backfill_record_expiry()
                     self.last_successful_pass_at = _utc_now()
                     self.last_error = None
                     if recovered or polled or transitions:

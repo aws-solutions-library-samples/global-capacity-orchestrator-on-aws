@@ -84,6 +84,7 @@ production (see the
   - [Get Queued Job](#get-queued-job)
   - [Cancel Queued Job](#cancel-queued-job)
   - [Queue Statistics](#queue-statistics)
+  - [Queue Record Retention](#queue-record-retention)
 - [Slurm](#slurm)
   - [Slurm Backends](#slurm-backends)
   - [Slurm Status](#slurm-status)
@@ -1592,7 +1593,7 @@ The job queue provides centralized job submission with region targeting. Jobs ar
 - Global job submission from any region
 - Centralized job tracking and status updates
 - Priority-based job scheduling
-- Full job history and audit trail
+- Job history and audit trail, kept for a set time after each job finishes ([Queue Record Retention](#queue-record-retention))
 
 ### Submit to Queue
 
@@ -1648,6 +1649,11 @@ gco queue submit job.yaml -r us-east-1 --max-spot-price 0.50 --spot-instance-typ
 When set, the target region's queue worker holds the job in `queued` until the instance type's lowest current spot price across the region's Availability Zones drops to or below the cap; the job record then carries `spot_gate_checked_at` / `spot_gate_observed_price` so `GET /api/v1/queue/jobs/{job_id}` shows why a gated job is waiting.
 Gated jobs wait indefinitely (cancel with `DELETE /api/v1/queue/jobs/{job_id}`) and never block other queued work.
 See [COST_MONITORING.md](COST_MONITORING.md#spot-price-aware-scheduling).
+
+**Idempotency:** an optional `Idempotency-Key` header (1-128 characters from `A-Z`, `a-z`, `0-9` and `._~:/+=-`) makes the request safe to repeat.
+The job ID derives from the key, so repeating an identical request answers `200` with the existing job and the message `Idempotent job replay`, and a different request with the same key answers `409`.
+The key holds only while the job's queue record exists: a finished job's record expires `manifest_processor.central_queue_record_retention_days` (90 by default) after the job finishes, and the same key then submits a new job.
+See [Queue Record Retention](#queue-record-retention).
 
 **Response:**
 
@@ -1849,6 +1855,17 @@ gco queue stats
   }
 }
 ```
+
+Finished jobs count here only until their records expire ([Queue Record Retention](#queue-record-retention)).
+
+### Queue Record Retention
+
+A queue record keeps the job's manifest and status history in the `<project>-jobs` DynamoDB table.
+Queued, claimed, applying, pending and running records never expire.
+When a job finishes (`succeeded`, `failed` or `cancelled`), the write that finishes its record also sets the record's `ttl`, its expiry: the finish time plus `manifest_processor.central_queue_record_retention_days` in `cdk.json` (90 days by default, from 1 to 3650; see [CUSTOMIZATION.md](CUSTOMIZATION.md#request-size-and-central-queue-worker)).
+DynamoDB's [time to live](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html) deletes the record within a few days after that, and until then it still appears in `GET /api/v1/queue/jobs`, `GET /api/v1/queue/jobs/{job_id}` and `GET /api/v1/queue/stats`.
+Once it is deleted, `GET /api/v1/queue/jobs/{job_id}` answers `404`, and the job's `Idempotency-Key` submits a new job.
+Records that finished before this expiry existed get one from each Region's queue worker: their finish time plus the retention, but never less than 7 days after the worker writes it.
 
 ---
 

@@ -92,6 +92,7 @@ class FeatureConfig(MockConfigLoader):
         return {
             **super().get_manifest_processor_config(),
             "validation_enabled": False,
+            "central_queue_record_retention_days": 45,
         }
 
 
@@ -644,6 +645,9 @@ def test_convergence_payload_carries_enabled_features_and_security_policy(featur
     }
     for key, expected in expected_manifest_processor_values.items():
         assert replacements[key] == expected
+    # Both writers of finished queue records (31-manifest-processor.yaml and
+    # post-helm-sqs-consumer.yaml) read this one token.
+    assert replacements["{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}"] == "45"
 
     expected_queue_values = {
         "{{QP_POLLING_INTERVAL}}": "17",

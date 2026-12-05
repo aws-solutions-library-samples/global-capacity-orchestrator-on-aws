@@ -1648,7 +1648,12 @@ class GCOGlobalStack(Stack):
                 point_in_time_recovery_enabled=True
             ),
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
-            time_to_live_attribute="ttl",  # Auto-cleanup old completed jobs
+            # Every write that finishes a record sets ``ttl``, the finish time
+            # plus manifest_processor.central_queue_record_retention_days, and
+            # the regional queue workers backfill records finished before
+            # that (gco/services/template_store.py). Queued and running
+            # records carry none.
+            time_to_live_attribute="ttl",
         )
 
         # Legacy GSI retained for compatibility with existing deployments and
@@ -1798,6 +1803,10 @@ class GCOGlobalStack(Stack):
         # Missions table - persists goal-directed iteration session state
         # Partition by session_id; the status-index GSI supports paginated
         # listing by status (e.g. running, completed, terminated, failed).
+        # A session saved in a finished status carries ``ttl``,
+        # mission_state.retention_days after it ended (gco_mcp/mission/state.py);
+        # running and paused sessions carry none. Enabling TTL on an existing
+        # table is an in-place update.
         self.missions_table = dynamodb.Table(
             self,
             "MissionsTable",
@@ -1812,6 +1821,7 @@ class GCOGlobalStack(Stack):
                 point_in_time_recovery_enabled=True
             ),
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
+            time_to_live_attribute="ttl",
         )
 
         # GSI for paginating sessions by status (sorted by creation time)
@@ -1883,6 +1893,17 @@ class GCOGlobalStack(Stack):
             parameter_name=f"/{project_name}/missions-table-name",
             string_value=self.missions_table.table_name,
             description="DynamoDB table name for mission session state",
+        )
+        # Read by the DynamoDB state backend when it saves a finished session,
+        # the way mission memory reads its settings. A global stack deployed
+        # by an earlier release has no such parameter; the backend then uses
+        # 90 days, the config loader's default.
+        ssm.StringParameter(
+            self,
+            "MissionStateRetentionDaysParam",
+            parameter_name=f"/{project_name}/mission-state-retention-days",
+            string_value=str(int(self.config.get_mission_state_config()["retention_days"])),
+            description="Days until DynamoDB expires a finished mission session",
         )
 
     def _create_model_bucket(self) -> None:

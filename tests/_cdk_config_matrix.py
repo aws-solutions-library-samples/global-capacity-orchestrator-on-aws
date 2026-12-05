@@ -671,6 +671,14 @@ CONFIGS.extend(
             "mission-memory-disabled",
             {"mission_memory": {"enabled": False}},
         ),
+        # How long finished Mission sessions stay in the missions table: one
+        # validated integer the global stack publishes as
+        # /<project>/mission-state-retention-days. Off its default of 90 it
+        # synthesizes the same resources with another parameter value.
+        (
+            "mission-state-retention-30",
+            {"mission_state": {"retention_days": 30}},
+        ),
     ]
 )
 

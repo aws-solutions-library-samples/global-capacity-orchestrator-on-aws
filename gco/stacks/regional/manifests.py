@@ -23,6 +23,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 
 from gco.argocd_config import compute_argocd_replacements
+from gco.config.config_loader import DEFAULT_RECORD_RETENTION_DAYS
 from gco.eks_capabilities_config import (
     compute_eks_capabilities_replacements,
     kro_kubernetes_username,
@@ -607,6 +608,12 @@ class KubernetesManifestsMixin(RegionalStackBase):
             ),
             "{{CENTRAL_QUEUE_LEASE_RENEWAL_SECONDS}}": str(
                 mp_config.get("central_queue_lease_renewal_seconds", 60)
+            ),
+            # Days a finished central queue record stays before DynamoDB's TTL
+            # deletes it. Every writer of finished records reads it: the
+            # manifest processor (queue API and worker) and the SQS consumer.
+            "{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}": str(
+                mp_config.get("central_queue_record_retention_days", DEFAULT_RECORD_RETENTION_DAYS)
             ),
             "{{QUEUE_TARGET_REGIONS}}": ",".join(self.config.get_regions()),
         }

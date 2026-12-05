@@ -37,7 +37,7 @@
     "gco/services/request_size_middleware.py::RequestSizeLimitMiddleware.__call__": "297994953cdebf2a8bbcb9af1f2351b19f1c5d35c0f9bab156b3a7349c7def0e",
     "gco/services/spot_price_gate.py::SpotPriceGate.evaluate": "47f500210e6f0828504a258ebf27e903af6574278797e6c60c5f90bb0510babe",
     "gco/services/template_store.py::JobStore.claim_job": "a71979ae211ef2aa08953fb19306fac115a8680dac2e84d10c04901d6098e0f5",
-    "gco/services/template_store.py::JobStore.transition_job": "97bc0b2a09802a9f7b7597f0b58e926f7add6c08b242384b13e9f5d6b2b0a90a",
+    "gco/services/template_store.py::JobStore.transition_job": "9baef4cac87391cac28e8828696f53a359f3aaa85cbe84f6964891a2ffd0c3ef",
     "gco/services/webhook_dispatcher.py::WebhookDispatcher._deliver_webhook": "24e4fdbc88b17b0fa5dbdcb6792bb340e36877c4e34c8a744ea083ce2f7d8ddb",
     "gco/stacks/analytics_stack.py::GCOAnalyticsStack.__init__": "514cea061884da858cc3cbc9e62b358793f8ee2c68d8bd7a142041df75ea2429",
     "gco/stacks/analytics_stack.py::GCOAnalyticsStack._create_execution_role_and_grants": "276a078758ba711d4b63fb1af3cdcd4e1fb91c888e6935767b1fb67fe0a59215",

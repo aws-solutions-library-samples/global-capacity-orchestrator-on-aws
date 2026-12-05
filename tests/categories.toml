@@ -80,6 +80,7 @@ modules = [
     "test_internal_tls.py",
     "test_job_admission_policy.py",
     "test_job_node_placement.py",
+    "test_job_record_expiry.py",
     "test_job_policy_checks.py",
     "test_job_submission_validation.py",
     "test_job_validation_policy_readback.py",

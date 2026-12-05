@@ -200,6 +200,9 @@ class MockConfigLoader:
             "top_k": 3,
         }
 
+    def get_mission_state_config(self):
+        return {"retention_days": 90}
+
     def get_vector_store_enabled(self):
         return bool(self.get_vector_store_config()["enabled"])
 
@@ -436,10 +439,12 @@ class TestGlobalStackSynthesis:
 
         template = assertions.Template.from_stack(stack)
         # 1 for endpoint groups + 5 for DynamoDB tables (templates, webhooks, jobs,
-        # inference-endpoints, missions) + 1 for model bucket name + 3 for the
-        # always-on Cluster_Shared_Bucket (/gco/cluster-shared-bucket/name, /arn,
-        # /region) published unconditionally by GCOGlobalStack.
-        template.resource_count_is("AWS::SSM::Parameter", 10)
+        # inference-endpoints, missions) + 1 for the finished-session retention
+        # Mission reads (/gco-test/mission-state-retention-days) + 1 for model
+        # bucket name + 3 for the always-on Cluster_Shared_Bucket
+        # (/gco/cluster-shared-bucket/name, /arn, /region) published
+        # unconditionally by GCOGlobalStack.
+        template.resource_count_is("AWS::SSM::Parameter", 11)
 
 
 class TestMonitoringStackMethods:
@@ -1641,6 +1646,9 @@ class TestRegionalStackSynthesis:
         assert "{{MP_HPA_ENABLED}}" not in replacements
         assert "{{MP_HPA_MAX_REPLICAS}}" not in replacements
         assert "{{MP_HPA_CPU_TARGET_UTILIZATION}}" not in replacements
+        # A config without the key (as from a cdk.json older than it) keeps
+        # finished queue records for the default 90 days.
+        assert replacements["{{CENTRAL_QUEUE_RECORD_RETENTION_DAYS}}"] == "90"
 
     def test_manifest_processor_autoscaling_gate_renders_hpa_and_ownership(self):
         """Opting into manifest_processor.autoscaling resolves the HPA gate.
