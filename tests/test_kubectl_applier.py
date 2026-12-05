@@ -3989,6 +3989,52 @@ class TestQueueingCustomObjectMapConsistency:
             if "slurm_" in expr:
                 assert expr.count("slurm_") == expr.count(selector), item["alert"]
 
+    def test_slurm_volume_alert_watches_the_controller_and_accounting_claims(self) -> None:
+        """One alert watches both gp3 claims the Slurm cluster writes to.
+
+        Kubernetes names a StatefulSet's claims ``<template>-<statefulset>-<ordinal>``,
+        so the accounting database's claim is derived from
+        29-slurm-accounting-db.yaml (one replica) rather than restated. The
+        controller's comes from the Slinky operator: its ``statesave`` template
+        on the ``slinky-slurm-controller`` StatefulSet. The alert once matched the
+        controller's claim alone, so a filling database volume never fired.
+        """
+        from gco import slurm_config as sc
+
+        manifests_dir = (
+            Path(__file__).parent.parent / "lambda" / "kubectl-applier-simple" / "manifests"
+        )
+        (statefulset,) = [
+            doc
+            for doc in _parse_manifest_documents(manifests_dir / "29-slurm-accounting-db.yaml")
+            if doc["kind"] == "StatefulSet"
+        ]
+        assert statefulset["metadata"]["name"] == sc.SLURM_ACCOUNTING_DB_NAME
+        assert statefulset["spec"]["replicas"] == 1
+        (template,) = statefulset["spec"]["volumeClaimTemplates"]
+        database_claim = f"{template['metadata']['name']}-{statefulset['metadata']['name']}-0"
+        assert database_claim == "data-slinky-slurm-mariadb-0"
+        controller_claim = f"statesave-{sc.SLURM_CONTROLLER_NAME}-0"
+
+        _dashboard, rule = _parse_manifest_documents(
+            manifests_dir / "post-helm-slurm-observability.yaml"
+        )
+        rules = {item["alert"]: item for item in rule["spec"]["groups"][0]["rules"]}
+        assert "SlurmControllerStateVolumeFilling" not in rules
+        alert = rules["SlurmVolumeFilling"]
+        # Available over capacity: both series select the same claims.
+        selectors = re.findall(r'persistentvolumeclaim=~"([^"]+)"', alert["expr"])
+        assert len(selectors) == 2 and selectors[0] == selectors[1]
+        # Prometheus anchors a regex matcher at both ends, as fullmatch does.
+        claims = re.compile(selectors[0])
+        assert claims.fullmatch(controller_claim)
+        assert claims.fullmatch(database_claim)
+        for other in (sc.SLURM_EFS_CLAIM, sc.SLURM_FSX_CLAIM):
+            assert not claims.fullmatch(other)
+        # The firing alert names the claim, since the two need different remedies.
+        assert "{{ $labels.persistentvolumeclaim }}" in alert["annotations"]["summary"]
+        assert database_claim in alert["annotations"]["description"]
+
     def test_pcs_manifests_resolve_with_the_regional_stack_replacements(
         self, handler_module
     ) -> None:

@@ -4154,7 +4154,9 @@ jobs:
         # overlay is the deploy-time layer
         # GCORegionalStack._observability_chart_values deep-merges
         # over them — the same sizes and retention read from cdk.json, the
-        # same gp3 class name (aliased above) — plus three CI-only omissions
+        # same Prometheus size limit derived from its volume (the stack's own
+        # prometheus_retention_size, importable here because gco.config needs
+        # no CDK), the same gp3 class name (aliased above) — plus three CI-only omissions
         # that sit outside the Prometheus -> OpenCost -> monitor path:
         # Grafana and Alertmanager (two more image pulls, two more PVCs and
         # ~600Mi on a single node that has to run Prometheus), and
@@ -4174,6 +4176,8 @@ jobs:
           import json
           import yaml
 
+          from gco.config.config_loader import prometheus_retention_size
+
           obs = json.loads(open("cdk.json", encoding="utf-8").read())["context"]["cluster_observability"]
           storage_class = "gco-observability-gp3"  # _OBSERVABILITY_STORAGE_CLASS
           overlay = {
@@ -4181,6 +4185,7 @@ jobs:
               "prometheus": {
                   "prometheusSpec": {
                       "retention": obs["prometheus"]["retention"],
+                      "retentionSize": prometheus_retention_size(obs["prometheus"]["persistence_size"]),
                       "storageSpec": {
                           "volumeClaimTemplate": {
                               "spec": {

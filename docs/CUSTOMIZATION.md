@@ -1866,8 +1866,8 @@ its defaults, so a partial one keeps the rest:
 | `grafana.persistence_size` | `10Gi` | Grafana's EBS volume, which holds its user database and dashboards |
 | `grafana.admin_password_rotation_schedule` | `0 4 1 * *` | Five-field cron of the CronJob that rotates Grafana's generated admin password (see [Admin credential rotation](MONITORING.md#admin-credential-rotation)) |
 | `grafana.admin_user` | — | Retired: `cdk synth` warns and ignores it. Nothing ever passed it to Grafana, which creates its admin account only on its first start. The admin account is `admin`, as the chart creates it, and `gco monitoring users list`, which reads the Grafana Secret, shows the real users |
-| `prometheus.persistence_size` | `50Gi` | The Prometheus TSDB's EBS volume |
-| `prometheus.retention` | `15d` | How long Prometheus keeps samples, a non-empty duration string |
+| `prometheus.persistence_size` | `50Gi` | The Prometheus TSDB's EBS volume. Prometheus also caps its data at 80% of it (`retentionSize`, 40 GiB for `50Gi`) and deletes the oldest blocks past that, so a larger volume keeps more history. On a running cluster a larger value does not grow the existing claim; expand the claim too (see [Cost](MONITORING.md#cost)) |
+| `prometheus.retention` | `15d` | How long Prometheus keeps samples, a non-empty duration string. Whichever of this and the size limit is reached first applies |
 | `alertmanager.enabled` | `true` | JSON boolean. Deploys Alertmanager |
 | `alertmanager.persistence_size` | `5Gi` | Alertmanager's EBS volume |
 | `mlflow.enabled` | `true` | JSON boolean. Installs the MLflow tracking server (see [MLflow experiment tracking](MONITORING.md#mlflow-experiment-tracking)) |

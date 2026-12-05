@@ -970,6 +970,32 @@ def read_block_flag(
     )
 
 
+#: Prometheus' size limit (``prometheusSpec.retentionSize``) as a percentage of
+#: its volume (``cluster_observability.prometheus.persistence_size``).
+#: Prometheus advises at most 80-85%: a compaction keeps the merged block and
+#: its source blocks on disk side by side, so the data briefly exceeds the
+#: limit (https://prometheus.io/docs/prometheus/latest/storage/#right-sizing-retention-size).
+PROMETHEUS_RETENTION_SIZE_PERCENT = 80
+
+
+def prometheus_retention_size(persistence_size: object) -> str:
+    """The Prometheus size limit for a volume of ``persistence_size``, such as ``"40960MiB"``.
+
+    :data:`PROMETHEUS_RETENTION_SIZE_PERCENT` of the volume in whole mebibytes,
+    rounded down: ``50Gi`` gives ``40960MiB`` (40 GiB). ``<n>MiB`` matches the
+    Prometheus Operator's ``ByteSize`` pattern, and Prometheus reads it in
+    base 2, like the Kubernetes ``Mi`` it comes from. The result is never
+    below ``1MiB``, because Prometheus reads a size of 0 as no limit.
+
+    Raises:
+        ValueError: If ``persistence_size`` is not a Kubernetes quantity
+            (:func:`gco.k8s_quantity.memory_bytes`). The observability
+            validator refuses such a value at synth.
+    """
+    mebibytes = memory_bytes(persistence_size) * PROMETHEUS_RETENTION_SIZE_PERCENT // (100 * 2**20)
+    return f"{max(mebibytes, 1)}MiB"
+
+
 class LoaderNode(Protocol):
     """The part of ``aws_cdk.App.node`` the loader reads.
 
@@ -2371,7 +2397,10 @@ class ConfigLoader:
         - ``grafana``/``prometheus``/``alertmanager`` sub-block ``persistence_size``
           and ``prometheus.retention``: must be non-empty strings if present
           (they are passed verbatim to Helm chart values as Kubernetes
-          quantity / duration strings).
+          quantity / duration strings). Each size must also parse as a
+          positive quantity, which is what lets the regional stack derive
+          Prometheus' size limit from its volume
+          (:func:`prometheus_retention_size`).
         - ``alertmanager.enabled``: must be a bool if present.
         """
         obs_ctx = self.app.node.try_get_context("cluster_observability")
@@ -3703,8 +3732,10 @@ class ConfigLoader:
                 password (default: "0 4 1 * *", monthly)
             - prometheus: Prometheus sub-block
               - persistence_size: EBS PVC size for the Prometheus TSDB
-                (default: "50Gi")
-              - retention: Prometheus retention window (default: "15d")
+                (default: "50Gi"). Prometheus' size limit is derived from
+                it (:func:`prometheus_retention_size`, 80%).
+              - retention: Prometheus retention window (default: "15d").
+                Whichever of the two limits is reached first applies.
             - alertmanager: Alertmanager sub-block
               - enabled: Whether Alertmanager is deployed (default: True)
               - persistence_size: EBS PVC size for Alertmanager (default: "5Gi")

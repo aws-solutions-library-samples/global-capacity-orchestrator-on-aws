@@ -176,7 +176,7 @@ The `gpu-efa` template (off by default) adds `vpc.amazonaws.com/efa` interfaces 
 - **`/home`** is the shared EFS claim (`gco-shared-storage`) under the `slurm/home` prefix, mounted on every worker and on the login pod; `/home/slurm` is created by the login pod and is the default working directory of API submissions.
   `storage.home: "none"` leaves it out.
 - **`/scratch`** is the FSx for Lustre claim when `fsx_lustre` is enabled (`storage.scratch: "auto"`, the default); `"fsx"` requires it and fails synth without it, `"none"` leaves it out.
-- **Controller state** (`StateSaveLocation`) is a dedicated gp3 RWO claim from the `gco-slurm-gp3` StorageClass, expandable online through `helm.slurm.controller.state_storage_size`; the `SlurmControllerStateVolumeFilling` alert fires at 90%.
+- **Controller state** (`StateSaveLocation`) is a dedicated gp3 RWO claim from the `gco-slurm-gp3` StorageClass, expandable online through `helm.slurm.controller.state_storage_size`; the `SlurmVolumeFilling` alert fires when it, or the accounting database's claim, is over 90% full.
 
 ## Accounting
 
@@ -187,9 +187,33 @@ A nightly CronJob (`accounting.backup.schedule`, 03:00 UTC) dumps `slurm_acct_db
 Disabling accounting removes the database and its volume; the dumps stay.
 
 To use a database you already run (RDS for MariaDB, Aurora MySQL), set `accounting.external.host` (and `port`, `database`, `username`, `password_secret` naming a Secret in `gco-jobs` with the password under `password_key`); the in-cluster database and backup CronJob are then not deployed.
-`helm.slurm.slurmdbd_conf` adds `slurmdbd.conf` keys such as `PurgeJobAfter`.
 
 Query it with `gco slurm accounting -r REGION --since 7d --state COMPLETED,FAILED` or `sacct` on the login pod.
+
+slurmdbd keeps every record of a type forever unless that type's `Purge*After` key is set, and a redeploy cannot grow the database claim (a StatefulSet's claim templates are immutable).
+GCO therefore sets the periods of SchedMD's sample [`slurmdbd.conf`](https://slurm.schedmd.com/slurmdbd.conf.html), for the in-cluster and an external database alike:
+
+| Key | Default | Records purged |
+|-----|---------|----------------|
+| `PurgeJobAfter` | `12month` | Jobs, with their stored scripts and environments: the rows `sacct` lists |
+| `PurgeStepAfter` | `1month` | Job steps (the `batch`, `extern` and `srun` lines of `sacct`) |
+| `PurgeUsageAfter` | `24month` | The usage rollups `sreport` reads |
+| `PurgeTXNAfter` | `12month` | Transactions (`sacctmgr list transactions`) |
+| `PurgeEventAfter` | `1month` | Cluster and node events, such as down times |
+| `PurgeResvAfter` | `1month` | Reservations |
+| `PurgeSuspendAfter` | `1month` | Job suspend records |
+
+`sacct`, `gco slurm accounting` and `/api/v1/slurm/accounting/jobs` therefore return jobs that ended in the last 12 months, and job steps from the last month only.
+slurmdbd purges at the start of each month for these month-based values; a period in days or hours purges daily or hourly.
+To change a period, set its key in `helm.slurm.slurmdbd_conf` (`"PurgeJobAfter": "24month"` or `"90days"`) and redeploy; the other defaults stay.
+To keep a record type forever, set its key to `"never"`, which leaves the key out of `slurmdbd.conf`.
+A JSON `null` does not do that: the CDK drops `null` members from its context, so the default stays.
+A purged record is gone from the database; the nightly dumps taken before the purge keep it until their lifecycle rule expires them.
+GCO's [AWS PCS backend](PCS.md) purges its accounting records after 30 days by default (`pcs.managed.accounting.purge_days`).
+`helm.slurm.slurmdbd_conf` takes other `slurmdbd.conf` keys too, except the connection keys the operator owns and a purge key spelled in other letter case.
+
+The `SlurmVolumeFilling` alert watches the database claim (`data-slinky-slurm-mariadb-0`) as well as the controller's.
+When it fires for the database, expand the claim with `kubectl` (the `gco-slurm-gp3` class allows expansion), and shorten the purge periods if the database keeps growing.
 
 ## Monitoring
 
@@ -197,7 +221,7 @@ Slurm 26.05 serves OpenMetrics from slurmctld itself (`MetricsType=metrics/openm
 Metric names are `slurm_*` (for example `slurm_partition_jobs_pending`, `slurm_partition_nodes_alloc`, `slurm_nodes_down`, `slurm_jobs_gpus_alloc`, `slurm_schedule_cycle_last`); the autoscaler and the alerts below use exactly these names.
 
 The *GCO Slurm* Grafana dashboard shows pending and running jobs and the largest pending job per partition, node states, worker pods per NodeSet, allocated CPUs and GPUs, scheduler cycle times and control-plane status.
-The `gco-slurm-alerts` PrometheusRule carries `SlurmControllerDown`, `SlurmRestApiUnavailable`, `SlurmAccountingDown`, `SlurmNodesDown` (DOWN nodes that were not drained for scale-in), `SlurmQueueStalled` (pending work and nothing running for 30 minutes) and `SlurmControllerStateVolumeFilling`.
+The `gco-slurm-alerts` PrometheusRule carries `SlurmControllerDown`, `SlurmRestApiUnavailable`, `SlurmAccountingDown`, `SlurmNodesDown` (DOWN nodes that were not drained for scale-in), `SlurmQueueStalled` (pending work and nothing running for 30 minutes) and `SlurmVolumeFilling` (the controller's state claim or the accounting database's claim over 90% full).
 Open Grafana with `gco monitoring open`.
 
 Every one of these queries, and the KEDA autoscaling queries, selects `job="slinky-slurm-controller"` (the controller Service the ServiceMonitor scrapes).
@@ -263,7 +287,8 @@ Not provided here: an SSH login load balancer (shell access is through the Kuber
 | `autoscaling.polling_interval_seconds` | `30` | KEDA metric polling interval |
 | `storage.home` | `efs` | `/home` on the shared EFS claim, or `none` |
 | `storage.scratch` | `auto` | `/scratch` on FSx for Lustre when enabled (`auto`), always (`fsx`), or never (`none`) |
-| `slurm_conf` / `slurmdbd_conf` | `{}` | Extra `slurm.conf` / `slurmdbd.conf` keys (operator-owned keys such as `SlurmctldHost`, `NodeName`, `PartitionName` are refused) |
+| `slurm_conf` | `{}` | Extra `slurm.conf` keys (operator-owned keys such as `SlurmctldHost`, `NodeName`, `PartitionName` are refused) |
+| `slurmdbd_conf` | the seven `Purge*After` periods | Extra `slurmdbd.conf` keys, merged over the [purge defaults](#accounting); `"never"` leaves a purge key out (operator-owned keys such as `StorageHost` are refused) |
 | `partitions.<name>` | `cpu`, `gpu`, `gpu-efa` (disabled) | Merged over the shipped partitions; see below |
 
 Per partition:

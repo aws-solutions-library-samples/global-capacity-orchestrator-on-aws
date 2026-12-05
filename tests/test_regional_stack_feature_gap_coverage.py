@@ -581,6 +581,8 @@ def test_convergence_payload_carries_enabled_features_and_security_policy(featur
         "size": "10Gi",
     }
     assert observability["prometheus"]["prometheusSpec"]["retention"] == "15d"
+    # 80% of the default 50Gi volume, through the synthesized Charts property.
+    assert observability["prometheus"]["prometheusSpec"]["retentionSize"] == "40960MiB"
     assert observability["alertmanager"]["enabled"] is True
     assert observability["prometheus-node-exporter"]["tolerations"]
 

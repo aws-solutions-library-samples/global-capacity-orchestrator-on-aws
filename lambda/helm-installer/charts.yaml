@@ -758,7 +758,8 @@ charts:
   # Bundles Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter,
   # and the Prometheus Operator. Installed on every regional cluster when
   # cdk.json cluster_observability.enabled = true (the default). Inclusion and
-  # the dynamic values (persistence sizes, retention, gp3 storageClassName,
+  # the dynamic values (persistence sizes, retention, Prometheus' retentionSize
+  # of 80% of its volume, gp3 storageClassName,
   # GPU/Neuron node-exporter tolerations, and Grafana's grafana-tls-proxy
   # sidecar — verified TLS on 3443 for the admin-password rotator, run from
   # the manifest-processor image, with its optional grafana-tls Secret volume

@@ -2159,6 +2159,7 @@ GET /api/v1/slurm/accounting/jobs?start=2026-10-01T00:00:00&end=now&user=slurm&p
 ```
 
 The `sacct` equivalent, answered by slurmdbd (enabled by default with `helm.slurm.accounting`).
+It returns only the records slurmdbd still keeps: by default, jobs that ended in the last 12 months on the Slinky cluster (`PurgeJobAfter`, see [Accounting](SLURM_OPERATOR.md#accounting)) and in the last 30 days on the AWS PCS backend (`pcs.managed.accounting.purge_days`).
 Every filter is optional; `start`/`end` take Slurm's time forms.
 Each row carries `job_id`, `name`, `user`, `account`, `partition`, `cluster`, `state`, `state_reason`, `nodes`, epoch `submit_time`/`start_time`/`end_time`, `elapsed_seconds`, `time_limit_minutes`, `exit_code`, `tres_allocated` and the `comment` the submit stamped (`gco:<caller> ...`).
 With accounting disabled slurmrestd serves no `/slurmdb/` paths (the Slinky operator starts it with only `openapi/slurmctld`), and the route answers `404` with a detail that names the setting to turn on (`helm.slurm.accounting.enabled` or `pcs.managed.accounting.enabled`).

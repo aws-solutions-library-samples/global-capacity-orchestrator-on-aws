@@ -812,8 +812,9 @@ What the fence does not cover:
 - **Cluster observability is on by default** — each regional cluster runs
   `kube-prometheus-stack`, whose standing cost is the gp3 EBS volumes backing
   Prometheus (default `50Gi`), [Grafana](https://grafana.com/docs/grafana/latest/) (`10Gi`), and Alertmanager (`5Gi`).
-- **Retention-bounded**: `cluster_observability.prometheus.retention` (default
-  `15d`) caps how much of the TSDB volume fills; persistence sizes are
+- **Retention-bounded**: Prometheus deletes its oldest data once it is older
+  than `cluster_observability.prometheus.retention` (default `15d`) or passes
+  80% of the TSDB volume, whichever comes first; persistence sizes are
   configurable per component.
 - **No load balancer**: Grafana is private (`ClusterIP`, no ALB), so there are no
   load-balancer hours — access is via `gco monitoring open` port-forward.

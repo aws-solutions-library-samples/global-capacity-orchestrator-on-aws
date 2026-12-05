@@ -68,8 +68,19 @@ cluster unless you opt out. The drivers, per region:
   you enable them. Sizes are configurable under
   `cluster_observability.{prometheus,grafana,alertmanager,mlflow}.persistence_size`
   as positive Kubernetes quantity strings (`"50Gi"`; `cdk synth` rejects
-  `"50GB"`), and Prometheus retention (default `15d`) bounds how much of the
-  50 GiB fills.
+  `"50GB"`). Prometheus has two limits and deletes its oldest data at
+  whichever it reaches first: data older than `prometheus.retention` (default
+  `15d`), or data past 80% of `prometheus.persistence_size` (its
+  `retentionSize`, 40 GiB of the default 50 GiB; the rest is room for
+  compactions). A small cluster reaches the time limit first. A large one
+  reaches the size limit first and keeps less than 15 days of history. To
+  keep more, raise `persistence_size`. A new cluster gets the larger volume,
+  but the Prometheus Operator does not grow an existing claim, so on a running
+  cluster expand the claim with `kubectl` first (`gco-observability-gp3`
+  allows expansion; see the operator's
+  [resizing volumes](https://prometheus-operator.dev/docs/platform/storage/#resizing-volumes)).
+  The size limit follows `persistence_size`, not the claim, so keep the two
+  equal.
 - **Compute** — the component pods (Prometheus, Grafana, Alertmanager, operator,
   `kube-state-metrics`) plus a `node-exporter` DaemonSet pod on each node and a
   DCGM-exporter DaemonSet pod on each NVIDIA GPU node. These are small (tens to
