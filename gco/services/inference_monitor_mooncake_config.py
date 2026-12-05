@@ -1,11 +1,12 @@
 """How Mooncake role pods are configured: pure functions, no API calls.
 
-Renders the vLLM ``--kv-transfer-config`` connector for each worker role, the
-``mooncake.json`` transport configuration mounted into role pods and its
-digest, the per-worker KV-transfer bootstrap ports, and the EFA placement of
-role pods that transfer over RDMA. The ports, node labels and environment
-variable names defined here are shared with the Deployment renderer, the PD
-proxy and the shared master.
+Renders the vLLM ``--kv-transfer-config`` connector for each worker role (each
+store connector namespaced by its endpoint's ``cache_prefix``) and the role
+arguments that carry it, the ``mooncake.json`` transport configuration
+mounted into role pods and its digest, the per-worker KV-transfer bootstrap
+ports, and the EFA placement of role pods that transfer over RDMA. The ports,
+node labels and environment variable names defined here are shared with the
+Deployment renderer, the PD proxy and the shared master.
 """
 
 import hashlib
@@ -90,6 +91,58 @@ MOONCAKE_CONFIG_FILE_PATH = f"{MOONCAKE_CONFIG_MOUNT_DIR}/mooncake.json"
 # rolls the role, the same way the sidecar digest does.
 MOONCAKE_CONFIG_DIGEST_ANNOTATION = "gco.io/mooncake-config-digest"
 
+# The vLLM argument that carries each role's connector configuration. The
+# Deployment renderer appends it, with the value build_kv_transfer_config
+# returns, after any operator arguments, so the last occurrence is GCO's.
+KV_TRANSFER_CONFIG_FLAG = "--kv-transfer-config"
+
+
+def mooncake_store_cache_prefix(endpoint_name: str) -> str:
+    """Return the ``cache_prefix`` an endpoint's ``MooncakeStoreConnector`` gets.
+
+    vLLM v0.34.0 builds every Mooncake store key from this prefix, the last
+    path component of the model name, the TP/PCP/DCP/PP layout and the block
+    hash (``store/layout.py`` ``PoolKey.build_prefix``), and documents the
+    prefix as what keeps deployments that share one master apart. GCO runs one
+    master per Region for every store endpoint there, so without a prefix two
+    endpoints whose models end in the same name would load each other's KV.
+
+    The endpoint name is unique among a deployment's endpoints and the same
+    for an endpoint's prefill, decode and store pods, in every Region and
+    across restarts, so those pods share their entries and no other endpoint
+    reads them. vLLM derives a value only for the literal ``"auto"`` and uses
+    any other string verbatim, so the fixed ``endpoint-`` part keeps a valid
+    endpoint named ``auto`` from turning on that derivation.
+    """
+    return f"endpoint-{endpoint_name}"
+
+
+def converged_kv_transfer_args(args: list[str] | None, kv_transfer_config: str) -> list[str] | None:
+    """Return ``args`` with GCO's ``--kv-transfer-config`` value set to ``kv_transfer_config``.
+
+    The last :data:`KV_TRANSFER_CONFIG_FLAG` is GCO's (see the constant). Its
+    value is compared as JSON, so key order and spacing do not count. A list
+    without the flag gets the flag and the value appended, and a list that
+    ends with the flag gets the value, as the renderer would have written it.
+
+    Returns:
+        The new argument list, or ``None`` when the value already matches.
+    """
+    current = list(args or [])
+    if KV_TRANSFER_CONFIG_FLAG not in current:
+        return [*current, KV_TRANSFER_CONFIG_FLAG, kv_transfer_config]
+    value_index = len(current) - current[::-1].index(KV_TRANSFER_CONFIG_FLAG)
+    if value_index == len(current):
+        return [*current, kv_transfer_config]
+    try:
+        unchanged = json.loads(current[value_index]) == json.loads(kv_transfer_config)
+    except ValueError:
+        unchanged = False
+    if unchanged:
+        return None
+    current[value_index] = kv_transfer_config
+    return current
+
 
 def _resolved_mooncake_transfer(mooncake: dict[str, Any]) -> tuple[str, str]:
     """Resolve the persisted transfer intent and optional network device.
@@ -115,7 +168,7 @@ def _resolved_mooncake_transfer(mooncake: dict[str, Any]) -> tuple[str, str]:
     return protocol, device_name
 
 
-def build_kv_transfer_config(mooncake: dict[str, Any], role: str) -> str:
+def build_kv_transfer_config(mooncake: dict[str, Any], role: str, *, endpoint_name: str) -> str:
     """Return the JSON string for vLLM's ``--kv-transfer-config``.
 
     Translates a mooncake spec block plus a worker role into the connector
@@ -134,6 +187,13 @@ def build_kv_transfer_config(mooncake: dict[str, Any], role: str) -> str:
     ``device_name`` is forwarded verbatim, with an empty string requesting
     Mooncake/libfabric auto-detection.
 
+    Every ``MooncakeStoreConnector`` receives the endpoint's
+    :func:`mooncake_store_cache_prefix` as its ``cache_prefix``, the same for
+    each of the endpoint's roles, so the endpoint's pods share their store
+    entries and no other endpoint on the Region's master reads them. The
+    point-to-point ``MooncakeConnector`` takes no prefix: it hands KV from a
+    prefill pod to a decode pod directly, without store keys.
+
     The emitted ``kv_role`` is ``kv_producer`` for prefill, ``kv_consumer``
     for decode, and ``kv_both`` for a single store instance.
 
@@ -142,6 +202,7 @@ def build_kv_transfer_config(mooncake: dict[str, Any], role: str) -> str:
             connector shape and its optional ``transfer`` block selects the
             protocol/device.
         role: One of ``"prefill"``, ``"decode"``, or ``"single"``.
+        endpoint_name: The endpoint the role belongs to.
 
     Returns:
         A JSON object string parseable by vLLM.
@@ -156,9 +217,14 @@ def build_kv_transfer_config(mooncake: dict[str, Any], role: str) -> str:
         raise ValueError(f"Unsupported (mode, role) pair: ({mode!r}, {role!r})")
 
     kv_role = _KV_ROLE_BY_WORKER_ROLE[role]
+    store_connector = {
+        "kv_connector": "MooncakeStoreConnector",
+        "kv_role": kv_role,
+        "kv_connector_extra_config": {"cache_prefix": mooncake_store_cache_prefix(endpoint_name)},
+    }
 
     if mode == "store":
-        return json.dumps({"kv_connector": "MooncakeStoreConnector", "kv_role": kv_role})
+        return json.dumps(store_connector)
 
     protocol, device_name = _resolved_mooncake_transfer(mooncake)
     connector = {
@@ -177,12 +243,7 @@ def build_kv_transfer_config(mooncake: dict[str, Any], role: str) -> str:
         {
             "kv_connector": "MultiConnector",
             "kv_role": kv_role,
-            "kv_connector_extra_config": {
-                "connectors": [
-                    connector,
-                    {"kv_connector": "MooncakeStoreConnector", "kv_role": kv_role},
-                ]
-            },
+            "kv_connector_extra_config": {"connectors": [connector, store_connector]},
         }
     )
 

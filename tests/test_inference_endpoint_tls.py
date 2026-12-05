@@ -28,6 +28,7 @@ router's exec probe is executed for real against loopback HTTP servers.
 from __future__ import annotations
 
 import ast
+import json
 import re
 import socket
 import subprocess
@@ -80,6 +81,7 @@ from gco.services.inference_monitor import (
     _released_tls_proxy_digests,
     _service_publishes_only_tls,
     build_endpoint_tls_proxy,
+    build_kv_transfer_config,
 )
 from gco.services.internal_tls import DEFAULT_INTERNAL_CA_FILE
 
@@ -153,10 +155,13 @@ def _by_name(objects: Mapping[str, Any]) -> Callable[..., Any]:
     return _read
 
 
-def _model_container(port: int = 8000, *, image: str = MODEL_IMAGE) -> client.V1Container:
+def _model_container(
+    port: int = 8000, *, image: str = MODEL_IMAGE, args: list[str] | None = None
+) -> client.V1Container:
     return client.V1Container(
         name="inference",
         image=image,
+        args=args,
         ports=[client.V1ContainerPort(container_port=port)],
     )
 
@@ -1143,14 +1148,35 @@ def test_role_deployment_gains_the_sidecar_in_place(monitor: InferenceMonitor) -
     assert monitor.apps_v1.patch_namespaced_deployment.call_count == 1
 
 
+#: The role each role Deployment name of endpoint ``chat`` runs, and its mode
+#: in :func:`_role_spec` (store for the single role, disaggregated otherwise).
+_ROLE_OF = {"chat": "single", "chat-prefill": "prefill", "chat-decode": "decode"}
+
+
+def _current_role_args(name: str) -> list[str]:
+    """The ``--kv-transfer-config`` pair the monitor renders for role Deployment ``name``."""
+    role = _ROLE_OF[name]
+    mooncake = {"mode": "store" if role == "single" else "disaggregated"}
+    return ["--kv-transfer-config", build_kv_transfer_config(mooncake, role, endpoint_name="chat")]
+
+
 def _role_deployment_with_sidecar(
-    name: str, *, extra_annotations: dict[str, str] | None = None, replicas: int = 1
+    name: str,
+    *,
+    extra_annotations: dict[str, str] | None = None,
+    replicas: int = 1,
+    args: list[str] | None = None,
 ) -> client.V1Deployment:
-    """A role Deployment already carrying the current sidecar, as the API returns it."""
+    """A role Deployment already carrying the current sidecar, as the API returns it.
+
+    Its model container runs ``args``, by default the role's current
+    ``--kv-transfer-config``, so the connector needs no convergence.
+    """
     sidecar = build_endpoint_tls_proxy(8000, TLS_PROXY_CONFIG_MAP)
+    model_args = _current_role_args(name) if args is None else args
     return _live_deployment(
         name,
-        containers=[_model_container(8000), sidecar.container],
+        containers=[_model_container(8000, args=model_args), sidecar.container],
         annotations={
             ENDPOINT_TLS_PROXY_DIGEST_ANNOTATION: sidecar.digest,
             **(extra_annotations or {}),
@@ -1265,6 +1291,140 @@ def test_sidecar_patch_defers_the_mooncake_digest_to_the_next_pass(
     assert monitor.apps_v1.patch_namespaced_deployment.call_count == 1
 
 
+#: A store role's ``--kv-transfer-config`` as monitors before ``cache_prefix`` rendered it.
+_PREFIXLESS_STORE_CONNECTOR = '{"kv_connector": "MooncakeStoreConnector", "kv_role": "kv_both"}'
+
+
+@pytest.mark.parametrize(
+    ("mooncake", "role", "deploy_name"),
+    [
+        ({"mode": "store", "store": {"enabled": True}}, "single", "chat"),
+        ({"mode": "both", "topology": {"prefill": 1, "decode": 1}}, "prefill", "chat-prefill"),
+        ({"mode": "both", "topology": {"prefill": 1, "decode": 1}}, "decode", "chat-decode"),
+    ],
+)
+def test_role_deployment_rolls_onto_the_current_kv_transfer_config(
+    monitor: InferenceMonitor, mooncake: dict[str, Any], role: str, deploy_name: str
+) -> None:
+    """A role whose connector predates ``cache_prefix`` is patched onto the current one.
+
+    The connectors read ``--kv-transfer-config`` once at start-up, so the
+    monitor replaces GCO's value in the model container's arguments (operator
+    arguments before it stay), which rolls the role once. The digest already
+    matches, so the annotation is not part of the patch.
+    """
+    spec = {"image": MODEL_IMAGE, "port": 8000, "mooncake": mooncake}
+    monitor.apps_v1.read_namespaced_deployment.side_effect = _by_name(
+        {
+            deploy_name: _role_deployment_with_sidecar(
+                deploy_name,
+                extra_annotations={MOONCAKE_CONFIG_DIGEST_ANNOTATION: "d" * 64},
+                args=["--max-model-len", "4096", "--kv-transfer-config", "{}"],
+            )
+        }
+    )
+
+    monitor._ensure_role_deployment("chat", NAMESPACE, spec, role, config_digest="d" * 64)
+
+    current = build_kv_transfer_config(mooncake, role, endpoint_name="chat")
+    assert '"cache_prefix": "endpoint-chat"' in current
+    assert _deployment_patch(monitor, deploy_name) == {
+        "metadata": {"resourceVersion": "7"},
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "inference",
+                            "args": ["--max-model-len", "4096", "--kv-transfer-config", current],
+                        }
+                    ]
+                }
+            }
+        },
+    }
+    assert monitor.apps_v1.patch_namespaced_deployment.call_count == 1
+
+
+def test_cold_tier_store_rolls_onto_its_new_file_and_connector_once(
+    monitor: InferenceMonitor,
+) -> None:
+    """A stale digest and a stale connector go in one patch, so the role rolls once.
+
+    An upgraded monitor finds a cold-tier store whose ``mooncake.json`` lost
+    ``cold_tier_s3_uri`` and whose connector gains ``cache_prefix``.
+    """
+    spec = {"image": MODEL_IMAGE, "port": 8000, "mooncake": {"mode": "store"}}
+    monitor.apps_v1.read_namespaced_deployment.side_effect = _by_name(
+        {
+            "chat": _role_deployment_with_sidecar(
+                "chat",
+                extra_annotations={MOONCAKE_CONFIG_DIGEST_ANNOTATION: "a" * 64},
+                args=["--kv-transfer-config", _PREFIXLESS_STORE_CONNECTOR],
+            )
+        }
+    )
+
+    monitor._ensure_role_deployment("chat", NAMESPACE, spec, "single", config_digest="b" * 64)
+
+    template = _deployment_patch(monitor, "chat")["spec"]["template"]
+    assert template["metadata"] == {"annotations": {MOONCAKE_CONFIG_DIGEST_ANNOTATION: "b" * 64}}
+    assert template["spec"]["containers"] == [
+        {"name": "inference", "args": _current_role_args("chat")}
+    ]
+    assert monitor.apps_v1.patch_namespaced_deployment.call_count == 1
+
+
+def test_role_connector_equal_as_json_is_left_alone(monitor: InferenceMonitor) -> None:
+    """Key order and spacing in the live value do not roll the role."""
+    spec = {"image": MODEL_IMAGE, "port": 8000, "mooncake": {"mode": "store"}}
+    reordered = json.dumps(
+        dict(reversed(list(json.loads(_current_role_args("chat")[1]).items()))), indent=2
+    )
+    monitor.apps_v1.read_namespaced_deployment.side_effect = _by_name(
+        {
+            "chat": _role_deployment_with_sidecar(
+                "chat",
+                extra_annotations={MOONCAKE_CONFIG_DIGEST_ANNOTATION: "d" * 64},
+                args=["--kv-transfer-config", reordered],
+            )
+        }
+    )
+
+    monitor._ensure_role_deployment("chat", NAMESPACE, spec, "single", config_digest="d" * 64)
+
+    monitor.apps_v1.patch_namespaced_deployment.assert_not_called()
+
+
+@pytest.mark.parametrize(("live_digest", "patched"), [("d" * 64, False), ("a" * 64, True)])
+def test_role_without_a_model_container_converges_only_the_digest(
+    monitor: InferenceMonitor, live_digest: str, patched: bool
+) -> None:
+    """A template with no ``inference`` container gets no arguments patch."""
+    spec = {"image": MODEL_IMAGE, "port": 8000, "mooncake": {"mode": "store"}}
+    sidecar = build_endpoint_tls_proxy(8000, TLS_PROXY_CONFIG_MAP)
+    live = _live_deployment(
+        "chat",
+        containers=[sidecar.container],
+        annotations={
+            ENDPOINT_TLS_PROXY_DIGEST_ANNOTATION: sidecar.digest,
+            MOONCAKE_CONFIG_DIGEST_ANNOTATION: live_digest,
+        },
+    )
+    monitor.apps_v1.read_namespaced_deployment.side_effect = _by_name({"chat": live})
+    # Not resolvable without a model container; the image path is not under test.
+    monitor._get_deployment_image = MagicMock(return_value=None)  # type: ignore[method-assign]
+
+    monitor._ensure_role_deployment("chat", NAMESPACE, spec, "single", config_digest="d" * 64)
+
+    if not patched:
+        monitor.apps_v1.patch_namespaced_deployment.assert_not_called()
+        return
+    assert _deployment_patch(monitor, "chat")["spec"]["template"] == {
+        "metadata": {"annotations": {MOONCAKE_CONFIG_DIGEST_ANNOTATION: "d" * 64}}
+    }
+
+
 def test_new_role_deployment_is_created_with_the_mooncake_digest(
     monitor: InferenceMonitor,
 ) -> None:
@@ -1285,6 +1445,9 @@ def test_new_role_deployment_is_created_with_the_mooncake_digest(
     annotations = created.args[1].spec.template.metadata.annotations
     assert annotations[MOONCAKE_CONFIG_DIGEST_ANNOTATION] == "f" * 64
     assert ENDPOINT_TLS_PROXY_DIGEST_ANNOTATION in annotations
+    # It also starts on the current connector, so the next pass does not roll it.
+    [model] = [c for c in created.args[1].spec.template.spec.containers if c.name == "inference"]
+    assert model.args[-2:] == _current_role_args("chat")
 
 
 def _role_spec(role: str, image: str) -> dict[str, Any]:
@@ -1340,16 +1503,20 @@ def test_role_image_update_pulls_the_regional_replica(monitor: InferenceMonitor)
     assert container == {"name": "inference", "image": regional}
 
 
-@pytest.mark.parametrize("pending", ["sidecar", "mooncake-config"])
+@pytest.mark.parametrize("pending", ["sidecar", "mooncake-config", "kv-transfer-config"])
 def test_role_image_update_waits_for_another_template_change(
     monitor: InferenceMonitor, pending: str
 ) -> None:
     """One pod-template change per pass: the image follows on the next pass."""
-    live = (
-        _live_deployment("chat-prefill", containers=[_model_container(8000)])
-        if pending == "sidecar"
-        else _role_deployment_with_sidecar("chat-prefill")
-    )
+    live = {
+        "sidecar": lambda: _live_deployment("chat-prefill", containers=[_model_container(8000)]),
+        "mooncake-config": lambda: _role_deployment_with_sidecar("chat-prefill"),
+        "kv-transfer-config": lambda: _role_deployment_with_sidecar(
+            "chat-prefill",
+            extra_annotations={MOONCAKE_CONFIG_DIGEST_ANNOTATION: "e" * 64},
+            args=["--kv-transfer-config", "{}"],
+        ),
+    }[pending]()
     monitor.apps_v1.read_namespaced_deployment.side_effect = _by_name({"chat-prefill": live})
 
     monitor._ensure_role_deployment(
@@ -1363,7 +1530,10 @@ def test_role_image_update_waits_for_another_template_change(
     [patched] = monitor.apps_v1.patch_namespaced_deployment.call_args_list
     template = _wire(patched.kwargs["body"])["spec"]["template"]
     containers = template.get("spec", {}).get("containers", [])
-    assert all(container["name"] != "inference" for container in containers)
+    # The model container's image waits; the connector arguments may be patched.
+    assert all(
+        "image" not in container for container in containers if container["name"] == "inference"
+    )
 
 
 def test_existing_canary_is_moved_onto_tls_with_its_endpoint_program(

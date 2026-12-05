@@ -6,14 +6,18 @@ disaggregated endpoint talks to the KV fabric:
 - :func:`build_kv_transfer_config` turns a ``mooncake`` spec block plus a worker
   role into vLLM's ``--kv-transfer-config`` JSON. For mode ``both`` it composes
   the transfer connector and the store connector into a single ``MultiConnector``
-  chain, and it refuses any role a mode does not support.
+  chain, every store connector carries its endpoint's ``cache_prefix``, and it
+  refuses any role a mode does not support.
+  :func:`converged_kv_transfer_args` sets that JSON in an existing role's
+  arguments.
 - :func:`render_mooncake_config` renders the ``mooncake.json`` contents mounted
   into each pod, carrying the RDMA/TCP transport and the optional key-value
   store, and only keys vLLM's ``MooncakeStoreConfig.from_file`` reads.
 
 These examples pin the exact connector chain for mode ``both``, the explicit
-EFA/TCP connector transport settings, rejection of an unsupported
-``(mode, role)`` pair, the rendered config across the rdma/tcp transports and
+EFA/TCP connector transport settings, the per-endpoint store ``cache_prefix``
+shared by every role of one endpoint and different for two endpoints, rejection
+of an unsupported ``(mode, role)`` pair, the argument convergence, the rendered config across the rdma/tcp transports and
 the store-on/store-off choice, and that the deprecated ``cold_tier_enabled`` and
 ``offload`` settings are never rendered.
 """
@@ -30,6 +34,11 @@ from gco.services.inference_monitor import (
     mooncake_config_digest,
     render_mooncake_config,
 )
+from gco.services.inference_monitor_mooncake_config import (
+    KV_TRANSFER_CONFIG_FLAG,
+    converged_kv_transfer_args,
+    mooncake_store_cache_prefix,
+)
 
 
 def test_both_mode_chains_transfer_then_store_sharing_kv_role() -> None:
@@ -39,7 +48,7 @@ def test_both_mode_chains_transfer_then_store_sharing_kv_role() -> None:
     ``MooncakeConnector`` first, ``MooncakeStoreConnector`` second — and both
     sub-connectors share the worker role's ``kv_role``.
     """
-    rendered = build_kv_transfer_config({"mode": "both"}, "prefill")
+    rendered = build_kv_transfer_config({"mode": "both"}, "prefill", endpoint_name="chat")
 
     parsed = json.loads(rendered)
     assert parsed["kv_connector"] == "MultiConnector"
@@ -56,11 +65,12 @@ def test_both_mode_chains_transfer_then_store_sharing_kv_role() -> None:
         "device_name": "",
     }
     assert connectors[1]["kv_role"] == "kv_producer"
+    assert connectors[1]["kv_connector_extra_config"] == {"cache_prefix": "endpoint-chat"}
 
 
 def test_both_mode_decode_role_shares_consumer_role_across_chain() -> None:
     """The decode role propagates ``kv_consumer`` to both chained connectors."""
-    parsed = json.loads(build_kv_transfer_config({"mode": "both"}, "decode"))
+    parsed = json.loads(build_kv_transfer_config({"mode": "both"}, "decode", endpoint_name="chat"))
 
     connectors = parsed["kv_connector_extra_config"]["connectors"]
     assert parsed["kv_role"] == "kv_consumer"
@@ -70,7 +80,9 @@ def test_both_mode_decode_role_shares_consumer_role_across_chain() -> None:
 
 def test_disaggregated_default_selects_efa_with_device_autodetection() -> None:
     """An omitted transfer block explicitly selects EFA and auto-detection."""
-    parsed = json.loads(build_kv_transfer_config({"mode": "disaggregated"}, "prefill"))
+    parsed = json.loads(
+        build_kv_transfer_config({"mode": "disaggregated"}, "prefill", endpoint_name="chat")
+    )
 
     assert parsed["kv_connector_extra_config"] == {
         "mooncake_protocol": "efa",
@@ -87,6 +99,7 @@ def test_disaggregated_rdma_intent_explicitly_selects_efa_and_device() -> None:
                 "transfer": {"protocol": "rdma", "device_name": "eth0"},
             },
             "prefill",
+            endpoint_name="chat",
         )
     )
 
@@ -105,6 +118,7 @@ def test_disaggregated_tcp_intent_uses_tcp_without_dropping_device() -> None:
                 "transfer": {"protocol": "tcp", "device_name": "eth1"},
             },
             "decode",
+            endpoint_name="chat",
         )
     )
 
@@ -128,7 +142,100 @@ def test_disaggregated_tcp_intent_uses_tcp_without_dropping_device() -> None:
 def test_unsupported_mode_role_pair_is_rejected_without_config(mode: str, role: str) -> None:
     """An unsupported ``(mode, role)`` pair raises and emits no configuration."""
     with pytest.raises(ValueError, match=re.escape("Unsupported (mode, role) pair: (")):
-        build_kv_transfer_config({"mode": mode}, role)
+        build_kv_transfer_config({"mode": mode}, role, endpoint_name="chat")
+
+
+def _store_connectors(rendered: str) -> list[dict[str, object]]:
+    """Every ``MooncakeStoreConnector`` in a rendered ``--kv-transfer-config``."""
+    parsed = json.loads(rendered)
+    chain = parsed.get("kv_connector_extra_config", {}).get("connectors", [parsed])
+    return [item for item in chain if item["kv_connector"] == "MooncakeStoreConnector"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "roles"),
+    [("store", ("single",)), ("both", ("prefill", "decode"))],
+)
+def test_every_role_of_a_store_endpoint_shares_its_cache_prefix(
+    mode: str, roles: tuple[str, ...]
+) -> None:
+    """Each role's store connector carries ``cache_prefix: endpoint-<name>``.
+
+    vLLM keys a store entry by that prefix, the last path component of the
+    model and the block hash, so the prefill, decode and store pods of one
+    endpoint must share it to find each other's entries.
+    """
+    prefixes = []
+    for role in roles:
+        [store_connector] = _store_connectors(
+            build_kv_transfer_config({"mode": mode}, role, endpoint_name="qwen-chat")
+        )
+        prefixes.append(store_connector["kv_connector_extra_config"])
+
+    assert prefixes == [{"cache_prefix": "endpoint-qwen-chat"}] * len(roles)
+
+
+@pytest.mark.parametrize(("mode", "role"), [("store", "single"), ("both", "prefill")])
+def test_two_endpoints_get_different_cache_prefixes(mode: str, role: str) -> None:
+    """Endpoints sharing the Region's master never read each other's store entries."""
+    first, second = (
+        _store_connectors(build_kv_transfer_config({"mode": mode}, role, endpoint_name=name))[0]
+        for name in ("team-a-llama", "team-b-llama")
+    )
+
+    assert first["kv_connector_extra_config"] != second["kv_connector_extra_config"]
+
+
+def test_point_to_point_connector_takes_no_cache_prefix() -> None:
+    """The prefill-to-decode hand-off uses no store keys, so it gets no prefix."""
+    rendered = build_kv_transfer_config({"mode": "disaggregated"}, "decode", endpoint_name="chat")
+
+    assert _store_connectors(rendered) == []
+    assert "cache_prefix" not in rendered
+
+
+def test_an_endpoint_named_auto_keeps_a_literal_cache_prefix() -> None:
+    """vLLM derives a prefix only for exactly ``"auto"``; GCO never renders that."""
+    assert mooncake_store_cache_prefix("auto") == "endpoint-auto"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        # The renderer's own pair after operator arguments: the value is replaced.
+        (
+            ["--max-model-len", "4096", KV_TRANSFER_CONFIG_FLAG, '{"kv_role": "kv_both"}'],
+            ["--max-model-len", "4096", KV_TRANSFER_CONFIG_FLAG, "NEW"],
+        ),
+        # Only the last occurrence is GCO's.
+        (
+            [KV_TRANSFER_CONFIG_FLAG, "operator", KV_TRANSFER_CONFIG_FLAG, "{}"],
+            [KV_TRANSFER_CONFIG_FLAG, "operator", KV_TRANSFER_CONFIG_FLAG, "NEW"],
+        ),
+        # A value that is not JSON is replaced.
+        ([KV_TRANSFER_CONFIG_FLAG, "not json"], [KV_TRANSFER_CONFIG_FLAG, "NEW"]),
+        # A dangling flag gets its value; a missing one is appended with it.
+        ([KV_TRANSFER_CONFIG_FLAG], [KV_TRANSFER_CONFIG_FLAG, "NEW"]),
+        (["--max-model-len", "4096"], ["--max-model-len", "4096", KV_TRANSFER_CONFIG_FLAG, "NEW"]),
+        (None, [KV_TRANSFER_CONFIG_FLAG, "NEW"]),
+    ],
+)
+def test_converged_kv_transfer_args_sets_gco_s_value(
+    args: list[str] | None, expected: list[str]
+) -> None:
+    new = '{"kv_connector": "MooncakeStoreConnector", "kv_role": "kv_both"}'
+
+    converged = converged_kv_transfer_args(args, new)
+
+    assert converged == [new if item == "NEW" else item for item in expected]
+
+
+def test_converged_kv_transfer_args_ignores_key_order_and_spacing() -> None:
+    """A value equal as JSON needs no patch, so the role does not roll."""
+    current = build_kv_transfer_config({"mode": "both"}, "prefill", endpoint_name="chat")
+    reordered = json.dumps(dict(reversed(list(json.loads(current).items()))), indent=2)
+
+    assert converged_kv_transfer_args(["--x", KV_TRANSFER_CONFIG_FLAG, reordered], current) is None
 
 
 def _region_services() -> dict[str, str]:

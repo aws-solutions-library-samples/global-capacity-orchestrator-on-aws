@@ -862,7 +862,9 @@ API Gateway (AWS TLS + SigV4) → streaming HMAC proxy → Global Accelerator (T
 The `store` and `both` modes add a shared Mooncake KV-cache store.
 The monitor maintains exactly one `mooncake-master` StatefulSet **per region** (not per endpoint), running the master daemon with its built-in HTTP metadata server — RPC on port 50051 and the metadata endpoint on port 8080.
 There is no etcd dependency.
-Every vLLM pod in the region reaches this one master, so cached KV blocks are shared across instances through hash-based prefix caching.
+Every vLLM pod in the region reaches this one master, so cached KV blocks are shared across an endpoint's instances through hash-based prefix caching.
+Each endpoint's store connector gets its own key namespace, `"cache_prefix": "endpoint-<name>"` in its `kv_connector_extra_config`: without it vLLM keys a store entry only by the last path component of the model name, the parallel layout and the block hash, so two endpoints whose models end in the same name could load KV the other computed.
+The prefill, decode and store pods of one endpoint share the prefix and reuse each other's entries; no other endpoint in the Region reads them.
 
 The store is enabled automatically for `store` and `both` modes. To tune a running endpoint's pool sizes (bytes):
 
@@ -908,7 +910,8 @@ Each role pod (prefill, decode, or the single store instance) reaches the KV cac
 
 - The monitor renders a per-endpoint `mooncake.json` into a ConfigMap and mounts it at `/etc/mooncake/mooncake.json`, pointing the connector at it through the `MOONCAKE_CONFIG_PATH` environment variable.
   That file carries the metadata-server address, the transport (`rdma`/`tcp`) and device, and — when the store is enabled — the `mooncake-master` address and the pool sizes (`global_segment_size`, `local_buffer_size`).
-- vLLM is launched with a `--kv-transfer-config` selecting the right connector for the role: `MooncakeConnector` for `disaggregated` (RDMA transfer of freshly computed KV from prefill to decode), `MooncakeStoreConnector` for `store` (read/write of the shared, hash-keyed prefix cache), and a `MultiConnector` chaining both for `both`.
+- vLLM is launched with a `--kv-transfer-config` selecting the right connector for the role: `MooncakeConnector` for `disaggregated` (RDMA transfer of freshly computed KV from prefill to decode), `MooncakeStoreConnector` for `store` (read/write of the shared, hash-keyed prefix cache, namespaced by the endpoint's `cache_prefix`), and a `MultiConnector` chaining both for `both`.
+  The connectors read it once at start-up, so when the rendered value changes the monitor patches it into each role Deployment, together with a changed `mooncake.json` digest, and the role rolls once.
 - Prefill and decode share freshly computed KV directly over RDMA/RoCE on the EFA fabric (intra-region only).
   The shared store additionally lets any instance reuse a previously cached prefix.
 - The PD proxy does not consult the store itself: it sends every request to a prefill pod first and then streams the answer from a decode pod, and the connectors on those pods reuse whatever KV the store already holds.

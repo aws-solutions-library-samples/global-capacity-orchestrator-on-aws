@@ -29,6 +29,7 @@ from gco.services.inference_monitor_mooncake_config import (
     MOONCAKE_METADATA_PORT,
     apply_efa_scheduling,
     build_kv_transfer_config,
+    converged_kv_transfer_args,
     mooncake_config_digest,
     render_mooncake_config,
 )
@@ -48,6 +49,10 @@ from gco.services.inference_monitor_tls import EndpointTLSMixin, _tls_proxy_conf
 # host on the metadata port when not supplied explicitly.
 MOONCAKE_MASTER_ADDRESS_ENV = "MOONCAKE_MASTER_ADDRESS"
 MOONCAKE_METADATA_SERVER_ENV = "MOONCAKE_METADATA_SERVER"
+
+# The name the Deployment renderer gives the model container, whose arguments
+# carry the role's --kv-transfer-config.
+_MODEL_CONTAINER = "inference"
 
 # The ``store.cold_tier.error`` a Region reports for an endpoint whose spec
 # still asks for the deprecated cold tier (``store.cold_tier_enabled: true``).
@@ -265,8 +270,10 @@ class MooncakeMixin(
             config_digest: Digest of the ``mooncake.json`` the role must run
                 with (see :func:`mooncake_config_digest`). A new Deployment is
                 stamped with it; an existing one whose pod template carries a
-                different digest is patched so its pods roll onto the
-                re-rendered configuration. ``None`` leaves the template alone.
+                different digest, or whose ``--kv-transfer-config`` differs
+                from the role's rendered one, is patched once so its pods roll
+                onto both (:meth:`_converge_mooncake_role_template`). ``None``
+                leaves the annotation alone.
         """
         mooncake = spec.get("mooncake") or {}
         deploy_name = name if role == "single" else f"{name}-{role}"
@@ -287,12 +294,16 @@ class MooncakeMixin(
             fallback_port=spec.get("port", 8000),
         )
         # One pod-template change per pass: the sidecar patch above already
-        # moved the resourceVersion, so a config digest change waits for the
-        # next pass, and an image change waits for both.
+        # moved the resourceVersion, so a config digest or connector change
+        # waits for the next pass, and an image change waits for both.
         template_patched = sidecar_patched
-        if config_digest is not None and not template_patched:
-            template_patched = self._converge_mooncake_config_digest(
-                deploy_name, ns, deployment, config_digest
+        if not template_patched:
+            template_patched = self._converge_mooncake_role_template(
+                deploy_name,
+                ns,
+                deployment,
+                config_digest=config_digest,
+                kv_transfer_config=build_kv_transfer_config(mooncake, role, endpoint_name=name),
             )
         current_image = self._get_deployment_image(deployment)
         desired_image = self._resolve_image_for_region(spec) if spec.get("image") else ""
@@ -776,7 +787,7 @@ class MooncakeMixin(
         # are suffixed so Services and autoscalers can target each role.
         deploy_name = name if role == "single" else f"{name}-{role}"
 
-        kv_transfer_config = build_kv_transfer_config(mooncake, role)
+        kv_transfer_config = build_kv_transfer_config(mooncake, role, endpoint_name=name)
         replicas = self._replica_count_for_role(mooncake, role)
 
         deployment = self._build_inference_deployment_object(
@@ -823,23 +834,34 @@ class MooncakeMixin(
         )
         logger.info("Created role deployment %s/%s (role=%s)", ns, deploy_name, role)
 
-    def _converge_mooncake_config_digest(
+    def _converge_mooncake_role_template(
         self,
         deploy_name: str,
         namespace: str,
         deployment: Any,
-        config_digest: str,
+        *,
+        config_digest: str | None,
+        kv_transfer_config: str,
     ) -> bool:
-        """Roll a Mooncake role Deployment onto a re-rendered ``mooncake.json``.
+        """Roll a Mooncake role Deployment onto its current file and connector.
 
-        The connectors read the mounted configuration once at start-up, so a
-        ConfigMap re-render after ``configure-store`` (or any transport change)
-        would otherwise never reach running pods. When the pod template's
+        The connectors read the mounted ``mooncake.json`` and their
+        ``--kv-transfer-config`` once at start-up, so a ConfigMap re-render
+        after ``configure-store`` (or any transport change) or a new connector
+        configuration (the store connector's ``cache_prefix``, for one) would
+        otherwise never reach running pods. When the pod template's
         :data:`MOONCAKE_CONFIG_DIGEST_ANNOTATION` differs from ``config_digest``
-        (including Deployments created before the annotation existed) the
-        template annotation is patched, which starts an ordinary rolling update
-        onto pods that mount the current file. The observed resourceVersion makes
-        the patch a compare-and-swap.
+        (including Deployments created before the annotation existed), or the
+        model container's ``--kv-transfer-config`` differs from
+        ``kv_transfer_config`` (:func:`converged_kv_transfer_args`), one patch
+        sets both, which starts a single ordinary rolling update onto pods
+        that start with the current file and connector. The observed
+        resourceVersion makes the patch a compare-and-swap.
+
+        Args:
+            config_digest: Digest of the rendered ``mooncake.json``, or
+                ``None`` to leave the annotation alone.
+            kv_transfer_config: The role's rendered ``--kv-transfer-config``.
 
         Returns:
             ``True`` when the Deployment was patched.
@@ -847,16 +869,30 @@ class MooncakeMixin(
         template = getattr(getattr(deployment, "spec", None), "template", None)
         raw_annotations = getattr(getattr(template, "metadata", None), "annotations", None)
         annotations = dict(raw_annotations) if isinstance(raw_annotations, dict) else {}
-        if annotations.get(MOONCAKE_CONFIG_DIGEST_ANNOTATION) == config_digest:
+        stale_digest = (
+            config_digest is not None
+            and annotations.get(MOONCAKE_CONFIG_DIGEST_ANNOTATION) != config_digest
+        )
+        containers = getattr(getattr(template, "spec", None), "containers", None) or []
+        model_container = next(
+            (container for container in containers if container.name == _MODEL_CONTAINER), None
+        )
+        args = (
+            None
+            if model_container is None
+            else converged_kv_transfer_args(model_container.args, kv_transfer_config)
+        )
+        if not stale_digest and args is None:
             return False
-        _metadata, _annotations, _uid, resource_version = self._object_metadata(deployment)
-        body: dict[str, Any] = {
-            "spec": {
-                "template": {
-                    "metadata": {"annotations": {MOONCAKE_CONFIG_DIGEST_ANNOTATION: config_digest}}
-                }
+        template_patch: dict[str, Any] = {}
+        if stale_digest:
+            template_patch["metadata"] = {
+                "annotations": {MOONCAKE_CONFIG_DIGEST_ANNOTATION: config_digest}
             }
-        }
+        if args is not None:
+            template_patch["spec"] = {"containers": [{"name": _MODEL_CONTAINER, "args": args}]}
+        _metadata, _annotations, _uid, resource_version = self._object_metadata(deployment)
+        body: dict[str, Any] = {"spec": {"template": template_patch}}
         if resource_version:
             body["metadata"] = {"resourceVersion": resource_version}
         self._assert_mutation_authority()
@@ -867,10 +903,11 @@ class MooncakeMixin(
             _request_timeout=self._k8s_timeout,
         )
         logger.info(
-            "Rolled deployment %s/%s onto re-rendered mooncake.json (%s)",
+            "Rolled deployment %s/%s (mooncake.json %s, --kv-transfer-config %s)",
             namespace,
             deploy_name,
-            config_digest[:12],
+            f"re-rendered, {str(config_digest)[:12]}" if stale_digest else "unchanged",
+            "updated" if args is not None else "unchanged",
         )
         return True
 
