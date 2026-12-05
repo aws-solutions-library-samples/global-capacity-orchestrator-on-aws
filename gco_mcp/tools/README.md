@@ -207,7 +207,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `list_endpoint_models` | List models loaded on an inference endpoint. |
 | `list_inference_endpoints` | List all inference endpoints. |
 | `mooncake_topology_status` | Show a disaggregated endpoint's per-role topology status. |
-| `populate_kv_cache` | `gco inference populate-kv` — upload a descriptor-backed snapshot of a source confined beneath `GCO_STORAGE_LOCAL_ROOT` into an endpoint's KV-cache cold tier (gated by `GCO_ENABLE_MODEL_UPLOAD`; links, special files, and filesystem crossings fail closed). |
+| `populate_kv_cache` | Deprecated `gco inference populate-kv` — upload a descriptor-backed snapshot of a source confined beneath `GCO_STORAGE_LOCAL_ROOT` under an endpoint's `mooncake-kv/` prefix, which nothing reads; the result's `warnings` says so (gated by `GCO_ENABLE_MODEL_UPLOAD`; links, special files, and filesystem crossings fail closed). |
 | `promote_canary` | Promote canary to primary (100% traffic to new version). |
 | `remove_inference_region` | Remove a Region from an inference endpoint. |
 | `rollback_canary` | Rollback canary (remove canary, 100% traffic to primary). |

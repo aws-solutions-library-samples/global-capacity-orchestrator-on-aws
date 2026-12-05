@@ -11,6 +11,39 @@ from ..feature_flags import FLAG_DESTRUCTIVE_OPERATIONS, FLAG_MODEL_UPLOAD, is_e
 from ..local_data import resolve_local_path, stage_upload_path
 from ..server import mcp
 
+#: The ``warnings`` entries ``configure_mooncake_store`` and ``populate_kv_cache``
+#: add to the CLI's JSON result. The CLI prints the same deprecations on
+#: stderr, which a successful MCP call does not return.
+STORE_SETTING_DEPRECATION = (
+    "cold_tier and offload are deprecated and will be removed in the next major "
+    "release: they are recorded in the endpoint spec (store.cold_tier_enabled, "
+    "store.offload) and have no effect on the pods, because the pods' Mooncake "
+    "store has no S3 tier and is set up without offload."
+)
+POPULATE_KV_DEPRECATION = (
+    "populate_kv_cache is deprecated and will be removed in the next major release: "
+    "nothing reads the objects it uploads under mooncake-kv/<endpoint>/, because "
+    "the pods' Mooncake store has no S3 tier and an uploaded object is never a "
+    "cache entry."
+)
+
+
+def _with_warning(result: str, warning: str) -> str:
+    """Return the CLI's JSON ``result`` with ``warning`` appended to its ``warnings``.
+
+    A result that is not a JSON object (never the case for the two commands
+    that use this) is returned unchanged.
+    """
+    try:
+        document = json.loads(result)
+    except ValueError:
+        return result
+    if not isinstance(document, dict):
+        return result
+    existing = document.get("warnings")
+    document["warnings"] = [*(existing if isinstance(existing, list) else []), warning]
+    return json.dumps(document)
+
 
 async def _ctx_warning(message: str) -> None:
     """Emit ``ctx.warning(...)`` from inside a tool body, no-op when no Context.
@@ -300,14 +333,21 @@ def configure_mooncake_store(
 ) -> str:
     """Update a Mooncake endpoint's shared KV-cache store configuration.
 
-    At least one optional setting must be supplied. Enabling the cold tier also
-    enables the shared store it extends; the CLI merges supplied fields onto
-    the endpoint's existing store block before reconciliation.
+    At least one optional setting must be supplied; the CLI merges supplied
+    fields onto the endpoint's existing store block before reconciliation.
+    ``cold_tier`` and ``offload`` are deprecated and change nothing on the
+    pods; when either is given the result carries a ``warnings`` entry that
+    says so.
 
     Args:
         endpoint_name: Endpoint whose store configuration should change.
-        cold_tier: Enable or disable the asynchronous per-region S3 cold tier.
-        offload: Spill tier: ``cpu``, ``disk``, or ``none``.
+        cold_tier: Deprecated, no effect on the pods: recorded as
+            ``store.cold_tier_enabled`` (the pods' Mooncake store has no S3
+            tier). ``True`` also enables the store. Removed in the next major
+            release.
+        offload: Deprecated, no effect on the pods: recorded as
+            ``store.offload`` (``cpu``, ``disk`` or ``none``); the store is set
+            up without offload. Removed in the next major release.
         global_segment_size: Global KV-cache segment size in bytes.
         local_buffer_size: Local KV-cache buffer size in bytes.
         enabled: Enable or disable the shared store itself.
@@ -329,7 +369,10 @@ def configure_mooncake_store(
         args += ["--local-buffer-size", str(local_buffer_size)]
     if enabled is not None:
         args.append("--enable-store" if enabled else "--disable-store")
-    return cli_runner._run_cli(*args)
+    result = cli_runner._run_cli(*args)
+    if cold_tier is None and offload is None:
+        return result
+    return _with_warning(result, STORE_SETTING_DEPRECATION)
 
 
 @mcp.tool(tags={"safe", "inference"})
@@ -355,14 +398,14 @@ if is_enabled(FLAG_MODEL_UPLOAD):
     @mcp.tool(tags={"data-upload", "inference", "local-filesystem"})
     @audit_logged
     async def populate_kv_cache(endpoint_name: str, local_path: str, region: str) -> str:
-        """[gated by GCO_ENABLE_MODEL_UPLOAD] Upload data into an endpoint's KV-cache cold tier.
+        """[gated by GCO_ENABLE_MODEL_UPLOAD] Deprecated: upload files no endpoint reads.
 
         `gco inference populate-kv` — uploads a local file or directory to the
-        region's general-purpose bucket under the cold-tier key prefix the
-        endpoint reads from, pre-warming its Mooncake KV-cache prefix cache.
-        The endpoint must be deployed with the cold tier enabled (deploy with
-        --mooncake-cold-tier, or configure it via configure-store) for its pods
-        to read the uploaded data.
+        region's general-purpose bucket under ``mooncake-kv/<endpoint>/``.
+        Nothing reads these objects: the pods' Mooncake store has no S3 tier,
+        and an uploaded object is never a cache entry. The objects cost
+        storage until deleted. The result carries a ``warnings`` entry that
+        says so; the tool will be removed in the next major release.
 
         The source must resolve beneath ``GCO_STORAGE_LOCAL_ROOT``; relative
         paths are interpreted relative to that root, never relative to the MCP
@@ -372,9 +415,9 @@ if is_enabled(FLAG_MODEL_UPLOAD):
         The upload may run for up to an hour.
 
         Args:
-            endpoint_name: Endpoint whose KV-cache cold tier receives the data.
+            endpoint_name: Endpoint whose ``mooncake-kv/`` prefix receives the data.
             local_path: Root-relative local file or directory to upload.
-            region: Region whose general-purpose bucket backs the cold tier.
+            region: Region whose general-purpose bucket receives the upload.
         """
         try:
             local_contract = resolve_local_path(
@@ -399,9 +442,10 @@ if is_enabled(FLAG_MODEL_UPLOAD):
         try:
             # Stage inside the worker thread so a cancellation cannot unlink
             # the snapshot while the CLI is still reading it.
-            return await asyncio.to_thread(_populate_from_staged_path)
+            result = await asyncio.to_thread(_populate_from_staged_path)
         except (OSError, ValueError) as exc:
             return json.dumps({"error": str(exc), "code": "local_data_path_rejected"})
+        return _with_warning(result, POPULATE_KV_DEPRECATION)
 
 
 if is_enabled(FLAG_DESTRUCTIVE_OPERATIONS):

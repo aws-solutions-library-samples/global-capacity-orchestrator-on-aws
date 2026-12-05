@@ -39,6 +39,38 @@ _DEFAULT_AUTOSCALE_TARGET = 70
 _DEFAULT_MIN_REPLICAS = 1
 _DEFAULT_MAX_REPLICAS = 10
 
+#: Why each deprecated Mooncake store setting changes nothing on the pods. At
+#: vLLM v0.34.0 (Mooncake 0.3.14) the store vLLM embeds in each role pod has no
+#: S3 tier and is set up without offload, and GCO renders neither setting.
+_DEPRECATED_STORE_SETTINGS = {
+    "--mooncake-cold-tier": "store.cold_tier_enabled",
+    "--cold-tier": "store.cold_tier_enabled",
+    "--no-cold-tier": "store.cold_tier_enabled",
+    "--offload": "store.offload",
+}
+
+#: The ``gco inference populate-kv`` deprecation warning.
+_POPULATE_KV_DEPRECATION = (
+    "gco inference populate-kv is deprecated and will be removed in the next major "
+    "release: nothing reads the objects it uploads, because the pods' Mooncake store "
+    "has no S3 tier and an uploaded object is never a cache entry. Delete them, and "
+    "their noncurrent versions, when you no longer need them (docs/INFERENCE.md)."
+)
+
+
+def _deprecated_store_setting(flag: str) -> str:
+    """The deprecation warning for a Mooncake store flag that changes nothing on the pods."""
+    reason = (
+        "the pods' Mooncake store has no S3 tier"
+        if "cold-tier" in flag
+        else "vLLM sets up the pods' Mooncake store without offload"
+    )
+    return (
+        f"{flag} is deprecated and will be removed in the next major release: it is "
+        f"recorded in the endpoint spec ({_DEPRECATED_STORE_SETTINGS[flag]}) and has no "
+        f"effect on the pods, because {reason}."
+    )
+
 
 def _key_value_options(
     ctx: click.Context, param: click.Parameter, values: tuple[str, ...]
@@ -262,9 +294,9 @@ def _autoscale_metrics(
     "--mooncake-cold-tier",
     is_flag=True,
     default=False,
-    help="Enable the asynchronous per-region S3 cold tier for the shared "
-    "KV-cache store (the cold tier extends the store). Pre-warm it with "
-    "'gco inference populate-kv'. Requires --mooncake-mode store or both.",
+    help="Deprecated, no effect on the pods; removed in the next major release. "
+    "Records store.cold_tier_enabled in the spec, but the pods' Mooncake store "
+    "has no S3 tier. Requires --mooncake-mode store or both.",
 )
 @click.option(
     "--mooncake-proxy-image",
@@ -435,8 +467,9 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
                 ) from exc
             mooncake_autoscaling_config[role] = role_block
 
-    # --mooncake-cold-tier opts into the async per-region S3 cold tier, which
-    # extends the shared store, so it only applies to store/both modes.
+    # --mooncake-cold-tier is deprecated: it is still accepted for store/both
+    # modes and recorded in the spec, so scripts and stored specs keep working,
+    # but nothing renders it.
     if mooncake_cold_tier and mooncake_mode not in ("store", "both"):
         raise GCOError(
             "--mooncake-cold-tier requires --mooncake-mode store or both "
@@ -445,6 +478,7 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
 
     mooncake_store_config: dict[str, Any] | None = None
     if mooncake_cold_tier:
+        formatter.print_warning(_deprecated_store_setting("--mooncake-cold-tier"))
         mooncake_store_config = {"enabled": True, "cold_tier_enabled": True}
 
     # Configure the prefill-decode proxy that fronts split modes: an explicit
@@ -1857,14 +1891,17 @@ def inference_set_topology(config: Any, endpoint_name: Any, prefill: Any, decode
     "--cold-tier/--no-cold-tier",
     "cold_tier",
     default=None,
-    help="Opt the endpoint into (or out of) the asynchronous S3 cold tier. "
-    "Enabling it also enables the shared store it extends.",
+    help="Deprecated, no effect on the pods; removed in the next major release. "
+    "Records store.cold_tier_enabled in the spec, but the pods' Mooncake store "
+    "has no S3 tier. --cold-tier also enables the store, as --enable-store does.",
 )
 @click.option(
     "--offload",
     type=click.Choice(["cpu", "disk", "none"]),
     default=None,
-    help="KV-store offload tier for spilling cache beyond GPU memory.",
+    help="Deprecated, no effect on the pods; removed in the next major release. "
+    "Records store.offload in the spec, but vLLM sets up the pods' Mooncake "
+    "store without offload.",
 )
 @click.option(
     "--global-segment-size",
@@ -1898,14 +1935,16 @@ def inference_configure_store(
 
     Merges the given settings into the endpoint's existing KV-cache store
     configuration and re-triggers reconciliation so each region's monitor picks
-    up the change. Enabling the cold tier also enables the shared store it
-    extends. At least one setting is required; without one nothing is changed.
-    Use 'gco inference populate-kv' to pre-warm the cold tier.
+    up the change; a change to whether the store is on or to its pool sizes
+    rolls the role pods onto the re-rendered mooncake.json. At least one
+    setting is required; without one nothing is changed. --cold-tier,
+    --no-cold-tier and --offload are deprecated: they are recorded in the spec
+    and have no effect on the pods.
 
     \b
     Examples:
-        gco inference configure-store my-llm --cold-tier
-        gco inference configure-store my-llm --offload cpu --local-buffer-size 2147483648
+        gco inference configure-store my-llm --local-buffer-size 2147483648
+        gco inference configure-store my-llm --global-segment-size 8589934592
     """
     from ..inference import get_inference_manager
 
@@ -1916,10 +1955,15 @@ def inference_configure_store(
     settings = (enabled, cold_tier, offload, global_segment_size, local_buffer_size)
     if all(setting is None for setting in settings):
         raise GCOError(
-            "No store settings given. Pass --cold-tier, --offload, "
-            "--global-segment-size, --local-buffer-size, or --enable-store; "
-            "nothing was changed."
+            "No store settings given. Pass --global-segment-size, --local-buffer-size, "
+            "--enable-store or --disable-store; nothing was changed."
         )
+    if cold_tier is not None:
+        formatter.print_warning(
+            _deprecated_store_setting("--cold-tier" if cold_tier else "--no-cold-tier")
+        )
+    if offload is not None:
+        formatter.print_warning(_deprecated_store_setting("--offload"))
 
     try:
         manager = get_inference_manager(config)
@@ -1931,15 +1975,16 @@ def inference_configure_store(
         # does not drop the others.
         spec = endpoint.get("spec", {}) if isinstance(endpoint, dict) else {}
         mooncake = spec.get("mooncake", {}) if isinstance(spec, dict) else {}
-        store_config = dict(mooncake.get("store") or {})
+        previous = dict(mooncake.get("store") or {})
+        store_config = dict(previous)
 
         if enabled is not None:
             store_config["enabled"] = enabled
         if cold_tier is not None:
             store_config["cold_tier_enabled"] = cold_tier
             if cold_tier:
-                # The cold tier extends the shared store, so enabling it enables
-                # the store too.
+                # --cold-tier has always enabled the store as well; the
+                # deprecated flag keeps doing so, so scripts see no change.
                 store_config["enabled"] = True
         if offload is not None:
             store_config["offload"] = offload
@@ -1951,10 +1996,18 @@ def inference_configure_store(
         result = manager.configure_store(endpoint_name, store_config)
         if result:
             formatter.print_success(f"Endpoint '{endpoint_name}' store configuration updated")
+            # Only these store settings reach mooncake.json; the deprecated
+            # cold-tier and offload settings are recorded and never rendered.
+            pods_affected = any(
+                str(store_config.get(key)) != str(previous.get(key))
+                for key in ("enabled", "global_segment_size", "local_buffer_size")
+            )
             if not _note_stopped_endpoint(formatter, endpoint_name, result):
                 formatter.print_info(
                     "The inference_monitor will re-render the KV-cache store "
                     "configuration in each region and roll the role pods onto it."
+                    if pods_affected
+                    else "No setting the role pods read changed, so they keep running."
                 )
             if config.output_format != "table":
                 formatter.print(result)
@@ -1976,18 +2029,18 @@ def inference_configure_store(
     "--region",
     "-r",
     required=True,
-    help="Region whose general-purpose bucket backs the endpoint's KV-cache cold tier.",
+    help="Region whose general-purpose bucket receives the upload.",
 )
 @pass_config
 def inference_populate_kv(config: Any, endpoint_name: Any, local_path: Any, region: Any) -> None:
-    """Upload data into an endpoint's Mooncake KV-cache cold tier.
+    """Deprecated: upload files to mooncake-kv/<endpoint>/, which nothing reads.
 
     Uploads a local file or directory to the region's general-purpose bucket
-    under the cold-tier key prefix the endpoint reads from
-    (mooncake-kv/<endpoint>/). The endpoint must be deployed with the cold tier
-    enabled (deploy with --mooncake-cold-tier, or run
-    'gco inference configure-store <name> --cold-tier') for its pods to read the
-    uploaded data.
+    under mooncake-kv/<endpoint>/. Nothing reads these objects: the pods'
+    Mooncake store has no S3 tier, and an uploaded object is never a cache
+    entry. No lifecycle rule expires them and the bucket is versioned, so they
+    cost storage until you delete them and their noncurrent versions. The
+    command will be removed in the next major release.
 
     \b
     Examples:
@@ -1996,21 +2049,18 @@ def inference_populate_kv(config: Any, endpoint_name: Any, local_path: Any, regi
     from ..models import get_regional_bucket_manager
 
     formatter = get_output_formatter(config)
+    formatter.print_warning(_POPULATE_KV_DEPRECATION)
 
     try:
         manager = get_regional_bucket_manager(config)
         formatter.print_info(
-            f"Uploading {local_path} into the KV-cache cold tier for "
-            f"'{endpoint_name}' in '{region}'..."
+            f"Uploading {local_path} to mooncake-kv/{endpoint_name}/ in the "
+            f"general-purpose bucket of '{region}'..."
         )
         result = manager.populate_kv_cache(local_path, region, endpoint_name)
 
         formatter.print_success(
             f"Uploaded {result['files_uploaded']} file(s) to {result['s3_uri']}"
-        )
-        formatter.print_info(
-            "Pods for this endpoint read the cold tier when it is enabled "
-            "(deploy with --mooncake-cold-tier or 'gco inference configure-store')."
         )
 
         if config.output_format != "table":

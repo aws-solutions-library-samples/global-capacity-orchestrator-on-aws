@@ -407,7 +407,7 @@ NOT_FOUND_INSIDE_A_BROAD_TRY = [
     (["inference", "health", "ep"], _NOT_FOUND),
     (["inference", "models", "ep"], _NOT_FOUND),
     (["inference", "set-topology", "ep", "--prefill", "1", "--decode", "1"], _NOT_FOUND),
-    (["inference", "configure-store", "ep", "--cold-tier"], _NOT_FOUND),
+    (["inference", "configure-store", "ep", "--enable-store"], _NOT_FOUND),
     (["inference", "delete", "ep", "-y"], _NOT_FOUND),
     (
         ["inference", "start", "ep"],
