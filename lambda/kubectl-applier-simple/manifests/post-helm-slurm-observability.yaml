@@ -245,9 +245,11 @@ spec:
           annotations:
             summary: "Slurm volume {{ $labels.persistentvolumeclaim }} is over 90% full"
             description: >-
-              {{ $labels.persistentvolumeclaim }} has less than 10% free. For the controller's
-              StateSaveLocation, raise helm.slurm.controller.state_storage_size (gp3 claims
-              expand online) before slurmctld fails to save state. For the accounting database
-              (data-slinky-slurm-mariadb-0), which a redeploy cannot grow, expand the claim with
-              kubectl before slurmdbd's writes fail, and shorten the Purge*After periods in
-              helm.slurm.slurmdbd_conf if it keeps growing.
+              {{ $labels.persistentvolumeclaim }} has less than 10% free. A redeploy cannot grow
+              either claim (a StatefulSet's claim templates are immutable, and the
+              state_storage_size and storage_size keys only size new claims), so patch the
+              claim's storage request with kubectl; the gco-slurm-gp3 class allows expansion.
+              Grow the controller's StateSaveLocation (statesave-slinky-slurm-controller-0)
+              before slurmctld fails to save state, and the accounting database
+              (data-slinky-slurm-mariadb-0) before slurmdbd's writes fail; shorten the
+              Purge*After periods in helm.slurm.slurmdbd_conf if the database keeps growing.

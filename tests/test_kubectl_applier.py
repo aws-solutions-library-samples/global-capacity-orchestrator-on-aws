@@ -4033,7 +4033,14 @@ class TestQueueingCustomObjectMapConsistency:
             assert not claims.fullmatch(other)
         # The firing alert names the claim, since the two need different remedies.
         assert "{{ $labels.persistentvolumeclaim }}" in alert["annotations"]["summary"]
-        assert database_claim in alert["annotations"]["description"]
+        description = alert["annotations"]["description"]
+        assert database_claim in description
+        # Neither key grows an existing claim: the operator never patches the
+        # controller StatefulSet's claim template, and the API server refuses a
+        # change to the database's, so the remedy for both is the claim itself.
+        assert controller_claim in description
+        assert "kubectl" in description
+        assert "raise helm.slurm.controller.state_storage_size" not in description
 
     def test_pcs_manifests_resolve_with_the_regional_stack_replacements(
         self, handler_module

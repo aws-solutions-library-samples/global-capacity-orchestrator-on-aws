@@ -4,8 +4,10 @@ scaling from zero, a disabled EFA template) copied rather than shared,
 partition merging over the shipped definitions, every validation error named
 (unknown keys at every level, types and bounds, Slurm time limits, feature
 names, node-pool/accelerator coherence, exactly one default partition,
-operator-owned `slurm_conf`/`slurmdbd_conf` keys, the external accounting
-database contract, cron schedules), the deployment-wide coherence checks
+`slurm_conf`/`slurmdbd_conf` keys compared case-insensitively as Slurm reads
+them (operator-owned keys, GCO's spelling of its defaults, two spellings of one
+key), the external accounting database contract, cron schedules), the
+deployment-wide coherence checks
 (autoscaling needs `cluster_observability` and metrics, `storage.scratch: fsx`
 needs FSx, partitions must fit the `gco-jobs` quota per container and at
 `max_nodes`), the derived views, the chart values the regional stack hands the
@@ -367,6 +369,87 @@ class TestConfMaps:
     def test_operator_owned_slurmdbd_conf_keys_are_rejected(self, key: str) -> None:
         with pytest.raises(sc.SlurmConfigError, match=r"slurmdbd_conf\." + key + " is managed"):
             _validate(_on(slurmdbd_conf={key: "x"}))
+
+    @pytest.mark.parametrize(
+        ("block", "key", "owned"),
+        [
+            ("slurm_conf", "slurmctldhost", "SlurmctldHost"),
+            ("slurm_conf", "PARTITIONNAME", "PartitionName"),
+            ("slurm_conf", "Authtype", "AuthType"),
+            ("slurmdbd_conf", "storagehost", "StorageHost"),
+            ("slurmdbd_conf", "STORAGEPASS", "StoragePass"),
+            ("slurmdbd_conf", "dbdHost", "DbdHost"),
+        ],
+    )
+    def test_operator_owned_keys_are_refused_in_any_letter_case(
+        self, block: str, key: str, owned: str
+    ) -> None:
+        """Slurm reads parameter names case-insensitively and takes the last line
+        of a parameter, and the chart writes these lines after the operator's
+        own: ``storagehost`` would replace the operator's ``StorageHost``."""
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(
+                f"helm.slurm.{block}.{key} is managed by the slurm-operator and cannot be "
+                f"overridden: Slurm reads parameter names case-insensitively, so it sets {owned}"
+            ),
+        ):
+            _validate(_on(**{block: {key: "x"}}))
+
+    @pytest.mark.parametrize(
+        ("block", "keys"),
+        [
+            ("slurm_conf", ("MaxJobCount", "maxjobcount")),
+            ("slurm_conf", ("DebugFlags", "DEBUGFLAGS")),
+            ("slurmdbd_conf", ("CommitDelay", "commitdelay")),
+        ],
+    )
+    def test_two_spellings_of_one_key_are_refused(self, block: str, keys: tuple[str, str]) -> None:
+        """Both would be written, and the one the chart writes last would win."""
+        first, second = keys
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(f"helm.slurm.{block} sets both {first} and {second}:"),
+        ):
+            _validate(_on(**{block: {first: "1", second: "2"}}))
+
+    @pytest.mark.parametrize(
+        ("key", "default"),
+        [
+            ("selecttype", "SelectType"),
+            ("MINJOBAGE", "MinJobAge"),
+            ("Accountingstoreflags", "AccountingStoreFlags"),
+            # A GPU key is refused even on a cluster without GPU partitions.
+            ("grestypes", "GresTypes"),
+        ],
+    )
+    def test_gco_default_slurm_conf_keys_must_keep_gcos_spelling(
+        self, key: str, default: str
+    ) -> None:
+        """Another spelling would be a second line next to GCO's default, so which
+        value Slurm used would depend on how the chart orders the two."""
+        with pytest.raises(
+            sc.SlurmConfigError,
+            match=re.escape(f"helm.slurm.slurm_conf.{key} must be written {default}:"),
+        ):
+            _validate(_on(slurm_conf={key: "x"}, partitions={"gpu": {"enabled": False}}))
+
+    def test_only_the_same_name_in_the_same_file_is_refused(self) -> None:
+        """``AuthAltParameters`` is the operator's in slurmdbd.conf only, GCO's own
+        spelling of a default replaces it, and ``PurgeJobScriptAfter`` is not
+        ``PurgeJobAfter``."""
+        config = _validate(
+            _on(
+                slurm_conf={"AuthAltParameters": "disable_token_creation", "MinJobAge": 30},
+                slurmdbd_conf={"PurgeJobScriptAfter": "6month"},
+            )
+        )
+        assert config["slurm_conf"] == {
+            "AuthAltParameters": ["disable_token_creation"],
+            "MinJobAge": ["30"],
+        }
+        assert config["slurmdbd_conf"]["PurgeJobScriptAfter"] == ["6month"]
+        assert config["slurmdbd_conf"]["PurgeJobAfter"] == ["12month"]
 
     def test_slurmdbd_conf_is_accepted(self) -> None:
         config = _validate(_on(slurmdbd_conf={"PurgeJobAfter": "90days", "CommitDelay": 1}))
