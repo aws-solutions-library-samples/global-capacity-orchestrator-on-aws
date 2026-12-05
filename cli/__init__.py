@@ -22,7 +22,7 @@ Usage:
 try:
     from gco._version import __version__
 except ImportError:
-    __version__ = "9.6.3"
+    __version__ = "9.7.0"
 
 from .analytics_user_mgmt import (
     authenticate_with_password,
