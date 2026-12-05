@@ -1,17 +1,17 @@
 """
 Extended tests for gco/services/health_monitor.HealthMonitor. Internals the
-base suite doesn't reach — `_get_pod_counts` (active Jobs vs pending pods
-across namespaces) and `_calculate_pending_requested_resources` summing CPU /
-memory / GPU requests from pending pods, and that a failed node or pod list
-fails the whole reading (`ClusterReadError`) instead of reading as zero. Plus
-CPU / memory / GPU edge cases and node metrics caching.
+base suite doesn't reach — the pod totals of a reading (`_PodTotals`: active
+Jobs vs pending pods across namespaces, and the CPU / memory / GPU requests of
+pending pods summed), and that a failed node or pod list fails the whole
+reading (`ClusterReadError`) instead of reading as zero. Plus CPU / memory /
+GPU edge cases and node metrics caching.
 
-Covers the internals that test_health_monitor.py doesn't reach:
-_get_pod_counts (active Jobs vs pending pods across namespaces),
-_calculate_pending_requested_resources which sums CPU/memory/GPU
-requests from pending pods, and that a failed node or pod list fails the
-whole reading (ClusterReadError) instead of reading as zero. Uses the same shared kubernetes-config
-mocking pattern as the base health monitor suite.
+Covers the internals that test_health_monitor.py doesn't reach: the pod
+totals a reading keeps (active Jobs vs pending pods across namespaces, and
+the CPU/memory/GPU requests of pending pods), and that a failed node or pod
+list fails the whole reading (ClusterReadError) instead of reading as zero.
+Uses the same shared kubernetes-config mocking pattern as the base health
+monitor suite, and its helpers for a reading's figures.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -22,6 +22,12 @@ from kubernetes import config as k8s_config
 
 from gco.models import RequestedResources, ResourceThresholds, ResourceUtilization
 from gco.services.health_monitor import ClusterReadError, HealthMonitor
+from tests.test_health_monitor import (
+    _allocatable_memory,
+    _pod_counts,
+    _pod_totals,
+    _utilization,
+)
 
 
 @pytest.fixture
@@ -51,7 +57,7 @@ def health_monitor(mock_k8s_config, thresholds):
 
 
 class TestPodCountsMethod:
-    """Tests for _get_pod_counts method."""
+    """The active Jobs and pending pods a reading counts."""
 
     def test_get_pod_counts_success(self, health_monitor):
         """Active Jobs in the job namespaces, and pending pods outside kube-system."""
@@ -68,7 +74,7 @@ class TestPodCountsMethod:
         mock_pod3.metadata.namespace = "kube-system"
         mock_pod3.status.phase = "Running"
 
-        active, pending = health_monitor._get_pod_counts([mock_pod1, mock_pod2, mock_pod3])
+        active, pending = _pod_counts(health_monitor, [mock_pod1, mock_pod2, mock_pod3])
 
         assert active == 1
         assert pending == 1
@@ -84,7 +90,7 @@ class TestPodCountsMethod:
 
 
 class TestPendingResourcesMethod:
-    """Tests for _calculate_pending_requested_resources method."""
+    """What the pending pods of a reading request."""
 
     @pytest.mark.asyncio
     async def test_calculate_pending_resources_success(self, health_monitor):
@@ -102,11 +108,7 @@ class TestPendingResourcesMethod:
         }
         mock_pod.spec.containers = [mock_container]
 
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
-
-        result = health_monitor._calculate_pending_requested_resources(
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items
-        )
+        result = _pod_totals(health_monitor, [mock_pod]).pending_requested()
 
         assert result.cpu_vcpus == 0.5
         assert result.memory_gb == 1.0
@@ -127,11 +129,7 @@ class TestPendingResourcesMethod:
         }
         mock_pod.spec.containers = [mock_container]
 
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
-
-        result = health_monitor._calculate_pending_requested_resources(
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items
-        )
+        result = _pod_totals(health_monitor, [mock_pod]).pending_requested()
 
         assert result.cpu_vcpus == 1.0
 
@@ -150,11 +148,7 @@ class TestPendingResourcesMethod:
         }
         mock_pod.spec.containers = [mock_container]
 
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
-
-        result = health_monitor._calculate_pending_requested_resources(
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items
-        )
+        result = _pod_totals(health_monitor, [mock_pod]).pending_requested()
 
         assert result.cpu_vcpus == 2.0
 
@@ -170,11 +164,7 @@ class TestPendingResourcesMethod:
         mock_container.resources.requests = {"cpu": "1000m", "memory": "2Gi"}
         mock_pod.spec.containers = [mock_container]
 
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
-
-        result = health_monitor._calculate_pending_requested_resources(
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items
-        )
+        result = _pod_totals(health_monitor, [mock_pod]).pending_requested()
 
         assert result.cpu_vcpus == 0.0
         assert result.memory_gb == 0.0
@@ -191,11 +181,7 @@ class TestPendingResourcesMethod:
         mock_container.resources.requests = {"cpu": "1000m", "memory": "2Gi"}
         mock_pod.spec.containers = [mock_container]
 
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
-
-        result = health_monitor._calculate_pending_requested_resources(
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items
-        )
+        result = _pod_totals(health_monitor, [mock_pod]).pending_requested()
 
         assert result.cpu_vcpus == 0.0
         assert result.memory_gb == 0.0
@@ -292,7 +278,7 @@ class TestAllViolationsMessage:
 
 
 class TestGpuUtilization:
-    """Tests for _calculate_gpu_utilization method."""
+    """The GPU utilization of a reading."""
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_success(self, health_monitor):
@@ -300,7 +286,6 @@ class TestGpuUtilization:
         # Mock nodes with GPU capacity
         mock_node = MagicMock()
         mock_node.status.allocatable = {"nvidia.com/gpu": "4"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         # Mock running pods with GPU requests
         mock_pod = MagicMock()
@@ -309,28 +294,18 @@ class TestGpuUtilization:
         mock_container.resources = MagicMock()
         mock_container.resources.requests = {"nvidia.com/gpu": "2"}
         mock_pod.spec.containers = [mock_container]
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [mock_pod]
 
-        result = health_monitor._calculate_gpu_utilization(
-            health_monitor.core_v1.list_node.return_value.items,
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items,
-        )
-        assert result == 50.0  # 2/4 = 50%
+        utilization = await _utilization(health_monitor, {"items": []}, [mock_node], [mock_pod])
+        assert utilization.gpu == 50.0  # 2/4 = 50%
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_no_gpus(self, health_monitor):
         """Test GPU utilization when no GPUs available."""
         mock_node = MagicMock()
         mock_node.status.allocatable = {"nvidia.com/gpu": "0"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = []
-
-        result = health_monitor._calculate_gpu_utilization(
-            health_monitor.core_v1.list_node.return_value.items,
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items,
-        )
-        assert result == 0.0
+        utilization = await _utilization(health_monitor, {"items": []}, [mock_node], [])
+        assert utilization.gpu == 0.0
 
     @pytest.mark.asyncio
     async def test_calculate_gpu_utilization_error(self, health_monitor):
@@ -406,17 +381,16 @@ class TestNodeMetricsCacheAge:
 
 
 class TestUtilizationQuantities:
-    def test_microcore_usage_is_summed_unrounded(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_microcore_usage_is_summed_unrounded(self, health_monitor):
         node = MagicMock()
         node.metadata.name = "node-1"
         node.status.allocatable = {"cpu": 4}
-        health_monitor.core_v1.list_node.return_value.items = [node]
         # 2507348u is 2.507348 cores of 4: 62.6837 %, not the 63 % that
         # rounding each node's usage up to whole millicores would report.
-        metrics = {"items": [{"usage": {"cpu": "2507348u"}}]}
-        assert health_monitor._calculate_cpu_utilization(
-            metrics, health_monitor.core_v1.list_node.return_value.items
-        ) == pytest.approx(62.6837)
+        metrics = {"items": [{"usage": {"cpu": "2507348u", "memory": "0"}}]}
+        utilization = await _utilization(health_monitor, metrics, [node])
+        assert utilization.cpu == pytest.approx(62.6837)
 
     @pytest.mark.asyncio
     async def test_pending_requests_take_numeric_quantities(self, health_monitor):
@@ -426,11 +400,8 @@ class TestUtilizationQuantities:
         container = MagicMock()
         container.resources.requests = {"cpu": 0.5, "memory": 1073741824, "nvidia.com/gpu": 1}
         pod.spec.containers = [container]
-        health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items = [pod]
 
-        requested = health_monitor._calculate_pending_requested_resources(
-            health_monitor.core_v1.list_pod_for_all_namespaces.return_value.items
-        )
+        requested = _pod_totals(health_monitor, [pod]).pending_requested()
 
         assert (requested.cpu_vcpus, requested.memory_gb, requested.gpus) == (0.5, 1.0, 1)
 
@@ -438,101 +409,96 @@ class TestUtilizationQuantities:
 class TestCpuUtilizationEdgeCases:
     """Tests for CPU utilization calculation edge cases."""
 
-    def test_calculate_cpu_with_millicores_capacity(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_with_millicores_capacity(self, health_monitor):
         """Test CPU calculation with millicores capacity."""
         mock_node = MagicMock()
         mock_node.metadata.name = "node1"
         mock_node.status.allocatable = {"cpu": "4000m"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         node_metrics = {
             "items": [
                 {
                     "metadata": {"name": "node1"},
-                    "usage": {"cpu": "2000m"},
+                    "usage": {"cpu": "2000m", "memory": "0"},
                 }
             ]
         }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 50.0  # 2000/4000 = 50%
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 50.0  # 2000/4000 = 50%
 
-    def test_calculate_cpu_with_microcores_usage(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_with_microcores_usage(self, health_monitor):
         """Test CPU calculation with microcores usage."""
         mock_node = MagicMock()
         mock_node.metadata.name = "node1"
         mock_node.status.allocatable = {"cpu": "4"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         node_metrics = {
             "items": [
                 {
                     "metadata": {"name": "node1"},
-                    "usage": {"cpu": "2000000u"},  # 2000 millicores in microcores
+                    # 2000 millicores in microcores
+                    "usage": {"cpu": "2000000u", "memory": "0"},
                 }
             ]
         }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 50.0  # 2000/4000 = 50%
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 50.0  # 2000/4000 = 50%
 
-    def test_calculate_cpu_with_whole_cores_usage(self, health_monitor):
+    @pytest.mark.asyncio
+    async def test_calculate_cpu_with_whole_cores_usage(self, health_monitor):
         """Test CPU calculation with whole cores usage."""
         mock_node = MagicMock()
         mock_node.metadata.name = "node1"
         mock_node.status.allocatable = {"cpu": "4"}
-        health_monitor.core_v1.list_node.return_value.items = [mock_node]
 
         node_metrics = {
             "items": [
                 {
                     "metadata": {"name": "node1"},
-                    "usage": {"cpu": "2"},  # 2 whole cores
+                    "usage": {"cpu": "2", "memory": "0"},  # 2 whole cores
                 }
             ]
         }
 
-        result = health_monitor._calculate_cpu_utilization(
-            node_metrics, health_monitor.core_v1.list_node.return_value.items
-        )
-        assert result == 50.0  # 2000/4000 = 50%
+        utilization = await _utilization(health_monitor, node_metrics, [mock_node])
+        assert utilization.cpu == 50.0  # 2000/4000 = 50%
 
 
 class TestMemoryParsing:
-    """Tests for memory string parsing."""
+    """A node's allocatable memory, in any unit, counts in bytes."""
 
     def test_parse_memory_terabytes(self, health_monitor):
         """Test parsing terabyte memory strings."""
-        result = health_monitor._parse_memory_string("1Ti")
+        result = _allocatable_memory("1Ti")
         assert result == 1024 * 1024 * 1024 * 1024
 
     def test_parse_memory_decimal_kilobytes(self, health_monitor):
         """Test parsing decimal kilobyte memory strings."""
-        result = health_monitor._parse_memory_string("1000k")
+        result = _allocatable_memory("1000k")
         assert result == 1000 * 1000
 
     def test_parse_memory_decimal_megabytes(self, health_monitor):
         """Test parsing decimal megabyte memory strings."""
-        result = health_monitor._parse_memory_string("1000M")
+        result = _allocatable_memory("1000M")
         assert result == 1000 * 1000 * 1000
 
     def test_parse_memory_decimal_gigabytes(self, health_monitor):
         """Test parsing decimal gigabyte memory strings."""
-        result = health_monitor._parse_memory_string("1G")
+        result = _allocatable_memory("1G")
         assert result == 1000 * 1000 * 1000
 
     def test_parse_memory_empty_string(self, health_monitor):
         """Test parsing empty memory string."""
-        result = health_monitor._parse_memory_string("")
+        result = _allocatable_memory("")
         assert result == 0
 
     def test_parse_memory_bytes_only(self, health_monitor):
         """Test parsing bytes-only memory string."""
-        result = health_monitor._parse_memory_string("1024")
+        result = _allocatable_memory("1024")
         assert result == 1024
 
 

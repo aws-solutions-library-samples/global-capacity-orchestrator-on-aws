@@ -77,6 +77,9 @@ def list_pages(
     ``metadata.resource_version`` is the list's, for a watch that follows it.
     A continue token that expired before its page was read fails that call
     (410 Gone); the caller lists again from the start.
+
+    The generator lets go of each page before it asks for the next one, so a
+    caller that keeps nothing of a page past its turn holds one page at a time.
     """
     page_size = LIST_PAGE_SIZE if limit is None else limit
     token: str | None = None
@@ -87,6 +90,9 @@ def list_pages(
             page = list_call(**kwargs, limit=page_size)
         yield page
         following = getattr(getattr(page, "metadata", None), "_continue", None)
+        # Otherwise this frame would still hold the page while the next one is
+        # read and decoded: two pages in memory instead of one.
+        del page
         if not isinstance(following, str) or not following:
             return
         token = following

@@ -953,6 +953,7 @@ nodes report while a device plugin restarts. A value above 100% is compared with
 the threshold like any other. Active jobs are the Jobs in the job namespaces
 (`allowed_namespaces`) with at least one pending or running pod.
 Each reading lists the nodes and the pods that have not finished (phase neither `Succeeded` nor `Failed`), 500 at a time; no figure counts a finished pod.
+Between pages it keeps only running totals and the UID of each active Job, so a reading holds one page of nodes or pods at a time, however large the cluster.
 
 If a read fails (metrics-server, or any page of the node list or the pod list), the health
 monitor keeps judging the last complete reading for up to 60 seconds and says so

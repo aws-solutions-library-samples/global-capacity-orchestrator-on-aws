@@ -26,7 +26,8 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -87,6 +88,10 @@ UNFINISHED_PODS_FIELD_SELECTOR = "status.phase!=Succeeded,status.phase!=Failed"
 #: the cluster is reported unhealthy, naming the failed read.
 LAST_GOOD_READING_MAX_AGE_SECONDS = 60.0
 
+#: The read a reading fails as when a node, a pod or a metrics-server item
+#: cannot be counted.
+_RESOURCES_READ = "reading node and pod resources"
+
 #: One complete reading: (utilization, active_jobs, pending_pods, pending_requested).
 ClusterReading = tuple[ResourceUtilization, int, int, RequestedResources]
 
@@ -110,9 +115,15 @@ class ClusterReadError(RuntimeError):
 
 
 async def _read[T](what: str, read: Awaitable[T]) -> T:
-    """Await ``read``, turning any failure into a :class:`ClusterReadError` named ``what``."""
+    """Await ``read``, turning any failure into a :class:`ClusterReadError` named ``what``.
+
+    A :class:`ClusterReadError` that ``read`` raises already names its read
+    (an object of a list that cannot be counted) and passes through as it is.
+    """
     try:
         return await read
+    except ClusterReadError:
+        raise
     except Exception as exc:
         raise ClusterReadError(what, exc) from exc
 
@@ -124,10 +135,136 @@ def _job_namespaces_from_env() -> frozenset[str]:
 
 
 def _gpu_percent(allocatable: int, requested: int) -> float:
-    """``requested`` GPUs as a percentage of ``allocatable`` ones; ``0.0`` when there are none."""
+    """``requested`` GPUs as a percentage of ``allocatable`` ones; ``0.0`` when there are none.
+
+    Can exceed 100, for example while a device plugin restarts and nodes
+    briefly report fewer allocatable GPUs than running pods hold.
+    """
     if allocatable > 0:
         return (requested / allocatable) * 100
     return 0.0
+
+
+def _usage_percent(usage: float, allocatable: float) -> float:
+    """``usage`` as a percentage of ``allocatable``; ``0.0`` when nothing is allocatable.
+
+    Can exceed 100: the usage metrics-server reports includes the
+    system-reserved share that allocatable leaves out.
+    """
+    if allocatable > 0:
+        return (usage / allocatable) * 100
+    return 0.0
+
+
+def _cpu_usage_millicores(node_metrics: dict[str, Any]) -> float:
+    """The CPU the nodes use, in millicores, from metrics-server's node metrics."""
+    total = 0.0
+    for item in node_metrics.get("items", []):
+        # Exact, unrounded: metrics-server reports usage in nano- or
+        # microcores, and rounding each node up would bias the sum.
+        total += float(parse_quantity(item["usage"]["cpu"]) * 1000)
+    return total
+
+
+def _memory_usage_bytes(node_metrics: dict[str, Any]) -> int:
+    """The memory the nodes use, in bytes, from metrics-server's node metrics."""
+    total = 0
+    for item in node_metrics.get("items", []):
+        total += parse_memory_bytes(item["usage"]["memory"])
+    return total
+
+
+def _container_requests(pod_spec: Any) -> Iterator[Any]:
+    """The resource requests of each container of a pod that sets any."""
+    for container in pod_spec.containers:
+        if container.resources and container.resources.requests:
+            yield container.resources.requests
+
+
+@dataclass
+class _NodeTotals:
+    """What a reading keeps of the node list: the nodes' allocatable CPU, memory and GPUs."""
+
+    cpu_millicores: float = 0.0
+    memory_bytes: int = 0
+    gpus: int = 0
+
+    def add(self, node: Any) -> None:
+        """Add one node's allocatable resources."""
+        allocatable = present(node.status, "node.status").allocatable or {}
+        self.cpu_millicores += parse_cpu_millicores(allocatable.get("cpu"))
+        self.memory_bytes += parse_memory_bytes(allocatable.get("memory", "0"))
+        self.gpus += parse_gpu_count(allocatable.get("nvidia.com/gpu"))
+
+
+@dataclass
+class _PodTotals:
+    """What a reading keeps of the list of unfinished pods.
+
+    ``running_gpus`` are the GPUs that running pods request, in any namespace.
+    The pending totals leave the system namespaces out: ``pending_pods``
+    counts the pending pods, and the ``pending_*`` resources add up what they
+    request. ``active_job_uids`` holds the Jobs in the job namespaces
+    (``ALLOWED_NAMESPACES``) that own at least one pending or running pod, so
+    :attr:`active_jobs` counts Jobs, not pods, which is what a Job's own
+    ``status.active`` tracks.
+    """
+
+    job_namespaces: frozenset[str]
+    running_gpus: int = 0
+    pending_pods: int = 0
+    pending_cpu_millicores: float = 0.0
+    pending_memory_bytes: int = 0
+    pending_gpus: int = 0
+    active_job_uids: set[str] = field(default_factory=set)
+
+    def add(self, pod: Any) -> None:
+        """Add one pod to the totals its phase and namespace put it in."""
+        status = present(pod.status, "pod.status")
+        metadata = present(pod.metadata, "pod.metadata")
+        phase = status.phase
+        if phase == "Running":
+            for requests in _container_requests(present(pod.spec, "pod.spec")):
+                self.running_gpus += parse_gpu_count(requests.get("nvidia.com/gpu"))
+        if metadata.namespace in _SYSTEM_NAMESPACES:
+            return
+        if phase == "Pending":
+            self.pending_pods += 1
+            for requests in _container_requests(present(pod.spec, "pod.spec")):
+                self.pending_cpu_millicores += parse_cpu_millicores(requests.get("cpu"))
+                self.pending_memory_bytes += parse_memory_bytes(requests.get("memory", "0"))
+                self.pending_gpus += parse_gpu_count(requests.get("nvidia.com/gpu"))
+        if phase in ("Pending", "Running") and metadata.namespace in self.job_namespaces:
+            for owner in metadata.owner_references or []:
+                if owner.kind == "Job":
+                    self.active_job_uids.add(owner.uid)
+
+    @property
+    def active_jobs(self) -> int:
+        """The number of Jobs with a pending or running pod in the job namespaces."""
+        return len(self.active_job_uids)
+
+    def pending_requested(self) -> RequestedResources:
+        """What the pending pods request, in vCPUs, GB of memory and GPUs."""
+        return RequestedResources(
+            cpu_vcpus=self.pending_cpu_millicores / 1000,
+            memory_gb=self.pending_memory_bytes / (1024 * 1024 * 1024),
+            gpus=self.pending_gpus,
+        )
+
+
+def _add_each(add: Callable[[Any], None], objects: Iterable[Any]) -> None:
+    """Pass each object of one page to ``add``.
+
+    An object ``add`` cannot count (a field the API server always sets is
+    missing, or a quantity does not parse) fails the reading, named
+    :data:`_RESOURCES_READ`.
+    """
+    for obj in objects:
+        try:
+            add(obj)
+        except Exception as exc:
+            raise ClusterReadError(_RESOURCES_READ, exc) from exc
 
 
 class HealthMonitor:
@@ -290,26 +427,35 @@ class HealthMonitor:
 
         One metrics-server read (cached for ``_cache_duration`` seconds), one
         list of the nodes, and one list of the pods that have not finished
-        (:data:`UNFINISHED_PODS_FIELD_SELECTOR`), each list read a page at a
-        time; every figure is computed from those.
+        (:data:`UNFINISHED_PODS_FIELD_SELECTOR`). Each list is read a page at a
+        time, and each page is reduced to running totals (:class:`_NodeTotals`,
+        :class:`_PodTotals`) before the next page is read, so a reading holds
+        one page of nodes or pods, never a whole list. Every figure is computed
+        from those totals and the node metrics.
         Returns ``(utilization, active_jobs, pending_pods, pending_requested)``.
 
         Raises:
             ClusterReadError: naming the read that failed. A failed read, or
                 any failed page of a list, is never turned into zeros or into
                 figures from part of a list, either of which would look like
-                an idle, healthy cluster.
+                an idle, healthy cluster. A node, pod or node-metrics item that
+                cannot be counted fails the reading as
+                ``reading node and pod resources``.
         """
         node_metrics = await _read(
             "reading node metrics from metrics-server", self._get_node_metrics()
         )
-        nodes = await _read(
-            "listing nodes", asyncio.to_thread(self._list_every, self.core_v1.list_node)
+        nodes = _NodeTotals()
+        await _read(
+            "listing nodes",
+            asyncio.to_thread(self._add_every_page, nodes.add, self.core_v1.list_node),
         )
-        pods = await _read(
+        pods = _PodTotals(self.job_namespaces)
+        await _read(
             "listing pods",
             asyncio.to_thread(
-                self._list_every,
+                self._add_every_page,
+                pods.add,
                 self.core_v1.list_pod_for_all_namespaces,
                 field_selector=UNFINISHED_PODS_FIELD_SELECTOR,
             ),
@@ -317,18 +463,17 @@ class HealthMonitor:
         try:
             # The counts travel with the percentage: it reads 0.0 both for a
             # cluster without GPU nodes and for idle GPUs.
-            gpu_allocatable, gpu_requested = self._gpu_counts(nodes, pods)
             resource_utilization = ResourceUtilization(
-                cpu=self._calculate_cpu_utilization(node_metrics, nodes),
-                memory=self._calculate_memory_utilization(node_metrics, nodes),
-                gpu=_gpu_percent(gpu_allocatable, gpu_requested),
-                gpu_allocatable=gpu_allocatable,
-                gpu_requested=gpu_requested,
+                cpu=_usage_percent(_cpu_usage_millicores(node_metrics), nodes.cpu_millicores),
+                memory=_usage_percent(_memory_usage_bytes(node_metrics), nodes.memory_bytes),
+                gpu=_gpu_percent(nodes.gpus, pods.running_gpus),
+                gpu_allocatable=nodes.gpus,
+                gpu_requested=pods.running_gpus,
             )
-            active_jobs, pending_pods = self._get_pod_counts(pods)
-            pending_requested = self._calculate_pending_requested_resources(pods)
+            pending_requested = pods.pending_requested()
         except Exception as exc:
-            raise ClusterReadError("reading node and pod resources", exc) from exc
+            raise ClusterReadError(_RESOURCES_READ, exc) from exc
+        active_jobs, pending_pods = pods.active_jobs, pods.pending_pods
 
         logger.info(
             f"Cluster metrics - CPU: {resource_utilization.cpu:.1f}%, "
@@ -339,19 +484,23 @@ class HealthMonitor:
         )
         return resource_utilization, active_jobs, pending_pods, pending_requested
 
-    def _list_every(self, list_call: Callable[..., Any], **kwargs: Any) -> list[Any]:
-        """Every object a typed list call returns, read a page at a time.
+    def _add_every_page(
+        self, add: Callable[[Any], None], list_call: Callable[..., Any], **kwargs: Any
+    ) -> None:
+        """Pass every object a typed list call returns to ``add``, a page at a time.
 
         :func:`gco.k8s_objects.list_pages` asks for 500 objects a page and
-        follows each page's continue token, so no single response holds the
-        whole list. A page that fails raises out of this call, so the list
-        fails as a whole and no figure is computed from the pages before it.
+        follows each page's continue token. Each page is added to the
+        reading's totals and let go before the next one is read, so the
+        reading holds one page of decoded objects however many the cluster
+        has. A page that fails raises out of this call, so the list fails as a
+        whole and no figure is reported from the pages before it.
         """
-        return [
-            item
-            for page in list_pages(list_call, _request_timeout=self._k8s_timeout, **kwargs)
-            for item in page.items
-        ]
+        for page in list_pages(list_call, _request_timeout=self._k8s_timeout, **kwargs):
+            _add_each(add, page.items)
+            # The loop variable would otherwise hold this page while
+            # list_pages reads the next one.
+            del page
 
     async def _get_node_metrics(self) -> dict[str, Any]:
         """Get node metrics from Kubernetes metrics server"""
@@ -393,129 +542,6 @@ class HealthMonitor:
             self._last_metrics_time = None
             # Re-raise so the reading fails and the health status says why.
             raise
-
-    def _calculate_cpu_utilization(self, node_metrics: dict[str, Any], nodes: list[Any]) -> float:
-        """Cluster-wide CPU usage as a percentage of allocatable CPU.
-
-        Can exceed 100: usage includes system-reserved CPU that allocatable
-        leaves out. ``0.0`` when there are no nodes.
-        """
-        total_cpu_capacity = 0.0
-        for node in nodes:
-            allocatable = present(node.status, "node.status").allocatable or {}
-            total_cpu_capacity += parse_cpu_millicores(allocatable.get("cpu"))
-
-        total_cpu_usage = 0.0
-        for item in node_metrics.get("items", []):
-            # Exact, unrounded: metrics-server reports usage in nano- or
-            # microcores, and rounding each node up would bias the sum.
-            total_cpu_usage += float(parse_quantity(item["usage"]["cpu"]) * 1000)
-
-        if total_cpu_capacity > 0:
-            return (total_cpu_usage / total_cpu_capacity) * 100
-        return 0.0
-
-    def _calculate_memory_utilization(
-        self, node_metrics: dict[str, Any], nodes: list[Any]
-    ) -> float:
-        """Cluster-wide memory usage as a percentage of allocatable memory.
-
-        Can exceed 100 for the same reason as CPU. ``0.0`` when there are no nodes.
-        """
-        total_memory_capacity = 0
-        for node in nodes:
-            allocatable = present(node.status, "node.status").allocatable or {}
-            total_memory_capacity += self._parse_memory_string(allocatable.get("memory", "0"))
-
-        total_memory_usage = 0
-        for item in node_metrics.get("items", []):
-            total_memory_usage += self._parse_memory_string(item["usage"]["memory"])
-
-        if total_memory_capacity > 0:
-            return (total_memory_usage / total_memory_capacity) * 100
-        return 0.0
-
-    def _parse_memory_string(self, memory_str: object) -> int:
-        """A memory quantity in bytes (any form the API server accepts); empty is 0."""
-        return parse_memory_bytes(memory_str)
-
-    def _gpu_counts(self, nodes: list[Any], pods: list[Any]) -> tuple[int, int]:
-        """``(allocatable, requested)``: GPUs the nodes offer and GPUs running pods request."""
-        total_gpu_capacity = 0
-        for node in nodes:
-            allocatable = present(node.status, "node.status").allocatable or {}
-            total_gpu_capacity += parse_gpu_count(allocatable.get("nvidia.com/gpu"))
-
-        total_gpu_requested = 0
-        for pod in pods:
-            if present(pod.status, "pod.status").phase == "Running":
-                for container in present(pod.spec, "pod.spec").containers:
-                    if container.resources and container.resources.requests:
-                        total_gpu_requested += parse_gpu_count(
-                            container.resources.requests.get("nvidia.com/gpu")
-                        )
-
-        return total_gpu_capacity, total_gpu_requested
-
-    def _calculate_gpu_utilization(self, nodes: list[Any], pods: list[Any]) -> float:
-        """GPUs requested by running pods as a percentage of allocatable GPUs.
-
-        Can exceed 100, for example while a device plugin restarts and nodes
-        briefly report fewer allocatable GPUs than running pods hold. ``0.0``
-        when no node has GPUs; :meth:`_gpu_counts` tells that apart from idle GPUs.
-        """
-        return _gpu_percent(*self._gpu_counts(nodes, pods))
-
-    def _get_pod_counts(self, pods: list[Any]) -> tuple[int, int]:
-        """``(active_jobs, pending_pods)`` from one pod list.
-
-        ``active_jobs`` counts Jobs, not pods: the distinct Jobs in the job
-        namespaces (``ALLOWED_NAMESPACES``) that own at least one pending or
-        running pod, which is what a Job's own ``status.active`` tracks.
-        ``pending_pods`` counts every pending pod outside the system
-        namespaces.
-        """
-        active_job_uids: set[str] = set()
-        pending_pods = 0
-
-        for pod in pods:
-            metadata = present(pod.metadata, "pod.metadata")
-            if metadata.namespace in _SYSTEM_NAMESPACES:
-                continue
-            phase = present(pod.status, "pod.status").phase
-            if phase == "Pending":
-                pending_pods += 1
-            if phase in ("Pending", "Running") and metadata.namespace in self.job_namespaces:
-                for owner in metadata.owner_references or []:
-                    if owner.kind == "Job":
-                        active_job_uids.add(owner.uid)
-
-        return len(active_job_uids), pending_pods
-
-    def _calculate_pending_requested_resources(self, pods: list[Any]) -> RequestedResources:
-        """Total resources requested by pending pods outside the system namespaces."""
-        total_cpu_millicores = 0.0
-        total_memory_bytes = 0
-        total_gpus = 0
-
-        for pod in pods:
-            if present(pod.metadata, "pod.metadata").namespace in _SYSTEM_NAMESPACES:
-                continue
-            # Only count pending pods
-            if present(pod.status, "pod.status").phase != "Pending":
-                continue
-            for container in present(pod.spec, "pod.spec").containers:
-                if container.resources and container.resources.requests:
-                    requests = container.resources.requests
-                    total_cpu_millicores += parse_cpu_millicores(requests.get("cpu"))
-                    total_memory_bytes += self._parse_memory_string(requests.get("memory", "0"))
-                    total_gpus += parse_gpu_count(requests.get("nvidia.com/gpu"))
-
-        # Convert to vCPUs and GB
-        cpu_vcpus = total_cpu_millicores / 1000
-        memory_gb = total_memory_bytes / (1024 * 1024 * 1024)
-
-        return RequestedResources(cpu_vcpus=cpu_vcpus, memory_gb=memory_gb, gpus=total_gpus)
 
     async def get_health_status(self) -> HealthStatus:
         """Get current health status of the cluster.

@@ -9,8 +9,9 @@ services' generic `except Exception` handlers keep catching it, `list_pages`
 reads a typed list call a page at a time (500 objects a page or the limit
 given, every page with the caller's arguments, following each continue token,
 ending at a page without one, a missing metadata or a token that is not a
-non-empty string), and the module stays standard-library only (every service
-image copies `gco/` wholesale).
+non-empty string, and letting go of each page before it reads the next, so a
+caller that keeps nothing of a page holds one at a time), and the module stays
+standard-library only (every service image copies `gco/` wholesale).
 
 kubernetes client 37 types ``metadata``, ``spec`` and ``status`` as Optional
 on every model. On an object the API server returns they are never absent, so
@@ -24,8 +25,10 @@ object in a test fails loudly instead of as an ``AttributeError`` later on.
 
 from __future__ import annotations
 
+import gc
 import re
 import sys
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -151,6 +154,30 @@ class TestListPages:
         assert next(pages).items == ["a"]
         with pytest.raises(RuntimeError, match="410 Gone"):
             next(pages)
+
+    def test_a_page_is_let_go_before_the_next_is_read(self) -> None:
+        """A caller that keeps nothing of a page holds one page at a time, not two."""
+
+        class Page:  # a SimpleNamespace cannot be weakly referenced
+            def __init__(self, token: str | None) -> None:
+                self.items = ["a"]
+                self.metadata = SimpleNamespace(_continue=token)
+
+        served: list[weakref.ref[Page]] = []
+        alive_when_asked: list[int] = []
+
+        def list_call(**kwargs: object) -> Page:
+            gc.collect()
+            alive_when_asked.append(sum(ref() is not None for ref in served))
+            page = Page(f"t{len(served) + 1}" if len(served) < 2 else None)
+            served.append(weakref.ref(page))
+            return page
+
+        for page in list_pages(list_call):
+            assert page.items == ["a"]
+            del page
+
+        assert alive_when_asked == [0, 0, 0]
 
 
 def test_module_is_standard_library_only() -> None:

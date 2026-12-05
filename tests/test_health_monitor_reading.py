@@ -3,42 +3,58 @@
 built from wire JSON: a refresh reads metrics-server once and lists nodes and
 pods once each, 500 objects a page with every page counted (a Job whose pods
 span pages counts once), the pod list asking only for pods that have not
-finished (`status.phase!=Succeeded,status.phase!=Failed`), concurrent callers
-share one refresh (and a cancelled caller does not cancel it), a failed read is
-never healthy, nor is a failed page counted as part of a list — the last
-complete reading stands in for up to 60 seconds with a message naming the
-failed read and its age, then the status is unhealthy naming the read —
-utilization above 100% (over-commit) is judged against the thresholds instead
-of failing validation, and `active_jobs` counts distinct Jobs with a pending or
-running pod in the job namespaces (`ALLOWED_NAMESPACES`).
+finished (`status.phase!=Succeeded,status.phase!=Failed`), each page reduced to
+running totals and freed before the next page is read (weak references show no
+earlier page's node or pod alive when a page is asked for), the page-by-page
+figures identical to those computed from the whole lists at once (a Hypothesis
+property over generated clusters with mixed phases, namespaces, owners,
+requests and quantities, refused ones included, and 2,345 typed pods over five
+pages), concurrent callers share one refresh (and a cancelled caller does not
+cancel it), a failed read is never healthy, nor is a failed page counted as
+part of a list, nor a node or pod that cannot be counted — the last complete
+reading stands in for up to 60 seconds with a message naming the failed read
+and its age, then the status is unhealthy naming the read — utilization above
+100% (over-commit) is judged against the thresholds instead of failing
+validation, and `active_jobs` counts distinct Jobs with a pending or running
+pod in the job namespaces (`ALLOWED_NAMESPACES`).
 
 Drives ``HealthMonitor.get_health_status`` with typed node and pod objects
 (``V1Node.from_dict`` / ``V1Pod.from_dict`` from wire JSON) behind mocked API
 clients. Pins that a refresh reads metrics-server once and lists nodes and pods
-once each, a page at a time, that concurrent callers share one refresh, that a
-failed read is never reported as healthy (the last complete reading stands in
-for up to 60 seconds, after which the status is unhealthy and names the failed
-read), that utilization above 100% (over-commit) is a legal reading judged
-against the thresholds instead of a validation error, that a reading carries
-its allocatable and requested GPU counts (no GPU nodes and idle GPUs both read
-0%), and that ``active_jobs`` counts Jobs, not pods, in the job namespaces.
+once each, a page at a time, keeping only totals between pages, that those
+totals give exactly the figures the whole lists give, that concurrent callers
+share one refresh, that a failed read is never reported as healthy (the last
+complete reading stands in for up to 60 seconds, after which the status is
+unhealthy and names the failed read), that utilization above 100% (over-commit)
+is a legal reading judged against the thresholds instead of a validation error,
+that a reading carries its allocatable and requested GPU counts (no GPU nodes
+and idle GPUs both read 0%), and that ``active_jobs`` counts Jobs, not pods, in
+the job namespaces.
 """
 
 from __future__ import annotations
 
 import asyncio
+import gc
+import random
 import time
+import weakref
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from kubernetes import config as k8s_config
 from kubernetes.client.exceptions import ApiException
 from kubernetes.client.models import V1ListMeta, V1Node, V1NodeList, V1Pod, V1PodList
 
-from gco.models import ResourceThresholds
+from gco.job_admission import parse_cpu_millicores, parse_gpu_count, parse_memory_bytes
+from gco.k8s_objects import ObjectShapeError, present
+from gco.k8s_quantity import parse_quantity
+from gco.models import RequestedResources, ResourceThresholds, ResourceUtilization
 from gco.services import health_monitor as hm
 
 
@@ -341,6 +357,525 @@ class TestPagedLists:
         monitor.core_v1.list_pod_for_all_namespaces.assert_not_called()
 
 
+#: The status of a reading whose node, pod or node-metrics item cannot be counted.
+RESOURCES_FAILED = "reading node and pod resources failed"
+
+_SYSTEM_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
+
+
+def _figures_from_whole_lists(
+    node_metrics: dict[str, Any], nodes: list[Any], pods: list[Any], job_namespaces: frozenset[str]
+) -> hm.ClusterReading:
+    """The figures of one reading, computed from the whole node and pod lists at once.
+
+    The computation the health monitor made before it reduced each page to
+    totals, line for line: the reference that the page-by-page reading must
+    match exactly, on every input this accepts and by failing on every input
+    it refuses.
+    """
+    gpu_allocatable = 0
+    for node in nodes:
+        allocatable = present(node.status, "node.status").allocatable or {}
+        gpu_allocatable += parse_gpu_count(allocatable.get("nvidia.com/gpu"))
+    gpu_requested = 0
+    for pod in pods:
+        if present(pod.status, "pod.status").phase == "Running":
+            for container in present(pod.spec, "pod.spec").containers:
+                if container.resources and container.resources.requests:
+                    gpu_requested += parse_gpu_count(
+                        container.resources.requests.get("nvidia.com/gpu")
+                    )
+
+    cpu_capacity = 0.0
+    for node in nodes:
+        allocatable = present(node.status, "node.status").allocatable or {}
+        cpu_capacity += parse_cpu_millicores(allocatable.get("cpu"))
+    cpu_usage = 0.0
+    for item in node_metrics.get("items", []):
+        cpu_usage += float(parse_quantity(item["usage"]["cpu"]) * 1000)
+    cpu = (cpu_usage / cpu_capacity) * 100 if cpu_capacity > 0 else 0.0
+
+    memory_capacity = 0
+    for node in nodes:
+        allocatable = present(node.status, "node.status").allocatable or {}
+        memory_capacity += parse_memory_bytes(allocatable.get("memory", "0"))
+    memory_usage = 0
+    for item in node_metrics.get("items", []):
+        memory_usage += parse_memory_bytes(item["usage"]["memory"])
+    memory = (memory_usage / memory_capacity) * 100 if memory_capacity > 0 else 0.0
+
+    utilization = ResourceUtilization(
+        cpu=cpu,
+        memory=memory,
+        gpu=(gpu_requested / gpu_allocatable) * 100 if gpu_allocatable > 0 else 0.0,
+        gpu_allocatable=gpu_allocatable,
+        gpu_requested=gpu_requested,
+    )
+
+    active_job_uids: set[str] = set()
+    pending_pods = 0
+    for pod in pods:
+        metadata = present(pod.metadata, "pod.metadata")
+        if metadata.namespace in _SYSTEM_NAMESPACES:
+            continue
+        phase = present(pod.status, "pod.status").phase
+        if phase == "Pending":
+            pending_pods += 1
+        if phase in ("Pending", "Running") and metadata.namespace in job_namespaces:
+            for owner in metadata.owner_references or []:
+                if owner.kind == "Job":
+                    active_job_uids.add(owner.uid)
+
+    pending_cpu_millicores = 0.0
+    pending_memory_bytes = 0
+    pending_gpus = 0
+    for pod in pods:
+        if present(pod.metadata, "pod.metadata").namespace in _SYSTEM_NAMESPACES:
+            continue
+        if present(pod.status, "pod.status").phase != "Pending":
+            continue
+        for container in present(pod.spec, "pod.spec").containers:
+            if container.resources and container.resources.requests:
+                requests = container.resources.requests
+                pending_cpu_millicores += parse_cpu_millicores(requests.get("cpu"))
+                pending_memory_bytes += parse_memory_bytes(requests.get("memory", "0"))
+                pending_gpus += parse_gpu_count(requests.get("nvidia.com/gpu"))
+    pending_requested = RequestedResources(
+        cpu_vcpus=pending_cpu_millicores / 1000,
+        memory_gb=pending_memory_bytes / (1024 * 1024 * 1024),
+        gpus=pending_gpus,
+    )
+    return utilization, len(active_job_uids), pending_pods, pending_requested
+
+
+def _outcome(compute: Callable[[], Any]) -> Any:
+    """What ``compute`` returns, or the exception it raises."""
+    try:
+        return compute()
+    except Exception as exc:
+        return exc
+
+
+def _served(pages: list[list[Any]]) -> Callable[..., SimpleNamespace]:
+    """A list call that answers ``pages`` of duck-typed objects in order, with continue tokens."""
+
+    def list_call(**kwargs: Any) -> SimpleNamespace:
+        index = int(kwargs.get("_continue", "0"))
+        following = str(index + 1) if index + 1 < len(pages) else None
+        return SimpleNamespace(items=pages[index], metadata=SimpleNamespace(_continue=following))
+
+    return list_call
+
+
+def _sliced(
+    items: list[Any], kind: type[V1NodeList] | type[V1PodList], calls: list[dict[str, Any]]
+) -> Callable[..., V1NodeList | V1PodList]:
+    """A typed list call that pages ``items`` by the ``limit`` asked for, as the API server does."""
+
+    def list_call(**kwargs: Any) -> V1NodeList | V1PodList:
+        calls.append(kwargs)
+        start = int(kwargs.get("_continue", "0"))
+        end = min(start + kwargs["limit"], len(items))
+        metadata = {"continue": str(end)} if end < len(items) else {}
+        return kind(items=items[start:end], metadata=V1ListMeta.from_dict(metadata))
+
+    return list_call
+
+
+_ZERO_QUANTITIES: tuple[object, ...] = (None, "", "  ")
+_REFUSED_QUANTITIES: dict[str, tuple[object, ...]] = {
+    "cpu": ("lots", "-1", "1x1"),
+    "memory": ("lots", "-1Gi", "1x1"),
+    "nvidia.com/gpu": ("lots", "-1", "0.5"),
+}
+_REQUESTS: dict[str, tuple[object, ...]] = {
+    "cpu": ("1", "2", "250m", "500m", "1500m", "0.5", "1000000000n", "2500000u", 1, 2, 0.5),
+    "memory": ("1Gi", "512Mi", "1.5Gi", "1G", "1000k", "128Ki", "1048576", 1073741824),
+    "nvidia.com/gpu": ("0", "1", "2", "4", "8", 1, 2),
+}
+_ALLOCATABLE: dict[str, tuple[object, ...]] = {
+    "cpu": ("4", "8", "3920m", "95690m", 4),
+    "memory": ("16Gi", "15944904Ki", "64Gi", "1T"),
+    "nvidia.com/gpu": ("0", "1", "4", "8"),
+}
+
+
+@st.composite
+def _clusters(draw: st.DrawFn) -> SimpleNamespace:
+    """Node metrics, pages of nodes and pods, and the job namespaces of a generated cluster.
+
+    Pods come in every phase (finished ones too, as a list that ignored the
+    field selector would return them) and namespace, owned by Jobs that span
+    pages or by other controllers or by nothing; quantities in each form the
+    parsers accept, or read as zero, or (in some examples) refuse; containers
+    without resources or requests; pods without a spec, and now and then an
+    object without its status or metadata or a metrics item without usage.
+    """
+    # Percent of the quantities and objects that are refused or broken: none
+    # in half the examples, so that most are readings, a few, some or many
+    # in the others.
+    broken = draw(st.sampled_from((0, 0, 0, 1, 5, 25)))
+
+    def chance(percent: int) -> bool:
+        return percent > 0 and draw(st.integers(0, 99)) < percent
+
+    def quantity(key: str, accepted: tuple[object, ...]) -> object:
+        if chance(broken):
+            return draw(st.sampled_from(_REFUSED_QUANTITIES[key]))
+        return draw(st.sampled_from(accepted + _ZERO_QUANTITIES))
+
+    def container() -> SimpleNamespace:
+        shape = draw(st.sampled_from(("requests", "requests", "none", "no-requests", "empty")))
+        if shape == "none":
+            return SimpleNamespace(resources=None)
+        if shape == "no-requests":
+            return SimpleNamespace(resources=SimpleNamespace(requests=None))
+        if shape == "empty":
+            return SimpleNamespace(resources=SimpleNamespace(requests={}))
+        requests = {
+            key: quantity(key, accepted) for key, accepted in _REQUESTS.items() if not chance(30)
+        }
+        return SimpleNamespace(resources=SimpleNamespace(requests=requests))
+
+    def pod() -> SimpleNamespace:
+        owners = draw(
+            st.none()
+            | st.lists(
+                st.builds(
+                    SimpleNamespace,
+                    kind=st.sampled_from(("Job", "Job", "ReplicaSet")),
+                    uid=st.sampled_from(("uid-a", "uid-b", "uid-c", "uid-d", "uid-e")),
+                ),
+                max_size=2,
+            )
+        )
+        namespace = draw(
+            st.sampled_from(("gco-jobs", "team-a", "default", "monitoring", *_SYSTEM_NAMESPACES))
+        )
+        phase = draw(
+            st.sampled_from(("Pending", "Running", "Unknown", "Succeeded", "Failed", None))
+        )
+        containers = [container() for _ in range(draw(st.integers(0, 3)))]
+        return SimpleNamespace(
+            metadata=None
+            if chance(broken)
+            else SimpleNamespace(namespace=namespace, owner_references=owners),
+            spec=None if chance(10) else SimpleNamespace(containers=containers),
+            status=None if chance(broken) else SimpleNamespace(phase=phase),
+        )
+
+    def node() -> SimpleNamespace:
+        shape = draw(
+            st.sampled_from(("allocatable", "allocatable", "allocatable", "none", "empty"))
+        )
+        allocatable: dict[str, object] | None = {} if shape == "empty" else None
+        if shape == "allocatable":
+            allocatable = {
+                key: quantity(key, accepted)
+                for key, accepted in _ALLOCATABLE.items()
+                if not chance(20)
+            }
+        status = None if chance(broken) else SimpleNamespace(allocatable=allocatable)
+        return SimpleNamespace(status=status)
+
+    def usage() -> dict[str, Any]:
+        if chance(broken):
+            return draw(
+                st.sampled_from(
+                    (
+                        {},
+                        {"usage": {"cpu": "lots", "memory": "1Gi"}},
+                        {"usage": {"cpu": "-1", "memory": "1Gi"}},
+                        {"usage": {"cpu": "1", "memory": "-1Gi"}},
+                    )
+                )
+            )
+        cpu = draw(st.sampled_from(("1500m", "2507348u", "1000000000n", "3", "250m", "0")))
+        memory = draw(st.sampled_from(("4Gi", "123456Ki", "1000M", "0")))
+        return {"usage": {"cpu": cpu, "memory": memory}}
+
+    return SimpleNamespace(
+        node_metrics={"items": [usage() for _ in range(draw(st.integers(0, 4)))]},
+        node_pages=[
+            [node() for _ in range(draw(st.integers(0, 3)))] for _ in range(draw(st.integers(1, 3)))
+        ],
+        pod_pages=[
+            [pod() for _ in range(draw(st.integers(0, 6)))] for _ in range(draw(st.integers(1, 4)))
+        ],
+        job_namespaces=frozenset(
+            draw(st.sets(st.sampled_from(("gco-jobs", "team-a", "default", "kube-system"))))
+        ),
+    )
+
+
+def _typed_node(rng: random.Random, index: int) -> V1Node:
+    allocatable = {
+        "cpu": rng.choice(("3920m", "7910m", "15890m", "95690m")),
+        "memory": rng.choice(("15944904Ki", "31758520Ki", "63527872Ki")),
+        "pods": "110",
+    }
+    if rng.random() < 0.25:
+        allocatable["nvidia.com/gpu"] = rng.choice(("1", "4", "8"))
+    return V1Node.from_dict(
+        {"metadata": {"name": f"node-{index}"}, "status": {"allocatable": allocatable}}
+    )
+
+
+def _typed_pod(rng: random.Random, index: int) -> V1Pod:
+    requests: dict[str, str] = {}
+    if rng.random() < 0.9:
+        requests["cpu"] = rng.choice(("100m", "250m", "1", "2", "1500m", "0.5"))
+    if rng.random() < 0.9:
+        requests["memory"] = rng.choice(("128Mi", "1Gi", "1.5Gi", "4G", "1000k"))
+    if rng.random() < 0.3:
+        requests["nvidia.com/gpu"] = rng.choice(("1", "2", "4", "8"))
+    metadata: dict[str, Any] = {
+        "name": f"pod-{index}",
+        "namespace": rng.choice(("gco-jobs", "gco-jobs", "team-a", "default", "kube-system")),
+    }
+    if rng.random() < 0.8:
+        job = f"job-{rng.randrange(400)}"
+        metadata["ownerReferences"] = [
+            {"apiVersion": "batch/v1", "kind": "Job", "name": job, "uid": f"uid-{job}"}
+        ]
+    containers = [
+        {"name": f"c{number}", "image": "busybox", "resources": {"requests": requests}}
+        for number in range(rng.randint(1, 2))
+    ]
+    return V1Pod.from_dict(
+        {
+            "metadata": metadata,
+            "spec": {"containers": containers},
+            "status": {"phase": rng.choice(("Pending", "Running", "Running", "Unknown"))},
+        }
+    )
+
+
+class TestPageByPageFiguresMatchTheWholeLists:
+    """Totals kept page by page give exactly the figures the whole lists gave at once.
+
+    The same parsing helpers, namespace rules and rounding: every figure is
+    equal and prints the same (``repr``), and an input the whole-list
+    computation refused fails the reading as ``reading node and pod
+    resources``.
+    """
+
+    @settings(
+        max_examples=200,
+        # Each example runs a reading on its own event loop.
+        deadline=None,
+        suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
+    )
+    @given(cluster=_clusters())
+    def test_the_same_figures_or_the_same_failure(self, cluster: SimpleNamespace) -> None:
+        nodes = [node for page in cluster.node_pages for node in page]
+        pods = [pod for page in cluster.pod_pages for pod in page]
+        whole = _outcome(
+            lambda: _figures_from_whole_lists(
+                cluster.node_metrics, nodes, pods, cluster.job_namespaces
+            )
+        )
+        monitor = _monitor(job_namespaces=tuple(cluster.job_namespaces))
+        monitor.metrics_v1beta1.list_cluster_custom_object.return_value = cluster.node_metrics
+        monitor.core_v1.list_node.side_effect = _served(cluster.node_pages)
+        monitor.core_v1.list_pod_for_all_namespaces.side_effect = _served(cluster.pod_pages)
+
+        paged = _outcome(lambda: asyncio.run(monitor.get_cluster_metrics()))
+
+        if isinstance(whole, Exception):
+            assert isinstance(paged, hm.ClusterReadError), paged
+            assert str(paged) == RESOURCES_FAILED
+        else:
+            assert paged == whole
+            assert repr(paged) == repr(whole)
+
+    @pytest.mark.asyncio
+    async def test_thousands_of_typed_pods_over_five_pages(self) -> None:
+        rng = random.Random(20261204)
+        nodes = [_typed_node(rng, index) for index in range(1234)]
+        pods = [_typed_pod(rng, index) for index in range(2345)]
+        node_metrics = {
+            "items": [
+                {
+                    "usage": {
+                        "cpu": f"{rng.randrange(96_000_000)}u",
+                        "memory": f"{rng.randrange(64 * 1024 * 1024)}Ki",
+                    }
+                }
+                for _ in nodes
+            ]
+        }
+        job_namespaces = ("gco-jobs", "team-a")
+        monitor = _monitor(job_namespaces=job_namespaces)
+        monitor.metrics_v1beta1.list_cluster_custom_object.return_value = node_metrics
+        node_calls: list[dict[str, Any]] = []
+        pod_calls: list[dict[str, Any]] = []
+        monitor.core_v1.list_node.side_effect = _sliced(nodes, V1NodeList, node_calls)
+        monitor.core_v1.list_pod_for_all_namespaces.side_effect = _sliced(
+            pods, V1PodList, pod_calls
+        )
+
+        paged = await monitor.get_cluster_metrics()
+
+        assert [call.get("_continue") for call in node_calls] == [None, "500", "1000"]
+        assert [call.get("_continue") for call in pod_calls] == [
+            None,
+            "500",
+            "1000",
+            "1500",
+            "2000",
+        ]
+        whole = _figures_from_whole_lists(node_metrics, nodes, pods, frozenset(job_namespaces))
+        assert paged == whole
+        assert repr(paged) == repr(whole)
+        utilization, active_jobs, pending_pods, pending_requested = paged
+        # Every figure counts something here, so the equality is not one of zeros.
+        assert utilization.cpu > 0 and utilization.memory > 0 and utilization.gpu > 0
+        assert active_jobs > 100 and pending_pods > 100
+        assert pending_requested.cpu_vcpus > 0 and pending_requested.gpus > 0
+
+
+class _PagesOnRequest:
+    """A typed list call that builds each page when asked for it and keeps only weak references.
+
+    ``alive_when_asked`` records, for each request, how many of the objects
+    served before it (the pages and every node or pod on them) were still
+    alive when it was made.
+    """
+
+    def __init__(
+        self,
+        kind: type[V1NodeList] | type[V1PodList],
+        page_items: Callable[[int], list[Any]],
+        pages: int,
+    ) -> None:
+        self.kind = kind
+        self.page_items = page_items
+        self.pages = pages
+        self.served: list[weakref.ref[Any]] = []
+        self.alive_when_asked: list[int] = []
+
+    def alive(self) -> int:
+        gc.collect()
+        return sum(ref() is not None for ref in self.served)
+
+    def __call__(self, **kwargs: Any) -> V1NodeList | V1PodList:
+        self.alive_when_asked.append(self.alive())
+        index = int(kwargs.get("_continue", "0"))
+        following = {"continue": str(index + 1)} if index + 1 < self.pages else {}
+        page = self.kind(items=self.page_items(index), metadata=V1ListMeta.from_dict(following))
+        self.served.extend(weakref.ref(served) for served in (page, *page.items))
+        return page
+
+
+class TestOnePageAtATime:
+    """A reading holds one page of nodes or pods: each is freed before the next is read."""
+
+    @pytest.mark.asyncio
+    async def test_no_node_or_pod_of_an_earlier_page_is_alive_when_a_page_is_read(self):
+        monitor = _monitor()
+        _serve(monitor)
+        nodes = _PagesOnRequest(
+            V1NodeList,
+            lambda page: [_node(f"g{page}-{index}", gpus=2) for index in range(3)],
+            pages=3,
+        )
+        pods = _PagesOnRequest(
+            V1PodList,
+            lambda page: [
+                *(
+                    _pod(f"j{page}-{index}", "gco-jobs", "Running", job=f"j{page}", gpus=1)
+                    for index in range(4)
+                ),
+                _pod(f"wait-{page}", "gco-jobs", "Pending", job=f"j{page}"),
+            ],
+            pages=3,
+        )
+        monitor.core_v1.list_node.side_effect = nodes
+        monitor.core_v1.list_pod_for_all_namespaces.side_effect = pods
+
+        status = await monitor.get_health_status()
+
+        assert nodes.alive_when_asked == [0, 0, 0]
+        assert pods.alive_when_asked == [0, 0, 0]
+        # Nor does any outlive the reading: it keeps figures, not objects.
+        assert (nodes.alive(), pods.alive()) == (0, 0)
+        # The figures are those of every page.
+        utilization = status.resource_utilization
+        assert (utilization.gpu_allocatable, utilization.gpu_requested) == (18, 12)
+        assert (status.active_jobs, status.pending_pods) == (3, 3)
+
+
+class TestAnObjectThatCannotBeCounted:
+    """A node or pod without a field the API server always sets fails the reading.
+
+    The reading fails as ``reading node and pod resources``, as it did when
+    the figures were computed from the whole lists: no figure from the pages
+    before the object is reported, and nothing after it is read.
+    """
+
+    @pytest.mark.parametrize("listing", ["nodes", "pods"])
+    @pytest.mark.asyncio
+    async def test_the_last_complete_reading_stands_in_then_the_status_is_unhealthy(
+        self, listing: str
+    ):
+        clock = FakeClock()
+        monitor = _monitor(clock=clock)
+        _serve(
+            monitor,
+            pods=[_pod("w-0", "gco-jobs", "Pending"), _pod("w-1", "gco-jobs", "Pending")],
+        )
+        assert (await monitor.get_health_status()).pending_pods == 2
+        calls: list[dict[str, Any]] = []
+        if listing == "nodes":
+            without_status = V1Node.from_dict({"metadata": {"name": "n2"}})
+            monitor.core_v1.list_node.side_effect = _paged(
+                [[_node("n1")], [without_status], [_node("n3")]], V1NodeList, calls
+            )
+        else:
+            without_status = V1Pod.from_dict({"metadata": {"name": "w-1", "namespace": "gco-jobs"}})
+            monitor.core_v1.list_pod_for_all_namespaces.side_effect = _paged(
+                [
+                    [_pod("w-0", "gco-jobs", "Pending")],
+                    [without_status],
+                    [_pod("w-2", "gco-jobs", "Pending")],
+                ],
+                V1PodList,
+                calls,
+            )
+        pod_lists = monitor.core_v1.list_pod_for_all_namespaces.call_count
+        clock.now += 10
+
+        stale = await monitor.get_health_status()
+
+        assert [call.get("_continue") for call in calls] == [None, "1"]
+        if listing == "nodes":
+            assert monitor.core_v1.list_pod_for_all_namespaces.call_count == pod_lists
+        # The last complete reading, not the first page's one pending pod.
+        assert stale.pending_pods == 2
+        assert stale.message == f"Using the reading from 10s ago ({RESOURCES_FAILED})"
+
+        clock.now += hm.LAST_GOOD_READING_MAX_AGE_SECONDS
+        expired = await monitor.get_health_status()
+
+        assert expired.status == "unhealthy"
+        assert expired.message == f"Health check error: {RESOURCES_FAILED}"
+        assert (expired.resource_utilization, expired.pending_pods) == (None, None)
+
+    @pytest.mark.asyncio
+    async def test_the_error_names_the_missing_field_for_the_log(self):
+        monitor = _monitor()
+        _serve(monitor, nodes=[_node("n1"), V1Node.from_dict({"metadata": {"name": "n2"}})])
+
+        with pytest.raises(hm.ClusterReadError) as raised:
+            await monitor.get_cluster_metrics()
+
+        assert str(raised.value) == RESOURCES_FAILED
+        assert isinstance(raised.value.cause, ObjectShapeError)
+        assert str(raised.value.cause).startswith("node.status is missing")
+        monitor.core_v1.list_pod_for_all_namespaces.assert_not_called()
+
+
 class TestAFailedReadIsNeverHealthy:
     @pytest.mark.asyncio
     async def test_a_failed_pod_list_without_a_previous_reading_is_unhealthy(self):
@@ -509,8 +1044,8 @@ class TestGpuCounts:
 
         assert (utilization.gpu_allocatable, utilization.gpu_requested) == counts
         assert utilization.gpu == percent
-        # The helper the reading shares agrees with it.
-        assert monitor._calculate_gpu_utilization(nodes, pods) == percent
+        # The percentage is the share the counts it travels with give.
+        assert hm._gpu_percent(*counts) == percent
 
     @pytest.mark.asyncio
     async def test_a_status_without_a_reading_has_no_utilization_or_counts(self):
