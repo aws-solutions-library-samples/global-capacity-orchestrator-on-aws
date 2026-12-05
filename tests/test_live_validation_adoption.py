@@ -43,6 +43,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from scripts.live_release_validation import constants
+from scripts.live_release_validation.actions import final_inventory as actions_final_inventory
 from scripts.live_release_validation.models import RunSettings
 from scripts.live_release_validation.ownership import ecr as ownership_ecr
 from scripts.live_release_validation.ownership import kms as ownership_kms
@@ -53,18 +54,23 @@ from tests.test_live_validation_ownership import (
     _ACCOUNT,
     _AUTHORITY_TAGS,
     _CLUSTER,
+    _EXECUTION_LOG_GROUP,
     _FUNCTION,
     _GLOBAL_STACK,
     _GLOBAL_STACK_ID,
     _REGION,
+    _REST_API_ID,
     _RUN_ID,
     _RUN_STARTED_MS,
     _STACK,
     _STACK_ID,
+    _STAGE,
     _absent,
+    _checkpoint_against,
     _CheckpointHarness,
     _ctx,
     _eks_identity,
+    _FakeCloudWatchLogs,
     _identity,
     _kms_record,
     _live_stack,
@@ -72,7 +78,9 @@ from tests.test_live_validation_ownership import (
     _owned_stack,
     _present,
     _resource,
+    _run_log_group_cleanup,
     _stack_state,
+    _stage_identity,
 )
 
 _WINDOW = datetime(2026, 9, 29, 12, 0, tzinfo=UTC)
@@ -780,6 +788,90 @@ class TestLogGroupsAcrossStackGenerations:
         with pytest.raises(RuntimeError, match="only the upgrade validation harness"):
             harness.run([])
         harness.observe.assert_not_called()
+
+
+class TestReplacedGenerationExecutionLogGroups:
+    """The regional API bridges an upgrade destroys leave their execution-log groups.
+
+    The base release's teardown does not delete
+    ``API-Gateway-Execution-Logs_<api id>/<stage>``, so the group a bridge's API
+    logged to outlives its stack. The run checkpointed it while the base
+    generation stood; the recreated stack has a new API, whose group has another
+    name. The run's cleanup deletes the old group and lists it under
+    ``deleted_after_teardown`` as the replaced generation's: the base release's
+    behavior, not a failure of the candidate.
+    """
+
+    _NEW_API = "f6e5d4c3b2"
+
+    def _stack(self, rest_api_id: str) -> list[dict[str, Any]]:
+        return [
+            _resource("AWS::ApiGateway::RestApi", "Api", rest_api_id),
+            _resource("AWS::ApiGateway::Stage", "DeploymentStageprod", _STAGE),
+        ]
+
+    def test_the_old_apis_group_is_deleted_and_reported_as_the_replaced_generations(
+        self,
+    ) -> None:
+        new_group = f"API-Gateway-Execution-Logs_{self._NEW_API}/{_STAGE}"
+        logs = _FakeCloudWatchLogs()
+        # The base deploy: the old release's stage creates no group, so the
+        # checkpoint creates it under the run's tags and API Gateway writes there.
+        base = _CheckpointHarness(
+            self._stack(_REST_API_ID),
+            logs=logs,
+            state=_stack_state(owned_stacks={_REGION: {_STACK: _adopted(_STACK_ID)}}),
+        )
+        base.ctx.settings.allows_run_tag_adoption = True
+        [old] = _checkpoint_against(base)
+        assert old["name"] == _EXECUTION_LOG_GROUP
+        assert logs.groups[_EXECUTION_LOG_GROUP]["tags"] == _AUTHORITY_TAGS
+
+        # gco upgrade: the base release destroys the bridge and leaves its
+        # group; the new generation's stack creates its own API's group.
+        state = base.ctx.checkpoint.state
+        state["owned_stacks"][_REGION][_STACK] = _adopted(
+            _NEW_STACK_ID, replaced_generations=[{"stack_id": _STACK_ID}]
+        )
+        logs.write(new_group)
+        upgraded = _CheckpointHarness(
+            self._stack(self._NEW_API),
+            logs=logs,
+            live_stack=_live_stack(stack_id=_NEW_STACK_ID),
+            state=state,
+        )
+        upgraded.ctx.settings.allows_run_tag_adoption = True
+        upgraded.apigateway.get_stages.return_value = {"item": [{"stageName": _STAGE}]}
+
+        records = _checkpoint_against(upgraded)
+
+        assert [(record["name"], record["stack_id"]) for record in records] == [
+            (_EXECUTION_LOG_GROUP, _STACK_ID),
+            (new_group, _NEW_STACK_ID),
+        ]
+        assert records[1]["source_service_identity"] == _stage_identity(rest_api_id=self._NEW_API)
+        # final-inventory looks for what remains of either API's groups.
+        assert actions_final_inventory._run_owned_log_group_prefixes(upgraded.ctx) == {
+            _REGION: [
+                f"API-Gateway-Execution-Logs_{_REST_API_ID}/",
+                f"API-Gateway-Execution-Logs_{self._NEW_API}/",
+            ]
+        }
+
+        # The run's teardown: the new stack deletes its API's group.
+        del logs.groups[new_group]
+        details, error = _run_log_group_cleanup(upgraded.ctx, logs)
+
+        assert error is None and details is not None
+        assert logs.deleted == [_EXECUTION_LOG_GROUP]
+        entries = {entry["name"]: entry for entry in details["log_groups"]}
+        assert entries[_EXECUTION_LOG_GROUP]["deleted"] is True
+        assert entries[new_group]["already_absent"] is True
+        [deleted] = details["deleted_after_teardown"]
+        assert deleted["name"] == _EXECUTION_LOG_GROUP
+        assert deleted["stack_id"] == _STACK_ID
+        assert deleted["stack_generation"] == "replaced"
+        assert deleted["adopted"] is False
 
 
 class TestPriorReleaseImageTargets:

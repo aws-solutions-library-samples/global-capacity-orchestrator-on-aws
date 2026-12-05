@@ -6,6 +6,7 @@ import copy
 import json
 from typing import Any
 
+from ..constants import _API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX
 from ..context import (
     _topology_regions,
 )
@@ -35,6 +36,9 @@ from ..ownership.hyperpod_clusters import _strip_deleted_hyperpod_clusters
 from ..ownership.kms import (
     _strip_expected_pending_kms,
 )
+from ..ownership.log_groups import (
+    _validated_owned_log_group_identity,
+)
 from ..ownership.stacks import (
     _verify_target_stack_absence,
 )
@@ -44,6 +48,30 @@ from ..ownership.transaction_search import (
 from ..ownership.vpc_endpoints import (
     _strip_deleted_vpc_endpoints,
 )
+
+
+def _run_owned_log_group_prefixes(ctx: RunContext) -> dict[str, list[str]]:
+    """``API-Gateway-Execution-Logs_<api id>/`` for each REST API the run checkpointed.
+
+    API Gateway names a stage's execution-log group after the API's id alone
+    and tags it with nothing, so the inventory can find what remains of these
+    groups, of any stage, only by the ids of the run's own REST APIs: those of
+    the checkpointed execution-log groups, each record validated again.
+    """
+    records = ctx.checkpoint.state.get("owned_log_groups", [])
+    if not isinstance(records, list):
+        raise RuntimeError("Checkpoint owned_log_groups must be a list")
+    prefixes: dict[str, set[str]] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise RuntimeError("Checkpoint owned_log_groups must contain objects")
+        if record.get("source_resource_type") != "AWS::ApiGateway::RestApi":
+            continue
+        region, _name = _validated_owned_log_group_identity(ctx, record)
+        prefixes.setdefault(region, set()).add(
+            f"{_API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX}{record['source_physical_id']}/"
+        )
+    return {region: sorted(values) for region, values in sorted(prefixes.items())}
 
 
 def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
@@ -60,6 +88,10 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
     policy, and span log groups must match the baseline again, except a span
     log group that appeared while Transaction Search was already enabled at
     baseline, which is reported as accepted.
+
+    The log-group scan also lists every remaining execution-log group of a
+    REST API the run checkpointed groups of (:func:`_run_owned_log_group_prefixes`),
+    which neither the project's name nor its tags would claim.
     """
     if ctx.checkpoint.baseline is None:
         raise RuntimeError("Final inventory cannot compare without a baseline")
@@ -89,6 +121,7 @@ def action_final_inventory(ctx: RunContext) -> dict[str, Any]:
         project_name=ctx.config.project_name,
         seed_region=ctx.config.global_region,
         validation_run_id=ctx.settings.run_id,
+        run_owned_log_group_prefixes=_run_owned_log_group_prefixes(ctx),
     )
     residual_inventory = _strip_baseline_ecr(
         project_inventory,

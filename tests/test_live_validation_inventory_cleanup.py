@@ -863,6 +863,51 @@ class TestLambdaApiGatewayLogSecretScanners:
                 _session_for(client, "logs"), _REGION, _PROJECT
             )
 
+    def test_execution_log_groups_of_the_runs_rest_apis_are_listed_by_prefix(self) -> None:
+        """``API-Gateway-Execution-Logs_<api id>/<stage>`` has no project name and no tags.
+
+        Only the run's own API ids find it, every stage of those APIs; a group
+        of another API, including one whose id merely starts with the run's,
+        stays out.
+        """
+        names = [
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/prod",
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/manual",
+            "API-Gateway-Execution-Logs_a1b2c3d4e5x/prod",
+            "API-Gateway-Execution-Logs_ffffffffff/prod",
+        ]
+        client = _paginated_client(
+            {
+                "describe_log_groups": [
+                    {
+                        "logGroups": [
+                            {
+                                "logGroupName": name,
+                                "logGroupArn": f"arn:aws:logs:{_REGION}:{_ACCOUNT}:log-group:{name}",
+                            }
+                            for name in names
+                        ]
+                    }
+                ]
+            }
+        )
+        client.list_tags_for_resource.return_value = {"tags": {}}
+        session = _session_for(client, "logs")
+
+        assert inventory_scanners._list_cloudwatch_log_groups(session, _REGION, _PROJECT) == []
+        assert inventory_scanners._list_cloudwatch_log_groups(
+            session,
+            _REGION,
+            _PROJECT,
+            ["API-Gateway-Execution-Logs_a1b2c3d4e5/", "API-Gateway-Execution-Logs_a1b2c3d4e5/"],
+        ) == [
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/manual",
+            "API-Gateway-Execution-Logs_a1b2c3d4e5/prod",
+        ]
+        # An empty prefix would claim every group in the Region.
+        with pytest.raises(ValueError, match="must not be empty"):
+            inventory_scanners._list_cloudwatch_log_groups(session, _REGION, _PROJECT, [""])
+
     def test_secrets_require_an_arn_only_when_owned(self) -> None:
         def arn(name: str) -> str:
             return f"arn:aws:secretsmanager:{_REGION}:{_ACCOUNT}:secret:{name}-AbCdEf"
@@ -2118,7 +2163,11 @@ class TestProjectInventory:
             "_list_lambda_functions": self._regional({}),
             "_list_api_gateway_v1_apis": self._regional({}),
             "_list_api_gateway_v2_apis": self._regional({}),
-            "_list_cloudwatch_log_groups": self._regional({}),
+            "_list_cloudwatch_log_groups": MagicMock(
+                side_effect=lambda session, region, project_name, prefixes: (
+                    [f"{prefixes[0]}prod"] if prefixes else []
+                )
+            ),
             "_list_secrets": self._regional({}),
             "_list_project_ssm_parameters": self._regional(
                 {_REGION: [f"/{_PROJECT}/traffic-dial/state"]}
@@ -2188,6 +2237,8 @@ class TestProjectInventory:
         session = self._session(backup_regions=[_REGION], pcs_regions=[_REGION])
         fakes = self._scanner_fakes()
 
+        execution_logs = "API-Gateway-Execution-Logs_a1b2c3d4e5/"
+
         with _patched_helpers(fakes):
             inventory = inventory_project.collect_project_resources(
                 session,
@@ -2196,12 +2247,21 @@ class TestProjectInventory:
                 project_name=_PROJECT,
                 seed_region=_REGION,
                 validation_run_id="run-123",
+                run_owned_log_group_prefixes={_REGION: [execution_logs, execution_logs]},
             )
 
         coverage = inventory["coverage"]
         assert coverage["complete"] is True
         assert coverage["completed_scanners"] == list(inventory_shared._PROJECT_RESOURCE_SCANNERS)
         assert coverage["enabled_regions"] == [_REGION, "us-west-2"]
+        # The Region's run-owned prefixes reach its log-group scan, and the
+        # coverage record keeps what the scan was asked to look for.
+        assert coverage["run_owned_log_group_prefixes"] == {_REGION: [execution_logs]}
+        fakes["_list_cloudwatch_log_groups"].assert_any_call(
+            session, _REGION, _PROJECT, [execution_logs]
+        )
+        fakes["_list_cloudwatch_log_groups"].assert_any_call(session, "us-west-2", _PROJECT, ())
+        assert inventory["regional"][_REGION]["cloudwatch_log_groups"] == [f"{execution_logs}prod"]
         assert coverage["scanner_regions"]["aws_backup"] == [_REGION]
         assert coverage["scanner_regions"]["pcs"] == [_REGION]
         # Both Regions list SageMaker; HyperPod answered in one and refused the
@@ -4143,6 +4203,7 @@ class TestLogGroupCleanupOrchestration:
 
         assert details == {
             "log_groups": [],
+            "deleted_after_teardown": [],
             "authorization": {"needed": False},
             "helper_stack_cleanup": {"needed": False, "deleted": True},
             "errors": [],

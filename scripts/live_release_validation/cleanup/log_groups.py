@@ -34,6 +34,7 @@ from ..ownership.log_groups import (
 )
 from ..ownership.stacks import (
     _verify_target_stack_absence,
+    owned_stack_record,
 )
 
 
@@ -491,6 +492,45 @@ def _validated_log_group_cleanup_records(
     return validated, cleanup_token
 
 
+def _deleted_after_teardown(
+    ctx: RunContext,
+    validated: list[tuple[dict[str, Any], str, str]],
+) -> list[dict[str, Any]]:
+    """The groups that outlived the teardown and a cleanup of this run deleted.
+
+    A record qualifies once it holds a delete request, which is made only after
+    an exact read found the group present with every target stack absent, and
+    is confirmed deleted; both persist, so a resumed cleanup that finds the
+    group already gone still lists it. ``adopted`` marks a generation a late
+    write created after the teardown deleted the original. ``stack_generation``
+    is ``replaced`` for a group of a stack generation an upgrade replaced (only
+    the upgrade harness records those): the base release destroyed that
+    generation, so its teardown, not the candidate's, left the group, as a
+    release that does not delete the API Gateway execution-log groups leaves
+    those of the regional API bridges.
+    """
+    entries = []
+    for record, region, name in validated:
+        if record.get("deleted") is not True or not record.get("delete_requested_at"):
+            continue
+        current = owned_stack_record(ctx, region, str(record["stack_name"])) or {}
+        entries.append(
+            {
+                "region": region,
+                "name": name,
+                "stack_name": record["stack_name"],
+                "stack_id": record["stack_id"],
+                "stack_generation": (
+                    "current" if record["stack_id"] == current.get("stack_id") else "replaced"
+                ),
+                "source_resource_type": record["source_resource_type"],
+                "adopted": bool(record.get("adopted_generations")),
+                "delete_requested_at": record["delete_requested_at"],
+            }
+        )
+    return sorted(entries, key=lambda entry: (entry["region"], entry["name"]))
+
+
 def _cleanup_owned_log_groups(ctx: RunContext) -> dict[str, Any]:
     """Converge every checkpointed log group to stable absence.
 
@@ -504,8 +544,12 @@ def _cleanup_owned_log_groups(ctx: RunContext) -> dict[str, Any]:
 
     The delegated cleanup helper stack is always torn down, even when
     convergence fails, and both independent failures are reported together.
+    ``deleted_after_teardown`` lists the groups that were still there once the
+    stacks were gone and a cleanup of this run deleted
+    (:func:`_deleted_after_teardown`).
     """
     results: list[dict[str, Any]] = []
+    validated: list[tuple[dict[str, Any], str, str]] = []
     deleter = TagConditionedLogDeleter(ctx)
     helper_cleanup: dict[str, Any] = {"needed": False, "deleted": True}
     cleanup_error: Exception | None = None
@@ -575,6 +619,7 @@ def _cleanup_owned_log_groups(ctx: RunContext) -> dict[str, Any]:
         )
     details = {
         "log_groups": results,
+        "deleted_after_teardown": _deleted_after_teardown(ctx, validated),
         "authorization": deleter.authorization,
         "helper_stack_cleanup": helper_cleanup,
         "errors": errors,

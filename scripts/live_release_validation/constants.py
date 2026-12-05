@@ -140,11 +140,19 @@ _LOG_GROUP_RETRYABLE_OBSERVATION_CODES = frozenset(
 
 
 _LOG_GROUP_SOURCE_TYPES = {
+    "AWS::ApiGateway::RestApi",
     "AWS::EKS::Cluster",
     "AWS::Lambda::Function",
     "AWS::Logs::LogGroup",
     "AWS::SageMaker::Cluster",
 }
+
+#: Where API Gateway writes a REST API stage's execution logs:
+#: ``API-Gateway-Execution-Logs_<rest api id>/<stage name>``, created on the
+#: first request the stage logs and never deleted by the service. The name
+#: holds no project name and the group no tags, so it is derived from the
+#: stack's REST API and stage resources (``ownership/execution_log_groups.py``).
+_API_GATEWAY_EXECUTION_LOG_GROUP_PREFIX = "API-Gateway-Execution-Logs_"
 
 #: Where SageMaker HyperPod writes a cluster's node logs: the service creates
 #: ``/aws/sagemaker/Clusters/<cluster name>/<cluster id>`` with the cluster

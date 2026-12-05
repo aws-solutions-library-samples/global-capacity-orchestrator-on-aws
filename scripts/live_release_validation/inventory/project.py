@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from ._shared import (
@@ -196,9 +196,20 @@ def collect_project_resources(
     project_name: str,
     seed_region: str,
     validation_run_id: str | None = None,
+    run_owned_log_group_prefixes: Mapping[str, Collection[str]] | None = None,
 ) -> dict[str, Any]:
-    """Collect project resources with explicit, fail-closed scanner coverage."""
+    """Collect project resources with explicit, fail-closed scanner coverage.
+
+    ``run_owned_log_group_prefixes`` names, per Region, the log-group name
+    prefixes of the run's own groups that neither the project's name nor its
+    tags claim (``final-inventory`` passes those of the run's REST APIs'
+    execution-log groups); the coverage record keeps what was asked for.
+    """
     regions = sorted(set(enabled_regions))
+    log_group_prefixes = {
+        str(region): sorted(set(prefixes))
+        for region, prefixes in (run_owned_log_group_prefixes or {}).items()
+    }
     partition = session.get_partition_for_region(seed_region)
     if not partition:
         raise RuntimeError(f"Could not resolve AWS partition for {seed_region}")
@@ -314,6 +325,13 @@ def collect_project_resources(
                 )
                 regional[region][category] = project_instances
                 authoritative_ec2_resources.setdefault(region, {})[category] = all_instances
+            elif scanner == "cloudwatch_log_groups":
+                regional[region][category] = _list_cloudwatch_log_groups(
+                    session,
+                    region,
+                    project_name,
+                    log_group_prefixes.get(region, ()),
+                )
             else:
                 regional[region][category] = collector(session, region, project_name)
         completed_scanners.append(scanner)
@@ -390,6 +408,7 @@ def collect_project_resources(
         # Enabled Regions a scanner's service lists but the service's API
         # refused as not offered there (nothing can exist in them).
         "regions_without_service": {"hyperpod": regions_without_hyperpod},
+        "run_owned_log_group_prefixes": log_group_prefixes,
         "enabled_regions": regions,
         "resource_categories": list(_PROJECT_RESOURCE_CATEGORIES),
     }

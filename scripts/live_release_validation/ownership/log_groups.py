@@ -31,6 +31,12 @@ from ..inventory import (
     describe_stack,
 )
 from ..models import RunContext, utc_now
+from ..ownership.execution_log_groups import (
+    execution_log_group_names,
+    is_exact_stage_identity,
+    rest_api_stage_identities,
+    stack_stage_names,
+)
 from ..ownership.stacks import (
     _owned_stack_ids,
     owned_stack_record,
@@ -147,6 +153,8 @@ def _derived_log_group_names(
         if match is None or not name or "/" in name:
             return ()
         return (f"{_HYPERPOD_LOG_GROUP_PREFIX}/{name}/{match.group('cluster_id')}",)
+    if resource_type == "AWS::ApiGateway::RestApi":
+        return execution_log_group_names(physical_id, service_identity)
     return ()
 
 
@@ -349,6 +357,11 @@ def _validated_owned_log_group_identity(
         if source_service_identity not in accepted_source_identities:
             raise RuntimeError(
                 f"Log-group checkpoint lacks exact live EKS identity for {region}:{name}"
+            )
+    elif resource_type == "AWS::ApiGateway::RestApi":
+        if not is_exact_stage_identity(source_service_identity, physical_id):
+            raise RuntimeError(
+                f"Log-group checkpoint lacks exact API Gateway stage identity for {region}:{name}"
             )
     elif source_service_identity not in (None, {}):
         raise RuntimeError(f"Unexpected service identity for log group {region}:{name}")
@@ -849,10 +862,12 @@ def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:  # no
             pages = cfn.get_paginator("list_stack_resources").paginate(
                 StackName=stack_record["stack_id"]
             )
+            summaries = [item for page in pages for item in page.get("StackResourceSummaries", [])]
+            # A REST API's execution-log groups carry the names of its stages.
+            stage_names = stack_stage_names(summaries, allowed_resource_statuses)
             resources = [
                 item
-                for page in pages
-                for item in page.get("StackResourceSummaries", [])
+                for item in summaries
                 if str(item.get("ResourceType") or "") in _LOG_GROUP_SOURCE_TYPES
                 and item.get("LogicalResourceId")
                 and item.get("PhysicalResourceId")
@@ -899,7 +914,17 @@ def _checkpoint_owned_log_groups(ctx: RunContext) -> list[dict[str, Any]]:  # no
                             (function.get("LoggingConfig") or {}).get("LogGroup") or default_name
                         )
                         names = (default_name,) if configured_name == default_name else ()
-                for name in names:
+                sources = [(name, source_service_identity) for name in names]
+                if resource_type == "AWS::ApiGateway::RestApi":
+                    # Each stage names its own group, under an identity of its own.
+                    sources = [
+                        (name, identity)
+                        for identity in rest_api_stage_identities(
+                            ctx, region, physical_id, stage_names, allow_deleted=rolled_back
+                        )
+                        for name in _derived_log_group_names(resource_type, physical_id, identity)
+                    ]
+                for name, source_service_identity in sources:
                     key = (region, name)
                     candidate = {
                         "region": region,
