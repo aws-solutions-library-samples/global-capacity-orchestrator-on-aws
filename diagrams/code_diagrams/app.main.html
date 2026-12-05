@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="33805b597025415209eb7bdd64186f7cb303658da8ddc333a67597837d81ebe6">
+        <meta name="gco-source-digest" content="b878093799da24591320fc44427c3c126574e40ce818b16c699b61cc1ce69eab">
         <title>CDK app entry point (app.py::main)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -208,9 +208,9 @@ function base64ToSvgDocument(base64) {
     <body>
         <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: '\n    Main application entry point.\n\n    Creates and configures all CDK stacks with proper dependencies:\n    1. Global stack (shared state plus optional Global Accelerator) - must be created first\n    2. API Gateway stack - uses Global Accelerator DNS only when available\n    3. Regional stacks - depend on both global stacks\n    4. Regional API bridges - depend on their matching regional stack\n       (direct caller access is optional in `aws` and required elsewhere)\n    5. Monitoring stack - depends on all regional stacks\n    6. Optional analytics stack - feeds Studio routes into the API Gateway stack\n    7. Optional per-Region persistent buckets - control-plane stacks the\n       regional stacks depend on, which gco upgrade leaves standing\n    '
 op4=>operation: app = cdk.App()
-sub6=>subroutine: cdk.Aspects.of(app).add(LambdaTracingAspect())
-sub8=>subroutine: cdk.Validations.of(app).add_plugins(*nag_validation_plugins(app, verbose=True))
-op10=>operation: config = ConfigLoader(app)
+sub6=>subroutine: cdk.Validations.of(app).add_plugins(*nag_validation_plugins(app, verbose=True))
+op8=>operation: config = ConfigLoader(app)
+sub10=>subroutine: add_app_aspects(app, config)
 op12=>operation: project_name = config.get_project_name()
 op14=>operation: deployment_regions = config.get_deployment_regions()
 op16=>operation: tags = config.get_tags()
@@ -250,9 +250,9 @@ sub115=>subroutine: normalize_staged_asset_modes(assembly.directory)
 
 op2->op4
 op4->sub6
-sub6->sub8
-sub8->op10
-op10->op12
+sub6->op8
+op8->sub10
+sub10->op12
 op12->op14
 op14->op16
 op16->op18

@@ -810,7 +810,10 @@ What the fence does not cover:
 - **EFS**: Pay-per-use elastic storage (no pre-provisioning)
 - **ECR**: Project repositories, and their replicas in the regional Regions, keep their 20 newest tagged images and expire untagged ones after 7 days ([Image lifecycle policy](CUSTOMIZATION.md#image-lifecycle-policy))
 - **S3**: Lifecycle rules expire the access logs and cost reports, and delete the noncurrent version each expiry leaves in these versioned buckets one day later; every bucket aborts multipart uploads that have not completed after 7 days. The buckets that hold your data keep objects and versions until someone deletes them ([MAINTENANCE.md → Logs and rotation](MAINTENANCE.md#logs-and-rotation))
-- **Logs**: Retention policies to control costs
+- **Logs**: A retention on every GCO log group: one week or one month for the
+  stacks' own, `cloudwatch_logs.retention_days` (default 30 days) for those AWS
+  services create ([CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention));
+  the shared `aws/spans` group keeps the account's setting
 
 ### Observability Costs
 

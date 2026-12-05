@@ -77,14 +77,12 @@ def _build_app(
     """
     app = cdk.App(context=load_context(context_overrides))
 
-    # Register the nag packs exactly the way ``app.py`` does: the
-    # LambdaTracingAspect (a real Aspect) runs during synthesis, then the
-    # five rule packs run as policy-validation plugins against the
-    # synthesized templates.
-    from app import LambdaTracingAspect
+    # Register the nag packs exactly the way ``app.py`` does. The builder
+    # (``synthesize_app``) registers app.py's Aspects, X-Ray tracing and the
+    # Lambda log retention, which run during synthesis; the five rule packs
+    # then run as policy-validation plugins against the synthesized templates.
     from gco.stacks.nag_suppressions import nag_validation_plugins
 
-    cdk.Aspects.of(app).add(LambdaTracingAspect())
     cdk.Validations.of(app).add_plugins(*nag_validation_plugins(app, verbose=True))
 
     return app

@@ -2,7 +2,7 @@
   "schema_version": 3,
   "renderer_version": 1,
   "charts": {
-    "app.py::main": "33805b597025415209eb7bdd64186f7cb303658da8ddc333a67597837d81ebe6",
+    "app.py::main": "b878093799da24591320fc44427c3c126574e40ce818b16c699b61cc1ce69eab",
     "cli/_container_runtime.py::detect_container_runtime": "d798065e6fb0ce8dc813a3d9157b9659d09d32eb929649279b1b060beda03926",
     "cli/_image_mirror.py::mirror_images": "f9ebce6358ce3b1f60c02f5746468d1597dcc419cd3138f6944e9d0ec273c3f8",
     "cli/_image_mirror.py::read_mirror_config": "e43d23a2dc50616b060c77b9f6ad89cf7e93c71f558face45244265caa8315fa",

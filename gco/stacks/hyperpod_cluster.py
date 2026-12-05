@@ -26,6 +26,8 @@ asks for around the regional EKS cluster:
   the regional cluster, one instance group per configured group (labels and
   taint from :mod:`gco.hyperpod_config`, deep health checks, an optional
   Training Plan), and automatic node recovery unless the block turns it off;
+- the cdk.json ``cloudwatch_logs`` retention on the log group HyperPod writes
+  the nodes' logs to (``/aws/sagemaker/Clusters/<name>/<cluster id>``);
 - exact-key ``CfnOutput``s the CLI (``gco stacks hyperpod status``) and the
   live release validation read.
 
@@ -50,6 +52,7 @@ from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_eks as eks_l1
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
+from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_sagemaker as sagemaker
 from aws_cdk import custom_resources as cr
@@ -71,6 +74,7 @@ from gco.stacks.constants import (
     EKS_ADDON_VPC_CNI,
     kube_proxy_addon_version,
 )
+from gco.stacks.log_retention import hyperpod_log_group_name, retain_log_group
 from gco.stacks.nag_suppressions import (
     NagSuppression,
     acknowledge_nag_findings,
@@ -173,6 +177,7 @@ class HyperpodCluster(Construct):
         shared_bucket: s3.IBucket,
         shared_bucket_key: kms.IKey,
         custom_resource_role: iam.IRole,
+        log_retention_days: int,
     ) -> None:
         super().__init__(scope, construct_id)
         if not subnets:
@@ -203,6 +208,7 @@ class HyperpodCluster(Construct):
         )
         self.addons = self._create_mixed_compute_addons(eks_cluster_name)
         self.cluster = self._create_cluster(eks_cluster_arn, shared_bucket)
+        self.log_retention = self._retain_cluster_log_group(log_retention_days)
         self._outputs()
 
     # -- mixed-compute add-ons ---------------------------------------------------
@@ -625,6 +631,25 @@ class HyperpodCluster(Construct):
         cluster.node.add_dependency(self.addons["kube-proxy"])
         cluster.apply_removal_policy(self.removal_policy)
         return cluster
+
+    def _retain_cluster_log_group(self, retention_days: int) -> logs.LogRetention:
+        """Give the group HyperPod writes the nodes' logs to a retention of ``retention_days``.
+
+        SageMaker creates ``/aws/sagemaker/Clusters/<name>/<cluster id>`` with
+        the cluster, with no retention, and never deletes it. Its name holds
+        the cluster id, so the ``LogRetention`` follows the cluster and sets
+        the retention on the group the service made. It keeps the cluster's
+        removal policy: a retained cluster keeps writing to its group.
+        """
+        return retain_log_group(
+            self,
+            "ClusterLogRetention",
+            log_group_name=hyperpod_log_group_name(
+                self.cluster_name, self.cluster.attr_cluster_arn
+            ),
+            retention_days=retention_days,
+            removal_policy=self.removal_policy,
+        )
 
     def _tags(self) -> dict[str, str]:
         """Tags on the cluster (HyperPod propagates them to the instances it launches).

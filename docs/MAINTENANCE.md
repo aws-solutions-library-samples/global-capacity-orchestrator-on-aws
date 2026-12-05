@@ -1183,6 +1183,12 @@ Services emit structured JSON (`gco/services/structured_logging.py`, tunable via
 request each line also carries `trace_id`, `span_id`, and `trace_sampled`.
 Retention is bounded for the logs and reports GCO writes:
 
+- The log groups the stacks define keep their events for one week or one month.
+- The log groups AWS services create for GCO's resources (each Lambda
+  function's default group, the EKS control-plane and Container Insights groups,
+  the API Gateway execution logs and a HyperPod cluster's group) keep theirs for
+  `cloudwatch_logs.retention_days` in `cdk.json` (default 30 days); see
+  [CUSTOMIZATION.md → CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention).
 - S3 access logs expire per `s3_access_logs.retention_days` in `cdk.json`
   (default 90 days; the analytics Studio bucket's logs always after 90 days).
   The log buckets are versioned, so an expired log first stays as a noncurrent

@@ -116,6 +116,7 @@ modules = [
 title = "Model Tests"
 modules = [
     "test_cdk_json_compatibility.py",
+    "test_cloudwatch_logs_config.py",
     "test_config_blocks.py",
     "test_config_loader.py",
     "test_config_loader_from_context.py",
@@ -135,6 +136,7 @@ modules = [
     "test_control_plane_alarms.py",
     "test_dual_stack_http.py",
     "test_inference_monitor_role.py",
+    "test_log_retention.py",
     "test_monitoring_stack.py",
     "test_regional_iam_scoping.py",
     "test_regional_stack.py",

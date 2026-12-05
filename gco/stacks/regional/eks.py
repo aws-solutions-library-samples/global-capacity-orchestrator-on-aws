@@ -2,8 +2,9 @@
 
 The control plane gets the private subnets outside the Availability Zones EKS
 does not support, and the cluster its OIDC provider, the developer access
-entries ``eks_cluster.developer_access`` grants, and the AWS-managed EKS
-Capabilities (ACK, kro) ``eks_capabilities`` enables. ``_create_eks_cluster``
+entries ``eks_cluster.developer_access`` grants, the AWS-managed EKS
+Capabilities (ACK, kro) ``eks_capabilities`` enables, and the cdk.json
+``cloudwatch_logs`` retention on its control-plane log group. ``_create_eks_cluster``
 then creates, in this order, the EKS add-ons (``eks_addons.py``), the
 service-account roles (``service_roles.py``) and the kubectl-applier Lambda
 (``manifests.py``).
@@ -24,6 +25,12 @@ from aws_cdk import aws_kms as kms
 
 from gco.eks_capabilities_config import CAPABILITY_TYPE_API_NAMES, enabled_capability_types
 from gco.stacks.constants import EKS_UNSUPPORTED_AZ_IDS
+from gco.stacks.log_retention import (
+    cloudwatch_logs_retention_days,
+    eks_control_plane_log_group_name,
+    log_retention_resource,
+    retain_log_group,
+)
 from gco.stacks.regional.base import RegionalStackBase
 
 
@@ -240,6 +247,21 @@ class EksClusterMixin(RegionalStackBase):
                     "encryption cannot be removed once enabled."
                 ),
             )
+        )
+        # EKS writes the five control-plane log types to a group it creates
+        # itself with no retention. Creating that group first, with the
+        # cdk.json cloudwatch_logs retention, makes EKS write into it; the
+        # cluster depends on it, so CloudFormation deletes the group only
+        # after the cluster. On a deployment whose group exists, the
+        # LogRetention sets the retention on it.
+        control_plane_logs = retain_log_group(
+            self,
+            "EksControlPlaneLogRetention",
+            log_group_name=eks_control_plane_log_group_name(cluster_config.cluster_name),
+            retention_days=cloudwatch_logs_retention_days(self),
+        )
+        cast(eks.CfnCluster, self.cluster.node.default_child).add_resource_dependency(
+            log_retention_resource(control_plane_logs)
         )
 
         # Every ingress rule GCO adds to the EKS cluster security group names a

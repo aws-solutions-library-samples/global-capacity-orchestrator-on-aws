@@ -878,6 +878,14 @@ CONFIGS.extend(
             "gpu-keep-warm-window",
             {"gpu_keep_warm": {"window": "1h30m"}},
         ),
+        # The retention of the log groups AWS services create for GCO's
+        # resources off its default (every Custom::LogRetention of every
+        # stack: Lambda default groups, EKS, Container Insights, API Gateway
+        # execution logs).
+        (
+            "cloudwatch-logs-retention-tuned",
+            {"cloudwatch_logs": {"retention_days": 365}},
+        ),
         # FSx enabled for a subset of a multi-region topology:
         # fsx_lustre_regions gates which regional stacks grow the FSx
         # surface, and only a multi-region deployment exercises the subset.

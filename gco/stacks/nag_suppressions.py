@@ -19,6 +19,7 @@ Suppression Categories:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -186,6 +187,39 @@ def acknowledge_nag_findings(
                 ack[key] = reason
     if ack:
         scope.node.add_metadata(_ACK_METADATA_KEY, ack)
+
+
+def flatten_cfn_reference(value: object) -> str:
+    """A resolved CloudFormation value as cdk-nag prints it in a finding's detail.
+
+    A port of cdk-nag 3.1.0's ``flattenCfnReference``
+    (``lib/utils/flatten-cfn-reference.js``), which renders the ``Resource``
+    of an ``AwsSolutions-IAM5`` finding: strings keep their text with ``${``
+    and ``}`` turned into ``<`` and ``>``, ``Fn::Join`` joins its rendered
+    parts, ``Fn::Sub`` and ``Fn::ImportValue`` render their argument, ``Ref``
+    is ``<LogicalId>``, ``Fn::GetAtt`` is ``<LogicalId.Attribute>``, and any
+    other value is its compact JSON. Pass it ``Stack.resolve`` of a value to
+    build the exact ``applies_to`` detail of a value whose logical IDs are
+    only known at synthesis.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.replace("${", "<").replace("}", ">")
+    if isinstance(value, Mapping):
+        if value.get("Fn::Join"):
+            delimiter, parts = value["Fn::Join"]
+            return str(delimiter).join(flatten_cfn_reference(part) for part in parts)
+        if value.get("Fn::Sub"):
+            return flatten_cfn_reference(value["Fn::Sub"])
+        if value.get("Fn::GetAtt"):
+            resource, attribute = value["Fn::GetAtt"]
+            return f"<{flatten_cfn_reference(resource)}.{flatten_cfn_reference(attribute)}>"
+        if value.get("Fn::ImportValue"):
+            return flatten_cfn_reference(value["Fn::ImportValue"])
+        if value.get("Ref"):
+            return f"<{flatten_cfn_reference(value['Ref'])}>"
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
 # The cdk-nag rules that evaluate security-group *ingress CIDRs*. When an

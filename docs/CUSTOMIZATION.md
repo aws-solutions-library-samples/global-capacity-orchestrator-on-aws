@@ -58,6 +58,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [nodepool Limits](#nodepool-limits)
   - [Lambda Configuration](#lambda-configuration)
 - [Workload CloudWatch Metrics](#workload-cloudwatch-metrics)
+- [CloudWatch Logs Retention](#cloudwatch-logs-retention)
 - [Helm Chart Configuration](#helm-chart-configuration)
   - [Get Volcano's docker.io images off the rate-limited path (ECR mirror)](#get-volcanos-dockerio-images-off-the-rate-limited-path-ecr-mirror)
 - [ECR Image Replication](#ecr-image-replication)
@@ -1622,6 +1623,44 @@ boto3.client("cloudwatch").put_metric_data(
 )
 ```
 
+## CloudWatch Logs Retention
+
+AWS services create some CloudWatch Logs log groups for GCO's resources on their own, outside CloudFormation, and with no retention policy, so CloudWatch would keep their events forever.
+The `cloudwatch_logs` block sets the retention every stack gives these groups:
+
+```json
+{
+  "cloudwatch_logs": {
+    "retention_days": 30
+  }
+}
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `cloudwatch_logs.retention_days` | `30`, also when the block is absent | Days CloudWatch Logs keeps the events of the groups below. One of the periods CloudWatch Logs accepts: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653. Any other value fails the synth |
+
+| Log group | Created by | Stack |
+|-----------|------------|-------|
+| `/aws/lambda/<function>` | Lambda, for each function that does not log to a group of its own, including the functions aws-cdk-lib creates for custom resources | Every stack |
+| `/aws/eks/<project>-<region>/cluster` | EKS, for the control-plane logs | Regional |
+| `/aws/containerinsights/<project>-<region>/application`, `dataplane`, `host` and `performance` | The CloudWatch Observability add-on | Regional |
+| `API-Gateway-Execution-Logs_<api id>/prod` | API Gateway, for the execution logs of the global API and of each regional API bridge | API Gateway and regional API |
+| `/aws/sagemaker/Clusters/<name>/<cluster id>` | SageMaker HyperPod, when [`hyperpod`](#configure-sagemaker-hyperpod) is on | Regional |
+
+Each group gets a `Custom::LogRetention` resource (aws-cdk-lib's `aws_logs.LogRetention`).
+It creates the group when the group does not exist yet and puts the retention policy on it.
+It also sets the policy on a group that already exists, so the groups of a deployment made with an earlier release get the retention on its first deploy with this one.
+CloudWatch Logs then deletes the events older than the retention period.
+The EKS cluster, the CloudWatch Observability add-on and each API stage depend on their groups' resources, so a group exists before the service writes to it and is deleted after the service is gone.
+Deleting a stack deletes its groups, except the group of a retained HyperPod cluster (`hyperpod.removal_policy` set to `retain`), which stays with the cluster.
+A function or service can still write to a group in the minutes a stack deletion takes after the group is gone, and Lambda or the service then creates the group again without a retention; `gco stacks destroy` and `gco stacks destroy-all` delete those groups once the stack is gone (see [`gco stacks destroy-all`](CLI.md#gco-stacks-destroy-all)).
+
+aws-cdk-lib backs the `Custom::LogRetention` resources of a stack with one Lambda function of its own.
+That function gives its own log group a retention of one day each time it creates a `Custom::LogRetention`.
+The log groups the stacks define themselves keep the retention their stacks set, one week or one month.
+The `aws/spans` log group of CloudWatch Transaction Search is shared with every span producer in the Region and keeps the retention the account sets (see [Distributed Tracing](#distributed-tracing)).
+
 ## Helm Chart Configuration
 
 GCO installs add-ons in dependency order through the Helm installer.
@@ -1795,14 +1834,17 @@ EKS control-plane logging is already on. The regional stack creates every
 cluster with all five log types (API server, audit, authenticator, controller
 manager and scheduler; `cluster_logging` in `gco/stacks/regional/eks.py`), so
 there is nothing to enable. EKS writes them to the CloudWatch Logs group
-`/aws/eks/<project>-<region>/cluster`.
+`/aws/eks/<project>-<region>/cluster`, which keeps its events for
+`cloudwatch_logs.retention_days` (see [CloudWatch Logs Retention](#cloudwatch-logs-retention)).
 
 ### Add CloudWatch Container Insights
 
 Container Insights is already on as well. Each regional stack installs the
 `amazon-cloudwatch-observability` EKS add-on, which publishes the Container
 Insights metrics and sends container logs to
-`/aws/containerinsights/<project>-<region>/application`. Do not also apply the
+`/aws/containerinsights/<project>-<region>/application`. Its groups keep their
+events for `cloudwatch_logs.retention_days` (see
+[CloudWatch Logs Retention](#cloudwatch-logs-retention)). Do not also apply the
 standalone Container Insights DaemonSet: it would run a second agent that
 collects the same data.
 

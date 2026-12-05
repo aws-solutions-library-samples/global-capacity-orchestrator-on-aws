@@ -57,6 +57,18 @@ Reach for CloudWatch for cross-region platform health; reach for cluster
 observability to debug what one cluster is doing in detail, and for traces to
 follow one request across the services.
 
+Each cluster also writes logs to CloudWatch Logs. The CloudWatch Observability
+add-on sends container logs to `/aws/containerinsights/<cluster>/application`,
+node and data-plane logs to the `host` and `dataplane` groups beside it, and the
+CloudWatch agent's performance events to `performance`; EKS writes the
+control-plane logs (all five types) to `/aws/eks/<cluster>/cluster`. The regional
+stack gives these groups the retention of `cloudwatch_logs.retention_days` in
+`cdk.json` (default 30 days), creates them before the add-on and the cluster
+write to them, and deletes them with the stack; see
+[CUSTOMIZATION.md → CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention).
+The `aws/spans` group that holds the traces is not one of them (see
+[Tracing cost](#tracing-cost)).
+
 ## Cost
 
 Cluster observability is **on by default**, so its cost applies to every regional

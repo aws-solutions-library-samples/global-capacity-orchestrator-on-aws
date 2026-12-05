@@ -44,6 +44,11 @@ from typing import Any, Protocol, cast
 import boto3
 
 from gco.argocd_config import ArgoCdConfigError, validate_argocd_config
+from gco.cloudwatch_logs_config import (
+    CLOUDWATCH_LOGS_CONTEXT_KEY,
+    CloudWatchLogsConfigError,
+    validate_cloudwatch_logs_config,
+)
 from gco.config_blocks import deep_merge
 from gco.eks_capabilities_config import (
     EKS_CAPABILITIES_CONTEXT_KEY,
@@ -346,6 +351,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
     "images.replication": frozenset({"enabled", "destinations"}),
     "volcano_image_mirror": frozenset({"enabled", "ecr_namespace"}),
     "s3_access_logs": frozenset({"retention_days"}),
+    "cloudwatch_logs": frozenset({"retention_days"}),
     "workload_metrics": frozenset({"cloudwatch_namespace"}),
     "regional_shared_bucket": frozenset({"removal_policy"}),
     "regional_persistent_bucket": frozenset({"enabled", "expiration_days"}),
@@ -1307,6 +1313,9 @@ class ConfigLoader:
 
         # Validate the platform ALB target-group health check
         self._validate_gateway_health_check_config()
+
+        # Validate the retention of the log groups AWS services create
+        self.get_cloudwatch_logs_config()
         # Validate the keep-warm GPU pool's window
         self.get_gpu_keep_warm_config()
 
@@ -3100,6 +3109,31 @@ class ConfigLoader:
                 self.app.node.try_get_context(GATEWAY_HEALTH_CHECK_CONTEXT_KEY)
             )
         except GatewayHealthCheckConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
+
+    def get_cloudwatch_logs_config(self) -> dict[str, int]:
+        """Return the retention of the log groups AWS services create for GCO.
+
+        The ``cloudwatch_logs`` block merged over
+        :data:`gco.cloudwatch_logs_config.CLOUDWATCH_LOGS_DEFAULTS`, so a
+        cdk.json without it (every release before the block existed) gets 30
+        days. The stacks give that retention to each Lambda function's default
+        log group, the EKS control-plane group, the API Gateway execution-log
+        groups, the Container Insights groups and a HyperPod cluster's group
+        (``gco/stacks/log_retention.py``).
+
+        Keys:
+            - retention_days: days CloudWatch Logs keeps their events, one of
+              the periods it accepts (1, 3, 5, 7, 14, 30, ... 3653)
+
+        Raises:
+            ConfigValidationError: If the block is malformed.
+        """
+        try:
+            return validate_cloudwatch_logs_config(
+                self.app.node.try_get_context(CLOUDWATCH_LOGS_CONTEXT_KEY)
+            )
+        except CloudWatchLogsConfigError as exc:
             raise ConfigValidationError(str(exc)) from exc
 
     def get_regional_persistent_bucket_config(self) -> dict[str, Any]:

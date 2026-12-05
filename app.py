@@ -26,13 +26,19 @@ from pathlib import Path
 
 import aws_cdk as cdk
 import jsii
-from constructs import IConstruct
+from constructs import IConstruct, IValidation
 
 from cli.stacks import cdk_asset_consumer, normalize_staged_asset_modes
 from gco.config.config_loader import ConfigLoader
 from gco.stacks.analytics_stack import GCOAnalyticsStack
 from gco.stacks.api_gateway_global_stack import AnalyticsApiConfig, GCOApiGatewayGlobalStack
 from gco.stacks.global_stack import GCOGlobalStack
+from gco.stacks.log_retention import (
+    is_log_retention_provider,
+    lambda_log_group_name,
+    names_its_log_group,
+    retain_log_group,
+)
 from gco.stacks.monitoring_stack import GCOMonitoringStack
 from gco.stacks.nag_suppressions import nag_validation_plugins
 from gco.stacks.regional_api_gateway_stack import GCORegionalApiGatewayStack
@@ -72,6 +78,95 @@ class LambdaTracingAspect:
             node.tracing_config = cdk.aws_lambda.CfnFunction.TracingConfigProperty(mode="Active")
 
 
+@jsii.implements(cdk.IAspect)
+class LambdaLogRetentionAspect:
+    """CDK Aspect that gives every Lambda function's default log group a retention.
+
+    Lambda writes a function's logs to ``/aws/lambda/<function name>`` unless
+    the function sets ``LoggingConfig.LogGroup``, and it creates that group
+    with no retention policy, so CloudWatch would keep the events forever.
+    The aspect adds one ``LogRetention`` (``gco/stacks/log_retention.py``) for
+    that group under each such ``AWS::Lambda::Function``, named by the
+    function's ``Ref``, with the cdk.json ``cloudwatch_logs.retention_days``,
+    which deletes the group with the stack. That covers the functions GCO does
+    not create directly: CDK's custom-resource handlers and providers (S3
+    auto-delete, the default security group restriction, the
+    ``AwsCustomResource`` singletons, the bucket-notification handler, and,
+    through :class:`LateLambdaLogRetention`, the cross-Region export reader
+    and writer) are ``aws_lambda.CfnFunction`` resources or plain
+    ``CfnResource`` resources of that type, and both are visited.
+
+    The stack's LogRetention function, which the first ``LogRetention``
+    creates, is the one function left out. It sets a one-day retention on its
+    own log group each time it creates a ``LogRetention``, and a
+    ``LogRetention`` for that group could not delete it with the stack: the
+    grant would name the function's own name in the role policy the function
+    depends on, a circular dependency. Visiting a function twice (a second
+    instance of the aspect) adds nothing, and the ``LogRetention`` resources
+    are not functions, so the aspect never visits its own additions.
+    """
+
+    #: The construct id of the ``LogRetention`` under each function.
+    CONSTRUCT_ID = "LogRetention"
+
+    def __init__(self, retention_days: int) -> None:
+        self.retention_days = retention_days
+
+    def visit(self, node: IConstruct) -> None:
+        if not (
+            isinstance(node, cdk.CfnResource)
+            and node.cfn_resource_type == "AWS::Lambda::Function"
+            and node.node.try_find_child(self.CONSTRUCT_ID) is None
+            and not is_log_retention_provider(node)
+            and not names_its_log_group(node)
+        ):
+            return
+        retain_log_group(
+            node,
+            self.CONSTRUCT_ID,
+            log_group_name=lambda_log_group_name(node),
+            retention_days=self.retention_days,
+        )
+
+
+@jsii.implements(IValidation)
+class LateLambdaLogRetention:
+    """Applies a ``LambdaLogRetentionAspect`` to the functions CDK adds after Aspects run.
+
+    CDK creates the functions behind cross-Region references (the
+    ``Custom::CrossRegionExportWriter`` in each producing stack and the
+    ``Custom::CrossRegionExportReader`` in the consuming one) while it
+    resolves references, which it does after every Aspect has run, so no
+    Aspect sees them. CDK validates the construct tree after that step and
+    before it renders the templates; this validation reports no error and
+    visits every construct with the aspect once more. The aspect skips the
+    functions it already covered, so only those late functions gain a
+    ``LogRetention``.
+    """
+
+    def __init__(self, root: IConstruct, aspect: LambdaLogRetentionAspect) -> None:
+        self.root = root
+        self.aspect = aspect
+
+    def validate(self) -> list[str]:
+        for node in self.root.node.find_all():
+            self.aspect.visit(node)
+        return []
+
+
+def add_app_aspects(app: cdk.App, config: ConfigLoader) -> None:
+    """Register the app's Aspects: X-Ray tracing and log retention for every Lambda function.
+
+    ``main()`` and the test suites' full-app builder share this, so every
+    synthesis they run carries the same tracing settings and the same
+    ``LogRetention`` resources.
+    """
+    cdk.Aspects.of(app).add(LambdaTracingAspect())
+    log_retention = LambdaLogRetentionAspect(config.get_cloudwatch_logs_config()["retention_days"])
+    cdk.Aspects.of(app).add(log_retention)
+    app.node.add_validation(LateLambdaLogRetention(app, log_retention))
+
+
 @cdk_asset_consumer(Path(__file__).resolve().parent)
 def main() -> None:
     """
@@ -97,13 +192,6 @@ def main() -> None:
     # Note: These are rule packs, not certifications — passing cdk-nag does not
     # make the deployment automatically compliant with these frameworks.
 
-    # The X-Ray tracing aspect must run before the nag packs *see* the
-    # templates. In cdk-nag v3 the packs are IPolicyValidationPlugins that
-    # validate the synthesized templates AFTER every Aspect has run, so
-    # registering the aspect here guarantees tracing=Active is already set by
-    # the time the Serverless pack checks for it.
-    cdk.Aspects.of(app).add(LambdaTracingAspect())
-
     # Register the five rule packs (AWS Solutions, HIPAA, NIST 800-53 R5,
     # PCI DSS 3.2.1, Serverless) as CDK policy-validation plugins. Each pack
     # reads the acknowledgment metadata written by ``acknowledge_nag_findings``
@@ -112,6 +200,13 @@ def main() -> None:
 
     # Load configuration from cdk.json
     config = ConfigLoader(app)
+
+    # The X-Ray tracing and log retention aspects must run before the nag
+    # packs *see* the templates. In cdk-nag v3 the packs are
+    # IPolicyValidationPlugins that validate the synthesized templates AFTER
+    # every Aspect has run, so tracing=Active is already set, and every
+    # LogRetention exists, by the time the packs check them.
+    add_app_aspects(app, config)
 
     # Get configuration values
     project_name = config.get_project_name()

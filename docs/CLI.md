@@ -7728,11 +7728,14 @@ run for the stacks that went away.
 
 The monitoring update also removes the stack's cross-region export reader, the
 Lambda function that read the regional stacks' values, once the stack
-references no stack in another Region. CloudFormation deletes the function but
-not the `/aws/lambda/<function>` log group Lambda created for it. The teardown
-therefore lists the monitoring stack's functions before the update and, at its
-end, deletes the log groups of the functions the update removed, also when a
-regional stack failed to delete. `gco upgrade` runs the teardown of the release
+references no stack in another Region. CloudFormation deletes the function and,
+through the `Custom::LogRetention` resource that gives it a retention (see
+[CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention)), its
+`/aws/lambda/<function>` log group. The function's last log lines can make
+Lambda create the group again, and a monitoring stack an earlier release
+deployed has no such resource. The teardown therefore lists the monitoring
+stack's functions before the update and, at its end, deletes the log groups of
+the functions the update removed, also when a regional stack failed to delete. `gco upgrade` runs the teardown of the release
 it upgrades from, so an upgrade from v9.2.0 or earlier leaves that group
 behind;
 [UPGRADING.md → Log groups earlier upgrades left behind](UPGRADING.md#log-groups-earlier-upgrades-left-behind)
@@ -7794,7 +7797,11 @@ created out-of-band by Lambda (`/aws/lambda/<function>`), the EKS control plane
 (`/aws/eks/<cluster>/cluster`), and Container Insights
 (`/aws/containerinsights/<cluster>/...`), plus the IAM role and instance
 profile that every `--via-ssm auto` bastion of the project shares (tunnel
-teardown leaves them in place).
+teardown leaves them in place). A stack deletes these log groups itself, through
+the `Custom::LogRetention` resources that give them their retention (see
+[CloudWatch Logs Retention](CUSTOMIZATION.md#cloudwatch-logs-retention)), so the
+sweep finds the groups a function or service wrote to again during the
+deletion, and those of stacks an earlier release deployed.
 
 The sweep also deletes a destroyed stack's own log groups that exist again
 after CloudFormation deleted them. A Lambda function's last log lines can arrive

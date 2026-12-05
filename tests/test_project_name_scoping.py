@@ -75,6 +75,9 @@ _COLLISION_PRONE_NAME_PROPS: dict[str, tuple[str, ...]] = {
     "AWS::SecretsManager::Secret": ("Name",),
     "AWS::WAFv2::WebACL": ("Name",),
     "AWS::Logs::LogGroup": ("LogGroupName",),
+    # A LogRetention deletes the group it names with its stack, so two
+    # deployments must never name the same one (gco/stacks/log_retention.py).
+    "Custom::LogRetention": ("LogGroupName",),
     "AWS::DynamoDB::Table": ("TableName",),
     "AWS::IAM::Role": ("RoleName",),
     "AWS::IAM::ManagedPolicy": ("ManagedPolicyName",),

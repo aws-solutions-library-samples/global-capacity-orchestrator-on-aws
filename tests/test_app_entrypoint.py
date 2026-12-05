@@ -8,12 +8,19 @@ constructed only when `analytics_environment.enabled` is set and the API
 Gateway stack then depending on it; the `tags` context applied to every stack;
 only the global stack carrying the `SO9707` solution identifier;
 `CDK_DEFAULT_ACCOUNT` unset leaving stacks environment-agnostic and set making
-them account-specific; the X-Ray `LambdaTracingAspect` and the five cdk-nag
-rule packs registered at the app scope; and a second synth into the same output
-directory, which reuses copies the first left owner-only, publishing every
-staged copy with git's directory modes and removing the zips cached from them.
-Also unit-tests the aspect itself (every `AWS::Lambda::Function` gains
-`TracingConfig: Active`; other constructs are untouched).
+them account-specific; the X-Ray `LambdaTracingAspect`, the
+`LambdaLogRetentionAspect` with the cdk.json `cloudwatch_logs` retention and
+the five cdk-nag rule packs registered at the app scope, the configured
+retention reaching every function's default log group in every stack (the
+analytics stack's too) except the stack's LogRetention function; and a second
+synth into the same output directory, which reuses copies the first left
+owner-only, publishing every staged copy with git's directory modes and
+removing the zips cached from them. Also unit-tests the aspects themselves
+(every `AWS::Lambda::Function` gains `TracingConfig: Active`; every function,
+`aws_lambda.CfnFunction` or plain `CfnResource` such as S3 auto-delete's
+handler, that logs to its default group gets one `LogRetention`, a function
+with a group of its own none, a second aspect instance adds nothing; other
+constructs are untouched).
 
 ``app.py::main`` is what ``cdk synth`` / ``cdk deploy`` execute: it builds the
 global, API Gateway, per-region regional and bridge, monitoring and (optional)
@@ -47,9 +54,10 @@ from unittest.mock import patch
 
 import aws_cdk as cdk
 import pytest
-from aws_cdk import assertions, aws_lambda
+from aws_cdk import assertions, aws_lambda, aws_logs, aws_s3
 
 import app as app_module
+from gco.stacks import log_retention
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -183,6 +191,147 @@ class TestLambdaTracingAspect:
         }
 
 
+def _default_group(logical_id: str) -> dict[str, Any]:
+    """The ``LogGroupName`` of a ``LogRetention`` for a function's default log group."""
+    return {"Fn::Join": ["", ["/aws/lambda/", {"Ref": logical_id}]]}
+
+
+def _log_retentions(resources: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        resource["Properties"]
+        for resource in resources.values()
+        if resource["Type"] == "Custom::LogRetention"
+    ]
+
+
+class TestLambdaLogRetentionAspect:
+    @staticmethod
+    def _synth(build: Any, *, instances: int = 1) -> dict[str, Any]:
+        """The resources of one stack ``build`` fills, after ``instances`` aspects ran."""
+        app = cdk.App()
+        stack = cdk.Stack(app, "s", env=cdk.Environment(region="us-east-1"))
+        build(stack)
+        for _ in range(instances):
+            cdk.Aspects.of(app).add(app_module.LambdaLogRetentionAspect(90))
+        resources: dict[str, Any] = assertions.Template.from_stack(stack).to_json()["Resources"]
+        return resources
+
+    @staticmethod
+    def _functions(stack: cdk.Stack) -> None:
+        """A function of each kind: L1, plain CfnResource, log format only, own group."""
+        role = "arn:aws:iam::123456789012:role/r"
+        aws_lambda.CfnFunction(stack, "L1", code={"zip_file": "pass"}, role=role)
+        cdk.CfnResource(stack, "Plain", type="AWS::Lambda::Function", properties={"Role": role})
+        aws_lambda.CfnFunction(
+            stack,
+            "FormatOnly",
+            code={"zip_file": "pass"},
+            role=role,
+            logging_config=aws_lambda.CfnFunction.LoggingConfigProperty(log_format="JSON"),
+        )
+        aws_lambda.Function(
+            stack,
+            "OwnGroup",
+            code=aws_lambda.Code.from_inline("def handler(event, context): pass"),
+            handler="index.handler",
+            runtime=aws_lambda.Runtime.PYTHON_3_13,
+            log_group=aws_logs.LogGroup(stack, "Group"),
+        )
+
+    def test_every_function_logging_to_its_default_group_gets_one_log_retention(self) -> None:
+        resources = self._synth(self._functions)
+        retentions = _log_retentions(resources)
+        assert sorted(json.dumps(r["LogGroupName"]) for r in retentions) == sorted(
+            json.dumps(_default_group(logical_id)) for logical_id in ("L1", "Plain", "FormatOnly")
+        )
+        assert {(r["RetentionInDays"], r["RemovalPolicy"]) for r in retentions} == {(90, "destroy")}
+
+    def test_the_log_retention_function_gets_none_and_nothing_recurses(self) -> None:
+        """Its own group gets a one-day retention from CDK's handler instead."""
+        resources = self._synth(self._functions)
+        [provider] = [
+            logical_id
+            for logical_id, resource in resources.items()
+            if resource["Type"] == "AWS::Lambda::Function"
+            and logical_id.startswith(log_retention.LOG_RETENTION_PROVIDER_ID)
+        ]
+        assert _default_group(provider) not in [
+            r["LogGroupName"] for r in _log_retentions(resources)
+        ]
+        assert len(_log_retentions(resources)) == 3
+
+    def test_a_second_instance_adds_nothing(self) -> None:
+        resources = self._synth(self._functions, instances=2)
+        assert len(_log_retentions(resources)) == 3
+
+    def test_cdk_custom_resource_handlers_are_covered(self) -> None:
+        """S3 auto-delete's handler is a plain CfnResource aws-cdk-lib builds."""
+
+        def bucket(stack: cdk.Stack) -> None:
+            aws_s3.Bucket(
+                stack,
+                "Bucket",
+                removal_policy=cdk.RemovalPolicy.DESTROY,
+                auto_delete_objects=True,
+            )
+
+        resources = self._synth(bucket)
+        [handler] = [
+            logical_id
+            for logical_id, resource in resources.items()
+            if resource["Type"] == "AWS::Lambda::Function"
+            and logical_id.startswith("CustomS3AutoDeleteObjectsCustomResourceProviderHandler")
+        ]
+        assert [r["LogGroupName"] for r in _log_retentions(resources)] == [_default_group(handler)]
+
+    def test_other_constructs_are_left_alone(self) -> None:
+        resources = self._synth(
+            lambda stack: cdk.CfnResource(stack, "Bucket", type="AWS::S3::Bucket")
+        )
+        assert resources == {"Bucket": {"Type": "AWS::S3::Bucket"}}
+
+    def test_cross_region_export_functions_are_covered_after_cdk_creates_them(self) -> None:
+        """CDK adds the export writer and reader while resolving references, after Aspects.
+
+        ``add_app_aspects`` registers ``LateLambdaLogRetention``, which runs
+        the aspect once more when CDK validates the tree; the functions the
+        aspect already covered gain nothing.
+        """
+        app = cdk.App()
+        producer = cdk.Stack(app, "producer", env=cdk.Environment(region="us-east-1"))
+        consumer = cdk.Stack(
+            app,
+            "consumer",
+            env=cdk.Environment(region="us-east-2"),
+            cross_region_references=True,
+        )
+        queue = cdk.CfnResource(producer, "Queue", type="AWS::SQS::Queue")
+        cdk.CfnOutput(consumer, "QueueName", value=queue.get_att("QueueName").to_string())
+        aws_lambda.CfnFunction(
+            producer, "Fn", code={"zip_file": "pass"}, role="arn:aws:iam::123456789012:role/r"
+        )
+        config = app_module.ConfigLoader.from_context(_cdk_json_context({}))
+        app_module.add_app_aspects(app, config)
+
+        handlers: dict[str, str] = {}
+        for stack, prefix in (
+            (producer, "CustomCrossRegionExportWriterCustomResourceProviderHandler"),
+            (consumer, "CustomCrossRegionExportReaderCustomResourceProviderHandler"),
+        ):
+            resources = assertions.Template.from_stack(stack).to_json()["Resources"]
+            [handler] = [
+                logical_id
+                for logical_id, resource in resources.items()
+                if resource["Type"] == "AWS::Lambda::Function" and logical_id.startswith(prefix)
+            ]
+            handlers[stack.stack_name] = handler
+            names = [r["LogGroupName"] for r in _log_retentions(resources)]
+            assert names.count(_default_group(handler)) == 1
+            if stack is producer:
+                assert names.count(_default_group("Fn")) == 1
+        assert set(handlers) == {"producer", "consumer"}
+
+
 class TestMain:
     def test_default_config_builds_the_stack_graph_without_analytics(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -247,10 +396,12 @@ class TestMain:
         )
 
         assert len(app.policy_validation_beta1) == 5
-        assert any(
-            isinstance(applied.aspect, app_module.LambdaTracingAspect)
-            for applied in cdk.Aspects.of(app).applied
-        )
+        applied = [applied.aspect for applied in cdk.Aspects.of(app).applied]
+        assert any(isinstance(aspect, app_module.LambdaTracingAspect) for aspect in applied)
+        [retention_aspect] = [
+            aspect for aspect in applied if isinstance(aspect, app_module.LambdaLogRetentionAspect)
+        ]
+        assert retention_aspect.retention_days == 30
 
     @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")
     def test_staged_copies_are_published_with_git_modes_whoever_staged_them(
@@ -308,6 +459,45 @@ class TestMain:
         assert not [name for name in stacks if name.endswith("-persistent")]
         for region in regions["regional"]:
             assert _depends_on(stacks[f"gco-{region}"]) == {"gco-global", "gco-api-gateway"}
+
+    def test_every_default_lambda_log_group_gets_the_configured_retention(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``cloudwatch_logs.retention_days`` reaches every stack, the analytics stack too.
+
+        Each function that does not name a log group of its own has exactly
+        one ``LogRetention`` for ``/aws/lambda/<function>``; a function that
+        does has none; the stack's LogRetention function is the one exception
+        (CDK's handler gives its group a one-day retention); and every
+        ``LogRetention`` of every stack carries the configured period.
+        """
+        app = _run_main(
+            tmp_path,
+            monkeypatch,
+            overrides={**_ANALYTICS_CONTEXT, "cloudwatch_logs": {"retention_days": 90}},
+        )
+        covered: dict[str, int] = {}
+        for artifact in app.synth().stacks:
+            resources = artifact.template["Resources"]
+            retentions = _log_retentions(resources)
+            assert {r["RetentionInDays"] for r in retentions} <= {90}
+            named = [json.dumps(r["LogGroupName"], sort_keys=True) for r in retentions]
+            for logical_id, resource in resources.items():
+                if resource["Type"] != "AWS::Lambda::Function":
+                    continue
+                expected = (
+                    0
+                    if logical_id.startswith(log_retention.LOG_RETENTION_PROVIDER_ID)
+                    or "LogGroup" in resource["Properties"].get("LoggingConfig", {})
+                    else 1
+                )
+                group = json.dumps(_default_group(logical_id), sort_keys=True)
+                assert named.count(group) == expected, (artifact.stack_name, logical_id)
+                covered[artifact.stack_name] = covered.get(artifact.stack_name, 0) + expected
+        assert covered["gco-analytics"] > 0
+        assert covered["gco-global"] > 0
+        assert covered["gco-monitoring"] > 0
+        assert all(covered[f"gco-{region}"] > 0 for region in _regions(app)["regional"])
 
     def test_analytics_enabled_wires_studio_into_the_api_gateway(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
