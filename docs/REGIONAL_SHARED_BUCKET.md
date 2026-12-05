@@ -308,19 +308,42 @@ the access-log, cost-report and analytics Studio buckets (and any bucket of
 your own whose name starts with the project name) are out of the pods'
 reach.
 
+### HyperPod roles — the lifecycle script (HyperPod only)
+
+When `hyperpod.enabled=true`, the regional stack's HyperPod cluster puts its
+node lifecycle script under `hyperpod/lifecycle/` and grants two roles access:
+
+- The cluster's execution role, which every HyperPod node runs as, may
+  `s3:GetObject` under `<arn>/hyperpod/lifecycle/*`, `s3:ListBucket` on the
+  bucket (without a prefix condition: HyperPod's own access check lists the
+  bucket in a form such a condition denies), and `kms:Decrypt` on
+  `Regional_Shared_KMS_Key`.
+- The stack's shared custom-resource role, which writes the script on create
+  and on every update and removes it on delete, may `s3:PutObject` and
+  `s3:DeleteObject` on that one object key, and `kms:GenerateDataKey` and
+  `kms:Decrypt` on the key.
+
 ### Bucket policy
 
-The grant is **role-side**. `Regional_Shared_Bucket`'s bucket policy
-contains zero `Principal: "*"` Allow statements; its only statement is an
-explicit `Deny` on `aws:SecureTransport=false` under the SID
-`DenyInsecureTransport` (belt-and-braces alongside `enforce_ssl=True`).
-Access is always gated by the role policy, never by a wildcard on the
-bucket.
+The grants are **role-side**. `Regional_Shared_Bucket`'s bucket policy
+contains no `Principal: "*"` Allow statement. It always holds an explicit
+`Deny` on `aws:SecureTransport=false` under the SID `DenyInsecureTransport`
+(belt-and-braces alongside `enforce_ssl=True`). With the default
+`regional_shared_bucket.removal_policy` (`destroy`), CDK's
+`auto_delete_objects` adds one Allow statement: the role of its
+`Custom::S3AutoDeleteObjects` provider Lambda may `s3:List*`,
+`s3:GetBucket*`, `s3:DeleteObject*` and `s3:PutBucketPolicy` on the bucket
+and its objects, and the Lambda runs only when CloudFormation deletes the
+bucket, to empty it first. With `retain` there is no such statement.
 
 | Principal | Access | Gated on |
 |-----------|--------|----------|
-| Regional job-pod role (`gco-service-account`) | RW on this region's bucket | Always |
-| Any other AWS principal | None | — |
+| Regional job-pod role (`gco-service-account` in `gco-jobs` and `gco-inference`) | RW on this region's bucket | Always |
+| HyperPod execution role | Read under `hyperpod/lifecycle/`, list the bucket | `hyperpod.enabled=true` |
+| The regional stack's custom-resource role | Writes and deletes the HyperPod lifecycle script | `hyperpod.enabled=true` |
+| CDK's auto-delete-objects provider role | Lists and deletes every object and version when CloudFormation deletes the bucket | `regional_shared_bucket.removal_policy` is `destroy` (the default) |
+| Other principals in the account | What their own IAM policies allow, as for the operator credentials `gco storage` and `aws s3` run with; the stacks grant them nothing | — |
+| Principals in other accounts | None: neither the bucket policy nor the key policy names another account | — |
 
 ## Reserved key prefixes
 
