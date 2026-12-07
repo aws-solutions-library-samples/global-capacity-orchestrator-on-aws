@@ -5139,6 +5139,24 @@ of the closed intervals:
   Closed idle time: 70 s (one or more still open)
 ```
 
+**How the Job ended:** once the Job has ended, a `How the Job ended` block
+gives the condition Kubernetes ended it with: its type and reason, when it
+turned true, its message, and the Job's backoff limit next to its failed
+pods. A failed Job's reason is `BackoffLimitExceeded` (more pods failed than
+the backoff limit allows), `PodFailurePolicy` (a `FailJob` rule of the Job's
+pod failure policy matched; the message names the pod, the container and the
+exit code) or `DeadlineExceeded` (`activeDeadlineSeconds` passed), among
+others. The Job controller also records the reason as an event, which
+`gco jobs events` shows for about an hour; the condition stays on the Job:
+
+```text
+  How the Job ended
+  ------------------------------------------------------------------------------
+  Failed: PodFailurePolicy at 2024-01-15T10:24:12+00:00
+  Container main for pod gco-jobs/trial-007-x2k8f failed with exit code 42 matching FailJob rule at index 0
+  Backoff limit: 6 (failed pods: 1)
+```
+
 **How pods ended:** for each pod that did not simply succeed, a
 `How pods ended (kept on the Job)` block lists the EC2 instance and instance
 type it ran on, its phase, how its containers ended (the first container
@@ -5163,9 +5181,13 @@ nodes and their events are gone:
 disagree), `pod_phases` (count per phase), `scheduled_pods`,
 `unscheduled_pods`, `unscheduled` (one entry per unplaced pod with `reason`,
 `message`, `since`), `node_lookup_error`, `keep_warm` (the keep-warm idle
-intervals as `idle`, `idle_seconds` and `open`; `null` when there are none)
-and `pod_terminations` (the records of how pods ended as `pods` and
-`omitted`; `null` when there are none).
+intervals as `idle`, `idle_seconds` and `open`; `null` when there are none),
+`pod_terminations` (the records of how pods ended as `pods` and `omitted`;
+`null` when there are none), `terminal_condition` (the `Failed` or `Complete`
+condition that ended the Job, as `type`, `reason`, `message` and
+`lastTransitionTime`; `null` while the Job has not ended) and `backoff_limit`
+(the Job's `spec.backoffLimit`, next to `failed_pods`; `null` for a
+TrainJob).
 The blocks above are printed only in table mode, so the structured output stays
 one document. The fields are absent rather than guessed when nothing is
 scheduled yet or the pods have already been garbage-collected, and the counts

@@ -2630,7 +2630,12 @@ jobs:
         # the Eviction API, which is how an EKS Auto Mode drain removes the
         # pods of a reclaimed Spot node, must keep its DisruptionTarget
         # reason. The jobs routes must serve both records with no pod left to
-        # list. The two health-monitor replicas run until the next step.
+        # list. Get Job must also say why Kubernetes ended each Job, as
+        # `gco jobs get` and the MCP get_job tool report it through the CLI's
+        # parser: BackoffLimitExceeded with the backoff limit for the OOM-killed
+        # Job, PodFailurePolicy with the container and exit code for a Job a
+        # FailJob rule failed, and nothing for a Job that is still running.
+        # The two health-monitor replicas run until the next step.
         run: |
           set -euo pipefail
           work="${RUNNER_TEMP}/pod-terminations"
@@ -2674,16 +2679,63 @@ jobs:
                     resources:
                       requests: {cpu: 10m, memory: 16Mi}
                       limits: {cpu: 100m, memory: 32Mi}
+          ---
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: job-ending-fail-job-rule
+            namespace: gco-jobs
+          spec:
+            backoffLimit: 6
+            podFailurePolicy:
+              rules:
+                - action: FailJob
+                  onExitCodes:
+                    containerName: main
+                    operator: In
+                    values: [42]
+            template:
+              spec:
+                restartPolicy: Never
+                containers:
+                  - name: main
+                    image: busybox:1.38.0
+                    command: ["sh", "-c", "exit 42"]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {cpu: 100m, memory: 16Mi}
+          ---
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: job-ending-running
+            namespace: gco-jobs
+          spec:
+            backoffLimit: 2
+            template:
+              spec:
+                restartPolicy: Never
+                terminationGracePeriodSeconds: 1
+                containers:
+                  - name: main
+                    image: busybox:1.38.0
+                    command: ["sleep", "600"]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {cpu: 100m, memory: 16Mi}
           EOF
           diagnose() {
-            kubectl -n gco-jobs describe job pod-terminations-oom pod-terminations-evict || true
+            kubectl -n gco-jobs describe job pod-terminations-oom pod-terminations-evict \
+              job-ending-fail-job-rule job-ending-running || true
             kubectl -n gco-jobs describe pods || true
             kubectl -n gco-system logs -l app=health-monitor -c health-monitor --tail=100 || true
           }
           kubectl apply -f "${work}/jobs.yaml"
-          if ! kubectl -n gco-jobs wait --for=condition=Failed job/pod-terminations-oom --timeout=3m \
+          if ! kubectl -n gco-jobs wait --for=condition=Failed \
+                job/pod-terminations-oom job/job-ending-fail-job-rule --timeout=3m \
               || ! kubectl -n gco-jobs wait --for=condition=Ready pod \
-                -l batch.kubernetes.io/job-name=pod-terminations-evict --timeout=3m; then
+                -l 'batch.kubernetes.io/job-name in (pod-terminations-evict,job-ending-running)' \
+                --timeout=3m; then
             echo "::error::the pod termination Jobs did not reach the states under test"
             diagnose
             exit 1
@@ -2786,13 +2838,42 @@ jobs:
               assert pods["pod_terminations"] == job["pod_terminations"], pods
           print("pod terminations kept: OOMKilled 137 after the pod was deleted, "
                 "EvictionByEvictionAPI after the eviction")
+
+          # Why each Job ended, as `gco jobs get -o json` and the MCP get_job
+          # tool report it: the Job controller's own condition, through the
+          # route and the CLI's parser.
+          from cli.jobs import parse_job_info
+
+          oom_job = parse_job_info(read_jobs["pod-terminations-oom"], "kind")
+          ending = oom_job.terminal_condition
+          assert ending and (ending["type"], ending["reason"]) == (
+              "Failed", "BackoffLimitExceeded"
+          ), ending
+          assert ending["message"] and ending["lastTransitionTime"], ending
+          assert (oom_job.backoff_limit, oom_job.failed_pods) == (0, 1), oom_job
+
+          rule_job = parse_job_info(read(routes.get_job, "job-ending-fail-job-rule"), "kind")
+          ending = rule_job.terminal_condition
+          assert ending and (ending["type"], ending["reason"]) == (
+              "Failed", "PodFailurePolicy"
+          ), ending
+          assert "main" in ending["message"] and "exit code 42" in ending["message"], ending
+          assert rule_job.backoff_limit == 6, rule_job
+
+          running_job = parse_job_info(read(routes.get_job, "job-ending-running"), "kind")
+          assert running_job.status == "running", running_job
+          assert running_job.terminal_condition is None, running_job.terminal_condition
+          assert running_job.backoff_limit == 2, running_job
+          print("why the Jobs ended: BackoffLimitExceeded, PodFailurePolicy "
+                f"({rule_job.terminal_condition['message']}), and none while running")
           PY
           then
             echo "::error::the health monitor did not keep how the Job pods ended"
             diagnose
             exit 1
           fi
-          kubectl -n gco-jobs delete job pod-terminations-oom pod-terminations-evict --wait=false
+          kubectl -n gco-jobs delete job pod-terminations-oom pod-terminations-evict \
+            job-ending-fail-job-rule job-ending-running --wait=false
       - name: Wait for inference proxy TLS rollout
         # HPA resource metrics do not exist until kubelet has started the
         # containers. Scale the now-proven API tiers down to release the

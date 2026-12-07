@@ -276,6 +276,59 @@ def job_status(job_data: Mapping[str, Any]) -> str:
     return "running" if isinstance(active, int) and active > 0 else "pending"
 
 
+#: The condition types that end a Job, and a TrainJob: the Job controller adds
+#: one, with status ``"True"``, once the Job has succeeded or failed and its
+#: pods have terminated.
+TERMINAL_CONDITION_TYPES = ("Complete", "Failed")
+
+
+def _optional_text(value: object) -> str | None:
+    """``value`` when it is a string, else None."""
+    return value if isinstance(value, str) else None
+
+
+def terminal_condition(status_data: Mapping[str, Any]) -> dict[str, str | None] | None:
+    """The condition that ended a Job, as ``type``, ``reason``, ``message``, ``lastTransitionTime``.
+
+    Kubernetes ends a Job with a ``Complete`` or ``Failed`` condition whose
+    status is ``"True"``. A failed Job's ``reason`` says why the Job controller
+    failed it: ``BackoffLimitExceeded`` (more pods failed than
+    ``spec.backoffLimit`` allows), ``PodFailurePolicy`` (a ``FailJob`` rule of
+    the pod failure policy matched; the message names the pod, the container
+    and the exit code), ``DeadlineExceeded`` (``activeDeadlineSeconds``
+    passed), and so on. The controller records the same reason as an event
+    on the Job, but events last about an hour; the condition stays with the
+    Job.
+
+    None until the Job has ended: while it runs, and while the
+    ``FailureTarget`` or ``SuccessCriteriaMet`` condition the controller sets
+    first waits for the last pods to terminate. :func:`job_status` reads the
+    Job as unfinished then too.
+    """
+    conditions = status_data.get("conditions")
+    if not isinstance(conditions, list):
+        return None
+    for condition in conditions:
+        if (
+            isinstance(condition, Mapping)
+            and condition.get("type") in TERMINAL_CONDITION_TYPES
+            and condition.get("status") == "True"
+        ):
+            return {
+                "type": str(condition["type"]),
+                "reason": _optional_text(condition.get("reason")),
+                "message": _optional_text(condition.get("message")),
+                "lastTransitionTime": _optional_text(condition.get("lastTransitionTime")),
+            }
+    return None
+
+
+def _backoff_limit(spec: Mapping[str, Any]) -> int | None:
+    """``spec.backoffLimit``, or None when the response carries no integer there."""
+    value = spec.get("backoffLimit")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _parse_timestamp(value: object) -> datetime | None:
     """An API timestamp (``Z`` or offset form) as an aware datetime, else None."""
     if not isinstance(value, str) or not value:
@@ -322,6 +375,8 @@ def parse_job_info(job_data: Mapping[str, Any], region: str) -> JobInfo:
         active_pods=status_data.get("active", 0) or 0,
         succeeded_pods=status_data.get("succeeded", 0) or 0,
         failed_pods=status_data.get("failed", 0) or 0,
+        backoff_limit=_backoff_limit(spec),
+        terminal_condition=terminal_condition(status_data),
         parallelism=spec.get("parallelism", 1),
         completions=spec.get("completions", 1),
         labels=metadata.get("labels", {}) or {},
@@ -347,6 +402,17 @@ class JobInfo:
     active_pods: int = 0
     succeeded_pods: int = 0
     failed_pods: int = 0
+    # ``spec.backoffLimit``: how many pod failures the Job allows before the
+    # Job controller fails it with ``BackoffLimitExceeded``. None when the
+    # response carries none (a TrainJob, an aggregator entry without a spec).
+    backoff_limit: int | None = None
+    # Why Kubernetes ended the Job, which ``status`` alone does not say: the
+    # ``Complete`` or ``Failed`` condition as ``{"type", "reason", "message",
+    # "lastTransitionTime"}`` (:func:`terminal_condition`), for example
+    # ``BackoffLimitExceeded``, ``PodFailurePolicy`` (the message names the
+    # container and its exit code) or ``DeadlineExceeded``. It stays on the
+    # Job after its events expire. None while the Job has not ended.
+    terminal_condition: dict[str, Any] | None = None
     parallelism: int = 1
     completions: int = 1
     labels: dict[str, str] = field(default_factory=dict)
@@ -992,6 +1058,9 @@ class JobManager:
         ``Failed``, same strings as batch Jobs) plus per-child-Job counts in
         ``jobsStatus``; there is no ``startTime``/``completionTime``, so the
         terminal condition's ``lastTransitionTime`` stands in for completion.
+        That condition is reported as ``terminal_condition``, as for a batch
+        Job. A TrainJob's spec has no ``backoffLimit``, so ``backoff_limit``
+        stays None.
         """
         metadata = resource.get("metadata", {}) or {}
         status_data = resource.get("status", {}) or {}
@@ -1046,6 +1115,7 @@ class JobManager:
             active_pods=active,
             succeeded_pods=succeeded,
             failed_pods=failed,
+            terminal_condition=terminal_condition(status_data),
             parallelism=num_nodes,
             completions=num_nodes,
             labels=metadata.get("labels", {}) or {},
