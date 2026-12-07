@@ -163,6 +163,17 @@ def get_job(job_name: str, region: str, namespace: str = "gco-jobs") -> str:
     and ``lastState``. ``null`` when nothing was recorded, or when the region
     runs a health monitor that predates the records.
 
+    ``terminal_condition`` is why Kubernetes ended the Job, which ``status``
+    alone does not say: the ``Failed`` or ``Complete`` condition as
+    ``type``, ``reason``, ``message`` and ``lastTransitionTime``. A failed
+    Job's ``reason`` is ``BackoffLimitExceeded`` (more pods failed than
+    ``backoff_limit`` allows), ``PodFailurePolicy`` (a ``FailJob`` rule
+    matched; the message names the pod, the container and the exit code) or
+    ``DeadlineExceeded``, among others. It stays on the Job after its events
+    expire, so it needs no ``get_job_events`` call. ``null`` while the Job
+    has not ended. ``backoff_limit`` is the Job's ``spec.backoffLimit``, next
+    to ``failed_pods``; ``null`` for a TrainJob.
+
     Args:
         job_name: Name of the job.
         region: AWS region where the job is running.
