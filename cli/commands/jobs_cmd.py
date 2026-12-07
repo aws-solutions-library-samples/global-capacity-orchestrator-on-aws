@@ -814,6 +814,28 @@ def _print_keep_warm_idle(job: JobInfo) -> None:
     print(f"  Closed idle time: {summary.get('idle_seconds', 0)} s{open_note}")
 
 
+def _print_job_ending(job: JobInfo) -> None:
+    """Print the condition Kubernetes ended the Job with, and its backoff limit.
+
+    The condition's type and reason (``Failed: BackoffLimitExceeded``), when
+    it turned true, and its message, which for a ``PodFailurePolicy`` failure
+    names the pod, the container and the exit code. Nothing is printed while
+    the Job has not ended.
+    """
+    condition = job.terminal_condition
+    if not condition:
+        return
+    print("\n  How the Job ended")
+    print("  " + "-" * 78)
+    since = condition.get("lastTransitionTime")
+    reason = condition.get("reason") or "no reason"
+    print(f"  {condition.get('type')}: {reason}" + (f" at {since}" if since else ""))
+    if condition.get("message"):
+        print(f"  {condition['message']}")
+    if job.backoff_limit is not None:
+        print(f"  Backoff limit: {job.backoff_limit} (failed pods: {job.failed_pods})")
+
+
 def _container_ending(record: dict[str, Any]) -> str:
     """How a recorded pod's containers ended, as one short cell.
 
@@ -931,6 +953,12 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
     (EvictionByEvictionAPI for a drain). The health monitor keeps this on the
     Job, so it is there after the pods, their nodes and their events are gone.
 
+    A Job that has ended also shows why Kubernetes ended it: the Failed or
+    Complete condition's reason (BackoffLimitExceeded, PodFailurePolicy,
+    DeadlineExceeded), its message and when, and the Job's backoff limit next
+    to its failed pods. The condition stays on the Job after its events
+    expire.
+
     \b
     Examples:
         gco jobs get my-job --region us-east-1
@@ -947,6 +975,7 @@ def get_job(config: Any, job_name: Any, namespace: Any, region: Any) -> None:
                 _print_job_placement(job)
                 _print_unscheduled_pods(job)
                 _print_keep_warm_idle(job)
+                _print_job_ending(job)
                 _print_pod_terminations(job.pod_terminations)
         else:
             raise GCOError(f"Job {job_name} not found")

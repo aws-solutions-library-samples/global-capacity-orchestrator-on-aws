@@ -754,6 +754,14 @@ A container killed at its memory limit shows `OOMKilled` and exit code 137.
 A pod evicted from a node that was drained, as for a Spot reclaim or a consolidation, shows `disruption_target.reason` `EvictionByEvictionAPI`.
 [Get Job](API.md#get-job) describes every field.
 
+Why Kubernetes failed the Job as a whole stays on the Job too, after the Job controller's event about it has expired:
+
+```bash
+gco -o json jobs get my-job -r us-east-1 | jq '{terminal_condition, backoff_limit, failed_pods}'
+```
+
+`terminal_condition.reason` is `BackoffLimitExceeded` when more pods failed than `backoff_limit` allows, `PodFailurePolicy` when a `FailJob` rule of the Job's `podFailurePolicy` matched (`terminal_condition.message` names the pod, the container and the exit code), and `DeadlineExceeded` when `activeDeadlineSeconds` passed.
+
 There is no record for:
 
 - a pod that succeeded with no restart and no disruption, which `status.succeeded` already counts;
