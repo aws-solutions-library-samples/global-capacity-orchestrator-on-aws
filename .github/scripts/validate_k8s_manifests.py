@@ -353,7 +353,7 @@ _GENERIC_STUB = "placeholder-value"
 # each zone's NodeClass and NodePools. It renders here to the documents of one
 # sample zone, from the same renderer, so kubeconform checks what deploys;
 # tests/test_local_zones.py keeps the sample equal to tests/_local_zone_manifests.py.
-LOCAL_ZONE_NODE_POOLS_TOKEN = "{{LOCAL_ZONE_NODE_POOLS}}"
+LOCAL_ZONE_TEMPLATE_PLACEHOLDER = "{{LOCAL_ZONE_NODE_POOLS}}"
 LOCAL_ZONE_SAMPLE = {
     "zone": "us-west-2-lax-1a",
     "role": "gco-auto-mode-node-role",
@@ -378,8 +378,8 @@ def render_placeholders(text: str) -> str:
     kubectl-applier Lambda actually substitutes at deploy time. See the
     module docstring for why each stub category exists.
     """
-    if LOCAL_ZONE_NODE_POOLS_TOKEN in text:
-        text = text.replace(LOCAL_ZONE_NODE_POOLS_TOKEN, render_local_zone_sample())
+    if LOCAL_ZONE_TEMPLATE_PLACEHOLDER in text:
+        text = text.replace(LOCAL_ZONE_TEMPLATE_PLACEHOLDER, render_local_zone_sample())
     for token, stub in _STRUCTURAL_STUBS.items():
         text = text.replace(token, stub)
     for token in _INTEGER_PLACEHOLDER_TOKENS | _QUANTITY_PLACEHOLDER_TOKENS:

@@ -22,13 +22,14 @@ import ipaddress
 import os
 from typing import Any, cast
 
-from aws_cdk import CfnResource, CustomResource, Fn, Tags
+from aws_cdk import Annotations, CfnResource, CustomResource, Fn, Tags
 from aws_cdk import aws_ec2 as ec2
 
 from gco.local_zones import (
     LOCAL_ZONE_LABEL,
     LOCAL_ZONE_NODE_POOLS_PLACEHOLDER,
     LocalZoneNodeClass,
+    probe_gp3,
     render_local_zone_manifests,
 )
 from gco.stacks.regional.base import RegionalStackBase
@@ -80,9 +81,12 @@ class LocalZonesMixin(RegionalStackBase):
                     )
 
     def _preflight_local_zones(self, zones: list[str]) -> None:
-        """Fail a credentialed synth when a zone is unknown or the account is not opted in.
+        """Fail a credentialed synth when a zone is unknown, not opted in, or offers no gp3.
 
-        CloudFormation would otherwise fail the subnet minutes into a deploy.
+        CloudFormation would otherwise fail the subnet minutes into a deploy,
+        and in a zone without gp3 EBS volumes EKS Auto Mode never launches a
+        node (:func:`gco.local_zones.probe_gp3`; a dry run EC2 cannot answer,
+        such as one without ``ec2:CreateVolume``, only warns).
         Only a credentialed, environment-specific synth calls EC2 (the CDK
         CLI exports ``CDK_DEFAULT_ACCOUNT``); unit tests and agnostic synth
         never do.
@@ -125,6 +129,19 @@ class LocalZonesMixin(RegionalStackBase):
                     f"local_zones: the account is not opted in to {name}; run "
                     f"'gco stacks local-zones add {name}', or opt in to its zone group "
                     f"{zone.get('GroupName')} in the EC2 console"
+                )
+            gp3 = probe_gp3(client, name)
+            if gp3 is False:
+                raise RuntimeError(
+                    f"local_zones: {name} offers no gp3 EBS volumes, and EKS Auto Mode gives "
+                    "every node gp3 volumes, so no node could launch there; remove the zone "
+                    f"('gco stacks local-zones check {name}' shows what it offers)"
+                )
+            if gp3 is None:
+                Annotations.of(self).add_warning(
+                    f"local_zones: could not check that {name} offers gp3 EBS volumes (the "
+                    "CreateVolume dry run needs ec2:CreateVolume); EKS Auto Mode launches no "
+                    "node in a zone without them"
                 )
 
     def _create_local_zone_drains(self) -> None:

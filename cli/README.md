@@ -28,7 +28,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `costs.py` | Cost tracking via AWS [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) |
 | `dag.py` | DAG pipeline execution with dependency ordering |
 | `files.py` | EFS/FSx file listing and download |
-| `local_zones.py` | EC2 lookups and the account opt-in behind `gco stacks local-zones` (Local Zones of a Region, their opt-in status and instance families) |
+| `local_zones.py` | EC2 lookups, the readiness check and the account opt-in behind `gco stacks local-zones` (Local Zones of a Region, their opt-in status, gp3 support and instance families; whether a zone will work with GCO) |
 | `nodepools.py` | Nodepool inspection and management |
 | `kubectl_helpers.py` | kubectl command wrappers for direct cluster access |
 | `images.py` | Container image registry management (`gco images`): repositories, tags, lifecycle, replication |

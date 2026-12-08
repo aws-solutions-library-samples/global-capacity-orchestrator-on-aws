@@ -5,7 +5,9 @@ cdk.json ``local_zones`` validator (every refusal and the normalized result),
 CIDR allocation, the NodeClass and CPU and GPU NodePools each zone renders
 (labels, taints, requirements, disruption), how ``--local-zone`` and
 ``--allow-local-zones`` place a submission's pods, and the Region a
-``--local-zone`` submission goes to. Also keeps the sample the CI manifest
+``--local-zone`` submission goes to. Also covers which of a zone's NodePools
+launches an EC2 instance type (read from the requirements the pools render)
+and the gp3 ``CreateVolume`` dry run, and keeps the sample the CI manifest
 validator renders equal to tests/_local_zone_manifests.py.
 """
 
@@ -16,9 +18,11 @@ import importlib.util
 import re
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
+from botocore.exceptions import ClientError
 
 from gco import local_zones as lz
 from tests._local_zone_manifests import LOCAL_ZONE_TEMPLATE, SAMPLE, render_local_zone_template
@@ -247,9 +251,108 @@ class TestRenderedManifests:
             "subnet_id": SAMPLE.subnet_id,
             "security_group_id": SAMPLE.security_group_id,
         } == validator.LOCAL_ZONE_SAMPLE
-        assert validator.LOCAL_ZONE_NODE_POOLS_TOKEN == lz.LOCAL_ZONE_NODE_POOLS_PLACEHOLDER
+        assert validator.LOCAL_ZONE_TEMPLATE_PLACEHOLDER == lz.LOCAL_ZONE_NODE_POOLS_PLACEHOLDER
         text = (MANIFESTS / LOCAL_ZONE_TEMPLATE).read_text(encoding="utf-8")
         assert validator.render_placeholders(text) == render_local_zone_template(text)
+
+
+def _instance(
+    name: str, architectures: list[str] | None, gpus: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """An ``ec2:DescribeInstanceTypes`` record with only the fields the pools read."""
+    record: dict[str, Any] = {"InstanceType": name}
+    if architectures is not None:
+        record["ProcessorInfo"] = {"SupportedArchitectures": architectures}
+    if gpus:
+        record["GpuInfo"] = {"Gpus": [{"Manufacturer": maker, "Count": 1} for maker in gpus]}
+    return record
+
+
+class TestWhatAZoneLaunches:
+    @pytest.mark.parametrize(
+        ("instance_type", "category"),
+        [
+            ("g5.xlarge", "g"),
+            ("m7i-flex.large", "m"),
+            ("x2iedn.xlarge", "x"),
+            ("u-6tb1.metal", "u"),
+            ("c5", "c"),
+            ("", ""),
+            ("5x.large", ""),
+        ],
+    )
+    def test_the_instance_category_is_the_familys_leading_letters(
+        self, instance_type: str, category: str
+    ) -> None:
+        assert lz.instance_category(instance_type) == category
+
+    @pytest.mark.parametrize(
+        ("record", "pool"),
+        [
+            (_instance("g5.4xlarge", ["x86_64"], ("NVIDIA",)), "gpu"),
+            (_instance("g7e.4xlarge", ["i386", "x86_64"], ("nvidia",)), "gpu"),
+            (_instance("g5g.xlarge", ["arm64"], ("NVIDIA",)), None),
+            (_instance("g4ad.xlarge", ["x86_64"], ("AMD",)), None),
+            (_instance("g5.xlarge", None, ("NVIDIA",)), None),
+            (_instance("c5.large", ["x86_64"]), "cpu"),
+            (_instance("m7g.large", ["arm64"]), "cpu"),
+            (_instance("r5d.large", ["i386", "x86_64"]), "cpu"),
+            (_instance("t3.medium", ["x86_64"]), None),
+            (_instance("i3en.large", ["x86_64"]), None),
+            (_instance("m5.large", ["i386"]), None),
+            (_instance("m5.large", None), None),
+            ({**_instance("c5.large", ["x86_64"]), "GpuInfo": {"Gpus": []}}, "cpu"),
+        ],
+    )
+    def test_the_pool_that_launches_an_instance_type(
+        self, record: dict[str, Any], pool: str | None
+    ) -> None:
+        assert lz.local_zone_pool_for(record) == pool
+
+    def test_the_check_reads_the_requirements_the_pools_render(self) -> None:
+        cpu, gpu = lz.local_zone_node_pools(ZONE)
+
+        def values(pool: dict[str, Any], key: str) -> list[str]:
+            (requirement,) = [
+                r for r in pool["spec"]["template"]["spec"]["requirements"] if r["key"] == key
+            ]
+            return requirement["values"]
+
+        assert values(cpu, "eks.amazonaws.com/instance-category") == list(
+            lz.LOCAL_ZONE_CPU_CATEGORIES
+        )
+        assert values(cpu, "kubernetes.io/arch") == list(lz.LOCAL_ZONE_CPU_ARCHITECTURES)
+        assert values(gpu, "eks.amazonaws.com/instance-gpu-manufacturer") == [
+            lz.LOCAL_ZONE_GPU_MANUFACTURER
+        ]
+        assert values(gpu, "kubernetes.io/arch") == list(lz.LOCAL_ZONE_GPU_ARCHITECTURES)
+
+    @pytest.mark.parametrize(
+        ("answer", "gp3"),
+        [
+            ("DryRunOperation", True),
+            ("VolumeTypeNotAvailableInZone", False),
+            ("InvalidZone.NotFound", None),
+            ("UnauthorizedOperation", None),
+        ],
+    )
+    def test_the_gp3_dry_run(self, answer: str, gp3: bool | None) -> None:
+        ec2 = MagicMock()
+        ec2.create_volume.side_effect = ClientError(
+            {"Error": {"Code": answer, "Message": "m"}}, "CreateVolume"
+        )
+        assert lz.probe_gp3(ec2, ZONE) is gp3
+        ec2.create_volume.assert_called_once_with(
+            AvailabilityZone=ZONE, VolumeType="gp3", Size=1, DryRun=True
+        )
+
+    def test_a_dry_run_without_an_error_code_is_unknown(self) -> None:
+        unreachable = MagicMock()
+        unreachable.create_volume.side_effect = OSError("endpoint unreachable")
+        assert lz.probe_gp3(unreachable, ZONE) is None
+        answered = MagicMock()
+        answered.create_volume.return_value = {"VolumeId": "vol-1"}
+        assert lz.probe_gp3(answered, ZONE) is None
 
 
 class TestTolerates:

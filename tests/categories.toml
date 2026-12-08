@@ -95,6 +95,7 @@ modules = [
     "test_keep_warm_reporting.py",
     "test_local_zones.py",
     "test_local_zones_applier.py",
+    "test_local_zones_check.py",
     "test_local_zones_cli.py",
     "test_local_zones_regional_stack.py",
     "test_manifest_processor.py",

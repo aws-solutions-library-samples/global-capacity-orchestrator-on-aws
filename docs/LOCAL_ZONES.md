@@ -24,32 +24,73 @@ Local Zone capacity is opt-in twice over:
 ## Zones that work
 
 EKS Auto Mode gives every node gp3 EBS volumes and has no setting for another volume type, so it can only launch nodes in a Local Zone that offers gp3 ([Deploy EKS Auto Mode nodes onto Local Zones](https://docs.aws.amazon.com/eks/latest/userguide/auto-local-zone.html)).
-Many Local Zones offer only gp2, including every zone whose only GPU is G4dn, and in those zones the NodePools never get a node.
-The [AWS Local Zones features page](https://aws.amazon.com/about-aws/global-infrastructure/localzones/features/) lists each zone's instance types and EBS volume types.
-As of December 2026, the zones with gp3 and GPUs were:
+A zone also needs an instance type that one of its NodePools launches.
+What each zone offers changes over time, so ask EC2 instead of relying on a list:
 
-| Zone | Region | GPUs |
-|------|--------|------|
-| `us-west-2-lax-1a` (Los Angeles) | `us-west-2` | G4dn, G5 |
-| `us-west-2-lax-1b` (Los Angeles) | `us-west-2` | G4dn, G7e |
-| `us-east-1-atl-2a` (Atlanta) | `us-east-1` | P5; Capacity Blocks for P5, P5en and P6-B300 |
-| `us-west-2-phx-2a` (Phoenix) | `us-west-2` | Capacity Blocks for P5e |
-| `us-east-1-dfw-2a` (Dallas) | `us-east-1` | Capacity Blocks for P6e-GB200 UltraServers |
+```bash
+gco stacks local-zones list -r us-west-2
+gco stacks local-zones check us-west-2-lax-1a us-west-2-lax-1b
+gco stacks local-zones check us-west-2-lax-1b -i g7e.4xlarge
+```
 
-The Capacity Block zones come from the [Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) Region table.
-`gco stacks local-zones list -r <region>` shows every Local Zone of a Region with its zone group and opt-in status, and, for zones the account is opted in to, the instance families EC2 offers there.
+`list` shows every Local Zone of a Region with its zone group, opt-in status, gp3 support and instance families.
+`check` runs these checks on each zone it is given:
+
+| Check | Passes when |
+|-------|-------------|
+| `zone` | The name is a Local Zone of its Region, not a Wavelength Zone. |
+| `region` | The Region is in `deployment_regions.regional`; otherwise the check warns. |
+| `cidr` | The subnet from `--cidr` or cdk.json is a /17 to /28 network inside `10.0.128.0/17` that overlaps no other zone's. |
+| `opt_in` | The account is opted in to the zone's group. |
+| `gp3` | A `CreateVolume` dry run for a gp3 volume in the zone would succeed. |
+| `node_pools` | The zone offers an instance type that its CPU NodePool (c, m and r instances) or its GPU NodePool (NVIDIA GPUs on x86) launches. The check warns when only one of the two pools can launch anything. |
+| `instance_type:<type>` | With `-i`, the zone offers the type and one of its NodePools launches it. |
+
+A zone is `not-ready` when any check failed.
+It is `ready` when nothing failed and `zone`, `opt_in`, `gp3` and `node_pools` passed (a warning counts as a pass), and `unconfirmed` when one of those four could not be answered.
+`check` exits 0 only when every zone is ready, and `gco -o json stacks local-zones check <zone>...` prints each zone's findings and verdict for scripts.
+
+EC2 reports a zone's volume types and instance types only to accounts opted in to the zone's group, and for a few minutes after an opt-in it still answers as if the account were not.
+Until then `gp3`, `node_pools` and `instance_type` read `unknown`, and the [AWS Local Zones features page](https://aws.amazon.com/about-aws/global-infrastructure/localzones/features/) is the only source for what a zone offers.
+`gco stacks local-zones add` opts the account in and then runs the checks again (see [Turn on a Local Zone](#turn-on-a-local-zone)).
+
+The AWS CLI gives the same answers:
+
+```bash
+# A Region's Local Zones, their zone groups and the account's opt-in status
+aws ec2 describe-availability-zones --region us-west-2 --all-availability-zones \
+  --filters Name=zone-type,Values=local-zone \
+  --query 'AvailabilityZones[].[ZoneName,GroupName,OptInStatus]' --output table
+
+# gp3: DryRunOperation means the zone offers it, VolumeTypeNotAvailableInZone means it
+# does not, and InvalidZone.NotFound means the account is not opted in to the zone
+aws ec2 create-volume --region us-west-2 --availability-zone us-west-2-lax-1a \
+  --volume-type gp3 --size 1 --dry-run
+
+# The instance types the zone offers
+aws ec2 describe-instance-type-offerings --region us-west-2 --location-type availability-zone \
+  --filters Name=location,Values=us-west-2-lax-1a \
+  --query 'InstanceTypeOfferings[].InstanceType' --output text
+```
+
+A dry run creates nothing, but IAM still authorizes it, so the `gp3` check needs `ec2:CreateVolume` and reads `unknown` without it.
+The other checks need `ec2:DescribeAvailabilityZones`, `ec2:DescribeInstanceTypeOfferings` and `ec2:DescribeInstanceTypes`, and the opt-in needs `ec2:ModifyAvailabilityZoneGroup`.
+To find Local Zones that sell Capacity Blocks for ML, see [Capacity Blocks in a Local Zone](#capacity-blocks-in-a-local-zone).
 
 ## Turn on a Local Zone
 
 ```bash
-gco stacks local-zones list -r us-west-2
+gco stacks local-zones check us-west-2-lax-1a
 gco stacks local-zones add us-west-2-lax-1a
 gco stacks deploy-all -y
 ```
 
-`add` needs the zone's Region in `deployment_regions.regional`.
+`add` needs the zone's Region in `deployment_regions.regional`, and runs the [checks](#zones-that-work) first, refusing a zone that fails one.
 When the account is not opted in to the zone's group (`us-west-2-lax-1` holds both Los Angeles zones), `add` opts it in after asking.
 The opt-in applies to the whole account and to every zone of the group, and only an AWS Support case can turn it off again.
+`add` then waits up to five minutes for EC2 to answer for the zone and runs the checks again.
+A zone that fails them now, for example one without gp3, is refused with the account left opted in, because EC2 could not tell before the opt-in.
+If EC2 still has not answered, `add` writes the zone with a warning to run `check` again later; the synth's own gp3 check still stops a zone without gp3 before it deploys.
 `add` then writes the zone with a free /20 of `10.0.128.0/17` and sets `enabled`:
 
 ```json
@@ -63,7 +104,8 @@ The opt-in applies to the whole account and to every zone of the group, and only
 
 The synth checks the block: Local Zone names, each listed once, in a Region GCO deploys, with CIDRs that are /17 to /28 networks inside `10.0.128.0/17` and overlap no other zone's.
 `10.0.128.0/17` is the half of the regional VPC's `10.0.0.0/16` that the Availability Zone subnets never use.
-A credentialed synth also asks EC2 whether each zone exists and whether the account is opted in, so a deploy cannot fail minutes in for either reason.
+A credentialed synth also asks EC2 whether each zone exists, whether the account is opted in, and whether the zone offers gp3, so a deploy cannot fail minutes in for the first two reasons or leave NodePools that never get a node for the third.
+When the gp3 dry run cannot be answered (for example without `ec2:CreateVolume`), the synth warns instead of failing.
 
 ## What a zone gets
 
@@ -84,7 +126,7 @@ The node agents (the EKS add-ons' DaemonSets, node-exporter, the DCGM exporter a
 Two options on every submit command (`gco jobs submit`, `submit-direct`, `submit-sqs`, `submit-queue` and `gco queue submit`) opt a workload in:
 
 ```bash
-gco jobs submit-sqs train.yaml --local-zone us-west-2-lax-1a   # only in that zone
+gco jobs submit-sqs train.yaml --local-zone us-west-2-lax-1a     # only in that zone
 gco jobs submit-sqs train.yaml -r us-west-2 --allow-local-zones  # the Region first
 ```
 
@@ -116,6 +158,16 @@ With `--gpu-type`, the pods prefer that type in the Region first, then any type 
 ## Capacity Blocks in a Local Zone
 
 Some Capacity Blocks for ML are sold only in a Local Zone.
+`gco capacity find-blocks` lists offerings in the Region's Availability Zones and in the Local Zones the account is opted in to.
+To see the blocks on sale in every Local Zone of a Region before opting in, ask EC2 for all zones; the `--all-availability-zones` flag needs a current AWS CLI v2, and older versions reject it as an unknown option:
+
+```bash
+aws ec2 describe-capacity-block-offerings --region us-east-1 --instance-type p5.48xlarge \
+  --instance-count 1 --capacity-duration-hours 24 --all-availability-zones \
+  --query 'CapacityBlockOfferings[].[AvailabilityZone,StartDate,UpfrontFee]' --output table
+```
+
+An offering in a zone named like `us-east-1-atl-2a` is sold in a Local Zone.
 Add the zone first, then buy the block (`gco capacity reserve`) and create its NodePool:
 
 ```bash

@@ -197,6 +197,7 @@ file, then run `python scripts/generate_doc_indexes.py --write tests-index`
 | `test_keep_warm_reporting.py` | Reading keep-warm idle time back: Get Job's `keep_warm` block from the annotation (`null` without a readable record), the keep-warm label among Get Job Pods' node labels, the CLI's `JobInfo.keep_warm`, and the `gco jobs get` table block (each interval, still-open ones, the closed total), and the same block in `-o json` and `-o yaml` output (one parseable document, `null` without records, no table). |
 | `test_local_zones.py` | Tests for gco/local_zones.py, the rules behind opt-in Local Zone capacity. |
 | `test_local_zones_applier.py` | Tests for the kubectl applier's Local Zone drain (lambda/kubectl-applier-simple/handler.py). |
+| `test_local_zones_check.py` | Tests for ``gco stacks local-zones`` and the EC2 checks behind it (cli/local_zones.py). |
 | `test_local_zones_cli.py` | Tests for the CLI and MCP side of opt-in Local Zone capacity. |
 | `test_local_zones_regional_stack.py` | Tests for the regional stack's Local Zone resources (gco/stacks/regional/local_zones.py). |
 | `test_manifest_processor.py` | Tests for gco/services/manifest_processor.ManifestProcessor. |

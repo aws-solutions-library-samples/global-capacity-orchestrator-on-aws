@@ -276,6 +276,17 @@ def local_zone_node_class(spec: LocalZoneNodeClass) -> dict[str, Any]:
     }
 
 
+#: What each zone's NodePools launch: rendered by :func:`local_zone_node_pools`
+#: and applied to EC2 instance types by :func:`local_zone_pool_for`, so the
+#: check and the pools cannot drift apart. Architectures are Kubernetes'
+#: names (``amd64``), which EC2 calls ``x86_64``.
+LOCAL_ZONE_CPU_CATEGORIES = ("c", "m", "r")
+LOCAL_ZONE_CPU_ARCHITECTURES = ("amd64", "arm64")
+LOCAL_ZONE_GPU_MANUFACTURER = "nvidia"
+LOCAL_ZONE_GPU_ARCHITECTURES = ("amd64",)
+_EC2_ARCHITECTURES = {"x86_64": "amd64", "arm64": "arm64"}
+
+
 def local_zone_node_pools(zone: str) -> list[dict[str, Any]]:
     """The zone's CPU and NVIDIA GPU NodePools.
 
@@ -334,9 +345,13 @@ def local_zone_node_pools(zone: str) -> list[dict[str, Any]]:
                 {
                     "key": "eks.amazonaws.com/instance-category",
                     "operator": "In",
-                    "values": ["c", "m", "r"],
+                    "values": list(LOCAL_ZONE_CPU_CATEGORIES),
                 },
-                {"key": "kubernetes.io/arch", "operator": "In", "values": ["amd64", "arm64"]},
+                {
+                    "key": "kubernetes.io/arch",
+                    "operator": "In",
+                    "values": list(LOCAL_ZONE_CPU_ARCHITECTURES),
+                },
                 {"key": "eks.amazonaws.com/instance-gpu-count", "operator": "DoesNotExist"},
             ],
             [],
@@ -349,14 +364,69 @@ def local_zone_node_pools(zone: str) -> list[dict[str, Any]]:
                 {
                     "key": "eks.amazonaws.com/instance-gpu-manufacturer",
                     "operator": "In",
-                    "values": ["nvidia"],
+                    "values": [LOCAL_ZONE_GPU_MANUFACTURER],
                 },
-                {"key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"]},
+                {
+                    "key": "kubernetes.io/arch",
+                    "operator": "In",
+                    "values": list(LOCAL_ZONE_GPU_ARCHITECTURES),
+                },
             ],
             [{"key": "nvidia.com/gpu", "value": "true", "effect": "NoSchedule"}],
             "10%",
         ),
     ]
+
+
+def instance_category(instance_type: str) -> str:
+    """EKS Auto Mode's ``eks.amazonaws.com/instance-category``: the family's leading letters."""
+    match = re.match(r"[a-z]+", instance_type.split(".", 1)[0])
+    return match.group(0) if match else ""
+
+
+def local_zone_pool_for(record: Mapping[str, Any]) -> str | None:
+    """``cpu`` or ``gpu``: the Local Zone NodePool that launches an instance type, or ``None``.
+
+    ``record`` is the type's ``ec2:DescribeInstanceTypes`` entry, judged by
+    the pools' requirements: an NVIDIA GPU on a GPU architecture for the GPU
+    pool; no GPU, a CPU category and a CPU architecture for the CPU pool.
+    """
+    processor = record.get("ProcessorInfo")
+    architectures = {
+        _EC2_ARCHITECTURES.get(str(name))
+        for name in (processor or {}).get("SupportedArchitectures", [])
+    }
+    gpus = (record.get("GpuInfo") or {}).get("Gpus", [])
+    if gpus:
+        nvidia = any(
+            str(gpu.get("Manufacturer", "")).lower() == LOCAL_ZONE_GPU_MANUFACTURER for gpu in gpus
+        )
+        return "gpu" if nvidia and architectures & set(LOCAL_ZONE_GPU_ARCHITECTURES) else None
+    category = instance_category(str(record.get("InstanceType", "")))
+    if category in LOCAL_ZONE_CPU_CATEGORIES and architectures & set(LOCAL_ZONE_CPU_ARCHITECTURES):
+        return "cpu"
+    return None
+
+
+def probe_gp3(ec2_client: Any, zone: str) -> bool | None:
+    """Whether EC2 offers gp3 EBS volumes in ``zone``; ``None`` when it cannot tell.
+
+    A ``CreateVolume`` dry run creates nothing, but EC2 validates the volume
+    type against the zone first: it answers ``DryRunOperation`` when the
+    request would succeed and ``VolumeTypeNotAvailableInZone`` when the zone
+    lacks the type. Any other answer (``InvalidZone.NotFound`` for a zone the
+    account is not opted in to, ``UnauthorizedOperation`` without
+    ``ec2:CreateVolume``, an unreachable endpoint) is ``None``.
+    """
+    try:
+        ec2_client.create_volume(AvailabilityZone=zone, VolumeType="gp3", Size=1, DryRun=True)
+    except Exception as exc:  # botocore's ClientError, read by its error code
+        code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code")
+        if code == "DryRunOperation":
+            return True
+        if code == "VolumeTypeNotAvailableInZone":
+            return False
+    return None
 
 
 def render_local_zone_manifests(node_classes: Sequence[LocalZoneNodeClass]) -> str:

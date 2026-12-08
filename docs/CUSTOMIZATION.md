@@ -1549,8 +1549,9 @@ EKS Auto Mode NodeClass, and a CPU and an NVIDIA GPU NodePool whose nodes carry
 the `gco.aws/local-zone=<zone>:NoSchedule` taint, so only work submitted with
 `--local-zone` or `--allow-local-zones` runs there. The account must be opted in
 to each zone's group, and Auto Mode only launches nodes in zones with gp3 EBS
-volumes. `gco stacks local-zones add <zone>` opts the account in and writes the
-entry. With a custom VPC CIDR (above), keep each zone's CIDR inside it and move
+volumes. `gco stacks local-zones check <zone>` asks EC2 whether a zone will
+work, and `gco stacks local-zones add <zone>` runs the same checks, opts the
+account in and writes the entry. With a custom VPC CIDR (above), keep each zone's CIDR inside it and move
 `LOCAL_ZONE_SUBNET_RANGE` in `gco/local_zones.py` with it. See
 [LOCAL_ZONES.md](LOCAL_ZONES.md) for the zones that work, the options, the
 latency and the cost.

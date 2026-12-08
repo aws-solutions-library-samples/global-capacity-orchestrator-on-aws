@@ -7,8 +7,10 @@ zone configured the stack adds its private subnet (outside the VPC's subnet
 groups, routed to the Region's first NAT gateway and joined to the gateway
 endpoints), orders the cluster and the zone's drain resource around it, and
 renders the zone's NodeClass and NodePools into the convergence replacements.
-Also covers the credentialed opt-in preflight, the CIDR overlap check and the
-optional config accessor without synthesizing.
+Also covers the credentialed preflight (the zone exists, the account is opted
+in, and the gp3 dry run, which fails the synth on a zone without gp3 and only
+warns when EC2 cannot answer), the CIDR overlap check and the optional config
+accessor without synthesizing.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from unittest.mock import MagicMock, patch
 import aws_cdk as cdk
 import pytest
 from aws_cdk import assertions
+from botocore.exceptions import ClientError
 
 from gco.local_zones import LOCAL_ZONE_LABEL, LOCAL_ZONE_NODE_POOLS_PLACEHOLDER
 from gco.stacks.regional.base import RegionalStackBase
@@ -211,24 +214,49 @@ class TestWithoutSynthesis:
             )
 
     @staticmethod
-    def _preflight(monkeypatch, zones: list[dict[str, Any]] | Exception) -> None:
+    def _preflight(
+        monkeypatch,
+        zones: list[dict[str, Any]] | Exception,
+        gp3_answer: str = "DryRunOperation",
+        stack: Any = None,
+    ) -> MagicMock:
         monkeypatch.setenv("CDK_DEFAULT_ACCOUNT", "123456789012")
         client = MagicMock()
         if isinstance(zones, Exception):
             client.describe_availability_zones.side_effect = zones
         else:
             client.describe_availability_zones.return_value = {"AvailabilityZones": zones}
+        client.create_volume.side_effect = ClientError(
+            {"Error": {"Code": gp3_answer, "Message": "dry run"}}, "CreateVolume"
+        )
         with patch("boto3.client", return_value=client):
             LocalZonesMixin._preflight_local_zones(
-                SimpleNamespace(deployment_region=REGION), [ZONE]
+                stack or SimpleNamespace(deployment_region=REGION), [ZONE]
             )
         client.describe_availability_zones.assert_called_once_with(
             AllAvailabilityZones=True, Filters=[{"Name": "zone-name", "Values": [ZONE]}]
         )
+        return client
 
-    def test_the_preflight_passes_an_opted_in_local_zone(self, monkeypatch) -> None:
-        zone = {"ZoneName": ZONE, "ZoneType": "local-zone", "OptInStatus": "opted-in"}
-        self._preflight(monkeypatch, [zone, "not a zone"])
+    OPTED_IN = {"ZoneName": ZONE, "ZoneType": "local-zone", "OptInStatus": "opted-in"}
+
+    def test_the_preflight_passes_an_opted_in_local_zone_with_gp3(self, monkeypatch) -> None:
+        client = self._preflight(monkeypatch, [self.OPTED_IN, "not a zone"])
+        client.create_volume.assert_called_once_with(
+            AvailabilityZone=ZONE, VolumeType="gp3", Size=1, DryRun=True
+        )
+
+    def test_the_preflight_refuses_a_zone_without_gp3(self, monkeypatch) -> None:
+        with pytest.raises(RuntimeError, match=re.escape(f"{ZONE} offers no gp3 EBS volumes")):
+            self._preflight(monkeypatch, [self.OPTED_IN], "VolumeTypeNotAvailableInZone")
+
+    def test_an_unanswered_gp3_dry_run_only_warns(self, monkeypatch) -> None:
+        stack = SimpleNamespace(deployment_region=REGION)
+        with patch("gco.stacks.regional.local_zones.Annotations") as annotations:
+            self._preflight(monkeypatch, [self.OPTED_IN], "UnauthorizedOperation", stack)
+        annotations.of.assert_called_once_with(stack)
+        (warning,) = annotations.of.return_value.add_warning.call_args.args
+        assert f"could not check that {ZONE} offers gp3" in warning
 
     @pytest.mark.parametrize(
         ("zones", "message"),
