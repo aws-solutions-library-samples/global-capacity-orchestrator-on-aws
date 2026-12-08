@@ -52,6 +52,9 @@ _PARTITION_STS_REGIONS = {
     "aws": "us-east-1",
     "aws-cn": "cn-north-1",
     "aws-us-gov": "us-gov-west-1",
+    # One Region and no global STS endpoint
+    # (https://docs.aws.eu/esc/latest/userguide/iam.html).
+    "aws-eusc": "eusc-de-east-1",
 }
 
 #: Variables a child must not inherit: an SDK would read credentials from

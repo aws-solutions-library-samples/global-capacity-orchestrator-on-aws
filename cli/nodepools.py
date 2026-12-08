@@ -38,6 +38,7 @@ from kubernetes.client import CustomObjectsApi
 import gco
 from gco.eks_bearer_token import eks_bearer_token
 from gco.k8s_objects import json_object
+from gco.local_zones import LOCAL_ZONE_LABEL, is_local_zone, local_zone_taint
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +246,14 @@ class AutoModeNodeClassInputs:
     role: str
     subnet_ids: tuple[str, ...]
     security_group_ids: tuple[str, ...]
+    #: ``(zone, subnet id)`` of each Local Zone subnet the regional stack
+    #: created in the cluster's VPC (cdk.json ``local_zones``), which the
+    #: cluster's own subnets never include.
+    local_zone_subnets: tuple[tuple[str, str], ...] = ()
+
+    def local_zone_subnet(self, zone: str) -> str | None:
+        """The subnet of a Local Zone, or ``None`` when the cluster has none there."""
+        return next((subnet for name, subnet in self.local_zone_subnets if name == zone), None)
 
 
 def resolve_auto_mode_node_class_inputs(cluster_name: str, region: str) -> AutoModeNodeClassInputs:
@@ -279,7 +288,68 @@ def resolve_auto_mode_node_class_inputs(cluster_name: str, region: str) -> AutoM
         role=role_arn.rsplit("/", 1)[-1],
         subnet_ids=subnet_ids,
         security_group_ids=(security_group,),
+        local_zone_subnets=_local_zone_subnets(vpc_config.get("vpcId"), region),
     )
+
+
+def _local_zone_subnets(vpc_id: object, region: str) -> tuple[tuple[str, str], ...]:
+    """``(zone, subnet id)`` of the Local Zone subnets GCO created in ``vpc_id``.
+
+    The regional stack tags each with ``gco.aws/local-zone``
+    (gco/stacks/regional/local_zones.py).
+    """
+    if not isinstance(vpc_id, str) or not vpc_id:
+        return ()
+    ec2 = boto3.client("ec2", region_name=region)
+    subnets = ec2.describe_subnets(
+        Filters=[
+            {"Name": "vpc-id", "Values": [vpc_id]},
+            {"Name": "tag-key", "Values": [LOCAL_ZONE_LABEL]},
+        ]
+    ).get("Subnets", [])
+    return tuple(
+        sorted(
+            (str(subnet["AvailabilityZone"]), str(subnet["SubnetId"]))
+            for subnet in subnets
+            if subnet.get("AvailabilityZone") and subnet.get("SubnetId")
+        )
+    )
+
+
+def reservation_zone(capacity_reservation_id: str, region: str) -> str | None:
+    """The zone a capacity reservation (an ODCR or a Capacity Block) holds instances in."""
+    ec2 = boto3.client("ec2", region_name=region)
+    reservations = ec2.describe_capacity_reservations(
+        CapacityReservationIds=[capacity_reservation_id]
+    ).get("CapacityReservations", [])
+    zone = reservations[0].get("AvailabilityZone") if reservations else None
+    return zone if isinstance(zone, str) and zone else None
+
+
+def reservation_local_zone(
+    capacity_reservation_id: str, region: str, node_class: AutoModeNodeClassInputs
+) -> str | None:
+    """The Local Zone of a reservation, or ``None`` when it is in an Availability Zone.
+
+    Only a cluster with Local Zone subnets (cdk.json ``local_zones``) is
+    asked about, so the common case makes no extra EC2 call.
+
+    Raises:
+        ValueError: The reservation is in a Local Zone the cluster has no
+            subnet in, so no node could ever launch into it.
+    """
+    if not node_class.local_zone_subnets:
+        return None
+    zone = reservation_zone(capacity_reservation_id, region)
+    if not zone or not is_local_zone(zone):
+        return None
+    if node_class.local_zone_subnet(zone) is None:
+        raise ValueError(
+            f"Capacity reservation {capacity_reservation_id} is in the Local Zone {zone}, "
+            f"where this cluster has no subnet: add it with 'gco stacks local-zones add {zone}' "
+            "and deploy the Region's stack first (docs/LOCAL_ZONES.md)"
+        )
+    return zone
 
 
 def _reservation_node_class(
@@ -287,8 +357,16 @@ def _reservation_node_class(
     capacity_reservation_id: str,
     node_class: AutoModeNodeClassInputs,
     reservation_label: str,
+    local_zone: str | None = None,
 ) -> dict[str, Any]:
-    """The Auto Mode NodeClass that binds one capacity reservation."""
+    """The Auto Mode NodeClass that binds one capacity reservation.
+
+    A reservation in a Local Zone launches into that zone's subnet only; one
+    in an Availability Zone uses the cluster's own subnets, like the built-in
+    ``default`` NodeClass.
+    """
+    zone_subnet = node_class.local_zone_subnet(local_zone) if local_zone else None
+    subnets = (zone_subnet,) if zone_subnet else node_class.subnet_ids
     return {
         "apiVersion": f"{AUTO_MODE_NODECLASS_GROUP}/{AUTO_MODE_NODECLASS_VERSION}",
         "kind": AUTO_MODE_NODECLASS_KIND,
@@ -302,7 +380,7 @@ def _reservation_node_class(
         },
         "spec": {
             "role": node_class.role,
-            "subnetSelectorTerms": [{"id": subnet} for subnet in node_class.subnet_ids],
+            "subnetSelectorTerms": [{"id": subnet} for subnet in subnets],
             "securityGroupSelectorTerms": [
                 {"id": group} for group in node_class.security_group_ids
             ],
@@ -319,8 +397,13 @@ def _reservation_nodepool(
     efa: bool,
     template_labels: dict[str, str],
     disruption: dict[str, Any],
+    local_zone: str | None = None,
 ) -> dict[str, Any]:
     """The NodePool that launches reserved capacity through ``<name>-nodeclass``.
+
+    A reservation in a Local Zone also gets that zone's ``gco.aws/local-zone``
+    taint and label, as the Local Zone NodePools do, so only work submitted
+    with ``--local-zone`` lands on it.
 
     Reserved nodes get the same NoSchedule taint the shipped GPU and Neuron
     NodePools carry, so only pods that tolerate it (the workloads the
@@ -356,6 +439,9 @@ def _reservation_nodepool(
         labels["workload-type"] = "gpu-efa"
         if taints:
             taints.append({"key": "vpc.amazonaws.com/efa", "value": "true", "effect": "NoSchedule"})
+    if local_zone:
+        labels[LOCAL_ZONE_LABEL] = local_zone
+        taints.append(local_zone_taint(local_zone))
 
     template_spec: dict[str, Any] = {
         "nodeClassRef": {
@@ -418,6 +504,7 @@ def generate_odcr_nodepool_manifest(
     max_nodes: int = 100,
     fallback_on_demand: bool = False,
     efa: bool = False,
+    local_zone: str | None = None,
 ) -> str:
     """
     Generate an EKS Auto Mode NodeClass and NodePool for ODCR-backed capacity.
@@ -438,6 +525,8 @@ def generate_odcr_nodepool_manifest(
         max_nodes: Maximum number of nodes
         fallback_on_demand: Whether to fall back to on-demand if ODCR exhausted
         efa: Whether to enable EFA support (adds EFA taint and labels)
+        local_zone: The Local Zone the reservation is in
+            (:func:`reservation_local_zone`), or ``None`` for an Availability Zone
 
     Returns:
         YAML manifest string for the NodeClass and NodePool
@@ -468,12 +557,15 @@ def generate_odcr_nodepool_manifest(
             "gco.io/capacity-reservation": capacity_reservation_id,
         },
         disruption,
+        local_zone,
     )
     header = [
         "# ODCR-backed NodePool for GCO (EKS Auto Mode)",
         f"# Capacity Reservation: {capacity_reservation_id}",
         f"# Region: {region}",
     ]
+    if local_zone:
+        header.append(f"# Local Zone: {local_zone} (pods opt in with --local-zone {local_zone})")
     if fallback_on_demand:
         header.append("# Fallback: on-demand (when ODCR exhausted)")
     return _render_reservation_manifest(
@@ -481,7 +573,7 @@ def generate_odcr_nodepool_manifest(
         name,
         facts,
         _reservation_node_class(
-            name, capacity_reservation_id, node_class, "gco.io/capacity-reservation"
+            name, capacity_reservation_id, node_class, "gco.io/capacity-reservation", local_zone
         ),
         nodepool,
     )
@@ -497,6 +589,7 @@ def generate_capacity_block_nodepool_manifest(
     max_nodes: int = 100,
     fallback_on_demand: bool = False,
     efa: bool = False,
+    local_zone: str | None = None,
 ) -> str:
     """
     Generate an EKS Auto Mode NodeClass and NodePool for a Capacity Block.
@@ -524,6 +617,8 @@ def generate_capacity_block_nodepool_manifest(
             fixed-term guaranteed capacity, so silent on-demand fallback can
             surprise-bill; opt in explicitly.
         efa: Whether to enable EFA support (adds EFA taint and labels).
+        local_zone: The Local Zone the reservation is in
+            (:func:`reservation_local_zone`), or ``None`` for an Availability Zone.
 
     Returns:
         YAML manifest string for the NodeClass and NodePool.
@@ -549,19 +644,24 @@ def generate_capacity_block_nodepool_manifest(
             "consolidateAfter": "600s",
             "budgets": [{"nodes": "10%"}],
         },
+        local_zone,
     )
     header = [
         "# Capacity Block-backed NodePool for GCO (EKS Auto Mode)",
         f"# Capacity Reservation (from Capacity Block): {capacity_reservation_id}",
         f"# Region: {region}",
     ]
+    if local_zone:
+        header.append(f"# Local Zone: {local_zone} (pods opt in with --local-zone {local_zone})")
     if fallback_on_demand:
         header.append("# Fallback: on-demand (when Capacity Block exhausted/expired)")
     return _render_reservation_manifest(
         header,
         name,
         facts,
-        _reservation_node_class(name, capacity_reservation_id, node_class, "gco.io/capacity-block"),
+        _reservation_node_class(
+            name, capacity_reservation_id, node_class, "gco.io/capacity-block", local_zone
+        ),
         nodepool,
     )
 

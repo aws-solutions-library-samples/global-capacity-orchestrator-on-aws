@@ -52,6 +52,11 @@ from gco.gateway_health_check_config import (
 )
 from gco.hyperpod_config import hyperpod_enabled, validate_hyperpod_config
 from gco.keep_warm import KEEP_WARM_CONTEXT_KEY, validate_keep_warm_config
+from gco.local_zones import (
+    LOCAL_ZONES_CONTEXT_KEY,
+    local_zones_for_region,
+    validate_local_zones_config,
+)
 from gco.pcs_config import validate_pcs_config
 from gco.slurm_config import validate_slurm_config
 from gco.stacks.constants import cost_report_ssm_parameter_prefix
@@ -77,6 +82,9 @@ class RegionalStackBase(Stack):
     global_accelerator_enabled: bool
     cluster_config: ClusterConfig
     vpc: ec2.Vpc
+    nat_gateway_provider: ec2.NatProvider
+    vpc_gateway_endpoints: dict[str, ec2.GatewayVpcEndpoint]
+    local_zone_subnets: dict[str, ec2.PrivateSubnet]
     backend_tls_certificate_arn: str
     cluster_shared_identity: SharedBucketIdentity
     persistent_bucket_identity: PersistentBucketIdentity | None
@@ -178,6 +186,10 @@ class RegionalStackBase(Stack):
         # manifests.py
         def _create_kubectl_lambda(self) -> None:
             """Defined in ``manifests.py``."""
+
+        # local_zones.py
+        def _local_zone_manifest_replacements(self) -> dict[str, str]:
+            """Defined in ``local_zones.py``."""
 
     @staticmethod
     def _create_irsa_role(
@@ -395,6 +407,19 @@ class RegionalStackBase(Stack):
         if isinstance(raw, dict):
             return raw
         return validate_keep_warm_config(self.node.try_get_context(KEEP_WARM_CONTEXT_KEY))
+
+    def _local_zones(self) -> list[dict[str, str]]:
+        """This Region's Local Zones (``{"zone", "cidr"}``) from cdk.json ``local_zones``.
+
+        Same optional-accessor posture as :meth:`_gpu_keep_warm_config`: a
+        config double without ``get_local_zones_config`` resolves this
+        stack's own context, so an absent block means no Local Zone.
+        """
+        getter = getattr(self.config, "get_local_zones_config", None)
+        raw = getter() if callable(getter) else None
+        if not isinstance(raw, dict):
+            raw = validate_local_zones_config(self.node.try_get_context(LOCAL_ZONES_CONTEXT_KEY))
+        return local_zones_for_region(raw, self.deployment_region)
 
     def _transaction_search_active(self) -> bool:
         """Whether this region's stack manages CloudWatch Transaction Search."""

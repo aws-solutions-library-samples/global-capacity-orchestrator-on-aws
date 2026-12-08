@@ -375,3 +375,59 @@ def update_cluster_observability_config(settings: dict[str, Any]) -> None:
     disable/enable cycle.
     """
     _update_feature_config("cluster_observability", settings, _CLUSTER_OBSERVABILITY_DEFAULTS)
+
+
+# =============================================================================
+# Local Zones (cdk.json local_zones, gco stacks local-zones)
+# =============================================================================
+
+
+def _read_cdk_json() -> tuple[Any, dict[str, Any]]:
+    cdk_json_path = _find_cdk_json()
+    if not cdk_json_path:
+        raise RuntimeError("cdk.json not found")
+    import json
+
+    with open(cdk_json_path, encoding="utf-8") as f:
+        return cdk_json_path, json.load(f)
+
+
+def get_local_zones_config() -> dict[str, Any]:
+    """The cdk.json ``local_zones`` block validated (``enabled``, ``zones``) and the Regions.
+
+    Adds ``regional``: the cdk.json ``deployment_regions.regional`` list each
+    zone's Region must be in.
+    """
+    from gco.local_zones import LOCAL_ZONES_CONTEXT_KEY, validate_local_zones_config
+
+    _, cdk_config = _read_cdk_json()
+    context = cdk_config.get("context", {})
+    regional = list((context.get("deployment_regions") or {}).get("regional") or [])
+    config = validate_local_zones_config(context.get(LOCAL_ZONES_CONTEXT_KEY))
+    return {**config, "regional": regional}
+
+
+def update_local_zones_config(enabled: bool, zones: list[dict[str, str]]) -> None:
+    """Write the ``local_zones`` block, after validating it against cdk.json's Regions."""
+    import json
+
+    from gco.local_zones import LOCAL_ZONES_CONTEXT_KEY, validate_local_zones_config
+
+    cdk_json_path = _find_cdk_json()
+    if not cdk_json_path:
+        raise RuntimeError("cdk.json not found")
+    with _config_mutation_lock(cdk_json_path):
+        with open(cdk_json_path, encoding="utf-8") as f:
+            cdk_config = json.load(f)
+        context = cdk_config.setdefault("context", {})
+        block = context.get(LOCAL_ZONES_CONTEXT_KEY)
+        block = dict(block) if isinstance(block, dict) else {}
+        block.update({"enabled": enabled, "zones": zones})
+        regional = (context.get("deployment_regions") or {}).get("regional") or []
+        validate_local_zones_config(block, regions=regional)
+        context[LOCAL_ZONES_CONTEXT_KEY] = block
+        _atomic_write_bytes(
+            cdk_json_path,
+            serialize_cdk_json(cdk_config),
+            mode=stat.S_IMODE(cdk_json_path.stat().st_mode),
+        )

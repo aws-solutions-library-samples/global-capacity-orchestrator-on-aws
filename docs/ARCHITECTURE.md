@@ -91,6 +91,11 @@ Each region contains:
   - `cpu-general-pool`: general CPU workloads with project-specific limits, on
     x86_64 and Graviton (arm64) instances; GCO's amd64-only platform pods pin
     `kubernetes.io/arch: amd64` so they never land on the Graviton nodes
+  - `local-zone-<zone>-cpu` and `local-zone-<zone>-gpu`: opt-in capacity in
+    each AWS Local Zone of cdk.json `local_zones`, on the zone's own subnet
+    and tainted `gco.aws/local-zone`, so only work submitted with
+    `--local-zone` or `--allow-local-zones` lands there
+    ([LOCAL_ZONES.md](LOCAL_ZONES.md))
 - Consolidation: the built-in `system` and `general-purpose` pools use Auto
   Mode's `Balanced` policy from Kubernetes 1.37 (fewer evictions than the
   earlier `WhenEmptyOrUnderutilized`, and not overridable). Every GCO pool sets

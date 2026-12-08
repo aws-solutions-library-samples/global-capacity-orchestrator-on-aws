@@ -1025,7 +1025,10 @@ the verdict, and provenance (embedding model id and width) — to the
 directives get those lessons back.
 
 The infrastructure ships with the global stack (`mission_memory.enabled` in
-`cdk.json`, **on by default**; set it to `false` to opt out). The table
+`cdk.json`, **on by default**; set it to `false` to opt out). It is off in
+the AWS China Regions, which do not offer Amazon Bedrock, and in the AWS
+European Sovereign Cloud, which does not offer DynamoDB vector indexes
+([AWS Partitions](PARTITIONS.md)). The table
 carries a vector index (`directive-embedding-index`) that CloudFormation
 cannot express natively, so the stack provisions it through a custom
 resource; after the first deployment the index spends a short period

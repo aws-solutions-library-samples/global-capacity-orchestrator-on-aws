@@ -20,6 +20,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import custom_resources as cr
 
 from gco.keep_warm import KEEP_WARM_LABEL
+from gco.local_zones import LOCAL_ZONE_LABEL
 from gco.stacks.constants import (
     EKS_ADDON_CLOUDWATCH_OBSERVABILITY,
     EKS_ADDON_EFS_CSI_DRIVER,
@@ -54,7 +55,8 @@ class EksAddonsMixin(RegionalStackBase):
 
     # ── Shared toleration config for EKS add-ons ──────────────────────────
     # All GCO nodepools apply taints (nvidia.com/gpu, aws.amazon.com/neuron,
-    # vpc.amazonaws.com/efa, and gco.aws/keep-warm on the keep-warm GPU pool)
+    # vpc.amazonaws.com/efa, gco.aws/keep-warm on the keep-warm GPU pool, and
+    # gco.aws/local-zone on the Local Zone pools of 48-nodepool-local-zones.yaml)
     # that prevent DaemonSet pods from scheduling. Every add-on component that
     # runs as a DaemonSet (storage drivers' node agents, metrics/log agents,
     # node exporters) must tolerate these taints so infrastructure works on
@@ -73,6 +75,7 @@ class EksAddonsMixin(RegionalStackBase):
         {"key": "aws.amazon.com/neuron", "operator": "Exists", "effect": "NoSchedule"},
         {"key": "vpc.amazonaws.com/efa", "operator": "Exists", "effect": "NoSchedule"},
         {"key": KEEP_WARM_LABEL, "operator": "Exists", "effect": "NoSchedule"},
+        {"key": LOCAL_ZONE_LABEL, "operator": "Exists", "effect": "NoSchedule"},
     ]
 
     # Where the CloudWatch add-on's DCGM exporter runs: every node with an

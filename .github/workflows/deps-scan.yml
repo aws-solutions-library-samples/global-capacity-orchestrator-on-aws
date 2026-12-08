@@ -52,7 +52,8 @@
 #     AURORA_POSTGRES_VERSION)
 #   - Latest stable Python release from endoflife.date
 #   - CI tooling installed by hand across the workflows (Trivy, actionlint,
-#     Helm, kubectl, kubeconform, Calico, Metrics Server, kind + node image) and
+#     pip-audit, cfn-lint, Helm, kubectl, kubeconform, Calico, Metrics Server,
+#     kind + node image) and
 #     the digest-pinned runtime AWS CLI image — public endpoints, no AWS creds
 #   - Version consistency: pins and package surfaces that must move together
 #     (ruff, Python + Node runtimes, npm + CDK CLI, every package.json's

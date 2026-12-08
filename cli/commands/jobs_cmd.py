@@ -8,6 +8,7 @@ from typing import Any
 import click
 
 from gco.job_admission import apply_keep_warm, apply_sandbox
+from gco.local_zones import apply_local_zone_placement
 
 from ..cluster_tunnel import unreachable_endpoint_hint, via_ssm_options, via_ssm_route
 from ..config import GCOConfig
@@ -21,7 +22,14 @@ from ..jobs import (
 )
 from ..kubectl_helpers import kubectl_could_not_connect
 from ..output import confirm, format_job_table, get_output_formatter
-from .queue_cmd import keep_warm_option, queue_submit, sandbox_option
+from .queue_cmd import (
+    allow_local_zones_option,
+    keep_warm_option,
+    local_zone_option,
+    queue_submit,
+    resolve_local_zone_region,
+    sandbox_option,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +172,8 @@ def jobs(config: Any) -> None:
 @click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
 @sandbox_option
 @keep_warm_option
+@local_zone_option
+@allow_local_zones_option
 @click.option(
     "--wait",
     "-w",
@@ -185,6 +195,8 @@ def submit_job(
     label: Any,
     sandbox: Any,
     keep_warm: Any,
+    local_zone: Any,
+    allow_local_zones: Any,
     wait: Any,
     timeout: Any,
 ) -> None:
@@ -215,6 +227,7 @@ def submit_job(
                 param_hint="--label",
             )
         labels[key] = value
+    target_region = resolve_local_zone_region(local_zone, target_region)
 
     if check_policy:
         _run_pre_submit_policy_check(
@@ -226,6 +239,8 @@ def submit_job(
             target_region=target_region,
             sandbox=sandbox,
             keep_warm=keep_warm,
+            local_zone=local_zone,
+            allow_local_zones=allow_local_zones,
         )
 
     wait_target: tuple[str, str] | None = None
@@ -238,6 +253,8 @@ def submit_job(
             labels=labels if labels else None,
             sandbox=sandbox,
             keep_warm=keep_warm,
+            local_zone=local_zone,
+            allow_local_zones=allow_local_zones,
         )
 
         if dry_run:
@@ -291,6 +308,8 @@ def submit_job(
 @click.option("--label", "-l", multiple=True, help="Add labels (key=value)")
 @sandbox_option
 @keep_warm_option
+@local_zone_option
+@allow_local_zones_option
 @click.option(
     "--wait",
     "-w",
@@ -312,6 +331,8 @@ def submit_job_direct(
     label: Any,
     sandbox: Any,
     keep_warm: Any,
+    local_zone: Any,
+    allow_local_zones: Any,
     wait: Any,
     timeout: Any,
     via_ssm: Any,
@@ -369,6 +390,7 @@ def submit_job_direct(
                 param_hint="--label",
             )
         labels[key] = value
+    region = resolve_local_zone_region(local_zone, region)
 
     wait_target: tuple[str, str] | None = None
     try:
@@ -396,6 +418,8 @@ def submit_job_direct(
                 labels=labels if labels else None,
                 sandbox=sandbox,
                 keep_warm=keep_warm,
+                local_zone=local_zone,
+                allow_local_zones=allow_local_zones,
                 **route,
             )
 
@@ -459,6 +483,8 @@ def submit_job_direct(
 @click.option("--priority", "-p", default=0, help="Job priority (higher = more important)")
 @sandbox_option
 @keep_warm_option
+@local_zone_option
+@allow_local_zones_option
 @click.option(
     "--auto-region",
     is_flag=True,
@@ -477,6 +503,8 @@ def submit_job_sqs(
     priority: Any,
     sandbox: Any,
     keep_warm: Any,
+    local_zone: Any,
+    allow_local_zones: Any,
     auto_region: Any,
 ) -> None:
     """Submit a job to a regional SQS queue for processing.
@@ -516,6 +544,8 @@ def submit_job_sqs(
                 param_hint="--label",
             )
         labels[key] = value
+    # A --local-zone names its Region, so --auto-region has nothing to choose.
+    region = resolve_local_zone_region(local_zone, region)
 
     try:
         # Auto-select region if requested
@@ -555,6 +585,8 @@ def submit_job_sqs(
             priority=priority,
             sandbox=sandbox,
             keep_warm=keep_warm,
+            local_zone=local_zone,
+            allow_local_zones=allow_local_zones,
         )
 
         formatter.print_success(f"Job queued successfully in {region}")
@@ -1676,6 +1708,8 @@ def _run_pre_submit_policy_check(
     target_region: str | None,
     sandbox: str | None = None,
     keep_warm: bool = False,
+    local_zone: str | None = None,
+    allow_local_zones: bool = False,
 ) -> None:
     """Advisory pre-submit check against the target region's live policy.
 
@@ -1705,6 +1739,9 @@ def _run_pre_submit_policy_check(
         if keep_warm:
             # And so does --keep-warm.
             apply_keep_warm(manifests)
+        apply_local_zone_placement(
+            manifests, local_zone=local_zone, allow_local_zones=allow_local_zones
+        )
 
         regions = [target_region] if target_region else _policy_regions(config, None)
         policies = fetch_region_policies(job_manager._aws_client, regions)

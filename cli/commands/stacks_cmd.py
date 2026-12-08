@@ -1523,6 +1523,343 @@ def regions_set(config: Any, role: Any, region: Any, config_path: Any, yes: Any)
 
 
 # =============================================================================
+# Local Zones (cdk.json local_zones; docs/LOCAL_ZONES.md)
+# =============================================================================
+
+
+@stacks.group("local-zones")
+@pass_config
+def local_zones_cmd(config: Any) -> None:
+    """Manage opt-in AWS Local Zone capacity (cdk.json local_zones).
+
+    A Local Zone in cdk.json gets a subnet and an EKS Auto Mode CPU and GPU
+    NodePool in its Region's cluster, with a taint that keeps every workload
+    out unless it opts in ('gco jobs submit --local-zone' or
+    '--allow-local-zones'). 'check' says whether zones will work with GCO;
+    the other commands edit the block and opt the account in, and never
+    deploy, so run 'gco stacks deploy-all' afterwards.
+    """
+
+
+def _local_zone_rows(checks: Any) -> list[dict[str, str]]:
+    """Table rows for check findings, the finding's zone shown once per zone."""
+    rows = []
+    previous = None
+    for finding in checks:
+        row = finding.as_row()
+        if row["zone"] == previous:
+            row["zone"] = ""
+        previous = finding.zone
+        rows.append(row)
+    return rows
+
+
+@local_zones_cmd.command("list")
+@click.option(
+    "--region",
+    "-r",
+    multiple=True,
+    help="Region to list (repeatable; default: every deployment_regions.regional Region)",
+)
+@pass_config
+def local_zones_list(config: Any, region: Any) -> None:
+    """Show each Region's Local Zones: zone group, opt-in, gp3, cdk.json CIDR, instance families.
+
+    gp3 and the instance families come from EC2, which reports them only for
+    zones the account is opted in to; for the others they read unknown.
+    'gco stacks local-zones check' explains whether a zone will work.
+    """
+    from ..local_zones import describe_local_zones, instance_families, zone_supports_gp3
+    from ..stacks import get_local_zones_config
+
+    formatter = get_output_formatter(config)
+    try:
+        configured = get_local_zones_config()
+        regions = list(region) or configured["regional"]
+        cidrs = {entry["zone"]: entry["cidr"] for entry in configured["zones"]}
+        rows = []
+        for name in regions:
+            for zone in describe_local_zones(name):
+                opted_in = zone["opt_in_status"] == "opted-in"
+                gp3 = zone_supports_gp3(name, zone["zone"]) if opted_in else None
+                rows.append(
+                    {
+                        "region": name,
+                        "zone": zone["zone"],
+                        "group": zone["group"],
+                        "opt_in_status": zone["opt_in_status"],
+                        "gp3": "unknown" if gp3 is None else ("yes" if gp3 else "no"),
+                        "cidr": cidrs.get(zone["zone"], ""),
+                        "instance_families": (
+                            ", ".join(instance_families(name, zone["zone"])) if opted_in else ""
+                        ),
+                    }
+                )
+    except Exception as e:
+        raise GCOError(f"Failed to list Local Zones: {e}") from e
+    if not configured["enabled"] and cidrs:
+        formatter.print_warning("local_zones.enabled is false: no zone in cdk.json is deployed")
+    formatter.print(rows)
+
+
+@local_zones_cmd.command("check")
+@click.argument("zones", nargs=-1, required=True)
+@click.option(
+    "--instance-type",
+    "-i",
+    "instance_types",
+    multiple=True,
+    help="An instance type to check in each zone: offered there, and launched by a NodePool "
+    "(repeatable)",
+)
+@click.option(
+    "--cidr",
+    help="The subnet CIDR to check for the zone (one zone only; default: its CIDR in cdk.json)",
+)
+@pass_config
+def local_zones_check(config: Any, zones: Any, instance_types: Any, cidr: Any) -> None:
+    """Check whether Local Zones will work with GCO.
+
+    For each ZONE, with EC2: that it is a Local Zone of a Region in
+    deployment_regions.regional; that the account is opted in to its group;
+    that it offers gp3 EBS volumes (EKS Auto Mode gives every node gp3); and
+    the instance types its CPU and GPU NodePools would launch there. With
+    --instance-type, whether each type is offered in the zone and launched by
+    one of those pools; with --cidr (or the zone's cdk.json CIDR), that the
+    subnet fits. EC2 answers for a zone's volume and instance types only
+    after the opt-in, so for any other zone those checks read unknown.
+
+    Exits 0 when every zone is ready, and 1 when a check failed or a required
+    one could not be answered.
+
+    \b
+    Examples:
+        gco stacks local-zones check us-west-2-lax-1a us-west-2-lax-1b
+        gco stacks local-zones check us-west-2-lax-1b -i g7e.4xlarge
+        gco stacks local-zones check us-east-1-atl-2a --cidr 10.0.224.0/20
+    """
+    from ..local_zones import check_local_zone, zone_verdict
+    from ..stacks import get_local_zones_config
+
+    formatter = get_output_formatter(config)
+    if cidr and len(zones) > 1:
+        raise click.BadParameter("--cidr checks one zone; name a single ZONE", param_hint="--cidr")
+    try:
+        configured = get_local_zones_config()
+        cidrs = {entry["zone"]: entry["cidr"] for entry in configured["zones"]}
+        findings = []
+        verdicts = {}
+        for zone in zones:
+            checks = check_local_zone(
+                zone,
+                regional=configured["regional"],
+                configured=cidrs,
+                cidr=cidr,
+                instance_types=list(instance_types),
+            )
+            findings.extend(checks)
+            verdicts[zone] = zone_verdict(checks)
+    except Exception as e:
+        raise GCOError(f"Failed to check Local Zones: {e}") from e
+    if config.output_format == "table":
+        formatter.print(_local_zone_rows(findings))
+    else:
+        formatter.print(
+            [
+                {
+                    "zone": zone,
+                    "verdict": verdict,
+                    "checks": [f.as_row() for f in findings if f.zone == zone],
+                }
+                for zone, verdict in verdicts.items()
+            ]
+        )
+    for zone, verdict in verdicts.items():
+        if verdict == "ready":
+            formatter.print_success(f"{zone}: ready for GCO")
+        elif verdict == "unconfirmed":
+            formatter.print_warning(f"{zone}: not confirmed; see the unknown checks")
+        else:
+            formatter.print_warning(f"{zone}: will not work as checked; see the failed checks")
+    if any(verdict != "ready" for verdict in verdicts.values()):
+        sys.exit(1)
+
+
+@local_zones_cmd.command("add")
+@click.argument("zone")
+@click.option(
+    "--cidr",
+    help=("The zone's subnet, a /17 to /28 inside 10.0.128.0/17 (default: the highest free /20)"),
+)
+@click.option("--yes", "-y", is_flag=True, help="Skip confirmation, including the opt-in")
+@pass_config
+def local_zones_add(config: Any, zone: Any, cidr: Any, yes: Any) -> None:
+    """Add a Local Zone to cdk.json local_zones, opting the account in to its group.
+
+    The zone's Region must be in deployment_regions.regional. Runs the
+    'check' checks first and refuses a zone that cannot work. Opting in
+    covers every zone of the group (us-west-2-lax-1 holds lax-1a and lax-1b)
+    and turning it off again needs an AWS Support case; EC2 reports whether a
+    zone offers gp3 only after the opt-in, so a zone without gp3 is refused
+    after it, with the account left opted in. Sets local_zones.enabled.
+    Re-adding a listed zone is a reported no-op.
+
+    \b
+    Examples:
+        gco stacks local-zones add us-west-2-lax-1a
+        gco stacks local-zones add us-east-1-atl-2a --cidr 10.0.224.0/20 -y
+    """
+    from gco.local_zones import allocate_local_zone_cidr, parent_region
+
+    from ..local_zones import (
+        FAIL,
+        UNKNOWN,
+        WARN,
+        check_local_zone,
+        describe_local_zones,
+        opt_in_zone_group,
+        wait_for_opt_in,
+    )
+    from ..stacks import get_local_zones_config, update_local_zones_config
+
+    formatter = get_output_formatter(config)
+    region = parent_region(zone)
+    if region is None:
+        raise GCOError(f"{zone} is not a Local Zone name (such as us-west-2-lax-1a)")
+    try:
+        configured = get_local_zones_config()
+    except Exception as e:
+        raise GCOError(f"Failed to read cdk.json local_zones: {e}") from e
+    if region not in configured["regional"]:
+        raise GCOError(
+            f"{zone} is a Local Zone of {region}, which is not in deployment_regions.regional; "
+            f"add the Region first with 'gco stacks regions add {region}'"
+        )
+    zones = [dict(entry) for entry in configured["zones"]]
+    existing = next((entry for entry in zones if entry["zone"] == zone), None)
+    if existing is not None and cidr and cidr != existing["cidr"]:
+        raise GCOError(
+            f"{zone} is already in cdk.json local_zones with {existing['cidr']}; remove it "
+            "first to give it another CIDR"
+        )
+    if existing is not None and configured["enabled"]:
+        formatter.print_info(f"{zone} is already in cdk.json local_zones")
+        return
+    if existing is None:
+        try:
+            zone_cidr = cidr or allocate_local_zone_cidr(entry["cidr"] for entry in zones)
+        except ValueError as e:
+            raise GCOError(str(e)) from e
+        zones.append({"zone": zone, "cidr": zone_cidr})
+    entry = next(item for item in zones if item["zone"] == zone)
+    cidrs = {item["zone"]: item["cidr"] for item in zones}
+
+    def failed(checks: Any) -> list[Any]:
+        return [finding for finding in checks if finding.status == FAIL]
+
+    def refuse(checks: Any, note: str = "") -> None:
+        reasons = "; ".join(f"{finding.check}: {finding.detail}" for finding in failed(checks))
+        raise GCOError(f"{zone} will not work with GCO ({reasons}){note}")
+
+    try:
+        found = describe_local_zones(region, [zone])
+        checks = check_local_zone(
+            zone, regional=configured["regional"], configured=cidrs, cidr=entry["cidr"]
+        )
+    except Exception as e:
+        raise GCOError(f"Failed to check {zone}: {e}") from e
+    if failed(checks):
+        refuse(checks)
+    details = found[0]
+    if details["opt_in_status"] != "opted-in":
+        formatter.print_warning(
+            f"The account is not opted in to {details['group']}. Opting in applies to the whole "
+            "account and every zone of the group, and undoing it needs an AWS Support case. "
+            "EC2 reports whether the zone offers gp3 EBS volumes, which EKS Auto Mode needs, "
+            "only after the opt-in: if it offers none, the account stays opted in and cdk.json "
+            "is not changed. The AWS Local Zones features page lists each zone's volume types."
+        )
+        if not yes:
+            confirm(f"Opt the account in to {details['group']}?", abort=True)
+        try:
+            opt_in_zone_group(region, details["group"])
+        except Exception as e:
+            raise GCOError(f"Failed to opt in to {details['group']}: {e}") from e
+        formatter.print_success(f"Opted the account in to {details['group']}")
+        formatter.print_info("Waiting for EC2 to answer for the zone (a few minutes)...")
+        try:
+            settled = wait_for_opt_in(region, zone)
+            checks = check_local_zone(
+                zone, regional=configured["regional"], configured=cidrs, cidr=entry["cidr"]
+            )
+        except Exception as e:
+            raise GCOError(f"Failed to check {zone} after the opt-in: {e}") from e
+        if not settled:
+            formatter.print_warning(
+                f"EC2 has not caught up with the opt-in yet; run 'gco stacks local-zones check "
+                f"{zone}' in a few minutes"
+            )
+        if failed(checks):
+            refuse(checks, f"; the account stays opted in to {details['group']}")
+    for finding in checks:
+        if finding.status in (UNKNOWN, WARN):
+            formatter.print_warning(f"{finding.check}: {finding.detail}")
+    if not configured["enabled"] and len(zones) > 1 and not yes:
+        confirm(
+            "local_zones.enabled is false; set it to true, deploying every zone it lists?",
+            abort=True,
+        )
+    try:
+        update_local_zones_config(True, zones)
+    except Exception as e:
+        raise GCOError(f"Failed to update cdk.json: {e}") from e
+    formatter.print_success(f"Added {zone} ({entry['cidr']}) to cdk.json local_zones")
+    formatter.print_info(
+        "Config only: run 'gco stacks deploy-all' to create the zone's subnet and NodePools"
+    )
+
+
+@local_zones_cmd.command("remove")
+@click.argument("zone")
+@click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
+@pass_config
+def local_zones_remove(config: Any, zone: Any, yes: Any) -> None:
+    """Remove a Local Zone from cdk.json local_zones.
+
+    The next deploy drains the zone's nodes and deletes its NodePools and
+    subnet. The account stays opted in to the zone's group. Removing an
+    absent zone is a reported no-op.
+
+    \b
+    Examples:
+        gco stacks local-zones remove us-west-2-lax-1a
+    """
+    from ..stacks import get_local_zones_config, update_local_zones_config
+
+    formatter = get_output_formatter(config)
+    try:
+        configured = get_local_zones_config()
+    except Exception as e:
+        raise GCOError(f"Failed to read cdk.json local_zones: {e}") from e
+    zones = [dict(entry) for entry in configured["zones"] if entry["zone"] != zone]
+    if len(zones) == len(configured["zones"]):
+        formatter.print_info(f"{zone} is not in cdk.json local_zones")
+        return
+    if not yes:
+        formatter.print_warning(
+            f"The next deploy deletes the NodePools and subnet of {zone}, ending every pod "
+            "running there."
+        )
+        confirm(f"Remove {zone} from cdk.json local_zones?", abort=True)
+    try:
+        update_local_zones_config(configured["enabled"], zones)
+    except Exception as e:
+        raise GCOError(f"Failed to update cdk.json: {e}") from e
+    formatter.print_success(f"Removed {zone} from cdk.json local_zones")
+    formatter.print_info("Config only: run 'gco stacks deploy-all' to apply")
+
+
+# =============================================================================
 # Bedrock model default (managed-config engine veneer)
 # =============================================================================
 

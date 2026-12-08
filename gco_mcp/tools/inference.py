@@ -75,6 +75,7 @@ def deploy_inference(
     framework: str | None = None,
     extra_args: list[str] | None = None,
     capacity_type: Literal["on-demand", "spot", "hyperpod"] | None = None,
+    allow_local_zones: bool = False,
 ) -> str:
     """Deploy an inference endpoint across regions.
 
@@ -103,6 +104,10 @@ def deploy_inference(
             single-replica endpoints; ``hyperpod`` pins to the Region's
             SageMaker HyperPod nodes (cdk.json ``hyperpod``; pods stay Pending
             without them).
+        allow_local_zones: Let the model pods run in each target Region's
+            AWS Local Zones (cdk.json ``local_zones``) when its Availability
+            Zones cannot place them; requests still enter through the Region
+            (see docs/LOCAL_ZONES.md).
     """
     args = [
         "inference",
@@ -128,6 +133,8 @@ def deploy_inference(
     args += [f"--extra-args={token}" for token in extra_args or []]
     if capacity_type:
         args += ["--capacity-type", capacity_type]
+    if allow_local_zones:
+        args.append("--allow-local-zones")
     return cli_runner._run_cli(*args)
 
 

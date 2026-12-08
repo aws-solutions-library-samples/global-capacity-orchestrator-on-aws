@@ -98,6 +98,7 @@ from aws_cdk import aws_sqs as sqs
 from constructs import Construct
 
 from gco.config.config_loader import ConfigLoader, ConfigValidationError, parse_bool_flag
+from gco.local_zones import regular_availability_zones
 from gco.stacks.constants import LIVE_VALIDATION_DISABLE_EFS_BACKUPS_CONTEXT
 from gco.stacks.regional.bucket_identities import PersistentBucketIdentity, SharedBucketIdentity
 from gco.stacks.regional.buckets import (
@@ -140,6 +141,7 @@ from gco.stacks.regional.images import (
     _SERVICE_IMAGES,
     ServiceImagesMixin,
 )
+from gco.stacks.regional.local_zones import LocalZonesMixin
 from gco.stacks.regional.manifests import (
     KubernetesManifestsMixin,
     _augment_trusted_registries_with_project_ecr,
@@ -243,6 +245,7 @@ def _explicit_context_bool(raw: object, *, key: str) -> bool:
 
 class GCORegionalStack(
     NetworkMixin,
+    LocalZonesMixin,
     ServiceImagesMixin,
     CustomResourceRoleMixin,
     EksClusterMixin,
@@ -307,20 +310,37 @@ class GCORegionalStack(
 
         # Create VPC for the EKS cluster.
         #
-        # ``max_azs=99`` is the CDK idiom for "span every Availability Zone the
-        # region offers" — CDK caps the value at the number of AZs actually
-        # returned for this account+region, so each AZ gets one public and one
-        # private subnet. This only enumerates the *real* AZ list when the stack
-        # is environment-specific (account + region both resolved); app.py sets
-        # the account from CDK_DEFAULT_ACCOUNT for exactly this reason. In an
+        # The VPC spans every Availability Zone the region offers, so each AZ
+        # gets one public and one private subnet. ``self.availability_zones``
+        # is CDK's zone lookup for this account+region, which enumerates the
+        # *real* zone list only when the stack is environment-specific
+        # (account + region both resolved); app.py sets the account from
+        # CDK_DEFAULT_ACCOUNT for exactly this reason. In an
         # environment-agnostic synth (no account, e.g. some CI paths) CDK falls
-        # back to a fixed placeholder AZ list rather than the full set.
+        # back to a fixed placeholder list rather than the full set.
+        #
+        # The lookup also returns every Local Zone and Wavelength Zone the
+        # account has opted into, and opting in takes no GCO action. Such a
+        # zone in the list would give the VPC subnets there and hand EKS one
+        # as a control-plane subnet, which it refuses, so the VPC spans the
+        # Availability Zones only: the list ``max_azs=99`` took before any
+        # opt-in, in the same order, so the subnets keep their CIDRs. Local
+        # Zones join through cdk.json ``local_zones`` instead
+        # (gco/stacks/regional/local_zones.py).
+        #
+        # The NAT gateway provider is CDK's default, passed explicitly so the
+        # Local Zone subnets can route to the gateways it creates.
+        self.nat_gateway_provider = ec2.NatProvider.gateway()
         self.vpc = ec2.Vpc(
             self,
             "GCOVpc",
             # vpc_name intentionally omitted - let CDK generate unique name
-            max_azs=99,  # use every AZ in the region (each AZ gets 1 public + 1 private subnet)
+            # Every Availability Zone of the region (each gets 1 public + 1 private subnet)
+            availability_zones=regular_availability_zones(
+                self.availability_zones, self.deployment_region
+            ),
             nat_gateways=2,  # For high availability
+            nat_gateway_provider=self.nat_gateway_provider,
             subnet_configuration=[
                 ec2.SubnetConfiguration(
                     name="PublicSubnet", subnet_type=ec2.SubnetType.PUBLIC, cidr_mask=24
@@ -338,6 +358,9 @@ class GCORegionalStack(
 
         # Keep AWS API traffic inside the VPC where the operator asked for it
         self._create_vpc_endpoints()
+        # Opt-in Local Zone subnets (cdk.json local_zones), after the gateway
+        # endpoints their route tables join
+        self._create_local_zone_subnets()
 
         # Create SQS queue for job ingestion
         self._create_sqs_queue()
@@ -366,6 +389,9 @@ class GCORegionalStack(
 
         # Create EKS cluster
         self._create_eks_cluster(cluster_config)
+        # Each Local Zone's drain resource needs the cluster and the
+        # kubectl-applier Lambda the cluster step created
+        self._create_local_zone_drains()
 
         # Optional Volcano image mirror (cdk.json ``volcano_image_mirror``).
         # When enabled this resolves ``self.volcano_mirror_registry`` — the

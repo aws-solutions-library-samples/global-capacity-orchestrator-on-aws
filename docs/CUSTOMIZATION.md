@@ -51,6 +51,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
 - [Modifying Network Configuration](#modifying-network-configuration)
   - [Availability Zone coverage](#availability-zone-coverage)
   - [Change VPC CIDR](#change-vpc-cidr)
+  - [Local Zone capacity](#local-zone-capacity)
   - [Add VPC Endpoints](#add-vpc-endpoints)
   - [Modify Security Groups](#modify-security-groups)
 - [Adjusting Resource Limits](#adjusting-resource-limits)
@@ -1489,14 +1490,17 @@ gco stacks deploy-all -y
 
 ### Availability Zone coverage
 
-Each regional VPC spans **every** Availability Zone in its region: `max_azs=99` in
-`gco/stacks/regional_stack.py` is the CDK idiom for "use all AZs", and each AZ gets
-one public and one private subnet (so a 6-AZ region such as `us-east-1` yields 12
-subnets). CDK can only enumerate a region's real AZ list when the stack is
-environment-specific, so `app.py` sets each stack's account from
-`CDK_DEFAULT_ACCOUNT` — which the CDK CLI populates automatically from your active
-credentials at `gco stacks` / `cdk` time. To pin a fixed number of AZs instead,
-lower `max_azs` (e.g. `max_azs=3`).
+Each regional VPC spans **every** Availability Zone in its region:
+`gco/stacks/regional_stack.py` builds it from CDK's zone lookup for the account
+and region, and each AZ gets one public and one private subnet (so a 6-AZ region
+such as `us-east-1` yields 12 subnets). CDK can only enumerate a region's real AZ
+list when the stack is environment-specific, so `app.py` sets each stack's
+account from `CDK_DEFAULT_ACCOUNT` — which the CDK CLI populates automatically
+from your active credentials at `gco stacks` / `cdk` time. The lookup also lists
+the Local Zones and Wavelength Zones the account is opted in to;
+`regular_availability_zones` (`gco/local_zones.py`) leaves them out, so opting in
+never changes the VPC, and a Local Zone joins through [`local_zones`](#local-zone-capacity)
+instead. To pin a fixed number of AZs, slice that list (for example `[:3]`).
 
 ### Change VPC CIDR
 
@@ -1507,7 +1511,8 @@ self.vpc = ec2.Vpc(
     self,
     "GCOVpc",
     vpc_name=f"{config.get_project_name()}-vpc-{region}",
-    max_azs=99,  # span every AZ in the region (lower this to cap AZ count)
+    # every AZ in the region (slice the list to cap the AZ count)
+    availability_zones=regular_availability_zones(self.availability_zones, region),
     ip_addresses=ec2.IpAddresses.cidr("10.1.0.0/16"),  # Custom CIDR
     nat_gateways=2,
     subnet_configuration=[
@@ -1522,6 +1527,34 @@ self.vpc = ec2.Vpc(
     ],
 )
 ```
+
+### Local Zone capacity
+
+`local_zones` adds opt-in capacity in AWS Local Zones to a Region's cluster
+(off by default). Each zone needs its Region in `deployment_regions.regional`
+and a CIDR for its subnet, a /17 to /28 inside `10.0.128.0/17`, the half of the
+VPC's `10.0.0.0/16` its Availability Zone subnets never use:
+
+```json
+"local_zones": {
+  "enabled": true,
+  "zones": [
+    {"zone": "us-west-2-lax-1a", "cidr": "10.0.240.0/20"}
+  ]
+}
+```
+
+Each zone gets a private subnet routed through the Region's NAT gateway, an
+EKS Auto Mode NodeClass, and a CPU and an NVIDIA GPU NodePool whose nodes carry
+the `gco.aws/local-zone=<zone>:NoSchedule` taint, so only work submitted with
+`--local-zone` or `--allow-local-zones` runs there. The account must be opted in
+to each zone's group, and Auto Mode only launches nodes in zones with gp3 EBS
+volumes. `gco stacks local-zones check <zone>` asks EC2 whether a zone will
+work, and `gco stacks local-zones add <zone>` runs the same checks, opts the
+account in and writes the entry. With a custom VPC CIDR (above), keep each zone's CIDR inside it and move
+`LOCAL_ZONE_SUBNET_RANGE` in `gco/local_zones.py` with it. See
+[LOCAL_ZONES.md](LOCAL_ZONES.md) for the zones that work, the options, the
+latency and the cost.
 
 ### Add VPC Endpoints
 
@@ -2058,9 +2091,10 @@ The `tracing` block in `cdk.json` controls it:
 |---|---|---|---|
 | `enabled` | boolean | `true` | Renders `GCO_TRACING_ENABLED: "true"` into the four traced Deployments and grants their roles `xray:PutTraceSegments` and `xray:PutSpans`. `false` renders `"false"` (the SDK stays inert and exports nothing), removes the grants, and drops the Transaction Search resource |
 | `sample_ratio` | number from 0 to 1 | `0.05` | Head-sampling probability of a new trace, rendered as `GCO_TRACING_SAMPLE_RATIO`. Every GCO hop makes the same decision from the trace ID, and a caller's sampled flag is ignored. `0` exports nothing but keeps trace ids on log lines |
-| `enable_transaction_search` | boolean | `true` | Used only while `enabled` is true: each regional stack switches CloudWatch Transaction Search on in its Region (the X-Ray OTLP endpoint requires it) and never switches it off. Set `false` when your organization manages Transaction Search itself or it is unavailable in the partition |
+| `enable_transaction_search` | boolean | `true` | Used only while `enabled` is true: each regional stack switches CloudWatch Transaction Search on in its Region (the X-Ray OTLP endpoint requires it) and never switches it off. Set `false` when your organization manages Transaction Search itself |
 
 The block is optional; an absent block, or absent keys, mean the defaults above.
+In AWS GovCloud (US) and the AWS European Sovereign Cloud, which do not offer Transaction Search, both flags read `false` and the synth warns ([AWS Partitions](PARTITIONS.md)).
 It is validated at synthesis (`ConfigValidationError`): unknown keys are
 rejected with the list of allowed ones, the two flags must be JSON booleans (a
 quoted `"false"` is an error, not "off"), and `sample_ratio` must be a finite

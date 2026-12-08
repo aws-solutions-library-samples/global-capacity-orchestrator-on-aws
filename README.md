@@ -489,6 +489,7 @@ Other partitions retain the global aggregate API but route workload control and 
 3. **NodePools** provision capacity on demand: built-in `system` and `general-purpose`, plus [`gpu-x86-pool`](./lambda/kubectl-applier-simple/manifests/40-nodepool-gpu-x86.yaml), [`gpu-keep-warm-pool`](./lambda/kubectl-applier-simple/manifests/47-nodepool-gpu-keep-warm.yaml),
    [`gpu-arm-pool`](./lambda/kubectl-applier-simple/manifests/41-nodepool-gpu-arm.yaml), [`gpu-inference-pool`](./lambda/kubectl-applier-simple/manifests/42-nodepool-inference.yaml), [`gpu-efa-pool`](./lambda/kubectl-applier-simple/manifests/43-nodepool-efa.yaml),
    [`mooncake-efa-pool`](./lambda/kubectl-applier-simple/manifests/46-nodepool-mooncake-efa.yaml), [`neuron-pool`](./lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml), and [`cpu-general-pool`](./lambda/kubectl-applier-simple/manifests/45-nodepool-cpu-general.yaml).
+   Opt-in [Local Zone pools](./lambda/kubectl-applier-simple/manifests/48-nodepool-local-zones.yaml) add a CPU and a GPU pool for each AWS Local Zone in cdk.json `local_zones`, used only by work submitted with `--local-zone` or `--allow-local-zones` ([LOCAL_ZONES.md](docs/LOCAL_ZONES.md)).
 4. **Workloads and platform services** run across [namespaces](./lambda/kubectl-applier-simple/manifests/00-namespaces.yaml): `gco-system` ([Health Monitor](./gco/services/health_monitor.py), [Manifest Processor](./gco/services/manifest_processor.py), [Queue Processor](./gco/services/queue_processor.py),
    [Inference Monitor](./gco/services/inference_monitor.py), [Inference Proxy](./gco/services/inference_api.py), and the [Cost Monitor](./gco/services/cost_monitor.py) when cost monitoring is on, as it is by default) and `gco-jobs` / `gco-inference` (training and batch jobs, inference endpoints, and job DAG pipelines).
 5. **Storage and data services** back workloads: Amazon EFS, optional FSx for Lustre, optional Valkey, optional [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html) [pgvector](https://github.com/pgvector/pgvector),
@@ -582,6 +583,7 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 - **GPU and accelerator support** through [`gpu-x86-pool`](./lambda/kubectl-applier-simple/manifests/40-nodepool-gpu-x86.yaml), [`gpu-keep-warm-pool`](./lambda/kubectl-applier-simple/manifests/47-nodepool-gpu-keep-warm.yaml) (keeps a GPU node between short Jobs submitted with `--keep-warm`; see [GPU_KEEP_WARM.md](docs/GPU_KEEP_WARM.md)),
   [`gpu-arm-pool`](./lambda/kubectl-applier-simple/manifests/41-nodepool-gpu-arm.yaml), [`gpu-inference-pool`](./lambda/kubectl-applier-simple/manifests/42-nodepool-inference.yaml), [`gpu-efa-pool`](./lambda/kubectl-applier-simple/manifests/43-nodepool-efa.yaml),
   [`mooncake-efa-pool`](./lambda/kubectl-applier-simple/manifests/46-nodepool-mooncake-efa.yaml), and [`neuron-pool`](./lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml), plus built-in and [project-scoped CPU pools](./lambda/kubectl-applier-simple/manifests/45-nodepool-cpu-general.yaml).
+- **Opt-in Local Zone capacity**: CPU and GPU pools in the AWS Local Zones named in cdk.json `local_zones`, for instances and Capacity Blocks a Region's Availability Zones do not have; only work submitted with `--local-zone` or `--allow-local-zones` runs there ([LOCAL_ZONES.md](docs/LOCAL_ZONES.md)).
   Only families on the [EKS Auto Mode supported instance list](https://docs.aws.amazon.com/eks/latest/userguide/automode-learn-instances.html#auto-supported-instances) can launch at any one time;
   the pools deliberately list newer families (such as `g7`/`g7e`) ahead of that support so they come online without a GCO release — see [which instance types can actually launch](docs/CUSTOMIZATION.md#which-instance-types-can-actually-launch)
 - **Reserved capacity**: `gco capacity find-blocks` ranks Capacity Block offerings across Regions and `gco capacity reserve` buys one; `gco capacity create-reservation` creates an On-Demand Capacity Reservation;
@@ -651,6 +653,7 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 - **Auto-bootstrap**: CDK bootstrap runs automatically for new regions during deploy
 - **Multi-region monitoring**: the `gco-monitoring` stack's cross-region CloudWatch dashboard, CloudWatch alarms with SNS alerts in every Region that has them, complemented by per-cluster Prometheus/Grafana [cluster observability](./docs/MONITORING.md)
 - **Distributed tracing** (on by default, 5% sampled): the four API services export OpenTelemetry spans straight to [AWS X-Ray](https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html) with no collector, searchable in CloudWatch Transaction Search, and every service log line carries the matching trace id — see [Distributed tracing](docs/MONITORING.md#distributed-tracing)
+  It is off in the [partitions without CloudWatch Transaction Search](docs/PARTITIONS.md#gaps-by-partition).
 - **GitOps with Argo CD** (off by default): a self-managed [Argo CD](https://argo-cd.readthedocs.io/en/stable/) per regional cluster, installed from the upstream chart in namespaced mode and fenced to the job namespaces by a `gco-tenants` `AppProject` and matching RBAC;
   point it at a repository path per cluster from `cdk.json`, let the repo server autoscale, and open the UI over the private endpoint with `gco gitops open` — see [GitOps with Argo CD](docs/GITOPS.md)
 - **Crossplane** (off by default): a self-managed [Crossplane](https://docs.crossplane.io/) v2 and the Crossview dashboard, whose namespaced composite resources compose tenant workloads in the job namespaces only (`gco crossplane open`) — see [Crossplane](docs/CROSSPLANE.md)
@@ -790,7 +793,8 @@ The following estimates are for a single-region deployment with default settings
 
 ## Supported AWS Regions
 
-GCO deploys to any AWS Region in the `aws`, `aws-cn` or [GovCloud](https://aws.amazon.com/govcloud-us/) partitions, as many as you list in `cdk.json` under `deployment_regions.regional`.
+GCO deploys to any AWS Region in the `aws`, `aws-cn`, [GovCloud](https://aws.amazon.com/govcloud-us/) (`aws-us-gov`) or [European Sovereign Cloud](https://aws.eu/) (`aws-eusc`) partitions, as many as you list in `cdk.json` under `deployment_regions.regional`, all from one partition.
+Each partition lacks some features GCO uses; [AWS Partitions](docs/PARTITIONS.md) lists them and what the synth does about each.
 GPU availability varies by Region, so `gco capacity recommend-region --gpu` is a good first stop.
 
 <details>

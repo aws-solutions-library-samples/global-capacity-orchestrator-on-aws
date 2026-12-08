@@ -44,6 +44,8 @@ from typing import Any
 
 import click
 
+from gco.partitions import describe_gap, gap_for, partition_of
+
 from . import ephemeral_bastion, kubectl_helpers, ssm_tunnel
 from .output import confirm
 
@@ -256,8 +258,29 @@ def _project_name_from_cluster(cluster: str, region: str) -> str:
     return cluster[: -len(suffix)] if cluster.endswith(suffix) else cluster
 
 
+def session_manager_gap(region: str) -> str | None:
+    """Why Session Manager cannot open a tunnel in ``region``'s partition, or ``None``.
+
+    ``None`` where the partition has Session Manager or is unknown to the SDK
+    (``session_manager`` in ``gco/partitions.py``).
+    """
+    partition = partition_of(region)
+    gap = gap_for(partition, "session_manager") if partition else None
+    return None if gap is None or partition is None else describe_gap(gap, partition)
+
+
 def private_endpoint_guidance(cluster: str, region: str) -> str:
     """Actionable message when the API endpoint is private and no tunnel is set up."""
+    why = session_manager_gap(region)
+    if why is not None:
+        return (
+            f"Cluster {cluster!r} has a PRIVATE API endpoint, so kubectl cannot reach it "
+            f"from outside the VPC, and {why}, so --via-ssm cannot tunnel to it. Either:\n"
+            "  - connect over a VPN or AWS Direct Connect first, or\n"
+            f"  - set eks_cluster.endpoint_access to PUBLIC_AND_PRIVATE with "
+            f"eks_cluster.public_access_cidrs and redeploy {region}.\n"
+            "Attempting to continue in case you already have VPC connectivity."
+        )
     return (
         f"Cluster {cluster!r} has a PRIVATE API endpoint, so kubectl cannot reach it from "
         "outside the VPC. Either:\n"
@@ -470,6 +493,22 @@ def open_api_server_tunnel(
         # The bastion's IAM role/profile are scoped to the deployment's project key,
         # recovered from the cluster name (which is f"{project_name}-{region}").
         project_name = _project_name_from_cluster(cluster, region)
+
+        # A partition without Session Manager has no tunnel to open: refuse
+        # before a bastion is provisioned, or (for the validation harness)
+        # route as if --via-ssm had not been given.
+        missing_session_manager = session_manager_gap(region) if via_ssm else None
+        if missing_session_manager is not None:
+            if not allow_public_fallback:
+                raise RuntimeError(
+                    f"--via-ssm {via_ssm} opens a Session Manager tunnel, but "
+                    f"{missing_session_manager}. Reach {cluster}'s API endpoint over a VPN "
+                    "or AWS Direct Connect, or set eks_cluster.endpoint_access to "
+                    "PUBLIC_AND_PRIVATE with eks_cluster.public_access_cidrs and redeploy "
+                    f"{region}."
+                )
+            formatter.print_warning(f"Ignoring --via-ssm {via_ssm}: {missing_session_manager}.")
+            via_ssm = None
 
         posture_known = True
         try:

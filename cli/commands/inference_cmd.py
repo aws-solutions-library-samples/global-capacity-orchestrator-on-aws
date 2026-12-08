@@ -219,6 +219,16 @@ def _autoscale_metrics(
     ),
 )
 @click.option(
+    "--allow-local-zones",
+    is_flag=True,
+    help=(
+        "Let the model pods run in each target Region's AWS Local Zones (cdk.json "
+        "local_zones) when its Availability Zones cannot place them. Requests still enter "
+        "through the Region, so a pod in a Local Zone adds a network hop to each request. "
+        "See docs/LOCAL_ZONES.md"
+    ),
+)
+@click.option(
     "--extra-args",
     multiple=True,
     help="Extra arguments passed to the container, one argument per value (e.g. "
@@ -332,6 +342,7 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
     max_replicas: Any,
     autoscale_metric: Any,
     capacity_type: Any,
+    allow_local_zones: Any,
     extra_args: Any,
     accelerator: Any,
     node_selector: Any,
@@ -521,6 +532,7 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
             labels=labels_dict or None,
             autoscaling=autoscaling_config,
             capacity_type=capacity_type,
+            allow_local_zones=allow_local_zones,
             extra_args=list(extra_args) if extra_args else None,
             accelerator=accelerator,
             node_selector=node_selector_dict or None,

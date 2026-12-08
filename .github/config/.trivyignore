@@ -88,9 +88,11 @@ CVE-2026-17106 exp:2027-01-15
 CVE-2025-47273 exp:2027-01-15
 # -----------------------------------------------------------------------------
 # node-tar 7.5.22, the copy npm 12.2.3 bundles in the dev image
-# (usr/local/lib/node_modules/npm/node_modules/tar): twenty HIGH advisories
-# published between 2026-12-01T19:27Z and 2026-12-05T00:16Z, fixed in tar
+# (usr/local/lib/node_modules/npm/node_modules/tar): twenty-two HIGH advisories
+# published between 2026-12-01T19:27Z and 2026-12-07T15:34Z, fixed in tar
 # 8.0.0 (one in 8.0.2, one also in 7.5.24):
+#   CVE-2026-140118  GHSA-343g-5v7x-x325  uncapped linkpath makes async path reservation quadratic (OOM)
+#   CVE-2026-140119  GHSA-5qxq-cgm8-6j7r  deep symlink linkpath makes async extraction quadratic (OOM)
 #   CVE-2026-140229  GHSA-9239-v992-p74f  maxDecompressionRatio checked after zlib inflates (OOM)
 #   CVE-2026-140230  GHSA-xm6h-2993-3ch9  quadratic memory from deep symlink linkpaths (OOM)
 #   CVE-2026-140231  GHSA-9hmx-4f52-v64x  decompression buffered without backpressure
@@ -129,11 +131,16 @@ CVE-2025-47273 exp:2027-01-15
 # between 19:52Z and 20:23Z that day, and the weekly CVE scan of the same
 # f7a9d94e reported it on 2026-12-07 at 09:05Z (issue #582): the advisory
 # reached the Trivy DB in between, with no change to what the image installs.
+# CVE-2026-140118 and CVE-2026-140119 were published at 15:34Z on
+# 2026-12-07, two minutes after main's Security run for v9.7.1 (8e84402a)
+# started; that run scanned the dev image clean. The next Security run, PR
+# #586's on ad8ce2a8 at 17:58Z on 2026-12-08, was the first to report them,
+# and that PR changes no package the dev image installs.
 #
-# Not clearable by a pin bump, re-checked 2026-12-07: npm 12.2.3 (2026-11-18),
+# Not clearable by a pin bump, re-checked 2026-12-08: npm 12.2.3 (2026-11-18),
 # the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.dev pins,
 # bundles tar 7.5.22 (it declares tar ^7.5.22), and no npm release bundles a
-# fixed tar yet, although tar itself is at 8.1.4. Swapping the tar inside
+# fixed tar yet, although tar itself is at 8.1.5. Swapping the tar inside
 # npm's own bundle is unsupported and would run npm on a tar major it was
 # never released with.
 #
@@ -153,6 +160,8 @@ CVE-2025-47273 exp:2027-01-15
 # deps-scan tracks npm), confirm with `trivy image` on the dev image, then
 # drop these ids. Advisories: https://github.com/advisories/<GHSA id> for
 # each id above, and https://avd.aquasec.com/nvd/<CVE id>.
+CVE-2026-140118 exp:2027-01-15
+CVE-2026-140119 exp:2027-01-15
 CVE-2026-140229 exp:2027-01-15
 CVE-2026-140230 exp:2027-01-15
 CVE-2026-140231 exp:2027-01-15

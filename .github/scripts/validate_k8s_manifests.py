@@ -348,6 +348,27 @@ _QUANTITY_PLACEHOLDER_TOKENS: frozenset[str] = frozenset(
 # treats an unquoted bare word as a string scalar automatically.
 _GENERIC_STUB = "placeholder-value"
 
+# The Local Zone template (48-nodepool-local-zones.yaml) holds only its gated
+# {{LOCAL_ZONE_NODE_POOLS}} placeholder, which the regional stack replaces with
+# each zone's NodeClass and NodePools. It renders here to the documents of one
+# sample zone, from the same renderer, so kubeconform checks what deploys;
+# tests/test_local_zones.py keeps the sample equal to tests/_local_zone_manifests.py.
+LOCAL_ZONE_TEMPLATE_PLACEHOLDER = "{{LOCAL_ZONE_NODE_POOLS}}"
+LOCAL_ZONE_SAMPLE = {
+    "zone": "us-west-2-lax-1a",
+    "role": "gco-auto-mode-node-role",
+    "subnet_id": "subnet-0123456789abcdef0",
+    "security_group_id": "sg-0123456789abcdef0",
+}
+
+
+def render_local_zone_sample() -> str:
+    """The rendered documents of :data:`LOCAL_ZONE_SAMPLE` (gco/local_zones.py)."""
+    # The job installs the project (pip install -e .) before running this.
+    from gco.local_zones import LocalZoneNodeClass, render_local_zone_manifests
+
+    return render_local_zone_manifests([LocalZoneNodeClass(**LOCAL_ZONE_SAMPLE)])
+
 
 def render_placeholders(text: str) -> str:
     """Replace every ``{{PLACEHOLDER}}`` token with a schema-shaped stub.
@@ -357,6 +378,8 @@ def render_placeholders(text: str) -> str:
     kubectl-applier Lambda actually substitutes at deploy time. See the
     module docstring for why each stub category exists.
     """
+    if LOCAL_ZONE_TEMPLATE_PLACEHOLDER in text:
+        text = text.replace(LOCAL_ZONE_TEMPLATE_PLACEHOLDER, render_local_zone_sample())
     for token, stub in _STRUCTURAL_STUBS.items():
         text = text.replace(token, stub)
     for token in _INTEGER_PLACEHOLDER_TOKENS | _QUANTITY_PLACEHOLDER_TOKENS:
