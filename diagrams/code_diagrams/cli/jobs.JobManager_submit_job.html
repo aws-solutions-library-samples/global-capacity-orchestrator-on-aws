@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="238840f5ff7532a0048cac55fa0b8cf1c3af1519290367e85183a957062a4f5d">
+        <meta name="gco-source-digest" content="e16935fa099fd07427db6e7d35ad395a8de4eec0b33c6f0845391695b0ddd7f4">
         <title>gco jobs submit — direct kubectl apply path</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -206,7 +206,7 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Submit a job to GCO.\n\n        Args:\n            manifests: Path to manifest file/directory or list of manifest dicts\n            namespace: Fallback namespace for manifests that don't declare\n                their own. When set, each manifest's ``metadata.namespace`` is\n                filled in only if missing — existing values are preserved so\n                users who've declared a target namespace in the manifest can\n                rely on it reaching the server untouched. Server-side\n                validation enforces the allowlist.\n            target_region: Force job to specific region\n            dry_run: Validate without applying\n            labels: Additional labels to add to manifests\n            sandbox: Run every pod in an AWS Nitro Sandbox of this mode\n                (``gco.job_admission.SANDBOX_MODES``)\n            keep_warm: Run on the keep-warm GPU pool\n                (``gco.job_admission.apply_keep_warm``)\n\n        Returns:\n            Submission result dictionary\n        "
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Submit a job to GCO.\n\n        Args:\n            manifests: Path to manifest file/directory or list of manifest dicts\n            namespace: Fallback namespace for manifests that don't declare\n                their own. When set, each manifest's ``metadata.namespace`` is\n                filled in only if missing — existing values are preserved so\n                users who've declared a target namespace in the manifest can\n                rely on it reaching the server untouched. Server-side\n                validation enforces the allowlist.\n            target_region: Force job to specific region\n            dry_run: Validate without applying\n            labels: Additional labels to add to manifests\n            sandbox: Run every pod in an AWS Nitro Sandbox of this mode\n                (``gco.job_admission.SANDBOX_MODES``)\n            keep_warm: Run on the keep-warm GPU pool\n                (``gco.job_admission.apply_keep_warm``)\n            local_zone: Pin every pod to this Local Zone, or\n            allow_local_zones: let pods overflow into the Region's Local Zones\n                (``gco.local_zones.apply_local_zone_placement``)\n\n        Returns:\n            Submission result dictionary\n        "
 op4=>operation: manifest_list = self.load_manifests(manifests) if isinstance(manifests, str) else manifests
 op6=>operation: effective_namespace = namespace or self.config.default_namespace
 cond9=>condition: for manifest in manifest_list
@@ -218,8 +218,9 @@ cond39=>operation: manifest['metadata']['labels'] = {} if  'labels' not in manif
 sub49=>subroutine: manifest['metadata']['labels'].update(labels)
 cond57=>operation: apply_sandbox(manifest_list, sandbox) if  sandbox
 cond68=>operation: apply_keep_warm(manifest_list) if  keep_warm
-io81=>inputoutput: output: self._aws_client.submit_manifests(manifests=manifest_list, namespace=effective_namespace, target_region=target_region, dry_run=dry_run)
-e79=>end: end function return
+sub78=>subroutine: apply_local_zone_placement(manifest_list, local_zone=local_zone, allow_local_zones=allow_local_zones)
+io83=>inputoutput: output: self._aws_client.submit_manifests(manifests=manifest_list, namespace=effective_namespace, target_region=target_region, dry_run=dry_run)
+e81=>end: end function return
 
 op2->op4
 op4->op6
@@ -234,8 +235,9 @@ cond39->sub49
 sub49(left)->cond34
 cond34(no)->cond57
 cond57->cond68
-cond68->io81
-io81->e79
+cond68->sub78
+sub78->io83
+io83->e81
 cond29(no)->cond57
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
