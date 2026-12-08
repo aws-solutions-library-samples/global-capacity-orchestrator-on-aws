@@ -22,9 +22,9 @@ from unittest.mock import MagicMock
 
 import pytest
 import yaml
-from botocore.exceptions import ClientError
 
 from gco import local_zones as lz
+from tests._aws import client_error
 from tests._local_zone_manifests import LOCAL_ZONE_TEMPLATE, SAMPLE, render_local_zone_template
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -338,9 +338,7 @@ class TestWhatAZoneLaunches:
     )
     def test_the_gp3_dry_run(self, answer: str, gp3: bool | None) -> None:
         ec2 = MagicMock()
-        ec2.create_volume.side_effect = ClientError(
-            {"Error": {"Code": answer, "Message": "m"}}, "CreateVolume"
-        )
+        ec2.create_volume.side_effect = client_error(answer, operation="CreateVolume")
         assert lz.probe_gp3(ec2, ZONE) is gp3
         ec2.create_volume.assert_called_once_with(
             AvailabilityZone=ZONE, VolumeType="gp3", Size=1, DryRun=True

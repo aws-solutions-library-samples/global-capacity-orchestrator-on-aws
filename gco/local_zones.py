@@ -285,6 +285,8 @@ LOCAL_ZONE_CPU_ARCHITECTURES = ("amd64", "arm64")
 LOCAL_ZONE_GPU_MANUFACTURER = "nvidia"
 LOCAL_ZONE_GPU_ARCHITECTURES = ("amd64",)
 _EC2_ARCHITECTURES = {"x86_64": "amd64", "arm64": "arm64"}
+#: An instance family's leading letters, EKS Auto Mode's instance category.
+_INSTANCE_CATEGORY_RE = re.compile(r"[a-z]+")
 
 
 def local_zone_node_pools(zone: str) -> list[dict[str, Any]]:
@@ -380,7 +382,7 @@ def local_zone_node_pools(zone: str) -> list[dict[str, Any]]:
 
 def instance_category(instance_type: str) -> str:
     """EKS Auto Mode's ``eks.amazonaws.com/instance-category``: the family's leading letters."""
-    match = re.match(r"[a-z]+", instance_type.split(".", 1)[0])
+    match = _INSTANCE_CATEGORY_RE.match(instance_type.split(".", 1)[0])
     return match.group(0) if match else ""
 
 

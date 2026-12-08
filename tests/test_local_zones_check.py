@@ -19,7 +19,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from botocore.exceptions import ClientError
 from click.testing import CliRunner
 
 from cli.local_zones import (
@@ -38,6 +37,7 @@ from cli.local_zones import (
     zone_supports_gp3,
     zone_verdict,
 )
+from tests._aws import client_error
 
 REGION = "us-west-2"
 ZONE = "us-west-2-lax-1a"
@@ -69,10 +69,6 @@ RECORDS = {
     "t3.medium": _record("t3.medium"),
     "i3en.large": _record("i3en.large"),
 }
-
-
-def _client_error(code: str) -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": code}}, "Operation")
 
 
 def _cdk_json(tmp_path: Path, local_zones: Any = None, regional: list[str] | None = None) -> Path:
@@ -176,7 +172,7 @@ class TestEc2Helpers:
     def test_a_batch_ec2_refuses_is_asked_again_one_type_at_a_time(self) -> None:
         def describe(InstanceTypes: list[str]) -> dict[str, Any]:
             if "nope.large" in InstanceTypes:
-                raise _client_error("InvalidInstanceType")
+                raise client_error("InvalidInstanceType", operation="DescribeInstanceTypes")
             return {"InstanceTypes": [RECORDS[name] for name in InstanceTypes]}
 
         with patch("cli.local_zones.boto3") as boto3:
@@ -195,7 +191,10 @@ class TestEc2Helpers:
             ["nope.large"],
         ]
 
-    @pytest.mark.parametrize("error", [_client_error("UnauthorizedOperation"), OSError("down")])
+    @pytest.mark.parametrize(
+        "error",
+        [client_error("UnauthorizedOperation", operation="DescribeInstanceTypes"), OSError("down")],
+    )
     def test_any_other_describe_error_propagates(self, error: Exception) -> None:
         with patch("cli.local_zones.boto3") as boto3:
             boto3.client.return_value.describe_instance_types.side_effect = error
@@ -205,9 +204,13 @@ class TestEc2Helpers:
     def test_the_gp3_dry_run_and_the_opt_in(self) -> None:
         with patch("cli.local_zones.boto3") as boto3:
             ec2 = boto3.client.return_value
-            ec2.create_volume.side_effect = _client_error("DryRunOperation")
+            ec2.create_volume.side_effect = client_error(
+                "DryRunOperation", operation="CreateVolume"
+            )
             assert zone_supports_gp3(REGION, ZONE) is True
-            ec2.create_volume.side_effect = _client_error("VolumeTypeNotAvailableInZone")
+            ec2.create_volume.side_effect = client_error(
+                "VolumeTypeNotAvailableInZone", operation="CreateVolume"
+            )
             assert zone_supports_gp3(REGION, ZONE) is False
             opt_in_zone_group(REGION, GROUP)
         boto3.client.assert_called_with("ec2", region_name=REGION)

@@ -24,11 +24,11 @@ from unittest.mock import MagicMock, patch
 import aws_cdk as cdk
 import pytest
 from aws_cdk import assertions
-from botocore.exceptions import ClientError
 
 from gco.local_zones import LOCAL_ZONE_LABEL, LOCAL_ZONE_NODE_POOLS_PLACEHOLDER
 from gco.stacks.regional.base import RegionalStackBase
 from gco.stacks.regional.local_zones import LocalZonesMixin
+from tests._aws import client_error
 from tests.test_regional_stack import MockConfigLoader
 
 REGION = "us-east-1"
@@ -226,9 +226,7 @@ class TestWithoutSynthesis:
             client.describe_availability_zones.side_effect = zones
         else:
             client.describe_availability_zones.return_value = {"AvailabilityZones": zones}
-        client.create_volume.side_effect = ClientError(
-            {"Error": {"Code": gp3_answer, "Message": "dry run"}}, "CreateVolume"
-        )
+        client.create_volume.side_effect = client_error(gp3_answer, operation="CreateVolume")
         with patch("boto3.client", return_value=client):
             LocalZonesMixin._preflight_local_zones(
                 stack or SimpleNamespace(deployment_region=REGION), [ZONE]
