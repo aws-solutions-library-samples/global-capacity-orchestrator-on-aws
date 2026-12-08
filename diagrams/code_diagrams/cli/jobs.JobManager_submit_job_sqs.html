@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="b9e9d39e924d1ba68b419a31a553a203e693fd45984cfb45d74fc2bbccbbd08b">
+        <meta name="gco-source-digest" content="75b130eccb7c0a793821d0aabe8d290083da287296272b2c3d20b2f1660cbb54">
         <title>gco jobs submit-sqs — SQS-backed submission path</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -206,7 +206,7 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Submit a job to a regional SQS queue for processing.\n\n        This is the recommended way to submit jobs as it:\n        - Decouples submission from processing\n        - Enables KEDA-based autoscaling\n        - Provides better fault tolerance\n\n        Args:\n            manifests: Path to manifest file/directory or list of manifest dicts\n            region: Target region for job submission (required)\n            namespace: Fallback namespace for manifests that don't declare\n                their own (default: ``config.default_namespace``). Each\n                manifest's ``metadata.namespace`` is filled in only if\n                missing — existing values are preserved so users who've\n                declared a target namespace in the manifest can rely on it\n                reaching the queue processor untouched. Server-side\n                validation enforces the allowlist.\n            labels: Additional labels to add to manifests\n            priority: Job priority (higher = more important)\n            sandbox: Run every pod in an AWS Nitro Sandbox of this mode\n                (``gco.job_admission.SANDBOX_MODES``)\n            keep_warm: Run on the keep-warm GPU pool\n                (``gco.job_admission.apply_keep_warm``)\n\n        Returns:\n            Submission result dictionary with message_id and queue info\n        "
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Submit a job to a regional SQS queue for processing.\n\n        This is the recommended way to submit jobs as it:\n        - Decouples submission from processing\n        - Enables KEDA-based autoscaling\n        - Provides better fault tolerance\n\n        Args:\n            manifests: Path to manifest file/directory or list of manifest dicts\n            region: Target region for job submission (required)\n            namespace: Fallback namespace for manifests that don't declare\n                their own (default: ``config.default_namespace``). Each\n                manifest's ``metadata.namespace`` is filled in only if\n                missing — existing values are preserved so users who've\n                declared a target namespace in the manifest can rely on it\n                reaching the queue processor untouched. Server-side\n                validation enforces the allowlist.\n            labels: Additional labels to add to manifests\n            priority: Job priority (higher = more important)\n            sandbox: Run every pod in an AWS Nitro Sandbox of this mode\n                (``gco.job_admission.SANDBOX_MODES``)\n            keep_warm: Run on the keep-warm GPU pool\n                (``gco.job_admission.apply_keep_warm``)\n            local_zone: Pin every pod to this Local Zone, or\n            allow_local_zones: let pods overflow into the Region's Local Zones\n                (``gco.local_zones.apply_local_zone_placement``)\n\n        Returns:\n            Submission result dictionary with message_id and queue info\n        "
 op4=>operation: import boto3
 op6=>operation: manifest_list = self.load_manifests(manifests) if isinstance(manifests, str) else manifests
 op8=>operation: effective_namespace = namespace or self.config.default_namespace
@@ -219,23 +219,24 @@ cond41=>operation: manifest['metadata']['labels'] = {} if  'labels' not in manif
 sub51=>subroutine: manifest['metadata']['labels'].update(labels)
 cond59=>operation: apply_sandbox(manifest_list, sandbox) if  sandbox
 cond70=>operation: apply_keep_warm(manifest_list) if  keep_warm
-op80=>operation: stack = self._aws_client.get_regional_stack(region)
-cond83=>operation: raise ValueError(f'No GCO stack found in region {region}') if  not stack
-op93=>operation: cfn = boto3.client('cloudformation', region_name=region)
-op95=>operation: response = cfn.describe_stacks(StackName=stack.stack_name)
-op97=>operation: outputs = {o['OutputKey']: o['OutputValue'] for o in response['Stacks'][0].get('Outputs', [])}
-op99=>operation: queue_url = outputs.get('JobQueueUrl')
-cond102=>operation: raise ValueError(f'Job queue not found in stack {stack.stack_name}') if  not queue_url
-op112=>operation: message = build_job_message(manifest_list, priority=priority)
-op114=>operation: sqs = boto3.client('sqs', region_name=region)
-op116=>operation: response = sqs.send_message(QueueUrl=queue_url, MessageBody=message.json(), MessageAttributes=message.attributes)
-op118=>operation: job_name = None
-cond121=>condition: for manifest in manifest_list
-cond126=>condition: if manifest.get('kind') == 'Job'
-op130=>operation: job_name = manifest.get('metadata', {}).get('name')
-sub132=>subroutine: break
-io142=>inputoutput: output: {'status': 'queued', 'method': 'sqs', 'message_id': response['MessageId'], 'job_id': message.job_id, 'job_name': job_name, 'queue_url': queue_url, 'region': region, 'namespace': message.namespace, 'priority': priority}
-e140=>end: end function return
+sub80=>subroutine: apply_local_zone_placement(manifest_list, local_zone=local_zone, allow_local_zones=allow_local_zones)
+op82=>operation: stack = self._aws_client.get_regional_stack(region)
+cond85=>operation: raise ValueError(f'No GCO stack found in region {region}') if  not stack
+op95=>operation: cfn = boto3.client('cloudformation', region_name=region)
+op97=>operation: response = cfn.describe_stacks(StackName=stack.stack_name)
+op99=>operation: outputs = {o['OutputKey']: o['OutputValue'] for o in response['Stacks'][0].get('Outputs', [])}
+op101=>operation: queue_url = outputs.get('JobQueueUrl')
+cond104=>operation: raise ValueError(f'Job queue not found in stack {stack.stack_name}') if  not queue_url
+op114=>operation: message = build_job_message(manifest_list, priority=priority)
+op116=>operation: sqs = boto3.client('sqs', region_name=region)
+op118=>operation: response = sqs.send_message(QueueUrl=queue_url, MessageBody=message.json(), MessageAttributes=message.attributes)
+op120=>operation: job_name = None
+cond123=>condition: for manifest in manifest_list
+cond128=>condition: if manifest.get('kind') == 'Job'
+op132=>operation: job_name = manifest.get('metadata', {}).get('name')
+sub134=>subroutine: break
+io144=>inputoutput: output: {'status': 'queued', 'method': 'sqs', 'message_id': response['MessageId'], 'job_id': message.job_id, 'job_name': job_name, 'queue_url': queue_url, 'region': region, 'namespace': message.namespace, 'priority': priority}
+e142=>end: end function return
 
 op2->op4
 op4->op6
@@ -251,24 +252,25 @@ cond41->sub51
 sub51(left)->cond36
 cond36(no)->cond59
 cond59->cond70
-cond70->op80
-op80->cond83
-cond83->op93
-op93->op95
+cond70->sub80
+sub80->op82
+op82->cond85
+cond85->op95
 op95->op97
 op97->op99
-op99->cond102
-cond102->op112
-op112->op114
+op99->op101
+op101->cond104
+cond104->op114
 op114->op116
 op116->op118
-op118->cond121
-cond121(yes)->cond126
-cond126(yes)->op130
-op130->sub132
-cond126(no)->cond121
-cond121(no)->io142
-io142->e140
+op118->op120
+op120->cond123
+cond123(yes)->cond128
+cond128(yes)->op132
+op132->sub134
+cond128(no)->cond123
+cond123(no)->io144
+io144->e142
 cond31(no)->cond59
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>

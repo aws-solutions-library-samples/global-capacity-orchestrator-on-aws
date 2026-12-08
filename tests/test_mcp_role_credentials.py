@@ -497,9 +497,10 @@ def test_child_config_keeps_every_profile_without_credentials(aws_home: Path) ->
         (ROLE_ARN, "eu-west-1", "eu-west-1"),
         ("arn:aws-cn:iam::123456789012:role/gco-mcp", None, "cn-north-1"),
         ("arn:aws-us-gov:iam::123456789012:role/gco-mcp", None, "us-gov-west-1"),
+        ("arn:aws-eusc:iam::123456789012:role/gco-mcp", None, "eusc-de-east-1"),
         ("gco-mcp", None, None),
     ],
-    ids=["configured", "aws-cn", "aws-us-gov", "not-an-arn"],
+    ids=["configured", "aws-cn", "aws-us-gov", "aws-eusc", "not-an-arn"],
 )
 def test_assume_role_uses_a_regional_sts_endpoint(
     aws_home: Path,
@@ -517,6 +518,15 @@ def test_assume_role_uses_a_regional_sts_endpoint(
         monkeypatch.setenv("AWS_DEFAULT_REGION", region)  # botocore's Region variable
     iam.assume_mcp_role()
     assert sts.regions == [expected]
+
+
+def test_every_supported_partition_has_a_regional_sts_endpoint() -> None:
+    """A partition GCO deploys to (gco/partitions.py) is never left on the global endpoint."""
+    from gco.partitions import PARTITIONS
+
+    assert set(iam._PARTITION_STS_REGIONS) == set(PARTITIONS)
+    for partition, region in iam._PARTITION_STS_REGIONS.items():
+        assert region in PARTITIONS[partition].regions or partition == "aws"
 
 
 def test_a_non_numeric_duration_stops_startup(

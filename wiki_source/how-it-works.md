@@ -35,7 +35,9 @@ resources, Amazon EFS for persistent job outputs, and optional FSx for
 Lustre. Capacity comes from NodePools provisioned on demand: the built-in
 `system` and `general-purpose` pools plus project-managed GPU x86, GPU
 keep-warm (an empty node waits a short window for the next back-to-back GPU
-Job), GPU ARM, inference, EFA, Mooncake EFA, Neuron, and CPU pools.
+Job), GPU ARM, inference, EFA, Mooncake EFA, Neuron, and CPU pools, and,
+opt-in, a CPU and a GPU pool in each AWS Local Zone the deployment names,
+which only work submitted with `--local-zone` or `--allow-local-zones` uses.
 
 Platform services run in the `gco-system` namespace — a health monitor,
 manifest processor, queue processor, inference monitor, inference proxy, and

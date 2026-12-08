@@ -109,6 +109,9 @@ class InferenceEndpointSpec:
     # pin on the endpoint's pods; None (the default) adds no selector, so a new
     # node is Spot when available and On-Demand otherwise.
     capacity_type: str | None = None
+    # Let the model pods run in the Region's Local Zones (cdk.json local_zones)
+    # when its Availability Zones cannot place them (gco/local_zones.py).
+    allow_local_zones: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -142,6 +145,8 @@ class InferenceEndpointSpec:
             result["canary"] = self.canary
         if self.capacity_type:
             result["capacity_type"] = self.capacity_type
+        if self.allow_local_zones:
+            result["allow_local_zones"] = True
         return result
 
     @classmethod
@@ -164,6 +169,7 @@ class InferenceEndpointSpec:
             autoscaling=data.get("autoscaling"),
             canary=data.get("canary"),
             capacity_type=data.get("capacity_type"),
+            allow_local_zones=data.get("allow_local_zones") is True,
         )
 
 

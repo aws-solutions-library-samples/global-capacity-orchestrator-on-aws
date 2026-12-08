@@ -137,6 +137,11 @@ def load_yaml_file(filepath: Path, allow_templates: bool = False) -> list[dict[s
         content = f.read()
 
     if allow_templates:
+        # The Local Zone template holds only a gated placeholder; parse the
+        # documents it renders for a sample zone instead.
+        from tests._local_zone_manifests import render_local_zone_template
+
+        content = render_local_zone_template(content)
         # Replace Jinja2-style template placeholders with dummy values
         # This allows parsing manifests that use {{VARIABLE}} syntax
         import re

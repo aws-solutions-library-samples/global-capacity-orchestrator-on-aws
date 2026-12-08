@@ -115,7 +115,7 @@ source/full-build completion manifest, and rollback-safe rename publication:
 - `lambda/inference-streaming-proxy-build/` — Node.js 26 handler and production AWS SDK clients from the committed lockfile, with lifecycle scripts disabled
 - `lambda/helm-installer-build/` — complete deployable helm-installer Docker context
 
-**Used by:** `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping`, `unit:pytest:core` (`unit-tests.yml`), `security:kics:iac` (`security.yml`), and `floci:integration`, `floci:e2e:release-validate` (`floci-tests.yml`)
+**Used by:** `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:partitions`, `unit:cdk:project-name-scoping`, `unit:pytest:core` (`unit-tests.yml`), `security:kics:iac` (`security.yml`), and `floci:integration`, `floci:e2e:release-validate` (`floci-tests.yml`)
 
 **Prerequisite:** The calling job must set up Python (via
 `actions/setup-python`), install this project's Python package, and set up
@@ -261,7 +261,7 @@ It prints `df -h /` and its decision either way, and warns when the runner is st
 - Leaves `/opt/hostedtoolcache` untouched — `actions/setup-python` serves the job's interpreter from there (e.g. `/opt/hostedtoolcache/Python/3.14.x`), so removing it would break the run.
 - Every removal is best-effort (`|| true`), so a missing directory on a future runner-image revision can never fail the job.
 
-**Used by:** `unit:pytest:core (shard N/M)`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:project-name-scoping` (`unit-tests.yml`), `integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke` (`integration-tests.yml`), and `integration:docker:mooncake-image` (`mooncake-image.yml`).
+**Used by:** `unit:pytest:core (shard N/M)`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:partitions`, `unit:cdk:project-name-scoping` (`unit-tests.yml`), `integration:kind:cluster-e2e`, `integration:kind:cost-pipeline`, `integration:kind:examples-smoke` (`integration-tests.yml`), and `integration:docker:mooncake-image` (`mooncake-image.yml`).
 Each call site's comment gives the measurement or estimate its `required-gb` rests on.
 
 `tests/test_free_disk_space_action.py` runs the script against stubbed `df`, `sudo` and `docker`, and requires every call site to pass a whole-number `required-gb`.

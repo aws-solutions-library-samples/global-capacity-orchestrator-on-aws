@@ -20,6 +20,7 @@ from gco.hyperpod_config import (
     hyperpod_toleration,
 )
 from gco.k8s_objects import present
+from gco.local_zones import LOCAL_ZONE_LABEL
 from gco.models.inference_models import (
     GPU_NAME_NODE_LABEL,
     INFERENCE_PROBE_TIMEOUT_SECONDS,
@@ -203,8 +204,10 @@ def _model_pod_scheduling(
     The accelerator sets the toleration and the default node selector, the
     spec's ``capacity_type`` pins spot, on-demand or HyperPod capacity, SGLang
     pods stay off GPUs its kernels do not support, and ``gpu_type`` becomes a
-    preferred instance type. The node selector is the spec's own
-    ``node_selector`` dict when it sets one.
+    preferred instance type. ``allow_local_zones`` tolerates the Local Zone
+    taint and prefers nodes outside Local Zones, so a pod goes to one only
+    when the Region's Availability Zones cannot place it. The node selector is
+    the spec's own ``node_selector`` dict when it sets one.
     """
     # Build tolerations based on accelerator type
     if accelerator == "neuron":
@@ -281,29 +284,54 @@ def _model_pod_scheduling(
             )
         )
 
+    allow_local_zones = spec.get("allow_local_zones") is True
+    if allow_local_zones:
+        tolerations.append(
+            client.V1Toleration(key=LOCAL_ZONE_LABEL, operator="Exists", effect="NoSchedule")
+        )
+
+    def outside_local_zones() -> client.V1NodeSelectorRequirement:
+        return client.V1NodeSelectorRequirement(key=LOCAL_ZONE_LABEL, operator="DoesNotExist")
+
     # ``--gpu-type`` is a hint, so it is a preferred node affinity rather
     # than a selector: Karpenter first tries to launch exactly this
     # instance type and relaxes the preference when it can't, so a type
     # that is out of capacity, or excluded by a selector or the SGLang
     # affinity above, never leaves the pod unschedulable.
     preferred_type = spec.get("gpu_type")
-    if isinstance(preferred_type, str) and preferred_type.strip():
-        preference = client.V1PreferredSchedulingTerm(
-            weight=100,
-            preference=client.V1NodeSelectorTerm(
-                match_expressions=[
-                    client.V1NodeSelectorRequirement(
-                        key=INSTANCE_TYPE_NODE_LABEL,
-                        operator="In",
-                        values=[preferred_type.strip()],
-                    )
-                ]
-            ),
+    has_type = isinstance(preferred_type, str) and bool(preferred_type.strip())
+
+    def of_type() -> client.V1NodeSelectorRequirement:
+        return client.V1NodeSelectorRequirement(
+            key=INSTANCE_TYPE_NODE_LABEL, operator="In", values=[str(preferred_type).strip()]
         )
+
+    # Karpenter treats the heaviest preference as required and drops it only
+    # when no NodePool can satisfy it, so with Local Zones allowed the terms
+    # run: the preferred type in the Region, any type in the Region, then the
+    # preferred type anywhere. kube-scheduler ranks existing nodes the same way.
+    terms: list[tuple[int, list[client.V1NodeSelectorRequirement]]] = []
+    if has_type and allow_local_zones:
+        terms = [
+            (100, [of_type(), outside_local_zones()]),
+            (99, [outside_local_zones()]),
+            (98, [of_type()]),
+        ]
+    elif has_type:
+        terms = [(100, [of_type()])]
+    elif allow_local_zones:
+        terms = [(100, [outside_local_zones()])]
+    if terms:
         if affinity is None:
             affinity = client.V1Affinity(node_affinity=client.V1NodeAffinity())
         node_affinity = present(affinity.node_affinity, "affinity.node_affinity")
-        node_affinity.preferred_during_scheduling_ignored_during_execution = [preference]
+        node_affinity.preferred_during_scheduling_ignored_during_execution = [
+            client.V1PreferredSchedulingTerm(
+                weight=weight,
+                preference=client.V1NodeSelectorTerm(match_expressions=expressions),
+            )
+            for weight, expressions in terms
+        ]
     return tolerations, node_selector, affinity
 
 

@@ -5,6 +5,7 @@ from typing import Any
 import click
 
 from gco.job_admission import SANDBOX_MODES, apply_keep_warm, apply_sandbox
+from gco.local_zones import apply_local_zone_placement, local_zone_submit_region
 
 from ..config import GCOConfig
 from ..errors import GCOError
@@ -37,6 +38,36 @@ keep_warm_option = click.option(
         "each Job, CronJob and Pod. See docs/GPU_KEEP_WARM.md"
     ),
 )
+
+#: ``--local-zone`` / ``--allow-local-zones`` for every submit command
+#: (gco.local_zones.apply_local_zone_placement), next to ``--keep-warm``.
+local_zone_option = click.option(
+    "--local-zone",
+    metavar="ZONE",
+    help=(
+        "Run every pod in this AWS Local Zone of the target Region, such as "
+        "us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone "
+        "node selector and the gco.aws/local-zone toleration. The zone names its "
+        "Region, so --region may be left out. See docs/LOCAL_ZONES.md"
+    ),
+)
+allow_local_zones_option = click.option(
+    "--allow-local-zones",
+    is_flag=True,
+    help=(
+        "Let pods run in the target Region's Local Zones when its Availability Zones "
+        "cannot place them: adds the gco.aws/local-zone toleration and a preference "
+        "for nodes outside Local Zones. See docs/LOCAL_ZONES.md"
+    ),
+)
+
+
+def resolve_local_zone_region(local_zone: str | None, region: str | None) -> str | None:
+    """``region``, or the Region a ``--local-zone`` belongs to; refuses a mismatch."""
+    try:
+        return local_zone_submit_region(local_zone, region)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--local-zone") from exc
 
 
 def _parse_labels(raw_labels: tuple[str, ...]) -> dict[str, str]:
@@ -94,7 +125,11 @@ def queue(config: Any) -> None:
 
 @queue.command("submit")
 @click.argument("manifest_path", type=click.Path(exists=True))
-@click.option("--region", "-r", required=True, help="Target region for job execution")
+@click.option(
+    "--region",
+    "-r",
+    help="Target region for job execution (required unless --local-zone names it)",
+)
 @click.option(
     "--namespace",
     "-n",
@@ -118,6 +153,8 @@ def queue(config: Any) -> None:
 )
 @sandbox_option
 @keep_warm_option
+@local_zone_option
+@allow_local_zones_option
 @click.option(
     "--max-spot-price",
     type=float,
@@ -144,6 +181,8 @@ def queue_submit(
     label: Any,
     sandbox: Any,
     keep_warm: Any,
+    local_zone: Any,
+    allow_local_zones: Any,
     max_spot_price: Any,
     spot_instance_type: Any,
 ) -> None:
@@ -186,6 +225,9 @@ def queue_submit(
 
     # Parse labels before opening the manifest or constructing an AWS client.
     labels = _parse_labels(tuple(label))
+    region = resolve_local_zone_region(local_zone, region)
+    if not region:
+        raise click.UsageError("Missing option '--region' / '-r' (or --local-zone).")
 
     try:
         # Load manifest
@@ -198,6 +240,9 @@ def queue_submit(
             apply_sandbox([manifest], sandbox)
         if keep_warm:
             apply_keep_warm([manifest])
+        apply_local_zone_placement(
+            [manifest], local_zone=local_zone, allow_local_zones=allow_local_zones
+        )
 
         # Submit via API
         from ..aws_client import get_aws_client

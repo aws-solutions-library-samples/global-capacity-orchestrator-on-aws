@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="9cea87d344e4c3b291635edbcb29801aa26a5b9acbdeeb1f48610f4b25f2e631">
+        <meta name="gco-source-digest" content="c91a970008536bd1b02f6bed81cf042b2a1f8697a6369fd6173b6ba3a1bc0d07">
         <title>gco inference deploy — multi-region endpoint deploy</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -206,7 +206,7 @@ function base64ToSvgDocument(base64) {
         </script>
     </head>
     <body>
-        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Deploy an inference endpoint to one or more regions.\n\n        The endpoint spec is written to DynamoDB. The inference_monitor\n        in each target region picks it up and creates the K8s resources.\n\n        Args:\n            endpoint_name: Unique name for the endpoint\n            image: Container image (e.g. ``vllm/vllm-openai:<tag>``). Optional\n                when ``mooncake_mode`` is set: a disaggregated/store deploy\n                with no image falls back to the default upstream\n                Mooncake-enabled vLLM image. A plain deploy still requires an\n                image.\n            target_regions: Regions to deploy to (default: all deployed regions)\n            replicas: Number of replicas per region\n            gpu_count: GPUs per replica\n            gpu_type: Preferred instance type, rendered as a preferred node\n                affinity (a hint, not a requirement)\n            port: Container port\n            model_path: Mounts the inference namespace's EFS volume at\n                ``/models`` without syncing anything\n            health_check_path: Health check endpoint path\n            env: Environment variables\n            namespace: Kubernetes namespace\n            labels: Labels for the endpoint\n            rewrite_image: When True (the default), rewrite ECR URIs in\n                ``image`` to target each region's local replica. Non-ECR\n                refs (Docker Hub, GHCR, etc.) are left unchanged. When\n                False, the URI is written verbatim to every region's\n                spec — the operator is responsible for cross-region\n                pulls. Per-region rewrites are stored under a\n                ``region_overrides`` map on the spec keyed by region.\n            mooncake_mode: When set to one of ``disaggregated``, ``store``,\n                or ``both``, build and persist a ``spec.mooncake`` block for\n                disaggregated prefill/decode serving and/or a shared KV-cache\n                store. An unsupported value is rejected before anything is\n                persisted.\n            prefill_replicas: X in an XpYd topology — prefill instance count\n                for split (``disaggregated``/``both``) modes.\n            decode_replicas: Y in an XpYd topology — decode instance count for\n                split modes.\n            mooncake_store: Optional KV-store pool configuration merged into\n                ``spec.mooncake.store``. Byte-size fields are authored as\n                base-10 integer decimal strings so they round-trip through\n                DynamoDB.\n            mooncake_transfer: Optional Mooncake transfer intent and network\n                device. ``protocol`` accepts ``rdma`` (the default; scheduled\n                on EFA and rendered to vLLM as ``mooncake_protocol=efa``) or\n                ``tcp`` (no EFA placement). ``device_name`` is forwarded to\n                both the connector and mounted Mooncake configuration; an\n                empty string lets Mooncake auto-detect it.\n            mooncake_proxy: Optional PD proxy configuration merged into\n                ``spec.mooncake.proxy``.\n            mooncake_autoscaling: Optional per-role autoscaling configuration\n                merged into ``spec.mooncake.autoscaling``.\n\n        Returns:\n            Created endpoint record\n\n        Raises:\n            ValueError: For an invalid spec, for a name that is not a DNS-1035\n                label of at most 55 characters, or for a name whose derived\n                Kubernetes object names (``<name>-canary``, ``<name>-proxy``\n                and the others) would be shared with an existing endpoint, in\n                either direction.\n        "
+        <div><textarea id="code" style="width: 100%;" rows="11">op2=>operation: "\n        Deploy an inference endpoint to one or more regions.\n\n        The endpoint spec is written to DynamoDB. The inference_monitor\n        in each target region picks it up and creates the K8s resources.\n\n        Args:\n            endpoint_name: Unique name for the endpoint\n            image: Container image (e.g. ``vllm/vllm-openai:<tag>``). Optional\n                when ``mooncake_mode`` is set: a disaggregated/store deploy\n                with no image falls back to the default upstream\n                Mooncake-enabled vLLM image. A plain deploy still requires an\n                image.\n            target_regions: Regions to deploy to (default: all deployed regions)\n            replicas: Number of replicas per region\n            gpu_count: GPUs per replica\n            gpu_type: Preferred instance type, rendered as a preferred node\n                affinity (a hint, not a requirement)\n            port: Container port\n            model_path: Mounts the inference namespace's EFS volume at\n                ``/models`` without syncing anything\n            health_check_path: Health check endpoint path\n            env: Environment variables\n            namespace: Kubernetes namespace\n            labels: Labels for the endpoint\n            rewrite_image: When True (the default), rewrite ECR URIs in\n                ``image`` to target each region's local replica. Non-ECR\n                refs (Docker Hub, GHCR, etc.) are left unchanged. When\n                False, the URI is written verbatim to every region's\n                spec — the operator is responsible for cross-region\n                pulls. Per-region rewrites are stored under a\n                ``region_overrides`` map on the spec keyed by region.\n            mooncake_mode: When set to one of ``disaggregated``, ``store``,\n                or ``both``, build and persist a ``spec.mooncake`` block for\n                disaggregated prefill/decode serving and/or a shared KV-cache\n                store. An unsupported value is rejected before anything is\n                persisted.\n            prefill_replicas: X in an XpYd topology — prefill instance count\n                for split (``disaggregated``/``both``) modes.\n            decode_replicas: Y in an XpYd topology — decode instance count for\n                split modes.\n            mooncake_store: Optional KV-store pool configuration merged into\n                ``spec.mooncake.store``. Byte-size fields are authored as\n                base-10 integer decimal strings so they round-trip through\n                DynamoDB.\n            mooncake_transfer: Optional Mooncake transfer intent and network\n                device. ``protocol`` accepts ``rdma`` (the default; scheduled\n                on EFA and rendered to vLLM as ``mooncake_protocol=efa``) or\n                ``tcp`` (no EFA placement). ``device_name`` is forwarded to\n                both the connector and mounted Mooncake configuration; an\n                empty string lets Mooncake auto-detect it.\n            mooncake_proxy: Optional PD proxy configuration merged into\n                ``spec.mooncake.proxy``.\n            mooncake_autoscaling: Optional per-role autoscaling configuration\n                merged into ``spec.mooncake.autoscaling``.\n            allow_local_zones: Let the model pods run in each target Region's\n                Local Zones (cdk.json ``local_zones``) when its Availability Zones\n                cannot place them (``spec.allow_local_zones``).\n\n        Returns:\n            Created endpoint record\n\n        Raises:\n            ValueError: For an invalid spec, for a name that is not a DNS-1035\n                label of at most 55 characters, or for a name whose derived\n                Kubernetes object names (``<name>-canary``, ``<name>-proxy``\n                and the others) would be shared with an existing endpoint, in\n                either direction.\n        "
 op4=>operation: from gco.services.inference_store import check_endpoint_name_collisions, validate_endpoint_name
 sub6=>subroutine: validate_endpoint_name(endpoint_name)
 cond9=>operation: raise ValueError("framework must be 'vllm' or 'sglang'") if  framework not in (None, 'vllm', 'sglang')
@@ -242,15 +242,16 @@ cond204=>operation: spec['model_source'] = model_source if  model_source
 cond215=>operation: spec['env'] = env if  env
 cond226=>operation: spec['autoscaling'] = autoscaling if  autoscaling
 cond237=>operation: spec['capacity_type'] = capacity_type if  capacity_type
-cond248=>operation: spec['args'] = extra_args if  extra_args
-cond259=>operation: spec['accelerator'] = accelerator if  accelerator != 'nvidia'
-cond270=>operation: spec['node_selector'] = node_selector if  node_selector
-cond281=>operation: spec['mooncake'] = mooncake_block if  mooncake_block is not None
-op291=>operation: store = self._get_store()
-sub293=>subroutine: check_endpoint_name_collisions(endpoint_name, (existing['endpoint_name'] for existing in store.list_endpoints() if isinstance(existing.get('endpoint_name'), str)))
-op295=>operation: result: dict[str, Any] = store.create_endpoint(endpoint_name=endpoint_name, spec=spec, target_regions=target_regions, namespace=namespace, labels=labels)
-io300=>inputoutput: output: result
-e298=>end: end function return
+cond248=>operation: spec['allow_local_zones'] = True if  allow_local_zones
+cond259=>operation: spec['args'] = extra_args if  extra_args
+cond270=>operation: spec['accelerator'] = accelerator if  accelerator != 'nvidia'
+cond281=>operation: spec['node_selector'] = node_selector if  node_selector
+cond292=>operation: spec['mooncake'] = mooncake_block if  mooncake_block is not None
+op302=>operation: store = self._get_store()
+sub304=>subroutine: check_endpoint_name_collisions(endpoint_name, (existing['endpoint_name'] for existing in store.list_endpoints() if isinstance(existing.get('endpoint_name'), str)))
+op306=>operation: result: dict[str, Any] = store.create_endpoint(endpoint_name=endpoint_name, spec=spec, target_regions=target_regions, namespace=namespace, labels=labels)
+io311=>inputoutput: output: result
+e309=>end: end function return
 
 op2->op4
 op4->sub6
@@ -291,11 +292,12 @@ cond237->cond248
 cond248->cond259
 cond259->cond270
 cond270->cond281
-cond281->op291
-op291->sub293
-sub293->op295
-op295->io300
-io300->e298
+cond281->cond292
+cond292->op302
+op302->sub304
+sub304->op306
+op306->io311
+io311->e309
 cond138(no)->op157
 cond113(no)->op135
 cond85(no)->op96

@@ -90,7 +90,9 @@ def create_odcr_nodepool(
     through capacityReservationSelectorTerms, using the cluster's own node
     role, subnets and security group, plus a NodePool that launches reserved
     capacity through it. Apply it with kubectl; pods select the pool with
-    nodeSelector karpenter.sh/nodepool: <name>.
+    nodeSelector karpenter.sh/nodepool: <name>. A reservation in a Local Zone
+    launches into the zone's subnet (cdk.json local_zones) and its nodes carry
+    the zone's gco.aws/local-zone taint, so pods also need --local-zone.
 
     Once any NodeClass selects capacity reservations, EKS Auto Mode stops
     launching into open ODCRs on its own for every NodeClass in the cluster.
@@ -110,7 +112,11 @@ def create_odcr_nodepool(
 
     See: https://docs.aws.amazon.com/eks/latest/userguide/auto-odcr.html
     """
-    from ..nodepools import generate_odcr_nodepool_manifest, resolve_auto_mode_node_class_inputs
+    from ..nodepools import (
+        generate_odcr_nodepool_manifest,
+        reservation_local_zone,
+        resolve_auto_mode_node_class_inputs,
+    )
 
     formatter = get_output_formatter(config)
 
@@ -127,6 +133,7 @@ def create_odcr_nodepool(
             max_nodes=max_nodes,
             fallback_on_demand=fallback_on_demand,
             efa=efa,
+            local_zone=reservation_local_zone(capacity_reservation_id, region, node_class),
         )
         _write_or_print_manifest(config, formatter, manifest, output_file)
 
@@ -183,7 +190,10 @@ def create_capacity_block_nodepool(
     NodePool that launches reserved capacity through it; Auto Mode never uses
     a Capacity Block without such a NodeClass. Because a Capacity Block is
     prepaid for a fixed term, the NodePool defaults to holding that capacity
-    rather than consolidating it away.
+    rather than consolidating it away. A block in a Local Zone (Capacity
+    Blocks are sold in some, such as us-east-1-atl-2a) launches into the
+    zone's subnet (cdk.json local_zones), and its nodes carry the zone's
+    gco.aws/local-zone taint, so pods also need --local-zone.
 
     \b
     Examples:
@@ -198,6 +208,7 @@ def create_capacity_block_nodepool(
     """
     from ..nodepools import (
         generate_capacity_block_nodepool_manifest,
+        reservation_local_zone,
         resolve_auto_mode_node_class_inputs,
     )
 
@@ -216,6 +227,7 @@ def create_capacity_block_nodepool(
             max_nodes=max_nodes,
             fallback_on_demand=fallback_on_demand,
             efa=efa,
+            local_zone=reservation_local_zone(capacity_reservation_id, region, node_class),
         )
         _write_or_print_manifest(config, formatter, manifest, output_file)
 

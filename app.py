@@ -30,6 +30,7 @@ from constructs import IConstruct, IValidation
 
 from cli.stacks import cdk_asset_consumer, normalize_staged_asset_modes
 from gco.config.config_loader import ConfigLoader
+from gco.partitions import describe_gap
 from gco.stacks.analytics_stack import GCOAnalyticsStack
 from gco.stacks.api_gateway_global_stack import AnalyticsApiConfig, GCOApiGatewayGlobalStack
 from gco.stacks.global_stack import GCOGlobalStack
@@ -40,7 +41,11 @@ from gco.stacks.log_retention import (
     retain_log_group,
 )
 from gco.stacks.monitoring_stack import GCOMonitoringStack
-from gco.stacks.nag_suppressions import nag_validation_plugins
+from gco.stacks.nag_suppressions import (
+    NagSuppression,
+    acknowledge_nag_findings,
+    nag_validation_plugins,
+)
 from gco.stacks.regional_api_gateway_stack import GCORegionalApiGatewayStack
 from gco.stacks.regional_persistent_stack import (
     GCORegionalPersistentStack,
@@ -67,15 +72,38 @@ SOLUTION_DESCRIPTION_PREFIX = (
 
 @jsii.implements(cdk.IAspect)
 class LambdaTracingAspect:
-    """CDK Aspect that enables X-Ray tracing on all Lambda functions.
+    """CDK Aspect that sets the X-Ray tracing mode of every Lambda function.
 
     This catches CDK Provider Framework Lambdas that we don't create directly,
     ensuring every Lambda in the stack has tracing=ACTIVE.
+
+    In a partition where Lambda has no X-Ray integration (the ``lambda_xray``
+    gap of ``gco/partitions.py``), ``passthrough_reason`` says why, and every
+    function gets PassThrough instead, those GCO creates with
+    ``Tracing.ACTIVE`` included, together with an acknowledgment of the
+    Serverless pack's LambdaTracing rule that gives the reason.
     """
 
+    def __init__(self, passthrough_reason: str | None = None) -> None:
+        self.passthrough_reason = passthrough_reason
+
     def visit(self, node: IConstruct) -> None:
-        if isinstance(node, cdk.aws_lambda.CfnFunction):
+        if not isinstance(node, cdk.aws_lambda.CfnFunction):
+            return
+        if self.passthrough_reason is None:
             node.tracing_config = cdk.aws_lambda.CfnFunction.TracingConfigProperty(mode="Active")
+            return
+        node.tracing_config = cdk.aws_lambda.CfnFunction.TracingConfigProperty(mode="PassThrough")
+        acknowledge_nag_findings(
+            node,
+            [
+                NagSuppression(
+                    id="Serverless-LambdaTracing",
+                    reason=f"{self.passthrough_reason}, so the function runs with PassThrough "
+                    "tracing (gco/partitions.py, lambda_xray).",
+                )
+            ],
+        )
 
 
 @jsii.implements(cdk.IAspect)
@@ -161,7 +189,14 @@ def add_app_aspects(app: cdk.App, config: ConfigLoader) -> None:
     synthesis they run carries the same tracing settings and the same
     ``LogRetention`` resources.
     """
-    cdk.Aspects.of(app).add(LambdaTracingAspect())
+    lambda_xray = config.partition_gap("lambda_xray")
+    cdk.Aspects.of(app).add(
+        LambdaTracingAspect(
+            None
+            if lambda_xray is None
+            else describe_gap(lambda_xray, config.get_deployment_partition())
+        )
+    )
     log_retention = LambdaLogRetentionAspect(config.get_cloudwatch_logs_config()["retention_days"])
     cdk.Aspects.of(app).add(log_retention)
     app.node.add_validation(LateLambdaLogRetention(app, log_retention))

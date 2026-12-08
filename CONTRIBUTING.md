@@ -863,6 +863,9 @@ pytest tests/test_nag_compliance.py
 
 # Run CDK config matrix serially (matches unit:cdk:config-matrix)
 pytest tests/test_cdk_synthesis_matrix.py
+# Synthesize the app for each AWS partition (matches unit:cdk:partitions; needs the
+# cfn-lint version the job pins: pip install -c requirements-lock.txt cfn-lint==<CFN_LINT_VERSION>)
+pytest tests/test_partition_synthesis.py
 
 # Regenerate the lockfile (after dependency changes — use the Docker workflow
 # documented in Dependency Management above; pip-compile on the host produces

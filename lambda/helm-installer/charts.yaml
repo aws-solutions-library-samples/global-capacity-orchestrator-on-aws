@@ -203,6 +203,11 @@ charts:
         - key: gco.aws/keep-warm
           operator: Exists
           effect: NoSchedule
+        # Every Local Zone node (48-nodepool-local-zones.yaml) carries its
+        # zone's taint.
+        - key: gco.aws/local-zone
+          operator: Exists
+          effect: NoSchedule
 
   # AWS Neuron Device Plugin - Manages Neuron devices for Trainium/Inferentia
   # Advertises aws.amazon.com/neuron and aws.amazon.com/neuroncore resources

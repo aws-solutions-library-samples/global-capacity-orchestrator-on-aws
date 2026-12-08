@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="510f52d6a35403306d0931d9e1c3c914972bc8c5b7079f04d47fd9d0efb242ea">
+        <meta name="gco-source-digest" content="0cc547934e38bb965015ea8e40ba90058538ab5871c14877c9ae0482fb63081e">
         <title>Kubectl Applier Lambda (CFN custom resource)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -218,6 +218,16 @@ op26=>operation: physical_resource_id = event.get('PhysicalResourceId', f"kubect
 op29=>operation: properties = event['ResourceProperties']
 cluster_name = properties['ClusterName']
 region = properties['Region']
+if 'LocalZone' in properties:
+    zone = str(properties['LocalZone'])
+    response_data: dict[str, Any] = {'LocalZone': zone}
+    if request_type == 'Delete':
+        drained = drain_local_zone(cluster_name, region, zone)
+        response_data.update({key: ','.join(value) for key, value in drained.items()})
+    elif request_type not in ('Create', 'Update'):
+        raise ValueError(f'Unsupported RequestType: {request_type}')
+    send_response(event, context, SUCCESS, response_data, physical_resource_id)
+    return None
 if request_type == 'Create' or request_type == 'Update':
     manifests_dir = os.path.join(os.path.dirname(__file__), 'manifests')
     replacements = properties.get('ImageReplacements', {})

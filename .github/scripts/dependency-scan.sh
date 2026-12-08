@@ -59,7 +59,8 @@
 #     endpoint, no credentials
 #   - CI tooling the workflows install by hand: Trivy (the install-trivy
 #     composite action's version default),
-#     actionlint (ACTIONLINT_VERSION), pip-audit (PIP_AUDIT_VERSION), Helm and kubectl (HELM_VERSION /
+#     actionlint (ACTIONLINT_VERSION), pip-audit (PIP_AUDIT_VERSION), cfn-lint
+#     (CFN_LINT_VERSION), Helm and kubectl (HELM_VERSION /
 #     KUBECTL_VERSION), kubeconform (KUBECONFORM_VERSION), Calico
 #     (CALICO_VERSION), Metrics Server (METRICS_SERVER_VERSION), kind + its
 #     node image, the Crossplane function-go-templating package
@@ -2428,6 +2429,12 @@ check_github_tool "actionlint (ACTIONLINT_VERSION)" "$ACTIONLINT_PIN" "rhysd/act
 PIP_AUDIT_PIN="$(extract_workflow_env_pin PIP_AUDIT_VERSION | head -1)"
 check_github_tool "pip-audit (PIP_AUDIT_VERSION)" "$PIP_AUDIT_PIN" "pypa/pip-audit" \
   "https://github.com/pypa/pip-audit/releases"
+# cfn-lint (aws-cloudformation/cfn-lint) — CFN_LINT_VERSION, the single-job pin
+# unit:cdk:partitions installs. Each release carries every Region's
+# CloudFormation registry as of its date, so a stale pin lags the Regions.
+CFN_LINT_PIN="$(extract_workflow_env_pin CFN_LINT_VERSION | head -1)"
+check_github_tool "cfn-lint (CFN_LINT_VERSION)" "$CFN_LINT_PIN" "aws-cloudformation/cfn-lint" \
+  "https://github.com/aws-cloudformation/cfn-lint/releases"
 
 # Helm (helm/helm) — the authenticated RUN-line pin in
 # lambda/helm-installer/Dockerfile, the single source every CI job derives

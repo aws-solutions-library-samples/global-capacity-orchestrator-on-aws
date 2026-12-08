@@ -16,6 +16,7 @@ import yaml
 
 from gco.job_admission import apply_keep_warm, apply_sandbox
 from gco.job_envelope import build_job_message
+from gco.local_zones import apply_local_zone_placement
 from gco.services.manifest_processor import TRAINJOB_API_VERSION, safe_load_all_yaml
 
 from .aws_client import APIRequestError, api_path_segment, get_aws_client
@@ -549,6 +550,8 @@ class JobManager:
         labels: dict[str, str] | None = None,
         sandbox: str | None = None,
         keep_warm: bool = False,
+        local_zone: str | None = None,
+        allow_local_zones: bool = False,
     ) -> dict[str, Any]:
         """
         Submit a job to GCO.
@@ -568,6 +571,9 @@ class JobManager:
                 (``gco.job_admission.SANDBOX_MODES``)
             keep_warm: Run on the keep-warm GPU pool
                 (``gco.job_admission.apply_keep_warm``)
+            local_zone: Pin every pod to this Local Zone, or
+            allow_local_zones: let pods overflow into the Region's Local Zones
+                (``gco.local_zones.apply_local_zone_placement``)
 
         Returns:
             Submission result dictionary
@@ -594,6 +600,9 @@ class JobManager:
             apply_sandbox(manifest_list, sandbox)
         if keep_warm:
             apply_keep_warm(manifest_list)
+        apply_local_zone_placement(
+            manifest_list, local_zone=local_zone, allow_local_zones=allow_local_zones
+        )
 
         # Submit via API
         return self._aws_client.submit_manifests(
@@ -612,6 +621,8 @@ class JobManager:
         labels: dict[str, str] | None = None,
         sandbox: str | None = None,
         keep_warm: bool = False,
+        local_zone: str | None = None,
+        allow_local_zones: bool = False,
         server: str | None = None,
         tls_server_name: str | None = None,
     ) -> dict[str, Any]:
@@ -638,6 +649,9 @@ class JobManager:
                 (``gco.job_admission.SANDBOX_MODES``)
             keep_warm: Run on the keep-warm GPU pool
                 (``gco.job_admission.apply_keep_warm``)
+            local_zone: Pin every pod to this Local Zone, or
+            allow_local_zones: let pods overflow into the Region's Local Zones
+                (``gco.local_zones.apply_local_zone_placement``)
             server: kubectl ``--server`` for an SSM tunnel to the private API
                 endpoint (``cli.cluster_tunnel.via_ssm_route``); ``None`` keeps
                 the kubeconfig endpoint
@@ -673,6 +687,9 @@ class JobManager:
             apply_sandbox(manifest_list, sandbox)
         if keep_warm:
             apply_keep_warm(manifest_list)
+        apply_local_zone_placement(
+            manifest_list, local_zone=local_zone, allow_local_zones=allow_local_zones
+        )
 
         # Get cluster name from stack
         stack = self._aws_client.get_regional_stack(region)
@@ -1544,6 +1561,8 @@ class JobManager:
         priority: int = 0,
         sandbox: str | None = None,
         keep_warm: bool = False,
+        local_zone: str | None = None,
+        allow_local_zones: bool = False,
     ) -> dict[str, Any]:
         """
         Submit a job to a regional SQS queue for processing.
@@ -1569,6 +1588,9 @@ class JobManager:
                 (``gco.job_admission.SANDBOX_MODES``)
             keep_warm: Run on the keep-warm GPU pool
                 (``gco.job_admission.apply_keep_warm``)
+            local_zone: Pin every pod to this Local Zone, or
+            allow_local_zones: let pods overflow into the Region's Local Zones
+                (``gco.local_zones.apply_local_zone_placement``)
 
         Returns:
             Submission result dictionary with message_id and queue info
@@ -1600,6 +1622,9 @@ class JobManager:
             apply_sandbox(manifest_list, sandbox)
         if keep_warm:
             apply_keep_warm(manifest_list)
+        apply_local_zone_placement(
+            manifest_list, local_zone=local_zone, allow_local_zones=allow_local_zones
+        )
 
         # Get queue URL from stack
         stack = self._aws_client.get_regional_stack(region)

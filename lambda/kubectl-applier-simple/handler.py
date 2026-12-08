@@ -221,6 +221,7 @@ _SUPPORTED_MANIFEST_KINDS = frozenset(
         "LoadBalancerConfiguration",
         "Namespace",
         "NetworkPolicy",
+        "NodeClass",
         "NodePool",
         "PersistentVolume",
         "PersistentVolumeClaim",
@@ -265,6 +266,7 @@ _CLUSTER_SCOPED_KINDS = frozenset(
         "Function",
         "GatewayClass",
         "Namespace",
+        "NodeClass",
         "NodePool",
         "PersistentVolume",
         "PriorityClass",
@@ -1338,6 +1340,86 @@ def _prune_legacy_removed_resources() -> dict[str, list[str]]:
 
 
 # ---------------------------------------------------------------------------
+# Local Zone drain (the LocalZoneDrain-<zone> custom resources)
+# ---------------------------------------------------------------------------
+
+#: The label on each Local Zone's NodeClass and NodePools, valued with the
+#: zone (gco.local_zones.LOCAL_ZONE_LABEL; tests/test_local_zones_applier.py
+#: keeps the two equal, as this package carries no gco modules).
+LOCAL_ZONE_LABEL = "gco.aws/local-zone"
+
+#: How long a drain waits for the zone's nodes to go before it lets
+#: CloudFormation delete the subnet anyway (inside the 15-minute Lambda limit).
+LOCAL_ZONE_DRAIN_TIMEOUT_SECONDS = 600
+LOCAL_ZONE_DRAIN_POLL_SECONDS = 10
+
+
+def _cluster_objects(custom_api: Any, group: str, plural: str, selector: str) -> list[str]:
+    """Names of the cluster-scoped custom objects matching ``selector`` (none without the CRD)."""
+    try:
+        listing = custom_api.list_cluster_custom_object(
+            group, "v1", plural, label_selector=selector
+        )
+    except ApiException as exc:
+        if exc.status == 404:
+            return []
+        raise
+    return [
+        str(item["metadata"]["name"])
+        for item in listing.get("items", [])
+        if isinstance(item, dict) and isinstance(item.get("metadata"), dict)
+    ]
+
+
+def _delete_cluster_objects(custom_api: Any, group: str, plural: str, names: list[str]) -> None:
+    for name in names:
+        try:
+            custom_api.delete_cluster_custom_object(group, "v1", plural, name)
+        except ApiException as exc:
+            if exc.status != 404:
+                raise
+        logger.info("Deleted %s %s", plural, name)
+
+
+def drain_local_zone(
+    cluster_name: str,
+    region: str,
+    zone: str,
+    *,
+    timeout_seconds: float = LOCAL_ZONE_DRAIN_TIMEOUT_SECONDS,
+    poll_seconds: float = LOCAL_ZONE_DRAIN_POLL_SECONDS,
+) -> dict[str, list[str]]:
+    """Delete a Local Zone's NodePools, wait for their nodes, then delete its NodeClass.
+
+    Deleting a NodePool makes Auto Mode drain and terminate its nodes; the
+    wait ends when no NodeClaim of the pools is left or after
+    ``timeout_seconds``, whichever comes first. Returns the pools and
+    NodeClasses deleted and the NodeClaims still present at the end.
+    """
+    configure_k8s_client(cluster_name, region)
+    custom_api = client.CustomObjectsApi()
+    selector = f"{LOCAL_ZONE_LABEL}={zone},app.kubernetes.io/part-of=gco"
+    pools = _cluster_objects(custom_api, "karpenter.sh", "nodepools", selector)
+    _delete_cluster_objects(custom_api, "karpenter.sh", "nodepools", pools)
+    remaining: list[str] = []
+    if pools:
+        deadline = time.monotonic() + timeout_seconds
+        claim_selector = f"karpenter.sh/nodepool in ({','.join(sorted(pools))})"
+        while True:
+            remaining = _cluster_objects(custom_api, "karpenter.sh", "nodeclaims", claim_selector)
+            if not remaining or time.monotonic() >= deadline:
+                break
+            time.sleep(poll_seconds)
+    if remaining:
+        logger.warning(
+            "Local Zone %s still has NodeClaims after %ss: %s", zone, timeout_seconds, remaining
+        )
+    node_classes = _cluster_objects(custom_api, "eks.amazonaws.com", "nodeclasses", selector)
+    _delete_cluster_objects(custom_api, "eks.amazonaws.com", "nodeclasses", node_classes)
+    return {"NodePools": pools, "NodeClasses": node_classes, "RemainingNodeClaims": remaining}
+
+
+# ---------------------------------------------------------------------------
 # Tunables
 # ---------------------------------------------------------------------------
 
@@ -2170,6 +2252,23 @@ def apply_manifests(
                             else:
                                 raise
 
+                    elif kind == "NodeClass":
+                        # EKS Auto Mode NodeClass CRD (the Local Zone NodeClasses)
+                        group = "eks.amazonaws.com"
+                        version = api_version.split("/")[-1] if "/" in api_version else "v1"
+                        plural = "nodeclasses"
+                        try:
+                            custom_api.create_cluster_custom_object(
+                                group, version, plural, body=doc
+                            )
+                        except ApiException as e:
+                            if e.status == 409:
+                                custom_api.patch_cluster_custom_object(
+                                    group, version, plural, name, body=doc
+                                )
+                            else:
+                                raise
+
                     elif kind == "EC2NodeClass":
                         # Karpenter EC2NodeClass CRD
                         group = "karpenter.k8s.aws"
@@ -2914,7 +3013,7 @@ def _resource_readiness_failure(kind: str, resource: dict[str, Any]) -> str | No
             kind,
         )
 
-    if kind in {"NodePool", "EC2NodeClass", "ScaledJob", "ScaledObject"}:
+    if kind in {"NodePool", "NodeClass", "EC2NodeClass", "ScaledJob", "ScaledObject"}:
         return _required_condition_failure(status, "Ready")
 
     # Static configuration and RBAC resources have no rollout contract. Their
@@ -3262,6 +3361,19 @@ def lambda_handler(event: dict[str, Any], context: Any) -> Any:
         properties = event["ResourceProperties"]
         cluster_name = properties["ClusterName"]
         region = properties["Region"]
+
+        if "LocalZone" in properties:
+            # A LocalZoneDrain-<zone> resource: nothing to do until it is
+            # deleted, which CloudFormation does before the zone's subnet.
+            zone = str(properties["LocalZone"])
+            response_data: dict[str, Any] = {"LocalZone": zone}
+            if request_type == "Delete":
+                drained = drain_local_zone(cluster_name, region, zone)
+                response_data.update({key: ",".join(value) for key, value in drained.items()})
+            elif request_type not in ("Create", "Update"):
+                raise ValueError(f"Unsupported RequestType: {request_type}")
+            send_response(event, context, SUCCESS, response_data, physical_resource_id)
+            return None
 
         if request_type == "Create" or request_type == "Update":
             manifests_dir = os.path.join(os.path.dirname(__file__), "manifests")

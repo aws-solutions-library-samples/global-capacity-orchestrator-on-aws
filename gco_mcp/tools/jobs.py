@@ -65,6 +65,8 @@ def submit_job_sqs(
     priority: int | None = None,
     sandbox: Literal["isolated"] | None = None,
     keep_warm: bool = False,
+    local_zone: str | None = None,
+    allow_local_zones: bool = False,
 ) -> str:
     """Submit a job via SQS queue (recommended for production).
 
@@ -79,6 +81,10 @@ def submit_job_sqs(
         keep_warm: Run the GPU pods on the keep-warm pool, whose empty nodes
             are kept for cdk.json gpu_keep_warm.window so the next keep-warm
             GPU Job reuses the node (see docs/GPU_KEEP_WARM.md).
+        local_zone: Run every pod in this AWS Local Zone of the Region, such
+            as us-west-2-lax-1a (cdk.json local_zones; see docs/LOCAL_ZONES.md).
+        allow_local_zones: Let the pods run in the Region's Local Zones when
+            its Availability Zones cannot place them.
     """
     rejected = cli_runner.reject_paths_outside_project_root(manifest_path=manifest_path)
     if rejected is not None:
@@ -92,6 +98,10 @@ def submit_job_sqs(
         args += ["--sandbox", sandbox]
     if keep_warm:
         args.append("--keep-warm")
+    if local_zone:
+        args += ["--local-zone", local_zone]
+    if allow_local_zones:
+        args.append("--allow-local-zones")
     return cli_runner._run_cli(*args)
 
 
@@ -102,6 +112,8 @@ def submit_job_api(
     namespace: str | None = None,
     sandbox: Literal["isolated"] | None = None,
     keep_warm: bool = False,
+    local_zone: str | None = None,
+    allow_local_zones: bool = False,
 ) -> str:
     """Submit a job via the authenticated API Gateway (SigV4).
 
@@ -114,6 +126,10 @@ def submit_job_api(
         keep_warm: Run the GPU pods on the keep-warm pool, whose empty nodes
             are kept for cdk.json gpu_keep_warm.window so the next keep-warm
             GPU Job reuses the node (see docs/GPU_KEEP_WARM.md).
+        local_zone: Run every pod in this AWS Local Zone of the Region, such
+            as us-west-2-lax-1a (cdk.json local_zones; see docs/LOCAL_ZONES.md).
+        allow_local_zones: Let the pods run in the Region's Local Zones when
+            its Availability Zones cannot place them.
     """
     rejected = cli_runner.reject_paths_outside_project_root(manifest_path=manifest_path)
     if rejected is not None:
@@ -125,6 +141,10 @@ def submit_job_api(
         args += ["--sandbox", sandbox]
     if keep_warm:
         args.append("--keep-warm")
+    if local_zone:
+        args += ["--local-zone", local_zone]
+    if allow_local_zones:
+        args.append("--allow-local-zones")
     return cli_runner._run_cli(*args)
 
 
