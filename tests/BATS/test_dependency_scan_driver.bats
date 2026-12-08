@@ -1690,15 +1690,16 @@ STUB
 
     [ "$status" -eq 0 ]
     local why=" (GitHub API: rate limit exceeded on the anonymous 60 req/h bucket, set GITHUB_TOKEN)."
-    # The nine CI-tooling releases, the CRD catalog's main head, the two
+    # The ten CI-tooling releases, the CRD catalog's main head, the two
     # GitHub-hosted pre-commit hooks and the five GitHub-backed Dockerfile.dev
-    # pins all read api.github.com, so all seventeen go incomplete together
+    # pins all read api.github.com, so all eighteen go incomplete together
     # and every line says the same thing.
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for Trivy (install-trivy action default) (aquasecurity/trivy)${why}"* ]]
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for kind (kubernetes-sigs/kind)${why}"* ]]
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for Crossplane function-go-templating (post-helm-crossplane.yaml) (crossplane-contrib/function-go-templating)${why}"* ]]
     [[ "$output" == *"INCOMPLETE: GitHub commit lookup failed for datreeio/CRDs-catalog main${why}"* ]]
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for pip-audit (PIP_AUDIT_VERSION) (pypa/pip-audit)${why}"* ]]
+    [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for cfn-lint (CFN_LINT_VERSION) (aws-cloudformation/cfn-lint)${why}"* ]]
     [[ "$output" == *"INCOMPLETE: Pre-commit tag lookup failed for https://github.com/astral-sh/ruff-pre-commit${why}"* ]]
     [[ "$output" == *"INCOMPLETE: Pre-commit tag lookup failed for https://github.com/DavidAnson/markdownlint-cli2${why}"* ]]
     [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin AWSCLI_VERSION${why}"* ]]
@@ -1709,7 +1710,7 @@ STUB
     # Surfaces on other hosts are untouched: the npm-backed CDK pin still
     # resolves, and nothing else went incomplete.
     [[ "$output" != *"Dockerfile.dev pin CDK_VERSION"* ]]
-    [[ "$output" == *"Incomplete lookups:       17"* ]]
+    [[ "$output" == *"Incomplete lookups:       18"* ]]
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
     # No token was offered, so no request carried one.
     [ "$(grep -c '\[bearer\]' "$CALLS")" = "0" ]
