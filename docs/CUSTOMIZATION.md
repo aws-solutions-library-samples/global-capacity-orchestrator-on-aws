@@ -2091,9 +2091,10 @@ The `tracing` block in `cdk.json` controls it:
 |---|---|---|---|
 | `enabled` | boolean | `true` | Renders `GCO_TRACING_ENABLED: "true"` into the four traced Deployments and grants their roles `xray:PutTraceSegments` and `xray:PutSpans`. `false` renders `"false"` (the SDK stays inert and exports nothing), removes the grants, and drops the Transaction Search resource |
 | `sample_ratio` | number from 0 to 1 | `0.05` | Head-sampling probability of a new trace, rendered as `GCO_TRACING_SAMPLE_RATIO`. Every GCO hop makes the same decision from the trace ID, and a caller's sampled flag is ignored. `0` exports nothing but keeps trace ids on log lines |
-| `enable_transaction_search` | boolean | `true` | Used only while `enabled` is true: each regional stack switches CloudWatch Transaction Search on in its Region (the X-Ray OTLP endpoint requires it) and never switches it off. Set `false` when your organization manages Transaction Search itself or it is unavailable in the partition |
+| `enable_transaction_search` | boolean | `true` | Used only while `enabled` is true: each regional stack switches CloudWatch Transaction Search on in its Region (the X-Ray OTLP endpoint requires it) and never switches it off. Set `false` when your organization manages Transaction Search itself |
 
 The block is optional; an absent block, or absent keys, mean the defaults above.
+In AWS GovCloud (US) and the AWS European Sovereign Cloud, which do not offer Transaction Search, both flags read `false` and the synth warns ([AWS Partitions](PARTITIONS.md)).
 It is validated at synthesis (`ConfigValidationError`): unknown keys are
 rejected with the list of allowed ones, the two flags must be JSON booleans (a
 quoted `"false"` is an error, not "off"), and `sample_ratio` must be a finite

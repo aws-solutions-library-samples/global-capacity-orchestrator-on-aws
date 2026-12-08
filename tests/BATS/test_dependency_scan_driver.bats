@@ -800,6 +800,7 @@ PY
             echo "github-release|aquasecurity/trivy|$(extract_install_trivy_pin .github/actions/install-trivy/action.yml)"
             echo "github-release|rhysd/actionlint|$(extract_workflow_env_pin ACTIONLINT_VERSION | head -1)"
             echo "github-release|pypa/pip-audit|v$(extract_workflow_env_pin PIP_AUDIT_VERSION | head -1)"
+            echo "github-release|aws-cloudformation/cfn-lint|v$(extract_workflow_env_pin CFN_LINT_VERSION | head -1)"
             echo "github-release|helm/helm|$(extract_helm_installer_pins lambda/helm-installer/Dockerfile | awk -F'|' '$1=="HELM_VERSION"{print $2}')"
             installer_kubectl="$(extract_helm_installer_pins lambda/helm-installer/Dockerfile | awk -F'|' '$1=="KUBECTL_VERSION"{print $2}')"
             [ -n "$installer_kubectl" ] && echo "k8s-stable|$(printf '%s' "${installer_kubectl#v}" | cut -d. -f1-2)|$installer_kubectl"
@@ -938,6 +939,7 @@ name: Lint
 env:
   ACTIONLINT_VERSION: "1.7.12"
   PIP_AUDIT_VERSION: "2.10.1"
+  CFN_LINT_VERSION: "1.61.0"
 jobs:
   ruff:
     runs-on: ubuntu-latest
@@ -1376,6 +1378,7 @@ findings_path() {
     [[ "$output" == *"  - hadolint/hadolint:v2.14.0-debian -> v3.14.0-debian"* ]]
     [[ "$output" == *"  - datreeio/CRDs-catalog (CRD_CATALOG_COMMIT): 0123456789ab -> 123456789abc"* ]]
     [[ "$output" == *"  - pip-audit (PIP_AUDIT_VERSION): 2.10.1 -> v3.10.1"* ]]
+    [[ "$output" == *"  - cfn-lint (CFN_LINT_VERSION): 1.61.0 -> v2.61.0"* ]]
     [[ "$output" == *"  - keda (keda): 2.20.2 -> 3.20.2"* ]]
     [[ "$output" == *"  - kueue (kueue): 0.19.2 -> 1.19.2"* ]]
     [[ "$output" == *"  - metrics-server: v0.9.0-eksbuild.7 -> v1.9.0-eksbuild.7"* ]]

@@ -104,6 +104,7 @@ from gco.local_zones import (
 )
 from gco.manifest_security_policy import validate_manifest_security_policy
 from gco.models import ClusterConfig, ResourceThresholds
+from gco.partitions import Gap, describe_gap, gap_for, gaps_of
 from gco.pcs_config import (
     PCS_FEATURE_KEY,
     PCS_OVERRIDES_CONTEXT_KEY,
@@ -1377,6 +1378,8 @@ class ConfigLoader:
         self._validate_vector_store_config()
         # Validate each Region's persistent bucket (staging that survives gco upgrade)
         self.get_regional_persistent_bucket_config()
+        # Refuse what the partition lacks (gco/partitions.py); warn about what turns off
+        self._validate_partition_gaps()
 
     #: Allowed ``project_name`` format (#139). ``project_name`` is the
     #: deployment's unique prefix and flows into S3 bucket names, the Cognito
@@ -2937,7 +2940,110 @@ class ConfigLoader:
 
     def supports_global_accelerator(self) -> bool:
         """Return whether this partition exposes the Global Accelerator topology."""
-        return self.get_deployment_partition() == "aws"
+        return self.partition_gap("global_accelerator") is None
+
+    def partition_gap(self, feature: str) -> Gap | None:
+        """The gap that keeps ``feature`` out of this deployment's partition, if any.
+
+        ``feature`` is a :data:`gco.partitions.GAPS` feature id; ``None``
+        means the partition has it (or its gap is not known).
+        """
+        return gap_for(self.get_deployment_partition(), feature)
+
+    def _validate_partition_gaps(self) -> None:
+        """Refuse what cdk.json turns on where the partition lacks it.
+
+        Features that are on by default and that the partition lacks
+        (tracing, mission memory) are turned off by their getters instead,
+        and this warns about them. :data:`gco.partitions.GAPS` lists every gap
+        with the AWS page that states it, and docs/PARTITIONS.md what each
+        does to a deployment.
+
+        Raises:
+            ConfigValidationError: A setting turns on a feature the
+                partition lacks.
+        """
+        partition = self.get_deployment_partition()
+        gaps = {gap.feature: gap for gap in gaps_of(partition)}
+        if not gaps:
+            return
+
+        def reason(*features: str) -> str | None:
+            for feature in features:
+                if feature in gaps:
+                    return describe_gap(gaps[feature], partition)
+            return None
+
+        def refuse(setting: str, why: str, remedy: str) -> None:
+            raise ConfigValidationError(f"{setting}, but {why}; {remedy} (see docs/PARTITIONS.md)")
+
+        tracing = resolve_tracing_config(
+            self.app.node.try_get_context(TRACING_CONTEXT_KEY),
+            self.app.node.try_get_context(TRACING_OVERRIDES_CONTEXT_KEY),
+        )
+        why = reason("transaction_search")
+        if why and tracing["enabled"]:
+            self._warn(
+                f"tracing is turned off: {why}. Set tracing.enabled to false to silence "
+                "this warning"
+            )
+        why = reason("dynamodb_vector_index", "bedrock")
+        if why and self._configured_mission_memory()["enabled"]:
+            self._warn(
+                f"mission_memory is turned off: {why}. Set mission_memory.enabled to false "
+                "to silence this warning"
+            )
+        why = reason("session_manager")
+        if why and self.get_eks_cluster_config()["endpoint_access"] == "PRIVATE":
+            self._warn(
+                f"eks_cluster.endpoint_access is PRIVATE, and {why}: gco --via-ssm cannot "
+                "reach the EKS API. Reach it over a VPN or Direct Connect, or set "
+                "endpoint_access to PUBLIC_AND_PRIVATE with eks_cluster.public_access_cidrs"
+            )
+
+        why = reason("elasticache_valkey_9")
+        if why and self.get_valkey_config()["enabled"]:
+            refuse("valkey.enabled is true", why, "set valkey.enabled to false")
+        aurora = self.get_aurora_pgvector_config()
+        why = reason("aurora_scale_to_zero")
+        if why and aurora["enabled"] and aurora["min_acu"] == 0:
+            refuse("aurora_pgvector.min_acu is 0", why, "set min_acu to 0.5 or more")
+        why = reason("cognito_user_pools", "ecr_privatelink")
+        if why and self.get_analytics_enabled():
+            refuse(
+                "analytics_environment.enabled is true",
+                why,
+                "set analytics_environment.enabled to false",
+            )
+        why = reason("dynamodb_vector_index", "dynamodb_global_tables", "bedrock")
+        if why and self.get_vector_store_config()["enabled"]:
+            refuse("vector_store.enabled is true", why, "set vector_store.enabled to false")
+        for region in self.get_regions():
+            fsx = self.get_fsx_lustre_config(region)
+            why = reason("fsx_lustre_scratch")
+            if why and fsx["enabled"] and str(fsx["deployment_type"]).startswith("SCRATCH"):
+                refuse(
+                    f"fsx_lustre deploys {fsx['deployment_type']} in {region}",
+                    why,
+                    "set deployment_type to PERSISTENT_2 (or PERSISTENT_1)",
+                )
+            why = reason("pcs")
+            if why and self.get_pcs_config(region)["enabled"]:
+                refuse(f"pcs is enabled in {region}", why, "set pcs.enabled to false")
+        endpoint_gaps = {
+            "ecr.api": ("ecr_privatelink",),
+            "ecr.dkr": ("ecr_privatelink",),
+            "sqs": ("sqs_privatelink",),
+            "bedrock-runtime": ("bedrock_privatelink", "bedrock"),
+        }
+        for service in self.get_vpc_endpoints_config()["interface"]:
+            why = reason(*endpoint_gaps.get(service, ()))
+            if why:
+                refuse(
+                    f"vpc_endpoints.interface lists {service}",
+                    why,
+                    f"remove {service} from the list",
+                )
 
     def get_global_region(self) -> str:
         """Get the region for global resources and shared SSM parameters."""
@@ -4002,11 +4108,20 @@ class ConfigLoader:
         Honors the run-scoped ``tracing_overrides`` context (a JSON object
         deep-merged over the block), which the live release harness uses to
         sample every trace of its run.
+
+        In a partition without CloudWatch Transaction Search (the
+        ``transaction_search`` gap of :mod:`gco.partitions`) both flags read
+        false whatever cdk.json says: X-Ray drops the spans sent to its OTLP
+        endpoint until Transaction Search is on, so the services would
+        export them for nothing. The synth warns about it.
         """
-        return resolve_tracing_config(
+        config = resolve_tracing_config(
             self.app.node.try_get_context(TRACING_CONTEXT_KEY),
             self.app.node.try_get_context(TRACING_OVERRIDES_CONTEXT_KEY),
         )
+        if self.partition_gap("transaction_search") is not None:
+            return {**config, "enabled": False, "enable_transaction_search": False}
+        return config
 
     def get_tracing_enabled(self) -> bool:
         """Return whether the API services export traces (default True)."""
@@ -4171,7 +4286,20 @@ class ConfigLoader:
         A ``dimensions`` key is deprecated (:data:`DEPRECATED_BLOCK_KEYS`) and
         passed through as written; nothing reads it. The vector index width is
         :data:`gco.bedrock.MISSION_MEMORY_EMBEDDING_DIMENSIONS`.
+
+        ``enabled`` reads false in a partition without DynamoDB vector indexes
+        or Amazon Bedrock (the ``dynamodb_vector_index`` and ``bedrock`` gaps of
+        :mod:`gco.partitions`), whatever cdk.json says; the synth warns about
+        it. Mission treats a deployment without the table as one without
+        memory.
         """
+        config = self._configured_mission_memory()
+        if any(self.partition_gap(f) for f in ("dynamodb_vector_index", "bedrock")):
+            return {**config, "enabled": False}
+        return config
+
+    def _configured_mission_memory(self) -> dict[str, Any]:
+        """The ``mission_memory`` block as cdk.json sets it, over the defaults."""
         default_config: dict[str, Any] = {
             "enabled": True,
             "retention_days": 365,

@@ -223,6 +223,8 @@ modules = [
     "test_nodepools.py",
     "test_output.py",
     "test_output_extended.py",
+    "test_partition_synthesis.py",
+    "test_partitions.py",
     "test_pinned_floci_version.py",
     "test_project_name_runtime_paths.py",
     "test_project_name_scoping.py",

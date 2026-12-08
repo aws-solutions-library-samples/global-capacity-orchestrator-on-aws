@@ -3717,6 +3717,17 @@ def test_pip_audit_is_pinned_and_audits_the_lock_once() -> None:
     assert all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*==\S+", line) for line in requirements)
 
 
+def test_cfn_lint_is_pinned_and_installed_against_the_lock() -> None:
+    """``unit:cdk:partitions`` installs exactly ``CFN_LINT_VERSION``, its transitive
+    dependencies constrained by the lock like pip-audit's, after the locked install.
+    tests/test_partition_synthesis.py checks the installed version at run time."""
+    job = yaml.safe_load(_read(".github/workflows/unit-tests.yml"))["jobs"]["unit-cdk-partitions"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", job["env"]["CFN_LINT_VERSION"])
+    runs = "\n".join(step.get("run") or "" for step in job["steps"])
+    assert 'pip install -c requirements-lock.txt "cfn-lint==${CFN_LINT_VERSION}"' in runs
+    assert runs.index("pip install -r requirements-lock.txt") < runs.index("cfn-lint==")
+
+
 def test_cve_scan_job_installs_nothing_trivy_does_not_need() -> None:
     """The cve-scan job installed the project's security extra
     although it only runs Trivy, which reads requirements-lock.txt itself."""

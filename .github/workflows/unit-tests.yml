@@ -16,6 +16,7 @@
 #   - unit:bats:shell               — BATS shell tests
 #   - unit:cdk:config-matrix        — serial in-process config synthesis matrix
 #   - unit:cdk:nag-compliance       — cdk-nag compliance for every NAG_CONFIGS entry, one job
+#   - unit:cdk:partitions           — the app synthesized, nag-checked and cfn-linted per AWS partition
 #   - unit:cdk:project-name-scoping — #139 name-collision + backward-compat synth checks
 #   - unit:cdk:synth                — cdk synth of the default config
 #   - unit:cli:autopilot            — three-engine plans, configs, imports, and pinned CLIs
@@ -1256,6 +1257,78 @@ jobs:
           path: report-nag-compliance.xml
           retention-days: 7
 
+  unit-cdk-partitions:
+    name: "unit:cdk:partitions"
+    # tests/test_partition_synthesis.py, the whole module (the core shards skip
+    # it, scripts/split_tests.py): the app synthesized for each AWS partition
+    # GCO deploys to (gco/partitions.py PARTITIONS: aws, aws-cn, aws-us-gov,
+    # aws-eusc), twice each, the shipped cdk.json and every opt-in feature the
+    # partition offers. Each case must pass the five cdk-nag packs, name only
+    # its own partition's ARNs and DNS suffix, hold nothing a partition gap
+    # rules out, and pass cfn-lint for its Regions, whose bundled
+    # CloudFormation registries catch a resource type a Region lacks. It
+    # deploys nothing: it shows that the app synthesizes with what each
+    # partition offers, not that a service behaves there as documented.
+    #
+    # Serial for the same reason as unit:cdk:nag-compliance (CDK's in-process
+    # asset staging races under xdist), and like it pytest runs every case
+    # after a failure, so one partition's finding never hides another's.
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 25
+    needs: changes
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && needs.changes.outputs.code == 'true'
+    env:
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_REGION: us-east-1
+      # cfn-lint carries each Region's CloudFormation registry, dated by its
+      # release, so a resource type a newer release knows about in a Region
+      # can fail here until this pin moves. The monthly deps scan reports
+      # newer releases; tests/test_partition_synthesis.py checks the job ran
+      # exactly this version.
+      CFN_LINT_VERSION: "1.61.0"
+    steps:
+      - name: Keep temporary files on the work disk
+        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
+        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The locked install, the Lambda builds and one live cloud assembly at a
+      # time (conftest reaps each test's), as in unit:cdk:nag-compliance.
+      - uses: ./.github/actions/free-disk-space
+        with:
+          required-gb: 15
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+          # No root `npm ci` here (see unit:cdk:nag-compliance).
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: "requirements-lock.txt"
+      - name: Install locked dependencies and the pinned cfn-lint
+        run: |
+          pip install -r requirements-lock.txt
+          pip install -e . --no-deps
+          pip install -c requirements-lock.txt "cfn-lint==${CFN_LINT_VERSION}"
+      - uses: ./.github/actions/build-lambda-package
+      - name: Synthesize the app for every partition
+        run: pytest tests/test_partition_synthesis.py -v -rA --junitxml=report-partitions.xml
+      - name: Summarize the partitions
+        if: always()
+        run: >-
+          python3 .github/scripts/summarize_junit.py report-partitions.xml
+          --title "Synthesis by AWS partition"
+      - name: Upload partition report
+        if: always()
+        uses: ./.github/actions/upload-artifact-with-retry
+        with:
+          name: partitions-report
+          path: report-partitions.xml
+          retention-days: 7
+
   unit-lockfile-freshness:
     name: "unit:lockfile:freshness"
     runs-on: ubuntu-26.04
@@ -1526,6 +1599,7 @@ jobs:
       - unit-bats-shell-shard
       - unit-cdk-config-matrix
       - unit-cdk-nag-compliance
+      - unit-cdk-partitions
       - unit-cdk-project-name-scoping
       - unit-cdk-synth
       - unit-cli-autopilot
@@ -1558,6 +1632,7 @@ jobs:
           python3 .github/scripts/verify_gate_needs.py --needs "$NEEDS_JSON" \
             --allow-skipped unit-cdk-config-matrix=changes.code=false \
             --allow-skipped unit-cdk-nag-compliance=changes.code=false \
+            --allow-skipped unit-cdk-partitions=changes.code=false \
             --allow-skipped unit-cdk-project-name-scoping=changes.code=false \
             --allow-skipped unit-cdk-synth=changes.code=false \
             --allow-skipped unit-cli-autopilot=changes.code=false \

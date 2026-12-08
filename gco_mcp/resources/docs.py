@@ -1584,6 +1584,23 @@ DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
         ],
         "related": ["CUSTOMIZATION", "CLI", "ARCHITECTURE"],
     },
+    "PARTITIONS": {
+        "summary": "The four AWS partitions GCO deploys to (aws, aws-cn, aws-us-gov, aws-eusc) and the features each one lacks, from gco/partitions.py: a feature on by default (tracing without CloudWatch Transaction Search, mission memory without DynamoDB vector indexes or Bedrock) is turned off with a synth warning, and one cdk.json turns on (Valkey 9, FSx for Lustre scratch, Aurora scale to zero, PCS, the analytics environment, the vector store, VPC endpoints without PrivateLink) is refused with the AWS page that says so; what deploying to the European Sovereign Cloud takes (no Session Manager for --via-ssm, Bedrock models the partition offers); and the unit:cdk:partitions CI job, which synthesizes the app per partition with cdk-nag and cfn-lint.",
+        "topics": ["deployment", "multi-region", "security", "ci"],
+        "keywords": [
+            "partition",
+            "aws-cn",
+            "aws-us-gov",
+            "aws-eusc",
+            "govcloud",
+            "china",
+            "european sovereign cloud",
+            "eusc-de-east-1",
+            "cfn-lint",
+            "unit:cdk:partitions",
+        ],
+        "related": ["CUSTOMIZATION", "ARCHITECTURE", "MONITORING"],
+    },
     "TROUBLESHOOTING": {
         "summary": "Troubleshooting guide — common installation, deployment, kubectl, and pod issues with their resolutions.",
         "topics": [

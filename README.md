@@ -653,6 +653,7 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 - **Auto-bootstrap**: CDK bootstrap runs automatically for new regions during deploy
 - **Multi-region monitoring**: the `gco-monitoring` stack's cross-region CloudWatch dashboard, CloudWatch alarms with SNS alerts in every Region that has them, complemented by per-cluster Prometheus/Grafana [cluster observability](./docs/MONITORING.md)
 - **Distributed tracing** (on by default, 5% sampled): the four API services export OpenTelemetry spans straight to [AWS X-Ray](https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html) with no collector, searchable in CloudWatch Transaction Search, and every service log line carries the matching trace id — see [Distributed tracing](docs/MONITORING.md#distributed-tracing)
+  It is off in the [partitions without CloudWatch Transaction Search](docs/PARTITIONS.md#gaps-by-partition).
 - **GitOps with Argo CD** (off by default): a self-managed [Argo CD](https://argo-cd.readthedocs.io/en/stable/) per regional cluster, installed from the upstream chart in namespaced mode and fenced to the job namespaces by a `gco-tenants` `AppProject` and matching RBAC;
   point it at a repository path per cluster from `cdk.json`, let the repo server autoscale, and open the UI over the private endpoint with `gco gitops open` — see [GitOps with Argo CD](docs/GITOPS.md)
 - **Crossplane** (off by default): a self-managed [Crossplane](https://docs.crossplane.io/) v2 and the Crossview dashboard, whose namespaced composite resources compose tenant workloads in the job namespaces only (`gco crossplane open`) — see [Crossplane](docs/CROSSPLANE.md)
@@ -792,7 +793,8 @@ The following estimates are for a single-region deployment with default settings
 
 ## Supported AWS Regions
 
-GCO deploys to any AWS Region in the `aws`, `aws-cn` or [GovCloud](https://aws.amazon.com/govcloud-us/) partitions, as many as you list in `cdk.json` under `deployment_regions.regional`.
+GCO deploys to any AWS Region in the `aws`, `aws-cn`, [GovCloud](https://aws.amazon.com/govcloud-us/) (`aws-us-gov`) or [European Sovereign Cloud](https://aws.eu/) (`aws-eusc`) partitions, as many as you list in `cdk.json` under `deployment_regions.regional`, all from one partition.
+Each partition lacks some features GCO uses; [AWS Partitions](docs/PARTITIONS.md) lists them and what the synth does about each.
 GPU availability varies by Region, so `gco capacity recommend-region --gpu` is a good first stop.
 
 <details>
