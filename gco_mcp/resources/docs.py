@@ -1564,6 +1564,25 @@ DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
         ],
         "related": ["CUSTOMIZATION", "CLI", "API"],
     },
+    "LOCAL_ZONES": {
+        "summary": "Opt-in capacity in AWS Local Zones attached to a Region's cluster: cdk.json local_zones gives each zone a private subnet (outside the VPC's subnet groups, routed through the Region's NAT gateway) and an EKS Auto Mode NodeClass with a CPU and an NVIDIA GPU NodePool whose nodes carry the gco.aws/local-zone taint; --local-zone pins a submission to a zone and --allow-local-zones lets it overflow there only when the Region's Availability Zones cannot place it (also on gco inference deploy and the MCP submit tools); gco stacks local-zones list, add (which opts the account in) and remove; the gp3 requirement that limits the zones Auto Mode can use; Capacity Blocks sold in Local Zones; and the latency and data-transfer cost for the work that opts in.",
+        "topics": ["networking", "nodepools", "capacity", "jobs", "gpu"],
+        "keywords": [
+            "local zone",
+            "local zones",
+            "local_zones",
+            "gco.aws/local-zone",
+            "--local-zone",
+            "--allow-local-zones",
+            "opt-in",
+            "zone group",
+            "us-west-2-lax-1a",
+            "capacity block",
+            "gp3",
+            "nat gateway",
+        ],
+        "related": ["CUSTOMIZATION", "CLI", "ARCHITECTURE"],
+    },
     "TROUBLESHOOTING": {
         "summary": "Troubleshooting guide — common installation, deployment, kubectl, and pod issues with their resolutions.",
         "topics": [

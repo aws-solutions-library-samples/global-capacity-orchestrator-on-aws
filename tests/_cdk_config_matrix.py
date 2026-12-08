@@ -878,6 +878,18 @@ CONFIGS.extend(
             "gpu-keep-warm-window",
             {"gpu_keep_warm": {"window": "1h30m"}},
         ),
+        # A Local Zone of the workload Region: its subnet, NAT route, gateway
+        # endpoint routes and drain resource, and the NodeClass and NodePools
+        # rendered into 48-nodepool-local-zones.yaml.
+        (
+            "local-zones-enabled",
+            {
+                "local_zones": {
+                    "enabled": True,
+                    "zones": [{"zone": "us-east-1-atl-2a", "cidr": "10.0.240.0/20"}],
+                }
+            },
+        ),
         # The retention of the log groups AWS services create for GCO's
         # resources off its default (every Custom::LogRetention of every
         # stack: Lambda default groups, EKS, Container Insights, API Gateway

@@ -685,7 +685,7 @@ gco analytics doctor
 
 ### Autopilot Command
 
-Launch a fully configured agent session for GCO—[Claude Code](https://code.claude.com/docs/en/overview) by default, OpenAI Codex with `--engine codex`, or [OpenCode](https://opencode.ai/docs/) with `--engine opencode`.
+Launch a fully configured agent session for GCO—[Claude Code](https://code.claude.com/docs/en/overview) by default, [OpenAI Codex](https://developers.openai.com/codex/cli) with `--engine codex`, or [OpenCode](https://opencode.ai/docs/) with `--engine opencode`.
 Every engine uses Amazon Bedrock with the GCO MCP server and recommended companion MCP servers preconfigured.
 Full guide: [docs/AUTOPILOT.md](AUTOPILOT.md).
 
@@ -4206,6 +4206,7 @@ gco inference deploy [OPTIONS] ENDPOINT_NAME
 | `--max-replicas` |  | Autoscaling: maximum replicas, at least --min-replicas (default: 10). Requires --autoscale-metric. Range: `x>=1`. |
 | `--autoscale-metric` |  | Autoscaling metric as TYPE[:TARGET] (cpu:70, memory:80, gpu:60). Repeatable. Enables autoscaling. TYPE is cpu, memory, gpu or gpu_memory; TARGET is a whole-number utilization percentage (default: 70). CPU/memory scale via the native HPA; gpu (and gpu_memory) scale on CloudWatch GPU utilization via KEDA. |
 | `--capacity-type` |  | Pin the endpoint's pods to one node capacity type. Unset (the default) adds no selector: a new node is Spot when Spot is available and On-Demand otherwise, and a pod may land on any existing node with room. 'spot' pins to Spot with no fallback (pods stay Pending while Spot is unavailable). 'on-demand' pins to On-Demand; use it for production and single-replica endpoints. 'hyperpod' pins to the Region's SageMaker HyperPod nodes (cdk.json hyperpod; pods stay Pending without them). One of: `on-demand`, `spot`, `hyperpod`. |
+| `--allow-local-zones` |  | Let the model pods run in each target Region's AWS Local Zones (cdk.json local_zones) when its Availability Zones cannot place them. Requests still enter through the Region, so a pod in a Local Zone adds a network hop to each request. See docs/LOCAL_ZONES.md. |
 | `--extra-args` |  | Extra arguments passed to the container, one argument per value (e.g. --extra-args=--max-model-len --extra-args 4096). Repeatable. |
 | `--accelerator` |  | Accelerator type: 'nvidia' for GPU instances (default), 'neuron' for Trainium/Inferentia. One of: `nvidia`, `neuron`. |
 | `--node-selector` |  | Node selector (key=value; refused without = or a key). Repeatable. E.g. --node-selector eks.amazonaws.com/instance-family=inf2. |
@@ -4855,6 +4856,8 @@ gco jobs submit [OPTIONS] MANIFEST_PATH
 | `--label` | `-l` | Add labels (key=value). Repeatable. |
 | `--sandbox` |  | Run every pod in an AWS Nitro Sandbox: isolated sets runtimeClassName: isolated-sandbox on each pod template. Needs EKS 1.36 or later and CPU-only pods; see docs/NITRO_SANDBOXES.md. One of: `isolated`. |
 | `--keep-warm` |  | Run GPU pods on the keep-warm pool, whose empty nodes stay for cdk.json gpu_keep_warm.window (default 10m), so the next keep-warm GPU Job that fits reuses the node: adds the gco.aws/keep-warm node selector and toleration to each Job, CronJob and Pod. See docs/GPU_KEEP_WARM.md. |
+| `--local-zone` |  | Run every pod in this AWS Local Zone of the target Region, such as us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone node selector and the gco.aws/local-zone toleration. The zone names its Region, so --region may be left out. See docs/LOCAL_ZONES.md. Value: `ZONE`. |
+| `--allow-local-zones` |  | Let pods run in the target Region's Local Zones when its Availability Zones cannot place them: adds the gco.aws/local-zone toleration and a preference for nodes outside Local Zones. See docs/LOCAL_ZONES.md. |
 | `--wait` | `-w` | Wait for the Job (or, without one, the Kubeflow TrainJob) to finish; exits 3 if it fails, 4 on --timeout. |
 | `--timeout` |  | Wait timeout in seconds. Default: `3600`. |
 
@@ -4908,6 +4911,8 @@ gco jobs submit-sqs [OPTIONS] MANIFEST_PATH
 | `--priority` | `-p` | Job priority (higher = more important). Default: `0`. |
 | `--sandbox` |  | Run every pod in an AWS Nitro Sandbox: isolated sets runtimeClassName: isolated-sandbox on each pod template. Needs EKS 1.36 or later and CPU-only pods; see docs/NITRO_SANDBOXES.md. One of: `isolated`. |
 | `--keep-warm` |  | Run GPU pods on the keep-warm pool, whose empty nodes stay for cdk.json gpu_keep_warm.window (default 10m), so the next keep-warm GPU Job that fits reuses the node: adds the gco.aws/keep-warm node selector and toleration to each Job, CronJob and Pod. See docs/GPU_KEEP_WARM.md. |
+| `--local-zone` |  | Run every pod in this AWS Local Zone of the target Region, such as us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone node selector and the gco.aws/local-zone toleration. The zone names its Region, so --region may be left out. See docs/LOCAL_ZONES.md. Value: `ZONE`. |
+| `--allow-local-zones` |  | Let pods run in the target Region's Local Zones when its Availability Zones cannot place them: adds the gco.aws/local-zone toleration and a preference for nodes outside Local Zones. See docs/LOCAL_ZONES.md. |
 | `--auto-region` |  | Auto-select optimal region based on capacity (a manifest routed to SageMaker HyperPod is placed only where HyperPod is deployed); ignored with --region. |
 
 <!-- END CLI REFERENCE: gco jobs submit-sqs -->
@@ -4953,6 +4958,8 @@ gco jobs submit-direct [OPTIONS] MANIFEST_PATH
 | `--label` | `-l` | Add labels (key=value). Repeatable. |
 | `--sandbox` |  | Run every pod in an AWS Nitro Sandbox: isolated sets runtimeClassName: isolated-sandbox on each pod template. Needs EKS 1.36 or later and CPU-only pods; see docs/NITRO_SANDBOXES.md. One of: `isolated`. |
 | `--keep-warm` |  | Run GPU pods on the keep-warm pool, whose empty nodes stay for cdk.json gpu_keep_warm.window (default 10m), so the next keep-warm GPU Job that fits reuses the node: adds the gco.aws/keep-warm node selector and toleration to each Job, CronJob and Pod. See docs/GPU_KEEP_WARM.md. |
+| `--local-zone` |  | Run every pod in this AWS Local Zone of the target Region, such as us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone node selector and the gco.aws/local-zone toleration. The zone names its Region, so --region may be left out. See docs/LOCAL_ZONES.md. Value: `ZONE`. |
+| `--allow-local-zones` |  | Let pods run in the target Region's Local Zones when its Availability Zones cannot place them: adds the gco.aws/local-zone toleration and a preference for nodes outside Local Zones. See docs/LOCAL_ZONES.md. |
 | `--wait` | `-w` | Wait for the Job (or, without one, the Kubeflow TrainJob) to finish; exits 3 if it fails, 4 on --timeout. |
 | `--timeout` |  | Wait timeout in seconds. Default: `3600`. |
 | `--via-ssm` |  | Reach the private API endpoint through an SSM-managed instance: an instance id, or 'auto' to provision a self-terminating ephemeral bastion and tear it down afterwards (requires the Session Manager plugin). Without it, kubectl uses the endpoint in your kubeconfig. Value: `INSTANCE_ID\|auto`. |
@@ -4993,12 +5000,14 @@ gco jobs submit-queue [OPTIONS] MANIFEST_PATH
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--region` | `-r` | Target region for job execution. Required. |
+| `--region` | `-r` | Target region for job execution (required unless --local-zone names it). |
 | `--namespace` | `-n` | Namespace for a manifest that declares none (default: the configured default namespace, normally gco-jobs); must match one the manifest declares. |
 | `--priority` | `-p` | Job priority (0-100, higher = more important). Range: `0<=x<=100`. Default: `0`. |
 | `--label` | `-l` | Add labels (key=value with a non-empty key; the value may be empty). Repeatable. |
 | `--sandbox` |  | Run every pod in an AWS Nitro Sandbox: isolated sets runtimeClassName: isolated-sandbox on each pod template. Needs EKS 1.36 or later and CPU-only pods; see docs/NITRO_SANDBOXES.md. One of: `isolated`. |
 | `--keep-warm` |  | Run GPU pods on the keep-warm pool, whose empty nodes stay for cdk.json gpu_keep_warm.window (default 10m), so the next keep-warm GPU Job that fits reuses the node: adds the gco.aws/keep-warm node selector and toleration to each Job, CronJob and Pod. See docs/GPU_KEEP_WARM.md. |
+| `--local-zone` |  | Run every pod in this AWS Local Zone of the target Region, such as us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone node selector and the gco.aws/local-zone toleration. The zone names its Region, so --region may be left out. See docs/LOCAL_ZONES.md. Value: `ZONE`. |
+| `--allow-local-zones` |  | Let pods run in the target Region's Local Zones when its Availability Zones cannot place them: adds the gco.aws/local-zone toleration and a preference for nodes outside Local Zones. See docs/LOCAL_ZONES.md. |
 | `--max-spot-price` |  | Spot price cap in USD/hour. The job is held in the queue until the current spot price of --spot-instance-type in the target region drops to or below this value. Requires --spot-instance-type. |
 | `--spot-instance-type` |  | EC2 instance type whose spot price gates dispatch (e.g. g5.xlarge). Requires --max-spot-price. |
 
@@ -6820,12 +6829,14 @@ gco queue submit [OPTIONS] MANIFEST_PATH
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--region` | `-r` | Target region for job execution. Required. |
+| `--region` | `-r` | Target region for job execution (required unless --local-zone names it). |
 | `--namespace` | `-n` | Namespace for a manifest that declares none (default: the configured default namespace, normally gco-jobs); must match one the manifest declares. |
 | `--priority` | `-p` | Job priority (0-100, higher = more important). Range: `0<=x<=100`. Default: `0`. |
 | `--label` | `-l` | Add labels (key=value with a non-empty key; the value may be empty). Repeatable. |
 | `--sandbox` |  | Run every pod in an AWS Nitro Sandbox: isolated sets runtimeClassName: isolated-sandbox on each pod template. Needs EKS 1.36 or later and CPU-only pods; see docs/NITRO_SANDBOXES.md. One of: `isolated`. |
 | `--keep-warm` |  | Run GPU pods on the keep-warm pool, whose empty nodes stay for cdk.json gpu_keep_warm.window (default 10m), so the next keep-warm GPU Job that fits reuses the node: adds the gco.aws/keep-warm node selector and toleration to each Job, CronJob and Pod. See docs/GPU_KEEP_WARM.md. |
+| `--local-zone` |  | Run every pod in this AWS Local Zone of the target Region, such as us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone node selector and the gco.aws/local-zone toleration. The zone names its Region, so --region may be left out. See docs/LOCAL_ZONES.md. Value: `ZONE`. |
+| `--allow-local-zones` |  | Let pods run in the target Region's Local Zones when its Availability Zones cannot place them: adds the gco.aws/local-zone toleration and a preference for nodes outside Local Zones. See docs/LOCAL_ZONES.md. |
 | `--max-spot-price` |  | Spot price cap in USD/hour. The job is held in the queue until the current spot price of --spot-instance-type in the target region drops to or below this value. Requires --spot-instance-type. |
 | `--spot-instance-type` |  | EC2 instance type whose spot price gates dispatch (e.g. g5.xlarge). Requires --max-spot-price. |
 
@@ -7460,7 +7471,7 @@ gco stacks [OPTIONS] COMMAND [ARGS]...
 ```
 
 <details>
-<summary>All <code>gco stacks</code> commands (54) — click to expand</summary>
+<summary>All <code>gco stacks</code> commands (58) — click to expand</summary>
 
 | Command | Description |
 | --- | --- |
@@ -7501,6 +7512,10 @@ gco stacks [OPTIONS] COMMAND [ARGS]...
 | [`gco stacks hyperpod preflight`](#gco-stacks-hyperpod-preflight) | Check the account before a deploy with SageMaker HyperPod on. |
 | [`gco stacks hyperpod status`](#gco-stacks-hyperpod-status) | Configured and deployed SageMaker HyperPod state per region. |
 | [`gco stacks list`](#gco-stacks-list) | List stacks synthesized by the local CDK app. |
+| [`gco stacks local-zones`](#gco-stacks-local-zones) | Manage opt-in AWS Local Zone capacity (cdk.json local_zones). |
+| [`gco stacks local-zones add`](#gco-stacks-local-zones-add) | Add a Local Zone to cdk.json local_zones, opting the account in to its group. |
+| [`gco stacks local-zones list`](#gco-stacks-local-zones-list) | Show each Region's Local Zones: zone group, opt-in, cdk.json CIDR, instance families. |
+| [`gco stacks local-zones remove`](#gco-stacks-local-zones-remove) | Remove a Local Zone from cdk.json local_zones. |
 | [`gco stacks outputs`](#gco-stacks-outputs) | Get outputs from a deployed stack. |
 | [`gco stacks pcs`](#gco-stacks-pcs) | AWS Parallel Computing Service as a Slurm backend (cdk.json pcs). |
 | [`gco stacks pcs disable`](#gco-stacks-pcs-disable) | Turn AWS PCS off in cdk.json (apply with 'gco stacks deploy'). |
@@ -8169,6 +8184,94 @@ gco stacks regions set [OPTIONS] {global|api_gateway|monitoring} REGION
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks regions set -->
+
+#### `gco stacks local-zones`
+
+Manage opt-in capacity in AWS Local Zones (cdk.json `local_zones`).
+A zone in the block gets a subnet and a CPU and an NVIDIA GPU NodePool in its Region's cluster, and every node there carries the `gco.aws/local-zone` taint, so only work submitted with `--local-zone` or `--allow-local-zones` runs in the zone.
+Config-only, apart from the account opt-in `add` performs: run `gco stacks deploy-all` afterwards.
+[Local Zone Capacity](LOCAL_ZONES.md) covers the zones that work, the costs and the opt-in.
+
+<!-- BEGIN CLI REFERENCE: gco stacks local-zones (generated by scripts/generate_cli_reference.py; edit the Click help) -->
+
+```bash
+gco stacks local-zones [OPTIONS] COMMAND [ARGS]...
+```
+
+**Subcommands:**
+
+| Command | Description |
+| --- | --- |
+| [`gco stacks local-zones add`](#gco-stacks-local-zones-add) | Add a Local Zone to cdk.json local_zones, opting the account in to its group. |
+| [`gco stacks local-zones list`](#gco-stacks-local-zones-list) | Show each Region's Local Zones: zone group, opt-in, cdk.json CIDR, instance families. |
+| [`gco stacks local-zones remove`](#gco-stacks-local-zones-remove) | Remove a Local Zone from cdk.json local_zones. |
+
+<!-- END CLI REFERENCE: gco stacks local-zones -->
+
+**Example:**
+
+```bash
+gco stacks local-zones list -r us-west-2
+gco stacks local-zones add us-west-2-lax-1a
+gco stacks deploy-all -y
+gco stacks local-zones remove us-west-2-lax-1a -y
+```
+
+##### `gco stacks local-zones list`
+
+One row per Local Zone of each Region: its zone group, the account's opt-in status, the CIDR cdk.json gives it, and the instance families EC2 offers there (listed for opted-in zones only).
+
+<!-- BEGIN CLI REFERENCE: gco stacks local-zones list (generated by scripts/generate_cli_reference.py; edit the Click help) -->
+
+```bash
+gco stacks local-zones list [OPTIONS]
+```
+
+**Options:**
+
+| Option | Short | Description |
+| --- | --- | --- |
+| `--region` | `-r` | Region to list (repeatable; default: every deployment_regions.regional Region). |
+
+<!-- END CLI REFERENCE: gco stacks local-zones list -->
+
+##### `gco stacks local-zones add`
+
+Adds the zone with the highest free /20 of `10.0.128.0/17` (or `--cidr`) and sets `local_zones.enabled`.
+When the account is not opted in to the zone's group, it opts in after a confirmation: the opt-in covers every zone of the group, applies to the whole account, and only AWS Support can turn it off.
+
+<!-- BEGIN CLI REFERENCE: gco stacks local-zones add (generated by scripts/generate_cli_reference.py; edit the Click help) -->
+
+```bash
+gco stacks local-zones add [OPTIONS] ZONE
+```
+
+**Options:**
+
+| Option | Short | Description |
+| --- | --- | --- |
+| `--cidr` |  | The zone's subnet, a /17 to /28 inside 10.0.128.0/17 (default: the highest free /20). |
+| `--yes` | `-y` | Skip confirmation, including the opt-in. |
+
+<!-- END CLI REFERENCE: gco stacks local-zones add -->
+
+##### `gco stacks local-zones remove`
+
+Removes the zone; the next deploy drains its nodes and deletes its NodePools and subnet. The account stays opted in.
+
+<!-- BEGIN CLI REFERENCE: gco stacks local-zones remove (generated by scripts/generate_cli_reference.py; edit the Click help) -->
+
+```bash
+gco stacks local-zones remove [OPTIONS] ZONE
+```
+
+**Options:**
+
+| Option | Short | Description |
+| --- | --- | --- |
+| `--yes` | `-y` | Skip confirmation. |
+
+<!-- END CLI REFERENCE: gco stacks local-zones remove -->
 
 #### `gco stacks bedrock`
 

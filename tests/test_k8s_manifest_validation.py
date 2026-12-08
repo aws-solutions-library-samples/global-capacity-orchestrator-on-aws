@@ -129,11 +129,9 @@ class TestBuiltInNodePoolContracts:
         pods must not be consolidated mid-run — so the policy has to be
         explicit, and one of the three values Karpenter accepts.
         """
-        documents = [
-            document
-            for document in yaml.safe_load_all(manifest_path.read_text(encoding="utf-8"))
-            if document
-        ]
+        # The Local Zone template holds a gated placeholder; judge what it renders.
+        rendered = validator.render_placeholders(manifest_path.read_text(encoding="utf-8"))
+        documents = [document for document in yaml.safe_load_all(rendered) if document]
         nodepools = [
             document
             for document in documents
@@ -156,10 +154,12 @@ class TestBuiltInNodePoolContracts:
                 f"consolidationPolicy {policy!r}"
             )
 
-    def test_the_shipped_nodepool_count_is_the_expected_eight(self) -> None:
+    def test_the_shipped_nodepool_count_is_the_expected_nine(self) -> None:
         """The parametrized guard above runs over the real glob; make sure it
-        cannot pass vacuously because the files moved or were renamed."""
-        assert len(list(MANIFESTS_DIR.glob("4*-nodepool-*.yaml"))) == 8
+        cannot pass vacuously because the files moved or were renamed. The
+        ninth file is the Local Zone template, which renders two NodePools
+        per configured zone."""
+        assert len(list(MANIFESTS_DIR.glob("4*-nodepool-*.yaml"))) == 9
 
     def test_every_budget_reason_is_one_eks_auto_mode_accepts(self) -> None:
         """Budget reasons are EKS Auto Mode's names, which the clusters accept.
@@ -170,7 +170,8 @@ class TestBuiltInNodePoolContracts:
         """
         named = set()
         for path in sorted(MANIFESTS_DIR.glob("4*-nodepool-*.yaml")):
-            for document in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+            rendered = validator.render_placeholders(path.read_text(encoding="utf-8"))
+            for document in yaml.safe_load_all(rendered):
                 for budget in (
                     ((document or {}).get("spec") or {}).get("disruption", {}).get("budgets", [])
                 ):

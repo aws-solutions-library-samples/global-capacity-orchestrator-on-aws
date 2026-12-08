@@ -49,6 +49,7 @@ from aws_cdk import custom_resources as cr
 from constructs import Construct
 
 from gco.config.config_loader import ConfigLoader, parse_bool_flag
+from gco.local_zones import regular_availability_zones
 from gco.stacks.bucket_lifecycle import abort_incomplete_uploads_rule, access_logs_lifecycle_rules
 from gco.stacks.constants import (
     EMR_SERVERLESS_RELEASE_LABEL,
@@ -235,7 +236,10 @@ class GCOAnalyticsStack(Stack):
         self.vpc = ec2.Vpc(
             self,
             "AnalyticsVpc",
-            max_azs=2,
+            # The first two Availability Zones; Local Zones and Wavelength
+            # Zones the account opted into are skipped (gco/local_zones.py
+            # regular_availability_zones), as in the regional VPC.
+            availability_zones=regular_availability_zones(self.availability_zones, self.region)[:2],
             nat_gateways=1,
             subnet_configuration=[
                 ec2.SubnetConfiguration(

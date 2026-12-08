@@ -5777,6 +5777,7 @@ _APPLY_DISPATCH = [
     _cluster_custom("Bundle", "trust.cert-manager.io/v1alpha1", "bundles"),
     _cluster_custom("NodePool", "karpenter.sh/v1", "nodepools"),
     _cluster_custom("EC2NodeClass", "karpenter.k8s.aws/v1", "ec2nodeclasses"),
+    _cluster_custom("NodeClass", "eks.amazonaws.com/v1", "nodeclasses"),
     _typed(
         "APIService",
         "apiregistration.k8s.io/v1",

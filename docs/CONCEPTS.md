@@ -109,6 +109,7 @@ Nodepools define what types of nodes can be provisioned. GCO creates several:
 | `mooncake-efa-pool` | Disaggregated Mooncake inference | [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html)/RDMA placement |
 | `neuron-pool` | [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) and [Trainium](https://aws.amazon.com/ai/machine-learning/trainium/) workloads | AWS Neuron devices |
 | `cpu-general-pool` | Project-scoped CPU workloads | configured CPU families and limits |
+| `local-zone-<zone>-cpu`, `local-zone-<zone>-gpu` | Work that opts in to an AWS Local Zone (`--local-zone`, `--allow-local-zones`) | one pair per zone in cdk.json `local_zones`; tainted `gco.aws/local-zone` ([LOCAL_ZONES.md](LOCAL_ZONES.md)) |
 
 When you submit a job requesting a GPU, EKS Auto Mode finds the right nodepool and provisions an appropriate instance.
 

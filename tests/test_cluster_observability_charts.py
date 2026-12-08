@@ -878,6 +878,7 @@ def test_dcgm_exporter_tolerates_only_the_nvidia_pools_taints(dcgm_pod_spec) -> 
         for toleration in dcgm_pod_spec["tolerations"]
     ) == [
         ("gco.aws/keep-warm", "Exists", "NoSchedule"),
+        ("gco.aws/local-zone", "Exists", "NoSchedule"),
         ("nvidia.com/gpu", "Exists", "NoSchedule"),
         ("vpc.amazonaws.com/efa", "Exists", "NoSchedule"),
     ]

@@ -146,6 +146,7 @@ from .feature_toggles import (
     get_eks_cluster_config,
     get_fsx_config,
     get_hyperpod_config,
+    get_local_zones_config,
     get_pcs_config,
     get_valkey_config,
     update_analytics_config,
@@ -154,6 +155,7 @@ from .feature_toggles import (
     update_eks_cluster_config,
     update_fsx_config,
     update_hyperpod_config,
+    update_local_zones_config,
     update_pcs_config,
     update_valkey_config,
 )
@@ -282,6 +284,7 @@ __all__ = [
     "get_eks_cluster_config",
     "get_fsx_config",
     "get_hyperpod_config",
+    "get_local_zones_config",
     "get_pcs_config",
     "get_stack_deployment_order",
     "get_stack_destroy_order",
@@ -298,6 +301,7 @@ __all__ = [
     "update_eks_cluster_config",
     "update_fsx_config",
     "update_hyperpod_config",
+    "update_local_zones_config",
     "update_pcs_config",
     "update_valkey_config",
 ]

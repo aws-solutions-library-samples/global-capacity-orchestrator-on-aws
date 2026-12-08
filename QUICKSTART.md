@@ -7,7 +7,8 @@ Get Global Capacity Orchestrator (GCO) running in under 60 minutes.
 > The recommended path — and the one this guide follows — is the dev container: [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds it and installs a `gco` shell function, so every command below runs inside the container without a hand-written `docker run …`.
 > Host installs are an advanced path for contributors who develop on their host; see [Installing on your host instead](#installing-on-your-host-instead-advanced).
 >
-> **🤖 Or let an agent drive:** once `gco` is installed (Step 1), `gco autopilot` starts [Claude Code](https://code.claude.com/docs/en/overview), `gco autopilot --engine codex` starts OpenAI Codex, and `gco autopilot --engine opencode` starts [OpenCode](https://opencode.ai/docs/), all on Amazon Bedrock with the GCO MCP server and recommended companion MCPs wired in.
+> **🤖 Or let an agent drive:** once `gco` is installed (Step 1), `gco autopilot` starts [Claude Code](https://code.claude.com/docs/en/overview), `gco autopilot --engine codex` starts [OpenAI Codex](https://developers.openai.com/codex/cli),
+> and `gco autopilot --engine opencode` starts [OpenCode](https://opencode.ai/docs/), all on Amazon Bedrock with the GCO MCP server and recommended companion MCPs wired in.
 > See [docs/AUTOPILOT.md](docs/AUTOPILOT.md).
 >
 > **💡 Tip:** the same [MCP server](gco_mcp/) also plugs into your IDE for guided exploration — *"What do I need to deploy?"*, *"Explain the architecture"*.

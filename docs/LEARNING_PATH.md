@@ -435,6 +435,7 @@ Questions that fit each level:
 
 - Level 0: *"Why does GCO reject a GPU job without a toleration?"*
 - Level 1: *"What happens between `gco jobs submit-sqs` and my pod running?"*
+- Level 2: *"How does `nvidia.com/gpu: 1` in my job become a GPU node, and when does that node go away?"*
 - Level 3: *"Which buckets can a job write to, and how does it get credentials?"*
 - ML track: *"How does the inference monitor turn `gco inference deploy` into pods?"*
 - Platform track: *"What changes in the regional stack when I enable FSx for Lustre?"*

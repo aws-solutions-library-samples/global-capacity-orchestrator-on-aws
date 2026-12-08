@@ -97,6 +97,11 @@ from gco.keep_warm import (
     KeepWarmConfigError,
     validate_keep_warm_config,
 )
+from gco.local_zones import (
+    LOCAL_ZONES_CONTEXT_KEY,
+    LocalZonesConfigError,
+    validate_local_zones_config,
+)
 from gco.manifest_security_policy import validate_manifest_security_policy
 from gco.models import ClusterConfig, ResourceThresholds
 from gco.pcs_config import (
@@ -451,6 +456,7 @@ OTHER_CONTEXT_KEYS = frozenset(
         "hyperpod",
         "hyperpod_regions",
         "hyperpod_overrides",
+        "local_zones",
         "analytics_environment_overrides",
         "resource_quota",
         "feature_enabled_overrides",
@@ -1345,6 +1351,7 @@ class ConfigLoader:
         # Validate the AWS PCS block (pcs / pcs_regions)
         self._validate_pcs_config()
         self._validate_hyperpod_config()
+        self._validate_local_zones_config()
 
         # Validate analytics environment config (optional block)
         self._validate_analytics_environment_config()
@@ -2310,6 +2317,30 @@ class ConfigLoader:
         if self._feature_override_enabled(HYPERPOD_FEATURE_KEY):
             config["enabled"] = True
         return config
+
+    def _validate_local_zones_config(self) -> None:
+        """Validate the optional ``local_zones`` block (opt-in Local Zone capacity).
+
+        Off by default, so an absent block is valid. The rules live in
+        :mod:`gco.local_zones`: Local Zone names, each listed once, with a
+        non-overlapping CIDR inside the VPC range Availability Zone subnets
+        never use, each of a deployed regional Region.
+        """
+        self.get_local_zones_config()
+
+    def get_local_zones_config(self) -> dict[str, Any]:
+        """Return the ``local_zones`` block normalized: ``enabled`` and ``zones``.
+
+        ``zones`` is ``[{"zone", "cidr"}, ...]`` across every Region;
+        :func:`gco.local_zones.local_zones_for_region` selects one Region's.
+        """
+        try:
+            return validate_local_zones_config(
+                self.app.node.try_get_context(LOCAL_ZONES_CONTEXT_KEY),
+                regions=self.get_regions(),
+            )
+        except LocalZonesConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
 
     def get_eks_capabilities_config(self) -> dict[str, Any]:
         """Return the ``eks_capabilities`` block with defaults merged in.

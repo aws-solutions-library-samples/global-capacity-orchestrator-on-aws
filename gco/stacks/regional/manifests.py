@@ -645,6 +645,13 @@ class KubernetesManifestsMixin(RegionalStackBase):
             _compute_kubectl_regional_persistent_replacements(self.persistent_bucket_identity)
         )
 
+        # Opt-in Local Zones (cdk.json local_zones): each zone's NodeClass and
+        # CPU and GPU NodePools render into 48-nodepool-local-zones.yaml. A
+        # Region without a zone leaves the placeholder unreplaced, so the
+        # applier skips the file; each zone's drain resource removes its
+        # objects when the zone goes (gco/stacks/regional/local_zones.py).
+        image_replacements.update(self._local_zone_manifest_replacements())
+
         # OpenTelemetry tracing of the API services (on by default). Both
         # placeholders are always substituted — "false" when tracing is off —
         # because they sit in the core service Deployments, and a leftover

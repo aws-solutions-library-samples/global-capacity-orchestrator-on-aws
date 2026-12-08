@@ -44,6 +44,8 @@ from gco.keep_warm import (
     KEEP_WARM_WINDOW_SECONDS_PLACEHOLDER,
     render_keep_warm_defaults,
 )
+from gco.local_zones import LOCAL_ZONE_LABEL
+from tests._local_zone_manifests import rendered_documents
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFESTS = ROOT / "lambda" / "kubectl-applier-simple" / "manifests"
@@ -63,6 +65,11 @@ def _nodepool(path: Path, *, render: bool = False) -> dict[str, Any]:
     if render:
         text = render_keep_warm_defaults(text)
     return next(d for d in yaml.safe_load_all(text) if d and d.get("kind") == "NodePool")
+
+
+def _shipped_pools(path: Path) -> list[dict[str, Any]]:
+    """Every NodePool a 4x-nodepool file ships, the Local Zone template rendered."""
+    return [d for d in rendered_documents(path) if d.get("kind") == "NodePool"]
 
 
 def _requirements(pool: dict[str, Any]) -> dict[str, list[str]]:
@@ -110,8 +117,9 @@ class TestKeepWarmNodePool:
 
     def test_only_this_pool_carries_the_keep_warm_label(self) -> None:
         for path in sorted(MANIFESTS.glob("4*-nodepool-*.yaml")):
-            labels = _nodepool(path)["spec"]["template"]["metadata"]["labels"]
-            assert (KEEP_WARM_LABEL in labels) is (path == POOL), path.name
+            for pool in _shipped_pools(path):
+                labels = pool["spec"]["template"]["metadata"]["labels"]
+                assert (KEEP_WARM_LABEL in labels) is (path == POOL), path.name
 
     def test_empty_nodes_wait_for_the_configured_window(self) -> None:
         disruption = _nodepool(POOL)["spec"]["disruption"]
@@ -151,7 +159,8 @@ class TestNodeAgentsRunOnKeepWarmNodes:
         return [
             taint
             for path in sorted(MANIFESTS.glob("4*-nodepool-*.yaml"))
-            for taint in _nodepool(path)["spec"]["template"]["spec"].get("taints", [])
+            for pool in _shipped_pools(path)
+            for taint in pool["spec"]["template"]["spec"].get("taints", [])
         ]
 
     @staticmethod
@@ -164,7 +173,10 @@ class TestNodeAgentsRunOnKeepWarmNodes:
         )
 
     def test_the_shipped_pools_carry_the_keep_warm_taint(self) -> None:
-        assert KEEP_WARM_LABEL in {taint["key"] for taint in self._shipped_taints()}
+        keys = {taint["key"] for taint in self._shipped_taints()}
+        assert KEEP_WARM_LABEL in keys
+        # The Local Zone pools (48-nodepool-local-zones.yaml, rendered) are read too.
+        assert LOCAL_ZONE_LABEL in keys
 
     def test_the_add_on_node_agents_tolerate_every_nodepool_taint(self) -> None:
         from gco.stacks.regional_stack import GCORegionalStack

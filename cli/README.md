@@ -13,7 +13,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | File | Description |
 |------|-------------|
 | `main.py` | CLI entry point and top-level command group registration |
-| `autopilot.py` | Autopilot launch-plan logic: per-engine Bedrock model resolution, session MCP config generation (Claude Code JSON, Codex TOML, OpenCode JSON), pinned [Claude Code](https://code.claude.com/docs/en/overview) / Codex / OpenCode installs ([docs](../docs/AUTOPILOT.md)) |
+| `autopilot.py` | Autopilot launch-plan logic: per-engine Bedrock model resolution, session MCP config generation (Claude Code JSON, Codex TOML, OpenCode JSON), pinned [Claude Code](https://code.claude.com/docs/en/overview) / [Codex](https://developers.openai.com/codex/cli) / [OpenCode](https://opencode.ai/docs/) installs ([docs](../docs/AUTOPILOT.md)) |
 | `aws_client.py` | AWS SDK client wrapper with region discovery and credential handling |
 | `config.py` | CLI configuration loader (cdk.json, env vars, user config) |
 | `output.py` | Output formatting (table, JSON, YAML) |
@@ -28,6 +28,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `costs.py` | Cost tracking via AWS [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) |
 | `dag.py` | DAG pipeline execution with dependency ordering |
 | `files.py` | EFS/FSx file listing and download |
+| `local_zones.py` | EC2 lookups and the account opt-in behind `gco stacks local-zones` (Local Zones of a Region, their opt-in status and instance families) |
 | `nodepools.py` | Nodepool inspection and management |
 | `kubectl_helpers.py` | kubectl command wrappers for direct cluster access |
 | `images.py` | Container image registry management (`gco images`): repositories, tags, lifecycle, replication |

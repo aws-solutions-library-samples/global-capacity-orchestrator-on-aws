@@ -137,6 +137,7 @@ no candidate instance types (see
 | `45-nodepool-cpu-general.yaml` | General CPU pool (c/m/r families) — spot-preferred, no GPUs |
 | `46-nodepool-mooncake-efa.yaml` | Mooncake EFA pool (p5/p5e/p5en, p6-b200/p6-b300/p6e-gb200) — disaggregated/store/both inference over RoCE; excludes A100-40GB p4d |
 | `47-nodepool-gpu-keep-warm.yaml` | Keep-warm GPU pool (`gpu-x86-pool`'s families) for `--keep-warm` Jobs: its own `gco.aws/keep-warm` taint and label, and an empty node kept for `{{GPU_KEEP_WARM_WINDOW}}` (cdk.json `gpu_keep_warm.window`) instead of 30 seconds, with every node past its window reclaimed at once ([GPU_KEEP_WARM.md](../../../docs/GPU_KEEP_WARM.md)) |
+| `48-nodepool-local-zones.yaml` | Local Zone pools (cdk.json `local_zones`): `{{LOCAL_ZONE_NODE_POOLS}}` renders, per zone of the Region, an Auto Mode NodeClass on the zone's subnet and a CPU and an NVIDIA GPU NodePool on it, every node tainted and labelled `gco.aws/local-zone=<zone>` for `--local-zone` and `--allow-local-zones` work; skipped in a Region without a zone ([LOCAL_ZONES.md](../../../docs/LOCAL_ZONES.md)) |
 
 Every pool states `spec.disruption.consolidationPolicy: WhenEmpty` explicitly,
 and `tests/test_k8s_manifest_validation.py` fails if one leaves it out. On EKS

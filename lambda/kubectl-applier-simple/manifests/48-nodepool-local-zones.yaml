@@ -1,0 +1,25 @@
+# Local Zone NodePools: opt-in capacity in the Region's AWS Local Zones
+# (cdk.json local_zones; docs/LOCAL_ZONES.md).
+#
+# For every Local Zone configured for this Region, the regional stack renders
+# one EKS Auto Mode NodeClass, which launches nodes into the zone's own
+# subnet only, and two NodePools on it (gco/local_zones.py
+# render_local_zone_manifests):
+#
+#   local-zone-<zone>-cpu  the cpu-general-pool's c/m/r categories
+#   local-zone-<zone>-gpu  NVIDIA GPU instances, with the nvidia.com/gpu taint
+#
+# Every node carries the gco.aws/local-zone=<zone>:NoSchedule taint and
+# label, so only a pod that tolerates it runs there: one submitted with
+# --local-zone <zone> (pinned) or --allow-local-zones (only when the Region's
+# Availability Zones cannot place it). Everything else keeps running in the
+# Region, with its latency to the Region's services unchanged.
+#
+# A Region without a Local Zone leaves the placeholder below unreplaced, so
+# the applier skips this file. When a zone leaves cdk.json, its drain
+# resource deletes the zone's NodePools and NodeClass and waits for their
+# nodes before CloudFormation deletes the subnet.
+#
+# The placeholder sits in a comment so the file stays valid YAML while it is
+# unreplaced; the rendered documents start with a line break, ending it.
+# {{LOCAL_ZONE_NODE_POOLS}}

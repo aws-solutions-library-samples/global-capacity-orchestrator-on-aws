@@ -507,6 +507,7 @@ class InferenceManager:
         node_selector: dict[str, str] | None = None,
         rewrite_image: bool = True,
         *,
+        allow_local_zones: bool = False,
         framework: str | None = None,
         mooncake_mode: str | None = None,
         prefill_replicas: int = 1,
@@ -571,6 +572,9 @@ class InferenceManager:
                 ``spec.mooncake.proxy``.
             mooncake_autoscaling: Optional per-role autoscaling configuration
                 merged into ``spec.mooncake.autoscaling``.
+            allow_local_zones: Let the model pods run in each target Region's
+                Local Zones (cdk.json ``local_zones``) when its Availability Zones
+                cannot place them (``spec.allow_local_zones``).
 
         Returns:
             Created endpoint record
@@ -706,6 +710,8 @@ class InferenceManager:
             spec["autoscaling"] = autoscaling
         if capacity_type:
             spec["capacity_type"] = capacity_type
+        if allow_local_zones:
+            spec["allow_local_zones"] = True
         if extra_args:
             spec["args"] = extra_args
         if accelerator != "nvidia":
