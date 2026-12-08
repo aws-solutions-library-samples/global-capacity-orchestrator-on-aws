@@ -210,5 +210,7 @@ by category:
    operation now parses/exists upstream, delete the corresponding shim in
    `tests/_floci_gap_shims.py` (and this document's row). The E2E fails
    loudly if a new gap appears.
-4. There is no automatic bump: Dependabot's docker ecosystem only watches
-   `/dockerfiles`, so this pin moves deliberately, with the re-probe.
+4. There is no automatic bump: Dependabot's docker ecosystem watches only the
+   Dockerfile directories (`/`, `/service_images` and the two container
+   Lambdas), not this workflow, so this pin moves deliberately, with the
+   re-probe.

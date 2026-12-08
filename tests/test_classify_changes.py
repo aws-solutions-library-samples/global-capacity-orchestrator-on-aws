@@ -92,8 +92,8 @@ def test_not_documentation(path: str) -> None:
     [
         "Dockerfile.dev",
         "Dockerfile.dashboard",
-        "dockerfiles/Dockerfile.health-monitor",
-        "dockerfiles/build_scratch_rootfs.py",
+        "service_images/Dockerfile.health-monitor",
+        "service_images/build_scratch_rootfs.py",
         "lambda/helm-installer/Dockerfile",
         "lambda/helm-installer/charts.yaml",
         "lambda/tls-certificate-manager/handler.py",

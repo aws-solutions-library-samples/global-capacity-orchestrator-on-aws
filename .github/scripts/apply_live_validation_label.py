@@ -42,8 +42,8 @@ LABEL = "live-validation-required"
 
 #: Directories whose contents ship in, or drive, a deployment: the CDK app and
 #: services (``gco/``), every Lambda (``lambda/``), the service images
-#: (``dockerfiles/``) and the deploy/destroy orchestration (``cli/stacks/``).
-DEPLOYED_PREFIXES: tuple[str, ...] = ("gco/", "lambda/", "dockerfiles/", "cli/stacks/")
+#: (``service_images/``) and the deploy/destroy orchestration (``cli/stacks/``).
+DEPLOYED_PREFIXES: tuple[str, ...] = ("gco/", "lambda/", "service_images/", "cli/stacks/")
 
 #: Single files that change what a deployment synthesizes or runs: the CDK
 #: entry point and context, the Python runtime graph, and the root npm graph

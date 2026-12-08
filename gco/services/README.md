@@ -85,7 +85,7 @@ The `api_routes/` package splits the manifest and inference applications into fo
 
 ## How Services Are Deployed
 
-1. CDK builds the six service images from `dockerfiles/` and publishes them to ECR.
+1. CDK builds the six service images from `service_images/` and publishes them to ECR.
 2. The kubectl-applier Lambda applies manifests from `lambda/kubectl-applier-simple/manifests/`.
 3. Deployment-time placeholders bind project-specific image URIs, resources, identities, and endpoints.
 4. Long-running services run in `gco-system`; workload resources are confined to their documented namespaces.

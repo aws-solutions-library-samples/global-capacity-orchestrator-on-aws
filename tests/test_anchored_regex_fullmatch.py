@@ -13,7 +13,7 @@ path that carries one trailing newline, and the value goes on into an argv, a
 URL or an API call. ``fullmatch`` refuses it, with or without the anchors.
 
 The guard parses the Python under ``gco/``, ``cli/``, ``gco_mcp/``,
-``scripts/``, ``.github/scripts/`` and ``dockerfiles/`` with :mod:`ast` and
+``scripts/``, ``.github/scripts/`` and ``service_images/`` with :mod:`ast` and
 fails on each ``.match(`` call whose pattern starts with ``^`` and ends with a
 ``$`` that no backslash escapes. It finds the pattern when it is:
 
@@ -53,7 +53,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _RE_MATCH = "re." + "match"
 
 #: The trees the guard parses.
-SCANNED_ROOTS = ("gco", "cli", "gco_mcp", "scripts", ".github/scripts", "dockerfiles")
+SCANNED_ROOTS = ("gco", "cli", "gco_mcp", "scripts", ".github/scripts", "service_images")
 
 #: Directories skipped wherever they occur. Any ``*-build`` directory is
 #: skipped too: those hold vendored Lambda dependencies, not our code.
@@ -124,12 +124,12 @@ ALLOWED_MATCH_SITES: dict[tuple[str, str, str], str] = {
         "TRAILER_RE",
     ): "parses the trailer group of one line from str.splitlines(), which holds no newline",
     (
-        "dockerfiles/build_scratch_rootfs.py",
+        "service_images/build_scratch_rootfs.py",
         "resolve_closure",
         "_LDD_RESOLVED",
     ): "parses one line of ldd output from str.splitlines(), which holds no newline",
     (
-        "dockerfiles/build_scratch_rootfs.py",
+        "service_images/build_scratch_rootfs.py",
         "resolve_closure",
         "_LDD_DIRECT",
     ): "parses one line of ldd output from str.splitlines(), which holds no newline",

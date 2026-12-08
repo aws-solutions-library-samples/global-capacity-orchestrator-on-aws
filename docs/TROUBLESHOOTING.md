@@ -374,7 +374,7 @@ CDK's asset hash ignores file modes, so an owner-only zip would also stay in the
 **Solution**: From the repository root, make the deployable sources readable and deploy again:
 
 ```bash
-chmod -R a+rX lambda gco dockerfiles pyproject.toml requirements-lock.txt
+chmod -R a+rX lambda gco service_images pyproject.toml requirements-lock.txt
 ```
 
 Cloning under `umask 022` avoids it.

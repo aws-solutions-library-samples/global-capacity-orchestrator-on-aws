@@ -213,8 +213,8 @@ class TestSourceFingerprint:
                 "gco/.mypy_cache/meta.json": b"",
                 "gco/.pytest_cache/v/lastfailed": b"",
                 "gco/models.py": b"",
-                "dockerfiles/build_scratch_rootfs.py": b"",
-                "dockerfiles/unrelated.py": b"",
+                "service_images/build_scratch_rootfs.py": b"",
+                "service_images/unrelated.py": b"",
                 "README.md": b"",
                 "tests/test_x.py": b"",
             },
@@ -228,7 +228,7 @@ class TestSourceFingerprint:
             "cli/dashboard/app.py",
             "cli/main.py",
             "gco/models.py",
-            "dockerfiles/build_scratch_rootfs.py",
+            "service_images/build_scratch_rootfs.py",
         ]
 
     def test_changes_with_any_input_byte_or_path(self, tmp_path: Path) -> None:

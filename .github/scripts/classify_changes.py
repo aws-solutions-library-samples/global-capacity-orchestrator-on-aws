@@ -89,7 +89,7 @@ MANIFEST_NAMES = frozenset(
 #: .dockerignore entry the image builds use.
 IMAGE_TREES = (
     "cli/",
-    "dockerfiles/",
+    "service_images/",
     "gco/",
     "gco_mcp/",
     "lambda/helm-installer/",

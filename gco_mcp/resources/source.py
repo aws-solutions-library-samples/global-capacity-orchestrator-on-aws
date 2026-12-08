@@ -12,7 +12,7 @@ _SOURCE_DIRS = {
     "gco_mcp": PROJECT_ROOT / "gco_mcp",
     "scripts": PROJECT_ROOT / "scripts",
     "demo": PROJECT_ROOT / "demo",
-    "dockerfiles": PROJECT_ROOT / "dockerfiles",
+    "service_images": PROJECT_ROOT / "service_images",
 }
 _SKIP_DIRS = {
     "__pycache__",

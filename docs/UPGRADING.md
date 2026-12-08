@@ -303,7 +303,7 @@ Every step reports what it did, and the command tells you where it stopped.
 - **At the source check, before the teardown** (`N deployable path(s) in the
   checkout are not readable by every user`): the checkout and local install are
   on the new release and no stack has changed. Make the named sources
-  readable — `chmod -R a+rX lambda gco dockerfiles pyproject.toml
+  readable — `chmod -R a+rX lambda gco service_images pyproject.toml
   requirements-lock.txt` from the repository root; see
   [TROUBLESHOOTING.md → Deploy Refuses Owner-Only Sources](TROUBLESHOOTING.md#deploy-refuses-owner-only-sources-restrictive-umask)
   — then `gco upgrade --skip-checkout`.

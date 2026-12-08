@@ -1020,7 +1020,7 @@ def test_urls_generated_trees_and_unscanned_files_are_not_image_pins(checkout: P
     _write(checkout, "notes.json", other)
     (checkout / "docs/binary.md").write_bytes(b"\xff\xfe")
     assert rows(checkout, pins.check_image_digests) == []
-    _write(checkout, "dockerfiles/Dockerfile.api", f"FROM {other}\n")
+    _write(checkout, "service_images/Dockerfile.api", f"FROM {other}\n")
     assert len(rows(checkout, pins.check_image_digests)) == 1
 
 

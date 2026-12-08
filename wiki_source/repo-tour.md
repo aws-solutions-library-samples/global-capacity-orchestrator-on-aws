@@ -15,7 +15,7 @@ door to open. Descriptions below are the packages' own words, condensed.
   — AWS Lambda functions powering the infrastructure layer: cluster
   operations, API routing, security, and cross-region coordination. Deployed
   by the CDK stacks.
-- [`dockerfiles/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/dockerfiles/README.md)
+- [`service_images/`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/service_images/README.md)
   — `Dockerfile.service`, the one Dockerfile behind all six Kubernetes
   service images: a shared builder stage, a shared distroless `runtime` stage
   built on a scratch root filesystem, and one final stage per service. The

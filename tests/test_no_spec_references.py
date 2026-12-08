@@ -1,6 +1,6 @@
 """Guardrail that fails if internal planning-document references leak into
 shipped content. Walks every shipped tree (`gco_mcp/`, `cli/`, `gco/`,
-`lambda/`, `tests/`, `dockerfiles/`, `examples/`, `docs/`, `scripts/`, `wiki_source/`,
+`lambda/`, `tests/`, `service_images/`, `examples/`, `docs/`, `scripts/`, `wiki_source/`,
 `diagrams/`, `demo/`, `images/`, `.github/`) plus every regular file at the
 repository root (`README.md`, `zensical.toml`, `pyproject.toml`, `cdk.json`,
 `app.py`, `Dockerfile.dev`, …) and fails if any internal planning-document
@@ -27,7 +27,7 @@ task number, or by the prose that typically introduces them — readers who do
 not have those documents get dangling references.
 
 This test walks every shipped top-level directory (``gco_mcp/``, ``cli/``,
-``gco/``, ``lambda/``, ``tests/``, ``dockerfiles/``, ``examples/``, ``docs/``,
+``gco/``, ``lambda/``, ``tests/``, ``service_images/``, ``examples/``, ``docs/``,
 ``scripts/``, ``wiki_source/``, ``diagrams/``, ``demo/``, ``images/``, ``.github/``) plus
 every regular file at the repository root (``README.md``, ``zensical.toml``,
 ``pyproject.toml``, ``cdk.json``, ``app.py``, ``Dockerfile.dev``, …) and fails
@@ -64,7 +64,7 @@ SCANNED_DIRS = (
     "gco",
     "lambda",
     "tests",
-    "dockerfiles",
+    "service_images",
     "examples",
     "docs",
     "scripts",

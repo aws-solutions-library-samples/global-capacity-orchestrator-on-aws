@@ -371,14 +371,14 @@ def test_other_tags_report_their_line_and_leave_out_allowed_images() -> None:
         (".github/workflows/x.yml", set(PINS)),
         ("diagrams/code_diagrams/x.html", set(PINS)),
         ("Dockerfile.dev", set(PINS)),
-        ("dockerfiles/Dockerfile.health-monitor", set(PINS)),
+        ("service_images/Dockerfile.health-monitor", set(PINS)),
         ("lambda/helm-installer/Dockerfile", set(PINS)),
         ("demo/deploy.cast", set(PINS)),
         ("docs/UPGRADING.md", set(PINS)),
         ("gco/stacks/default_images.json", set(PINS)),
         ("docs/INFERENCE.md", set()),
         ("examples/inference-vllm.yaml", set()),
-        ("dockerfiles/README.md", set()),
+        ("service_images/README.md", set()),
     ],
 )
 def test_allowed_images_by_path(path: str, allowed: set[str]) -> None:

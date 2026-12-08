@@ -699,7 +699,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: cost-monitor
           build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
@@ -768,7 +768,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: health-monitor
           build-args: SERVICE=health-monitor
           tags: health-monitor:ci
@@ -872,7 +872,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: manifest-processor
           build-args: SERVICE=manifest-processor
           tags: manifest-processor:ci
@@ -959,7 +959,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: inference-monitor
           build-args: SERVICE=inference-monitor
           tags: inference-monitor:ci
@@ -1035,7 +1035,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: inference-proxy
           build-args: SERVICE=inference-proxy
           tags: inference-proxy:ci
@@ -1118,7 +1118,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: queue-processor
           build-args: SERVICE=queue-processor
           tags: queue-processor:ci
@@ -1888,7 +1888,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: health-monitor
           build-args: SERVICE=health-monitor
           tags: health-monitor:ci
@@ -1899,7 +1899,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: cost-monitor
           build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci
@@ -1910,7 +1910,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: manifest-processor
           build-args: SERVICE=manifest-processor
           tags: manifest-processor:ci
@@ -1921,7 +1921,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: inference-monitor
           build-args: SERVICE=inference-monitor
           tags: inference-monitor:ci
@@ -1932,7 +1932,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: inference-proxy
           build-args: SERVICE=inference-proxy
           tags: inference-proxy:ci
@@ -1946,7 +1946,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: queue-processor
           build-args: SERVICE=queue-processor
           tags: queue-processor:ci
@@ -4157,7 +4157,7 @@ jobs:
         uses: ./.github/actions/build-image-with-retry
         with:
           context: .
-          file: dockerfiles/Dockerfile.service
+          file: service_images/Dockerfile.service
           target: cost-monitor
           build-args: SERVICE=cost-monitor
           tags: cost-monitor:ci

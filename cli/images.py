@@ -94,7 +94,7 @@ _TAG_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.\-]{0,127}$")
 
 # First-party images that GCO builds and ships itself, as opposed to the user
 # images pushed through ``build``/``push``. Each name is the ``gco/<name>`` ECR
-# repository suffix and the stage of ``dockerfiles/Dockerfile.service`` that
+# repository suffix and the stage of ``service_images/Dockerfile.service`` that
 # produces the image, and the names are *discovered* from that Dockerfile's
 # stages rather than typed out: the previous hand-kept list had already
 # drifted (it was missing cost-monitor), so the stages are the single source

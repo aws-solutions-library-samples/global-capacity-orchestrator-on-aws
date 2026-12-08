@@ -440,7 +440,7 @@ rebuild that pulls the latest fixes. The dependency scan flags an epoch older
 than 45 days; Trivy's container scan is the backstop.
 
 - `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev`, `Dockerfile.dashboard`
-  and `dockerfiles/Dockerfile.service`, whose one builder stage serves all six
+  and `service_images/Dockerfile.service`, whose one builder stage serves all six
   service images.
 - `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`
   and `lambda/tls-certificate-manager/Dockerfile`.
@@ -918,7 +918,7 @@ Python line + branch coverage has an enforced floor of **exact 100%**
 
 Coverage is measured from the repository root (`source = ["."]`), so every
 authored Python file counts — application packages, Lambda handlers, the CDK
-entry point, repo tooling under `scripts/`, `diagrams/`, `dockerfiles/` and
+entry point, repo tooling under `scripts/`, `diagrams/`, `service_images/` and
 `.github/`, and the client examples under `docs/`. Measuring the root rather
 than a hand-kept package list means a new directory is covered by default
 instead of silently escaping the floor. `include_namespace_packages = true` is

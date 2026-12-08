@@ -4,7 +4,7 @@
 image list, the regional stack's asset-hash excludes, the CI container-scan
 matrix) that could — and did — drift: the CLI's copy was missing cost-monitor
 entirely. Every service image is now a ``FROM runtime AS <service>`` stage of
-``dockerfiles/Dockerfile.service``, built with ``--target <service>`` and
+``service_images/Dockerfile.service``, built with ``--target <service>`` and
 ``--build-arg SERVICE=<service>``. These tests pin both halves of that
 arrangement.
 
@@ -89,8 +89,8 @@ def _write(path: Path, text: str = "FROM scratch\n") -> Path:
 def tree(tmp_path: Path) -> Path:
     """A synthetic repository with one of every discoverable shape."""
     _write(tmp_path / SERVICE_DOCKERFILE, _SERVICE_DOCKERFILE_TEXT)
-    _write(tmp_path / "dockerfiles" / "README.md", "# not a Dockerfile\n")
-    _write(tmp_path / "dockerfiles" / "build_scratch_rootfs.py", "")
+    _write(tmp_path / "service_images" / "README.md", "# not a Dockerfile\n")
+    _write(tmp_path / "service_images" / "build_scratch_rootfs.py", "")
     _write(tmp_path / "lambda" / "some-lambda" / "Dockerfile")
     _write(tmp_path / "lambda" / "some-lambda-build" / "Dockerfile")
     _write(tmp_path / "lambda" / "zip-packaged-lambda" / "handler.py", "")
@@ -131,27 +131,27 @@ class TestDiscovery:
 
     def test_a_tree_without_the_service_dockerfile_has_no_services(self, tmp_path: Path) -> None:
         assert discover_services(tmp_path) == []
-        _write(tmp_path / "dockerfiles" / "README.md", "# no Dockerfile yet\n")
+        _write(tmp_path / "service_images" / "README.md", "# no Dockerfile yet\n")
         assert discover_services(tmp_path) == []
 
     @pytest.mark.parametrize(
         "name", ["Dockerfile.health-monitor", "Dockerfile.service.bak", "Dockerfile"]
     )
-    def test_a_dockerfile_of_its_own_in_dockerfiles_fails_loudly(
+    def test_a_dockerfile_of_its_own_in_service_images_fails_loudly(
         self, tree: Path, name: str
     ) -> None:
         """A service added the old way (or a stray backup) must not go unbuilt and unscanned."""
-        _write(tree / "dockerfiles" / name)
+        _write(tree / "service_images" / name)
         with pytest.raises(ValueError, match=r"holds a single Dockerfile, Dockerfile\.service"):
             discover_services(tree)
 
     def test_the_guard_also_fires_without_a_service_dockerfile(self, tmp_path: Path) -> None:
-        _write(tmp_path / "dockerfiles" / "Dockerfile.health-monitor")
+        _write(tmp_path / "service_images" / "Dockerfile.health-monitor")
         with pytest.raises(ValueError, match=r"Add a service as a stage of it"):
             discover_services(tmp_path)
 
     def test_a_directory_named_like_a_dockerfile_is_not_a_stray_file(self, tree: Path) -> None:
-        (tree / "dockerfiles" / "Dockerfile.d").mkdir()
+        (tree / "service_images" / "Dockerfile.d").mkdir()
         assert discover_services(tree) == ["alpha-service", "zeta-service"]
 
     @pytest.mark.parametrize("name", ["trailing-", "double--hyphen", "x" * 64, "Upper"])
@@ -256,7 +256,7 @@ class TestShippedRepository:
 
     def test_the_service_dockerfile_is_the_only_one_in_its_directory(self) -> None:
         assert (REPO_ROOT / SERVICE_DOCKERFILE).is_file()
-        assert sorted(p.name for p in (REPO_ROOT / "dockerfiles").glob("Dockerfile*")) == [
+        assert sorted(p.name for p in (REPO_ROOT / "service_images").glob("Dockerfile*")) == [
             "Dockerfile.service"
         ]
 

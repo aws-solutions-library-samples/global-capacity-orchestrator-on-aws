@@ -5,9 +5,9 @@
 # checkout, publishes its port on 127.0.0.1 only, and mounts ~/.aws and the
 # checkout (for cdk.json and examples/) read-only. See docs/DASHBOARD.md.
 #
-# The same two-stage distroless build as the service images in dockerfiles/:
+# The same two-stage distroless build as the service images in service_images/:
 # the pinned python slim builder installs the locked dependency set and
-# applies Debian security patches, then dockerfiles/build_scratch_rootfs.py
+# applies Debian security patches, then service_images/build_scratch_rootfs.py
 # stages a minimal root filesystem (interpreter, site-packages, the gco and
 # cli trees, the exact ELF closure, CA trust, zoneinfo, dpkg scanner metadata)
 # that the FROM scratch runtime stage copies wholesale. The image contains no
@@ -63,7 +63,7 @@ RUN python -m compileall -q ./gco ./cli
 # Assemble the minimal runtime rootfs under /rootfs with both trees. Fails the
 # build on any unresolved shared library, unattributed file or missing trust
 # anchor, and writes the runtime smoke manifest next to runtime_smoke.py.
-COPY dockerfiles/build_scratch_rootfs.py dockerfiles/runtime_smoke.py /opt/build/
+COPY service_images/build_scratch_rootfs.py service_images/runtime_smoke.py /opt/build/
 RUN python /opt/build/build_scratch_rootfs.py /app/gco /app/cli
 
 # ---------------------------------------------------------------------------

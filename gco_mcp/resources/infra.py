@@ -3,7 +3,9 @@
 from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-safe)
 from ..server import mcp
 
-DOCKERFILES_DIR = PROJECT_ROOT / "dockerfiles"
+# The files behind infra://gco/dockerfiles/<name>. The URI keeps its name from
+# when the directory was dockerfiles/, so existing references keep resolving.
+DOCKERFILES_DIR = PROJECT_ROOT / "service_images"
 HELM_CHARTS_FILE = PROJECT_ROOT / "lambda" / "helm-installer" / "charts.yaml"
 
 
@@ -14,7 +16,7 @@ def infra_index() -> str:
     lines.append("## Dockerfiles")
     readme = DOCKERFILES_DIR / "README.md"
     if readme.is_file():
-        lines.append("- `infra://gco/dockerfiles/README.md` — Dockerfiles overview")
+        lines.append("- `infra://gco/dockerfiles/README.md` — service images overview")
     for f in sorted(DOCKERFILES_DIR.iterdir()):
         if f.is_file() and not f.name.startswith(".") and f.name != "README.md":
             lines.append(f"- `infra://gco/dockerfiles/{f.name}`")

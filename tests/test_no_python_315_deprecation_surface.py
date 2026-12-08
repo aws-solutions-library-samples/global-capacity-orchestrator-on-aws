@@ -1,6 +1,6 @@
 """Guardrail test that fails if Python 3.15 deprecation surface appears in the
 codebase. Walks the production tree (`gco_mcp/`, `cli/`, `gco/`, `lambda/`,
-`tests/`, `dockerfiles/`, project README) and fails if any pattern Python 3.15
+`tests/`, `service_images/`, project README) and fails if any pattern Python 3.15
 soft-deprecates re-appears: `collections.abc.ByteString`, `typing.ByteString` /
 `no_type_check_decorator`, `cProfile` import, `glob.glob0` / `glob1`,
 `platform.java_ver`, `load_module` / `find_module` / `zipimporter`,
@@ -52,7 +52,7 @@ SCANNED_DIRS = (
     "gco",
     "lambda",
     "tests",
-    "dockerfiles",
+    "service_images",
 )
 
 # Standalone files outside the SCANNED_DIRS that should also be checked.

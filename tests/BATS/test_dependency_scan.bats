@@ -3922,7 +3922,7 @@ EOF
 # ── extract_security_epochs ─────────────────────────────────────────────────
 
 @test "extract_security_epochs: reads APT_SECURITY_EPOCH from the service Dockerfile" {
-    run extract_security_epochs "dockerfiles/Dockerfile.service"
+    run extract_security_epochs "service_images/Dockerfile.service"
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^APT_SECURITY_EPOCH\|[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
 }

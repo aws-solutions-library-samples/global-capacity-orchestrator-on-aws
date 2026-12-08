@@ -27,7 +27,7 @@ Every mixin derives from `RegionalStackBase` in `base.py`, which is an `aws_cdk.
 | `helm_installer.py` | `HelmInstallerMixin`: the Helm installer Lambda, the convergence state machine, and the Helm teardown that runs when the stack is deleted |
 | `helm_values.py` | `HelmValuesMixin`: which Helm charts are enabled, the Volcano image mirror, and the deploy-time values for MLflow, OpenCost and kube-prometheus-stack, with their TLS sidecars |
 | `hpc.py` | `HpcMixin`: the optional AWS PCS and SageMaker HyperPod clusters |
-| `images.py` | `ServiceImagesMixin`: one Docker image asset per platform service, built from `dockerfiles/Dockerfile.service`, the image URI outputs, and, in a Region the global stack's ECR replication rule copies to, the repository creation template that gives the copies the image lifecycle policy |
+| `images.py` | `ServiceImagesMixin`: one Docker image asset per platform service, built from `service_images/Dockerfile.service`, the image URI outputs, and, in a Region the global stack's ECR replication rule copies to, the repository creation template that gives the copies the image lifecycle policy |
 | `manifests.py` | `KubernetesManifestsMixin`: the kubectl-applier Lambda, the `{{PLACEHOLDER}}` replacements of the applier manifests, and `HelmInstallCharts`, the custom resource that starts the convergence |
 | `mcp_role.py` | `McpRoleMixin`: the role the MCP server runs as (`GCO_MCP_ROLE_ARN`), its EKS access entry, and its ARN output |
 | `monitoring.py` | `MonitoringMixin`: the CloudWatch Transaction Search custom resource and the daily CloudFormation drift detection |

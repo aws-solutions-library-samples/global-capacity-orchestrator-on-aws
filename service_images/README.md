@@ -1,4 +1,4 @@
-# Dockerfiles
+# Service Images
 
 This directory builds the container images for the Kubernetes services deployed to the [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster.
 
@@ -44,7 +44,7 @@ Each service stage is named after its image (the `gco/<name>` ECR repository suf
 Build one service from the repository root by naming its stage twice:
 
 ```bash
-docker build -f dockerfiles/Dockerfile.service \
+docker build -f service_images/Dockerfile.service \
     --target health-monitor --build-arg SERVICE=health-monitor .
 ```
 

@@ -469,7 +469,7 @@ jobs:
       && needs.changes.outputs.code == 'true'
     # The container-scan matrix below is derived from the tree instead of
     # listed by hand, so an image can never ship unscanned because someone
-    # forgot this file: every service stage of `dockerfiles/Dockerfile.service`
+    # forgot this file: every service stage of `service_images/Dockerfile.service`
     # (built with its target and SERVICE build arg), every container Lambda
     # (`lambda/<name>/Dockerfile`), and every root `Dockerfile.<name>`. That
     # last family is the contributor dev container —

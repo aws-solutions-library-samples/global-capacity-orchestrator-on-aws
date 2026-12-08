@@ -165,7 +165,7 @@ diagrams = [
 # OpenTelemetry roots gco/services/tracing.py imports (protobuf included; see
 # the base dependencies). Tracing imports them only when it is enabled, so
 # the image smoke runs with --tracing to import them at build time
-# (dockerfiles/runtime_smoke.py). The inference-monitor and queue-processor
+# (service_images/runtime_smoke.py). The inference-monitor and queue-processor
 # images do not trace and ship none of it.
 image-health-monitor = [
     "boto3",
@@ -394,7 +394,7 @@ line-length = 100
 target-version = "py314"
 # CI runs ``ruff check .`` / ``ruff format --check .`` from the repository
 # root, so every Python file we author is linted (app.py, .github/, diagrams/,
-# dockerfiles/, docs/client-examples/, lambda/, scripts/, ...). Generated and
+# service_images/, docs/client-examples/, lambda/, scripts/, ...). Generated and
 # vendored trees are excluded here, in one place, rather than by hand-listing
 # source directories in the workflow.
 exclude = [
@@ -662,7 +662,7 @@ filterwarnings = [
 [tool.coverage.run]
 # Every Python file we author is measured — application packages (gco/, cli/,
 # gco_mcp/), the CDK entry point (app.py), Lambda handlers (lambda/), repo
-# tooling (scripts/, diagrams/, dockerfiles/, .github/) and the client
+# tooling (scripts/, diagrams/, service_images/, .github/) and the client
 # examples under docs/. Measuring the repository root (rather than a hand-kept
 # package list) means a new directory is covered by default instead of
 # silently escaping the 100% floor; anything that must not count is spelled
@@ -709,7 +709,7 @@ omit = [
 
 [tool.coverage.report]
 precision = 2
-# Lambda handlers (lambda/*/), .github/scripts/, dockerfiles/ and
+# Lambda handlers (lambda/*/), .github/scripts/, service_images/ and
 # docs/client-examples/ have no __init__.py. Without this, coverage's
 # unexecuted-file scan stops at any directory that is not a regular package,
 # so a handler no test imports would be invisible and 0% would read as 100%.

@@ -47,7 +47,7 @@ exclude-queries:
   # Generic Secret - False positive on Secrets Manager ARN patterns in IAM policies
   - a88baa34-e2ad-44ea-ad6f-8cac87bc7c71  # Passwords And Secrets - Generic Secret
   # Missing User Instruction reads only the last stage's own instructions.
-  # Every service stage of dockerfiles/Dockerfile.service runs as the USER 1000:1000 (gco)
+  # Every service stage of service_images/Dockerfile.service runs as the USER 1000:1000 (gco)
   # its shared runtime stage sets; Dockerfile.dev runs as the invoking host
   # user by design (its checkov:skip=CKV_DOCKER_3 says why); the container
   # Lambdas set USER 1000:1000, and Lambda runs them as a non-root user anyway.

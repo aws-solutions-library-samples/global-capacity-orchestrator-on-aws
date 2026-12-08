@@ -2651,7 +2651,7 @@ echo ""
 echo "=== Checking base-image security epochs ==="
 
 EPOCH_RESULTS="$(mktemp)"
-EPOCH_FILES=(dockerfiles/Dockerfile.* Dockerfile.dev Dockerfile.dashboard lambda/helm-installer/Dockerfile lambda/tls-certificate-manager/Dockerfile)
+EPOCH_FILES=(service_images/Dockerfile.* Dockerfile.dev Dockerfile.dashboard lambda/helm-installer/Dockerfile lambda/tls-certificate-manager/Dockerfile)
 for df in "${EPOCH_FILES[@]}"; do
   [ -f "$df" ] || continue
   extract_security_epochs "$df" | while IFS='|' read -r epoch_arg epoch_date; do

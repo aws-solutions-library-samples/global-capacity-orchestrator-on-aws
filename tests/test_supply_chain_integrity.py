@@ -1373,7 +1373,7 @@ def test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts() ->
     assert "helm " not in tls
 
     build = by_name["Build cost-monitor image"]
-    assert build["with"]["file"] == "dockerfiles/Dockerfile.service"
+    assert build["with"]["file"] == "service_images/Dockerfile.service"
     assert build["with"]["target"] == "cost-monitor"
     assert build["with"]["build-args"] == "SERVICE=cost-monitor"
     assert build["with"]["tags"] == "cost-monitor:ci"
@@ -3091,7 +3091,7 @@ _KICS_LISTING_STEP = "List every tracked Dockerfile for KICS"
 _TRACKED_DOCKERFILES = {
     "Dockerfile.dashboard",
     "Dockerfile.dev",
-    "dockerfiles/Dockerfile.service",
+    "service_images/Dockerfile.service",
     "lambda/helm-installer/Dockerfile",
     "lambda/tls-certificate-manager/Dockerfile",
 }
@@ -3164,7 +3164,7 @@ def test_kics_reads_every_tracked_dockerfile_by_its_name() -> None:
     renamed copies of the rest."""
     assert all(_kics_reads_as_a_dockerfile(name) for name in _TRACKED_DOCKERFILES)
     assert _kics_reads_as_a_dockerfile("images/app.dockerfile")
-    assert not _kics_reads_as_a_dockerfile("dockerfiles/README.md")
+    assert not _kics_reads_as_a_dockerfile("service_images/README.md")
     assert not _kics_reads_as_a_dockerfile(".dockerignore")
 
 
@@ -3194,7 +3194,7 @@ def test_the_kics_listing_selects_every_tracked_dockerfile() -> None:
 def test_the_kics_listing_passes_each_tracked_dockerfile_to_the_scan(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
     tracked = sorted({*_TRACKED_DOCKERFILES, "odd dir/Dockerfile.with space"})
-    others = ["dockerfiles/README.md", "docs/dockerfile.md", ".dockerignore"]
+    others = ["service_images/README.md", "docs/dockerfile.md", ".dockerignore"]
     # The build directory's copy stays untracked, as build-lambda-package leaves it.
     _git_checkout(checkout, [*tracked, *others], ["lambda/helm-installer-build/Dockerfile"])
 

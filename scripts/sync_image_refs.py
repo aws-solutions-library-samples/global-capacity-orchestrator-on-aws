@@ -112,7 +112,7 @@ OTHER_TAGS: tuple[Allowed, ...] = (
         frozenset({"python"}),
     ),
     Allowed(
-        "dockerfiles/**",
+        "service_images/**",
         "The service images' README and rootfs builder name their Python base by the "
         "tag pattern X.Y.Z-slim; Dependabot moves the Dockerfile's FROM line.",
         frozenset({"python"}),

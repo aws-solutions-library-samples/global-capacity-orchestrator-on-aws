@@ -56,7 +56,7 @@ CONTAINER_PORT = DEFAULT_PORT
 SOURCE_LABEL = "io.gco.dashboard.source"
 #: Label every dashboard container carries.
 CONTAINER_LABEL = "io.gco.dashboard"
-#: The runtime user's home in the image (``dockerfiles/build_scratch_rootfs.py``).
+#: The runtime user's home in the image (``service_images/build_scratch_rootfs.py``).
 CONTAINER_HOME = "/home/gco"
 #: Where the checkout is mounted, and the server's working directory.
 CONTAINER_WORKSPACE = "/workspace"
@@ -72,8 +72,8 @@ BUILD_INPUTS = (
     "requirements-lock.txt",
     "cli",
     "gco",
-    "dockerfiles/build_scratch_rootfs.py",
-    "dockerfiles/runtime_smoke.py",
+    "service_images/build_scratch_rootfs.py",
+    "service_images/runtime_smoke.py",
 )
 _SKIPPED_PARTS = frozenset({"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"})
 

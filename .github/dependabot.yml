@@ -27,7 +27,7 @@
 # once arrived as #287/#284), and tests/test_python_base_image_consistency.py
 # wants one python tag across the root images (Dockerfile.dev,
 # Dockerfile.dashboard) and the service Dockerfile (a bump used to arrive as
-# one PR for "/" and another for "/dockerfiles"). Split across PRs, neither
+# one PR for "/" and another for "/service_images"). Split across PRs, neither
 # half can pass CI, which is why each ecosystem sits whole inside one group.
 #
 # The trade-off is that one bad update holds back the batch. Hold it back with
@@ -143,7 +143,7 @@ updates:
       - "dependencies"
       - "live-validation-required"
 
-  # Base images: the service images (dockerfiles/Dockerfile.service, one
+  # Base images: the service images (service_images/Dockerfile.service, one
   # builder stage for all six), the dev container and the dashboard
   # (Dockerfile.dev and Dockerfile.dashboard at the repository root), and both
   # Lambda container images.
@@ -160,7 +160,7 @@ updates:
   - package-ecosystem: "docker"
     directories:
       - "/"
-      - "/dockerfiles"
+      - "/service_images"
       - "/lambda/helm-installer"
       - "/lambda/tls-certificate-manager"
     multi-ecosystem-group: "runtime"

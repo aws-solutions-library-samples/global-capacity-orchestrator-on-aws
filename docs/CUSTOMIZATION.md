@@ -1444,8 +1444,8 @@ spec:
 ### 2. Add Image to CDK Stack
 
 Add the build recipe as a `FROM runtime AS my-service` stage of
-`dockerfiles/Dockerfile.service`, with a matching `image-my-service` dependency
-group in `pyproject.toml` (see [`dockerfiles/README.md`](../dockerfiles/README.md)).
+`service_images/Dockerfile.service`, with a matching `image-my-service` dependency
+group in `pyproject.toml` (see [`service_images/README.md`](../service_images/README.md)).
 The stages are the catalog, so `gco/service_images.py` discovers it and the CI
 container-scan matrix picks it up with no list to edit. Then build the image in
 `gco/stacks/regional/images.py`, declare `my_service_image` with the other images on
@@ -1454,7 +1454,7 @@ container-scan matrix picks it up with no list to edit. Then build the image in
 
 ```python
 # In _create_container_images (images.py). The helper builds the my-service stage
-# of dockerfiles/Dockerfile.service (--target my-service --build-arg
+# of service_images/Dockerfile.service (--target my-service --build-arg
 # SERVICE=my-service) from the repository root, and excludes the inputs no
 # service image copies so an unrelated edit does not churn its asset hash.
 self.my_service_image = self._service_image_asset("MyServiceImage", "my-service")
