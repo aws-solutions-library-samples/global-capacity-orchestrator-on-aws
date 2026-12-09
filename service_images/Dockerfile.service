@@ -59,7 +59,7 @@ RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
 # layers stay one cache entry for all six images.
 #
 # pip flags + bash retry loop guard against transient PyPI/CDN drops
-# (see Dockerfile.dev for the rationale; same pattern across every
+# (see Dockerfile.cli for the rationale; same pattern across every
 # image build in the repo).
 COPY pyproject.toml requirements-lock.txt ./
 ARG SERVICE

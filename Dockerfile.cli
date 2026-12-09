@@ -11,10 +11,10 @@
 # performs work out of the box on Apple Silicon (arm64) as well as x86_64.
 #
 # Build:
-#   docker build -f Dockerfile.dev -t gco-dev .
+#   docker build -f Dockerfile.cli -t gco-dev .
 #
 # To cross-build, pass --platform explicitly:
-#   docker build --platform linux/amd64 -f Dockerfile.dev -t gco-dev .
+#   docker build --platform linux/amd64 -f Dockerfile.cli -t gco-dev .
 #
 # Run (interactive):
 #   docker run -it --rm \
@@ -54,7 +54,7 @@
 #   container on a trusted host and avoid mounting the socket when running
 #   untrusted code.
 #
-#   Host compatibility (scripts/setup-dev-alias.sh finds and checks the
+#   Host compatibility (scripts/install-cli-container.sh finds and checks the
 #   socket for you; these are the paths it tries). A bind-mount source is a
 #   path as the daemon sees it, inside the VM for a VM-based runtime:
 #     - Linux Docker, Docker Desktop, Colima and OrbStack:
@@ -163,7 +163,7 @@ RUN case "${TARGETARCH}" in \
 # Dependency-scan can flag drift cleanly.
 #
 # Bump in lockstep with the deps-scan report; the value flows through
-# as ``NPM_VERSION`` in the Dockerfile.dev pins section.
+# as ``NPM_VERSION`` in the Dockerfile.cli pins section.
 ARG NPM_VERSION=12.2.3
 RUN npm install -g "npm@${NPM_VERSION}" \
     && npm --version
@@ -351,7 +351,7 @@ RUN case "${TARGETARCH}" in \
 # `gco autopilot` installs on first use. Every image-baked npm global above
 # (npm itself, the CDK CLI) was already installed under /usr/local before this
 # line, so those stay in the image; this prefix only affects `npm install -g`
-# at runtime. The setup-dev-alias.sh `gco` function mounts a named volume
+# at runtime. The install-cli-container.sh `gco` function mounts a named volume
 # here, so every Autopilot engine install survives the `--rm` container
 # lifecycle instead of re-downloading on every launch. OpenCode's session
 # database lives under /root/.local/share/opencode; the same function mounts a
@@ -362,7 +362,7 @@ RUN mkdir -p /root/.npm-global/bin /root/.local/share/opencode
 
 # Marks the CLI as running inside this image. Toolchain pin errors (the npm
 # the inference streaming Lambda packages with, for example) then tell the
-# user to rebuild the image with scripts/setup-dev-alias.sh instead of
+# user to rebuild the image with scripts/install-cli-container.sh instead of
 # installing the tool on the host, which never reaches the container. Images
 # built before this marker are recognized by the NPM_CONFIG_PREFIX above;
 # cli/stacks/asset_builds.py reads both, and tests/test_stacks_extended.py pins them here.

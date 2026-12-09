@@ -667,7 +667,7 @@ def test_rebuild_dev_image_skips_without_dockerfile(tmp_path: Path) -> None:
 
 
 def test_rebuild_dev_image_builds_with_the_runtime(tmp_path: Path) -> None:
-    (tmp_path / "Dockerfile.dev").write_text("FROM scratch\n")
+    (tmp_path / "Dockerfile.cli").write_text("FROM scratch\n")
     with patch.object(engine, "_run", return_value=_completed(0)) as run:
         report = engine.rebuild_dev_image(tmp_path, runtime="finch", image="gco-dev")
     assert report == {"status": "ok", "image": "gco-dev", "runtime": "finch"}
@@ -675,7 +675,7 @@ def test_rebuild_dev_image_builds_with_the_runtime(tmp_path: Path) -> None:
         "finch",
         "build",
         "-f",
-        str(tmp_path / "Dockerfile.dev"),
+        str(tmp_path / "Dockerfile.cli"),
         "-t",
         "gco-dev",
         str(tmp_path),
@@ -683,11 +683,22 @@ def test_rebuild_dev_image_builds_with_the_runtime(tmp_path: Path) -> None:
 
 
 def test_rebuild_dev_image_failure_is_a_warning(tmp_path: Path) -> None:
-    (tmp_path / "Dockerfile.dev").write_text("FROM scratch\n")
+    (tmp_path / "Dockerfile.cli").write_text("FROM scratch\n")
     with patch.object(engine, "_run", return_value=_completed(1, stderr="pull failed")):
         report = engine.rebuild_dev_image(tmp_path, runtime="docker")
     assert report["status"] == "warning"
-    assert "setup-dev-alias.sh" in report["message"] and "pull failed" in report["message"]
+    assert "install-cli-container.sh" in report["message"] and "pull failed" in report["message"]
+
+
+def test_rebuild_dev_image_uses_the_old_names_in_a_release_before_the_rename(
+    tmp_path: Path,
+) -> None:
+    """``--ref`` can move to a release up to v9.7.1, which has only Dockerfile.dev."""
+    (tmp_path / "Dockerfile.dev").write_text("FROM scratch\n")
+    with patch.object(engine, "_run", return_value=_completed(1, stderr="pull failed")) as run:
+        report = engine.rebuild_dev_image(tmp_path, runtime="docker")
+    assert run.call_args.args[0][3] == str(tmp_path / "Dockerfile.dev")
+    assert "'./scripts/setup-dev-alias.sh'" in report["message"]
 
 
 def test_require_container_runtime() -> None:

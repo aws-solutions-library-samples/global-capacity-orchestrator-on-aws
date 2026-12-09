@@ -4,7 +4,7 @@
 *
 
 # Allow the source packages and build config. Every package pyproject.toml's
-# [tool.setuptools.packages.find] includes must be here: Dockerfile.dev runs
+# [tool.setuptools.packages.find] includes must be here: Dockerfile.cli runs
 # `pip install -e .` on this context, and the editable finder it installs maps
 # only the packages present at build time. From v9.5.0 to v9.6.1 gco_mcp/ was
 # missing, so `gco mission` and `gco swarm` in the dev container failed with
@@ -43,7 +43,7 @@ service_images/**/*.pyo
 # gco/stacks/ is intentionally NOT excluded. Earlier versions dropped it
 # from the container build context to keep service images slim and to
 # stabilise the CDK asset fingerprint against CDK-only edits, but that
-# also meant `gco stacks deploy-all` didn't work inside Dockerfile.dev —
+# also meant `gco stacks deploy-all` didn't work inside Dockerfile.cli —
 # which is the canonical place to run CDK commands from. The extra ~20
 # Python files cost negligible image size, and service containers never
 # import anything under gco.stacks at runtime, so the tradeoff is

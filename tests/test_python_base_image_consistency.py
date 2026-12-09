@@ -1,5 +1,5 @@
 """Python base-image pins stay consistent across the service containers and the
-root images (`Dockerfile.dev` and `Dockerfile.dashboard`), all found through
+root images (`Dockerfile.cli` and `Dockerfile.dashboard`), all found through
 the image discovery in `gco/service_images.py`.
 
 The platform's service containers and the root images (the dev image and the
@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _FROM_PYTHON = re.compile(r"^\s*FROM\s+python:(\S+)", re.MULTILINE)
 _PINNED_SLIM = re.compile(r"\d+\.\d+\.\d+-slim")
-_ROOT_IMAGES = {"Dockerfile.dev", "Dockerfile.dashboard"}
+_ROOT_IMAGES = {"Dockerfile.cli", "Dockerfile.dashboard"}
 
 
 def _service_dockerfiles() -> list[Path]:

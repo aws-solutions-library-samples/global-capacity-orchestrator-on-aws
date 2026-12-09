@@ -15,7 +15,7 @@ script itself runs bit-for-bit the way CI runs it.
 Two operating modes:
 
 * Full scan (default) — every surface the workflow checks: Python/npm
-  pins, Docker images, Helm charts, EKS add-ons, Dockerfile.dev ARGs,
+  pins, Docker images, Helm charts, EKS add-ons, Dockerfile.cli ARGs,
   autopilot pins, pre-commit hooks, CI tooling, version consistency,
   suppression expiries, lockfile freshness, and the accelerator-catalog /
   Karpenter NodePool policy. Surfaces that need AWS credentials or tools

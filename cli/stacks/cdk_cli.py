@@ -491,7 +491,7 @@ class CdkCliMixin(AssetBuildsMixin):
                 f"'npm install --global aws-cdk@{minimum or 'latest'}' upgrades the one on PATH"
             )
         return (
-            f"{hint}. In the dev container, run ./scripts/setup-dev-alias.sh on the host "
+            f"{hint}. In the dev container, run ./scripts/install-cli-container.sh on the host "
             "to rebuild the image."
         )
 

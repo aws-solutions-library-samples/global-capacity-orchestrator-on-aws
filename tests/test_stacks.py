@@ -1571,7 +1571,7 @@ class TestCdkCliMismatchHint:
         )
         # A CLI from PATH: the locked one would win once installed.
         assert "'npm install --global aws-cdk@2.1147.0' upgrades the one on PATH" in (result.stderr)
-        assert "./scripts/setup-dev-alias.sh" in result.stderr
+        assert "./scripts/install-cli-container.sh" in result.stderr
         assert version.call_args.args[0] == "/usr/local/bin/cdk"
         assert version.call_args.args[1]["PYTHONPATH"]
 

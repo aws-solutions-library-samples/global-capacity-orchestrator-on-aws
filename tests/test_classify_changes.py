@@ -90,7 +90,7 @@ def test_not_documentation(path: str) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "Dockerfile.dev",
+        "Dockerfile.cli",
         "Dockerfile.dashboard",
         "service_images/Dockerfile.health-monitor",
         "service_images/build_scratch_rootfs.py",
@@ -99,7 +99,7 @@ def test_not_documentation(path: str) -> None:
         "lambda/tls-certificate-manager/handler.py",
         "gco_mcp/server.py",
         ".dockerignore",
-        "Dockerfile.dev.dockerignore",
+        "Dockerfile.cli.dockerignore",
         "requirements-lock.txt",
         "lambda/cross-region-aggregator/requirements.txt",
         "requirements-dev.txt",

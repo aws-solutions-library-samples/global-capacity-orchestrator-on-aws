@@ -1274,8 +1274,8 @@ EOF
 
 # ── extract_dockerfile_pins ──────────────────────────────────────────────────
 
-@test "extract_dockerfile_pins: finds every allowlisted pin in Dockerfile.dev" {
-    run extract_dockerfile_pins "Dockerfile.dev"
+@test "extract_dockerfile_pins: finds every allowlisted pin in Dockerfile.cli" {
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     # Every allowlisted pin should be present.
     [[ "$output" == *"NODE_VERSION|"* ]]
@@ -1294,7 +1294,7 @@ EOF
     # astral-sh/uv tags releases with a bare semver (0.12.1) and the
     # release-asset URL embeds it verbatim. Assert the pin matches so the
     # Dockerfile download URL and the deps-scan compare line up.
-    run extract_dockerfile_pins "Dockerfile.dev"
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     uv_line="$(echo "$output" | grep '^UV_VERSION|')"
     value="${uv_line#UV_VERSION|}"
@@ -1302,7 +1302,7 @@ EOF
 }
 
 @test "extract_dockerfile_pins: emits pipe-delimited NAME|VALUE pairs" {
-    run extract_dockerfile_pins "Dockerfile.dev"
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     # Each line is exactly NAME|VALUE — no stray whitespace, no ARG prefix.
     while IFS= read -r line; do
@@ -1319,7 +1319,7 @@ EOF
     # nodejs.org dist URL and tarball name both use it
     # (node-vX.Y.Z-linux-<arch>.tar.gz). Assert we preserve it so the
     # download URL and the deps-scan compare line up.
-    run extract_dockerfile_pins "Dockerfile.dev"
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     node_line="$(echo "$output" | grep '^NODE_VERSION|')"
     value="${node_line#NODE_VERSION|}"
@@ -1330,7 +1330,7 @@ EOF
     # The Dockerfile pins kubectl with the leading 'v' (matches the
     # dl.k8s.io URL scheme). Assert we preserve it so the upstream
     # query URL builds correctly.
-    run extract_dockerfile_pins "Dockerfile.dev"
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     k_line="$(echo "$output" | grep '^KUBECTL_VERSION|')"
     value="${k_line#KUBECTL_VERSION|}"
@@ -1341,7 +1341,7 @@ EOF
     # Docker Buildx is pinned with the leading v (the GitHub release tag
     # and the buildx-<tag>.linux-<arch> asset name both use it), so the
     # deps-scan release-tag compare lines up. Assert it is preserved.
-    run extract_dockerfile_pins "Dockerfile.dev"
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     b_line="$(echo "$output" | grep '^BUILDX_VERSION|')"
     value="${b_line#BUILDX_VERSION|}"
@@ -1349,10 +1349,10 @@ EOF
 }
 
 @test "extract_dockerfile_pins: NPM_VERSION value is bare semver" {
-    # The npm pin in Dockerfile.dev is a bare ``X.Y.Z`` (no ``v``
+    # The npm pin in Dockerfile.cli is a bare ``X.Y.Z`` (no ``v``
     # prefix) so it concatenates cleanly into ``npm install -g
     # npm@${NPM_VERSION}``. Assert that shape is preserved.
-    run extract_dockerfile_pins "Dockerfile.dev"
+    run extract_dockerfile_pins "Dockerfile.cli"
     [ "$status" -eq 0 ]
     npm_line="$(echo "$output" | grep '^NPM_VERSION|')"
     value="${npm_line#NPM_VERSION|}"
@@ -1413,7 +1413,7 @@ EOF
 }
 
 @test "extract_dockerfile_pins: returns empty for nonexistent file" {
-    run extract_dockerfile_pins "/nonexistent/Dockerfile.dev"
+    run extract_dockerfile_pins "/nonexistent/Dockerfile.cli"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }

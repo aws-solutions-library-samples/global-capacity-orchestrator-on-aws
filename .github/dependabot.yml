@@ -25,7 +25,7 @@
 # two contracts require: lint:actions:pinning wants every reference to one
 # action repository on one SHA (`github/codeql-action/init` and `/analyze`
 # once arrived as #287/#284), and tests/test_python_base_image_consistency.py
-# wants one python tag across the root images (Dockerfile.dev,
+# wants one python tag across the root images (Dockerfile.cli,
 # Dockerfile.dashboard) and the service Dockerfile (a bump used to arrive as
 # one PR for "/" and another for "/service_images"). Split across PRs, neither
 # half can pass CI, which is why each ecosystem sits whole inside one group.
@@ -109,7 +109,7 @@ updates:
   #
   # The AWS CDK CLI lives in this graph too, but it synthesizes and deploys
   # every stack, so it is held out of the weekly batch. Its pin moves together
-  # with Dockerfile.dev's CDK_VERSION and the version-consistency check in
+  # with Dockerfile.cli's CDK_VERSION and the version-consistency check in
   # the monthly deps-scan report, as part of the validated dependency PR.
   #
   # The two npm graphs keep one entry each with a singular `directory`:
@@ -145,7 +145,7 @@ updates:
 
   # Base images: the service images (service_images/Dockerfile.service, one
   # builder stage for all six), the dev container and the dashboard
-  # (Dockerfile.dev and Dockerfile.dashboard at the repository root), and both
+  # (Dockerfile.cli and Dockerfile.dashboard at the repository root), and both
   # Lambda container images.
   #
   # Only patch releases of the Python bases flow (3.14.8 -> 3.14.9). A new

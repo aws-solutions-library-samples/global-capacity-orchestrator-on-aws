@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------------------
 # BATS tests for .github/scripts/use-pinned-uv.sh
 # -----------------------------------------------------------------------------
-# The script installs the uv release Dockerfile.dev pins (ARG UV_VERSION) and
+# The script installs the uv release Dockerfile.cli pins (ARG UV_VERSION) and
 # checks what it got. `pip` is a fake that records its arguments and "installs"
 # a fake `uv` reporting the requested version (or another one, to fake a
 # broken install), so the outcomes run without touching a real Python
@@ -35,7 +35,7 @@ reported="${FAKE_UV_INSTALLS_TO:-$requested}"
 printf '#!/usr/bin/env bash\necho "uv %s (0000000 2026-11-17)"\n' "$reported" > "$FAKE_BIN/uv"
 chmod +x "$FAKE_BIN/uv"
 FAKE_PIP
-    DOCKERFILE="$BATS_TEST_TMPDIR/Dockerfile.dev"
+    DOCKERFILE="$BATS_TEST_TMPDIR/Dockerfile.cli"
     printf 'FROM python:3.14-slim\nARG UV_VERSION=0.13.6\nARG OTHER_VERSION=9.9.9\n' > "$DOCKERFILE"
 }
 
@@ -49,7 +49,7 @@ run_pinned() {
     shellcheck -x "$SCRIPT"
 }
 
-@test "the release Dockerfile.dev pins is installed, then verified" {
+@test "the release Dockerfile.cli pins is installed, then verified" {
     run_pinned
     [ "$status" -eq 0 ]
     [[ "$output" == *"Using uv 0.13.6 pinned by ${DOCKERFILE}"* ]]
@@ -83,14 +83,14 @@ run_pinned() {
     [[ "$output" == *"Dockerfile not found: ${DOCKERFILE}"* ]]
 }
 
-@test "the Dockerfile defaults to ./Dockerfile.dev, and the committed one pins uv exactly" {
+@test "the Dockerfile defaults to ./Dockerfile.cli, and the committed one pins uv exactly" {
     local project="$BATS_TEST_TMPDIR/project"
     mkdir -p "$project"
-    cp "$REPO_ROOT/Dockerfile.dev" "$project/Dockerfile.dev"
+    cp "$REPO_ROOT/Dockerfile.cli" "$project/Dockerfile.cli"
     local pinned
-    pinned="$(sed -n 's/^ARG UV_VERSION=//p' "$REPO_ROOT/Dockerfile.dev")"
+    pinned="$(sed -n 's/^ARG UV_VERSION=//p' "$REPO_ROOT/Dockerfile.cli")"
     [[ "$pinned" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
     run env PATH="$FAKE_BIN:/usr/bin:/bin" bash -c 'cd "$1" && exec bash "$2"' _ "$project" "$SCRIPT"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Using uv ${pinned} pinned by Dockerfile.dev"* ]]
+    [[ "$output" == *"Using uv ${pinned} pinned by Dockerfile.cli"* ]]
 }

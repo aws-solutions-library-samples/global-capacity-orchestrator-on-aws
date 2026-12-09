@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# dev_alias_live.sh — LIVE proof that scripts/setup-dev-alias.sh generates a
+# dev_alias_live.sh — LIVE proof that scripts/install-cli-container.sh generates a
 # working `gco` shell function against a real container runtime, using the real
 # gco-dev image.
 #
-# tests/BATS/test_setup_dev_alias.bats mocks the runtimes and only inspects the
+# tests/BATS/test_install_cli_container.bats mocks the runtimes and only inspects the
 # emitted text. This script closes that gap end to end: it runs
-# scripts/setup-dev-alias.sh to build the real gco-dev image and install the
+# scripts/install-cli-container.sh to build the real gco-dev image and install the
 # generated function into a throwaway rc, sources it in a fresh shell, and
 # proves through that function:
 #   * `gco --version`                — the real CLI runs (and the arg reaches it)
@@ -26,7 +26,7 @@
 #                                      finds no runtime, and the CLI says how
 #                                      the dev container gets one.
 #
-# Dockerfile.dev installs the CLI editable (`pip install -e .`) at /workspace,
+# Dockerfile.cli installs the CLI editable (`pip install -e .`) at /workspace,
 # so the generated function must be run from the project directory: it mounts
 # $PWD at /workspace, and gco resolves its source there. We therefore run from
 # the repo root and drop the DAG fixture into a throwaway subdirectory of it.
@@ -49,7 +49,7 @@ set -euo pipefail
 # setup script and answering runtimes on PATH) so the tracked script runs in
 # place without writing its DAG fixture into a real checkout.
 REPO_ROOT="$(cd "${GCO_DEV_ALIAS_LIVE_REPO_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd)"
-SETUP="$REPO_ROOT/scripts/setup-dev-alias.sh"
+SETUP="$REPO_ROOT/scripts/install-cli-container.sh"
 
 RUNTIME=""
 MODE="runtime"
@@ -128,21 +128,21 @@ command -v "$RUNTIME" >/dev/null 2>&1 || die "$RUNTIME is not on PATH"
 "$RUNTIME" --version || true
 
 # ---------------------------------------------------------------------------
-# Setup GCO: setup-dev-alias.sh builds the dev image and installs the function.
+# Setup GCO: install-cli-container.sh builds the dev image and installs the function.
 # ---------------------------------------------------------------------------
 # Building the image is the setup script's own job, so the normal path lets it
-# do exactly that: this is the end-to-end proof that `setup-dev-alias.sh` builds
+# do exactly that: this is the end-to-end proof that `install-cli-container.sh` builds
 # gco-dev *and* wires up the alias in a single run. --skip-build instead reuses
 # an already-built image and tells the script to skip its build.
 rc="$WORK/rc"
 if [ "$SKIP_BUILD" -eq 1 ]; then
-    note "using existing image: $IMAGE (--skip-build); setup-dev-alias.sh --no-build"
+    note "using existing image: $IMAGE (--skip-build); install-cli-container.sh --no-build"
     "$RUNTIME" image inspect "$IMAGE" >/dev/null 2>&1 \
         || die "--skip-build set but image '$IMAGE' was not found in $RUNTIME"
     "$SETUP" --runtime "$RUNTIME" --image "$IMAGE" --no-build --rc "$rc" >"$WORK/setup.log" \
-        || die "setup-dev-alias.sh failed to install the gco function for $RUNTIME"
+        || die "install-cli-container.sh failed to install the gco function for $RUNTIME"
 else
-    note "setup GCO: setup-dev-alias.sh builds $IMAGE from Dockerfile.dev with $RUNTIME and installs the function"
+    note "setup GCO: install-cli-container.sh builds $IMAGE from Dockerfile.cli with $RUNTIME and installs the function"
     # The build pulls the base image from Docker Hub, whose registry endpoints
     # intermittently time out on GitHub runners. Retry the whole setup run
     # (build + rc write, both idempotent; completed layers stay cached) so a
@@ -157,14 +157,14 @@ else
             break
         fi
         if [ "$attempt" -lt 3 ]; then
-            printf 'setup-dev-alias.sh failed (attempt %s/3); retrying in %ss (usually a transient registry/network error)\n' \
+            printf 'install-cli-container.sh failed (attempt %s/3); retrying in %ss (usually a transient registry/network error)\n' \
                 "$attempt" "$retry_delay" >&2
             sleep "$retry_delay"
             retry_delay=$((retry_delay * 2))
         fi
     done
     [ "$build_ok" -eq 1 ] \
-        || die "setup-dev-alias.sh failed to build $IMAGE / install the gco function for $RUNTIME (after 3 attempts)"
+        || die "install-cli-container.sh failed to build $IMAGE / install the gco function for $RUNTIME (after 3 attempts)"
 fi
 grep -q '>>> gco >>>' "$rc" || die "setup script did not write a gco function block"
 
@@ -222,7 +222,7 @@ printf '%s\n' "$out" | grep -qi 'is valid' \
 
 # ---------------------------------------------------------------------------
 # Proof 3: the function shares a runtime socket that the container can build
-# through. setup-dev-alias.sh found the socket by probing from inside the dev
+# through. install-cli-container.sh found the socket by probing from inside the dev
 # image. Here the CLI's own runtime detection must find a daemon in a container
 # started exactly as the function starts it, and an image built there must land
 # in the runtime's own store. gco_dev_run is the generated function with the
@@ -258,8 +258,8 @@ fi
 printf '  detect_container_runtime() in the container -> %s\n' "$(printf '%s\n' "$detected" | head -1)"
 [ "$(printf '%s\n' "$detected" | head -1)" = "docker" ] \
     || die "the CLI found no container runtime through the shared socket"
-base_image="$(sed -n 's/^FROM \([^ ]*\).*/\1/p' "$REPO_ROOT/Dockerfile.dev" | head -1)"
-[ -n "$base_image" ] || die "no FROM line in $REPO_ROOT/Dockerfile.dev to build the proof image on"
+base_image="$(sed -n 's/^FROM \([^ ]*\).*/\1/p' "$REPO_ROOT/Dockerfile.cli" | head -1)"
+[ -n "$base_image" ] || die "no FROM line in $REPO_ROOT/Dockerfile.cli to build the proof image on"
 printf 'FROM %s\nRUN --mount=type=cache,target=/var/cache/gco-proof echo cached > /var/cache/gco-proof/marker && cat /var/cache/gco-proof/marker\nCOPY probe-job.yaml /probe-job.yaml\n' \
     "$base_image" >"$FIXTURE_DIR/Dockerfile.build-proof"
 BUILD_TAG="gco-dev-alias-live-build:$$"
@@ -291,7 +291,7 @@ printf '  %s image inspect %s -> present in the runtime store\n' "$RUNTIME" "$BU
 note "prove --no-socket shares no socket and the CLI explains the dev container's options"
 rc_no_socket="$WORK/rc-no-socket"
 "$SETUP" --runtime "$RUNTIME" --image "$IMAGE" --no-build --no-socket --rc "$rc_no_socket" >/dev/null \
-    || die "setup-dev-alias.sh --no-socket failed to install the gco function for $RUNTIME"
+    || die "install-cli-container.sh --no-socket failed to install the gco function for $RUNTIME"
 if grep -q -- ':/var/run/docker.sock' "$rc_no_socket"; then
     die "the --no-socket function still shares a runtime socket"
 fi

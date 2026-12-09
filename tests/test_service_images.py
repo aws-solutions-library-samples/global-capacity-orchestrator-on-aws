@@ -94,7 +94,7 @@ def tree(tmp_path: Path) -> Path:
     _write(tmp_path / "lambda" / "some-lambda" / "Dockerfile")
     _write(tmp_path / "lambda" / "some-lambda-build" / "Dockerfile")
     _write(tmp_path / "lambda" / "zip-packaged-lambda" / "handler.py", "")
-    _write(tmp_path / "Dockerfile.dev")
+    _write(tmp_path / "Dockerfile.cli")
     return tmp_path
 
 
@@ -183,7 +183,7 @@ class TestDiscovery:
             _service_build("alpha-service"),
             _service_build("zeta-service"),
             ImageBuild("some-lambda", "lambda/some-lambda/Dockerfile", "lambda/some-lambda"),
-            ImageBuild("dev", "Dockerfile.dev", "."),
+            ImageBuild("cli", "Dockerfile.cli", "."),
         ]
 
     def test_only_service_builds_carry_a_target_and_build_args(self, tree: Path) -> None:
@@ -201,7 +201,7 @@ class TestDiscovery:
 
     def test_a_root_directory_named_like_a_dockerfile_is_not_an_image(self, tree: Path) -> None:
         (tree / "Dockerfile.d").mkdir()
-        assert [b.image for b in discover_image_builds(tree)][-1] == "dev"
+        assert [b.image for b in discover_image_builds(tree)][-1] == "cli"
 
     def test_an_unusable_lambda_directory_name_fails_loudly(self, tree: Path) -> None:
         _write(tree / "lambda" / "Bad Name" / "Dockerfile")

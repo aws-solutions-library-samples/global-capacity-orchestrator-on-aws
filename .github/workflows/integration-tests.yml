@@ -19,10 +19,10 @@
 #   - integration:dev-alias:docker                — runner Docker: build gco-dev, run the generated `gco` alias, build through its socket
 #   - integration:dev-alias:docker-custom-socket  — run dockerd off /var/run/docker.sock, prove socket discovery finds it through DOCKER_HOST
 #   - integration:dev-alias:finch                 — latest Finch (rootful): build gco-dev, run the alias, build through finch-daemon
-#   - integration:dev-alias:none                  — prove setup-dev-alias.sh refuses cleanly when no runtime is installed
+#   - integration:dev-alias:none                  — prove install-cli-container.sh refuses cleanly when no runtime is installed
 #   - integration:dev-alias:podman                — latest Podman: build gco-dev, run the alias, build through Podman's API
 #   - integration:docker:cost-monitor             — build + import smoke + functional boot/probe/shutdown contract
-#   - integration:docker:dev-container            — Dockerfile.dev native-arch matrix (amd64 + arm64 runners)
+#   - integration:docker:dev-container            — Dockerfile.cli native-arch matrix (amd64 + arm64 runners)
 #   - integration:docker:health-monitor           — build + import smoke + functional boot/probe/shutdown contract
 #   - integration:docker:helm-installer           — build + handler import + `helm version`/`kubectl version` + RIE invoke + read-only helm render
 #   - integration:docker:inference-monitor        — build + import smoke + functional metrics/resilience/shutdown contract
@@ -536,7 +536,7 @@ jobs:
         # can actually boot under claude.
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
-        # Dockerfile.dev's UV_VERSION, the repository's one uv pin.
+        # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
         run: bash .github/scripts/use-pinned-uv.sh
       - name: Boot the autopilot session to the credential boundary
         run: bash .github/scripts/autopilot_claude_code_boot_probe.sh
@@ -598,7 +598,7 @@ jobs:
         # can actually boot under codex.
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
-        # Dockerfile.dev's UV_VERSION, the repository's one uv pin.
+        # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
         run: bash .github/scripts/use-pinned-uv.sh
       - name: Boot the codex autopilot session to the credential boundary
         run: bash .github/scripts/autopilot_codex_boot_probe.sh
@@ -663,7 +663,7 @@ jobs:
         # can actually boot under opencode.
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
-        # Dockerfile.dev's UV_VERSION, the repository's one uv pin.
+        # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
         run: bash .github/scripts/use-pinned-uv.sh
       - name: Boot the opencode autopilot session to the credential boundary
         run: bash .github/scripts/autopilot_opencode_boot_probe.sh
@@ -1476,7 +1476,7 @@ jobs:
 
   integration-docker-dev-container:
     name: "integration:docker:dev-container (${{ matrix.arch }})"
-    # Matrix over the two supported Dockerfile.dev target architectures.
+    # Matrix over the two supported Dockerfile.cli target architectures.
     # Each runner builds natively for its own arch — no QEMU emulation.
     # GitHub provides ubuntu-26.04-arm as a standard public runner, so
     # both paths run on native kernels instead of translating every RUN
@@ -1513,14 +1513,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build dev container
         # Native build on the matching host arch — no --platform or QEMU.
-        # Dockerfile.dev is parameterized on BuildKit's $TARGETARCH, which
+        # Dockerfile.cli is parameterized on BuildKit's $TARGETARCH, which
         # resolves to the host's arch by default. The retry wrapper absorbs
         # Docker Hub registry timeouts while resolving base-image metadata;
         # this stays a plain `docker build` (daemon default builder), exactly
         # what a contributor runs.
         uses: ./.github/actions/docker-build-with-retry
         with:
-          dockerfile: Dockerfile.dev
+          dockerfile: Dockerfile.cli
           tag: gco-dev
       - name: Exercise CLI inside dev container
         run: |
@@ -1532,7 +1532,7 @@ jobs:
       # build context (v9.5.0 to v9.6.1 did not, and these commands failed with
       # "No module named 'gco_mcp'"). Both commands run offline against the
       # filesystem backend. The flags cross the boundary with -e, as the gco
-      # function from scripts/setup-dev-alias.sh passes them. The last command
+      # function from scripts/install-cli-container.sh passes them. The last command
       # imports the MCP server's module the way the gco-mcp entry point does
       # (gco-mcp itself serves stdio and never exits), from a directory other
       # than the checkout and with -P, so the editable install alone resolves it.
@@ -1554,7 +1554,7 @@ jobs:
           python3 .github/scripts/verify_container_tool_versions.py
           dev --image gco-dev
       - name: Exercise all three Autopilot engines inside the dev container
-        # The setup-dev-alias front door persists /root/.npm-global and
+        # The install-cli-container front door persists /root/.npm-global and
         # /root/.gco. Prove every engine's plan/config, then use separate
         # --rm containers with the same volumes to prove the lazily installed
         # Codex and OpenCode binaries and their isolated configs (CODEX_HOME,
@@ -1713,7 +1713,7 @@ jobs:
         # `gco stacks deploy-all` drives `cdk deploy`, which shells out to
         # Docker to bundle Lambda assets. The dev container ships only the
         # Docker CLI (no daemon); it talks to the host daemon through the
-        # bind-mounted socket documented in Dockerfile.dev's header. This
+        # bind-mounted socket documented in Dockerfile.cli's header. This
         # step proves the pass-through works end-to-end by building a
         # minimal throwaway image inside the container.
         run: |
@@ -7449,10 +7449,10 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Dev-onboarding alias live proofs. Each job installs the latest version of a
-  # container runtime, then runs scripts/setup-dev-alias.sh end to end — proving
+  # container runtime, then runs scripts/install-cli-container.sh end to end — proving
   # it builds the gco-dev image AND that the `gco` shell function it emits
   # actually launches the runtime and runs the real CLI — closing the gap left
-  # by the mocked tests/BATS/test_setup_dev_alias.bats suite. Each job also pins
+  # by the mocked tests/BATS/test_install_cli_container.bats suite. Each job also pins
   # the runtime socket the script's discovery must choose (--expect-socket),
   # and proves that the CLI in the container finds a daemon through it and that
   # a `docker build` there lands in the runtime's own image store, where CDK
@@ -7501,7 +7501,7 @@ jobs:
         # Rootless Docker, a dockerd started with its own -H, and a Docker
         # context all point the CLI at a socket other than
         # /var/run/docker.sock. Run the runner's dockerd on its own socket
-        # only, so setup-dev-alias.sh has to find it through DOCKER_HOST after
+        # only, so install-cli-container.sh has to find it through DOCKER_HOST after
         # /var/run/docker.sock fails its probe. dockerd and the proof share a
         # step because a step's background processes do not outlive it.
         run: |
@@ -7704,7 +7704,7 @@ jobs:
           fi
       - name: Live-prove the generated gco function against Finch
         # Linux finch talks to a root-owned daemon, so the whole script runs as
-        # root. setup-dev-alias.sh emits a plain `finch run` (no sudo); running
+        # root. install-cli-container.sh emits a plain `finch run` (no sudo); running
         # the generated function as root is what makes it work on Linux.
         run: sudo --preserve-env=PATH .github/scripts/dev_alias_live.sh finch --expect-socket /run/finch.sock
 
@@ -7721,7 +7721,7 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Prove setup-dev-alias.sh refuses when no runtime answers
+      - name: Prove install-cli-container.sh refuses when no runtime answers
         # Docker is preinstalled on the runner, so the script masks all three
         # runtimes with stubs that fail `<rt> info` to exercise the refusal
         # path deterministically.

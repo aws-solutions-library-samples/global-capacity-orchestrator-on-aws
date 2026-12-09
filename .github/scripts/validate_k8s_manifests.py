@@ -863,7 +863,7 @@ def main(argv: list[str] | None = None) -> int:
         _print_input_errors(input_errors)
         print(
             f"ERROR: '{args.kubeconform_binary}' not found on PATH. "
-            "Install it (see Dockerfile.dev / docs/MAINTENANCE.md) or pass "
+            "Install it (see Dockerfile.cli / docs/MAINTENANCE.md) or pass "
             "--kubeconform-binary.",
             file=sys.stderr,
         )

@@ -79,6 +79,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Log groups earlier upgrades left behind](#log-groups-earlier-upgrades-left-behind)
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
+  - [The dev container's Dockerfile, its script and `dockerfiles/` are renamed](#the-dev-containers-dockerfile-its-script-and-dockerfiles-are-renamed)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -328,7 +329,7 @@ Every step reports what it did, and the command tells you where it stopped.
   the dev container, the message names the image rebuild instead: the npm it
   checks comes from the `gco-dev` image the failing run started in, and
   rebuilding the image during the upgrade does not change a container that is
-  already running. Run `./scripts/setup-dev-alias.sh` on the host, then
+  already running. Run `./scripts/install-cli-container.sh` on the host, then
   `gco upgrade --skip-checkout`.
 - **During the stack cycle**: the checkout and local install are on the new
   release. The failing stack is named; `gco stacks status <stack> -r <region>`
@@ -351,7 +352,7 @@ Every step reports what it did, and the command tells you where it stopped.
   ```
 
 - **Container image rebuild or `npm ci` failures** are warnings, not stops: the
-  stack cycle runs regardless, and `./scripts/setup-dev-alias.sh` or `npm ci`
+  stack cycle runs regardless, and `./scripts/install-cli-container.sh` or `npm ci`
   can be rerun afterwards.
 
 ## Variations
@@ -1200,7 +1201,7 @@ Its handler code and the rest of its configuration do not change.
 
 Building and deploying from a checkout now expects Node.js 26 (`.nvmrc` and both `package.json` `engines`) with npm 12.2.3 (`packageManager`).
 The CDK app packages the streaming Lambda only with that exact npm (see [If it stops halfway](#if-it-stops-halfway)), and npm warns `EBADENGINE` under another Node.js major.
-Node.js 26 ships an older npm, so after installing it run `npm install --global npm@12.2.3`, or rebuild the dev container (`./scripts/setup-dev-alias.sh`), which ships both.
+Node.js 26 ships an older npm, so after installing it run `npm install --global npm@12.2.3`, or rebuild the dev container (`./scripts/install-cli-container.sh`), which ships both.
 
 ### The per-container GPU cap is an admission policy
 
@@ -2427,7 +2428,7 @@ Since v9.5.0.
 - **The dev-container `gco` function runs only from a checkout's root, and says so anywhere else.**
   It mounts the working directory over the checkout the `gco-dev` image installed the CLI from, so mounted from anywhere else the container cannot import the CLI: there a function installed earlier fails with `ModuleNotFoundError: No module named 'cli'`, for `gco --help` and `gco --version` too.
   The function now refuses there before it starts the container and exits 1: below a checkout's root with `gco`'s line naming the root, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
-  Rerun `./scripts/setup-dev-alias.sh` to install it.
+  Rerun `./scripts/install-cli-container.sh` to install it.
 - **`gco upgrade`, the release harnesses and `gco deps scan` run from the root too.**
   `gco upgrade` no longer walks up to the checkout, and `gco release validate`, `validate-upgrade`, `gco examples validate` and `gco deps scan` take the working directory as the checkout instead of git's top level.
   The harnesses (`python -m scripts.live_release_validation`, `scripts.upgrade_validation` and `scripts.example_job_validation`) default `--repo-root` to the working directory and name the root to run from when it is below one.
@@ -2440,6 +2441,20 @@ Since v9.5.0.
   Up to v9.4.0 the server used that directory as given: its `gco` children ran there, where only the stack commands and the `cdk.json` edits found the root's `cdk.json`, and its resources (`docs://`, `source://` and the others) and in-process tools read that directory instead of the checkout.
   Path arguments are now confined to the checkout's root, and a relative one resolves against it, as with `GCO_PROJECT_ROOT` set to the root.
   Any other value is used as given.
+
+### The dev container's Dockerfile, its script and `dockerfiles/` are renamed
+
+Since the release after v9.7.1.
+
+- **`Dockerfile.dev` is now `Dockerfile.cli`, and `scripts/setup-dev-alias.sh` is now `scripts/install-cli-container.sh`.**
+  The image keeps its `gco-dev` name, so a `gco` function installed earlier keeps working.
+  Run `./scripts/install-cli-container.sh` from the checkout's root to rebuild the image; it replaces the installed function in place.
+- **`gco upgrade` from v9.7.1 or earlier does not rebuild the image.**
+  That release's upgrade looks for `Dockerfile.dev`, finds none, and reports the container step as skipped with `Dockerfile.dev is not part of this release`.
+  Run `./scripts/install-cli-container.sh` on the host after the upgrade.
+- **`dockerfiles/` is now `service_images/`.**
+  The paths are part of each service image's asset hash, so the next deploy rebuilds the six service images and the Helm installer image once and rolls them out, with the same contents.
+  The MCP resource `infra://gco/dockerfiles/{filename}` keeps its URI and reads from `service_images/`; `source://gco/config/Dockerfile.dev` is now `source://gco/config/Dockerfile.cli`.
 
 ### `gco stacks synth --no-quiet`
 

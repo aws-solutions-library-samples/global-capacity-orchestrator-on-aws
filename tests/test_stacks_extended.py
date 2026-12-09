@@ -2447,7 +2447,7 @@ class TestInferenceStreamingProxyBuild:
         monkeypatch.delenv("NPM_CONFIG_PREFIX", raising=False)
         message = self._mismatch_message(tmp_path)
         assert message.endswith("Run: npm install --global npm@11.18.0")
-        assert "setup-dev-alias.sh" not in message
+        assert "install-cli-container.sh" not in message
 
     @pytest.mark.parametrize(
         "environment",
@@ -2471,7 +2471,7 @@ class TestInferenceStreamingProxyBuild:
         assert message.startswith(
             "npm 11.18.0 is required to package the inference streaming Lambda; found 10.9.4."
         )
-        assert "./scripts/setup-dev-alias.sh" in message
+        assert "./scripts/install-cli-container.sh" in message
         assert "npm install --global" not in message
 
     @pytest.mark.parametrize(
@@ -2491,11 +2491,11 @@ class TestInferenceStreamingProxyBuild:
             monkeypatch.setenv(key, value)
         assert _running_in_dev_container() is False
 
-    def test_dev_container_signals_match_dockerfile_dev(self) -> None:
-        """Both detection signals must stay what Dockerfile.dev actually sets."""
+    def test_dev_container_signals_match_dockerfile_cli(self) -> None:
+        """Both detection signals must stay what Dockerfile.cli actually sets."""
         from cli.stacks import DEV_CONTAINER_ENV_VAR, DEV_CONTAINER_NPM_PREFIX
 
-        dockerfile = (Path(__file__).resolve().parent.parent / "Dockerfile.dev").read_text(
+        dockerfile = (Path(__file__).resolve().parent.parent / "Dockerfile.cli").read_text(
             encoding="utf-8"
         )
         assert f"ENV {DEV_CONTAINER_ENV_VAR}=1\n" in dockerfile

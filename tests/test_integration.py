@@ -1439,8 +1439,8 @@ class TestDependencyVersionConsistency:
         eks_major, eks_minor = (int(part) for part in eks_version.split("."))
 
         pin_sources = {
-            "Dockerfile.dev": (
-                PROJECT_ROOT / "Dockerfile.dev",
+            "Dockerfile.cli": (
+                PROJECT_ROOT / "Dockerfile.cli",
                 r"^ARG KUBECTL_VERSION=v(\d+\.\d+\.\d+)$",
             ),
             "lambda/helm-installer/Dockerfile": (

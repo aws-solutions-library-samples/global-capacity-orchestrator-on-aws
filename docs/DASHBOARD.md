@@ -50,7 +50,7 @@ gco dashboard serve             # Ctrl-C stops it
 ```
 
 **In the dev container.** Through the `gco` shell function that
-[`scripts/setup-dev-alias.sh`](../scripts/setup-dev-alias.sh) installs, the
+[`scripts/install-cli-container.sh`](../scripts/install-cli-container.sh) installs, the
 dev image already has the extra:
 
 ```bash

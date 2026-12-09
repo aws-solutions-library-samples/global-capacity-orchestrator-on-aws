@@ -150,7 +150,7 @@ def _serve_in_dev_container(
 ) -> None:
     """Serve in the foreground in the gco-dev container, on the port the gco function publishes.
 
-    The ``gco`` shell function (``scripts/setup-dev-alias.sh``) publishes the
+    The ``gco`` shell function (``scripts/install-cli-container.sh``) publishes the
     container's port 8501 on the host's 127.0.0.1, at ``GCO_DASHBOARD_PORT``
     (default 8501), for ``gco dashboard start`` and ``serve``. So the server
     listens on that container port whatever ``--port`` says, the link and
@@ -230,7 +230,7 @@ def dashboard_start(
     listens on 127.0.0.1 only, mounts ~/.aws and the checkout read-only, and
     keeps running until 'gco dashboard stop'.
 
-    In the gco-dev container (scripts/setup-dev-alias.sh), the dashboard is
+    In the gco-dev container (scripts/install-cli-container.sh), the dashboard is
     served in the foreground on the port the gco function publishes
     (GCO_DASHBOARD_PORT, default 8501); press Ctrl-C to stop it. It listens
     on every interface of the dev container there, so it always needs its
@@ -334,7 +334,7 @@ def dashboard_serve(
     Needs Streamlit, which the 'dashboard' extra installs
     (pip install 'gco-cli[dashboard]'; the dev image has it).
 
-    In the gco-dev container (scripts/setup-dev-alias.sh), it serves as
+    In the gco-dev container (scripts/install-cli-container.sh), it serves as
     'gco dashboard start' does there: on every interface unless --address
     says otherwise, on the port the gco function publishes on the host's
     127.0.0.1 (GCO_DASHBOARD_PORT, default 8501).
@@ -367,7 +367,7 @@ def _runtime_for(state: container.DashboardState | None) -> str | None:
 def _out_of_reach(state: container.DashboardState) -> bool:
     """Whether ``state`` is a dashboard served in the dev container, out of this command's reach.
 
-    The ``gco`` shell function (``scripts/setup-dev-alias.sh``) runs every
+    The ``gco`` shell function (``scripts/install-cli-container.sh``) runs every
     command in a dev container of its own and publishes the dashboard's port
     for ``gco dashboard start`` and ``serve`` alone. The dashboard those
     commands serve never answers on another container's loopback address

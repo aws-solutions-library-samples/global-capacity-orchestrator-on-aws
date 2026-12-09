@@ -65,7 +65,7 @@ RUN curl --fail --show-error --location --retry 3 \
 # directory with the repository's lock added.
 #
 # pip flags + bash retry loop guard against transient PyPI/CDN drops
-# (see Dockerfile.dev for the rationale).
+# (see Dockerfile.cli for the rationale).
 COPY requirements.txt requirements-lock.txt ./
 RUN for attempt in 1 2 3; do \
         if pip install --no-cache-dir \

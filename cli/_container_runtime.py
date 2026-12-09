@@ -122,7 +122,7 @@ def _detect_container_runtime_uncached() -> str | None:
     return None
 
 
-#: Where the ``gco`` shell function from ``scripts/setup-dev-alias.sh`` mounts
+#: Where the ``gco`` shell function from ``scripts/install-cli-container.sh`` mounts
 #: the host runtime's socket in the ``gco-dev`` container: Docker's, Podman's,
 #: or the Docker-compatible socket that finch-daemon serves in Finch's VM. A
 #: Finch VM without finch-daemon has none to mount.
@@ -150,7 +150,7 @@ def _dev_container_error_message() -> str:
                 "`colima start`, `podman machine start`, or for Finch's finch-daemon "
                 "`finch vm stop && finch vm start`) and retry. If you have switched "
                 "runtimes since installing the gco function, re-run "
-                "./scripts/setup-dev-alias.sh on the host first.",
+                "./scripts/install-cli-container.sh on the host first.",
             ]
         )
     return "\n".join(
@@ -159,15 +159,15 @@ def _dev_container_error_message() -> str:
             "function mounted no runtime socket, and this command needs a runtime to "
             "build images.",
             "",
-            "  - Finch: re-run ./scripts/setup-dev-alias.sh on the host so the gco "
+            "  - Finch: re-run ./scripts/install-cli-container.sh on the host so the gco "
             "function mounts the Docker-compatible socket of finch-daemon, which Finch "
             "runs in its VM from v1.8.0. With an older Finch, upgrade it, or run this "
             "command from a host install of GCO with Finch as the builder "
             '(CDK_DOCKER=finch); see QUICKSTART.md, "Installing on your host instead".',
             "  - Docker Desktop, Colima or Podman: start it, then re-run "
-            "./scripts/setup-dev-alias.sh on the host so the gco function mounts its "
+            "./scripts/install-cli-container.sh on the host so the gco function mounts its "
             "socket.",
-            "  - Installed with --no-socket: re-run ./scripts/setup-dev-alias.sh without "
+            "  - Installed with --no-socket: re-run ./scripts/install-cli-container.sh without "
             "it, or run this command from a host install.",
         ]
     )

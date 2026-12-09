@@ -24,8 +24,8 @@ so there is no dependency resolution to fight.
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
 cd global-capacity-orchestrator-on-aws
-./scripts/setup-dev-alias.sh   # builds gco-dev from Dockerfile.dev + installs the `gco` shell function
-source ~/.zshrc                # or ~/.bashrc — the script prints which file it updated
+./scripts/install-cli-container.sh   # builds gco-dev from Dockerfile.cli + installs the `gco` shell function
+source ~/.zshrc                      # or ~/.bashrc — the script prints which file it updated
 ```
 
 The script detects your runtime, builds the multi-arch `gco-dev` image (a

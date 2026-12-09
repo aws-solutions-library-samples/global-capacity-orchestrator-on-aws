@@ -35,7 +35,7 @@ RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
 # is not installed: its trees are copied below and found through PYTHONPATH.
 #
 # pip flags + bash retry loop guard against transient PyPI/CDN drops (see
-# Dockerfile.dev for the rationale; same pattern across every image build).
+# Dockerfile.cli for the rationale; same pattern across every image build).
 COPY pyproject.toml requirements-lock.txt ./
 RUN python -c 'import pathlib, tomllib; config = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8")); project = config["project"]; dependencies = project["dependencies"] + project["optional-dependencies"]["dashboard"]; pathlib.Path("requirements-runtime.txt").write_text("-c requirements-lock.txt\n" + "\n".join(dependencies) + "\n", encoding="utf-8")' \
     && for attempt in 1 2 3; do \

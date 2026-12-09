@@ -6,7 +6,7 @@
 # the runtimes with PATH stubs, so it runs hermetically) — and the runtime mode
 # itself, run against a fixture checkout with a faked container runtime that
 # answers `info`, `build`, `image inspect` and `run` the way the proof expects.
-# The real setup-dev-alias.sh is what installs the function; only the runtime
+# The real install-cli-container.sh is what installs the function; only the runtime
 # behind it is faked. The live container proofs (docker / finch / podman build
 # gco-dev and run the generated function for real) execute in
 # integration-tests.yml, not here — they need a real runtime and a multi-minute
@@ -64,7 +64,7 @@ SCRIPT="$REPO_ROOT/.github/scripts/dev_alias_live.sh"
 
 # -- Runtime mode against a faked runtime -------------------------------------
 # The fixture is a throwaway "checkout" holding (a symlink to) the real
-# setup-dev-alias.sh; HOME is throwaway too, because the proof pre-creates
+# install-cli-container.sh; HOME is throwaway too, because the proof pre-creates
 # ~/.aws for the generated function's mount. The fake runtime logs every
 # invocation and is steered through environment variables:
 #   FAKE_RT_INFO      exit status of `<rt> info`            (default 0)
@@ -89,10 +89,10 @@ make_live_fixture() {
     export RT_CALLS="$BATS_TEST_TMPDIR/runtime-calls"
     : > "$RT_CALLS"
     mkdir -p "$FIXTURE/scripts" "$FAKE_BIN" "$FAKE_HOME"
-    ln -s "$REPO_ROOT/scripts/setup-dev-alias.sh" "$FIXTURE/scripts/setup-dev-alias.sh"
-    # The setup script builds <its checkout>/Dockerfile.dev; the fake runtime
+    ln -s "$REPO_ROOT/scripts/install-cli-container.sh" "$FIXTURE/scripts/install-cli-container.sh"
+    # The setup script builds <its checkout>/Dockerfile.cli; the fake runtime
     # never reads it, but the setup script checks that it exists.
-    printf 'FROM scratch\n' > "$FIXTURE/Dockerfile.dev"
+    printf 'FROM scratch\n' > "$FIXTURE/Dockerfile.cli"
     # The generated function starts a container only in a GCO checkout's root:
     # cdk.json beside app.py and the gco package.
     mkdir -p "$FIXTURE/gco"
@@ -184,7 +184,7 @@ run_live() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"=== preflight: docker ==="* ]]
     [[ "$output" == *"Docker version 28.0.0"* ]]
-    [[ "$output" == *"setup-dev-alias.sh builds gco-dev from Dockerfile.dev with docker"* ]]
+    [[ "$output" == *"install-cli-container.sh builds gco-dev from Dockerfile.cli with docker"* ]]
     [[ "$output" == *"gco --version -> gco 7.6.4"* ]]
     [[ "$output" == *"DAG dev-alias-live-probe is valid"* ]]
     [[ "$output" == *"Socket mount      : /var/run/docker.sock -> /var/run/docker.sock (BuildKit)"* ]]
@@ -216,7 +216,7 @@ run_live() {
     run_live -- docker --skip-build --image my-dev:latest
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"using existing image: my-dev:latest (--skip-build); setup-dev-alias.sh --no-build"* ]]
+    [[ "$output" == *"using existing image: my-dev:latest (--skip-build); install-cli-container.sh --no-build"* ]]
     [[ "$output" == *"ALL CHECKS PASSED for docker"* ]]
     grep -q '^image inspect my-dev:latest$' "$RT_CALLS"
     [ "$(grep -c '^build ' "$RT_CALLS")" -eq 0 ]
@@ -262,11 +262,11 @@ run_live() {
 
 @test "a missing setup script is reported before anything runs" {
     make_live_fixture
-    rm -f "$FIXTURE/scripts/setup-dev-alias.sh"
+    rm -f "$FIXTURE/scripts/install-cli-container.sh"
     run_live -- docker
 
     [ "$status" -eq 1 ]
-    [[ "$output" == *"FAIL: setup script not found or not executable: ${FIXTURE}/scripts/setup-dev-alias.sh"* ]]
+    [[ "$output" == *"FAIL: setup script not found or not executable: ${FIXTURE}/scripts/install-cli-container.sh"* ]]
     [ ! -s "$RT_CALLS" ]
 }
 
@@ -277,8 +277,8 @@ run_live() {
     run_live FAKE_RT_BUILD_FAILURES=3 -- docker
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"setup-dev-alias.sh failed (attempt 1/3); retrying in 15s"* ]]
-    [[ "$output" != *"setup-dev-alias.sh failed (attempt 2/3)"* ]]
+    [[ "$output" == *"install-cli-container.sh failed (attempt 1/3); retrying in 15s"* ]]
+    [[ "$output" != *"install-cli-container.sh failed (attempt 2/3)"* ]]
     [[ "$output" == *"ALL CHECKS PASSED for docker"* ]]
     [ "$(grep -c '^build ' "$RT_CALLS")" -eq 4 ]
 }
@@ -290,7 +290,7 @@ run_live() {
     [ "$status" -eq 1 ]
     [[ "$output" == *"retrying in 15s"* ]]
     [[ "$output" == *"retrying in 30s"* ]]
-    [[ "$output" == *"FAIL: setup-dev-alias.sh failed to build gco-dev / install the gco function for docker (after 3 attempts)"* ]]
+    [[ "$output" == *"FAIL: install-cli-container.sh failed to build gco-dev / install the gco function for docker (after 3 attempts)"* ]]
     [[ "$output" != *"ALL CHECKS PASSED"* ]]
 }
 
@@ -302,14 +302,14 @@ run_live() {
     run_live -- docker --skip-build --image "$(printf 'gco-dev\nrm -rf ~')"
 
     [ "$status" -eq 1 ]
-    [[ "$output" == *"FAIL: setup-dev-alias.sh failed to install the gco function for docker"* ]]
+    [[ "$output" == *"FAIL: install-cli-container.sh failed to install the gco function for docker"* ]]
 }
 
 @test "a setup script that writes no function block is caught" {
     make_live_fixture
-    rm -f "$FIXTURE/scripts/setup-dev-alias.sh"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXTURE/scripts/setup-dev-alias.sh"
-    chmod +x "$FIXTURE/scripts/setup-dev-alias.sh"
+    rm -f "$FIXTURE/scripts/install-cli-container.sh"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXTURE/scripts/install-cli-container.sh"
+    chmod +x "$FIXTURE/scripts/install-cli-container.sh"
     run_live -- docker --skip-build
 
     [ "$status" -eq 1 ]
@@ -353,9 +353,9 @@ run_live() {
 
 @test "--no-runtime fails a setup script that refuses without the guidance" {
     make_live_fixture
-    rm -f "$FIXTURE/scripts/setup-dev-alias.sh"
-    printf '#!/usr/bin/env bash\necho "something else went wrong" >&2\nexit 1\n' > "$FIXTURE/scripts/setup-dev-alias.sh"
-    chmod +x "$FIXTURE/scripts/setup-dev-alias.sh"
+    rm -f "$FIXTURE/scripts/install-cli-container.sh"
+    printf '#!/usr/bin/env bash\necho "something else went wrong" >&2\nexit 1\n' > "$FIXTURE/scripts/install-cli-container.sh"
+    chmod +x "$FIXTURE/scripts/install-cli-container.sh"
     run_live -- --no-runtime
 
     [ "$status" -eq 1 ]
@@ -365,8 +365,8 @@ run_live() {
 
 @test "--no-runtime fails a setup script that refuses but still writes the function" {
     make_live_fixture
-    rm -f "$FIXTURE/scripts/setup-dev-alias.sh"
-    cat > "$FIXTURE/scripts/setup-dev-alias.sh" <<'FAKE_SETUP'
+    rm -f "$FIXTURE/scripts/install-cli-container.sh"
+    cat > "$FIXTURE/scripts/install-cli-container.sh" <<'FAKE_SETUP'
 #!/usr/bin/env bash
 # Honour --rc <file> the way the real script does, then misbehave: refuse
 # with the right words but leave a function block behind anyway.
@@ -379,7 +379,7 @@ done
 echo "error: no container runtime found" >&2
 exit 1
 FAKE_SETUP
-    chmod +x "$FIXTURE/scripts/setup-dev-alias.sh"
+    chmod +x "$FIXTURE/scripts/install-cli-container.sh"
     run_live -- --no-runtime
 
     [ "$status" -eq 1 ]
@@ -396,8 +396,8 @@ FAKE_SETUP
 
 @test "a function whose run line does not end in gco \"\$@\" cannot be turned into a runner" {
     make_live_fixture
-    rm -f "$FIXTURE/scripts/setup-dev-alias.sh"
-    cat > "$FIXTURE/scripts/setup-dev-alias.sh" <<'FAKE_SETUP'
+    rm -f "$FIXTURE/scripts/install-cli-container.sh"
+    cat > "$FIXTURE/scripts/install-cli-container.sh" <<'FAKE_SETUP'
 #!/usr/bin/env bash
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -415,7 +415,7 @@ BLOCK
 done
 echo "  Socket mount      : /var/run/docker.sock -> /var/run/docker.sock (BuildKit)"
 FAKE_SETUP
-    chmod +x "$FIXTURE/scripts/setup-dev-alias.sh"
+    chmod +x "$FIXTURE/scripts/install-cli-container.sh"
     run_live -- docker --skip-build
     [ "$status" -eq 1 ]
     [[ "$output" == *"DAG dev-alias-live-probe is valid"* ]]
@@ -438,12 +438,12 @@ FAKE_SETUP
     [[ "$output" == *"FAIL: the CLI found no container runtime through the shared socket"* ]]
 }
 
-@test "a Dockerfile.dev without a FROM line leaves nothing to build the proof on" {
+@test "a Dockerfile.cli without a FROM line leaves nothing to build the proof on" {
     make_live_fixture
-    printf '# no base image\n' > "$FIXTURE/Dockerfile.dev"
+    printf '# no base image\n' > "$FIXTURE/Dockerfile.cli"
     run_live -- docker --skip-build
     [ "$status" -eq 1 ]
-    [[ "$output" == *"FAIL: no FROM line in ${FIXTURE}/Dockerfile.dev to build the proof image on"* ]]
+    [[ "$output" == *"FAIL: no FROM line in ${FIXTURE}/Dockerfile.cli to build the proof image on"* ]]
 }
 
 @test "a build through the socket that fails once is retried" {
@@ -474,8 +474,8 @@ FAKE_SETUP
 # the real one misbehaves only for that run.
 wrap_setup_for_no_socket() {
     local behaviour="$1"
-    rm -f "$FIXTURE/scripts/setup-dev-alias.sh"
-    cat > "$FIXTURE/scripts/setup-dev-alias.sh" <<WRAPPER
+    rm -f "$FIXTURE/scripts/install-cli-container.sh"
+    cat > "$FIXTURE/scripts/install-cli-container.sh" <<WRAPPER
 #!/usr/bin/env bash
 args=()
 for arg in "\$@"; do
@@ -487,10 +487,10 @@ for arg in "\$@"; do
     fi
     args+=("\$arg")
 done
-exec bash "$REPO_ROOT/scripts/setup-dev-alias.sh" "\${args[@]}"
+exec bash "$REPO_ROOT/scripts/install-cli-container.sh" "\${args[@]}"
 WRAPPER
-    chmod +x "$FIXTURE/scripts/setup-dev-alias.sh"
-    printf 'FROM scratch\n' > "$FIXTURE/Dockerfile.dev"
+    chmod +x "$FIXTURE/scripts/install-cli-container.sh"
+    printf 'FROM scratch\n' > "$FIXTURE/Dockerfile.cli"
 }
 
 @test "a --no-socket install that fails is reported" {
@@ -498,7 +498,7 @@ WRAPPER
     wrap_setup_for_no_socket fail
     run_live -- docker --skip-build
     [ "$status" -eq 1 ]
-    [[ "$output" == *"FAIL: setup-dev-alias.sh --no-socket failed to install the gco function for docker"* ]]
+    [[ "$output" == *"FAIL: install-cli-container.sh --no-socket failed to install the gco function for docker"* ]]
 }
 
 @test "a --no-socket function that still shares the socket fails the proof" {

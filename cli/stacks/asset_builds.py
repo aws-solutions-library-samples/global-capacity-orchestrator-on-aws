@@ -171,11 +171,11 @@ def _atomic_copy_file(source: Path, target: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-#: Environment marker ``Dockerfile.dev`` sets in the ``gco-dev`` image that
-#: ``scripts/setup-dev-alias.sh`` builds and its ``gco`` shell function runs.
+#: Environment marker ``Dockerfile.cli`` sets in the ``gco-dev`` image that
+#: ``scripts/install-cli-container.sh`` builds and its ``gco`` shell function runs.
 DEV_CONTAINER_ENV_VAR = "GCO_DEV_CONTAINER"
 
-#: Runtime npm prefix ``Dockerfile.dev`` has set since v5.4.0. It identifies a
+#: Runtime npm prefix the image's Dockerfile has set since v5.4.0. It identifies a
 #: ``gco-dev`` image built before :data:`DEV_CONTAINER_ENV_VAR` existed, which
 #: is exactly the stale image a toolchain-pin error is most likely to come from.
 DEV_CONTAINER_NPM_PREFIX = "/root/.npm-global"
@@ -184,7 +184,7 @@ DEV_CONTAINER_NPM_PREFIX = "/root/.npm-global"
 def _running_in_dev_container() -> bool:
     """Return whether this CLI runs inside the ``gco-dev`` container.
 
-    The shell function from ``scripts/setup-dev-alias.sh`` runs the CLI in the
+    The shell function from ``scripts/install-cli-container.sh`` runs the CLI in the
     ``gco-dev`` image, so the toolchain a pin check sees (npm, the CDK CLI,
     kubectl) is the image's rather than the host's. Installing a tool on the
     host never changes it; rebuilding the image does.
@@ -201,7 +201,7 @@ def _npm_pin_remedy(required_npm: str) -> str:
             "This command runs in the gco-dev container, whose npm comes from the image, "
             "so installing npm on the host does not change it. The image was built from a "
             "different release than this checkout: rebuild it by running "
-            "./scripts/setup-dev-alias.sh from the repository root on the host, then rerun "
+            "./scripts/install-cli-container.sh from the repository root on the host, then rerun "
             "the command."
         )
     return f"Run: npm install --global npm@{required_npm}"

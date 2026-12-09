@@ -446,5 +446,5 @@ def process_alive(pid: int | None) -> bool | None:
 
 
 def in_dev_container() -> bool:
-    """Whether this process runs in the ``gco-dev`` image (``Dockerfile.dev`` sets the marker)."""
+    """Whether this process runs in the ``gco-dev`` image (``Dockerfile.cli`` sets the marker)."""
     return os.environ.get("GCO_DEV_CONTAINER") == "1"

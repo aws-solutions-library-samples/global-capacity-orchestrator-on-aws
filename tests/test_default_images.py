@@ -370,7 +370,7 @@ def test_other_tags_report_their_line_and_leave_out_allowed_images() -> None:
         ("tests/BATS/test_x.bats", set(PINS)),
         (".github/workflows/x.yml", set(PINS)),
         ("diagrams/code_diagrams/x.html", set(PINS)),
-        ("Dockerfile.dev", set(PINS)),
+        ("Dockerfile.cli", set(PINS)),
         ("service_images/Dockerfile.health-monitor", set(PINS)),
         ("lambda/helm-installer/Dockerfile", set(PINS)),
         ("demo/deploy.cast", set(PINS)),

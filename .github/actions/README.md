@@ -198,7 +198,7 @@ Genuine build failures still fail on the final attempt with the real error.
 - name: Build dev container
   uses: ./.github/actions/docker-build-with-retry
   with:
-    dockerfile: Dockerfile.dev
+    dockerfile: Dockerfile.cli
     tag: gco-dev
 ```
 

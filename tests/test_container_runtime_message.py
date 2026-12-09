@@ -29,7 +29,7 @@ from cli._container_runtime import container_runtime_error_message
 def _outside_the_dev_container(monkeypatch: pytest.MonkeyPatch) -> None:
     """Judge the host branches the same way wherever the suite runs.
 
-    ``Dockerfile.dev`` sets ``GCO_DEV_CONTAINER=1`` and, in older images, the
+    ``Dockerfile.cli`` sets ``GCO_DEV_CONTAINER=1`` and, in older images, the
     npm prefix ``cli.stacks._running_in_dev_container`` also accepts, so a
     run inside ``gco-dev`` would otherwise take the container branch.
     """
@@ -126,9 +126,10 @@ class TestInsideTheDevContainer:
         assert "finch-daemon, which Finch runs in its VM from v1.8.0" in message
         assert "CDK_DOCKER=finch" in message
         assert "Installing on your host instead" in message
-        assert "./scripts/setup-dev-alias.sh" in message
+        assert "./scripts/install-cli-container.sh" in message
         assert (
-            "Installed with --no-socket: re-run ./scripts/setup-dev-alias.sh without it" in message
+            "Installed with --no-socket: re-run ./scripts/install-cli-container.sh without it"
+            in message
         )
         assert "open -a Docker" not in message
         assert "docs.docker.com" not in message

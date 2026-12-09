@@ -11,7 +11,7 @@ holding a ``.py`` file is a regular package with an ``__init__.py`` (so none
 ships as an implicit namespace package), and no ``package-data`` pattern
 reaches into a subdirectory Python could import as a package.
 
-The last test holds ``.dockerignore`` to the same package list. Dockerfile.dev
+The last test holds ``.dockerignore`` to the same package list. Dockerfile.cli
 runs ``pip install -e .`` on the root build context, and the editable finder
 setuptools installs maps only the packages present at build time; a package the
 context leaves out is not importable in the container even though the
@@ -95,7 +95,7 @@ def test_the_dashboard_assets_are_covered_by_package_data() -> None:
 def test_the_dev_image_build_context_holds_every_top_level_package() -> None:
     """``.dockerignore`` allowlists each package ``packages.find`` includes, bytecode excluded.
 
-    Dockerfile.dev's ``pip install -e .`` maps only the packages in its build
+    Dockerfile.cli's ``pip install -e .`` maps only the packages in its build
     context, so a package the root ``.dockerignore`` drops is not importable
     in the dev container at all. The re-excluded bytecode patterns keep a
     working checkout's ``__pycache__`` out of the context the way they do for
