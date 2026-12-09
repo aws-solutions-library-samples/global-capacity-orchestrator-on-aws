@@ -150,10 +150,10 @@ def _table_lines(
 
 
 def _open_request_cell(row: QuotaRow) -> str:
-    request = row.open_request
-    if not request:
+    pending = row.open_request
+    if not pending:
         return "-"
-    return f"{format_number(request.get('desired_value'))} ({request.get('status')})"
+    return f"{format_number(pending.get('desired_value'))} ({pending.get('status')})"
 
 
 def _when(value: Any) -> str:
