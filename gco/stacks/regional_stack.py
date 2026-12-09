@@ -73,7 +73,7 @@ Modification Guide:
       in order, and the outputs. Put new code in the part it belongs to, and declare on
       ``RegionalStackBase`` any attribute or method that one part uses from another
     - To add a new NodePool: add a YAML manifest in lambda/kubectl-applier-simple/manifests/ (40-49 range)
-    - To add a new service: add its stage to dockerfiles/Dockerfile.service (discovery
+    - To add a new service: add its stage to service_images/Dockerfile.service (discovery
       picks it up), build it with ``self._service_image_asset`` in
       ``_create_container_images`` (gco/stacks/regional/images.py), declare the image on
       ``RegionalStackBase``, add its ``{{..._IMAGE}}`` replacement in

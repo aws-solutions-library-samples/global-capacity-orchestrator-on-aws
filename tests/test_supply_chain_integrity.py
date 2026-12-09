@@ -455,20 +455,20 @@ def test_project_installs_are_constrained_by_the_lock() -> None:
 
 
 def test_dev_container_installs_the_project_against_the_lock() -> None:
-    """Dockerfile.dev constrains its project installs the way CI and the service images do.
+    """Dockerfile.cli constrains its project installs the way CI and the service images do.
 
     Its ``.[dev,mcp]`` install resolved every transitive dependency against
     live PyPI, so two builds of one commit could ship different packages.
     """
     commands = [
         command
-        for run in _dockerfile_run_instructions(_read("Dockerfile.dev"))
+        for run in _dockerfile_run_instructions(_read("Dockerfile.cli"))
         for command in _project_install_commands(run)
     ]
     assert len(commands) == 2, commands
     for command in commands:
         assert "-c requirements-lock.txt" in command, command
-    assert "COPY pyproject.toml requirements-lock.txt ./" in _read("Dockerfile.dev")
+    assert "COPY pyproject.toml requirements-lock.txt ./" in _read("Dockerfile.cli")
 
 
 def _pip_install_arguments(run: str) -> list[list[str]]:
@@ -1373,7 +1373,7 @@ def test_kind_cost_pipeline_runs_the_real_monitor_against_the_pinned_charts() ->
     assert "helm " not in tls
 
     build = by_name["Build cost-monitor image"]
-    assert build["with"]["file"] == "dockerfiles/Dockerfile.service"
+    assert build["with"]["file"] == "service_images/Dockerfile.service"
     assert build["with"]["target"] == "cost-monitor"
     assert build["with"]["build-args"] == "SERVICE=cost-monitor"
     assert build["with"]["tags"] == "cost-monitor:ci"
@@ -2670,7 +2670,7 @@ def test_actionlint_download_uses_the_published_amd64_asset() -> None:
 
 
 def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
-    dev_dockerfile = _read("Dockerfile.dev")
+    dev_dockerfile = _read("Dockerfile.cli")
     buildx_section = dev_dockerfile[
         dev_dockerfile.index("# Install the Docker Buildx CLI plugin") : dev_dockerfile.index(
             "# Install uv"
@@ -2735,7 +2735,7 @@ _CURL_DOWNLOAD = re.compile(r'curl\s+(?P<flags>(?:-\S+\s+)*)"(?P<url>[^"]+)"\s+-
 
 
 def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
-    """Every vendor download in Dockerfile.dev stops on HTTP errors and is verified.
+    """Every vendor download in Dockerfile.cli stops on HTTP errors and is verified.
 
     The image mounts ~/.aws and the host Docker socket, so its binaries run
     with the contributor's AWS credentials and root-equivalent access to the
@@ -2745,7 +2745,7 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     ``curl --fail`` to an output file that ``sha256sum -c`` checks in the same
     RUN, and the three new anchors are literals a build-arg cannot override.
     """
-    dockerfile = _read("Dockerfile.dev")
+    dockerfile = _read("Dockerfile.cli")
     checked: list[str] = []
     for run in _dockerfile_run_instructions(dockerfile):
         downloads = list(_CURL_DOWNLOAD.finditer(run))
@@ -3090,8 +3090,8 @@ _KICS_LISTING_STEP = "List every tracked Dockerfile for KICS"
 #: the dashboard and the two container Lambdas.
 _TRACKED_DOCKERFILES = {
     "Dockerfile.dashboard",
-    "Dockerfile.dev",
-    "dockerfiles/Dockerfile.service",
+    "Dockerfile.cli",
+    "service_images/Dockerfile.service",
     "lambda/helm-installer/Dockerfile",
     "lambda/tls-certificate-manager/Dockerfile",
 }
@@ -3164,7 +3164,7 @@ def test_kics_reads_every_tracked_dockerfile_by_its_name() -> None:
     renamed copies of the rest."""
     assert all(_kics_reads_as_a_dockerfile(name) for name in _TRACKED_DOCKERFILES)
     assert _kics_reads_as_a_dockerfile("images/app.dockerfile")
-    assert not _kics_reads_as_a_dockerfile("dockerfiles/README.md")
+    assert not _kics_reads_as_a_dockerfile("service_images/README.md")
     assert not _kics_reads_as_a_dockerfile(".dockerignore")
 
 
@@ -3194,7 +3194,7 @@ def test_the_kics_listing_selects_every_tracked_dockerfile() -> None:
 def test_the_kics_listing_passes_each_tracked_dockerfile_to_the_scan(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
     tracked = sorted({*_TRACKED_DOCKERFILES, "odd dir/Dockerfile.with space"})
-    others = ["dockerfiles/README.md", "docs/dockerfile.md", ".dockerignore"]
+    others = ["service_images/README.md", "docs/dockerfile.md", ".dockerignore"]
     # The build directory's copy stays untracked, as build-lambda-package leaves it.
     _git_checkout(checkout, [*tracked, *others], ["lambda/helm-installer-build/Dockerfile"])
 
@@ -3214,7 +3214,7 @@ def test_the_kics_listing_refuses_a_path_it_cannot_pass(tmp_path: Path, name: st
     """-p splits its value on commas, and a newline would end the GITHUB_ENV line and
     start another variable: either one fails the step instead of changing the scan."""
     checkout = tmp_path / "checkout"
-    _git_checkout(checkout, ["Dockerfile.dev", name])
+    _git_checkout(checkout, ["Dockerfile.cli", name])
 
     result, github_env = _list_dockerfiles(checkout, tmp_path)
 
@@ -3678,9 +3678,9 @@ def _all_steps(document: dict | None) -> list[dict]:
     return [step for step in steps if isinstance(step, dict)]
 
 
-def test_ci_installs_uv_at_the_dockerfile_dev_pin() -> None:
+def test_ci_installs_uv_at_the_dockerfile_cli_pin() -> None:
     """Four jobs ran ``pip install uv`` (whatever PyPI served)
-    while Dockerfile.dev pins UV_VERSION and the deps scan tracks that pin.
+    while Dockerfile.cli pins UV_VERSION and the deps scan tracks that pin.
     Every uv install goes through use-pinned-uv.sh, which reads it."""
     installs = []
     for path in sorted((ROOT / ".github").rglob("*.yml")):
@@ -3690,7 +3690,7 @@ def test_ci_installs_uv_at_the_dockerfile_dev_pin() -> None:
             if "use-pinned-uv.sh" in run:
                 installs.append(path.name)
     assert sorted(installs) == ["integration-tests.yml"] * 3 + ["unit-tests.yml"]
-    assert re.search(r"^ARG UV_VERSION=\d+\.\d+\.\d+$", _read("Dockerfile.dev"), re.MULTILINE)
+    assert re.search(r"^ARG UV_VERSION=\d+\.\d+\.\d+$", _read("Dockerfile.cli"), re.MULTILINE)
 
 
 def test_pip_audit_is_pinned_and_audits_the_lock_once() -> None:

@@ -1,6 +1,6 @@
 """The platform service images of the regional stack, and its image replicas' settings.
 
-Each service is a stage of ``dockerfiles/Dockerfile.service`` and becomes one
+Each service is a stage of ``service_images/Dockerfile.service`` and becomes one
 CDK Docker image asset, published to the bootstrap asset repository under a
 content-hash tag; the manifests receive the URIs through ``{{*_IMAGE}}``
 replacements. The queue-processor and cost-monitor images are built only when
@@ -36,7 +36,7 @@ _SERVICE_IMAGE_COMMON_EXCLUDES = (
     # service image copies it.
     "gco_mcp/**",
     "gco/stacks/**",
-    "dockerfiles/README.md",
+    "service_images/README.md",
     # .dockerignore keeps the TLS certificate manager's files for that
     # image's root-context build; no service image copies them.
     "lambda/**",
@@ -50,7 +50,7 @@ class ServiceImagesMixin(RegionalStackBase):
     def _service_image_asset(self, construct_id: str, service: str) -> ecr_assets.DockerImageAsset:
         """Build one platform service image: the ``service`` stage of the service Dockerfile.
 
-        ``dockerfiles/Dockerfile.service`` builds every service; the target
+        ``service_images/Dockerfile.service`` builds every service; the target
         picks the service's final stage and the ``SERVICE`` build arg the
         dependency group its builder stage installs. The build context is the
         repository root because every service image ``COPY``s shared ``gco/``

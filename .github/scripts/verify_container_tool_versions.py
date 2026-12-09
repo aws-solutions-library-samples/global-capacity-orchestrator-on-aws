@@ -29,12 +29,12 @@ class VerificationError(RuntimeError):
 
 
 def parse_dev_pins(dockerfile: Path) -> dict[str, str]:
-    """Read the exact tool-version ARGs from ``Dockerfile.dev``."""
+    """Read the exact tool-version ARGs from ``Dockerfile.cli``."""
     content = dockerfile.read_text(encoding="utf-8")
     pins = dict(re.findall(r"^ARG ([A-Z0-9_]+)=([^\s#]+)\s*$", content, re.MULTILINE))
     missing = [name for name in DEV_PIN_NAMES if not pins.get(name)]
     if missing:
-        raise VerificationError(f"missing Dockerfile.dev pins: {', '.join(missing)}")
+        raise VerificationError(f"missing Dockerfile.cli pins: {', '.join(missing)}")
     return {name: pins[name] for name in DEV_PIN_NAMES}
 
 
@@ -125,7 +125,7 @@ def verify_dev_image(
     *,
     runner: CommandRunner = run_command,
 ) -> dict[str, str]:
-    """Compare every contributor-tool runtime version with ``Dockerfile.dev``."""
+    """Compare every contributor-tool runtime version with ``Dockerfile.cli``."""
     pins = parse_dev_pins(dockerfile)
     checks = (
         ("Node.js", "NODE_VERSION", ("node", "--version"), r"^(v\d+\.\d+\.\d+)\b"),
@@ -210,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
 
     root = Path(__file__).resolve().parents[2]
     if args.profile == "dev":
-        dockerfile = args.dockerfile or root / "Dockerfile.dev"
+        dockerfile = args.dockerfile or root / "Dockerfile.cli"
         verify_dev_image(args.image, dockerfile)
     else:
         dockerfile = args.dockerfile or root / "lambda" / "helm-installer" / "Dockerfile"

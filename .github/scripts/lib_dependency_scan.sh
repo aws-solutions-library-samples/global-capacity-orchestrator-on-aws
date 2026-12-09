@@ -958,7 +958,7 @@ extract_k8s_version() {
 # is permitted so a future ``RUN --mount=…`` or multi-stage FROM line
 # doesn't break the scan silently.
 #
-# Example output for Dockerfile.dev:
+# Example output for Dockerfile.cli:
 #
 #     NODE_VERSION|v24.18.0
 #     NPM_VERSION|11.14.1
@@ -969,7 +969,7 @@ extract_k8s_version() {
 #     BUILDX_VERSION|v0.35.0
 #     SESSION_MANAGER_PLUGIN_VERSION|1.2.896.0
 extract_dockerfile_pins() {
-  local file="${1:-Dockerfile.dev}"
+  local file="${1:-Dockerfile.cli}"
   [ -f "$file" ] || return 0
   python3 -c "
 import re, sys
@@ -2342,7 +2342,7 @@ if cands:
 #
 # The one code path for every ``api.github.com`` read the scan makes
 # (release and tag lookups for the CI tooling, the pre-commit hooks, and the
-# Dockerfile.dev pins). Prints the response body on success and nothing on
+# Dockerfile.cli pins). Prints the response body on success and nothing on
 # failure, like the ``curl -fsSL`` calls it replaces, so callers keep treating
 # empty as "skip".
 #
@@ -2480,7 +2480,7 @@ github_api_failure_hint() {
 #
 # Prints the ``tag_name`` of the latest non-prerelease GitHub Release for
 # ``<owner/repo>`` (e.g. ``v0.70.0``). Generalises the inline release lookups
-# the Dockerfile.dev section already does for moby/moby and docker/buildx so
+# the Dockerfile.cli section already does for moby/moby and docker/buildx so
 # the CI-tooling drift check (Trivy, Helm, kind) can share one code path.
 #
 # Empty output on network failure, a non ``owner/repo`` argument, or a repo
@@ -2818,11 +2818,11 @@ with open(sys.argv[1]) as f:
 #   KUBECTL_VERSION|vX.Y.Z  from the dl.k8s.io download URL
 #
 # These pins are RUN-line URL literals — not ARGs, ``FROM`` lines, or
-# workflow env — so Dependabot, the Dockerfile.dev ARG sweep, and the
+# workflow env — so Dependabot, the Dockerfile.cli ARG sweep, and the
 # workflow-env consistency check were all blind to them. Every CI job that
 # installs Helm or kubectl loads these lines into GITHUB_ENV, and
 # check_version_pins.py rejects a literal workflow copy and compares
-# Dockerfile.dev's KUBECTL_VERSION ARG, so the Lambda image, the CI installs
+# Dockerfile.cli's KUBECTL_VERSION ARG, so the Lambda image, the CI installs
 # and the dev container cannot disagree about which helm/kubectl they ship.
 #
 # Empty output when the file is absent or the URLs aren't found — callers

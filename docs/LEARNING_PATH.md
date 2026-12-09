@@ -56,7 +56,7 @@ The setup script builds the dev container, which has every tool GCO needs at pin
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
 cd global-capacity-orchestrator-on-aws
-./scripts/setup-dev-alias.sh
+./scripts/install-cli-container.sh
 source ~/.zshrc   # or ~/.bashrc; the script prints which file it updated
 gco --version
 ```

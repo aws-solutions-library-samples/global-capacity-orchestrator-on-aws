@@ -519,7 +519,7 @@ _SERVICE_IMAGE_MARKER = "gco-service-image"
 
 
 def _service_image_tokens() -> dict[str, str]:
-    """``{{<SERVICE>_IMAGE}}`` for every service stage of ``dockerfiles/Dockerfile.service``.
+    """``{{<SERVICE>_IMAGE}}`` for every service stage of ``service_images/Dockerfile.service``.
 
     Derived from the Dockerfile's stages rather than listed, so a new service
     is covered the moment it exists. Upstream images the applier also

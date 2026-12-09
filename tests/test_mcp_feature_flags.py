@@ -12,7 +12,7 @@ if the case-insensitive, whitespace-stripped value equals the literal
 "true". The property test under TestFeatureFlags exercises this against
 hypothesis-generated input; example-based and umbrella-flag tests live
 in sibling test classes. TestDevContainerForwarding pins that the `gco`
-function `scripts/setup-dev-alias.sh` installs forwards every registered flag
+function `scripts/install-cli-container.sh` installs forwards every registered flag
 (and the umbrella) into the dev container, so an `export GCO_ENABLE_SWARM=true`
 on the host gates the same way inside it, and that the forwarded list stays
 sorted.
@@ -29,7 +29,7 @@ from hypothesis import strategies as st
 
 from gco_mcp import feature_flags
 
-_DEV_ALIAS_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "setup-dev-alias.sh"
+_DEV_ALIAS_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "install-cli-container.sh"
 
 
 class TestFeatureFlags:
@@ -296,7 +296,9 @@ def _forwarded_env_vars() -> list[str]:
     """Return the names in the script's ``FORWARDED_ENV_VARS`` array, in file order."""
     text = _DEV_ALIAS_SCRIPT.read_text(encoding="utf-8")
     match = re.search(r"^FORWARDED_ENV_VARS=\(\n(.*?)^\)\n", text, re.S | re.M)
-    assert match is not None, "FORWARDED_ENV_VARS array not found in scripts/setup-dev-alias.sh"
+    assert match is not None, (
+        "FORWARDED_ENV_VARS array not found in scripts/install-cli-container.sh"
+    )
     names = [line.strip() for line in match.group(1).splitlines() if line.strip()]
     assert names, "FORWARDED_ENV_VARS is empty"
     assert all(re.fullmatch(r"[A-Z0-9_]+", name) for name in names), names
@@ -306,7 +308,7 @@ def _forwarded_env_vars() -> list[str]:
 class TestDevContainerForwarding:
     """The dev-container ``gco`` function forwards every feature flag.
 
-    The function ``scripts/setup-dev-alias.sh`` installs runs the CLI in a
+    The function ``scripts/install-cli-container.sh`` installs runs the CLI in a
     container, and a container sees only the host variables the function
     passes with ``-e NAME``. Up to v9.6.0 the list held the AWS and autopilot
     variables only, so ``export GCO_ENABLE_SWARM=true`` on the host left

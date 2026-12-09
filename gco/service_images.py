@@ -2,7 +2,7 @@
 
 There is deliberately no hand-kept list of service images anywhere in the
 tree. Every in-cluster platform service is a stage of the one service
-Dockerfile, ``dockerfiles/Dockerfile.service``, built ``FROM`` its shared
+Dockerfile, ``service_images/Dockerfile.service``, built ``FROM`` its shared
 ``runtime`` stage and named after the image, and those stages *are* the
 catalog: the regional stack (image assets), the CLI's maintained image
 inventory, the CI build/scan matrix and the inventory guard test all read this
@@ -11,7 +11,7 @@ module, so adding a service is a matter of adding its stage.
 Three image families are discovered, each from the tree rather than listed:
 
 * **platform services** — the ``FROM runtime AS <service>`` stages of
-  ``dockerfiles/Dockerfile.service``, each built with ``--target <service>``
+  ``service_images/Dockerfile.service``, each built with ``--target <service>``
   and ``--build-arg SERVICE=<service>`` (the stage and the
   ``image-<service>`` dependency group the shared builder installs) and the
   repository root as context (they ``COPY`` shared ``gco/`` code);
@@ -45,7 +45,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: Directory holding the service Dockerfile and its build scripts.
-SERVICE_DOCKERFILE_DIR = "dockerfiles"
+SERVICE_DOCKERFILE_DIR = "service_images"
 
 #: The one Dockerfile every in-cluster platform service image builds from.
 SERVICE_DOCKERFILE = f"{SERVICE_DOCKERFILE_DIR}/Dockerfile.service"
@@ -155,7 +155,7 @@ def discover_services(repo_root: Path = REPO_ROOT) -> list[str]:
     service Dockerfile. Raises ``ValueError`` for a stage name that is not a
     valid image name, for a name declared twice, for a service Dockerfile
     without any service stage, and for any other ``Dockerfile*`` file in
-    ``dockerfiles/``: one written the way services used to be added
+    ``service_images/``: one written the way services used to be added
     (``Dockerfile.<service>``) would otherwise never be built or scanned.
     """
     directory = repo_root / SERVICE_DOCKERFILE_DIR

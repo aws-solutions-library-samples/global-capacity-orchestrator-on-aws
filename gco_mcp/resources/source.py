@@ -12,7 +12,7 @@ _SOURCE_DIRS = {
     "gco_mcp": PROJECT_ROOT / "gco_mcp",
     "scripts": PROJECT_ROOT / "scripts",
     "demo": PROJECT_ROOT / "demo",
-    "dockerfiles": PROJECT_ROOT / "dockerfiles",
+    "service_images": PROJECT_ROOT / "service_images",
 }
 _SKIP_DIRS = {
     "__pycache__",
@@ -32,7 +32,7 @@ _CONFIG_FILES = {
     "pyproject.toml": PROJECT_ROOT / "pyproject.toml",
     "cdk.json": PROJECT_ROOT / "cdk.json",
     "app.py": PROJECT_ROOT / "app.py",
-    "Dockerfile.dev": PROJECT_ROOT / "Dockerfile.dev",
+    "Dockerfile.cli": PROJECT_ROOT / "Dockerfile.cli",
     "Dockerfile.dashboard": PROJECT_ROOT / "Dockerfile.dashboard",
     ".pre-commit-config.yaml": PROJECT_ROOT / ".pre-commit-config.yaml",
     ".dockerignore": PROJECT_ROOT / ".dockerignore",

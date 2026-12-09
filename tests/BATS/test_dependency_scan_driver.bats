@@ -186,7 +186,7 @@ case "$url" in
         ;;
     *nodejs.org/dist/index.json)
         # Newest first, as upstream. Under drift the pinned major also has a
-        # newer patch: the Dockerfile.dev check reports it as the pin's line.
+        # newer patch: the Dockerfile.cli check reports it as the pin's line.
         # FAKE_NODE_LINE=current keeps the pinned major at the pin: a newer
         # LTS major with nothing newer in the pin's own line.
         line="$(catalog_get node dist)"
@@ -762,7 +762,7 @@ build_catalog() {
                 [ -n "$dir" ] || continue
                 extract_npm_direct_pins "$dir/package.json" | sed 's/^/npm|/'
             done
-            extract_dockerfile_pins Dockerfile.dev | while IFS='|' read -r name value; do
+            extract_dockerfile_pins Dockerfile.cli | while IFS='|' read -r name value; do
                 case "$name" in
                     NPM_VERSION) echo "npm|npm|$value" ;;
                     CDK_VERSION) echo "npm|aws-cdk|$value" ;;
@@ -905,7 +905,7 @@ make_consistent_checkout() {
     # clock: ``date -u`` is a day ahead of a US-timezone workstation every
     # evening and would make a "0 days" expiry read as 1.
     today="$(date +%Y-%m-%d)"
-    mkdir -p "$root"/{.github/workflows,.github/actions/install-trivy,.github/config,.github/scripts,gco/stacks,gco/services,cli,lambda/helm-installer,lambda/kubectl-applier-simple/manifests,lambda/pcs-lookup,examples,scripts/live_release_validation/manifests,dockerfiles}
+    mkdir -p "$root"/{.github/workflows,.github/actions/install-trivy,.github/config,.github/scripts,gco/stacks,gco/services,cli,lambda/helm-installer,lambda/kubectl-applier-simple/manifests,lambda/pcs-lookup,examples,scripts/live_release_validation/manifests,service_images}
     cat > "$root/pyproject.toml" <<'TOML'
 [build-system]
 requires = ["setuptools==84.0.0"]
@@ -1157,7 +1157,7 @@ COMPANION_MCP_SERVERS = (
     CompanionServer(name="wiki", url="https://mcp.example.test/mcp"),
 )
 PY
-    cat > "$root/Dockerfile.dev" <<EOF
+    cat > "$root/Dockerfile.cli" <<EOF
 FROM python:3.14.7-slim
 ARG APT_SECURITY_EPOCH=${today}
 ARG NODE_VERSION=v24.21.0
@@ -1225,7 +1225,7 @@ YAML
     printf '3.14\n' > "$root/.python-version"
     printf '4.0.1\n' > "$root/.ruby-version"
     printf 'v24.21.0\n' > "$root/.nvmrc"
-    printf 'FROM python:3.14.7-slim\nARG APT_SECURITY_EPOCH=%s\n' "$today" > "$root/dockerfiles/Dockerfile.service"
+    printf 'FROM python:3.14.7-slim\nARG APT_SECURITY_EPOCH=%s\n' "$today" > "$root/service_images/Dockerfile.service"
 }
 
 # run_scan <root> [VAR=value ...] — the driver from <root>, faked PATH, the
@@ -1427,7 +1427,7 @@ findings_path() {
     grep -qF -- "| docker.io/library/python, public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim | 3.14.10-slim |" "$(report_path)"
     [ "$(grep -cF -- "| public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim |" "$(report_path)")" = "0" ]
     [ "$(jq -r '.surfaces[] | select(.surface == "Docker Images") | .findings[] | select(.current == "3.14.9-slim") | "\(.image) \(.latest) \(.latest_in_line) \(.spellings | join(","))"' "$(findings_path)")" = "docker.io/library/python 4.14.9-slim 3.14.10-slim docker.io/library/python,public.ecr.aws/docker/library/python" ]
-    [ "$(jq -r '.surfaces[] | select(.surface == "Dockerfile.dev Pins") | .findings[] | select(.pin == "NODE_VERSION") | .latest_in_line' "$(findings_path)")" = "v24.21.1" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Dockerfile.cli Pins") | .findings[] | select(.pin == "NODE_VERSION") | .latest_in_line' "$(findings_path)")" = "v24.21.1" ]
     [[ "$output" == *"  - SESSION_MANAGER_PLUGIN_VERSION: 1.2.896.0 -> 2.2.896.0"* ]]
     [[ "$output" == *"  - CLAUDE_CODE_VERSION: 2.1.252 -> 3.1.252"* ]]
     [[ "$output" == *"  - CODEX_VERSION: 0.152.0 -> 1.152.0"* ]]
@@ -1467,7 +1467,7 @@ findings_path() {
             "## EKS Add-ons" "## EKS Kubernetes Version" "## Aurora PostgreSQL Engine" \
             "## ElastiCache Valkey Engine" "## Dashboard Region Coordinates" "## EMR Serverless" \
             "## Bedrock Default Model" "## PCS Slurm Versions" "## PCS Lifecycle Scripts and AMIs" \
-            "## HyperPod Health Monitoring Agent" "## Accelerator Catalog and NodePools" "## Dockerfile.dev Pins" \
+            "## HyperPod Health Monitoring Agent" "## Accelerator Catalog and NodePools" "## Dockerfile.cli Pins" \
             "## GCO Autopilot Pins" "## Pre-commit Hooks" "## CDK Enum Constants" "## Python Release" \
             "## Runner Images" "## NVIDIA Run:ai API" "## Ruby Release" "## Ubuntu LTS Base" "## CI Tooling" \
             "## Action Required"; do
@@ -1658,13 +1658,13 @@ STUB
     [[ "$output" == *"Could not read the supported Slurm versions from the AWS PCS User Guide (network, or the page layout changed)."* ]]
     [[ "$output" == *"PCS lifecycle script listing failed or returned no objects (s3://aws-pcs-repo-us-east-1/aws-pcs-node-lifecycle-scripts/)."* ]]
     [[ "$output" == *"INCOMPLETE: Node.js release-schedule lookup failed or returned no active LTS major."* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin CDK_VERSION."* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin CDK_VERSION."* ]]
     [[ "$output" == *"npm lookup for @anthropic-ai/claude-code failed (network)."* ]]
     [[ "$output" == *"INCOMPLETE: Pre-commit tag lookup failed for https://github.com/astral-sh/ruff-pre-commit (GitHub API: transport error)."* ]]
     [[ "$output" == *"endoflife.date query failed (network or schema change)."* ]]
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for Trivy (install-trivy action default) (aquasecurity/trivy) (GitHub API: transport error)."* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin UV_VERSION (GitHub API: transport error)."* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin SESSION_MANAGER_PLUGIN_VERSION (GitHub API: transport error)."* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin UV_VERSION (GitHub API: transport error)."* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin SESSION_MANAGER_PLUGIN_VERSION (GitHub API: transport error)."* ]]
     [[ "$output" == *"INCOMPLETE: kubectl stable-version lookup failed for minor 1.37."* ]]
     [[ "$output" == *"INCOMPLETE: Container registry lookup failed for kindest/node minor 1.37."* ]]
     [[ "$output" == *"Offline accelerator validator failed operationally."* ]]
@@ -1691,7 +1691,7 @@ STUB
     [ "$status" -eq 0 ]
     local why=" (GitHub API: rate limit exceeded on the anonymous 60 req/h bucket, set GITHUB_TOKEN)."
     # The ten CI-tooling releases, the CRD catalog's main head, the two
-    # GitHub-hosted pre-commit hooks and the five GitHub-backed Dockerfile.dev
+    # GitHub-hosted pre-commit hooks and the five GitHub-backed Dockerfile.cli
     # pins all read api.github.com, so all eighteen go incomplete together
     # and every line says the same thing.
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for Trivy (install-trivy action default) (aquasecurity/trivy)${why}"* ]]
@@ -1702,14 +1702,14 @@ STUB
     [[ "$output" == *"INCOMPLETE: GitHub release lookup failed for cfn-lint (CFN_LINT_VERSION) (aws-cloudformation/cfn-lint)${why}"* ]]
     [[ "$output" == *"INCOMPLETE: Pre-commit tag lookup failed for https://github.com/astral-sh/ruff-pre-commit${why}"* ]]
     [[ "$output" == *"INCOMPLETE: Pre-commit tag lookup failed for https://github.com/DavidAnson/markdownlint-cli2${why}"* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin AWSCLI_VERSION${why}"* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin DOCKER_VERSION${why}"* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin BUILDX_VERSION${why}"* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin UV_VERSION${why}"* ]]
-    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.dev pin SESSION_MANAGER_PLUGIN_VERSION${why}"* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin AWSCLI_VERSION${why}"* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin DOCKER_VERSION${why}"* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin BUILDX_VERSION${why}"* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin UV_VERSION${why}"* ]]
+    [[ "$output" == *"INCOMPLETE: Upstream version lookup failed for Dockerfile.cli pin SESSION_MANAGER_PLUGIN_VERSION${why}"* ]]
     # Surfaces on other hosts are untouched: the npm-backed CDK pin still
     # resolves, and nothing else went incomplete.
-    [[ "$output" != *"Dockerfile.dev pin CDK_VERSION"* ]]
+    [[ "$output" != *"Dockerfile.cli pin CDK_VERSION"* ]]
     [[ "$output" == *"Incomplete lookups:       18"* ]]
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"
     # No token was offered, so no request carried one.
@@ -1834,7 +1834,7 @@ STUB
     grep -qF -- "| public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim |" "$(report_path)"
 
     # A newer LTS major, while the pinned v24.21.0 is the newest v24 release:
-    # no line to report, so the Dockerfile.dev table has no line column.
+    # no line to report, so the Dockerfile.cli table has no line column.
     build_catalog "$root"
     run_scan "$root" FAKE_DRIFT=1 FAKE_NODE_LINE=current
     [ "$status" -eq 0 ]
@@ -1877,10 +1877,10 @@ YAML
 @test "version-consistency findings name every copy that disagrees or is missing" {
     local root="$BATS_TEST_TMPDIR/checkout"
     make_consistent_checkout "$root"
-    # ruff: pre-commit ahead of pyproject; npm: package.json behind Dockerfile.dev;
-    # CDK CLI: only Dockerfile.dev; Node: .nvmrc removed and Dockerfile.dev on 22;
+    # ruff: pre-commit ahead of pyproject; npm: package.json behind Dockerfile.cli;
+    # CDK CLI: only Dockerfile.cli; Node: .nvmrc removed and Dockerfile.cli on 22;
     # a literal HELM_VERSION reintroduced in a workflow, disagreeing with the
-    # installer; KUBECTL_VERSION disagreeing between Dockerfile.dev and installer;
+    # installer; KUBECTL_VERSION disagreeing between Dockerfile.cli and installer;
     # CALICO_VERSION pinned twice; a non-exact build-system pin; a Lambda
     # requirements copy behind pyproject; the same digest tag pinned twice;
     # the Slurm smoke Job's Python image refreshed without the TLS sidecar's;
@@ -1889,7 +1889,7 @@ YAML
     sed -i.bak 's/rev: v0.16.5/rev: v0.17.0/' "$root/.pre-commit-config.yaml"
     sed -i.bak 's/"packageManager": "npm@12.0.2"/"packageManager": "npm@11.0.0"/; s/"aws-cdk": "2.1140.0"/"aws-cdk": "^2"/' "$root/package.json"
     rm -f "$root/.nvmrc"
-    sed -i.bak 's/^ARG NODE_VERSION=v24.21.0/ARG NODE_VERSION=v22.0.0/; s/^ARG KUBECTL_VERSION=v1.37.1/ARG KUBECTL_VERSION=v1.37.9/' "$root/Dockerfile.dev"
+    sed -i.bak 's/^ARG NODE_VERSION=v24.21.0/ARG NODE_VERSION=v22.0.0/; s/^ARG KUBECTL_VERSION=v1.37.1/ARG KUBECTL_VERSION=v1.37.9/' "$root/Dockerfile.cli"
     cat >> "$root/.github/workflows/lint.yml" <<'YAML'
   stray:
     runs-on: ubuntu-latest
@@ -1913,13 +1913,13 @@ YAML
     # whose own tests cover each rule; here they must reach the log, the
     # report table and the findings document unchanged.
     [[ "$output" == *"  - ruff (pyproject / pre-commit / lint action): 0.16.5 in pyproject.toml [dev], .github/workflows/lint.yml (job ruff, step 2); 0.17.0 in .pre-commit-config.yaml (astral-sh/ruff-pre-commit rev)"* ]]
-    [[ "$output" == *"  - Node.js major (runtime / packages / dev container): 24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node; 22 in Dockerfile.dev ARG NODE_VERSION; missing from .nvmrc"* ]]
-    [[ "$output" == *"  - npm (packageManager / dev container): 11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.dev ARG NPM_VERSION"* ]]
-    [[ "$output" == *"  - AWS CDK CLI (package / dev container): 2.1140.0 in Dockerfile.dev ARG CDK_VERSION; missing from package.json devDependencies.aws-cdk"* ]]
+    [[ "$output" == *"  - Node.js major (runtime / packages / dev container): 24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node; 22 in Dockerfile.cli ARG NODE_VERSION; missing from .nvmrc"* ]]
+    [[ "$output" == *"  - npm (packageManager / dev container): 11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.cli ARG NPM_VERSION"* ]]
+    [[ "$output" == *"  - AWS CDK CLI (package / dev container): 2.1140.0 in Dockerfile.cli ARG CDK_VERSION; missing from package.json devDependencies.aws-cdk"* ]]
     [[ "$output" == *"  - npm dependency management: package.json: devDependencies.aws-cdk must use an exact version pin"* ]]
     [[ "$output" == *"  - CALICO_VERSION (across workflows): v3.30.0 in .github/workflows/integration-tests.yml; v3.29.0 in .github/workflows/lint.yml (job stray)"* ]]
     [[ "$output" == *"  - HELM_VERSION (literal workflow copy reintroduced): v4.0.0 in .github/workflows/lint.yml (job stray); derive it from lambda/helm-installer/Dockerfile pins v4.2.4"* ]]
-    [[ "$output" == *"  - KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.dev): v1.37.1 in lambda/helm-installer/Dockerfile; v1.37.9 in Dockerfile.dev ARG KUBECTL_VERSION"* ]]
+    [[ "$output" == *"  - KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.cli): v1.37.1 in lambda/helm-installer/Dockerfile; v1.37.9 in Dockerfile.cli ARG KUBECTL_VERSION"* ]]
     [[ "$output" == *"  - build-system requires (pyproject.toml): 'setuptools>=84' must be an exact ==X.Y.Z pin"* ]]
     [[ "$output" == *"  - kubernetes Python client (pyproject.toml / cdk.json): kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI"* ]]
     grep -qF -- "| kubernetes Python client (pyproject.toml / cdk.json) | kubernetes==36.0.3 is one minor behind EKS 1.37; pin kubernetes==37.x once a stable release is on PyPI |" "$(report_path)"
@@ -1933,7 +1933,7 @@ YAML
     local findings
     findings="$(findings_path)"
     [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "13" ]
-    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / dev container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.dev ARG NPM_VERSION" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / dev container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.cli ARG NPM_VERSION" ]
 }
 
 @test "a kind node image pinned by tag alone is a consistency finding, and its tag is still checked" {
@@ -1962,7 +1962,7 @@ YAML
 @test "stale security epochs, expiring suppressions and a stale lockfile are reported with their numbers" {
     local root="$BATS_TEST_TMPDIR/checkout"
     make_consistent_checkout "$root"
-    sed -i.bak 's/^ARG APT_SECURITY_EPOCH=.*/ARG APT_SECURITY_EPOCH=2020-01-01/' "$root/Dockerfile.dev"
+    sed -i.bak 's/^ARG APT_SECURITY_EPOCH=.*/ARG APT_SECURITY_EPOCH=2020-01-01/' "$root/Dockerfile.cli"
     printf 'FROM python:3.14.9-slim AS builder\nARG APT_SECURITY_EPOCH=2020-01-02\n' > "$root/Dockerfile.dashboard"
     mkdir -p "$root/lambda/tls-certificate-manager"
     printf 'FROM public.ecr.aws/lambda/python:3.14\nARG DNF_SECURITY_EPOCH=2020-01-03\n' > "$root/lambda/tls-certificate-manager/Dockerfile"
@@ -1973,7 +1973,7 @@ YAML
     run_scan "$root" SECURITY_EPOCH_STALE_DAYS=45 SUPPRESSION_EXPIRY_WARN_DAYS=30
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *"  - Dockerfile.dev (APT_SECURITY_EPOCH): 2020-01-01 ("*" days old)"* ]]
+    [[ "$output" == *"  - Dockerfile.cli (APT_SECURITY_EPOCH): 2020-01-01 ("*" days old)"* ]]
     [[ "$output" == *"  - Dockerfile.dashboard (APT_SECURITY_EPOCH): 2020-01-02 ("*" days old)"* ]]
     [[ "$output" == *"  - lambda/tls-certificate-manager/Dockerfile (DNF_SECURITY_EPOCH): 2020-01-03 ("*" days old)"* ]]
     [[ "$output" == *"  - .trivyignore: CVE-2026-0002 expires "*" (0 days)"* ]]
@@ -2024,7 +2024,7 @@ YAML
     [[ "$output" == *"PCS Slurm versions:       (skipped)"* ]]
     [[ "$output" == *"HyperPod health agent:    (skipped)"* ]]
     [[ "$output" == *"Could not read context.bedrock.mission_default_model_id from cdk.json."* ]]
-    [[ "$output" == *"INCOMPLETE: Dockerfile.dev is missing."* ]]
+    [[ "$output" == *"INCOMPLETE: Dockerfile.cli is missing."* ]]
     [[ "$output" == *"cli/autopilot.py not found."* ]]
     [[ "$output" == *"INCOMPLETE: .pre-commit-config.yaml is missing."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse the current or latest Lambda Python runtime enum."* ]]
@@ -2139,7 +2139,7 @@ YAML
 @test "files that exist but hold no pins, and lookups the registry cannot place, are reported by name" {
     local root="$BATS_TEST_TMPDIR/checkout"
     make_consistent_checkout "$root"
-    printf 'FROM python:3.14.7-slim\n' > "$root/Dockerfile.dev"
+    printf 'FROM python:3.14.7-slim\n' > "$root/Dockerfile.cli"
     printf 'repos: []\n' > "$root/.pre-commit-config.yaml"
     printf 'not_charts: {}\n' > "$root/lambda/helm-installer/charts.yaml"
     printf 'COMPANION_MCP_SERVERS = ()\n' > "$root/cli/autopilot.py"
@@ -2155,7 +2155,7 @@ YAML
     [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor_deployments.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse an immutable image reference from gco/services/inference_monitor_tls.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse Helm chart pins from lambda/helm-installer/charts.yaml."* ]]
-    [[ "$output" == *"INCOMPLETE: Could not parse tooling pins from Dockerfile.dev."* ]]
+    [[ "$output" == *"INCOMPLETE: Could not parse tooling pins from Dockerfile.cli."* ]]
     [[ "$output" == *"CLAUDE_CODE_VERSION not found in cli/autopilot.py."* ]]
     [[ "$output" == *"INCOMPLETE: Could not parse hook pins from .pre-commit-config.yaml."* ]]
     grep -qx 'scan_complete=false' "$GITHUB_OUTPUT"

@@ -455,7 +455,7 @@ class TestImageCatalogAndReplication:
             rows = manager.list_maintained_images("release")
             assert [row["name"] for row in rows] == ["z-service", "a-service"]
             assert rows[0]["repository"] == "gco/z-service"
-            assert rows[1]["dockerfile"] == "dockerfiles/Dockerfile.service"
+            assert rows[1]["dockerfile"] == "service_images/Dockerfile.service"
             assert rows[1]["target"] == "a-service"
             assert rows[1]["build_args"] == {"SERVICE": "a-service"}
             known = manager.get_maintained_image("a-service", "v2")

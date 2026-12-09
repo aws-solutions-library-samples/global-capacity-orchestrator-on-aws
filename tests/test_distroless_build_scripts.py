@@ -1,5 +1,5 @@
 """Hermetic unit tests for the distroless image build scripts under
-`dockerfiles/` (loaded by file path — they are deliberately not a package).
+`service_images/` (loaded by file path — they are deliberately not a package).
 Covers `runtime_smoke.py` end to end via doctored manifests: usage errors, the
 all-green path, missing stdlib extensions and entry modules, wrong runtime
 user, the empty-manifest hard failure (a gutted manifest must never pass
@@ -82,7 +82,7 @@ from packaging.utils import canonicalize_name
 from gco.service_images import SERVICE_BASE_STAGE, SERVICE_DOCKERFILE, discover_services
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DOCKERFILES = REPO_ROOT / "dockerfiles"
+SERVICE_IMAGES = REPO_ROOT / "service_images"
 SERVICE_DOCKERFILE_PATH = REPO_ROOT / SERVICE_DOCKERFILE
 
 _STAGE_START = re.compile(r"^FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$", re.IGNORECASE)
@@ -114,7 +114,7 @@ SERVICE_STAGES = {
 
 
 def _load_script(name: str) -> ModuleType:
-    path = DOCKERFILES / f"{name}.py"
+    path = SERVICE_IMAGES / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"_gco_test_{name}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -753,7 +753,7 @@ class TestManifestWriter:
     def test_manifest_content_and_placement(
         self, rootfs_mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        shutil.copy2(DOCKERFILES / "runtime_smoke.py", tmp_path / "runtime_smoke.py")
+        shutil.copy2(SERVICE_IMAGES / "runtime_smoke.py", tmp_path / "runtime_smoke.py")
         monkeypatch.setattr(rootfs_mod, "__file__", str(tmp_path / "build_scratch_rootfs.py"))
         rootfs_mod.write_runtime_smoke_manifest(["_ssl", "zlib"], {"_tkinter": "boom"})
         manifest = json.loads((tmp_path / "runtime_smoke_manifest.json").read_text())
@@ -1041,7 +1041,7 @@ class _FakeBuilder:
             self.file(f"usr/share/doc/{package}/copyright", f"{package} license text\n")
         # /opt/build: the script's own directory, where the manifest lands.
         self.build_dir.mkdir(parents=True)
-        shutil.copy2(DOCKERFILES / "runtime_smoke.py", self.build_dir / "runtime_smoke.py")
+        shutil.copy2(SERVICE_IMAGES / "runtime_smoke.py", self.build_dir / "runtime_smoke.py")
 
     # -- seams ----------------------------------------------------------------
 
@@ -1703,7 +1703,7 @@ _CMD = re.compile(r'^CMD \["python", "-m", "(gco\.services\.[a-z_]+)"\]$', re.MU
 #: The builder's COPY of both build scripts: into ``/opt/build/${SERVICE}/``
 #: in the service Dockerfile, into ``/opt/build/`` in a single-image one.
 _COPY_BUILD_SCRIPTS = re.compile(
-    r"^COPY dockerfiles/build_scratch_rootfs\.py dockerfiles/runtime_smoke\.py "
+    r"^COPY service_images/build_scratch_rootfs\.py service_images/runtime_smoke\.py "
     r"/opt/build/(?P<service>\$\{SERVICE\}/)?$",
     re.MULTILINE,
 )

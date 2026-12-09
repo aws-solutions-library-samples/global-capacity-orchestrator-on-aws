@@ -73,7 +73,7 @@ When you install on top of an existing Python environment that already has any o
 **Recommended fix — use the dev container.** It ships every dependency at the exact version CI uses, so the resolver never has to do any work:
 
 ```bash
-docker build -f Dockerfile.dev -t gco-dev .
+docker build -f Dockerfile.cli -t gco-dev .
 docker run -it --rm \
   -v ~/.aws:/root/.aws:ro \
   -v $(pwd):/workspace \
@@ -154,7 +154,7 @@ See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
 
 ### Dev Container Ignores an Exported `GCO_ENABLE_*` Flag
 
-**Symptom**: `gco` is the dev-container shell function from `scripts/setup-dev-alias.sh`, the flag is set in your shell, and the command still refuses:
+**Symptom**: `gco` is the dev-container shell function from `scripts/install-cli-container.sh`, the flag is set in your shell, and the command still refuses:
 
 ```text
 $ export GCO_ENABLE_SWARM=true
@@ -174,7 +174,7 @@ The list is baked into the function when the script runs, so a `git pull` alone 
 **Solution**: Re-run the script from the checkout's root on the host and reload your shell profile:
 
 ```bash
-./scripts/setup-dev-alias.sh
+./scripts/install-cli-container.sh
 source ~/.zshrc        # or the profile the script names
 gco swarm scaffold-plan --directive "Find documentation about inference endpoints." --tool-allowlist find_docs --no-sampling
 ```
@@ -194,7 +194,7 @@ ModuleNotFoundError: No module named 'gco_mcp'
 
 Rebuilding the image, even after deleting it, changes nothing. The same commands work from a host `pip install -e .` of the checkout.
 
-**Cause**: `Dockerfile.dev` installs the CLI with `pip install -e .`, and the editable install setuptools produces maps only the packages present in the build context at build time; at run time the function mounts your checkout at `/workspace`, but the mapping is already fixed.
+**Cause**: `Dockerfile.cli` installs the CLI with `pip install -e .`, and the editable install setuptools produces maps only the packages present in the build context at build time; at run time the function mounts your checkout at `/workspace`, but the mapping is already fixed.
 The root `.dockerignore` allowlists what the build context holds, and from v9.5.0 (when `gco mission` began importing `gco_mcp.mission` as a package) to v9.6.1 it allowlisted `gco/` and `cli/` but not `gco_mcp/`.
 The CLI itself resolves (`/workspace/cli/...` in the traceback) while `gco_mcp` does not, which is the signature of this cause.
 Since v9.6.2 the allowlist holds every package `pyproject.toml` declares, a test keeps the two lists together, and the dev-container CI job runs a Mission and a Swarm command.
@@ -203,7 +203,7 @@ Since v9.6.2 the allowlist holds every package `pyproject.toml` declares, a test
 
 ```bash
 git pull
-./scripts/setup-dev-alias.sh
+./scripts/install-cli-container.sh
 source ~/.zshrc        # or the profile the script names
 GCO_ENABLE_SWARM=true gco swarm scaffold-plan --directive "Find documentation about inference endpoints." --tool-allowlist find_docs --no-sampling
 ```
@@ -292,7 +292,7 @@ This happens when the deploy runs from an environment without Docker Buildx (Fin
 If you built the image before Buildx was added, rebuild it:
 
 ```bash
-docker build -f Dockerfile.dev -t gco-dev .
+docker build -f Dockerfile.cli -t gco-dev .
 docker run --rm gco-dev docker buildx version   # confirm Buildx is present
 ```
 
@@ -300,7 +300,7 @@ If you deploy from your host instead, ensure one of `docker buildx`, Finch (`doc
 
 ### Dev Container Shares No Runtime Socket
 
-**Symptom**: `./scripts/setup-dev-alias.sh` prints `Socket mount : none (...)`,
+**Symptom**: `./scripts/install-cli-container.sh` prints `Socket mount : none (...)`,
 and `gco stacks deploy-all` in the dev container stops with `No container
 runtime is reachable from the gco-dev container`.
 
@@ -374,7 +374,7 @@ CDK's asset hash ignores file modes, so an owner-only zip would also stay in the
 **Solution**: From the repository root, make the deployable sources readable and deploy again:
 
 ```bash
-chmod -R a+rX lambda gco dockerfiles pyproject.toml requirements-lock.txt
+chmod -R a+rX lambda gco service_images pyproject.toml requirements-lock.txt
 ```
 
 Cloning under `umask 022` avoids it.
@@ -399,13 +399,13 @@ Deleting only the repository tag is not enough: CDK pushes a local `cdkasset-` i
 
 **Cause**: The streaming Lambda's `package.json` pins an exact npm in its `packageManager` field, and the CLI packages the Lambda only with that version.
 Packaging runs before the first CloudFormation call, so no stack has changed.
-When `gco` is the dev-container shell function from `scripts/setup-dev-alias.sh`, the npm it checks belongs to the `gco-dev` image, not to your host: `git pull` updates the checkout but not the image, and installing npm on the host never reaches the container.
+When `gco` is the dev-container shell function from `scripts/install-cli-container.sh`, the npm it checks belongs to the `gco-dev` image, not to your host: `git pull` updates the checkout but not the image, and installing npm on the host never reaches the container.
 The message tells you which case you are in.
 
 **Solution**: In the dev container, rebuild the image from the repository root on the host, then rerun the command:
 
 ```bash
-./scripts/setup-dev-alias.sh            # rebuilds gco-dev from the checkout's Dockerfile.dev
+./scripts/install-cli-container.sh      # rebuilds gco-dev from the checkout's Dockerfile.cli
 docker run --rm gco-dev npm --version   # prints the pinned version
 ```
 
@@ -436,7 +436,7 @@ node_modules/.bin/cdk --version   # prints the version package.json pins
 ```
 
 To keep using a global CLI instead, upgrade it to at least the version the message names with `npm install --global aws-cdk@<version>`.
-In the dev container, the CLI comes from the `gco-dev` image unless the checkout has its own `node_modules`; run `./scripts/setup-dev-alias.sh` on the host to rebuild the image with the CLI its `Dockerfile.dev` pins.
+In the dev container, the CLI comes from the `gco-dev` image unless the checkout has its own `node_modules`; run `./scripts/install-cli-container.sh` on the host to rebuild the image with the CLI its `Dockerfile.cli` pins.
 
 ### Stack Stuck in REVIEW_IN_PROGRESS
 

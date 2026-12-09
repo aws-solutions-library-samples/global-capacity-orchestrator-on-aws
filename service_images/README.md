@@ -1,4 +1,4 @@
-# Dockerfiles
+# Service Images
 
 This directory builds the container images for the Kubernetes services deployed to the [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster.
 
@@ -24,7 +24,7 @@ builds the local web dashboard that `gco dashboard start` runs on a
 workstation ([`docs/DASHBOARD.md`](../docs/DASHBOARD.md)) and is never
 deployed. It is the same distroless build as the images here, from this
 directory's two build scripts, and the same discovery lists it, like
-`Dockerfile.dev`, as a root image in the CI build and scan matrix.
+`Dockerfile.cli`, as a root image in the CI build and scan matrix.
 
 ## Services
 
@@ -44,7 +44,7 @@ Each service stage is named after its image (the `gco/<name>` ECR repository suf
 Build one service from the repository root by naming its stage twice:
 
 ```bash
-docker build -f dockerfiles/Dockerfile.service \
+docker build -f service_images/Dockerfile.service \
     --target health-monitor --build-arg SERVICE=health-monitor .
 ```
 
@@ -54,7 +54,7 @@ A mismatched pair fails the build: each service stage mounts its smoke tooling f
 A build without `SERVICE` fails in the builder with a message that says so.
 
 BuildKit (Docker 23 and later, buildx, Finch, and finch-daemon's Docker API) builds only the stages the target needs: the builder, `runtime`, and that one service stage.
-So does Podman, through its CLI and through its Docker-compatible API (the `DOCKER_BUILDKIT=0` path `scripts/setup-dev-alias.sh` sets up), because it skips unused stages by default.
+So does Podman, through its CLI and through its Docker-compatible API (the `DOCKER_BUILDKIT=0` path `scripts/install-cli-container.sh` sets up), because it skips unused stages by default.
 Docker's legacy builder never could build these images: it does not support `RUN --mount`.
 
 ## Usage

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# setup-dev-alias.sh — install a `gco` shell function that runs the GCO CLI
+# install-cli-container.sh — install a `gco` shell function that runs the GCO CLI
 # inside the dev container against your current working directory.
 #
 # Why a function instead of a bare alias? A function forwards arguments and
@@ -10,7 +10,7 @@
 # not. The block is written between marker lines, so re-running this script
 # updates it in place instead of appending duplicates.
 #
-# By default it also builds (or refreshes) the dev image from Dockerfile.dev
+# By default it also builds (or refreshes) the dev image from Dockerfile.cli
 # with the detected runtime before installing the function, so a single run
 # takes a fresh clone all the way to a working `gco`. Re-running always rebuilds
 # (cached layers make that cheap), which transparently replaces a stale local
@@ -120,11 +120,11 @@ FORWARDED_ENV_VARS=(
     K8S_API_TIMEOUT
 )
 
-# The dev image is built from Dockerfile.dev at the repository root. Resolve it
+# The dev image is built from Dockerfile.cli at the repository root. Resolve it
 # from this script's own location so the build works from any working directory.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-DOCKERFILE="$REPO_ROOT/Dockerfile.dev"
+DOCKERFILE="$REPO_ROOT/Dockerfile.cli"
 
 log()  { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -157,9 +157,9 @@ require_single_line() {
 
 usage() {
     cat <<'EOF'
-setup-dev-alias.sh — install a `gco` shell function for the dev container.
+install-cli-container.sh — install a `gco` shell function for the dev container.
 
-Usage: scripts/setup-dev-alias.sh [options]
+Usage: scripts/install-cli-container.sh [options]
 
   -p, --print          Print the shell function to stdout and exit (no build, no writes).
   -r, --runtime NAME   Force a runtime (docker|finch|podman) vs auto-detecting.
@@ -177,7 +177,7 @@ Usage: scripts/setup-dev-alias.sh [options]
       --uninstall      Remove the managed block from the rc file and exit.
   -h, --help           Show this help and exit.
 
-By default the script builds (or refreshes) the dev image from Dockerfile.dev
+By default the script builds (or refreshes) the dev image from Dockerfile.cli
 with the detected runtime, then installs the `gco` function. Detection prefers
 docker, then finch, then podman (the first whose daemon answers `<rt> info`).
 GCO_CONTAINER_RUNTIME or CDK_DOCKER override detection.
@@ -455,7 +455,7 @@ choose_rc_file() {
 Either run the CLI through a POSIX shell:
     bash -lc 'gco --help'
 or add a fish wrapper of your own using the printed command as the body:
-    scripts/setup-dev-alias.sh --print
+    scripts/install-cli-container.sh --print
 Pass --rc PATH to install into a specific file anyway." ;;
         *)    printf '%s\n' "$HOME/.profile" ;;
     esac
@@ -529,7 +529,7 @@ emit_block() {
     cat <<EOF
 $MARKER_BEGIN
 # Run the \`gco\` CLI inside the GCO dev container, against \$PWD.
-# Managed by scripts/setup-dev-alias.sh — re-run that script to regenerate
+# Managed by scripts/install-cli-container.sh — re-run that script to regenerate
 # after switching container runtimes or image names.
 # ~/.aws is created (empty is fine) so hosts that authenticate purely through
 # environment variables, an OIDC/web-identity file, or instance metadata still
@@ -544,7 +544,7 @@ $MARKER_BEGIN
 # \`-vo json\`) take the next word as their value, and every other word that
 # starts with - is a flag or carries its own value (--output=json, -ojson).
 # The container mounts \$PWD at /workspace, over the checkout the image
-# installed the CLI from (Dockerfile.dev), so gco runs only from a GCO
+# installed the CLI from (Dockerfile.cli), so gco runs only from a GCO
 # checkout's root (cdk.json beside app.py and the gco package): mounted from
 # anywhere else, the CLI's code is hidden and gco cannot start, not even for
 # --help or --version. So the function refuses first, before it starts a
@@ -600,7 +600,7 @@ EOF
 }
 
 # Number of times to try the image build, and the backoff between tries.
-# The build's first act is resolving the Dockerfile.dev base image from Docker
+# The build's first act is resolving the Dockerfile.cli base image from Docker
 # Hub, which is a public registry the build does not control: a single DNS or
 # TCP timeout there ("failed to resolve source metadata ... i/o timeout") fails
 # an otherwise healthy build. Retrying makes that transient class self-healing
@@ -612,7 +612,7 @@ BUILD_RETRY_DELAY="${GCO_DEV_IMAGE_BUILD_RETRY_DELAY:-15}"
 build_image() {
     local rt="$1"
     [ -f "$DOCKERFILE" ] || die "cannot build '$IMAGE': $DOCKERFILE not found."
-    log "Building the '$IMAGE' image from Dockerfile.dev with $rt ..."
+    log "Building the '$IMAGE' image from Dockerfile.cli with $rt ..."
     log "(the first build can take a few minutes; re-runs reuse cached layers and just refresh what changed)"
 
     local attempt=1

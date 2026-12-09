@@ -4,7 +4,7 @@ Get Global Capacity Orchestrator (GCO) running in under 60 minutes.
 
 > **🐳 Use the dev container.**
 > GCO pins exact versions of a lot of Python packages so CI is reproducible, which makes installing on top of an existing Python environment a frequent source of `ResolutionImpossible` errors.
-> The recommended path — and the one this guide follows — is the dev container: [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds it and installs a `gco` shell function, so every command below runs inside the container without a hand-written `docker run …`.
+> The recommended path — and the one this guide follows — is the dev container: [`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds it and installs a `gco` shell function, so every command below runs inside the container without a hand-written `docker run …`.
 > Host installs are an advanced path for contributors who develop on their host; see [Installing on your host instead](#installing-on-your-host-instead-advanced).
 >
 > **🤖 Or let an agent drive:** once `gco` is installed (Step 1), `gco autopilot` starts [Claude Code](https://code.claude.com/docs/en/overview), `gco autopilot --engine codex` starts [OpenAI Codex](https://developers.openai.com/codex/cli),
@@ -40,7 +40,7 @@ aws --version
 aws sts get-caller-identity
 
 # Verify your container runtime is running — Docker, Finch or Podman
-# (Colima also works; see the header of Dockerfile.dev for its socket path)
+# (Colima also works; see the header of Dockerfile.cli for its socket path)
 docker --version    # or: finch version / podman version
 docker info         # confirms the daemon is running
 ```
@@ -59,14 +59,14 @@ Everything else — Python 3.14, Node.js 26, CDK, kubectl, the AWS CLI, Docker C
 ## Step 1: Clone and Build the Dev Container
 
 Clone the repository, then run the setup script.
-It detects your container runtime (Docker, Finch or Podman), builds the `gco-dev` image from `Dockerfile.dev` (cached on later runs; about two minutes the first time), wires the runtime's socket through, and installs a `gco` shell *function* into your shell profile:
+It detects your container runtime (Docker, Finch or Podman), builds the `gco-dev` image from `Dockerfile.cli` (cached on later runs; about two minutes the first time), wires the runtime's socket through, and installs a `gco` shell *function* into your shell profile:
 
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
 cd global-capacity-orchestrator-on-aws
 
-./scripts/setup-dev-alias.sh   # builds gco-dev from Dockerfile.dev + installs the `gco` shell function
-source ~/.zshrc                # or ~/.bashrc — the script prints which file it updated
+./scripts/install-cli-container.sh   # builds gco-dev from Dockerfile.cli + installs the `gco` shell function
+source ~/.zshrc                      # or ~/.bashrc — the script prints which file it updated
 ```
 
 The image is multi-arch — it builds natively on `linux/amd64` (Intel/x86_64 hosts and CI) and `linux/arm64` (Apple Silicon Macs, Graviton Linux) by selecting the right kubectl / AWS CLI / Docker CLI / Buildx binary via `$TARGETARCH`, with no `--platform` flag.
@@ -106,7 +106,7 @@ gco --version
 ```
 
 Docker Desktop, Colima and OrbStack serve `/var/run/docker.sock` inside their VMs, so the command works as written.
-For rootless Docker, Podman and Finch, `./scripts/setup-dev-alias.sh --print` shows the socket mount and flags to use, and the header of [`Dockerfile.dev`](Dockerfile.dev) explains them.
+For rootless Docker, Podman and Finch, `./scripts/install-cli-container.sh --print` shows the socket mount and flags to use, and the header of [`Dockerfile.cli`](Dockerfile.cli) explains them.
 
 </details>
 
@@ -204,7 +204,7 @@ gco stacks deploy-all -y
 ```
 
 > **Did the setup script say `Socket mount : none`?**
-> The dev container builds the deployment's images through the runtime socket the `gco` function shares, so fix what the script's note names and re-run `./scripts/setup-dev-alias.sh`: start Docker or Podman's API service (on Linux, `systemctl --user enable --now podman.socket`), upgrade Finch to v1.8.0 or later, or pass `--socket PATH`.
+> The dev container builds the deployment's images through the runtime socket the `gco` function shares, so fix what the script's note names and re-run `./scripts/install-cli-container.sh`: start Docker or Podman's API service (on Linux, `systemctl --user enable --now podman.socket`), upgrade Finch to v1.8.0 or later, or pass `--socket PATH`.
 > Or run this step from a [host install](#installing-on-your-host-instead-advanced) as `CDK_DOCKER=<runtime> gco stacks deploy-all -y`.
 > The same applies to `gco stacks deploy`, `gco upgrade` and `gco images build|push`.
 

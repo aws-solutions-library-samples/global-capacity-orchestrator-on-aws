@@ -73,8 +73,15 @@ RELEASE_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 #: The git remote whose tags define "the latest release" unless ``--remote`` says otherwise.
 DEFAULT_REMOTE = "origin"
 
-#: The dev-container image ``scripts/setup-dev-alias.sh`` builds and the shell function runs.
+#: The dev-container image ``scripts/install-cli-container.sh`` builds and the shell function runs.
 DEFAULT_DEV_IMAGE = "gco-dev"
+
+#: The image's Dockerfile and the script that builds it: their current names,
+#: then the names they had up to v9.7.1.
+DEV_IMAGE_SOURCES: tuple[tuple[str, str], ...] = (
+    ("Dockerfile.cli", "install-cli-container.sh"),
+    ("Dockerfile.dev", "setup-dev-alias.sh"),
+)
 
 #: Files that belong to the deployment rather than the release and survive the checkout.
 PRESERVED_FILES: tuple[str, ...] = ("cdk.json",)
@@ -587,15 +594,19 @@ def rebuild_dev_image(
     image: str = DEFAULT_DEV_IMAGE,
     log: Logger = _quiet,
 ) -> dict[str, Any]:
-    """Rebuild the dev-container image from the release's Dockerfile.dev (best effort).
+    """Rebuild the dev-container image from the release's Dockerfile.cli (best effort).
 
-    Mirrors ``scripts/setup-dev-alias.sh``'s build step. A failure is reported
+    Mirrors ``scripts/install-cli-container.sh``'s build step. A failure is reported
     rather than fatal: the stack cycle does not depend on the image, and the
-    setup script can be rerun to retry with its own registry retries.
+    setup script can be rerun to retry with its own registry retries. A release
+    from before the rename (``--ref`` can name one) has ``Dockerfile.dev`` and
+    ``scripts/setup-dev-alias.sh`` instead, so those are used there.
     """
-    dockerfile = root / "Dockerfile.dev"
-    if not dockerfile.is_file():
-        return {"status": "skipped", "reason": "Dockerfile.dev is not part of this release"}
+    found = [(name, script) for name, script in DEV_IMAGE_SOURCES if (root / name).is_file()]
+    if not found:
+        return {"status": "skipped", "reason": "Dockerfile.cli is not part of this release"}
+    dockerfile_name, setup_script = found[0]
+    dockerfile = root / dockerfile_name
     argv = [runtime, "build", "-f", str(dockerfile), "-t", image, str(root)]
     log(f"Rebuilding the {image} container image with {runtime} (this can take a few minutes)...")
     result = _run(argv, cwd=root, timeout=3600)
@@ -608,7 +619,7 @@ def rebuild_dev_image(
         "runtime": runtime,
         "message": (
             f"{runtime} could not rebuild {image}; the current image keeps running the "
-            "previous release until you rerun './scripts/setup-dev-alias.sh'. "
+            f"previous release until you rerun './scripts/{setup_script}'. "
             f"Output:\n{detail}"
         ),
     }

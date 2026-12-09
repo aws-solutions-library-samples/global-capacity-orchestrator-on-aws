@@ -3,7 +3,7 @@
 # Each service is one stage at the end of this file, named after its image.
 # Build one from the repository root with:
 #
-#     docker build -f dockerfiles/Dockerfile.service \
+#     docker build -f service_images/Dockerfile.service \
 #         --target health-monitor --build-arg SERVICE=health-monitor .
 #
 # --target picks the service's final stage (its CMD, EXPOSE and ENV), and
@@ -18,11 +18,11 @@
 # gco/service_images.py discovers the services from the stages built FROM
 # runtime, so the CDK image assets, the CLI's image inventory and the CI
 # build/scan matrix follow this file. To add a service, add its stage here and
-# its image-<service> group to pyproject.toml (see dockerfiles/README.md).
+# its image-<service> group to pyproject.toml (see service_images/README.md).
 #
 # Two-stage distroless build: the pinned python slim builder installs the
 # locked dependency set and applies Debian security patches, then
-# dockerfiles/build_scratch_rootfs.py stages a minimal root filesystem
+# service_images/build_scratch_rootfs.py stages a minimal root filesystem
 # (interpreter, site-packages, app tree, exact ELF closure, CA trust,
 # zoneinfo, dpkg scanner metadata) that the FROM scratch runtime stage copies
 # wholesale. The deployed images contain no shell, package manager, or
@@ -59,7 +59,7 @@ RUN echo "apt security epoch ${APT_SECURITY_EPOCH}" \
 # layers stay one cache entry for all six images.
 #
 # pip flags + bash retry loop guard against transient PyPI/CDN drops
-# (see Dockerfile.dev for the rationale; same pattern across every
+# (see Dockerfile.cli for the rationale; same pattern across every
 # image build in the repo).
 COPY pyproject.toml requirements-lock.txt ./
 ARG SERVICE
@@ -106,7 +106,7 @@ RUN python -m compileall -q ./gco
 # which stdlib extensions the builder itself can import and writes that
 # manifest next to runtime_smoke.py in /opt/build/<SERVICE> for the service
 # stage's bind-mounted parity check.
-COPY dockerfiles/build_scratch_rootfs.py dockerfiles/runtime_smoke.py /opt/build/${SERVICE}/
+COPY service_images/build_scratch_rootfs.py service_images/runtime_smoke.py /opt/build/${SERVICE}/
 RUN python "/opt/build/${SERVICE}/build_scratch_rootfs.py"
 
 # ---------------------------------------------------------------------------

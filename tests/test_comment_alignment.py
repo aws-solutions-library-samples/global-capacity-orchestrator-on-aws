@@ -371,7 +371,7 @@ def test_python_and_generated_files_are_out_of_scope() -> None:
     ("rel", "expected"),
     [
         ("pyproject.toml", "#"),
-        ("dockerfiles/Dockerfile.service", "#"),
+        ("service_images/Dockerfile.service", "#"),
         (".github/config/.trivyignore", "#"),
         ("lambda/inference-streaming-proxy/index.mjs", "//"),
         ("docs/CLI.md", "md"),

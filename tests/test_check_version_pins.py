@@ -2,7 +2,7 @@
 
 Some versions are written down in several files: ruff in ``pyproject.toml``,
 the pre-commit hook and the CI step; the Node.js major in the Lambda runtime
-constant, ``.nvmrc``, ``Dockerfile.dev`` and every ``package.json``; boto3
+constant, ``.nvmrc``, ``Dockerfile.cli`` and every ``package.json``; boto3
 centrally and again per Lambda. The checker reads every copy and reports each
 set that disagrees, naming the files and the values. ``lint:pins:consistency``
 runs it on every pull request, and the monthly dependency scan renders its
@@ -227,7 +227,7 @@ def build_checkout(root: Path) -> Path:
     )
     _write(
         root,
-        "Dockerfile.dev",
+        "Dockerfile.cli",
         "FROM python:3.14.9-slim\n"
         "# ARG NODE_VERSION=v99 is a comment, not a pin\n"
         "ARG NODE_VERSION=v24.21.0\n"
@@ -510,11 +510,11 @@ def test_a_python_version_literal_that_names_no_series_is_shown_as_written(
 
 def test_node_major_names_the_disagreeing_and_the_missing_copies(checkout: Path) -> None:
     (checkout / ".nvmrc").unlink()
-    _edit(checkout, "Dockerfile.dev", "ARG NODE_VERSION=v24.21.0", "ARG NODE_VERSION=v22.0.0")
+    _edit(checkout, "Dockerfile.cli", "ARG NODE_VERSION=v24.21.0", "ARG NODE_VERSION=v22.0.0")
     assert rows(checkout, pins.check_node_major) == [
         "Node.js major (runtime / packages / dev container)|"
         "24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node, "
-        "lambda/streaming/package.json engines.node; 22 in Dockerfile.dev ARG NODE_VERSION; "
+        "lambda/streaming/package.json engines.node; 22 in Dockerfile.cli ARG NODE_VERSION; "
         "missing from .nvmrc"
     ]
 
@@ -530,7 +530,7 @@ def test_node_major_reads_literal_workflow_pins_and_odd_shapes(checkout: Path) -
     assert rows(checkout, pins.check_node_major) == [
         "Node.js major (runtime / packages / dev container)|"
         "NODEJS_LATEST in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME; "
-        "lts/iron in .nvmrc; 24 in Dockerfile.dev ARG NODE_VERSION, package.json engines.node, "
+        "lts/iron in .nvmrc; 24 in Dockerfile.cli ARG NODE_VERSION, package.json engines.node, "
         "lambda/streaming/package.json engines.node; 22 in .github/workflows/node.yml node-version"
     ]
 
@@ -539,11 +539,11 @@ def test_a_package_without_engines_or_valid_json_is_missing_its_node_pin(checkou
     _write(checkout, "lambda/streaming/package.json", "{not json")
     _write(checkout, "tools/package.json", json.dumps({"packageManager": "npm@12.0.2"}))
     (checkout / "gco/stacks/constants.py").unlink()
-    (checkout / "Dockerfile.dev").unlink()
+    (checkout / "Dockerfile.cli").unlink()
     assert rows(checkout, pins.check_node_major) == [
         "Node.js major (runtime / packages / dev container)|"
         "24 in .nvmrc, package.json engines.node; missing from "
-        "gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, Dockerfile.dev ARG NODE_VERSION, "
+        "gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, Dockerfile.cli ARG NODE_VERSION, "
         "lambda/streaming/package.json engines.node, tools/package.json engines.node"
     ]
 
@@ -553,38 +553,38 @@ def test_npm_names_every_package_manager_and_the_dev_container(checkout: Path) -
     _edit(checkout, "lambda/streaming/package.json", '"npm@12.0.2"', '"pnpm@9.0.0"')
     assert rows(checkout, pins.check_npm_version) == [
         "npm (packageManager / dev container)|11.0.0 in package.json packageManager; "
-        "12.0.2 in Dockerfile.dev ARG NPM_VERSION; "
+        "12.0.2 in Dockerfile.cli ARG NPM_VERSION; "
         "missing from lambda/streaming/package.json packageManager"
     ]
 
 
 def test_npm_reports_a_dev_container_without_its_pin(checkout: Path) -> None:
-    _edit(checkout, "Dockerfile.dev", "ARG NPM_VERSION=12.0.2\n", "")
+    _edit(checkout, "Dockerfile.cli", "ARG NPM_VERSION=12.0.2\n", "")
     assert rows(checkout, pins.check_npm_version) == [
         "npm (packageManager / dev container)|12.0.2 in package.json packageManager, "
-        "lambda/streaming/package.json packageManager; missing from Dockerfile.dev ARG NPM_VERSION"
+        "lambda/streaming/package.json packageManager; missing from Dockerfile.cli ARG NPM_VERSION"
     ]
 
 
 def test_the_cdk_cli_names_one_release_in_package_json_and_the_dev_container(
     checkout: Path,
 ) -> None:
-    _edit(checkout, "Dockerfile.dev", "CDK_VERSION=2.1140.0", "CDK_VERSION=2.1130.0")
+    _edit(checkout, "Dockerfile.cli", "CDK_VERSION=2.1140.0", "CDK_VERSION=2.1130.0")
     assert rows(checkout, pins.check_cdk_cli) == [
         "AWS CDK CLI (package / dev container)|2.1140.0 in package.json devDependencies.aws-cdk; "
-        "2.1130.0 in Dockerfile.dev ARG CDK_VERSION"
+        "2.1130.0 in Dockerfile.cli ARG CDK_VERSION"
     ]
-    _edit(checkout, "Dockerfile.dev", "ARG CDK_VERSION=2.1130.0\n", "")
+    _edit(checkout, "Dockerfile.cli", "ARG CDK_VERSION=2.1130.0\n", "")
     assert rows(checkout, pins.check_cdk_cli) == [
         "AWS CDK CLI (package / dev container)|2.1140.0 in package.json devDependencies.aws-cdk; "
-        "missing from Dockerfile.dev ARG CDK_VERSION"
+        "missing from Dockerfile.cli ARG CDK_VERSION"
     ]
 
 
 def test_a_ranged_cdk_cli_is_missing_its_exact_pin(checkout: Path) -> None:
     _edit(checkout, "package.json", '"aws-cdk": "2.1140.0"', '"aws-cdk": "^2"')
     assert rows(checkout, pins.check_cdk_cli) == [
-        "AWS CDK CLI (package / dev container)|2.1140.0 in Dockerfile.dev ARG CDK_VERSION; "
+        "AWS CDK CLI (package / dev container)|2.1140.0 in Dockerfile.cli ARG CDK_VERSION; "
         "missing from package.json devDependencies.aws-cdk"
     ]
 
@@ -638,12 +638,12 @@ def test_literal_helm_and_kubectl_copies_point_back_at_the_installer(checkout: P
 
 
 def test_the_dev_container_kubectl_follows_the_installer(checkout: Path) -> None:
-    _edit(checkout, "Dockerfile.dev", "KUBECTL_VERSION=v1.37.1", "KUBECTL_VERSION=v1.37.9")
+    _edit(checkout, "Dockerfile.cli", "KUBECTL_VERSION=v1.37.1", "KUBECTL_VERSION=v1.37.9")
     assert rows(checkout, pins.check_helm_kubectl) == [
-        "KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.dev)|"
-        "v1.37.1 in lambda/helm-installer/Dockerfile; v1.37.9 in Dockerfile.dev ARG KUBECTL_VERSION"
+        "KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.cli)|"
+        "v1.37.1 in lambda/helm-installer/Dockerfile; v1.37.9 in Dockerfile.cli ARG KUBECTL_VERSION"
     ]
-    _edit(checkout, "Dockerfile.dev", "ARG KUBECTL_VERSION=v1.37.9", "")
+    _edit(checkout, "Dockerfile.cli", "ARG KUBECTL_VERSION=v1.37.9", "")
     assert rows(checkout, pins.check_helm_kubectl) == []
 
 
@@ -1020,7 +1020,7 @@ def test_urls_generated_trees_and_unscanned_files_are_not_image_pins(checkout: P
     _write(checkout, "notes.json", other)
     (checkout / "docs/binary.md").write_bytes(b"\xff\xfe")
     assert rows(checkout, pins.check_image_digests) == []
-    _write(checkout, "dockerfiles/Dockerfile.api", f"FROM {other}\n")
+    _write(checkout, "service_images/Dockerfile.api", f"FROM {other}\n")
     assert len(rows(checkout, pins.check_image_digests)) == 1
 
 
@@ -1119,7 +1119,7 @@ def test_main_fails_on_drift_and_names_the_fix(
     assert capsys.readouterr().out.splitlines() == [
         "1 version pin(s) disagree with their copies:",
         "  - Node.js major (runtime / packages / dev container): 24 in gco/stacks/constants.py "
-        "LAMBDA_NODEJS_RUNTIME, Dockerfile.dev ARG NODE_VERSION, package.json engines.node, "
+        "LAMBDA_NODEJS_RUNTIME, Dockerfile.cli ARG NODE_VERSION, package.json engines.node, "
         "lambda/streaming/package.json engines.node; 22 in .nvmrc",
         "Move every copy listed to one value, then re-run "
         "python3 .github/scripts/check_version_pins.py.",
@@ -1181,7 +1181,7 @@ _COPIED = (
     ".nvmrc",
     "package.json",
     "lambda/inference-streaming-proxy/package.json",
-    "Dockerfile.dev",
+    "Dockerfile.cli",
     "gco/stacks/constants.py",
     "cdk.json",
     "lambda/helm-installer/Dockerfile",
@@ -1256,7 +1256,7 @@ def _move(root: Path, relative: str, pattern: str, replacement: str) -> None:
         ("gco/stacks/constants.py", r'"PYTHON_\d+_\d+"', '"PYTHON_3_0"', "python-version ("),
         ("gco/stacks/constants.py", r'"NODEJS_\d+_X"', '"NODEJS_0_X"', "Node.js major ("),
         (".nvmrc", r"^\d+", "0", "Node.js major ("),
-        ("Dockerfile.dev", r"^ARG NODE_VERSION=v\d+", "ARG NODE_VERSION=v0", "Node.js major ("),
+        ("Dockerfile.cli", r"^ARG NODE_VERSION=v\d+", "ARG NODE_VERSION=v0", "Node.js major ("),
         ("package.json", r'("node": )"[^"]+"', r'\g<1>"0.x"', "Node.js major ("),
         (
             "lambda/inference-streaming-proxy/package.json",
@@ -1266,11 +1266,11 @@ def _move(root: Path, relative: str, pattern: str, replacement: str) -> None:
         ),
         ("package.json", r'"npm@[\d.]+"', '"npm@0.0.1"', "npm ("),
         ("lambda/inference-streaming-proxy/package.json", r'"npm@[\d.]+"', '"npm@0.0.1"', "npm ("),
-        ("Dockerfile.dev", r"^ARG NPM_VERSION=[\d.]+", "ARG NPM_VERSION=0.0.1", "npm ("),
-        ("Dockerfile.dev", r"^ARG CDK_VERSION=[\d.]+", "ARG CDK_VERSION=0.0.1", "AWS CDK CLI ("),
+        ("Dockerfile.cli", r"^ARG NPM_VERSION=[\d.]+", "ARG NPM_VERSION=0.0.1", "npm ("),
+        ("Dockerfile.cli", r"^ARG CDK_VERSION=[\d.]+", "ARG CDK_VERSION=0.0.1", "AWS CDK CLI ("),
         ("package.json", r'("aws-cdk": )"[\d.]+"', r'\g<1>"0.0.1"', "AWS CDK CLI ("),
         (
-            "Dockerfile.dev",
+            "Dockerfile.cli",
             r"^ARG KUBECTL_VERSION=v[\d.]+",
             "ARG KUBECTL_VERSION=v0.0.1",
             "KUBECTL_VERSION (",

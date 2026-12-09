@@ -4,7 +4,7 @@
 Some versions are written down in more than one file, because more than one
 tool reads them. ruff is pinned for developer installs (``pyproject.toml``),
 for the pre-commit hook and for the prebuilt binary CI runs; the Node.js major
-lives in the Lambda runtime constant, ``.nvmrc``, ``Dockerfile.dev`` and every
+lives in the Lambda runtime constant, ``.nvmrc``, ``Dockerfile.cli`` and every
 ``package.json``; boto3 is pinned centrally and again in each Lambda's
 ``requirements.txt``. Each copy is read by a different tool, so a bump that
 misses one copy fails nothing: CI quietly runs another version than a
@@ -26,17 +26,17 @@ What it compares, one finding per set of copies that disagree:
   ``additional_dependencies`` pin of a package ``pyproject.toml`` pins.
 * the Python series: ``.python-version``, any literal ``python-version`` in a
   workflow or composite action, and ``LAMBDA_PYTHON_RUNTIME``.
-* the Node.js major: ``LAMBDA_NODEJS_RUNTIME``, ``.nvmrc``, ``Dockerfile.dev``'s
+* the Node.js major: ``LAMBDA_NODEJS_RUNTIME``, ``.nvmrc``, ``Dockerfile.cli``'s
   ``NODE_VERSION``, each ``package.json``'s ``engines.node`` and any literal
   ``node-version``.
-* npm: each ``package.json``'s ``packageManager`` and ``Dockerfile.dev``'s
+* npm: each ``package.json``'s ``packageManager`` and ``Dockerfile.cli``'s
   ``NPM_VERSION``.
-* the AWS CDK CLI: ``package.json``'s ``aws-cdk`` and ``Dockerfile.dev``'s
+* the AWS CDK CLI: ``package.json``'s ``aws-cdk`` and ``Dockerfile.cli``'s
   ``CDK_VERSION``.
 * each ``*_VERSION`` / ``*_SHA256`` env pin declared more than once in the
   workflows.
 * Helm and kubectl, whose one source is ``lambda/helm-installer/Dockerfile``: a
-  literal copy in a workflow, and ``Dockerfile.dev``'s ``KUBECTL_VERSION``.
+  literal copy in a workflow, and ``Dockerfile.cli``'s ``KUBECTL_VERSION``.
 * the kind binary and node image of every ``helm/kind-action`` step, and a node
   image pinned by tag alone.
 * the kubernetes Python client against the ``cdk.json`` Kubernetes minor.
@@ -83,7 +83,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = ".github/workflows"
 CONSTANTS = "gco/stacks/constants.py"
-DEV_DOCKERFILE = "Dockerfile.dev"
+DEV_DOCKERFILE = "Dockerfile.cli"
 INSTALLER_DOCKERFILE = "lambda/helm-installer/Dockerfile"
 PRECOMMIT_CONFIG = ".pre-commit-config.yaml"
 PYPROJECT = "pyproject.toml"
@@ -602,7 +602,7 @@ def check_node_major(checkout: Checkout) -> list[Finding]:
 
 
 def check_npm_version(checkout: Checkout) -> list[Finding]:
-    """npm in every ``packageManager`` field and in ``Dockerfile.dev``."""
+    """npm in every ``packageManager`` field and in ``Dockerfile.cli``."""
     copies: list[Copy] = []
     missing: list[str] = []
     for path, manifest in checkout.package_manifests():
@@ -624,7 +624,7 @@ def check_npm_version(checkout: Checkout) -> list[Finding]:
 def check_cdk_cli(checkout: Checkout) -> list[Finding]:
     """The AWS CDK CLI of the root tooling graph and of the dev container.
 
-    ``Dockerfile.dev`` builds from a context that ``.dockerignore`` keeps
+    ``Dockerfile.cli`` builds from a context that ``.dockerignore`` keeps
     ``package.json`` out of, so it carries its own ``CDK_VERSION``; both must
     name one release so the container and CI synthesize with one CLI.
     """
@@ -669,7 +669,7 @@ def check_helm_kubectl(checkout: Checkout) -> list[Finding]:
     """Helm and kubectl: one source, the installer Lambda's Dockerfile.
 
     A literal ``HELM_*`` or ``KUBECTL_*`` env pin in a workflow would shadow the
-    value the job derives from the installer, and ``Dockerfile.dev``'s kubectl
+    value the job derives from the installer, and ``Dockerfile.cli``'s kubectl
     must be the release the installer ships.
     """
     text = checkout.text(INSTALLER_DOCKERFILE) or ""
@@ -693,7 +693,7 @@ def check_helm_kubectl(checkout: Checkout) -> list[Finding]:
             Copy(INSTALLER_DOCKERFILE, installer["KUBECTL_VERSION"]),
             Copy(f"{DEV_DOCKERFILE} ARG KUBECTL_VERSION", dev_kubectl),
         ]
-        findings += compare("KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.dev)", copies)
+        findings += compare("KUBECTL_VERSION (helm-installer Dockerfile / Dockerfile.cli)", copies)
     return findings
 
 

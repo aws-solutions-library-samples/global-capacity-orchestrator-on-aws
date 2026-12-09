@@ -94,7 +94,7 @@ Drop-in replacement for `docker/build-push-action` for the input surface above.
   uses: ./.github/actions/build-image-with-retry
   with:
     context: .
-    file: dockerfiles/Dockerfile.service
+    file: service_images/Dockerfile.service
     target: cost-monitor
     build-args: SERVICE=cost-monitor
     tags: cost-monitor:ci
@@ -198,7 +198,7 @@ Genuine build failures still fail on the final attempt with the real error.
 - name: Build dev container
   uses: ./.github/actions/docker-build-with-retry
   with:
-    dockerfile: Dockerfile.dev
+    dockerfile: Dockerfile.cli
     tag: gco-dev
 ```
 
@@ -339,7 +339,7 @@ Behaviour matches `docker/setup-buildx-action` for every successful path; the on
 - uses: ./.github/actions/setup-buildx-with-retry
 - uses: ./.github/actions/build-image-with-retry
   with:
-    file: dockerfiles/Dockerfile.service
+    file: service_images/Dockerfile.service
     target: my-service
     build-args: SERVICE=my-service
     tags: my-service:ci

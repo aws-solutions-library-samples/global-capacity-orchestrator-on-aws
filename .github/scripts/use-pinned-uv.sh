@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Install and verify the uv release Dockerfile.dev pins (ARG UV_VERSION).
+# Install and verify the uv release Dockerfile.cli pins (ARG UV_VERSION).
 #
 # That ARG is the repository's one uv pin: the dev container ships it and the
 # monthly dependency scan compares it with astral-sh/uv's releases, so CI jobs
 # that need uv read it from there instead of installing whatever PyPI serves.
 set -euo pipefail
 
-DOCKERFILE="${1:-Dockerfile.dev}"
+DOCKERFILE="${1:-Dockerfile.cli}"
 if [ ! -f "$DOCKERFILE" ]; then
     echo "Dockerfile not found: $DOCKERFILE" >&2
     exit 1

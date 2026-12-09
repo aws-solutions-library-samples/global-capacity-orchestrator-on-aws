@@ -46,7 +46,7 @@ from gco.stacks.default_images import default_image
 # Keep every Lambda language runtime here rather than spelling enum members in
 # individual stacks. The monthly dependency scan compares these constants with
 # the newest managed runtimes exposed by aws-cdk-lib and checks the Node major
-# against .nvmrc, package.json, and Dockerfile.dev.
+# against .nvmrc, package.json, and Dockerfile.cli.
 LAMBDA_PYTHON_RUNTIME = "PYTHON_3_14"
 """CDK enum name for Python Lambdas (``lambda_.Runtime.PYTHON_3_14``)."""
 

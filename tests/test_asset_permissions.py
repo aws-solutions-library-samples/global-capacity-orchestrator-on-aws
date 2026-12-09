@@ -18,7 +18,7 @@ each time. Every `lambda/` source directory is zipped through
 preflight skips only the caches those source assets leave out, and a working
 checkout with test, type-check and Finder caches zips the same files under the
 same asset hash as a clean clone. `check_asset_sources_readable` reports the
-deployable paths (plain Lambda directories, `gco/`, `dockerfiles/`,
+deployable paths (plain Lambda directories, `gco/`, `service_images/`,
 `pyproject.toml`, `requirements-lock.txt`) other users cannot read, skips what
 never ships as it is (`*-build` trees and their locks and staging siblings,
 CLI-built sources, caches, `node_modules`, `gco/stacks`, `cli/`), tolerates
@@ -724,7 +724,7 @@ def test_tls_manager_image_stages_only_its_inputs_and_the_lock(tmp_path: Path) -
         "gco/services/api.py",
         "cli/main.py",
         "pyproject.toml",
-        "dockerfiles/Dockerfile.service",
+        "service_images/Dockerfile.service",
     ):
         _write(working / unrelated)
     assert image_hash(working) == asset_id
@@ -792,9 +792,9 @@ def test_no_service_image_context_holds_the_tls_manager_files() -> None:
         "pyproject.toml",
         "requirements-lock.txt",
         "gco/services/health_api.py",
-        "dockerfiles/Dockerfile.service",
-        "dockerfiles/build_scratch_rootfs.py",
-        "dockerfiles/runtime_smoke.py",
+        "service_images/Dockerfile.service",
+        "service_images/build_scratch_rootfs.py",
+        "service_images/runtime_smoke.py",
     ]
     dropped = [path for path in service_inputs if context.ignores(str(REPO_ROOT / path))]
     assert not dropped, f"the service images would not stage {dropped}"
@@ -810,7 +810,7 @@ def _checkout(root: Path) -> Path:
     _write(root / "lambda" / "fn" / "handler.py")
     _write(root / "lambda" / "tls-shared" / "backend_tls.py")
     _write(root / "gco" / "services" / "api.py")
-    _write(root / "dockerfiles" / "Dockerfile.service")
+    _write(root / "service_images" / "Dockerfile.service")
     _write(root / "pyproject.toml")
     # Never packaged as they are: owner-only is fine.
     _write(root / "lambda" / "README.md", mode=0o600)
@@ -824,7 +824,7 @@ def _checkout(root: Path) -> Path:
     _write(root / "lambda" / "fn" / ".DS_Store", mode=0o600)
     _write(root / "lambda" / "fn" / "node_modules" / "pkg" / "index.js", mode=0o600)
     _write(root / "gco" / "stacks" / "regional_stack.py", mode=0o600)
-    _write(root / "dockerfiles" / "README.md", mode=0o600)
+    _write(root / "service_images" / "README.md", mode=0o600)
     _write(root / "cli" / "main.py", mode=0o600)  # excluded from every image
     _write(root / "docs" / "notes.md", mode=0o600)  # in no asset at all
     return root
@@ -842,15 +842,15 @@ def test_owner_only_deployable_paths_are_reported(tmp_path: Path) -> None:
     (root / "lambda" / "fn" / "private").mkdir(mode=0o700)
     _write(root / "lambda" / "fn" / "private" / "inner.py")
     os.chmod(root / "gco" / "services" / "api.py", 0o640)
-    os.chmod(root / "dockerfiles" / "Dockerfile.service", 0o600)
+    os.chmod(root / "service_images" / "Dockerfile.service", 0o600)
     os.chmod(root / "pyproject.toml", 0o600)
 
     assert stacks.unreadable_asset_sources(str(root)) == [
-        "dockerfiles/Dockerfile.service",
         "gco/services/api.py",
         "lambda/fn/handler.py",
         "lambda/fn/private",
         "pyproject.toml",
+        "service_images/Dockerfile.service",
     ]
     with pytest.raises(stacks.AssetPermissionError) as raised:
         stacks.check_asset_sources_readable(root)
@@ -860,7 +860,7 @@ def test_owner_only_deployable_paths_are_reported(tmp_path: Path) -> None:
     assert "lambda/fn/handler.py" in message
     assert "(and" not in message
     assert message.endswith(
-        "chmod -R a+rX lambda gco dockerfiles pyproject.toml requirements-lock.txt"
+        "chmod -R a+rX lambda gco service_images pyproject.toml requirements-lock.txt"
     )
 
 

@@ -32,7 +32,7 @@
 #   - security:semgrep:sast              — semgrep scan --config auto
 #   - security:trivy:container-scan      — trivy image on each built image
 #                                          (every service image + every container
-#                                          Lambda + Dockerfile.dev, discovered)
+#                                          Lambda + Dockerfile.cli, discovered)
 #   - security:trivy:filesystem          — trivy fs on the source tree
 #   - security:trufflehog:secrets        — trufflehog filesystem scan
 #
@@ -469,7 +469,7 @@ jobs:
       && needs.changes.outputs.code == 'true'
     # The container-scan matrix below is derived from the tree instead of
     # listed by hand, so an image can never ship unscanned because someone
-    # forgot this file: every service stage of `dockerfiles/Dockerfile.service`
+    # forgot this file: every service stage of `service_images/Dockerfile.service`
     # (built with its target and SERVICE build arg), every container Lambda
     # (`lambda/<name>/Dockerfile`), and every root `Dockerfile.<name>`. That
     # last family is the contributor dev container —
@@ -810,7 +810,7 @@ jobs:
         # KICS v2.2 reads a file as a Dockerfile when its name is Dockerfile or
         # starts with "Dockerfile." (v2.2.1 pkg/utils/get_extension.go,
         # isDockerfileExtension), so Dockerfile.service (the six service
-        # images), Dockerfile.dev and Dockerfile.dashboard are scanned where
+        # images), Dockerfile.cli and Dockerfile.dashboard are scanned where
         # they are. KICS v2.1 read only Dockerfile and *.dockerfile names, and
         # this job used to scan renamed copies of them. cdk.out holds only the
         # container Lambdas' Dockerfiles, so every tracked Dockerfile (the

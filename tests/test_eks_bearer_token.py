@@ -124,7 +124,7 @@ def test_no_other_module_calls_the_sts_signer_itself() -> None:
     """Only the canonical file and its copies touch botocore's private request signer."""
     allowed = {CANONICAL, *LAMBDA_SHARED_SOURCE_TARGETS[CANONICAL]}
     found = set()
-    for top in ("cli", "gco", "gco_mcp", "lambda", "scripts", "dockerfiles"):
+    for top in ("cli", "gco", "gco_mcp", "lambda", "scripts", "service_images"):
         for path in (PROJECT_ROOT / top).rglob("*.py"):
             relative = path.relative_to(PROJECT_ROOT)
             if any(part.endswith("-build") or part == "__pycache__" for part in relative.parts):

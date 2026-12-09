@@ -777,12 +777,12 @@ class AssetPermissionError(RuntimeError):
 #: the project root: every plain Lambda directory under ``lambda/`` (zipped as
 #: is, or a Docker build context) and the service images' build context,
 #: which the root ``.dockerignore`` narrows to ``gco/``, ``cli/``,
-#: ``dockerfiles/``, ``pyproject.toml`` and ``requirements-lock.txt`` and the
+#: ``service_images/``, ``pyproject.toml`` and ``requirements-lock.txt`` and the
 #: image assets narrow further (the regional stack excludes ``cli/**``,
-#: ``gco/stacks/**`` and ``dockerfiles/README.md``).
-_ASSET_SOURCE_ROOTS = ("lambda", "gco", "dockerfiles", "pyproject.toml", "requirements-lock.txt")
+#: ``gco/stacks/**`` and ``service_images/README.md``).
+_ASSET_SOURCE_ROOTS = ("lambda", "gco", "service_images", "pyproject.toml", "requirements-lock.txt")
 #: Paths below those roots that never reach an asset as they are.
-_ASSET_SOURCE_EXCLUDED = frozenset({"gco/stacks", "dockerfiles/README.md"})
+_ASSET_SOURCE_EXCLUDED = frozenset({"gco/stacks", "service_images/README.md"})
 #: Lambda sources CDK never packages directly: only their generated builds
 #: are assets, and ``_normalize_asset_modes`` gives those their modes.
 _CLI_BUILT_LAMBDA_SOURCES = frozenset({"kubectl-applier-simple", "inference-streaming-proxy"})

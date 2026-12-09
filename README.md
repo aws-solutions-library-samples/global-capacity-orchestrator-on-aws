@@ -166,9 +166,9 @@ A host install is possible but advanced; see *More ways to run GCO* below.
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
 cd global-capacity-orchestrator-on-aws
-./scripts/setup-dev-alias.sh   # builds the dev container and installs the `gco` shell function
-source ~/.zshrc                # or ~/.bashrc — the script prints which file it updated
-gco stacks deploy-all -y       # stands up every Region in cdk.json; billing starts here
+./scripts/install-cli-container.sh   # builds the dev container and installs the `gco` shell function
+source ~/.zshrc                      # or ~/.bashrc — the script prints which file it updated
+gco stacks deploy-all -y             # stands up every Region in cdk.json; billing starts here
 ```
 
 `deploy-all` bootstraps CDK where needed, deploys the global control plane and one regional stack per Region, and then installs the cluster add-ons in the background.
@@ -217,15 +217,15 @@ See [`gco stacks destroy-all`](docs/CLI.md#gco-stacks-destroy-all) for the exact
 **The dev container.**
 GCO pins exact versions of a lot of Python packages ([CDK](https://docs.aws.amazon.com/cdk/v2/guide/work-with-cdk-python.html), [AWS SDKs](https://pypi.org/project/boto3/), [FastAPI](https://fastapi.tiangolo.com/), [mypy](https://mypy-lang.org/), [Ruff](https://docs.astral.sh/ruff/), etc.),
 and installing them on top of an existing Python environment is the most common source of "it doesn't install" reports.
-The dev container ships a fully resolved environment so you skip the whole problem, and [`scripts/setup-dev-alias.sh`](./scripts/setup-dev-alias.sh) means you never hand-write a `docker run …` or live inside an interactive container shell:
+The dev container ships a fully resolved environment so you skip the whole problem, and [`scripts/install-cli-container.sh`](./scripts/install-cli-container.sh) means you never hand-write a `docker run …` or live inside an interactive container shell:
 
 ```bash
-./scripts/setup-dev-alias.sh   # builds gco-dev from Dockerfile.dev + installs the `gco` shell function
-source ~/.zshrc                # or ~/.bashrc — the script prints which file it updated
-gco --help                     # every command now runs inside the container, against your checkout
+./scripts/install-cli-container.sh   # builds gco-dev from Dockerfile.cli + installs the `gco` shell function
+source ~/.zshrc                      # or ~/.bashrc — the script prints which file it updated
+gco --help                           # every command now runs inside the container, against your checkout
 ```
 
-The script detects your container runtime, builds the `gco-dev` image from [Dockerfile.dev](./Dockerfile.dev) (re-running rebuilds it, so a stale image is refreshed automatically — pass `--no-build` to skip),
+The script detects your container runtime, builds the `gco-dev` image from [Dockerfile.cli](./Dockerfile.cli) (re-running rebuilds it, so a stale image is refreshed automatically — pass `--no-build` to skip),
 wires up the correct socket pass-through, and installs an idempotent `gco` shell *function* (not a bare alias, so arguments and pipes forward correctly and a TTY is attached only when one is present) into your profile.
 Re-run it whenever you switch runtimes, or use `--print` to preview the function, `--runtime <name>` to force one, and `--rc <path>` to target a specific profile.
 To move an existing deployment to a newer release later, [`gco upgrade`](docs/UPGRADING.md) checks out the release tag, rebuilds this image, and cycles the stacks in one pass.
@@ -239,10 +239,10 @@ For Podman and Finch's finch-daemon, which have no BuildKit API, the function al
 
 **An interactive container shell.**
 Build the image yourself and drop into it, running `gco` from inside — handy for ad-hoc tools and exploration.
-The `-v /var/run/docker.sock:/var/run/docker.sock` mount gives the container's [Docker CLI](https://www.docker.com/products/cli/) access to your host daemon for the asset builds and image mirroring described above (Colima users: see the header of `Dockerfile.dev` for the socket path):
+The `-v /var/run/docker.sock:/var/run/docker.sock` mount gives the container's [Docker CLI](https://www.docker.com/products/cli/) access to your host daemon for the asset builds and image mirroring described above (Colima users: see the header of `Dockerfile.cli` for the socket path):
 
 ```bash
-docker build -f Dockerfile.dev -t gco-dev .
+docker build -f Dockerfile.cli -t gco-dev .
 docker run -it --rm \
   -v ~/.aws:/root/.aws:ro \
   -v $(pwd):/workspace \
@@ -472,7 +472,7 @@ Other partitions retain the global aggregate API but route workload control and 
 7. A regional internal **AWS [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html)** terminates deployment-local private-root TLS from either Global Accelerator (`aws`) or the regional VPC proxy, then re-encrypts to TLS-only proxy sidecars on the platform API pods.
    Each sidecar hot-reloads its projected certificate and forwards decrypted traffic only over pod loopback.
 8. Each region runs an **Amazon EKS Auto Mode cluster** with built-in `system` and `general-purpose` NodePools plus project-managed GPU, inference, EFA, Mooncake EFA, Neuron, and CPU NodePools.
-   Platform services include the Cost Monitor, Health Monitor, Manifest Processor, Queue Processor, Inference Monitor, and dedicated Inference Proxy, each built from its own stage of [`dockerfiles/Dockerfile.service`](./dockerfiles/Dockerfile.service).
+   Platform services include the Cost Monitor, Health Monitor, Manifest Processor, Queue Processor, Inference Monitor, and dedicated Inference Proxy, each built from its own stage of [`service_images/Dockerfile.service`](./service_images/Dockerfile.service).
 
 </details>
 
@@ -914,7 +914,6 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ├── cli/                                 # GCO CLI (jobs, stacks, capacity, inference, costs, DAGs)
 ├── demo/                                # Recorded CLI demos (GIFs + asciinema sources) with walkthroughs and re-record scripts
 ├── diagrams/                            # Auto-generated architecture diagrams (infra_diagrams/), code flowcharts (code_diagrams/), API spec sheets (api_specs/)
-├── dockerfiles/                         # Distroless container images for the in-cluster GCO services
 ├── docs/                                # Documentation (architecture, CLI, API, inference, customization, analytics)
 ├── examples/                            # Example manifests (jobs, inference, Ray, Volcano, Kueue, Slurm, YuniKorn)
 ├── gco/
@@ -952,6 +951,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ├── gco_mcp/                             # MCP server for LLM interaction (155 tools default, up to 216 with feature flags)
 ├── images/                              # Screenshots and visual assets for docs and the wiki
 ├── scripts/                             # Utility scripts (version bump, cluster access setup)
+├── service_images/                      # Distroless container images for the in-cluster GCO services
 ├── tests/                               # PyTest + BATS test suites
 ├── wiki_source/                         # Orientation wiki sources, built with Zensical and published to GitHub Pages (wiki_source/README.md explains how)
 └── zensical.toml                        # Zensical configuration for the GitHub Pages wiki (sources in wiki_source/, staged by scripts/build_wiki.py)
@@ -962,7 +962,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing, the GitHub Actions CI/CD layout, the release process, and dependency scanning schedules.
-The whole test-suite runs from the same dev container [`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds:
+The whole test-suite runs from the same dev container [`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds:
 
 ```bash
 docker run --rm -v $(pwd):/workspace -w /workspace gco-dev pytest tests/ -v

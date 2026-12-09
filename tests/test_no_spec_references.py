@@ -1,9 +1,9 @@
 """Guardrail that fails if internal planning-document references leak into
 shipped content. Walks every shipped tree (`gco_mcp/`, `cli/`, `gco/`,
-`lambda/`, `tests/`, `dockerfiles/`, `examples/`, `docs/`, `scripts/`, `wiki_source/`,
+`lambda/`, `tests/`, `service_images/`, `examples/`, `docs/`, `scripts/`, `wiki_source/`,
 `diagrams/`, `demo/`, `images/`, `.github/`) plus every regular file at the
 repository root (`README.md`, `zensical.toml`, `pyproject.toml`, `cdk.json`,
-`app.py`, `Dockerfile.dev`, …) and fails if any internal planning-document
+`app.py`, `Dockerfile.cli`, …) and fails if any internal planning-document
 reference appears. Plain substrings cover filenames (`requirements.md` /
 `design.md` / `tasks.md` / `bugfix.md`), the `.kiro/specs` tree, and prose
 phrases (`per the requirements`, `per the design`, `per the spec`, `as the spec
@@ -27,10 +27,10 @@ task number, or by the prose that typically introduces them — readers who do
 not have those documents get dangling references.
 
 This test walks every shipped top-level directory (``gco_mcp/``, ``cli/``,
-``gco/``, ``lambda/``, ``tests/``, ``dockerfiles/``, ``examples/``, ``docs/``,
+``gco/``, ``lambda/``, ``tests/``, ``service_images/``, ``examples/``, ``docs/``,
 ``scripts/``, ``wiki_source/``, ``diagrams/``, ``demo/``, ``images/``, ``.github/``) plus
 every regular file at the repository root (``README.md``, ``zensical.toml``,
-``pyproject.toml``, ``cdk.json``, ``app.py``, ``Dockerfile.dev``, …) and fails
+``pyproject.toml``, ``cdk.json``, ``app.py``, ``Dockerfile.cli``, …) and fails
 loudly with file paths and line numbers if any prohibited pattern appears.
 
 Two kinds of pattern are checked, both case-insensitively:
@@ -64,7 +64,7 @@ SCANNED_DIRS = (
     "gco",
     "lambda",
     "tests",
-    "dockerfiles",
+    "service_images",
     "examples",
     "docs",
     "scripts",
@@ -173,7 +173,7 @@ def _iter_target_files() -> list[Path]:
             _add(path)
 
     # Every regular file at the repository root: the README family, zensical.toml,
-    # pyproject.toml, cdk.json, app.py, Dockerfile.dev, and anything added later.
+    # pyproject.toml, cdk.json, app.py, Dockerfile.cli, and anything added later.
     for path in PROJECT_ROOT.iterdir():
         _add(path)
 

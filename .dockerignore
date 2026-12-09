@@ -4,7 +4,7 @@
 *
 
 # Allow the source packages and build config. Every package pyproject.toml's
-# [tool.setuptools.packages.find] includes must be here: Dockerfile.dev runs
+# [tool.setuptools.packages.find] includes must be here: Dockerfile.cli runs
 # `pip install -e .` on this context, and the editable finder it installs maps
 # only the packages present at build time. From v9.5.0 to v9.6.1 gco_mcp/ was
 # missing, so `gco mission` and `gco swarm` in the dev container failed with
@@ -15,7 +15,7 @@
 !cli/
 !pyproject.toml
 !requirements-lock.txt
-!dockerfiles/
+!service_images/
 # The TLS certificate manager image builds from the repository root too, so
 # its pip install can be constrained by requirements-lock.txt (see its image
 # asset in gco/stacks/api_gateway_global_stack.py). The service images leave
@@ -24,26 +24,26 @@
 !lambda/tls-certificate-manager/requirements.txt
 
 # Re-exclude generated/cache dirs inside the allowed paths. The tests import
-# the dockerfiles/ build helpers too, so their bytecode would otherwise change
+# the service_images/ build helpers too, so their bytecode would otherwise change
 # every service image's CDK asset hash between a working checkout and a clean
 # clone of the same commit.
 gco/**/__pycache__/
 gco_mcp/**/__pycache__/
 cli/**/__pycache__/
-dockerfiles/**/__pycache__/
+service_images/**/__pycache__/
 gco/**/*.pyc
 gco_mcp/**/*.pyc
 cli/**/*.pyc
-dockerfiles/**/*.pyc
+service_images/**/*.pyc
 gco/**/*.pyo
 gco_mcp/**/*.pyo
 cli/**/*.pyo
-dockerfiles/**/*.pyo
+service_images/**/*.pyo
 
 # gco/stacks/ is intentionally NOT excluded. Earlier versions dropped it
 # from the container build context to keep service images slim and to
 # stabilise the CDK asset fingerprint against CDK-only edits, but that
-# also meant `gco stacks deploy-all` didn't work inside Dockerfile.dev —
+# also meant `gco stacks deploy-all` didn't work inside Dockerfile.cli —
 # which is the canonical place to run CDK commands from. The extra ~20
 # Python files cost negligible image size, and service containers never
 # import anything under gco.stacks at runtime, so the tradeoff is

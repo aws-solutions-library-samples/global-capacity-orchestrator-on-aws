@@ -38,7 +38,7 @@
 #     and the per-Region ECR accounts in gco/hyperpod_config.py, against the
 #     HyperPod team's chart in aws/sagemaker-hyperpod-cli (public raw files,
 #     no AWS creds, no GitHub API quota)
-#   - Dockerfile.dev ARG pins (Node LTS major, npm, CDK CLI, kubectl,
+#   - Dockerfile.cli ARG pins (Node LTS major, npm, CDK CLI, kubectl,
 #     AWS CLI v2, Docker CLI, Docker Buildx, uv), the immutable AWS CLI
 #     runtime image in gco/services/inference_monitor_deployments.py and the
 #     immutable TLS sidecar image in gco/services/inference_monitor_tls.py —
@@ -351,7 +351,7 @@ fi
 # ---------------------------------------------------------------------------
 # Direct npm dependencies never had a drift surface of their own: aws-cdk and
 # markdownlint-cli2 only leaked into the report indirectly (via the
-# Dockerfile.dev ARG and the pre-commit hook rev), and the
+# Dockerfile.cli ARG and the pre-commit hook rev), and the
 # inference-streaming-proxy's @aws-sdk clients were reported nowhere at all.
 # This walks the same repository-owned graphs the npm package-management
 # check validates and compares each exact direct pin against the registry's
@@ -1654,9 +1654,9 @@ HMA_COUNT="$(wc -l < "$HMA_RESULTS" 2>/dev/null | tr -d ' ')"
 [ -z "$HMA_COUNT" ] && HMA_COUNT=0
 
 # ---------------------------------------------------------------------------
-# Dockerfile.dev ARG pins
+# Dockerfile.cli ARG pins
 #
-# Checks the tooling versions pinned in ``Dockerfile.dev`` (Node.js
+# Checks the tooling versions pinned in ``Dockerfile.cli`` (Node.js
 # release, AWS CDK CLI, kubectl, AWS CLI v2, Docker CLI, Docker Buildx). These ARGs sit
 # outside the main dependency surfaces above — Dependabot watches the
 # ``FROM python:…`` base image but not the ARG pins — so drift here has
@@ -1683,10 +1683,10 @@ HMA_COUNT="$(wc -l < "$HMA_RESULTS" 2>/dev/null | tr -d ' ')"
 # All endpoints are public — no AWS credentials needed.
 # ---------------------------------------------------------------------------
 echo ""
-echo "=== Checking Dockerfile.dev ARG pins ==="
+echo "=== Checking Dockerfile.cli ARG pins ==="
 
 DOCKERFILE_RESULTS="$(mktemp)"
-DOCKERFILE_PIN_FILE="Dockerfile.dev"
+DOCKERFILE_PIN_FILE="Dockerfile.cli"
 
 check_dockerfile_pin() {
   local name="$1" current="$2" latest="" line_latest=""
@@ -1828,10 +1828,10 @@ if candidates:
   if [ -z "$latest" ]; then
     case "$name" in
       AWSCLI_VERSION|DOCKER_VERSION|BUILDX_VERSION|UV_VERSION|SESSION_MANAGER_PLUGIN_VERSION)
-        mark_scan_incomplete "Upstream version lookup failed for Dockerfile.dev pin ${name}$(github_api_failure_hint)."
+        mark_scan_incomplete "Upstream version lookup failed for Dockerfile.cli pin ${name}$(github_api_failure_hint)."
         ;;
       *)
-        mark_scan_incomplete "Upstream version lookup failed for Dockerfile.dev pin ${name}."
+        mark_scan_incomplete "Upstream version lookup failed for Dockerfile.cli pin ${name}."
         ;;
     esac
     return
@@ -2489,7 +2489,7 @@ check_github_tool "kind" "$KIND_PIN" "kubernetes-sigs/kind" \
 # kubectl — the authenticated RUN-line pin in lambda/helm-installer/
 # Dockerfile (the single source the CI jobs derive from); compared against
 # the stable release for its own minor line (dl.k8s.io), the same source
-# the Dockerfile.dev kubectl pin uses.
+# the Dockerfile.cli kubectl pin uses.
 KUBECTL_WF_PIN="$(extract_helm_installer_pins lambda/helm-installer/Dockerfile | awk -F'|' '$1=="KUBECTL_VERSION"{print $2}' | head -1)"
 if [ -n "$KUBECTL_WF_PIN" ]; then
   kubectl_minor="$(echo "${KUBECTL_WF_PIN#v}" | cut -d. -f1-2)"
@@ -2658,7 +2658,7 @@ echo ""
 echo "=== Checking base-image security epochs ==="
 
 EPOCH_RESULTS="$(mktemp)"
-EPOCH_FILES=(dockerfiles/Dockerfile.* Dockerfile.dev Dockerfile.dashboard lambda/helm-installer/Dockerfile lambda/tls-certificate-manager/Dockerfile)
+EPOCH_FILES=(service_images/Dockerfile.* Dockerfile.cli Dockerfile.dashboard lambda/helm-installer/Dockerfile lambda/tls-certificate-manager/Dockerfile)
 for df in "${EPOCH_FILES[@]}"; do
   [ -f "$df" ] || continue
   extract_security_epochs "$df" | while IFS='|' read -r epoch_arg epoch_date; do
@@ -2929,7 +2929,7 @@ if [ -n "$ACCELERATOR_SKIP_REASON" ]; then
 else
   echo "Accelerator catalog:      $ACCELERATOR_COUNT"
 fi
-echo "Dockerfile.dev pins:      $DOCKERFILE_COUNT"
+echo "Dockerfile.cli pins:      $DOCKERFILE_COUNT"
 echo "Pre-commit hooks:         $PRECOMMIT_COUNT"
 if [ -n "$CDK_ENUM_SKIP_REASON" ]; then
   echo "CDK enum constants:       (skipped)"
@@ -3027,7 +3027,7 @@ findings_surface "HyperPod Health Monitoring Agent" "routine" "$HMA_COUNT"      
 ACCELERATOR_EXTRA="$(jq -n --rawfile offline "$ACCELERATOR_OFFLINE_REPORT" --rawfile online "$ACCELERATOR_ONLINE_REPORT" \
   '{offline_report_markdown: $offline, online_report_markdown: $online}')"
 findings_surface_json "Accelerator Catalog and NodePools" "act soon" "$ACCELERATOR_COUNT" "$ACCELERATOR_SUMMARY_SKIP_REASON" "[]" "$ACCELERATOR_EXTRA"
-findings_surface "Dockerfile.dev Pins"      "routine" "$DOCKERFILE_COUNT"     ""                           "pin|current|latest|latest_in_line" "$DOCKERFILE_RESULTS"
+findings_surface "Dockerfile.cli Pins"      "routine" "$DOCKERFILE_COUNT"     ""                           "pin|current|latest|latest_in_line" "$DOCKERFILE_RESULTS"
 findings_surface "GCO Autopilot Pins"       "act soon" "$AUTOPILOT_COUNT"     "$AUTOPILOT_SKIP_REASON"     "surface|current|latest|url" "$AUTOPILOT_RESULTS"
 findings_surface "Pre-commit Hooks"         "routine" "$PRECOMMIT_COUNT"      ""                           "repo|current|latest" "$PRECOMMIT_RESULTS"
 findings_surface "CDK Enum Constants"       "routine" "$CDK_ENUM_COUNT"       "$CDK_ENUM_SKIP_REASON"      "constant|enum_class|current|latest" "$CDK_ENUM_RESULTS"
@@ -3245,7 +3245,7 @@ rm -f "$FINDINGS_SURFACES"
   summary_row "PCS Lifecycle Scripts and AMIs" "$PCS_ASSETS_COUNT" "$PCS_ASSETS_SKIP_REASON" "routine"
   summary_row "HyperPod Health Monitoring Agent" "$HMA_COUNT"    "$HMA_SKIP_REASON"          "routine"
   summary_row "Accelerator Catalog and NodePools" "$ACCELERATOR_COUNT" "$ACCELERATOR_SUMMARY_SKIP_REASON" "act soon"
-  summary_row "Dockerfile.dev Pins"      "$DOCKERFILE_COUNT"     ""                          "routine"
+  summary_row "Dockerfile.cli Pins"      "$DOCKERFILE_COUNT"     ""                          "routine"
   summary_row "GCO Autopilot Pins"       "$AUTOPILOT_COUNT"      "$AUTOPILOT_SKIP_REASON"    "act soon"
   summary_row "Pre-commit Hooks"         "$PRECOMMIT_COUNT"      ""                          "routine"
   summary_row "CDK Enum Constants"       "$CDK_ENUM_COUNT"       "$CDK_ENUM_SKIP_REASON"     "routine"
@@ -3496,9 +3496,9 @@ rm -f "$FINDINGS_SURFACES"
   fi
 
   if [ "$DOCKERFILE_COUNT" -gt 0 ]; then
-    echo "## Dockerfile.dev Pins"
+    echo "## Dockerfile.cli Pins"
     echo ""
-    echo "Tooling versions pinned as build-time ARGs in \`Dockerfile.dev\`."
+    echo "Tooling versions pinned as build-time ARGs in \`Dockerfile.cli\`."
     dockerfile_disp="$(mktemp)"
     if cut -d'|' -f4 "$DOCKERFILE_RESULTS" | grep -q .; then
       # Only NODE_VERSION tracks a line: its newest LTS and its own major.
@@ -3575,7 +3575,7 @@ rm -f "$FINDINGS_SURFACES"
       echo "\`LAMBDA_PYTHON_RUNTIME\` and \`LAMBDA_NODEJS_RUNTIME\` are the Python series and"
       echo "Node.js major the whole tree runs: move each with every copy"
       echo "\`python3 .github/scripts/check_version_pins.py\` lists (\`.python-version\` and"
-      echo "the workflows' \`python-version\`; \`.nvmrc\`, \`engines.node\` and \`Dockerfile.dev\`"
+      echo "the workflows' \`python-version\`; \`.nvmrc\`, \`engines.node\` and \`Dockerfile.cli\`"
       echo "\`NODE_VERSION\`), since \`lint:pins:consistency\` fails a pull request that moves"
       echo "one alone, and add a \`docs/UPGRADING.md\` note for running deployments."
     fi

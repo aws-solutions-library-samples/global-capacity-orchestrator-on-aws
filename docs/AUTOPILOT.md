@@ -93,7 +93,7 @@ With Git and a container runtime installed, this is the whole journey:
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
 cd global-capacity-orchestrator-on-aws
-./scripts/setup-dev-alias.sh
+./scripts/install-cli-container.sh
 source ~/.zshrc                       # or ~/.bashrc; the script prints the target
 gco autopilot                         # default Claude Code session
 gco autopilot --engine codex          # or a Codex session
@@ -467,7 +467,7 @@ reported as a contradiction instead of a silently dropped selector.
 
 ## Dev-Container Persistence
 
-The `gco` function emitted by `scripts/setup-dev-alias.sh` mounts:
+The `gco` function emitted by `scripts/install-cli-container.sh` mounts:
 
 - `gco-dev-tools` at `/root/.npm-global`, preserving any lazily installed
   agent CLI across `--rm` containers;
@@ -490,7 +490,7 @@ Podman. A config-dir override must be a writable container path (normally under
 v9.6.1 the same list carries every `GCO_ENABLE_*` feature flag and the CLI
 settings from [CLI.md → Environment Variables](CLI.md#environment-variables),
 so an agent session started inside the container sees the flags the host shell
-exported; re-run `./scripts/setup-dev-alias.sh` after upgrading to pick the
+exported; re-run `./scripts/install-cli-container.sh` after upgrading to pick the
 list up.
 
 The image itself contains none of the agent CLIs. CI launches separate
@@ -594,7 +594,7 @@ separate default model.
 
 | Symptom | Fix |
 |---|---|
-| Selected engine not found after installation | Ensure `$(npm prefix -g)/bin` is on `PATH`. In `gco-dev`, rebuild or rerun `setup-dev-alias.sh` so `/root/.npm-global/bin` is present. |
+| Selected engine not found after installation | Ensure `$(npm prefix -g)/bin` is on `PATH`. In `gco-dev`, rebuild or rerun `install-cli-container.sh` so `/root/.npm-global/bin` is present. |
 | `opencode` prints "postinstall script was not run" | npm 12 blocked the package's postinstall, so the shim on `PATH` has no native binary. Reinstall with Autopilot's exact command, which passes `--allow-scripts=opencode-ai`. |
 | `FTUFormNotFilled` | Submit Anthropic's one-time use-case form. This applies to Claude, not the OpenAI GPT or Moonshot AI Kimi profiles. |
 | `AccessDeniedException` on first message | Enable the selected profile and grant `bedrock:InvokeModel` in the calling Region. |

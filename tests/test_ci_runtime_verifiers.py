@@ -1349,7 +1349,7 @@ def _dev_runner(outputs: dict[tuple[str, ...], str]):
 def test_dev_verifier_accepts_only_matching_runtime_versions(container_verifier: Any) -> None:
     actual = container_verifier.verify_dev_image(
         "gco-dev",
-        ROOT / "Dockerfile.dev",
+        ROOT / "Dockerfile.cli",
         runner=_dev_runner(_dev_outputs()),
     )
 
@@ -1376,7 +1376,7 @@ def test_dev_verifier_rejects_a_valid_but_wrong_runtime_version(
     with pytest.raises(container_verifier.VerificationError, match=re.escape("expected Node.js")):
         container_verifier.verify_dev_image(
             "gco-dev",
-            ROOT / "Dockerfile.dev",
+            ROOT / "Dockerfile.cli",
             runner=_dev_runner(outputs),
         )
 
@@ -1444,11 +1444,11 @@ def test_container_verifier_refuses_a_dockerfile_missing_a_pin(
     ``""`` and the check would report a mismatch against nothing, or worse,
     silently accept whatever the image happened to ship.
     """
-    dockerfile = tmp_path / "Dockerfile.dev"
+    dockerfile = tmp_path / "Dockerfile.cli"
     dockerfile.write_text("FROM scratch\nARG NODE_VERSION=24.21.0\n", encoding="utf-8")
 
     with pytest.raises(
-        container_verifier.VerificationError, match=re.escape("missing Dockerfile.dev pins")
+        container_verifier.VerificationError, match=re.escape("missing Dockerfile.cli pins")
     ):
         container_verifier.parse_dev_pins(dockerfile)
 
@@ -1559,7 +1559,7 @@ def test_container_verifier_main_dispatches_each_profile(
 @pytest.mark.parametrize(
     ("profile", "expected_suffix"),
     [
-        ("dev", "Dockerfile.dev"),
+        ("dev", "Dockerfile.cli"),
         ("helm-installer", str(Path("lambda") / "helm-installer" / "Dockerfile")),
     ],
 )

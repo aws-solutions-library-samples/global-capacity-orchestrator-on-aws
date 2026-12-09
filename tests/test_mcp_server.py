@@ -1890,7 +1890,7 @@ class TestSourceResources:
         content = result.contents[0].content
         assert "scripts/" in content
         assert "demo/" in content
-        assert "dockerfiles/" in content
+        assert "service_images/" in content
 
     def test_source_index_lists_config_files(self):
         result = asyncio.run(run_mcp.mcp.read_resource("source://gco/index"))

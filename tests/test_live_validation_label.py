@@ -63,7 +63,7 @@ def dependabot() -> dict[str, Any]:
         "gco/stacks/regional_stack.py",
         "lambda/inference-streaming-proxy/package-lock.json",
         "lambda/helm-installer/Dockerfile",
-        "dockerfiles/health-monitor-dockerfile",
+        "service_images/health-monitor-dockerfile",
         "app.py",
         "cdk.json",
         "pyproject.toml",
@@ -285,7 +285,11 @@ def test_deployed_graphs_are_in_the_runtime_group_with_the_label(
     runtime = _entries(dependabot, "runtime")
     covered = {(u["package-ecosystem"], loc) for u in runtime for loc in _locations(u)}
     assert ("npm", "/lambda/inference-streaming-proxy") in covered
-    for directory in ("/dockerfiles", "/lambda/helm-installer", "/lambda/tls-certificate-manager"):
+    for directory in (
+        "/service_images",
+        "/lambda/helm-installer",
+        "/lambda/tls-certificate-manager",
+    ):
         assert ("docker", directory) in covered
     for entry in runtime:
         # On the entry, not only the group: entry labels reach security updates.

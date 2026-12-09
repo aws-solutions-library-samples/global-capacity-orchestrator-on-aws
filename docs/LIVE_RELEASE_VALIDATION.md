@@ -44,7 +44,7 @@ The exemptions are risk-based, not filename-based.
 A CLI change that deploys, destroys, or mutates live AWS resources still requires validation.
 A dependency bump that changes a deployed image, AWS SDK behavior, CDK output, or runtime integration may require it.
 Document the decision in the pull request using the template.
-A pull request that changes a deployed path (`gco/`, `lambda/`, `dockerfiles/`, the CDK app and context, the Python lock, the root npm graph or `cli/stacks/`) gets the `live-validation-required` label from the `pr:live-validation-label` job, and Dependabot's monthly `runtime` batch arrives with it; the label is a prompt to make the decision, not the decision.
+A pull request that changes a deployed path (`gco/`, `lambda/`, `service_images/`, the CDK app and context, the Python lock, the root npm graph or `cli/stacks/`) gets the `live-validation-required` label from the `pr:live-validation-label` job, and Dependabot's monthly `runtime` batch arrives with it; the label is a prompt to make the decision, not the decision.
 If validation is required, follow this complete runbook locally; ordinary CI must never substitute for or launch it.
 
 A change that can affect upgrading a running deployment from the previous release (stack names or what they retain, how the control plane stores its state, the teardown and deploy orchestration, the upgrade engine) also needs [upgrade validation](UPGRADE_VALIDATION.md), which deploys that release and runs its `gco upgrade` to the change.
@@ -137,7 +137,7 @@ Use macOS or Linux with:
   Under Finch the image store is the VM's own data disk, which the floor does not measure: check and reclaim it as [TROUBLESHOOTING.md → Image Builds Run Out of Space or Memory in the Finch VM](TROUBLESHOOTING.md#image-builds-run-out-of-space-or-memory-in-the-finch-vm) shows.
   The run points every CDK CLI invocation (its `TMPDIR`, and only its) at the run's own `gco-live-<run-id>-*` scratch directory under the system temporary directory and removes it when the run ends, so the `cdk.out*` cloud assemblies the CDK CLI keeps after each successful `list`, `destroy` and single-stack `deploy` (over a hundred megabytes each, some seventy per run) never outlive the run;
   after a hard kill, that directory is the first thing to delete;
-- a checkout made under the default `umask 022`, so its deployable sources (`lambda/`, `gco/`, `dockerfiles/`, `pyproject.toml`, `requirements-lock.txt`) are readable by every user — see [Deploy Refuses Owner-Only Sources](TROUBLESHOOTING.md#deploy-refuses-owner-only-sources-restrictive-umask);
+- a checkout made under the default `umask 022`, so its deployable sources (`lambda/`, `gco/`, `service_images/`, `pyproject.toml`, `requirements-lock.txt`) are readable by every user — see [Deploy Refuses Owner-Only Sources](TROUBLESHOOTING.md#deploy-refuses-owner-only-sources-restrictive-umask);
 - AWS CLI plus the Session Manager plugin on `PATH` whenever a cluster-facing action — `inference`, `platform-workloads`, or `network-posture` (so also `--actions all`) — is selected;
 - the repository's pinned CDK CLI and Python CDK dependencies;
 - short-lived AWS credentials for the isolated validation account; and

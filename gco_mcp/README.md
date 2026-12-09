@@ -1336,7 +1336,7 @@ Useful when an agent needs to reason about or explain a CI job, debug a workflow
 | `source://gco/config/{filename}` | Project config files (pyproject.toml, cdk.json, linter configs, etc.) |
 | `source://gco/file/{path}` | Any source file by relative path |
 
-Source code resources cover `gco/`, `cli/`, `lambda/`, `gco_mcp/`, `scripts/`, `demo/`, and `dockerfiles/`. Build artifacts and caches are filtered out. Path traversal outside the project is blocked.
+Source code resources cover `gco/`, `cli/`, `lambda/`, `gco_mcp/`, `scripts/`, `demo/`, and `service_images/`. Build artifacts and caches are filtered out. Path traversal outside the project is blocked.
 
 ### Demos & Walkthroughs (`demos://`)
 

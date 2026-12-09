@@ -10,7 +10,7 @@ any of them does any work, while help pages still answer: ``gco --help``,
 help option names Click gives that command (``cli.output.asks_for_help``);
 outside any checkout, beside an unrelated project's ``cdk.json``, and in a
 directory the MCP server names with ``set_project_root``, nothing is
-refused. The ``gco`` function ``scripts/setup-dev-alias.sh`` writes checks
+refused. The ``gco`` function ``scripts/install-cli-container.sh`` writes checks
 the same files in shell, and its files and gco's message are pinned to
 these; its container runs the CLI from the directory it mounts, so it
 refuses anywhere but a checkout's root, help included. The last tests pin which lookup each command family uses: the CLI
@@ -202,14 +202,14 @@ class TestEnclosingCheckoutRoot:
 
 
 def test_the_dev_container_function_checks_the_same_files() -> None:
-    """``scripts/setup-dev-alias.sh`` checks ``CHECKOUT_ROOT_FILES`` in shell; tests/BATS runs that function.
+    """``scripts/install-cli-container.sh`` checks ``CHECKOUT_ROOT_FILES`` in shell; tests/BATS runs that function.
 
     Its container runs the CLI from the directory it mounts, so the function
     starts it only where the working directory holds every file of
     ``CHECKOUT_ROOT_FILES``. Below a checkout's root (a parent holds them
     all) it refuses with the line gco prints, and elsewhere with its own.
     """
-    script = (ROOT / "scripts" / "setup-dev-alias.sh").read_text(encoding="utf-8")
+    script = (ROOT / "scripts" / "install-cli-container.sh").read_text(encoding="utf-8")
     for directory in ("PWD", "_gco_root"):
         files = " && ".join(f'[ -f "\\${directory}/{name}" ]' for name in CHECKOUT_ROOT_FILES)
         assert files in script

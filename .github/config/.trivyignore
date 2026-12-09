@@ -21,7 +21,7 @@
 # CVE-2026-17106 (GHSA-hfg8-hc9c-6c3h) — github.com/moby/go-archive v0.2.0: a
 # crafted tar archive can write outside the extraction directory during
 # untar. Statically linked into the docker-buildx CLI plugin that
-# Dockerfile.dev installs (ARG BUILDX_VERSION). Surfaced by
+# Dockerfile.cli installs (ARG BUILDX_VERSION). Surfaced by
 # security:trivy:container-scan on the GCO dev image — the only scanned image
 # that carries the Buildx plugin. Fixed in moby/go-archive 0.3.0.
 #
@@ -46,7 +46,7 @@
 # is never deployed to a cluster.
 #
 # Clears when a buildx release ships requiring moby/go-archive >= 0.3.0: bump
-# BUILDX_VERSION in Dockerfile.dev (the monthly deps-scan tracks it) and drop
+# BUILDX_VERSION in Dockerfile.cli (the monthly deps-scan tracks it) and drop
 # this entry. Advisory: https://avd.aquasec.com/nvd/cve-2026-17106
 CVE-2026-17106 exp:2027-01-15
 # CVE-2025-47273 (setuptools 70.3.0, fixed 78.1.1) — reported by
@@ -56,7 +56,7 @@ CVE-2026-17106 exp:2027-01-15
 # Provenance, re-established 2026-12-01: pip records the versions of the
 # packages it vendors in pip/_vendor/vendor.txt and pip/_vendor/bom.cdx.json,
 # and both files in pip 26.3 (2026-11-02), the newest pip on PyPI, still
-# record setuptools==70.3.0. Dockerfile.dev upgrades the base image's pip to
+# record setuptools==70.3.0. Dockerfile.cli upgrades the base image's pip to
 # that release (ARG PIP_VERSION), so this is the one finding left from pip's
 # vendored manifests: the same upgrade moved the vendored msgpack to 1.2.4 and
 # urllib3 to 2.8.0, which retired the CVE-2026-114613, GHSA-6v7p-g79w-8964,
@@ -80,7 +80,7 @@ CVE-2026-17106 exp:2027-01-15
 # image is contributor/CI tooling that is never deployed to a cluster.
 #
 # Clears when a pip release drops the setuptools line or records setuptools
-# >= 78.1.1: bump ARG PIP_VERSION in Dockerfile.dev (the monthly deps-scan
+# >= 78.1.1: bump ARG PIP_VERSION in Dockerfile.cli (the monthly deps-scan
 # tracks it), confirm with `trivy image` on the dev image, then drop the id.
 # Because the finding is entirely upstream of this repository, a published VEX
 # statement would be the durable alternative to re-dating this entry.
@@ -138,7 +138,7 @@ CVE-2025-47273 exp:2027-01-15
 # and that PR changes no package the dev image installs.
 #
 # Not clearable by a pin bump, re-checked 2026-12-08: npm 12.2.3 (2026-11-18),
-# the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.dev pins,
+# the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.cli pins,
 # bundles tar 7.5.22 (it declares tar ^7.5.22), and no npm release bundles a
 # fixed tar yet, although tar itself is at 8.1.5. Swapping the tar inside
 # npm's own bundle is unsupported and would run npm on a tar major it was
@@ -156,7 +156,7 @@ CVE-2025-47273 exp:2027-01-15
 # image is contributor/CI tooling that is never deployed to a cluster.
 #
 # Clears when an npm release bundles tar >= 8.0.2: bump NPM_VERSION in
-# Dockerfile.dev and packageManager in both package.json files (the monthly
+# Dockerfile.cli and packageManager in both package.json files (the monthly
 # deps-scan tracks npm), confirm with `trivy image` on the dev image, then
 # drop these ids. Advisories: https://github.com/advisories/<GHSA id> for
 # each id above, and https://avd.aquasec.com/nvd/<CVE id>.
@@ -188,7 +188,7 @@ CVE-2026-140252 exp:2027-01-15
 # can drive a client or a server to excessive CPU use. Fixed in Go 1.26.9 and
 # 1.27.2 (net/http) and in golang.org/x/net 0.60.0 (x/net/http2, 2026-10-08).
 # Trivy reports the x/net copy under the gobinary target of kubectl v1.37.3,
-# which links x/net v0.57.0, in Dockerfile.dev and lambda/helm-installer.
+# which links x/net v0.57.0, in Dockerfile.cli and lambda/helm-installer.
 # kubectl v1.37.3 is built with go1.26.11, so the stdlib half is fixed, and
 # the docker-buildx plugin v0.39.1 this entry also used to cover now links
 # x/net v0.62.0.
@@ -211,7 +211,7 @@ CVE-2026-140252 exp:2027-01-15
 # tool that is never deployed to a cluster.
 #
 # Clears when kubectl links golang.org/x/net >= 0.60.0: bump KUBECTL_VERSION
-# in Dockerfile.dev plus the kubectl URL and sha256 in
+# in Dockerfile.cli plus the kubectl URL and sha256 in
 # lambda/helm-installer/Dockerfile, confirm with `go version -m` on the binary
 # (or `trivy image`), then drop the id.
 # Advisories: https://pkg.go.dev/vuln/GO-2026-6611
@@ -225,7 +225,7 @@ CVE-2026-78669 exp:2027-01-15
 # vulnerable symbols are Parse, ParseFragment, ParseWithOptions,
 # ParseFragmentWithOptions and the parser's addText, fosterParent and parse
 # methods. Trivy reports the x/net module under the gobinary target of
-# kubectl v1.37.3 (x/net v0.57.0) in Dockerfile.dev and lambda/helm-installer.
+# kubectl v1.37.3 (x/net v0.57.0) in Dockerfile.cli and lambda/helm-installer.
 # The docker-buildx plugin v0.39.1 and helm v4.3.2, which this entry also used
 # to cover, now link x/net v0.62.0, and the CI-pinned Trivy v0.76.2 no longer
 # reports it for either.
@@ -256,7 +256,7 @@ CVE-2026-78669 exp:2027-01-15
 # and reports every symbol.
 #
 # Clears when kubectl links golang.org/x/net >= 0.62.0: bump KUBECTL_VERSION
-# in Dockerfile.dev plus the kubectl URL and sha256 in
+# in Dockerfile.cli plus the kubectl URL and sha256 in
 # lambda/helm-installer/Dockerfile, confirm with `go version -m` on the binary
 # (or `trivy image`), then drop the id. Expires with the CVE-2026-78669 entry
 # above and the CVE-2026-56851 entry below so the kubectl pins are
@@ -270,7 +270,7 @@ CVE-2026-78661 exp:2027-01-15
 # golang.org/x/text/secure/precis can panic with an out-of-bounds slice error
 # when it transforms crafted input into a short destination buffer. Fixed in
 # golang.org/x/text 0.41.0. security:trivy:container-scan reports it for
-# kubectl v1.37.3, which links x/text v0.40.0, in Dockerfile.dev and
+# kubectl v1.37.3, which links x/text v0.40.0, in Dockerfile.cli and
 # lambda/helm-installer. No other scanned binary links an affected x/text.
 #
 # Not introduced by any change of ours: the Go advisory was published

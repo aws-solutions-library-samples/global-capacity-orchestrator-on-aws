@@ -62,15 +62,15 @@ The container itself ships Python 3.14, Node.js 26, CDK, kubectl, AWS CLI, and e
 
 The dev container includes all dependencies pre-installed (Python 3.14, Node.js 26, CDK, kubectl, AWS CLI).
 This avoids "works on my machine" issues and is the supported path for everything from running tests to deploying stacks.
-[`scripts/setup-dev-alias.sh`](scripts/setup-dev-alias.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-dev-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
+[`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-dev-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
 
 ```bash
-./scripts/setup-dev-alias.sh   # builds gco-dev from Dockerfile.dev + installs the `gco` shell function
-source ~/.zshrc                # or ~/.bashrc — the script prints which file it updated
+./scripts/install-cli-container.sh   # builds gco-dev from Dockerfile.cli + installs the `gco` shell function
+source ~/.zshrc                      # or ~/.bashrc — the script prints which file it updated
 gco stacks list
 ```
 
-The image is **multi-arch** — Apple Silicon (`linux/arm64`), Intel/x86_64 hosts, and CI all build natively from the same `Dockerfile.dev` because every baked-in binary (kubectl, AWS CLI v2, Docker static client) is selected by `$TARGETARCH`.
+The image is **multi-arch** — Apple Silicon (`linux/arm64`), Intel/x86_64 hosts, and CI all build natively from the same `Dockerfile.cli` because every baked-in binary (kubectl, AWS CLI v2, Docker static client) is selected by `$TARGETARCH`.
 Native builds on Apple Silicon take ~2 min; emulated cross-builds (e.g. `--platform linux/amd64` on an arm64 host) take ~7-8 min and are only needed when you specifically want to test the amd64 image.
 
 The function runs the `gco` CLI only. For anything else inside the container — the test-suite, `cdk synth`, an interactive shell — run the image directly:
@@ -191,7 +191,7 @@ bash .github/scripts/use-pinned-npm.sh package.json
 Keep these graphs separate: root development tools must never enter the deployable Lambda bundle.
 Direct versions must be exact, lockfiles must be committed, and every new repository-owned `package.json` must add a matching npm entry in `.github/dependabot.yml`.
 CI's `check_npm_package_management` guard fails on an unlocked, ranged, unpinned, or unmanaged graph.
-Node 26 and npm 12.2.3 must also agree with `.nvmrc`, `Dockerfile.dev`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
+Node 26 and npm 12.2.3 must also agree with `.nvmrc`, `Dockerfile.cli`, `gco/stacks/constants.py`, and both manifests; see [Pins With More Than One Copy](#pins-with-more-than-one-copy).
 
 An npm `overrides` entry is the one sanctioned way to lift a transitive package to an advisory's fixed release when the direct dependency pins the vulnerable version exactly and no release of that dependency has caught up (bundled copies are out of its reach and get an `.npm-audit-ignore` entry instead).
 Overrides must be exact versions and must go when the direct dependency catches up; `tests/test_supply_chain_integrity.py` fails the moment the lockfile shows the dependency requesting the fixed line itself.
@@ -199,7 +199,7 @@ Overrides must be exact versions and must go when the direct dependency catches 
 #### Pins With More Than One Copy
 
 Some versions are written in more than one file, because more than one tool reads them: ruff (`pyproject.toml`, the pre-commit hook and `lint.yml`), the other pre-commit hooks (their `rev:` and the package pin CI installs),
-the Node.js major (`.nvmrc`, `LAMBDA_NODEJS_RUNTIME`, `Dockerfile.dev` and both `package.json` files), npm (`packageManager` and `Dockerfile.dev`), kubectl (`Dockerfile.dev` and `lambda/helm-installer/Dockerfile`), and boto3 and other packages (`pyproject.toml` and each Lambda's `requirements.txt`).
+the Node.js major (`.nvmrc`, `LAMBDA_NODEJS_RUNTIME`, `Dockerfile.cli` and both `package.json` files), npm (`packageManager` and `Dockerfile.cli`), kubectl (`Dockerfile.cli` and `lambda/helm-installer/Dockerfile`), and boto3 and other packages (`pyproject.toml` and each Lambda's `requirements.txt`).
 Bump every copy in the same change.
 `lint:pins:consistency` fails a pull request whose copies disagree, and its message names each file and the value it holds.
 Run the same check from the repository root:
@@ -214,13 +214,13 @@ The script's docstring lists every copy it compares, and [`.github/CI.md`](.gith
 #### Regenerating the Lockfile
 
 After updating any dependency version in `pyproject.toml`, regenerate the
-lockfile using `Dockerfile.dev`. This is the only supported workflow — it
+lockfile using `Dockerfile.cli`. This is the only supported workflow — it
 produces a deterministic, Linux-targeted lockfile that matches CI, avoids
 host-specific path leakage, and doesn't require `pip-tools` on your machine.
 
 ```bash
 # Build the dev image once (cached between runs, ~2 minutes the first time)
-docker build -f Dockerfile.dev -t gco-dev .
+docker build -f Dockerfile.cli -t gco-dev .
 
 # Regenerate the lockfile and strip the project self-reference
 docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
@@ -330,7 +330,7 @@ mypy runs with the strict options in `pyproject.toml`, over every authored
 Python file — application packages, repo tooling and Lambda handlers alike. CI
 separates three dependency and module-resolution boundaries:
 
-1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `dockerfiles/`, and `docs/client-examples/`, excluding `gco/stacks/` so the fast job does not need CDK.
+1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/`, and `docs/client-examples/`, excluding `gco/stacks/` so the fast job does not need CDK.
 2. **`lint:mypy:stacks`** — checks `gco/stacks/`, `app.py`, and `diagrams/` with the CDK dependencies installed (`diagrams/infra_diagrams/` imports `aws_cdk`).
    It also runs `.github/oidc_provider/` as a second invocation, because that tree and the repository root both contain a module named `app` and mypy rejects two source files resolving to one module name.
 3. **`lint:mypy:lambda`** — checks every authored Python package under `lambda/` one directory at a time.
@@ -341,7 +341,7 @@ To run the same scopes locally:
 
 ```bash
 # Strict non-stack packages and repo tooling (fast, no CDK needed)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ dockerfiles/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
 
 # Stacks and app entry point (requires: pip install -e ".[cdk,typecheck]")
 mypy gco/stacks/ app.py diagrams/
@@ -545,7 +545,7 @@ lambda/
 ├── ga-registration/         # Global Accelerator registration
 └── secret-rotation/         # Backend HMAC signing-key rotation Lambda
 
-dockerfiles/         # Dockerfiles for K8s services
+service_images/      # Dockerfiles for K8s services
 docs/                # Documentation
 examples/            # Example job manifests
 tests/               # Test suites
@@ -564,7 +564,7 @@ scripts/             # Utility scripts
 #### New Kubernetes Service
 
 1. Create service code in `gco/services/`
-2. Add its stage to `dockerfiles/Dockerfile.service` (see `dockerfiles/README.md`)
+2. Add its stage to `service_images/Dockerfile.service` (see `service_images/README.md`)
 3. Add manifest to `lambda/kubectl-applier-simple/manifests/`
 4. Build its image in `gco/stacks/regional/images.py` and add its image replacement in `gco/stacks/regional/manifests.py`
 5. Document in README
@@ -688,7 +688,7 @@ Run them from your dev-container shell (the recommended path — see
 ```bash
 ruff format --check .   # CI lints the whole checkout, not a directory list
 ruff check .
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ dockerfiles/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
 python3 .github/scripts/check_version_pins.py
 python scripts/accelerator_catalog.py validate
 pytest tests/test_accelerator_catalog.py -q
@@ -843,7 +843,7 @@ npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --n
 npm --prefix lambda/inference-streaming-proxy test
 
 # Run type checks (everything except stacks — fast, no CDK needed)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ dockerfiles/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
 
 # Run type checks on stacks (requires CDK)
 pip install -e ".[cdk,typecheck]"

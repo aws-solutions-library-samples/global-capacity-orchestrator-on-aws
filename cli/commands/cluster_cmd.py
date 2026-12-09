@@ -214,7 +214,7 @@ def _kubectl_hint(kubectl_command: str) -> str:
 
     The tunnel listens on 127.0.0.1 of the process that opened it. Inside the
     ``gco-dev`` container (the ``gco`` shell function from
-    ``scripts/setup-dev-alias.sh``) that is the container's own loopback, which
+    ``scripts/install-cli-container.sh``) that is the container's own loopback, which
     neither the host nor a second ``gco`` invocation (a fresh container) can
     reach, so kubectl has to run in this same container.
     """

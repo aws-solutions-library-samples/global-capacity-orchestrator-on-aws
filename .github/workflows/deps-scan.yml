@@ -36,7 +36,7 @@
 #     Amazon's sample AMIs (AWS creds via OIDC)
 #   - Accelerator catalog and Karpenter NodePool policy (offline), plus live
 #     NVIDIA GPU / AWS Neuron EC2 catalog drift across enabled Regions (OIDC)
-#   - Dockerfile.dev ARG pins (NODE_VERSION, NPM_VERSION, CDK_VERSION,
+#   - Dockerfile.cli ARG pins (NODE_VERSION, NPM_VERSION, CDK_VERSION,
 #     KUBECTL_VERSION, AWSCLI_VERSION, DOCKER_VERSION, BUILDX_VERSION,
 #     UV_VERSION, SESSION_MANAGER_PLUGIN_VERSION) — public endpoints, no
 #     AWS creds needed
@@ -157,7 +157,7 @@ jobs:
           no-install-recommends: "true"
       - name: Install Python security tooling
         # The AWS-backed checks use the runner image's AWS CLI v2, the major
-        # Dockerfile.dev pins. `pip install awscli` would put CLI v1 first on
+        # Dockerfile.cli pins. `pip install awscli` would put CLI v1 first on
         # PATH (setup-python's bin directory) and, since awscli pins botocore
         # exactly, move botocore off the project's boto3 pin.
         run: |
@@ -240,7 +240,7 @@ jobs:
         env:
           WORKFLOWS_DIR: .github/workflows
           # The scan's release/tag lookups for the CI tooling, the pre-commit
-          # hooks and the Dockerfile.dev pins all read api.github.com. Sent
+          # hooks and the Dockerfile.cli pins all read api.github.com. Sent
           # anonymously they draw from a 60 req/h bucket keyed on the runner's
           # egress IP, which is shared with every other tenant's job on that
           # host — a run can start with the bucket already empty and lose all

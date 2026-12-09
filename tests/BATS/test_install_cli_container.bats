@@ -1,17 +1,17 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# BATS tests for scripts/setup-dev-alias.sh
+# BATS tests for scripts/install-cli-container.sh
 # -----------------------------------------------------------------------------
 # Exercises runtime detection, per-runtime socket selection, the emitted shell
 # function, and idempotent rc-file installation. Container runtimes are faked
 # with PATH shims so nothing real is required.
 #
-# Run:  bats tests/BATS/test_setup_dev_alias.bats
+# Run:  bats tests/BATS/test_install_cli_container.bats
 # -----------------------------------------------------------------------------
 
 load 'helpers.sh'
 
-SCRIPT="$REPO_ROOT/scripts/setup-dev-alias.sh"
+SCRIPT="$REPO_ROOT/scripts/install-cli-container.sh"
 
 # Make a fake runtime executable on PATH. It answers `<rt> info` with the exit
 # code requested via $3 (so detection can be steered), `<rt> build` with the
@@ -103,15 +103,15 @@ teardown() {
 }
 
 # -- Static checks ------------------------------------------------------------
-@test "setup-dev-alias.sh remains executable" {
+@test "install-cli-container.sh remains executable" {
     [ -x "$SCRIPT" ]
 }
 
-@test "setup-dev-alias.sh passes bash -n" {
+@test "install-cli-container.sh passes bash -n" {
     bash -n "$SCRIPT"
 }
 
-@test "setup-dev-alias.sh passes shellcheck" {
+@test "install-cli-container.sh passes shellcheck" {
     command -v shellcheck >/dev/null 2>&1 || skip "shellcheck not installed"
     shellcheck -x "$SCRIPT"
 }
@@ -401,10 +401,10 @@ teardown() {
     : > "$GCO_SHIM_LOG"
     PATH="$SHIMDIR:$PATH" run bash "$SCRIPT" --runtime docker --rc "$RCFILE"
     [ "$status" -eq 0 ]
-    # The build ran: it tagged the image and pointed at Dockerfile.dev.
+    # The build ran: it tagged the image and pointed at Dockerfile.cli.
     grep -q '^build ' "$GCO_SHIM_LOG"
     grep -q -- '-t gco-dev' "$GCO_SHIM_LOG"
-    grep -qE -- '-f .*Dockerfile\.dev' "$GCO_SHIM_LOG"
+    grep -qE -- '-f .*Dockerfile\.cli' "$GCO_SHIM_LOG"
     # ...and the function was still installed afterwards.
     [ "$(grep -c '# >>> gco >>>' "$RCFILE")" -eq 1 ]
 }
@@ -441,7 +441,7 @@ teardown() {
 
 # -- Build retry (transient registry failures are self-healing) ---------------
 #
-# The build's first act is resolving the Dockerfile.dev base image from Docker
+# The build's first act is resolving the Dockerfile.cli base image from Docker
 # Hub. A single i/o timeout there used to fail the whole job, so the build is
 # retried; these tests pin both halves of that contract.
 

@@ -19,7 +19,7 @@ The example is end-user documentation: it looks up the API Gateway endpoint in
 CloudFormation, builds SigV4 auth from the boto3 credential chain, and POSTs
 Kubernetes manifests to ``/api/v1/manifests``. It lives in a hyphenated,
 package-less directory, so it is loaded by file path (the same convention the
-``dockerfiles/`` and ``.github/scripts`` suites use).
+``service_images/`` and ``.github/scripts`` suites use).
 
 Behaviours pinned here:
 

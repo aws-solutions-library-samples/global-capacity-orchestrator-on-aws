@@ -277,7 +277,7 @@ shipping a skew.
    - `lambda/helm-installer/Dockerfile` — the `dl.k8s.io/release/...` URL and
      the `sha256sum -c` line under it (the checksum for each release binary is
      published alongside it as `<url>.sha256`)
-   - `Dockerfile.dev` — `ARG KUBECTL_VERSION` and the two per-architecture
+   - `Dockerfile.cli` — `ARG KUBECTL_VERSION` and the two per-architecture
      SHA-256s in that `RUN`'s `TARGETARCH` case (amd64 and arm64, each
      published as `https://dl.k8s.io/release/<version>/bin/linux/<arch>/kubectl.sha256`);
      the build fails closed until all three move together
@@ -287,7 +287,7 @@ shipping a skew.
    (`extract_helm_installer_pins` into `GITHUB_ENV`), and
    `test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile`
    (`tests/test_supply_chain_integrity.py`) fails if a literal workflow pin is
-   reintroduced. `lint:pins:consistency` cross-checks the `Dockerfile.dev` ARG
+   reintroduced. `lint:pins:consistency` cross-checks the `Dockerfile.cli` ARG
    against the installer pin on every pull request, so a half-done bump fails
    before it merges.
 6. Helm pin — if a new Helm is needed for the minor, bump the `get.helm.sh`
@@ -364,7 +364,7 @@ constant still says `v1beta1`, as the reminder.
 
 ### Version-skew rules
 
-- **kubectl** pins in `Dockerfile.dev` and the helm-installer image must match
+- **kubectl** pins in `Dockerfile.cli` and the helm-installer image must match
   each other and stay within ±1 minor of the cluster (the standard Kubernetes
   skew policy). Enforced by
   `tests/test_integration.py::test_kubectl_versions_follow_eks_skew_policy`.
@@ -439,8 +439,8 @@ hand-bumped epoch ARG that busts the CI layer cache. Bump the date to force a
 rebuild that pulls the latest fixes. The dependency scan flags an epoch older
 than 45 days; Trivy's container scan is the backstop.
 
-- `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.dev`, `Dockerfile.dashboard`
-  and `dockerfiles/Dockerfile.service`, whose one builder stage serves all six
+- `APT_SECURITY_EPOCH` (Debian images): `Dockerfile.cli`, `Dockerfile.dashboard`
+  and `service_images/Dockerfile.service`, whose one builder stage serves all six
   service images.
 - `DNF_SECURITY_EPOCH` (Amazon Linux 2023): `lambda/helm-installer/Dockerfile`
   and `lambda/tls-certificate-manager/Dockerfile`.
@@ -795,7 +795,7 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
   `lambda/inference-streaming-proxy/package.json` with a separate adjacent
   lockfile, so development tools cannot enter the production asset.
 - Both npm manifests pin `engines.node` and `packageManager`; the monthly scan
-  keeps those values aligned with `.nvmrc`, `Dockerfile.dev`, and
+  keeps those values aligned with `.nvmrc`, `Dockerfile.cli`, and
   `LAMBDA_NODEJS_RUNTIME` in `gco/stacks/constants.py`.
   A new Node.js major moves all of them together, once `aws-cdk-lib` has the matching `Runtime.NODEJS_<major>_X` and the `jsii` it requires lists that major in its `@jsii/check-node` release table (on an unlisted major every Python synth prints "This software has not been tested with node v...").
   Node.js held on 24 in the 2026-11 bump because aws-cdk-lib 2.275.0 had no `NODEJS_26_X`, and moved to 26 on 2026-11-30 with aws-cdk-lib 2.278.0, which requires jsii 1.143.0, the first jsii that lists Node.js 26.
@@ -853,7 +853,7 @@ resolve, the environment is dirty — fix the environment, don't loosen the pin.
    only supported path, so the result matches CI's Linux resolution:
 
    ```bash
-   docker build -f Dockerfile.dev -t gco-dev .
+   docker build -f Dockerfile.cli -t gco-dev .
    docker run --rm -v "$(pwd):/workspace" -w /workspace gco-dev bash -c '
      pip install --quiet "pip==26.3" &&
      pip-compile --no-emit-index-url --strip-extras --all-extras \
@@ -918,7 +918,7 @@ Python line + branch coverage has an enforced floor of **exact 100%**
 
 Coverage is measured from the repository root (`source = ["."]`), so every
 authored Python file counts — application packages, Lambda handlers, the CDK
-entry point, repo tooling under `scripts/`, `diagrams/`, `dockerfiles/` and
+entry point, repo tooling under `scripts/`, `diagrams/`, `service_images/` and
 `.github/`, and the client examples under `docs/`. Measuring the root rather
 than a hand-kept package list means a new directory is covered by default
 instead of silently escaping the floor. `include_namespace_packages = true` is

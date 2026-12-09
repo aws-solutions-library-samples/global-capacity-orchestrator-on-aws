@@ -516,7 +516,7 @@ class TestManifestProcessorImage:
         assert [w for w in config.warnings if w.startswith("manifest_processor.image")] == [
             "manifest_processor.image is deprecated and ignored: nothing reads it: the regional "
             "stack builds the manifest processor image from the manifest-processor stage of "
-            "dockerfiles/Dockerfile.service and deploys it from ECR. Remove it from cdk.json."
+            "service_images/Dockerfile.service and deploys it from ECR. Remove it from cdk.json."
         ]
 
 
