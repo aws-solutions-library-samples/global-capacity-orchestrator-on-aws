@@ -2444,7 +2444,7 @@ Since v9.5.0.
 
 ### The dev container's Dockerfile, its script and `dockerfiles/` are renamed
 
-Since the release after v9.7.1.
+Since v9.8.0.
 
 - **`Dockerfile.dev` is now `Dockerfile.cli`, and `scripts/setup-dev-alias.sh` is now `scripts/install-cli-container.sh`.**
   The image keeps its `gco-dev` name, so a `gco` function installed earlier keeps working.
