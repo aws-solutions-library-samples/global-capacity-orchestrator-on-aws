@@ -229,7 +229,7 @@ jobs:
           kubectl version --client --output=yaml | head -5
       - name: Configure AWS credentials (OIDC)
         if: env.GCO_CI_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
         env:
           GCO_CI_ROLE_ARN: ${{ secrets.GCO_CI_ROLE_ARN }}
         with:
