@@ -30,6 +30,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `files.py` | EFS/FSx file listing and download |
 | `local_zones.py` | EC2 lookups, the readiness check and the account opt-in behind `gco stacks local-zones` (Local Zones of a Region, their opt-in status, gp3 support and instance families; whether a zone will work with GCO) |
 | `nodepools.py` | Nodepool inspection and management |
+| `quotas.py` | The AWS quotas behind `gco quotas` and the MCP quota tools: aliases for the EC2 vCPU quotas GCO's NodePools use and the instance class of an instance type, each Bedrock model's tokens-per-minute quota (found by name, in the Region each feature calls it from), the [Service Quotas](https://docs.aws.amazon.com/servicequotas/latest/userguide/intro.html) reads (applied value, AWS's default, usage, open requests), and an increase's plan and submission |
 | `kubectl_helpers.py` | kubectl command wrappers for direct cluster access |
 | `images.py` | Container image registry management (`gco images`): repositories, tags, lifecycle, replication |
 | `job_policy.py` | Reads the deployed job-validation policy (`GET /api/v1/policy`) and judges manifests against it |
@@ -82,6 +83,7 @@ Click command definitions that wire CLI flags to the business logic above.
 | `monitoring_cmd.py` | `gco monitoring ...` |
 | `nodepools_cmd.py` | `gco nodepools ...` |
 | `queue_cmd.py` | `gco queue ...` |
+| `quotas_cmd.py` | `gco quotas list`, `request`, `history`, `search` |
 | `release_cmd.py` | `gco release ...` |
 | `slurm_cmd.py` | `gco slurm ...` |
 | `stacks_cmd.py` | `gco stacks ...` |

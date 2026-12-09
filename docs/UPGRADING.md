@@ -81,6 +81,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
   - [The CLI container's Dockerfile, its script and `dockerfiles/` are renamed](#the-cli-containers-dockerfile-its-script-and-dockerfiles-are-renamed)
   - [Submitting to a Local Zone the deployment does not have is refused](#submitting-to-a-local-zone-the-deployment-does-not-have-is-refused)
+  - [The MCP server role reads quotas](#the-mcp-server-role-reads-quotas)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2465,6 +2466,14 @@ From a checkout, `--local-zone` on `gco jobs submit`, `submit-direct`, `submit-s
 Up to v9.8.1 such a submission was accepted and its pods stayed Pending (`didn't match Pod's node affinity/selector`), because the cluster has no NodePool in the zone, for example after `gco stacks local-zones remove` and a deploy.
 Add the zone with `gco stacks local-zones add <zone>` and deploy, or submit without `--local-zone`.
 Outside a checkout there is no `cdk.json` to check, and the zone is not checked.
+
+### The MCP server role reads quotas
+
+Since the release after v9.8.2.
+
+The new `quotas_list`, `quotas_search` and `quotas_history` MCP tools read Service Quotas, the EC2 vCPU usage CloudWatch records and Bedrock's model names, and `McpServerRole` now grants those reads.
+A server with `GCO_MCP_ROLE_ARN` set gets `AccessDenied` from them until `gco stacks deploy-all` or `gco upgrade` updates the regional stacks.
+`request_quota_increase` registers only with `GCO_ENABLE_QUOTA_REQUESTS` and, like the other gated tools, is outside the role: run it with your own credentials.
 
 ### `gco stacks synth --no-quiet`
 

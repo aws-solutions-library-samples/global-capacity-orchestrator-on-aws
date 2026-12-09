@@ -152,11 +152,14 @@ New AWS accounts start with a quota of **0** for GPU instances, so do this now, 
 - **Running On-Demand G and VT instances** (quota code `L-DB2E81BA`)
 - **All G and VT Spot Instance Requests** (quota code `L-3819A6DF`)
 
-Look them up, and request an increase, in the [Service Quotas console](https://console.aws.amazon.com/servicequotas/home/services/ec2/quotas) for `us-east-1`. With the AWS CLI:
+Look them up, and request an increase, with `gco quotas` (or in the [Service Quotas console](https://console.aws.amazon.com/servicequotas/home/services/ec2/quotas) for `us-east-1`):
 
 ```bash
-aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --region us-east-1
+gco quotas list --service ec2 -r us-east-1
+gco quotas request g --value 16 -r us-east-1 --dry-run
 ```
+
+Drop `--dry-run` to send the request, and follow it with `gco quotas history --open`.
 
 **Done when:** `gco --version` prints `gco, version …`, the offline checks pass for `examples/gpu-job.yaml` and fail for your copy without the toleration, and you know your GPU quota.
 

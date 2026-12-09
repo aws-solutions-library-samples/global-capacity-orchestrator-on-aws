@@ -423,7 +423,7 @@ A normal `gco autopilot --engine opencode` launch includes the recommended compa
 
 ## Install the MCP server
 
-GCO ships with the **GCO MCP server** — an [MCP server](gco_mcp/) exposing 155 tools by default (up to 216 with feature flags) that index the whole project: docs, examples, source code, K8s manifests, and scripts.
+GCO ships with the **GCO MCP server** — an [MCP server](gco_mcp/) exposing 158 tools by default (up to 220 with feature flags) that index the whole project: docs, examples, source code, K8s manifests, and scripts.
 Connect it to an AI-powered IDE with [MCP](https://modelcontextprotocol.io/) support and explore GCO conversationally — *"How does region recommendation work?"*, *"Walk me through the inference deployment flow"* — or let it drive real operations.
 One click adds it (pinned to the latest release, no clone needed) to your client; [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and AWS credentials are the only prerequisites.
 Other clients and options: [setup guide](gco_mcp/README.md#setup).
@@ -948,7 +948,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 │   ├── transaction-search/              # Custom resource that turns on CloudWatch Transaction Search for span export
 │   └── vector-ingest/                   # S3-triggered chunking + Bedrock embeddings for the vector store
 │
-├── gco_mcp/                             # MCP server for LLM interaction (155 tools default, up to 216 with feature flags)
+├── gco_mcp/                             # MCP server for LLM interaction (158 tools default, up to 220 with feature flags)
 ├── images/                              # Screenshots and visual assets for docs and the wiki
 ├── scripts/                             # Utility scripts (version bump, cluster access setup)
 ├── service_images/                      # Distroless container images for the in-cluster GCO services

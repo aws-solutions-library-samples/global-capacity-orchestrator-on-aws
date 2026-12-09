@@ -32,6 +32,9 @@ Common issues and their solutions.
   - [Job Fails After Its Pod Was Preempted](#job-fails-after-its-pod-was-preempted)
   - [A Failed Job's Pods Are Gone](#a-failed-jobs-pods-are-gone)
   - [Service Account Issues](#service-account-issues)
+- [Quota Issues](#quota-issues)
+  - [GPU Pods Stay Pending on an Instance Quota](#gpu-pods-stay-pending-on-an-instance-quota)
+  - [Every Bedrock Call to a Model Is Throttled](#every-bedrock-call-to-a-model-is-throttled)
 - [Inference Issues](#inference-issues)
   - [Invoke Says the Model Does Not Exist](#invoke-says-the-model-does-not-exist)
   - [vLLM Fails to Infer Device Type on a GPU Node](#vllm-fails-to-infer-device-type-on-a-gpu-node)
@@ -823,6 +826,53 @@ gco stacks addons install -r <region>
 # 3. Restart pods to pick up service account
 kubectl rollout restart deployment/health-monitor -n gco-system
 kubectl rollout restart deployment/manifest-processor -n gco-system
+```
+
+## Quota Issues
+
+### GPU Pods Stay Pending on an Instance Quota
+
+**Symptom**: GPU, Trainium or Inferentia pods stay `Pending` and no node joins for them, though other Regions or instance types launch.
+
+**Diagnosis**:
+
+```bash
+gco quotas list --service ec2 -r us-east-1
+```
+
+Each instance class has an On-Demand and a Spot vCPU quota per Region (`g` and `g-spot` for G instances, `p` and `p-spot` for P, ...).
+A `VALUE` of 0, or one the `IN USE` vCPUs already reach, makes EC2 refuse the launch.
+EKS Auto Mode launches nodes with EC2 `CreateFleet`, and in CloudTrail that call's `errorSet` names `VcpuLimitExceeded` (On-Demand) or `MaxSpotInstanceCountExceeded` (Spot) for a launch a quota stopped.
+`InsufficientInstanceCapacity` there means EC2 has no capacity for the type, which no quota increase changes.
+
+**Solution**: request room for the instances, then follow the request.
+
+```bash
+gco quotas request -i g6e.12xlarge --instances 2 -r us-east-1 --dry-run
+gco quotas request -i g6e.12xlarge --instances 2 -r us-east-1
+gco quotas history --open -r us-east-1
+```
+
+The quota counts vCPUs, so two `g6e.12xlarge` need 96. Once AWS approves the request, EKS Auto Mode's next launch attempt for the Pending pods succeeds; nothing needs resubmitting.
+See [`gco quotas request`](CLI.md#gco-quotas-request).
+
+### Every Bedrock Call to a Model Is Throttled
+
+**Symptom**: Mission, the capacity advisor or a `gco autopilot` session fails with Bedrock's `ThrottlingException` on its first call to a model, not only under load.
+
+**Diagnosis**:
+
+```bash
+gco quotas list --service bedrock
+```
+
+It shows the tokens-per-minute quota of each model GCO's features call, in the Region each feature calls it from.
+A quota of 0 throttles every call; an account's value can be 0 even where AWS's default is higher.
+
+**Solution**: request the quota in that Region, or point the feature at another model.
+
+```bash
+gco quotas request global.moonshotai.kimi-k3 --value 10000000 -r us-east-1
 ```
 
 ## Inference Issues

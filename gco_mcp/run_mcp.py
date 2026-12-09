@@ -260,6 +260,7 @@ from gco_mcp.tools.nodepools import (  # noqa: E402, F401
     nodepools_list,
 )
 from gco_mcp.tools.queue import queue_get, queue_list, queue_stats, queue_submit  # noqa: E402, F401
+from gco_mcp.tools.quotas import quotas_history, quotas_list, quotas_search  # noqa: E402, F401
 from gco_mcp.tools.slurm import (  # noqa: E402, F401
     slurm_accounting,
     slurm_backends,
@@ -354,6 +355,11 @@ with _contextlib.suppress(ImportError):
 # GCO_ENABLE_ALL_TOOLS) is set.
 with _contextlib.suppress(ImportError):
     from gco_mcp.tools.capacity import runai_capacity  # noqa: F401
+
+# Quota increase requests — present only when GCO_ENABLE_QUOTA_REQUESTS (or
+# GCO_ENABLE_ALL_TOOLS) is set.
+with _contextlib.suppress(ImportError):
+    from gco_mcp.tools.quotas import request_quota_increase
 
 with _contextlib.suppress(ImportError):
     from gco_mcp.tools.jobs import delete_job
@@ -587,6 +593,12 @@ if _IS_RELOAD and (
     for _name in ("upload_to_regional_bucket", "sync_storage_bucket"):
         if hasattr(_storage_mod, _name):
             globals()[_name] = getattr(_storage_mod, _name)
+
+if _IS_RELOAD and _feature_flags.is_enabled(_feature_flags.FLAG_QUOTA_REQUESTS):
+    from gco_mcp.tools import quotas as _quotas_mod
+
+    _importlib.reload(_quotas_mod)
+    request_quota_increase = _quotas_mod.request_quota_increase
 
 if _IS_RELOAD and _feature_flags.is_enabled(_feature_flags.FLAG_LOCAL_METRICS):
     from gco_mcp.tools import metrics as _metrics_mod
@@ -837,10 +849,14 @@ _PUBLIC_EXPORTS = [
     "queue_stats",
     "queue_status",
     "queue_submit",
+    "quotas_history",
+    "quotas_list",
+    "quotas_search",
     "recommend_capacity",
     "recommend_region",
     "remove_deployment_region",
     "remove_inference_region",
+    "request_quota_increase",
     "reservation_check",
     "reserve_capacity",
     "retry_job",

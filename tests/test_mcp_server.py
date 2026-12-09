@@ -188,7 +188,7 @@ class TestToolRegistration:
         # GCO_ENABLE_ALL_TOOLS) is on. The counts the docs quote are rewritten
         # by `python scripts/generate_doc_indexes.py --write mcp-counts` and
         # checked by tests/test_mcp_tool_count_docs.py.
-        base_count = 155
+        base_count = 158
         tool_names = [t.name for t in tools]
         expected = base_count
         if "reserve_capacity" in tool_names:
@@ -228,6 +228,8 @@ class TestToolRegistration:
             expected += 6
         if "runai_capacity" in tool_names:
             expected += 1  # gated by GCO_ENABLE_RUNAI_CAPACITY
+        if "request_quota_increase" in tool_names:
+            expected += 1  # gated by GCO_ENABLE_QUOTA_REQUESTS
         if "mission_start" in tool_names:
             # The ten mission_* tools register together under GCO_ENABLE_MISSION.
             expected += 10
@@ -272,6 +274,10 @@ class TestToolRegistration:
             "capacity_history_stats",
             "capacity_history_patterns",
             "capacity_predict",
+            # ── Service quotas (read-only) ──
+            "quotas_list",
+            "quotas_search",
+            "quotas_history",
             # ── Inference endpoints ──
             # Read-only
             "list_inference_endpoints",
@@ -542,6 +548,9 @@ class TestToolRegistration:
         # Read-only Run:ai capacity registers under GCO_ENABLE_RUNAI_CAPACITY.
         if "runai_capacity" in names:
             expected.add("runai_capacity")
+        # Quota increase requests register under GCO_ENABLE_QUOTA_REQUESTS.
+        if "request_quota_increase" in names:
+            expected.add("request_quota_increase")
         # The six swarm_* tools register together under GCO_ENABLE_SWARM.
         if "swarm_start" in names:
             expected.update(

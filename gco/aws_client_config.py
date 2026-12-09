@@ -54,6 +54,7 @@ __all__ = [
     "in_cluster_store_config",
     "job_queue_consumer_config",
     "live_validation_retry_config",
+    "service_quotas_config",
     "synth_availability_zone_lookup_config",
     "teardown_price_lookup_config",
 ]
@@ -113,6 +114,20 @@ def capacity_block_search_config() -> Config:
     each probe room to succeed under throttling instead of returning an empty,
     misleading result for a throttled Region. The timeouts are botocore's
     defaults.
+    """
+    return Config(retries={"max_attempts": 10, "mode": "adaptive"})
+
+
+def service_quotas_config() -> Config:
+    """The Service Quotas clients of ``cli/quotas.py`` (``gco quotas``, the MCP quota tools).
+
+    ``QuotaService`` reads ten EC2 quotas and pages through Bedrock's quotas
+    (more than 900, 100 a page) in each Region it looks at, several Regions
+    at once, and Service Quotas throttled those reads
+    (``TooManyRequestsException``). Adaptive mode adds client-side rate
+    limiting to the exponential backoff, and ten retries let a throttled
+    listing finish instead of reporting a quota it could not read. The
+    timeouts are botocore's defaults.
     """
     return Config(retries={"max_attempts": 10, "mode": "adaptive"})
 

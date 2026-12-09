@@ -145,6 +145,9 @@ NAMED_SETTINGS: dict[Callable[[], Config], dict[str, Any]] = {
     aws_client_config.live_validation_retry_config: {
         "retries": {"mode": "adaptive", "max_attempts": 12},
     },
+    aws_client_config.service_quotas_config: {
+        "retries": {"max_attempts": 10, "mode": "adaptive"},
+    },
     aws_client_config.synth_availability_zone_lookup_config: {
         "connect_timeout": 5,
         "read_timeout": 5,
@@ -271,6 +274,12 @@ def _passed_to_session_client(drive: Callable[[], object]) -> Config:
         session_cls.return_value.client.side_effect = _ClientCreated
         drive()
     return session_cls.return_value.client.call_args.kwargs["config"]
+
+
+def _quota_service() -> Config:
+    from cli.quotas import QuotaService
+
+    return _passed_to("boto3.client", lambda: QuotaService()._client("service-quotas", "us-east-1"))
 
 
 def _advisor() -> Config:
@@ -494,6 +503,11 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "cli/inference.py InferenceManager._get_store",
         _cli_inference_store,
         aws_client_config.in_cluster_store_config,
+    ),
+    (
+        "cli/quotas.py QuotaService._client",
+        _quota_service,
+        aws_client_config.service_quotas_config,
     ),
     (
         "cli/stacks/cleanup_volumes.py VolumeCleanupMixin._volume_storage_price_per_gib_month",

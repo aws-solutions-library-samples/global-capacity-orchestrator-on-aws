@@ -43,6 +43,11 @@ FLAG_SWARM = "GCO_ENABLE_SWARM"
 # secret held in the MCP host's environment, so reaching it is an explicit
 # opt-in like the other read-only-but-sensitive readers.
 FLAG_RUNAI_CAPACITY = "GCO_ENABLE_RUNAI_CAPACITY"
+# Quota increase requests. Nothing is charged, but an increase applies to the
+# whole account, AWS may open a Support case for it, and Service Quotas cannot
+# lower a quota again once AWS approves it, so raising one is the operator's
+# explicit opt-in.
+FLAG_QUOTA_REQUESTS = "GCO_ENABLE_QUOTA_REQUESTS"
 
 # Per-tool flags. The umbrella is intentionally not in this tuple — callers
 # iterating ALL_FLAGS for "what gates this tool?" lookups should not see
@@ -61,6 +66,7 @@ ALL_FLAGS = (
     FLAG_CONFIG_MANAGEMENT,
     FLAG_SWARM,
     FLAG_RUNAI_CAPACITY,
+    FLAG_QUOTA_REQUESTS,
 )
 
 

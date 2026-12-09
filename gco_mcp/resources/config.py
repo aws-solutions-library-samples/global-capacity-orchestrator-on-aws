@@ -16,6 +16,7 @@ _FLAG_DESCRIPTIONS = {
     "GCO_ENABLE_LOCAL_STORAGE_SYNC": "Enable local storage sync operations.",
     "GCO_ENABLE_SEMANTIC_PROGRESS": "Enable LLM-based semantic progress scoring.",
     "GCO_ENABLE_RUNAI_CAPACITY": "Enable the read-only NVIDIA Run:ai capacity reader (calls a non-AWS control plane).",
+    "GCO_ENABLE_QUOTA_REQUESTS": "Enable Service Quotas increase requests (account-wide; AWS may open a Support case).",
 }
 
 

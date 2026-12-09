@@ -43,6 +43,7 @@ from .commands import (
     monitoring,
     nodepools,
     queue,
+    quotas,
     release,
     slurm,
     stacks,
@@ -222,6 +223,7 @@ cli.add_command(examples)
 cli.add_command(templates)
 cli.add_command(webhooks)
 cli.add_command(capacity)
+cli.add_command(quotas)
 cli.add_command(cluster)
 cli.add_command(inference)
 cli.add_command(images)
