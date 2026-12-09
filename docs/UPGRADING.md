@@ -2459,7 +2459,7 @@ Since v9.8.0.
 
 ### Submitting to a Local Zone the deployment does not have is refused
 
-Since the release after v9.8.1.
+Since v9.8.2.
 
 From a checkout, `--local-zone` on `gco jobs submit`, `submit-direct`, `submit-sqs` and `gco queue submit`, and the MCP submit tools' `local_zone`, now refuse a zone that `cdk.json` `local_zones` does not deploy, before anything is sent, with exit status 2.
 Up to v9.8.1 such a submission was accepted and its pods stayed Pending (`didn't match Pod's node affinity/selector`), because the cluster has no NodePool in the zone, for example after `gco stacks local-zones remove` and a deploy.
