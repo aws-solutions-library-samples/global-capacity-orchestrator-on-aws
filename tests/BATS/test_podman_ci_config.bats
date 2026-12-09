@@ -3,7 +3,7 @@
 # BATS tests for .github/scripts/podman_ci_config.sh
 # -----------------------------------------------------------------------------
 # The script writes ~/.config/containers/containers.conf for the
-# integration:dev-alias:podman job, which tries two OCI runtime configurations
+# integration:cli-container:podman job, which tries two OCI runtime configurations
 # because each fails in a way the other survives:
 #
 #   crun  needs cgroups = "disabled" (no systemd user session in CI), but breaks

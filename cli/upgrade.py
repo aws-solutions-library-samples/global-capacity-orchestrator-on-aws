@@ -73,7 +73,7 @@ RELEASE_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 #: The git remote whose tags define "the latest release" unless ``--remote`` says otherwise.
 DEFAULT_REMOTE = "origin"
 
-#: The dev-container image ``scripts/install-cli-container.sh`` builds and the shell function runs.
+#: The CLI container image ``scripts/install-cli-container.sh`` builds and the shell function runs.
 DEFAULT_DEV_IMAGE = "gco-dev"
 
 #: The image's Dockerfile and the script that builds it: their current names,
@@ -441,7 +441,7 @@ def checkout_release(root: Path, tag: ReleaseTag, *, log: Logger = _quiet) -> di
 
 
 # =============================================================================
-# The local install (CLI, CDK toolchain, dev container)
+# The local install (CLI, CDK toolchain, CLI container)
 # =============================================================================
 
 
@@ -474,7 +474,7 @@ def image_exists(runtime: str, image: str) -> bool:
 
 
 def probe_install(root: Path, *, image: str = DEFAULT_DEV_IMAGE) -> InstallProbe:
-    """Describe the running CLI, the checkout's toolchain, and the dev image."""
+    """Describe the running CLI, the checkout's toolchain, and the CLI image."""
     runtime = detect_container_runtime()
     return InstallProbe(
         cli_version=__version__,
@@ -594,7 +594,7 @@ def rebuild_dev_image(
     image: str = DEFAULT_DEV_IMAGE,
     log: Logger = _quiet,
 ) -> dict[str, Any]:
-    """Rebuild the dev-container image from the release's Dockerfile.cli (best effort).
+    """Rebuild the CLI container image from the release's Dockerfile.cli (best effort).
 
     Mirrors ``scripts/install-cli-container.sh``'s build step. A failure is reported
     rather than fatal: the stack cycle does not depend on the image, and the

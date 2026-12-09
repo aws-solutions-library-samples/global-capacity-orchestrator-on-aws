@@ -2,7 +2,7 @@ name: "Docker Build (with retry)"
 description: |
   Runs a plain `docker build` with retry-on-failure, for jobs that
   deliberately use the daemon's default builder instead of Buildx
-  (e.g. the dev-container matrix, which builds natively on each host
+  (e.g. the CLI container matrix, which builds natively on each host
   arch with no GHA layer cache and wants the image in the local store
   exactly as a contributor's `docker build` would produce it).
 

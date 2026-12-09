@@ -8,12 +8,12 @@ Common issues and their solutions.
   - [`pip install` fails with dependency conflicts](#pip-install-fails-with-dependency-conflicts)
   - [`gco: command not found`](#gco-command-not-found)
   - [`gco` Refuses to Run Below the Checkout's Root](#gco-refuses-to-run-below-the-checkouts-root)
-  - [Dev Container Ignores an Exported `GCO_ENABLE_*` Flag](#dev-container-ignores-an-exported-gco_enable_-flag)
-  - [Dev Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`](#dev-container-no-module-named-gco_mcp-from-gco-mission-or-gco-swarm)
+  - [CLI Container Ignores an Exported `GCO_ENABLE_*` Flag](#cli-container-ignores-an-exported-gco_enable_-flag)
+  - [CLI Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`](#cli-container-no-module-named-gco_mcp-from-gco-mission-or-gco-swarm)
 - [Deployment Issues](#deployment-issues)
   - [Stack Creation Fails](#stack-creation-fails)
   - [Deploy Fails on Image Mirror or linux/amd64 Asset Build (Apple Silicon)](#deploy-fails-on-image-mirror-or-linuxamd64-asset-build-apple-silicon)
-  - [Dev Container Shares No Runtime Socket](#dev-container-shares-no-runtime-socket)
+  - [CLI Container Shares No Runtime Socket](#cli-container-shares-no-runtime-socket)
   - [Image Builds Run Out of Space or Memory in the Finch VM](#image-builds-run-out-of-space-or-memory-in-the-finch-vm)
   - [Deploy Refuses Owner-Only Sources (Restrictive umask)](#deploy-refuses-owner-only-sources-restrictive-umask)
   - [Deploy Asks for a Different npm (Inference Streaming Lambda)](#deploy-asks-for-a-different-npm-inference-streaming-lambda)
@@ -70,7 +70,7 @@ Common issues and their solutions.
 **Cause**: GCO pins exact versions of many Python packages (CDK, AWS SDKs, FastAPI, mypy, Ruff, pre-commit, etc.) so CI builds are reproducible.
 When you install on top of an existing Python environment that already has any of those packages at different versions, pip's resolver gives up.
 
-**Recommended fix — use the dev container.** It ships every dependency at the exact version CI uses, so the resolver never has to do any work:
+**Recommended fix — use the CLI container.** It ships every dependency at the exact version CI uses, so the resolver never has to do any work:
 
 ```bash
 docker build -f Dockerfile.cli -t gco-dev .
@@ -82,7 +82,7 @@ docker run -it --rm \
   gco-dev
 ```
 
-The container has the `gco` CLI, AWS CLI, kubectl, CDK, and Node.js pre-installed. See [QUICKSTART.md](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) for the full setup.
+The container has the `gco` CLI, AWS CLI, kubectl, CDK, and Node.js pre-installed. See [QUICKSTART.md](../QUICKSTART.md#step-1-clone-and-build-the-cli-container) for the full setup.
 
 **If you really need a host install:**
 
@@ -123,7 +123,7 @@ source .venv/bin/activate
 which gco
 ```
 
-If you're using the dev container, the CLI is always available — just exec into the container shell from the README and call `gco` directly.
+If you're using the CLI container, the CLI is always available — just exec into the container shell from the README and call `gco` directly.
 
 ### `gco` Refuses to Run Below the Checkout's Root
 
@@ -135,7 +135,7 @@ If you're using the dev container, the CLI is always available — just exec int
 
 **Cause**: `gco` reads the `cdk.json` in its working directory, and this directory is below a GCO checkout's root (where `cdk.json` sits beside `app.py` and the `gco/` package) and has no `cdk.json` of its own.
 There the CLI would read no `cdk.json` and use the default project name and Regions, while the deployment is described in the checkout's root, so every command refuses before doing any work.
-The dev-container `gco` function refuses there too, before it starts the container and for help as well: the container runs the CLI from the directory it mounts, so the function runs only from a checkout's root.
+The CLI container `gco` function refuses there too, before it starts the container and for help as well: the container runs the CLI from the directory it mounts, so the function runs only from a checkout's root.
 Up to v9.4.0, the stack and config-editing commands used the root's `cdk.json` from there and the rest of the CLI used the defaults.
 
 **Solution**: Change to the directory the message names and run the command again:
@@ -149,12 +149,12 @@ A script that ran `gco` from a subdirectory needs the same `cd`, and paths it pa
 Help answers anywhere in an installed `gco`: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
 Outside any checkout `gco` runs with the defaults, or with the working directory's own `cdk.json`.
 Up to v9.4.0 the stack and config-editing commands there walked up to the nearest parent directory's `cdk.json` when the working directory had none, such as another project's.
-The dev-container function answers nothing outside a checkout's root; outside any checkout it prints `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`, so change to your checkout's root there too.
+The CLI container function answers nothing outside a checkout's root; outside any checkout it prints `✗ <dir> is not a GCO checkout's root; the CLI container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`, so change to your checkout's root there too.
 See [CLI.md → Where to run gco](CLI.md#where-to-run-gco).
 
-### Dev Container Ignores an Exported `GCO_ENABLE_*` Flag
+### CLI Container Ignores an Exported `GCO_ENABLE_*` Flag
 
-**Symptom**: `gco` is the dev-container shell function from `scripts/install-cli-container.sh`, the flag is set in your shell, and the command still refuses:
+**Symptom**: `gco` is the CLI container shell function from `scripts/install-cli-container.sh`, the flag is set in your shell, and the command still refuses:
 
 ```text
 $ export GCO_ENABLE_SWARM=true
@@ -182,9 +182,9 @@ gco swarm scaffold-plan --directive "Find documentation about inference endpoint
 On a release before v9.6.1, set the flag on the container's side of the boundary instead: run `./scripts/setup-dev-alias.sh --print`, copy the emitted function into your profile with `-e GCO_ENABLE_SWARM` added after the `-e CLAUDE_CONFIG_DIR=/root/.claude` argument on both `run` lines, or run the command from a host `pip install -e .` of the checkout, where the shell's variables apply directly.
 Variables that name host paths (`GCO_CACHE_DIR`, `GCO_AUTOPILOT_PLUGIN_DIRS`, `GCO_STORAGE_LOCAL_ROOT`, `GCO_METRICS_LOCAL_ROOT`, `GCO_RUNAI_CA_FILE`) are still not forwarded, because the path would not exist in the container.
 
-### Dev Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`
+### CLI Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`
 
-**Symptom**: `gco` is the dev-container shell function, the feature flag reaches the container, and every `gco mission` or `gco swarm` subcommand ends in a traceback:
+**Symptom**: `gco` is the CLI container shell function, the feature flag reaches the container, and every `gco mission` or `gco swarm` subcommand ends in a traceback:
 
 ```text
   File "/workspace/cli/commands/mission_cmd.py", line 100, in configure_mission_deployment
@@ -197,7 +197,7 @@ Rebuilding the image, even after deleting it, changes nothing. The same commands
 **Cause**: `Dockerfile.cli` installs the CLI with `pip install -e .`, and the editable install setuptools produces maps only the packages present in the build context at build time; at run time the function mounts your checkout at `/workspace`, but the mapping is already fixed.
 The root `.dockerignore` allowlists what the build context holds, and from v9.5.0 (when `gco mission` began importing `gco_mcp.mission` as a package) to v9.6.1 it allowlisted `gco/` and `cli/` but not `gco_mcp/`.
 The CLI itself resolves (`/workspace/cli/...` in the traceback) while `gco_mcp` does not, which is the signature of this cause.
-Since v9.6.2 the allowlist holds every package `pyproject.toml` declares, a test keeps the two lists together, and the dev-container CI job runs a Mission and a Swarm command.
+Since v9.6.2 the allowlist holds every package `pyproject.toml` declares, a test keeps the two lists together, and the CLI container CI job runs a Mission and a Swarm command.
 
 **Solution**: Pull v9.6.2 or later and rebuild the image from the checkout's root on the host:
 
@@ -288,7 +288,7 @@ gco stacks deploy-all -y
 On an arm64 host (Apple Silicon) the legacy Docker builder cannot satisfy either.
 This happens when the deploy runs from an environment without Docker Buildx (Finch/nerdctl or [skopeo](https://github.com/podman-container-tools/skopeo) also work).
 
-**Solution**: Run the deploy from the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container), which ships Docker Buildx for exactly this.
+**Solution**: Run the deploy from the [CLI container](../QUICKSTART.md#step-1-clone-and-build-the-cli-container), which ships Docker Buildx for exactly this.
 If you built the image before Buildx was added, rebuild it:
 
 ```bash
@@ -298,13 +298,13 @@ docker run --rm gco-dev docker buildx version   # confirm Buildx is present
 
 If you deploy from your host instead, ensure one of `docker buildx`, Finch (`docker pull --all-platforms`), or `skopeo` is on `PATH`.
 
-### Dev Container Shares No Runtime Socket
+### CLI Container Shares No Runtime Socket
 
 **Symptom**: `./scripts/install-cli-container.sh` prints `Socket mount : none (...)`,
-and `gco stacks deploy-all` in the dev container stops with `No container
-runtime is reachable from the gco-dev container`.
+and `gco stacks deploy-all` in the CLI container stops with `No container
+runtime is reachable from the CLI container`.
 
-**Cause**: The setup script shares a socket only after a Docker CLI in the dev
+**Cause**: The setup script shares a socket only after a Docker CLI in the CLI
 image has reached a daemon through it. The reason in parentheses says what it
 found: no answering API at the paths it tried, a Finch VM without finch-daemon,
 `--no-socket`, or a runtime it has no socket path for.
@@ -399,10 +399,10 @@ Deleting only the repository tag is not enough: CDK pushes a local `cdkasset-` i
 
 **Cause**: The streaming Lambda's `package.json` pins an exact npm in its `packageManager` field, and the CLI packages the Lambda only with that version.
 Packaging runs before the first CloudFormation call, so no stack has changed.
-When `gco` is the dev-container shell function from `scripts/install-cli-container.sh`, the npm it checks belongs to the `gco-dev` image, not to your host: `git pull` updates the checkout but not the image, and installing npm on the host never reaches the container.
+When `gco` is the CLI container shell function from `scripts/install-cli-container.sh`, the npm it checks belongs to the `gco-dev` image, not to your host: `git pull` updates the checkout but not the image, and installing npm on the host never reaches the container.
 The message tells you which case you are in.
 
-**Solution**: In the dev container, rebuild the image from the repository root on the host, then rerun the command:
+**Solution**: In the CLI container, rebuild the image from the repository root on the host, then rerun the command:
 
 ```bash
 ./scripts/install-cli-container.sh      # rebuilds gco-dev from the checkout's Dockerfile.cli
@@ -436,7 +436,7 @@ node_modules/.bin/cdk --version   # prints the version package.json pins
 ```
 
 To keep using a global CLI instead, upgrade it to at least the version the message names with `npm install --global aws-cdk@<version>`.
-In the dev container, the CLI comes from the `gco-dev` image unless the checkout has its own `node_modules`; run `./scripts/install-cli-container.sh` on the host to rebuild the image with the CLI its `Dockerfile.cli` pins.
+In the CLI container, the CLI comes from the `gco-dev` image unless the checkout has its own `node_modules`; run `./scripts/install-cli-container.sh` on the host to rebuild the image with the CLI its `Dockerfile.cli` pins.
 
 ### Stack Stuck in REVIEW_IN_PROGRESS
 

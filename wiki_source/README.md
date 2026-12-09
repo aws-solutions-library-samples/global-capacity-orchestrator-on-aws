@@ -47,7 +47,7 @@ the site's navigation order, which lives in the `nav` list of
 |------|--------------|----------------|
 | [`index.md`](index.md) | `/` (Home) | The one-paragraph pitch — one API, every accelerator, any region — with a two-minute "try it", who GCO is for, GCO in production at Manifold Bio (with the case study's map of its 4,540 GPUs across nine Regions), what it costs, and where to go next. |
 | [`how-it-works.md`](how-it-works.md) | `/how-it-works/` | The architecture story at fly-over altitude: the global control plane and per-region stacks, what lives inside a region, how a job flows through the platform, and the security posture; illustrated with the three reference-architecture diagrams. |
-| [`get-started.md`](get-started.md) | `/get-started/` (For users) | The fast path from a clean machine to a running job in well under an hour — clone and build the dev container, a first success with no AWS charges, deploy, run a job, optionally deploy an inference endpoint, tear down — with the point where billing starts marked. |
+| [`get-started.md`](get-started.md) | `/get-started/` (For users) | The fast path from a clean machine to a running job in well under an hour — clone and build the CLI container, a first success with no AWS charges, deploy, run a job, optionally deploy an inference endpoint, tear down — with the point where billing starts marked. |
 | [`evaluating-and-deploying.md`](evaluating-and-deploying.md) | `/evaluating-and-deploying/` (For users) | The questions before and after that fast path: what a deployment needs, the deploy/upgrade/destroy lifecycle, what it costs, and what can be customized. |
 | [`what-you-can-run.md`](what-you-can-run.md) | `/what-you-can-run/` (For users) | The workload surface, one category at a time — schedulers, distributed training, inference serving, observability and cost, optional interactive analytics, and the goal-directed mission loop — each backed by a ready-to-submit example manifest. |
 | [`repo-tour.md`](repo-tour.md) | `/repo-tour/` (For developers) | Which door to open: every top-level directory with a condensed description and a link to its own README, plus a suggested first hour. |
@@ -213,7 +213,7 @@ Preview locally with the same strict build CI runs, then a live-reloading
 server:
 
 ```bash
-pip install -e ".[docs]"                       # once, in your venv (or use the dev container)
+pip install -e ".[docs]"                       # once, in your venv (or use the CLI container)
 python scripts/build_wiki.py serve             # stage, strict build, then serve on :8000
 python scripts/build_wiki.py serve --port 9000 # another port
 python scripts/build_wiki.py build             # just the CI-equivalent strict build into site/

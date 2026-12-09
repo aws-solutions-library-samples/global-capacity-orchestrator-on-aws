@@ -1,7 +1,7 @@
 """Start the GCO dashboard's Streamlit server with locked-down settings.
 
 ``gco dashboard serve`` and the dashboard image's ``CMD`` both end up in
-:func:`serve`, so the app runs the same way from a checkout, in the dev
+:func:`serve`, so the app runs the same way from a checkout, in the CLI
 container and in its own image. Streamlit runs in this process through its
 own command line (``streamlit run``). The security-relevant settings are
 passed as flags, which outrank any ``.streamlit/config.toml`` in the
@@ -90,7 +90,7 @@ def require_streamlit() -> None:
     if not streamlit_installed():
         raise DashboardUnavailableError(
             "The dashboard needs Streamlit, which ships in the 'dashboard' extra: "
-            "pip install 'gco-cli[dashboard]' (the dev image already has it), or run "
+            "pip install 'gco-cli[dashboard]' (the CLI image already has it), or run "
             "it in its own container with 'gco dashboard start'."
         )
 

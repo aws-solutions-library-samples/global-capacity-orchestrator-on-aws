@@ -16,10 +16,10 @@ troubleshooting entries.
   works too).
 
 That is the whole host-side list. Python, Node.js, the CDK CLI, kubectl, and
-the AWS CLI all ship inside the dev container at the exact versions CI uses,
+the AWS CLI all ship inside the CLI container at the exact versions CI uses,
 so there is no dependency resolution to fight.
 
-## 1. Clone and build the dev container
+## 1. Clone and build the CLI container
 
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
@@ -60,7 +60,7 @@ gco stacks deploy-all -y   # CDK bootstrap runs automatically for every Region i
 ```
 
 !!! note "Socket mount: none?"
-    The dev container builds the deployment's images through your container
+    The CLI container builds the deployment's images through your container
     runtime's Docker-compatible socket, which the setup script finds and
     shares. If its summary said `Socket mount : none`, fix what its note names
     (start Docker or Podman's API service, upgrade Finch to v1.8.0 or later)
@@ -156,7 +156,7 @@ The dashboard is a local web UI over the same calls the CLI makes: every
 Region on one map with its health and load, Jobs and the central queue,
 inference endpoints with a chat playground, capacity, prices and costs. It
 runs on your machine with your AWS credentials. Open the link it prints,
-which carries the access token; through the dev container's `gco` function
+which carries the access token; through the CLI container's `gco` function
 it serves in that terminal until you press Ctrl-C. The
 [Dashboard guide](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/DASHBOARD.md)
 covers the pages, the security model, and running it in a container of its

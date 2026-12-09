@@ -22,7 +22,7 @@
 # crafted tar archive can write outside the extraction directory during
 # untar. Statically linked into the docker-buildx CLI plugin that
 # Dockerfile.cli installs (ARG BUILDX_VERSION). Surfaced by
-# security:trivy:container-scan on the GCO dev image — the only scanned image
+# security:trivy:container-scan on the GCO CLI image — the only scanned image
 # that carries the Buildx plugin. Fixed in moby/go-archive 0.3.0.
 #
 # Not introduced by any change of ours: the GHSA was published
@@ -34,7 +34,7 @@
 # (2026-11-19) is the newest Buildx release and the BUILDX_VERSION this
 # repository pins. It still links go-archive v0.2.0: the CI-pinned Trivy
 # v0.76.2 with the CI flags reports this id, and nothing else, on
-# usr/local/lib/docker/cli-plugins/docker-buildx in a local build of the dev
+# usr/local/lib/docker/cli-plugins/docker-buildx in a local build of the CLI
 # image. Upstream published go-archive v0.3.0 on 2026-07-30 (v0.3.3 by
 # 2026-08-05), and no Buildx release has adopted it since. The advisory range
 # is `< 0.3.0`, so no Buildx bump so far has cleared or worsened the finding.
@@ -42,7 +42,7 @@
 # Low runtime risk: the flagged path is tar extraction. buildx is a
 # build-time CLI plugin that extracts contexts and cache artifacts authored by
 # the contributor or CI invoking it, plus the version-pinned images it pulls —
-# not attacker-supplied archives. The dev image is a contributor/CI tool that
+# not attacker-supplied archives. The CLI image is a contributor/CI tool that
 # is never deployed to a cluster.
 #
 # Clears when a buildx release ships requiring moby/go-archive >= 0.3.0: bump
@@ -50,7 +50,7 @@
 # this entry. Advisory: https://avd.aquasec.com/nvd/cve-2026-17106
 CVE-2026-17106 exp:2027-01-15
 # CVE-2025-47273 (setuptools 70.3.0, fixed 78.1.1) — reported by
-# security:trivy:container-scan against the built dev image, under its
+# security:trivy:container-scan against the built CLI image, under its
 # pathless "Python" (python-pkg) target.
 #
 # Provenance, re-established 2026-12-01: pip records the versions of the
@@ -76,18 +76,18 @@ CVE-2026-17106 exp:2027-01-15
 # CVE-2025-47273 is a path traversal in setuptools.package_index.PackageIndex,
 # and pip vendors pkg_resources, not setuptools — there is no
 # pip/_vendor/setuptools directory in the image, so the flagged module is
-# absent and the manifests record the version for provenance only. The dev
+# absent and the manifests record the version for provenance only. The CLI
 # image is contributor/CI tooling that is never deployed to a cluster.
 #
 # Clears when a pip release drops the setuptools line or records setuptools
 # >= 78.1.1: bump ARG PIP_VERSION in Dockerfile.cli (the monthly deps-scan
-# tracks it), confirm with `trivy image` on the dev image, then drop the id.
+# tracks it), confirm with `trivy image` on the CLI image, then drop the id.
 # Because the finding is entirely upstream of this repository, a published VEX
 # statement would be the durable alternative to re-dating this entry.
 # Advisory: https://nvd.nist.gov/vuln/detail/CVE-2025-47273
 CVE-2025-47273 exp:2027-01-15
 # -----------------------------------------------------------------------------
-# node-tar 7.5.22, the copy npm 12.2.3 bundles in the dev image
+# node-tar 7.5.22, the copy npm 12.2.3 bundles in the CLI image
 # (usr/local/lib/node_modules/npm/node_modules/tar): twenty-two HIGH advisories
 # published between 2026-12-01T19:27Z and 2026-12-07T15:34Z, fixed in tar
 # 8.0.0 (one in 8.0.2, one also in 7.5.24):
@@ -113,29 +113,29 @@ CVE-2025-47273 exp:2027-01-15
 #   CVE-2026-140250  GHSA-3wwj-8j6r-q339  chained symlinks bypass containment
 #   CVE-2026-140251  GHSA-98v3-7xjr-fg83  async extraction deadlocks
 #   CVE-2026-140252  GHSA-25mm-r35j-6hgm  UnpackSync hangs after a failing entry
-# security:trivy:container-scan reports them on the dev image only. No other
+# security:trivy:container-scan reports them on the CLI image only. No other
 # scanned image ships npm, and neither package-lock.json nor the inference
 # streaming Lambda's lockfile contains tar.
 #
 # Not introduced by any change of ours: PR #569's Security runs scanned the
-# same dev image clean on 1fe0f09e and eb24bfb8, before the advisories reached
+# same CLI image clean on 1fe0f09e and eb24bfb8, before the advisories reached
 # the Trivy DB. The first runs to report them were 486f63cb's at 07:35Z
 # (CVE-2026-140252 alone) and 2a79d841's at 08:16Z (all seventeen), and
-# neither diff changes a package the dev image installs. CVE-2026-140230 and
+# neither diff changes a package the CLI image installs. CVE-2026-140230 and
 # CVE-2026-140231 were published at 18:28Z and 18:33Z on 2026-12-02, after
 # v9.6.1's Security run (9df3c7cf, 23:39Z the same day, clean) had scanned
-# the dev image, and first reported on PR #573, whose diff adds a Python
-# package directory to the dev image's build context and no Node package.
+# the CLI image, and first reported on PR #573, whose diff adds a Python
+# package directory to the CLI image's build context and no Node package.
 # CVE-2026-140229 was published at 00:16Z on 2026-12-05. The Security runs
-# of main's 1b222e6c, 15b051c9 and f7a9d94e scanned the dev image clean
+# of main's 1b222e6c, 15b051c9 and f7a9d94e scanned the CLI image clean
 # between 19:52Z and 20:23Z that day, and the weekly CVE scan of the same
 # f7a9d94e reported it on 2026-12-07 at 09:05Z (issue #582): the advisory
 # reached the Trivy DB in between, with no change to what the image installs.
 # CVE-2026-140118 and CVE-2026-140119 were published at 15:34Z on
 # 2026-12-07, two minutes after main's Security run for v9.7.1 (8e84402a)
-# started; that run scanned the dev image clean. The next Security run, PR
+# started; that run scanned the CLI image clean. The next Security run, PR
 # #586's on ad8ce2a8 at 17:58Z on 2026-12-08, was the first to report them,
-# and that PR changes no package the dev image installs.
+# and that PR changes no package the CLI image installs.
 #
 # Not clearable by a pin bump, re-checked 2026-12-08: npm 12.2.3 (2026-11-18),
 # the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.cli pins,
@@ -152,12 +152,12 @@ CVE-2025-47273 exp:2027-01-15
 # serving one takes a compromised registry or TLS connection, and the damage
 # is one failed npm process. The symlink advisories are not reachable through
 # installs at all: pacote, which extracts every package, drops each Link and
-# SymbolicLink entry before extraction (the filter in the same file). The dev
+# SymbolicLink entry before extraction (the filter in the same file). The CLI
 # image is contributor/CI tooling that is never deployed to a cluster.
 #
 # Clears when an npm release bundles tar >= 8.0.2: bump NPM_VERSION in
 # Dockerfile.cli and packageManager in both package.json files (the monthly
-# deps-scan tracks npm), confirm with `trivy image` on the dev image, then
+# deps-scan tracks npm), confirm with `trivy image` on the CLI image, then
 # drop these ids. Advisories: https://github.com/advisories/<GHSA id> for
 # each id above, and https://avd.aquasec.com/nvd/<CVE id>.
 CVE-2026-140118 exp:2027-01-15
@@ -207,7 +207,7 @@ CVE-2026-140252 exp:2027-01-15
 # Low runtime risk: the flaw reaches clients only from the HTTP/2 peer itself,
 # which for kubectl is the Kubernetes API server it was pointed at. The worst
 # case is CPU exhaustion of one CLI process, or of one helm-installer
-# invocation, which the Lambda timeout ends. The dev image is a contributor/CI
+# invocation, which the Lambda timeout ends. The CLI image is a contributor/CI
 # tool that is never deployed to a cluster.
 #
 # Clears when kubectl links golang.org/x/net >= 0.60.0: bump KUBECTL_VERSION

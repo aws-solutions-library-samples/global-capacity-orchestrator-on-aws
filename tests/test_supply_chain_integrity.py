@@ -2784,7 +2784,7 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     installer_sha = re.search(r"([0-9a-f]{64})\s+/tmp/kubectl", installer)
     dev_version = re.search(r"^ARG KUBECTL_VERSION=(v[\d.]+)$", dockerfile, re.MULTILINE)
     assert installer_version and installer_sha and dev_version
-    # Compared with the dev image's own pin, not a literal: a literal stopped
+    # Compared with the CLI image's own pin, not a literal: a literal stopped
     # checking anything at the first kubectl bump that did not edit it.
     assert installer_version.group(1) == dev_version.group(1)
     assert f'amd64) KUBECTL_SHA256="{installer_sha.group(1)}"' in dockerfile
@@ -2861,7 +2861,7 @@ def test_workflows_invoke_behaviorally_tested_runtime_verifiers() -> None:
 
 def test_dev_container_matrix_keeps_native_amd64_and_arm64_coverage() -> None:
     workflow = yaml.safe_load(_read(".github/workflows/integration-tests.yml"))
-    rows = workflow["jobs"]["integration-docker-dev-container"]["strategy"]["matrix"]["include"]
+    rows = workflow["jobs"]["integration-docker-cli"]["strategy"]["matrix"]["include"]
     architecture_contract = {
         row["arch"]: (row["runner"], row["expected-uname"], row["elf-e-machine"]) for row in rows
     }
@@ -3086,7 +3086,7 @@ def test_kics_fails_on_critical_and_high_findings() -> None:
 
 
 _KICS_LISTING_STEP = "List every tracked Dockerfile for KICS"
-#: Every Dockerfile in the repository: the service images, the dev container,
+#: Every Dockerfile in the repository: the service images, the CLI container,
 #: the dashboard and the two container Lambdas.
 _TRACKED_DOCKERFILES = {
     "Dockerfile.dashboard",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# BATS tests for .github/scripts/dev_alias_live.sh
+# BATS tests for .github/scripts/cli_container_live.sh
 # -----------------------------------------------------------------------------
 # Static checks, argument parsing, --help, the --no-runtime refusal (which masks
 # the runtimes with PATH stubs, so it runs hermetically) — and the runtime mode
@@ -12,19 +12,19 @@
 # integration-tests.yml, not here — they need a real runtime and a multi-minute
 # image build.
 #
-# Run:  bats tests/BATS/test_dev_alias_live.bats
+# Run:  bats tests/BATS/test_cli_container_live.bats
 # -----------------------------------------------------------------------------
 
 load 'helpers.sh'
 
-SCRIPT="$REPO_ROOT/.github/scripts/dev_alias_live.sh"
+SCRIPT="$REPO_ROOT/.github/scripts/cli_container_live.sh"
 
 # -- Static checks ------------------------------------------------------------
-@test "dev_alias_live.sh passes bash -n" {
+@test "cli_container_live.sh passes bash -n" {
     bash -n "$SCRIPT"
 }
 
-@test "dev_alias_live.sh passes shellcheck" {
+@test "cli_container_live.sh passes shellcheck" {
     command -v shellcheck >/dev/null 2>&1 || skip "shellcheck not installed"
     shellcheck -x "$SCRIPT"
 }
@@ -33,7 +33,7 @@ SCRIPT="$REPO_ROOT/.github/scripts/dev_alias_live.sh"
 @test "--help prints the header docs and exits 0" {
     run bash "$SCRIPT" --help
     [ "$status" -eq 0 ]
-    [[ "$output" == *"dev_alias_live.sh"* ]]
+    [[ "$output" == *"cli_container_live.sh"* ]]
     [[ "$output" == *"gco dag validate"* ]]
 }
 
@@ -107,7 +107,7 @@ case "${1:-}" in
     --version) echo "Docker version 28.0.0, build fake" ;;
     image)
         case "${2:-} ${3:-}" in
-            "inspect gco-dev-alias-live-build:"*) exit "${FAKE_RT_PROOF_INSPECT:-0}" ;;
+            "inspect gco-cli-container-live-build:"*) exit "${FAKE_RT_PROOF_INSPECT:-0}" ;;
             "rm "*) exit 0 ;;
         esac
         exit "${FAKE_RT_INSPECT:-0}"
@@ -131,7 +131,7 @@ case "${1:-}" in
                 case "$*" in
                     *":/var/run/docker.sock "*) reply="${FAKE_RT_DETECT_REPLY-docker}" ;;
                     *) reply="${FAKE_RT_DETECT_NO_SOCKET_REPLY-None
-No container runtime is reachable from the gco-dev container: the gco function mounted no runtime socket}" ;;
+No container runtime is reachable from the CLI container: the gco function mounted no runtime socket}" ;;
                 esac
                 if [ "$reply" = "fail" ]; then
                     echo "fake docker: cannot start container" >&2
@@ -152,9 +152,9 @@ No container runtime is reachable from the gco-dev container: the gco function m
                 esac
                 ;;
             *" gco dag validate "*)
-                case "${FAKE_RT_VALIDATE_REPLY-DAG dev-alias-live-probe is valid}" in
+                case "${FAKE_RT_VALIDATE_REPLY-DAG cli-container-live-probe is valid}" in
                     fail) echo "fake docker: cannot start container" >&2; exit 125 ;;
-                    *) printf '%s\n' "${FAKE_RT_VALIDATE_REPLY-DAG dev-alias-live-probe is valid}" ;;
+                    *) printf '%s\n' "${FAKE_RT_VALIDATE_REPLY-DAG cli-container-live-probe is valid}" ;;
                 esac
                 ;;
         esac
@@ -174,7 +174,7 @@ run_live() {
     done
     [ "$#" -gt 0 ] && shift
     run env PATH="$FAKE_BIN:$PATH" HOME="$FAKE_HOME" \
-        GCO_DEV_ALIAS_LIVE_REPO_ROOT="$FIXTURE" "${vars[@]}" bash "$SCRIPT" "$@"
+        GCO_CLI_CONTAINER_LIVE_REPO_ROOT="$FIXTURE" "${vars[@]}" bash "$SCRIPT" "$@"
 }
 
 @test "the runtime proof builds the image, installs the function and runs both checks through it" {
@@ -186,17 +186,17 @@ run_live() {
     [[ "$output" == *"Docker version 28.0.0"* ]]
     [[ "$output" == *"install-cli-container.sh builds gco-dev from Dockerfile.cli with docker"* ]]
     [[ "$output" == *"gco --version -> gco 7.6.4"* ]]
-    [[ "$output" == *"DAG dev-alias-live-probe is valid"* ]]
+    [[ "$output" == *"DAG cli-container-live-probe is valid"* ]]
     [[ "$output" == *"Socket mount      : /var/run/docker.sock -> /var/run/docker.sock (BuildKit)"* ]]
     [[ "$output" == *"detect_container_runtime() in the container -> docker"* ]]
-    [[ "$output" == *"docker image inspect gco-dev-alias-live-build:"*"-> present in the runtime store"* ]]
-    [[ "$output" == *"  | No container runtime is reachable from the gco-dev container"* ]]
+    [[ "$output" == *"docker image inspect gco-cli-container-live-build:"*"-> present in the runtime store"* ]]
+    [[ "$output" == *"  | No container runtime is reachable from the CLI container"* ]]
     [[ "$output" == *"ALL CHECKS PASSED for docker"* ]]
     # The socket proof built with CDK's platform through the function's own
     # container, then removed its image; the --no-socket function ran without
     # the socket mount.
-    grep -qE -- "^run .* -v /var/run/docker.sock:/var/run/docker.sock .* docker build --platform linux/amd64 -t gco-dev-alias-live-build:[0-9]+ " "$RT_CALLS"
-    grep -q '^image rm gco-dev-alias-live-build:' "$RT_CALLS"
+    grep -qE -- "^run .* -v /var/run/docker.sock:/var/run/docker.sock .* docker build --platform linux/amd64 -t gco-cli-container-live-build:[0-9]+ " "$RT_CALLS"
+    grep -q '^image rm gco-cli-container-live-build:' "$RT_CALLS"
     [ "$(grep -c ' python -c ' "$RT_CALLS")" -eq 2 ]
     [ "$(grep ' python -c ' "$RT_CALLS" | grep -c 'docker.sock')" -eq 1 ]
     # The build ran once, with the fixture as its context; the function then
@@ -204,10 +204,10 @@ run_live() {
     [ "$(grep -c '^build ' "$RT_CALLS")" -eq 1 ]
     grep -q -- "-t gco-dev" "$RT_CALLS"
     grep -qE -- "^run .* -v ${FIXTURE}:/workspace .* gco --version$" "$RT_CALLS"
-    grep -qE -- "^run .* gco dag validate \.gco_dev_alias_live\.[0-9]+/ci-dag\.yaml$" "$RT_CALLS"
+    grep -qE -- "^run .* gco dag validate \.gco_cli_container_live\.[0-9]+/ci-dag\.yaml$" "$RT_CALLS"
     # The throwaway DAG fixture was removed from the checkout on exit, and
     # ~/.aws was pre-created for the mount.
-    [ -z "$(compgen -G "$FIXTURE/.gco_dev_alias_live.*" || true)" ]
+    [ -z "$(compgen -G "$FIXTURE/.gco_cli_container_live.*" || true)" ]
     [ -d "$FAKE_HOME/.aws" ]
 }
 
@@ -244,7 +244,7 @@ run_live() {
     rm -f "$FAKE_BIN/docker"
     local tools="$BATS_TEST_TMPDIR/tools"
     path_without "$tools" docker
-    run env PATH="$FAKE_BIN:$tools" HOME="$FAKE_HOME" GCO_DEV_ALIAS_LIVE_REPO_ROOT="$FIXTURE" \
+    run env PATH="$FAKE_BIN:$tools" HOME="$FAKE_HOME" GCO_CLI_CONTAINER_LIVE_REPO_ROOT="$FIXTURE" \
         bash "$SCRIPT" docker
 
     [ "$status" -eq 1 ]
@@ -339,7 +339,7 @@ run_live() {
 
     [ "$status" -eq 1 ]
     [[ "$output" == *"gco --version -> gco 7.6.4"* ]]
-    [[ "$output" == *"FAIL: 'gco dag validate .gco_dev_alias_live."*"/ci-dag.yaml' failed through the generated function"* ]]
+    [[ "$output" == *"FAIL: 'gco dag validate .gco_cli_container_live."*"/ci-dag.yaml' failed through the generated function"* ]]
 }
 
 @test "a DAG validation that does not say the DAG is valid fails the proof" {
@@ -418,7 +418,7 @@ FAKE_SETUP
     chmod +x "$FIXTURE/scripts/install-cli-container.sh"
     run_live -- docker --skip-build
     [ "$status" -eq 1 ]
-    [[ "$output" == *"DAG dev-alias-live-probe is valid"* ]]
+    [[ "$output" == *"DAG cli-container-live-probe is valid"* ]]
     [[ "$output" == *"FAIL: could not derive a command runner from the generated function"* ]]
 }
 
@@ -427,7 +427,7 @@ FAKE_SETUP
     run_live FAKE_RT_DETECT_REPLY=fail -- docker --skip-build
     [ "$status" -eq 1 ]
     [[ "$output" == *"  | fake docker: cannot start container"* ]]
-    [[ "$output" == *"FAIL: the CLI's runtime detection could not run in the dev container"* ]]
+    [[ "$output" == *"FAIL: the CLI's runtime detection could not run in the CLI container"* ]]
 }
 
 @test "runtime detection that finds nothing through the socket fails the proof" {
@@ -513,7 +513,7 @@ WRAPPER
     make_live_fixture
     run_live FAKE_RT_DETECT_NO_SOCKET_REPLY=fail -- docker --skip-build
     [ "$status" -eq 1 ]
-    [[ "$output" == *"FAIL: the CLI's runtime detection could not run in the --no-socket dev container"* ]]
+    [[ "$output" == *"FAIL: the CLI's runtime detection could not run in the --no-socket CLI container"* ]]
 }
 
 @test "a runtime found without the socket fails the --no-socket proof" {
@@ -523,11 +523,11 @@ WRAPPER
     [[ "$output" == *"FAIL: the CLI found a container runtime although the function shares no socket"* ]]
 }
 
-@test "the --no-socket proof needs the CLI's dev-container advice" {
+@test "the --no-socket proof needs the CLI's CLI container advice" {
     make_live_fixture
     run_live FAKE_RT_DETECT_NO_SOCKET_REPLY=None -- docker --skip-build
     [ "$status" -eq 1 ]
-    [[ "$output" == *"FAIL: expected the dev container's 'no runtime' advice from the CLI"* ]]
+    [[ "$output" == *"FAIL: expected the CLI container's 'no runtime' advice from the CLI"* ]]
 }
 
 @test "--expect-socket accepts the socket discovery chose" {

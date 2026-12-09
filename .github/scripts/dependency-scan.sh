@@ -1750,7 +1750,7 @@ if candidates:
         | jq -r '.version // empty' 2>/dev/null)" || true
       ;;
     NPM_VERSION)
-      # ``npm`` is part of the dev container's pinned tooling — the
+      # ``npm`` is part of the CLI container's pinned tooling — the
       # npm bundled inside the Node dist tarball is fixed per Node
       # release but lags npm's own line, so the Dockerfile installs a
       # specific ``npm@X.Y.Z`` to keep rebuilds reproducible (same
@@ -1795,7 +1795,7 @@ if candidates:
       ;;
     UV_VERSION)
       # astral-sh/uv publishes GitHub Releases tagged with a bare semver
-      # (e.g. 0.12.1). The dev container ships uv/uvx for the `gco
+      # (e.g. 0.12.1). The CLI container ships uv/uvx for the `gco
       # autopilot` companion MCP servers; bump the two SHA256 ARGs in
       # lockstep from the per-artifact *.sha256 release files.
       latest="$(github_api_get \
@@ -1811,7 +1811,7 @@ if candidates:
         | jq -r '.tag_name // empty' 2>/dev/null)" || true
       ;;
     PIP_VERSION)
-      # The dev image upgrades the base image's bundled pip to this exact
+      # The CLI image upgrades the base image's bundled pip to this exact
       # release, because the container scan reads the versions pip records
       # for the packages it vendors (msgpack, urllib3, setuptools). PyPI's
       # newest release is the reference.
@@ -2645,7 +2645,7 @@ CONSISTENCY_COUNT="$(wc -l < "$CONSISTENCY_RESULTS" 2>/dev/null | tr -d ' ')"
 # ---------------------------------------------------------------------------
 # Base-image security epochs (no network)
 #
-# The service, dashboard and dev images (Debian) and the helm-installer and
+# The service, dashboard and CLI images (Debian) and the helm-installer and
 # tls-certificate-manager Lambdas (AL2023) pull OS security patches at build
 # time behind a hand-bumped ``*_SECURITY_EPOCH`` ARG that busts the CI layer
 # cache. Nothing else
@@ -3698,7 +3698,7 @@ rm -f "$FINDINGS_SURFACES"
     echo ""
     echo "These versions and dependency-management surfaces must move together."
     echo "The rows below identify missing coverage or disagreement across runtime,"
-    echo "package, dev-container, pre-commit, and CI pins."
+    echo "package, CLI container, pre-commit, and CI pins."
     echo "\`python3 .github/scripts/check_version_pins.py\` reproduces every row but"
     echo "the npm dependency-management and SageMaker HyperPod ones, and"
     echo "\`lint:pins:consistency\` runs it on every pull request."

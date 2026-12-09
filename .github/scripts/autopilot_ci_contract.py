@@ -1,6 +1,6 @@
 """Single source for the Autopilot facts and assertions CI jobs share.
 
-Unit, dev-container, and boot jobs use this module instead of duplicating
+Unit, CLI container, and boot jobs use this module instead of duplicating
 expected models, pins, generated-config shapes, or companion-server lists.
 Every fact is derived from production modules, so no release literal lives
 here to update separately.

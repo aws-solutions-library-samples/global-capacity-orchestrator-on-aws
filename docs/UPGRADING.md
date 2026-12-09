@@ -79,7 +79,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Log groups earlier upgrades left behind](#log-groups-earlier-upgrades-left-behind)
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
-  - [The dev container's Dockerfile, its script and `dockerfiles/` are renamed](#the-dev-containers-dockerfile-its-script-and-dockerfiles-are-renamed)
+  - [The CLI container's Dockerfile, its script and `dockerfiles/` are renamed](#the-cli-containers-dockerfile-its-script-and-dockerfiles-are-renamed)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -263,7 +263,7 @@ you to type the project name. `-y` skips the prompt for unattended runs;
 stack; the redeploy half is the same output `gco stacks deploy-all` produces.
 
 When it finishes, open a new shell: the process that ran the upgrade was still
-executing the previous release's CLI code, and the dev-container shell function
+executing the previous release's CLI code, and the CLI container shell function
 starts a fresh container from the rebuilt image. `gco --version` should now
 report the new release, and `gco stacks status <project>-<region> -r <region>`
 should show `CREATE_COMPLETE`.
@@ -326,7 +326,7 @@ Every step reports what it did, and the command tells you where it stopped.
   arrives as `Upgrade failed during the stack cycle`; the checkout and local
   install are on the new release. Run the `npm install --global npm@X` the
   message names, then `gco upgrade --skip-checkout`. If you run `gco` through
-  the dev container, the message names the image rebuild instead: the npm it
+  the CLI container, the message names the image rebuild instead: the npm it
   checks comes from the `gco-dev` image the failing run started in, and
   rebuilding the image during the upgrade does not change a container that is
   already running. Run `./scripts/install-cli-container.sh` on the host, then
@@ -1201,7 +1201,7 @@ Its handler code and the rest of its configuration do not change.
 
 Building and deploying from a checkout now expects Node.js 26 (`.nvmrc` and both `package.json` `engines`) with npm 12.2.3 (`packageManager`).
 The CDK app packages the streaming Lambda only with that exact npm (see [If it stops halfway](#if-it-stops-halfway)), and npm warns `EBADENGINE` under another Node.js major.
-Node.js 26 ships an older npm, so after installing it run `npm install --global npm@12.2.3`, or rebuild the dev container (`./scripts/install-cli-container.sh`), which ships both.
+Node.js 26 ships an older npm, so after installing it run `npm install --global npm@12.2.3`, or rebuild the CLI container (`./scripts/install-cli-container.sh`), which ships both.
 
 ### The per-container GPU cap is an admission policy
 
@@ -2425,9 +2425,9 @@ Since v9.5.0.
   Help still answers there: `gco --help`, `gco --version` and a command's `--help` before any `--` (`gco stacks deploy --help`).
   Outside any checkout, the stack commands and the `cdk.json` edits now read only the working directory's `cdk.json` too.
   Up to v9.4.0 they walked up to the nearest parent directory's `cdk.json` there as well, so below another project's `cdk.json` they read that project's file, and the commands that edit `cdk.json` wrote to it; the rest of the CLI already read only the working directory.
-- **The dev-container `gco` function runs only from a checkout's root, and says so anywhere else.**
+- **The CLI container `gco` function runs only from a checkout's root, and says so anywhere else.**
   It mounts the working directory over the checkout the `gco-dev` image installed the CLI from, so mounted from anywhere else the container cannot import the CLI: there a function installed earlier fails with `ModuleNotFoundError: No module named 'cli'`, for `gco --help` and `gco --version` too.
-  The function now refuses there before it starts the container and exits 1: below a checkout's root with `gco`'s line naming the root, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
+  The function now refuses there before it starts the container and exits 1: below a checkout's root with `gco`'s line naming the root, and elsewhere with `✗ <dir> is not a GCO checkout's root; the CLI container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
   Rerun `./scripts/install-cli-container.sh` to install it.
 - **`gco upgrade`, the release harnesses and `gco deps scan` run from the root too.**
   `gco upgrade` no longer walks up to the checkout, and `gco release validate`, `validate-upgrade`, `gco examples validate` and `gco deps scan` take the working directory as the checkout instead of git's top level.
@@ -2442,7 +2442,7 @@ Since v9.5.0.
   Path arguments are now confined to the checkout's root, and a relative one resolves against it, as with `GCO_PROJECT_ROOT` set to the root.
   Any other value is used as given.
 
-### The dev container's Dockerfile, its script and `dockerfiles/` are renamed
+### The CLI container's Dockerfile, its script and `dockerfiles/` are renamed
 
 Since v9.8.0.
 

@@ -21,7 +21,7 @@ Three image families are discovered, each from the tree rather than listed:
   certificate manager's does to read ``requirements-lock.txt``
   (``*-build`` staging dirs are skipped);
 * **root images** — ``Dockerfile.<name>`` at the repository root (today the
-  contributor dev container and the dashboard), built from the root.
+  CLI container and the dashboard), built from the root.
 
 Run as a module to print the GitHub Actions matrix the container-scan job
 consumes::

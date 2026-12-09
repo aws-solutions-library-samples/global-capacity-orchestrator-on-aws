@@ -218,7 +218,7 @@ class CdkCliMixin(AssetBuildsMixin):
             '  - uv:  uv tool install "gco-cli[cdk] @ '
             'git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@<tag>"\n'
             '  - pip: pip install -e ".[cdk,mcp]"   (from a clone)\n'
-            "  - or use the dev container (see QUICKSTART.md), which bundles the "
+            "  - or use the CLI container (see QUICKSTART.md), which bundles the "
             "full toolchain.\n"
             "See gco_mcp/README.md (Setup) for the deploy-capable configuration."
         )
@@ -491,7 +491,7 @@ class CdkCliMixin(AssetBuildsMixin):
                 f"'npm install --global aws-cdk@{minimum or 'latest'}' upgrades the one on PATH"
             )
         return (
-            f"{hint}. In the dev container, run ./scripts/install-cli-container.sh on the host "
+            f"{hint}. In the CLI container, run ./scripts/install-cli-container.sh on the host "
             "to rebuild the image."
         )
 

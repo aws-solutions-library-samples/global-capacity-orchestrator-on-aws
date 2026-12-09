@@ -869,7 +869,7 @@ def autopilot(  # noqa: C901 - predates the complexity limit
             rc = install_opencode()
             if rc == 127:
                 raise GCOError(
-                    "npm was not found on PATH. The GCO dev container ships the required "
+                    "npm was not found on PATH. The GCO CLI container ships the required "
                     "Node.js/npm toolchain; rebuild it or install npm and re-run."
                 )
             if rc != 0:
@@ -918,7 +918,7 @@ def autopilot(  # noqa: C901 - predates the complexity limit
             rc = install_codex()
             if rc == 127:
                 raise GCOError(
-                    "npm was not found on PATH. The GCO dev container ships the required "
+                    "npm was not found on PATH. The GCO CLI container ships the required "
                     "Node.js/npm toolchain; rebuild it or install npm and re-run."
                 )
             if rc != 0:

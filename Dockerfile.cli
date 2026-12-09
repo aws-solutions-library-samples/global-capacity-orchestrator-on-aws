@@ -32,7 +32,7 @@
 #
 # Run with Docker-in-Docker for `gco stacks deploy-all`:
 #   `cdk deploy` (which `gco stacks deploy-all` invokes) bundles Lambda
-#   assets by running Docker during synth. The dev container does not ship
+#   assets by running Docker during synth. The CLI container does not ship
 #   a Docker daemon, so we pass through the host's daemon socket:
 #
 #   docker run --rm -it \
@@ -124,7 +124,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # This deliberately does NOT use the NodeSource apt repository. Their
 # setup script was the only third-party-intermediated `curl | bash`
 # install left in this image, it pinned nothing beyond the major, and a
-# NodeSource CDN 403 outage (2026-07-27) broke every dev-container CI
+# NodeSource CDN 403 outage (2026-07-27) broke every CLI container CI
 # job while the official dist endpoint stayed up. The tarball install
 # matches how every binary tool below is provisioned: a pinned direct
 # download from the vendor's canonical distribution point, verified
@@ -168,7 +168,7 @@ ARG NPM_VERSION=12.2.3
 RUN npm install -g "npm@${NPM_VERSION}" \
     && npm --version
 
-# Install AWS CDK CLI — pinned so the dev container and CI agree on the
+# Install AWS CDK CLI — pinned so the CLI container and CI agree on the
 # synth output and bootstrap qualifier semantics. The CDK CLI
 # (``aws-cdk``) and the CDK library (``aws-cdk-lib``) are versioned
 # independently — do not assume the two version strings match. Bump the
@@ -251,7 +251,7 @@ RUN case "${TARGETARCH}" in \
 
 # Install Docker CLI (client only — no daemon).
 #
-# `cdk deploy` shells out to Docker for Lambda asset bundling. The dev
+# `cdk deploy` shells out to Docker for Lambda asset bundling. The CLI
 # container talks to the host Docker daemon through the bind-mounted
 # socket documented in the header, so only the client binary is needed
 # here. Pinned to a specific version to keep the image reproducible —
@@ -325,7 +325,7 @@ RUN case "${TARGETARCH}" in \
 # release publishes per artifact.
 #
 # `gco autopilot` launches several companion MCP servers through `uvx`
-# (aws-docs, aws-pricing, eks, ddg-search, shell), so a dev-container
+# (aws-docs, aws-pricing, eks, ddg-search, shell), so a CLI container
 # autopilot session needs uv on PATH. Same provisioning discipline as every
 # binary tool above: pinned direct vendor download + checksum. Bump procedure
 # (keep the three ARGs in lockstep, hashes from the per-artifact *.sha256

@@ -16,7 +16,7 @@ labels: ["bug"]
 - AWS CLI version: <!-- output of `aws --version` -->
 - CDK CLI version: <!-- output of `cdk --version` -->
 - Node.js / npm version: <!-- output of `node --version && npm --version` -->
-- OS: <!-- e.g., macOS 14.4, Ubuntu 22.04, dev container -->
+- OS: <!-- e.g., macOS 14.4, Ubuntu 22.04, CLI container -->
 - AWS region(s) affected:
 - Kubernetes version (if applicable):
 

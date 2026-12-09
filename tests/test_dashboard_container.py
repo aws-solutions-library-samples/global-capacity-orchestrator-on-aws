@@ -356,7 +356,7 @@ class TestRuntimeThatCannotAnswer:
     def test_a_runtime_that_cannot_be_executed_names_it_and_why(
         self, run: FakeRuntime, error: OSError, reason: str
     ) -> None:
-        """A state file can name a runtime this machine (or the dev image) does not have."""
+        """A state file can name a runtime this machine (or the CLI image) does not have."""
         run.answers["inspect"] = error
 
         with pytest.raises(ContainerError, match=rf"^'finch' could not run: {reason}$") as excinfo:

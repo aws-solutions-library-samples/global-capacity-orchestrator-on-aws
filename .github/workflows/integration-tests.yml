@@ -11,34 +11,34 @@
 # types so the suite fires the moment a PR leaves draft.
 #
 # Jobs (alphabetical by display name):
-#   - changes                                     — path filter: skips the jobs documentation cannot affect
-#   - gate:integration-tests                      — the single required check: needs every job here
-#   - integration:autopilot:claude-code-boot      — `gco autopilot` self-installs the pin + boots MCP/Bedrock to the cred boundary
-#   - integration:autopilot:codex-boot            — `gco autopilot --engine codex` self-installs the pin + boots MCP/Bedrock to the cred boundary
-#   - integration:autopilot:opencode-boot         — `gco autopilot --engine opencode` self-installs the pin + boots MCP/Bedrock to the cred boundary
-#   - integration:dev-alias:docker                — runner Docker: build gco-dev, run the generated `gco` alias, build through its socket
-#   - integration:dev-alias:docker-custom-socket  — run dockerd off /var/run/docker.sock, prove socket discovery finds it through DOCKER_HOST
-#   - integration:dev-alias:finch                 — latest Finch (rootful): build gco-dev, run the alias, build through finch-daemon
-#   - integration:dev-alias:none                  — prove install-cli-container.sh refuses cleanly when no runtime is installed
-#   - integration:dev-alias:podman                — latest Podman: build gco-dev, run the alias, build through Podman's API
-#   - integration:docker:cost-monitor             — build + import smoke + functional boot/probe/shutdown contract
-#   - integration:docker:dev-container            — Dockerfile.cli native-arch matrix (amd64 + arm64 runners)
-#   - integration:docker:health-monitor           — build + import smoke + functional boot/probe/shutdown contract
-#   - integration:docker:helm-installer           — build + handler import + `helm version`/`kubectl version` + RIE invoke + read-only helm render
-#   - integration:docker:inference-monitor        — build + import smoke + functional metrics/resilience/shutdown contract
-#   - integration:docker:inference-proxy          — build + import smoke + functional boot/probe/shutdown contract
-#   - integration:docker:manifest-processor       — build + import smoke + functional boot/probe/shutdown contract
-#   - integration:docker:queue-processor          — build + import smoke + consume/reject/exit-code contract against the Floci SQS emulator
-#   - integration:docker:tls-certificate-manager  — build + handler import + RIE invoke
-#   - integration:helm:charts-valid               — every charts.yaml (chart,version) resolves + renders with helm
-#   - integration:k8s:manifest-schema             — kubeconform schema validation + YAML/required-kinds/DAG checks
-#   - integration:kind:cluster-e2e                — kind + Calico + Metrics Server + HPA + services + policy/RBAC + SQS consumer + inference dry-run
-#   - integration:kind:cost-pipeline              — kind + Calico + pinned kube-prometheus-stack/OpenCost + real cost-monitor report to Floci S3
-#   - integration:kind:examples-smoke             — kind + pinned trainer/mlflow/trust-manager + TrainJob e2e + SAR sweep + mlflow over HTTPS
-#   - integration:kind:platform-addons            — kind + pinned Argo CD/Crossplane/Crossview + repo-server HPA + PR-commit sync + fences + captures
-#   - integration:lambda:imports                  — import each zipped Lambda handler in the Lambda base image with only its SDK + what it deploys
-#   - integration:mcp:server                      — pytest tests/test_mcp_integration.py
-#   - integration:pytest:cross-module             — pytest tests/test_integration.py
+#   - changes                                         — path filter: skips the jobs documentation cannot affect
+#   - gate:integration-tests                          — the single required check: needs every job here
+#   - integration:autopilot:claude-code-boot          — `gco autopilot` self-installs the pin + boots MCP/Bedrock to the cred boundary
+#   - integration:autopilot:codex-boot                — `--engine codex` self-installs the pin + boots MCP/Bedrock to the cred boundary
+#   - integration:autopilot:opencode-boot             — `--engine opencode` self-installs the pin + boots MCP/Bedrock to the cred boundary
+#   - integration:cli-container:docker                — runner Docker: build gco-dev, run the generated `gco` alias, build through its socket
+#   - integration:cli-container:docker-custom-socket  — run dockerd off /var/run/docker.sock, prove socket discovery finds it through DOCKER_HOST
+#   - integration:cli-container:finch                 — latest Finch (rootful): build gco-dev, run the alias, build through finch-daemon
+#   - integration:cli-container:none                  — prove install-cli-container.sh refuses cleanly when no runtime is installed
+#   - integration:cli-container:podman                — latest Podman: build gco-dev, run the alias, build through Podman's API
+#   - integration:docker:cli                          — Dockerfile.cli native-arch matrix (amd64 + arm64 runners)
+#   - integration:docker:cost-monitor                 — build + import smoke + functional boot/probe/shutdown contract
+#   - integration:docker:health-monitor               — build + import smoke + functional boot/probe/shutdown contract
+#   - integration:docker:helm-installer               — build + handler import + `helm version`/`kubectl version` + RIE invoke + read-only helm render
+#   - integration:docker:inference-monitor            — build + import smoke + functional metrics/resilience/shutdown contract
+#   - integration:docker:inference-proxy              — build + import smoke + functional boot/probe/shutdown contract
+#   - integration:docker:manifest-processor           — build + import smoke + functional boot/probe/shutdown contract
+#   - integration:docker:queue-processor              — build + import smoke + consume/reject/exit-code contract against the Floci SQS emulator
+#   - integration:docker:tls-certificate-manager      — build + handler import + RIE invoke
+#   - integration:helm:charts-valid                   — every charts.yaml (chart,version) resolves + renders with helm
+#   - integration:k8s:manifest-schema                 — kubeconform schema validation + YAML/required-kinds/DAG checks
+#   - integration:kind:cluster-e2e                    — Calico + Metrics Server + HPA + services + policy/RBAC + SQS consumer + inference dry-run
+#   - integration:kind:cost-pipeline                  — Calico + pinned kube-prometheus-stack/OpenCost + real cost-monitor report to Floci S3
+#   - integration:kind:examples-smoke                 — pinned trainer/mlflow/trust-manager + TrainJob e2e + SAR sweep + mlflow over HTTPS
+#   - integration:kind:platform-addons                — pinned Argo CD/Crossplane/Crossview + repo-server HPA + PR-commit sync + fences + captures
+#   - integration:lambda:imports                      — import each zipped Lambda handler in the Lambda base image with only its SDK + what it deploys
+#   - integration:mcp:server                          — pytest tests/test_mcp_integration.py
+#   - integration:pytest:cross-module                 — pytest tests/test_integration.py
 #
 # =============================================================================
 
@@ -1474,8 +1474,8 @@ jobs:
           --expect-error-type ValueError
           --expect-message-substring "Unsupported certificate manager event"
 
-  integration-docker-dev-container:
-    name: "integration:docker:dev-container (${{ matrix.arch }})"
+  integration-docker-cli:
+    name: "integration:docker:cli (${{ matrix.arch }})"
     # Matrix over the two supported Dockerfile.cli target architectures.
     # Each runner builds natively for its own arch — no QEMU emulation.
     # GitHub provides ubuntu-26.04-arm as a standard public runner, so
@@ -1511,7 +1511,7 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Build dev container
+      - name: Build CLI container
         # Native build on the matching host arch — no --platform or QEMU.
         # Dockerfile.cli is parameterized on BuildKit's $TARGETARCH, which
         # resolves to the host's arch by default. The retry wrapper absorbs
@@ -1522,7 +1522,7 @@ jobs:
         with:
           dockerfile: Dockerfile.cli
           tag: gco-dev
-      - name: Exercise CLI inside dev container
+      - name: Exercise CLI inside CLI container
         run: |
           docker run --rm -v "$PWD":/workspace -w /workspace gco-dev gco --help
           docker run --rm -v "$PWD":/workspace -w /workspace gco-dev gco capacity --help
@@ -1536,7 +1536,7 @@ jobs:
       # imports the MCP server's module the way the gco-mcp entry point does
       # (gco-mcp itself serves stdio and never exits), from a directory other
       # than the checkout and with -P, so the editable install alone resolves it.
-      - name: Mission, Swarm and the MCP server import gco_mcp inside dev container
+      - name: Mission, Swarm and the MCP server import gco_mcp inside CLI container
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD":/workspace -w /workspace -e GCO_ENABLE_MISSION=true gco-dev \
@@ -1553,7 +1553,7 @@ jobs:
         run: >-
           python3 .github/scripts/verify_container_tool_versions.py
           dev --image gco-dev
-      - name: Exercise all three Autopilot engines inside the dev container
+      - name: Exercise all three Autopilot engines inside the CLI container
         # The install-cli-container front door persists /root/.npm-global and
         # /root/.gco. Prove every engine's plan/config, then use separate
         # --rm containers with the same volumes to prove the lazily installed
@@ -1711,7 +1711,7 @@ jobs:
           images: alpine:3.24.4
       - name: Verify Docker-in-Docker via host socket pass-through
         # `gco stacks deploy-all` drives `cdk deploy`, which shells out to
-        # Docker to bundle Lambda assets. The dev container ships only the
+        # Docker to bundle Lambda assets. The CLI container ships only the
         # Docker CLI (no daemon); it talks to the host daemon through the
         # bind-mounted socket documented in Dockerfile.cli's header. This
         # step proves the pass-through works end-to-end by building a
@@ -1730,7 +1730,7 @@ jobs:
           CMD ["cat", "/ok"]
           DOCKERFILE
 
-          # Build from inside the dev container over the socket.
+          # Build from inside the CLI container over the socket.
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v /tmp/dind-probe:/build \
@@ -7457,11 +7457,11 @@ jobs:
   # and proves that the CLI in the container finds a daemon through it and that
   # a `docker build` there lands in the runtime's own image store, where CDK
   # pushes deployment images from. Logic lives in
-  # .github/scripts/dev_alias_live.sh so it can be run locally too.
+  # .github/scripts/cli_container_live.sh so it can be run locally too.
   # --------------------------------------------------------------------------
 
-  integration-dev-alias-docker:
-    name: "integration:dev-alias:docker"
+  integration-cli-container-docker:
+    name: "integration:cli-container:docker"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs: changes
@@ -7482,10 +7482,10 @@ jobs:
       - name: Live-prove the generated gco function against Docker
         # Runner user is in the docker group, so the emitted `docker run`
         # (no sudo) works as-is.
-        run: .github/scripts/dev_alias_live.sh docker --expect-socket /var/run/docker.sock
+        run: .github/scripts/cli_container_live.sh docker --expect-socket /var/run/docker.sock
 
-  integration-dev-alias-docker-custom-socket:
-    name: "integration:dev-alias:docker-custom-socket"
+  integration-cli-container-docker-custom-socket:
+    name: "integration:cli-container:docker-custom-socket"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs: changes
@@ -7521,10 +7521,10 @@ jobs:
             exit 1
           fi
           [ ! -e /var/run/docker.sock ]
-          .github/scripts/dev_alias_live.sh docker --expect-socket /run/gco-docker/docker.sock
+          .github/scripts/cli_container_live.sh docker --expect-socket /run/gco-docker/docker.sock
 
-  integration-dev-alias-podman:
-    name: "integration:dev-alias:podman"
+  integration-cli-container-podman:
+    name: "integration:cli-container:podman"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs: changes
@@ -7600,22 +7600,22 @@ jobs:
           # crun failure is deterministic inside a given runner, so re-running
           # the same setup could never clear it.
           for runtime in crun runc; do
-            echo "::group::podman dev-alias attempt with ${runtime}"
+            echo "::group::podman cli-container attempt with ${runtime}"
             .github/scripts/podman_ci_config.sh "${runtime}"
-            if .github/scripts/dev_alias_live.sh podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
+            if .github/scripts/cli_container_live.sh podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
               echo "::endgroup::"
-              echo "dev-alias succeeded with the ${runtime} configuration"
+              echo "cli-container succeeded with the ${runtime} configuration"
               exit 0
             fi
             echo "::endgroup::"
-            echo "dev-alias failed with the ${runtime} configuration" >&2
+            echo "cli-container failed with the ${runtime} configuration" >&2
           done
 
-          echo "dev-alias failed with every OCI runtime configuration" >&2
+          echo "cli-container failed with every OCI runtime configuration" >&2
           exit 1
 
-  integration-dev-alias-finch:
-    name: "integration:dev-alias:finch"
+  integration-cli-container-finch:
+    name: "integration:cli-container:finch"
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs: changes
@@ -7692,7 +7692,7 @@ jobs:
           fi
           sudo finch info
           # The finch CLI drives containerd directly; finch-daemon, which the
-          # dev container builds through, answers on its own socket.
+          # CLI container builds through, answers on its own socket.
           for _ in $(seq 1 20); do
             sudo curl -fsS --unix-socket /run/finch.sock http://localhost/_ping >/dev/null 2>&1 && break
             sleep 3
@@ -7706,10 +7706,10 @@ jobs:
         # Linux finch talks to a root-owned daemon, so the whole script runs as
         # root. install-cli-container.sh emits a plain `finch run` (no sudo); running
         # the generated function as root is what makes it work on Linux.
-        run: sudo --preserve-env=PATH .github/scripts/dev_alias_live.sh finch --expect-socket /run/finch.sock
+        run: sudo --preserve-env=PATH .github/scripts/cli_container_live.sh finch --expect-socket /run/finch.sock
 
-  integration-dev-alias-none:
-    name: "integration:dev-alias:none"
+  integration-cli-container-none:
+    name: "integration:cli-container:none"
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     needs: changes
@@ -7725,7 +7725,7 @@ jobs:
         # Docker is preinstalled on the runner, so the script masks all three
         # runtimes with stubs that fail `<rt> info` to exercise the refusal
         # path deterministically.
-        run: .github/scripts/dev_alias_live.sh --no-runtime
+        run: .github/scripts/cli_container_live.sh --no-runtime
 
   # --------------------------------------------------------------------------
   # gate:integration-tests — the one required status check this workflow reports.
@@ -7750,13 +7750,13 @@ jobs:
       - integration-autopilot-claude-code-boot
       - integration-autopilot-codex-boot
       - integration-autopilot-opencode-boot
-      - integration-dev-alias-docker
-      - integration-dev-alias-docker-custom-socket
-      - integration-dev-alias-finch
-      - integration-dev-alias-none
-      - integration-dev-alias-podman
+      - integration-cli-container-docker
+      - integration-cli-container-docker-custom-socket
+      - integration-cli-container-finch
+      - integration-cli-container-none
+      - integration-cli-container-podman
+      - integration-docker-cli
       - integration-docker-cost-monitor
-      - integration-docker-dev-container
       - integration-docker-health-monitor
       - integration-docker-helm-installer
       - integration-docker-inference-monitor
@@ -7792,13 +7792,13 @@ jobs:
             --allow-skipped integration-autopilot-claude-code-boot=changes.code=false \
             --allow-skipped integration-autopilot-codex-boot=changes.code=false \
             --allow-skipped integration-autopilot-opencode-boot=changes.code=false \
-            --allow-skipped integration-dev-alias-docker-custom-socket=changes.code=false \
-            --allow-skipped integration-dev-alias-docker=changes.code=false \
-            --allow-skipped integration-dev-alias-finch=changes.code=false \
-            --allow-skipped integration-dev-alias-none=changes.code=false \
-            --allow-skipped integration-dev-alias-podman=changes.code=false \
+            --allow-skipped integration-cli-container-docker-custom-socket=changes.code=false \
+            --allow-skipped integration-cli-container-docker=changes.code=false \
+            --allow-skipped integration-cli-container-finch=changes.code=false \
+            --allow-skipped integration-cli-container-none=changes.code=false \
+            --allow-skipped integration-cli-container-podman=changes.code=false \
+            --allow-skipped integration-docker-cli=changes.code=false \
             --allow-skipped integration-docker-cost-monitor=changes.code=false \
-            --allow-skipped integration-docker-dev-container=changes.code=false \
             --allow-skipped integration-docker-health-monitor=changes.code=false \
             --allow-skipped integration-docker-helm-installer=changes.code=false \
             --allow-skipped integration-docker-inference-monitor=changes.code=false \

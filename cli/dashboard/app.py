@@ -1,6 +1,6 @@
 """The GCO dashboard's Streamlit entrypoint.
 
-Started by ``gco dashboard serve`` (directly, in the dev container, or as the
+Started by ``gco dashboard serve`` (directly, in the CLI container, or as the
 CMD of the dashboard image); see docs/DASHBOARD.md. This script sets up the
 page, admits the session, lays out the sidebar and hands over to the page the
 navigation picked. Each page is a two-line file under ``app_pages/`` that

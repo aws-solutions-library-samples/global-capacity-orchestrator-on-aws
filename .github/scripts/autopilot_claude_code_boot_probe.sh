@@ -123,7 +123,7 @@ if command -v claude >/dev/null; then
 fi
 
 # Facts come from the shared autopilot CI contract — the same single
-# source unit:cli:autopilot and the dev-container step assert against.
+# source unit:cli:autopilot and the CLI container step assert against.
 CONTRACT=".github/scripts/autopilot_ci_contract.py"
 CLAUDE_PIN="$(python3 "$CONTRACT" pin)"
 EXPECTED_MODEL="$(python3 "$CONTRACT" default-model)"

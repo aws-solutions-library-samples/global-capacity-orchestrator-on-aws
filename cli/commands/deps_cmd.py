@@ -29,7 +29,7 @@ Two operating modes:
 Honest side-effect warning: the full scan's Python surface runs
 ``pip install -e ".[<every extra>]"`` into the *active environment* (that
 is how it asks pip for outdated direct pins), mirroring the throwaway CI
-environment. Run it from the dev container or a dedicated venv if that
+environment. Run it from the CLI container or a dedicated venv if that
 matters to you.
 """
 

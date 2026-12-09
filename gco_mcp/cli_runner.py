@@ -40,7 +40,7 @@ def _resolve_project_root() -> Path:
        (:func:`gco.cdk_json_paths.enclosing_checkout_root`), with a stderr
        warning that names both; any other directory is used as given.
     2. The package's parent directory, when it is a checkout (has
-       ``cdk.json``) — the clone / editable-install / dev-container layout,
+       ``cdk.json``) — the clone / editable-install / CLI container layout,
        where the historical ``Path(__file__).parent.parent`` was correct.
     3. The nearest ancestor of the process working directory containing
        ``cdk.json`` — a ``uvx`` / ``uv tool install`` launched with the MCP

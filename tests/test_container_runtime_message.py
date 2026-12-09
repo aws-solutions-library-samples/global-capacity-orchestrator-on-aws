@@ -122,7 +122,7 @@ class TestInsideTheDevContainer:
     def test_no_socket_names_the_finch_route_and_the_setup_script(self) -> None:
         with patch("shutil.which", _which("docker")):
             message = container_runtime_error_message()
-        assert "No container runtime is reachable from the gco-dev container" in message
+        assert "No container runtime is reachable from the CLI container" in message
         assert "finch-daemon, which Finch runs in its VM from v1.8.0" in message
         assert "CDK_DOCKER=finch" in message
         assert "Installing on your host instead" in message
@@ -139,7 +139,7 @@ class TestInsideTheDevContainer:
         with patch("shutil.which", _which("docker")):
             message = container_runtime_error_message()
         assert (
-            f"answered on the socket the gco function mounts in the gco-dev container ({self.socket})"
+            f"answered on the socket the gco function mounts in the CLI container ({self.socket})"
             in message
         )
         assert "colima start" in message
@@ -152,7 +152,7 @@ class TestInsideTheDevContainer:
     ) -> None:
         monkeypatch.delenv("GCO_DEV_CONTAINER")
         monkeypatch.setenv("NPM_CONFIG_PREFIX", "/root/.npm-global")
-        assert "gco-dev container" in container_runtime_error_message()
+        assert "CLI container" in container_runtime_error_message()
 
     def test_no_cdk_docker_path_hint_in_the_container(self) -> None:
         """A binary path cannot reach a daemon the container has no socket for."""

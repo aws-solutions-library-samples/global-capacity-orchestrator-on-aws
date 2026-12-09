@@ -5,7 +5,7 @@
 #
 # Rootless podman on a GitHub runner has no systemd user session, so the OCI
 # runtime must be configured to avoid sd-bus calls. Two configurations work, and
-# each fails in a way the other survives — so integration:dev-alias:podman tries
+# each fails in a way the other survives — so integration:cli-container:podman tries
 # one, then the other, instead of depending on whichever runtime pairing the
 # runner image happened to ship.
 #

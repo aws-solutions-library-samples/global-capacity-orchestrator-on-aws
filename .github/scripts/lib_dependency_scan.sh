@@ -2823,7 +2823,7 @@ with open(sys.argv[1]) as f:
 # installs Helm or kubectl loads these lines into GITHUB_ENV, and
 # check_version_pins.py rejects a literal workflow copy and compares
 # Dockerfile.cli's KUBECTL_VERSION ARG, so the Lambda image, the CI installs
-# and the dev container cannot disagree about which helm/kubectl they ship.
+# and the CLI container cannot disagree about which helm/kubectl they ship.
 #
 # Empty output when the file is absent or the URLs aren't found — callers
 # treat that as "skip", matching every other extractor here.
@@ -3178,7 +3178,7 @@ for identity, expected_version in sorted(expected.items()):
 #
 # Prints ``ARGNAME|YYYY-MM-DD`` for each build-time security-refresh epoch
 # ARG in the given Dockerfile (``APT_SECURITY_EPOCH`` for the Debian service
-# images / dev image, ``DNF_SECURITY_EPOCH`` for the AL2023 helm-installer
+# images / CLI image, ``DNF_SECURITY_EPOCH`` for the AL2023 helm-installer
 # Lambda). These dates are bumped by hand to bust the CI layer cache and pull
 # freshly-published OS security patches; nothing else reminds anyone to move
 # them, so the report flags an epoch older than the freshness window. Trivy's

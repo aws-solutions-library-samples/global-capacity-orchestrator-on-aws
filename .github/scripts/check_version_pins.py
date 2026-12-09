@@ -598,7 +598,7 @@ def check_node_major(checkout: Checkout) -> list[Finding]:
     for path, document in checkout.ci_documents():
         for value in _literal_values(document, "node-version"):
             copies.append(Copy(f"{path} node-version", _major(value)))
-    return compare("Node.js major (runtime / packages / dev container)", copies, missing)
+    return compare("Node.js major (runtime / packages / CLI container)", copies, missing)
 
 
 def check_npm_version(checkout: Checkout) -> list[Finding]:
@@ -618,11 +618,11 @@ def check_npm_version(checkout: Checkout) -> list[Finding]:
         copies.append(Copy(f"{DEV_DOCKERFILE} ARG NPM_VERSION", npm))
     else:
         missing.append(f"{DEV_DOCKERFILE} ARG NPM_VERSION")
-    return compare("npm (packageManager / dev container)", copies, missing)
+    return compare("npm (packageManager / CLI container)", copies, missing)
 
 
 def check_cdk_cli(checkout: Checkout) -> list[Finding]:
-    """The AWS CDK CLI of the root tooling graph and of the dev container.
+    """The AWS CDK CLI of the root tooling graph and of the CLI container.
 
     ``Dockerfile.cli`` builds from a context that ``.dockerignore`` keeps
     ``package.json`` out of, so it carries its own ``CDK_VERSION``; both must
@@ -641,7 +641,7 @@ def check_cdk_cli(checkout: Checkout) -> list[Finding]:
         copies.append(Copy(f"{DEV_DOCKERFILE} ARG CDK_VERSION", dev))
     else:
         missing.append(f"{DEV_DOCKERFILE} ARG CDK_VERSION")
-    return compare("AWS CDK CLI (package / dev container)", copies, missing)
+    return compare("AWS CDK CLI (package / CLI container)", copies, missing)
 
 
 def check_workflow_env_pins(checkout: Checkout) -> list[Finding]:

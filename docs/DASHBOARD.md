@@ -49,9 +49,9 @@ pip install -e '.[dashboard]'   # Streamlit, Altair, pydeck and pandas
 gco dashboard serve             # Ctrl-C stops it
 ```
 
-**In the dev container.** Through the `gco` shell function that
+**In the CLI container.** Through the `gco` shell function that
 [`scripts/install-cli-container.sh`](../scripts/install-cli-container.sh) installs, the
-dev image already has the extra:
+CLI image already has the extra:
 
 ```bash
 gco dashboard start             # serves in this terminal; Ctrl-C stops it
@@ -59,7 +59,7 @@ gco dashboard start             # serves in this terminal; Ctrl-C stops it
 
 The function publishes the dashboard's port on the host's `127.0.0.1`, at
 `GCO_DASHBOARD_PORT` (default `8501`), for `gco dashboard start` and
-`gco dashboard serve` only. Each `gco` command runs in a dev container of its
+`gco dashboard serve` only. Each `gco` command runs in a CLI container of its
 own, so `status`, `open`, `stop` and `logs` there cannot see the dashboard:
 it runs in the terminal that started it.
 
@@ -142,7 +142,7 @@ be reachable from your browser and nothing else:
   browser session only when the link's `?token=` matches it, compared in
   constant time, so another local user or a web page in your browser cannot
   drive it without the link. `--no-token` turns this off; it is refused
-  whenever the server would listen beyond loopback, including in the dev
+  whenever the server would listen beyond loopback, including in the CLI
   container.
 - **Browser protections.** Streamlit's XSRF protection is on, the server
   accepts only the `localhost` and `127.0.0.1` host names (against DNS
@@ -186,7 +186,7 @@ makes.
 
 | Command | What it does |
 |---------|--------------|
-| `gco dashboard start` | Start the dashboard in its own container and open it (in the dev container: serve in the foreground) |
+| `gco dashboard start` | Start the dashboard in its own container and open it (in the CLI container: serve in the foreground) |
 | `gco dashboard serve` | Run the dashboard in this process until Ctrl-C |
 | `gco dashboard status` | Whether it runs, how, and its link (`-o json` for a document) |
 | `gco dashboard open` | Open the running dashboard in a browser |
@@ -203,7 +203,7 @@ Every option is in the [CLI reference](CLI.md#dashboard-commands).
 | "No workload Regions are configured" in the sidebar | Start the dashboard from a GCO checkout, or pass `--project-dir` |
 | `gco dashboard serve` says it needs Streamlit | `pip install -e '.[dashboard]'`, or use `gco dashboard start` |
 | No container runtime found | Install Docker, Finch or Podman, or use `gco dashboard serve` |
-| The port is in use | `--port 8502` (in the dev container, `GCO_DASHBOARD_PORT=8502`) |
+| The port is in use | `--port 8502` (in the CLI container, `GCO_DASHBOARD_PORT=8502`) |
 | The AWS bill reads $0.00 although the fleet has run for days | Cost Explorer groups the bill by the `Project` cost allocation tag, which must be activated once per payer account: `gco costs allocation activate`. Costs appear about a day after activation |
 | A page shows a sign-in hint | Your AWS session expired: sign in again (for example `aws sso login`) and press **Refresh now** |
 | The container started but does not answer | `gco dashboard logs` |

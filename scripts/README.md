@@ -34,7 +34,7 @@ Utility scripts for development, testing, and operations.
 | `generate_cluster_gateway_openapi.py` | Composes the in-cluster Gateway's OpenAPI document (`docs/openapi/cluster-gateway.json`) from the HTTPRoute manifest and the service documents: the operations the internal ALB actually delivers, tagged with their backend Service. |
 | `generate_doc_indexes.py` | Writes or checks the inventories and counts the docs would otherwise repeat by hand: the per-module test index in `tests/README.md` (from module docstrings and `tests/categories.toml`), the BATS counts in `tests/BATS/README.md`, and the MCP tool counts in the READMEs and the quick start. |
 | `generate_openapi.py` | Writes or checks the committed OpenAPI documents for all four GCO HTTP services. |
-| `install-cli-container.sh` | Builds the dev image and installs the shell function that runs `gco` through the containerized toolchain. |
+| `install-cli-container.sh` | Builds the CLI image and installs the shell function that runs `gco` through the containerized toolchain. |
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |
 | `migrate_fork.py` | Safely rewrites references owned by this repository when adopting GCO into a fork. See [`docs/FORKING.md`](../docs/FORKING.md). |
 | `setup-cluster-access.sh` | Configures kubectl access to a GCO [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster. |
@@ -79,12 +79,12 @@ source ~/.zshrc   # or ~/.bashrc — the script prints which file it updated
 ./scripts/install-cli-container.sh --no-build
 ```
 
-Builds (or refreshes) the `gco-dev` image from `Dockerfile.cli`, then makes `gco` run inside the dev container against your current directory, a GCO checkout's root — no interactive session needed, and no separate build step.
+Builds (or refreshes) the `gco-dev` image from `Dockerfile.cli`, then makes `gco` run inside the CLI container against your current directory, a GCO checkout's root — no interactive session needed, and no separate build step.
 Re-running rebuilds the image so a stale one is refreshed automatically (`--no-build` skips it).
 Auto-detects Docker, Finch, or Podman (override with `--runtime`) and writes an idempotent block to your shell profile (`--rc` to target a specific file).
 This is the onboarding path recommended in the [main README](../README.md).
 The function mounts the current directory over the checkout the image installed the CLI from, so it runs `gco` only from a checkout's root, where `cdk.json` sits beside `app.py` and the `gco/` package.
-Anywhere else the container could not import the CLI, so the function refuses on the host before starting one, for `gco --help` and `gco --version` too: below a checkout's root with `gco`'s own message, which names the root to run from, and elsewhere with `✗ <dir> is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
+Anywhere else the container could not import the CLI, so the function refuses on the host before starting one, for `gco --help` and `gco --version` too: below a checkout's root with `gco`'s own message, which names the root to run from, and elsewhere with `✗ <dir> is not a GCO checkout's root; the CLI container runs the CLI from the checkout it mounts, so run gco from a checkout's root.`
 
 The build starts by resolving the `Dockerfile.cli` base image from Docker Hub, so a transient registry timeout there would otherwise fail an otherwise-healthy build.
 It is retried three times with a 15-second backoff; tune or disable that with `GCO_DEV_IMAGE_BUILD_ATTEMPTS` (set to `1` for no retries) and `GCO_DEV_IMAGE_BUILD_RETRY_DELAY`.

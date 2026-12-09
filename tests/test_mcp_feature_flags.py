@@ -13,7 +13,7 @@ if the case-insensitive, whitespace-stripped value equals the literal
 hypothesis-generated input; example-based and umbrella-flag tests live
 in sibling test classes. TestDevContainerForwarding pins that the `gco`
 function `scripts/install-cli-container.sh` installs forwards every registered flag
-(and the umbrella) into the dev container, so an `export GCO_ENABLE_SWARM=true`
+(and the umbrella) into the CLI container, so an `export GCO_ENABLE_SWARM=true`
 on the host gates the same way inside it, and that the forwarded list stays
 sorted.
 """
@@ -29,7 +29,9 @@ from hypothesis import strategies as st
 
 from gco_mcp import feature_flags
 
-_DEV_ALIAS_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "install-cli-container.sh"
+_INSTALL_CLI_CONTAINER_SCRIPT = (
+    Path(__file__).resolve().parents[1] / "scripts" / "install-cli-container.sh"
+)
 
 
 class TestFeatureFlags:
@@ -294,7 +296,7 @@ class TestMetricReaderFlags:
 
 def _forwarded_env_vars() -> list[str]:
     """Return the names in the script's ``FORWARDED_ENV_VARS`` array, in file order."""
-    text = _DEV_ALIAS_SCRIPT.read_text(encoding="utf-8")
+    text = _INSTALL_CLI_CONTAINER_SCRIPT.read_text(encoding="utf-8")
     match = re.search(r"^FORWARDED_ENV_VARS=\(\n(.*?)^\)\n", text, re.S | re.M)
     assert match is not None, (
         "FORWARDED_ENV_VARS array not found in scripts/install-cli-container.sh"
@@ -306,7 +308,7 @@ def _forwarded_env_vars() -> list[str]:
 
 
 class TestDevContainerForwarding:
-    """The dev-container ``gco`` function forwards every feature flag.
+    """The CLI container ``gco`` function forwards every feature flag.
 
     The function ``scripts/install-cli-container.sh`` installs runs the CLI in a
     container, and a container sees only the host variables the function
@@ -323,7 +325,7 @@ class TestDevContainerForwarding:
         expected = {feature_flags.FLAG_ALL_TOOLS, *feature_flags.ALL_FLAGS}
         missing = sorted(expected - forwarded)
         assert not missing, (
-            f"feature flags missing from FORWARDED_ENV_VARS in {_DEV_ALIAS_SCRIPT.name}: {missing}"
+            f"feature flags missing from FORWARDED_ENV_VARS in {_INSTALL_CLI_CONTAINER_SCRIPT.name}: {missing}"
         )
 
     def test_forwarded_names_are_unique_and_sorted(self) -> None:
@@ -336,7 +338,7 @@ class TestDevContainerForwarding:
         forwarded = set(_forwarded_env_vars())
         for command in ("mission_cmd", "swarm_cmd"):
             source = (
-                _DEV_ALIAS_SCRIPT.parents[1] / "cli" / "commands" / f"{command}.py"
+                _INSTALL_CLI_CONTAINER_SCRIPT.parents[1] / "cli" / "commands" / f"{command}.py"
             ).read_text(encoding="utf-8")
             read = set(re.findall(r'os\.environ\.get\("(GCO_ENABLE_[A-Z_]+)"', source))
             assert read, f"{command}.py reads no GCO_ENABLE_* variable"

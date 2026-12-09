@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # install-cli-container.sh — install a `gco` shell function that runs the GCO CLI
-# inside the dev container against your current working directory.
+# inside the CLI container against your current working directory.
 #
 # Why a function instead of a bare alias? A function forwards arguments and
 # pipes correctly, attaches a TTY only when one is present (so it also works
@@ -10,7 +10,7 @@
 # not. The block is written between marker lines, so re-running this script
 # updates it in place instead of appending duplicates.
 #
-# By default it also builds (or refreshes) the dev image from Dockerfile.cli
+# By default it also builds (or refreshes) the CLI image from Dockerfile.cli
 # with the detected runtime before installing the function, so a single run
 # takes a fresh clone all the way to a working `gco`. Re-running always rebuilds
 # (cached layers make that cheap), which transparently replaces a stale local
@@ -120,7 +120,7 @@ FORWARDED_ENV_VARS=(
     K8S_API_TIMEOUT
 )
 
-# The dev image is built from Dockerfile.cli at the repository root. Resolve it
+# The CLI image is built from Dockerfile.cli at the repository root. Resolve it
 # from this script's own location so the build works from any working directory.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -157,15 +157,15 @@ require_single_line() {
 
 usage() {
     cat <<'EOF'
-install-cli-container.sh — install a `gco` shell function for the dev container.
+install-cli-container.sh — install a `gco` shell function for the CLI container.
 
 Usage: scripts/install-cli-container.sh [options]
 
   -p, --print          Print the shell function to stdout and exit (no build, no writes).
   -r, --runtime NAME   Force a runtime (docker|finch|podman) vs auto-detecting.
       --rc PATH        Target this rc file instead of the one inferred from $SHELL.
-      --image NAME     Dev image to build and run (default: gco-dev).
-      --no-build       Skip building the dev image; assume it already exists.
+      --image NAME     CLI image to build and run (default: gco-dev).
+      --no-build       Skip building the CLI image; assume it already exists.
       --aws-writable   Mount ~/.aws read-write so `aws sso login` can run in
                        the container and cache its token for the host (default:
                        read-only).
@@ -177,7 +177,7 @@ Usage: scripts/install-cli-container.sh [options]
       --uninstall      Remove the managed block from the rc file and exit.
   -h, --help           Show this help and exit.
 
-By default the script builds (or refreshes) the dev image from Dockerfile.cli
+By default the script builds (or refreshes) the CLI image from Dockerfile.cli
 with the detected runtime, then installs the `gco` function. Detection prefers
 docker, then finch, then podman (the first whose daemon answers `<rt> info`).
 GCO_CONTAINER_RUNTIME or CDK_DOCKER override detection.
@@ -186,7 +186,7 @@ Runtime socket: build-heavy commands (`gco stacks deploy-all`, `gco images
 build`) drive the runtime from inside the container through its Docker-compatible
 API socket. The script tries the runtime's usual socket paths (Docker's, the
 current Docker context's, Podman's API service, finch-daemon's in the Finch VM),
-keeps the first one a Docker CLI in the dev image can reach, and mounts it at
+keeps the first one a Docker CLI in the CLI image can reach, and mounts it at
 /var/run/docker.sock. For a daemon without BuildKit (Podman, finch-daemon) the
 function also sets DOCKER_BUILDKIT=0, and where SELinux keeps containers off the
 socket (Podman machines, Fedora) it disables label separation for the container.
@@ -298,7 +298,7 @@ resolve_runtime() {
 # A bind-mount source is a path as the runtime's daemon sees it: inside the VM
 # of Docker Desktop, Colima, OrbStack, a Podman machine or Finch, on the host
 # otherwise. So the candidates below are daemon-side paths, and each one is
-# proven by running the dev image with it mounted rather than by looking for a
+# proven by running the CLI image with it mounted rather than by looking for a
 # file on this host.
 
 # The filesystem path of a unix:// endpoint (a Docker context, DOCKER_HOST,
@@ -335,7 +335,7 @@ socket_candidates_for() {
     esac | awk 'NF && !seen[$0]++'
 }
 
-# Run inside the dev image with a candidate mounted at /var/run/docker.sock: a
+# Run inside the CLI image with a candidate mounted at /var/run/docker.sock: a
 # Docker CLI must reach a daemon there, and the daemon's /_ping headers say what
 # it is. Docker Engine answers `Server: Docker/<version>`; Podman answers
 # `Server: Libpod/<version>` and finch-daemon no Server header, and neither has
@@ -528,7 +528,7 @@ emit_block() {
     # created on Linux hosts.
     cat <<EOF
 $MARKER_BEGIN
-# Run the \`gco\` CLI inside the GCO dev container, against \$PWD.
+# Run the \`gco\` CLI inside the GCO CLI container, against \$PWD.
 # Managed by scripts/install-cli-container.sh — re-run that script to regenerate
 # after switching container runtimes or image names.
 # ~/.aws is created (empty is fine) so hosts that authenticate purely through
@@ -568,7 +568,7 @@ gco() {
                 return 1
             fi
         done
-        printf "✗ %s is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root.\n" "\$_gco_here" >&2
+        printf "✗ %s is not a GCO checkout's root; the CLI container runs the CLI from the checkout it mounts, so run gco from a checkout's root.\n" "\$_gco_here" >&2
         return 1
     fi
     for _gco_word in "\$@"; do
@@ -695,7 +695,7 @@ if [ -n "$SOCKET_OVERRIDE" ]; then
 fi
 
 if [ "$PRINT_ONLY" -eq 1 ]; then
-    # The socket check runs the dev image, so before the first build the
+    # The socket check runs the CLI image, so before the first build the
     # printed function shares no socket; the install run then finds it.
     if [ "$NO_SOCKET" -eq 0 ] && ! "$runtime" image inspect "$image_ref" >/dev/null 2>&1; then
         warn "'$image_ref' is not built yet, so no runtime socket could be checked; the printed function shares none (run without --print to build the image)"
@@ -706,7 +706,7 @@ if [ "$PRINT_ONLY" -eq 1 ]; then
     exit 0
 fi
 
-# Build (or refresh) the dev image before wiring up the function, so a single
+# Build (or refresh) the CLI image before wiring up the function, so a single
 # run takes a fresh clone all the way to a working `gco`. Always rebuilding also
 # means a stale local image is transparently replaced. Skipped with --no-build.
 if [ "$NO_BUILD" -eq 1 ]; then
@@ -722,11 +722,11 @@ block="$(emit_block "$runtime" "$(socket_args)" "$image_ref" "$(forwarded_env_ar
 rc="$(choose_rc_file)"
 install_block "$rc" "$block"
 
-log "Installed the 'gco' dev-container function."
+log "Installed the 'gco' CLI container function."
 log ""
 log "  Container runtime : $runtime"
 log "  Socket mount      : $(socket_desc)"
-log "  Dev image         : $image_ref"
+log "  CLI image         : $image_ref"
 log "  Shell profile     : $rc"
 log "  AWS credentials   : ~/.aws mounted $([ "$AWS_WRITABLE" -eq 1 ] && printf 'read-write' || printf 'read-only') + AWS_PROFILE/AWS_REGION/keys/session"
 log "                      forwarded from your shell when set"
@@ -786,7 +786,7 @@ else
         log "commands ('gco stacks deploy-all', image builds) from a host install with"
         log "Finch as the builder:"
     elif [ -n "$SOCKET_TRIED" ]; then
-        log "Note: no Docker-compatible API answered from inside the dev image at"
+        log "Note: no Docker-compatible API answered from inside the CLI image at"
         log "$SOCKET_TRIED, so the function omits the socket mount. Everyday"
         log "commands (jobs, status, costs, inference, and stacks operations that build"
         log "nothing) work as-is."

@@ -630,7 +630,7 @@ class TestClusterTunnelInteractive:
         monkeypatch.setenv("GCO_DEV_CONTAINER", "1")
         monkeypatch.setattr(cluster_cmd.socket, "gethostname", lambda: "3f2a9c1b7d4e")
         container_hint = cluster_cmd._kubectl_hint("kubectl get nodes")
-        assert "inside the gco-dev container" in container_hint
+        assert "inside the CLI container" in container_hint
         assert container_hint.endswith("    docker exec -it 3f2a9c1b7d4e kubectl get nodes")
 
     def test_public_endpoint_no_tunnel_needed(

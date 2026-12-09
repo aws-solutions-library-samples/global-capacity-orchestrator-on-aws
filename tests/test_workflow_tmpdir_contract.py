@@ -131,7 +131,7 @@ def test_the_contract_covers_the_jobs_it_is_written_for() -> None:
         "unit-tests.yml:unit-pytest-core",
         "integration-tests.yml:integration-kind-cluster-e2e",
         "integration-tests.yml:integration-kind-examples-smoke",
-        "integration-tests.yml:integration-docker-dev-container",
+        "integration-tests.yml:integration-docker-cli",
     ):
         assert required in covered, required
     assert len(covered) >= 80, len(covered)
@@ -149,7 +149,7 @@ def test_non_ubuntu_jobs_are_left_alone() -> None:
         and _runner_labels(job)
         and not any(label.startswith("ubuntu-") for label in _runner_labels(job))
     ]
-    assert others, "expected at least one non-Ubuntu job (the dev-alias matrix)"
+    assert others, "expected at least one non-Ubuntu job (the cli-container matrix)"
     for name, job_id in others:
         document = yaml.safe_load((WORKFLOW_DIR / name).read_text(encoding="utf-8"))
         steps = document["jobs"][job_id].get("steps") or []

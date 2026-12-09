@@ -2,9 +2,9 @@
 
 Get Global Capacity Orchestrator (GCO) running in under 60 minutes.
 
-> **🐳 Use the dev container.**
+> **🐳 Use the CLI container.**
 > GCO pins exact versions of a lot of Python packages so CI is reproducible, which makes installing on top of an existing Python environment a frequent source of `ResolutionImpossible` errors.
-> The recommended path — and the one this guide follows — is the dev container: [`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds it and installs a `gco` shell function, so every command below runs inside the container without a hand-written `docker run …`.
+> The recommended path — and the one this guide follows — is the CLI container: [`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds it and installs a `gco` shell function, so every command below runs inside the container without a hand-written `docker run …`.
 > Host installs are an advanced path for contributors who develop on their host; see [Installing on your host instead](#installing-on-your-host-instead-advanced).
 >
 > **🤖 Or let an agent drive:** once `gco` is installed (Step 1), `gco autopilot` starts [Claude Code](https://code.claude.com/docs/en/overview), `gco autopilot --engine codex` starts [OpenAI Codex](https://developers.openai.com/codex/cli),
@@ -17,7 +17,7 @@ Get Global Capacity Orchestrator (GCO) running in under 60 minutes.
 ## Table of Contents
 
 - [Prerequisites Check](#prerequisites-check)
-- [Step 1: Clone and Build the Dev Container](#step-1-clone-and-build-the-dev-container)
+- [Step 1: Clone and Build the CLI Container](#step-1-clone-and-build-the-cli-container)
 - [Step 2: Run the GCO CLI](#step-2-run-the-gco-cli)
 - [First Success Milestone](#first-success-milestone)
 - [Step 3: Bootstrap CDK](#step-3-bootstrap-cdk-optional)
@@ -56,7 +56,7 @@ has a policy for a narrower identity.
 
 Everything else — Python 3.14, Node.js 26, CDK, kubectl, the AWS CLI, Docker CLI + Buildx and every GCO Python dependency — ships inside the container at the exact versions CI uses.
 
-## Step 1: Clone and Build the Dev Container
+## Step 1: Clone and Build the CLI Container
 
 Clone the repository, then run the setup script.
 It detects your container runtime (Docker, Finch or Podman), builds the `gco-dev` image from `Dockerfile.cli` (cached on later runs; about two minutes the first time), wires the runtime's socket through, and installs a `gco` shell *function* into your shell profile:
@@ -77,13 +77,13 @@ Re-run the script whenever you switch runtimes; `--print` previews the function,
 
 > **Security note:** the function shares your container runtime's Docker-compatible API socket with the container so `cdk deploy` can build Lambda assets and mirror images through your host daemon.
 > That is host-socket pass-through, not Docker-in-Docker: anyone with access to the container has root-equivalent access to that daemon, so only use this on trusted hosts.
-> The script finds the socket by running the dev image with each likely path mounted: `/var/run/docker.sock` (Docker Desktop, Colima, OrbStack and Linux Docker), the socket of `DOCKER_HOST` or the current Docker context (rootless Docker), the API service `podman info` reports, and finch-daemon's socket in Finch's VM (Finch v1.8.0 and later).
+> The script finds the socket by running the CLI image with each likely path mounted: `/var/run/docker.sock` (Docker Desktop, Colima, OrbStack and Linux Docker), the socket of `DOCKER_HOST` or the current Docker context (rootless Docker), the API service `podman info` reports, and finch-daemon's socket in Finch's VM (Finch v1.8.0 and later).
 > For Podman and finch-daemon, which have no BuildKit API, the function also sets `DOCKER_BUILDKIT=0`, and where SELinux keeps containers off the socket (Podman machines, Fedora) it disables label separation for the container.
 > `--socket PATH` names the socket yourself, and `--no-socket` shares none.
 
 ## Step 2: Run the GCO CLI
 
-Every `gco` command now runs inside the dev container against your checkout:
+Every `gco` command now runs inside the CLI container against your checkout:
 
 ```bash
 gco --version
@@ -147,7 +147,7 @@ pip install -e ".[dev]"
 gco --version
 ```
 
-If pip fails with `ResolutionImpossible` or similar resolver errors, start from a fresh venv or switch to the dev container — please don't try to relax the pins on your end.
+If pip fails with `ResolutionImpossible` or similar resolver errors, start from a fresh venv or switch to the CLI container — please don't try to relax the pins on your end.
 
 </details>
 
@@ -193,7 +193,7 @@ gco stacks bootstrap -r us-east-1
 > **First Deploy Milestone — this step provisions billable AWS resources.**
 > Unlike the [First Success Milestone](#first-success-milestone), deploying infrastructure creates AWS resources (EKS, VPC, load balancer, API Gateway, Lambda, and more) that incur charges until you [clean up](#clean-up).
 
-Run this from your shell — the `gco` function from [Step 1](#step-1-clone-and-build-the-dev-container) executes it inside the dev container (or run it from an interactive container shell, see [Step 2](#step-2-run-the-gco-cli)):
+Run this from your shell — the `gco` function from [Step 1](#step-1-clone-and-build-the-cli-container) executes it inside the CLI container (or run it from an interactive container shell, see [Step 2](#step-2-run-the-gco-cli)):
 
 ```bash
 # Start Finch VM (if using Finch on the host — Docker Desktop & Colima need no equivalent)
@@ -204,7 +204,7 @@ gco stacks deploy-all -y
 ```
 
 > **Did the setup script say `Socket mount : none`?**
-> The dev container builds the deployment's images through the runtime socket the `gco` function shares, so fix what the script's note names and re-run `./scripts/install-cli-container.sh`: start Docker or Podman's API service (on Linux, `systemctl --user enable --now podman.socket`), upgrade Finch to v1.8.0 or later, or pass `--socket PATH`.
+> The CLI container builds the deployment's images through the runtime socket the `gco` function shares, so fix what the script's note names and re-run `./scripts/install-cli-container.sh`: start Docker or Podman's API service (on Linux, `systemctl --user enable --now podman.socket`), upgrade Finch to v1.8.0 or later, or pass `--socket PATH`.
 > Or run this step from a [host install](#installing-on-your-host-instead-advanced) as `CDK_DOCKER=<runtime> gco stacks deploy-all -y`.
 > The same applies to `gco stacks deploy`, `gco upgrade` and `gco images build|push`.
 
@@ -345,7 +345,7 @@ See [docs/INFERENCE.md](docs/INFERENCE.md) for the full inference guide includin
 GCO includes an MCP server with 155 tools by default (up to 216 with all flags enabled) spanning the CLI and project-aware resources.
 The recommended install needs no clone: the one-click buttons in the [README](README.md#install-the-mcp-server) add it to Kiro, Grok Build or VS Code pinned to the latest release, and [`gco_mcp/README.md`](gco_mcp/README.md#install-with-uv-recommended) has the equivalent `uvx` command for any other client.
 
-To run it from this checkout instead — when developing GCO, or for the clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`) and the stack lifecycle tools — the dev container already has the `[mcp]` extras installed, so all you need is the client-side config.
+To run it from this checkout instead — when developing GCO, or for the clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`) and the stack lifecycle tools — the CLI container already has the `[mcp]` extras installed, so all you need is the client-side config.
 The most portable form passes an absolute path in `args` (works in Grok Build, Kiro, Claude Desktop, etc.):
 
 ```jsonc
@@ -363,7 +363,7 @@ The most portable form passes an absolute path in `args` (works in Grok Build, K
 Replace `<ABSOLUTE_REPO_PATH>` with the absolute path to your local GCO clone — the `global-capacity-orchestrator-on-aws` directory created by `git clone` — so `args` resolves to that clone's `gco_mcp/run_mcp.py`.
 Save the snippet in your MCP client's own config file; its location varies by client (Grok Build uses `~/.cursor/mcp.json`, the path it kept from its days as Cursor), so see [`gco_mcp/README.md`](gco_mcp/README.md) for each client's path, including a `cwd`-shorthand variant for Kiro.
 
-After saving, reload the `gco` server in your MCP client's settings UI so the tool descriptors get picked up. If you're running outside the dev container, install the MCP extras into your venv first:
+After saving, reload the `gco` server in your MCP client's settings UI so the tool descriptors get picked up. If you're running outside the CLI container, install the MCP extras into your venv first:
 
 ```bash
 pip install -e ".[mcp]"
@@ -376,7 +376,7 @@ pip install -e ".[mcp]"
 GCO pins exact versions of many Python packages (CDK, AWS SDKs, FastAPI, mypy, Ruff, etc.) so CI is reproducible.
 Installing on top of an existing Python environment frequently triggers resolver errors.
 
-**Fix:** use the [dev container](#step-1-clone-and-build-the-dev-container) — it ships every dep at the correct version and has no overlap with your host Python.
+**Fix:** use the [CLI container](#step-1-clone-and-build-the-cli-container) — it ships every dep at the correct version and has no overlap with your host Python.
 If you must install on the host, start from a brand-new virtual environment or use `pipx install -e .` (which gives the CLI its own isolated env).
 
 ### CDK CLI version mismatch

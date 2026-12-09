@@ -788,7 +788,7 @@ DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
             "session resume",
             "skills",
             "plugins",
-            "dev container",
+            "CLI container",
             "front door",
         ],
         "related": ["CLI", "CONCEPTS"],
@@ -1627,7 +1627,7 @@ DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
         "related": ["RUNBOOKS", "CLI"],
     },
     "UPGRADING": {
-        "summary": "Upgrading a deployment with gco upgrade — checks out the latest release tag (preserving cdk.json), refreshes the local install and dev image, scales the workload tier to zero and redeploys; what is destroyed, what to stage first in each Region's persistent bucket or the cluster-shared bucket, and how to restore it.",
+        "summary": "Upgrading a deployment with gco upgrade — checks out the latest release tag (preserving cdk.json), refreshes the local install and CLI image, scales the workload tier to zero and redeploys; what is destroyed, what to stage first in each Region's persistent bucket or the cluster-shared bucket, and how to restore it.",
         "topics": [
             "deployment",
             "customization",

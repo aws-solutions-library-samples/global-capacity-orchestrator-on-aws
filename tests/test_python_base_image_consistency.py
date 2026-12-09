@@ -2,7 +2,7 @@
 root images (`Dockerfile.cli` and `Dockerfile.dashboard`), all found through
 the image discovery in `gco/service_images.py`.
 
-The platform's service containers and the root images (the dev image and the
+The platform's service containers and the root images (the CLI image and the
 dashboard image) all build from a single pinned
 ``python:<major>.<minor>.<patch>-slim`` tag. This guard fails if any of them
 drifts to a different patch — or to a rolling tag like ``3.14`` or
