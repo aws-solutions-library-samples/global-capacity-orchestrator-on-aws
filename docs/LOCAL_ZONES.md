@@ -132,6 +132,8 @@ gco jobs submit-sqs train.yaml -r us-west-2 --allow-local-zones  # the Region fi
 
 - **`--local-zone <zone>`** pins every pod to the zone: it adds the `topology.kubernetes.io/zone: <zone>` node selector and a toleration for that zone's taint.
   The zone's name gives the Region, so `--region` can be left out, and a different `--region` is refused.
+  So is a zone that `cdk.json` `local_zones` does not deploy (not listed, or the block disabled), because no node could ever run the pods: a zone that [`remove`](#remove-a-zone) took out, for example.
+  Outside a checkout there is no `cdk.json` to check, and the zone is not checked.
 - **`--allow-local-zones`** lets the pods overflow into the Region's Local Zones: it tolerates every zone's taint and adds a preferred node affinity for nodes without the `gco.aws/local-zone` label.
   The scheduler places a pod on a Region node when one has room, and Karpenter treats the preference as required until no Region NodePool can launch a node for the pod (for example, every instance type it allows is out of capacity), and only then launches one in a Local Zone.
 

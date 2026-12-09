@@ -407,6 +407,41 @@ def get_local_zones_config() -> dict[str, Any]:
     return {**config, "regional": regional}
 
 
+def local_zone_configuration_problem(zone: str) -> str | None:
+    """Why cdk.json deploys no NodePools in ``zone``, or ``None`` when it deploys the zone.
+
+    ``--local-zone`` pins every pod to the zone, so a zone the deployment has
+    no NodePools in, such as one ``gco stacks local-zones remove`` took out,
+    would leave the pods Pending for good. Also ``None`` outside any checkout,
+    where there is no cdk.json to check the zone against.
+    """
+    if _find_cdk_json() is None:
+        return None
+    from gco.local_zones import LocalZonesConfigError, local_zones_for_region, parent_region
+
+    region = parent_region(zone)
+    if region is None:
+        return f"{zone!r} is not a Local Zone name such as us-west-2-lax-1a"
+    try:
+        config = get_local_zones_config()
+    except LocalZonesConfigError as exc:
+        return f"cdk.json local_zones is invalid: {exc}"
+    deployed = [entry["zone"] for entry in local_zones_for_region(config, region)]
+    if zone in deployed:
+        return None
+    if not config["enabled"]:
+        state = "is disabled"
+    elif deployed:
+        state = f"lists only {', '.join(deployed)} in {region}"
+    else:
+        state = f"lists no zone in {region}"
+    return (
+        f"{zone} is not one of this deployment's Local Zones (cdk.json local_zones "
+        f"{state}), so no node could run a pod pinned there. Add it with "
+        f"'gco stacks local-zones add {zone}' and deploy, or submit without --local-zone"
+    )
+
+
 def update_local_zones_config(enabled: bool, zones: list[dict[str, str]]) -> None:
     """Write the ``local_zones`` block, after validating it against cdk.json's Regions."""
     import json
