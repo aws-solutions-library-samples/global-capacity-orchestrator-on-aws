@@ -48,7 +48,8 @@ local_zone_option = click.option(
         "Run every pod in this AWS Local Zone of the target Region, such as "
         "us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone "
         "node selector and the gco.aws/local-zone toleration. The zone names its "
-        "Region, so --region may be left out. See docs/LOCAL_ZONES.md"
+        "Region, so --region may be left out. A zone cdk.json local_zones does not "
+        "deploy is refused. See docs/LOCAL_ZONES.md"
     ),
 )
 allow_local_zones_option = click.option(
@@ -63,11 +64,23 @@ allow_local_zones_option = click.option(
 
 
 def resolve_local_zone_region(local_zone: str | None, region: str | None) -> str | None:
-    """``region``, or the Region a ``--local-zone`` belongs to; refuses a mismatch."""
+    """``region``, or the Region a ``--local-zone`` belongs to; refuses a mismatch.
+
+    Also refuses a zone cdk.json does not deploy
+    (:func:`cli.stacks.local_zone_configuration_problem`), whose pods would
+    never get a node.
+    """
     try:
-        return local_zone_submit_region(local_zone, region)
+        resolved = local_zone_submit_region(local_zone, region)
     except ValueError as exc:
         raise click.BadParameter(str(exc), param_hint="--local-zone") from exc
+    if local_zone:
+        from ..stacks import local_zone_configuration_problem
+
+        problem = local_zone_configuration_problem(local_zone)
+        if problem:
+            raise click.BadParameter(problem, param_hint="--local-zone")
+    return resolved
 
 
 def _parse_labels(raw_labels: tuple[str, ...]) -> dict[str, str]:

@@ -80,6 +80,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [CLI exit codes, output and prompts](#cli-exit-codes-output-and-prompts)
   - [`gco` runs from the checkout's root](#gco-runs-from-the-checkouts-root)
   - [The CLI container's Dockerfile, its script and `dockerfiles/` are renamed](#the-cli-containers-dockerfile-its-script-and-dockerfiles-are-renamed)
+  - [Submitting to a Local Zone the deployment does not have is refused](#submitting-to-a-local-zone-the-deployment-does-not-have-is-refused)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2455,6 +2456,15 @@ Since v9.8.0.
 - **`dockerfiles/` is now `service_images/`.**
   The paths are part of each service image's asset hash, so the next deploy rebuilds the six service images and the Helm installer image once and rolls them out, with the same contents.
   The MCP resource `infra://gco/dockerfiles/{filename}` keeps its URI and reads from `service_images/`; `source://gco/config/Dockerfile.dev` is now `source://gco/config/Dockerfile.cli`.
+
+### Submitting to a Local Zone the deployment does not have is refused
+
+Since the release after v9.8.1.
+
+From a checkout, `--local-zone` on `gco jobs submit`, `submit-direct`, `submit-sqs` and `gco queue submit`, and the MCP submit tools' `local_zone`, now refuse a zone that `cdk.json` `local_zones` does not deploy, before anything is sent, with exit status 2.
+Up to v9.8.1 such a submission was accepted and its pods stayed Pending (`didn't match Pod's node affinity/selector`), because the cluster has no NodePool in the zone, for example after `gco stacks local-zones remove` and a deploy.
+Add the zone with `gco stacks local-zones add <zone>` and deploy, or submit without `--local-zone`.
+Outside a checkout there is no `cdk.json` to check, and the zone is not checked.
 
 ### `gco stacks synth --no-quiet`
 

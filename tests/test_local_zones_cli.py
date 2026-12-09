@@ -2,8 +2,8 @@
 
 ``--local-zone`` and ``--allow-local-zones`` on ``gco jobs submit``,
 ``submit-direct``, ``submit-sqs``, ``submit-queue`` and ``gco queue submit``
-(the Region a zone names, the refusals, the placed manifest each transport
-sends, the policy pre-check), the MCP submit tools' ``local_zone`` and
+(the Region a zone names, the refusals, among them a zone cdk.json does not
+deploy, the placed manifest each transport sends, the policy pre-check), the MCP submit tools' ``local_zone`` and
 ``allow_local_zones``, the cdk.json helpers ``gco stacks local-zones`` writes
 through, Local Zone reservations in ``gco nodepools create-odcr`` and
 ``create-capacity-block``, and ``gco inference deploy --allow-local-zones``
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -49,6 +50,16 @@ def _invoke(*argv: str) -> Any:
     return CliRunner().invoke(cli, list(argv))
 
 
+@pytest.fixture
+def zone_deployed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """cdk.json deploys ``ZONE``, as ``--local-zone ZONE`` requires from a checkout."""
+    root = tmp_path_factory.mktemp("checkout")
+    path = _cdk_json(root, {"enabled": True, "zones": [{"zone": ZONE, "cidr": "10.0.240.0/20"}]})
+    with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=path):
+        yield
+
+
+@pytest.mark.usefixtures("zone_deployed")
 class TestSubmitOptions:
     @pytest.mark.parametrize(
         ("command", "method", "region_kwarg"),
@@ -131,6 +142,7 @@ class TestSubmitOptions:
         assert judged["nodeSelector"] == {ZONE_LABEL: ZONE}
 
 
+@pytest.mark.usefixtures("zone_deployed")
 class TestQueueSubmit:
     @staticmethod
     def _submit(tmp_path: Path, *options: str) -> tuple[Any, MagicMock]:
@@ -163,6 +175,84 @@ class TestQueueSubmit:
         assert result.exit_code == 1
         assert "use one of them" in result.output
         call_api.assert_not_called()
+
+
+#: Every submit command with ``--local-zone``, as argv after the manifest.
+_ZONE_SUBMITS = [
+    ("jobs", "submit"),
+    ("jobs", "submit-direct", "-r", "us-west-2"),
+    ("jobs", "submit-sqs"),
+    ("queue", "submit"),
+]
+
+
+class TestTheZoneMustBeDeployed:
+    """From a checkout, ``--local-zone`` names a zone cdk.json deploys, or nothing is sent."""
+
+    @staticmethod
+    def _submit(tmp_path: Path, block: Any, command: tuple[str, ...]) -> tuple[Any, list[Any]]:
+        path = _cdk_json(tmp_path, block)
+        group, name, *extra = command
+        with (
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=path),
+            patch("cli.commands.jobs_cmd.get_job_manager") as get_manager,
+            patch("cli.aws_client.get_aws_client") as get_client,
+        ):
+            result = _invoke(group, name, _write(tmp_path, _job()), "--local-zone", ZONE, *extra)
+        return result, [*get_manager.return_value.mock_calls, *get_client.return_value.mock_calls]
+
+    @pytest.mark.parametrize("command", _ZONE_SUBMITS, ids=lambda command: " ".join(command[:2]))
+    @pytest.mark.parametrize(
+        ("block", "state"),
+        [
+            (None, "is disabled"),
+            ({"enabled": False, "zones": [{"zone": ZONE, "cidr": "10.0.240.0/20"}]}, "is disabled"),
+            ({"enabled": True, "zones": []}, "lists no zone in us-west-2"),
+            (
+                {"enabled": True, "zones": [{"zone": "us-west-2-lax-1b", "cidr": "10.0.240.0/20"}]},
+                "lists only us-west-2-lax-1b in us-west-2",
+            ),
+        ],
+        ids=["no-block", "disabled", "removed", "another-zone"],
+    )
+    def test_a_zone_cdk_json_does_not_deploy_is_refused(
+        self, tmp_path: Path, block: Any, state: str, command: tuple[str, ...]
+    ) -> None:
+        result, calls = self._submit(tmp_path, block, command)
+        assert result.exit_code == 2, result.output
+        assert (
+            f"{ZONE} is not one of this deployment's Local Zones (cdk.json local_zones {state})"
+            in result.output
+        )
+        assert f"gco stacks local-zones add {ZONE}" in result.output
+        assert calls == []
+
+    def test_an_invalid_block_is_refused_with_its_error(self, tmp_path: Path) -> None:
+        result, calls = self._submit(tmp_path, {"enabled": "yes"}, ("jobs", "submit-sqs"))
+        assert result.exit_code == 2, result.output
+        assert "cdk.json local_zones is invalid: local_zones.enabled must be true or false" in (
+            result.output
+        )
+        assert calls == []
+
+    def test_outside_a_checkout_the_zone_is_not_checked(self, tmp_path: Path) -> None:
+        with (
+            patch("cli.stacks.feature_toggles._find_cdk_json", return_value=None),
+            patch("cli.commands.jobs_cmd.get_job_manager") as get_manager,
+        ):
+            get_manager.return_value.submit_job_sqs.return_value = {}
+            result = _invoke("jobs", "submit-sqs", _write(tmp_path, _job()), "--local-zone", ZONE)
+        assert result.exit_code == 0, result.output
+        assert get_manager.return_value.submit_job_sqs.call_args.kwargs["local_zone"] == ZONE
+
+    def test_a_name_that_is_no_local_zone_is_explained(self, tmp_path: Path) -> None:
+        from cli.stacks import local_zone_configuration_problem
+
+        with patch("cli.stacks.feature_toggles._find_cdk_json", return_value=_cdk_json(tmp_path)):
+            assert local_zone_configuration_problem("us-west-2a") == (
+                "'us-west-2a' is not a Local Zone name such as us-west-2-lax-1a"
+            )
+            assert local_zone_configuration_problem(ZONE) is not None
 
 
 class TestJobManagerPlacement:
