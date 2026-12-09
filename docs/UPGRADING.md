@@ -2469,7 +2469,7 @@ Outside a checkout there is no `cdk.json` to check, and the zone is not checked.
 
 ### The MCP server role reads quotas
 
-Since the release after v9.8.2.
+Since v9.9.0.
 
 The new `quotas_list`, `quotas_search` and `quotas_history` MCP tools read Service Quotas, the EC2 vCPU usage CloudWatch records and Bedrock's model names, and `McpServerRole` now grants those reads.
 A server with `GCO_MCP_ROLE_ARN` set gets `AccessDenied` from them until `gco stacks deploy-all` or `gco upgrade` updates the regional stacks.
