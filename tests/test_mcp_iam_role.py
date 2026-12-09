@@ -29,6 +29,7 @@ documents the boundary.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import subprocess
@@ -271,6 +272,14 @@ class TestMcpServerRole:
                 ),
             ),
             (
+                frozenset({"bedrock:GetFoundationModel"}),
+                (arn("bedrock", "*", "foundation-model/*", ""),),
+            ),
+            (
+                frozenset({"servicequotas:GetServiceQuota"}),
+                (arn("servicequotas", "*", "ec2/*"),),
+            ),
+            (
                 frozenset({"cognito-idp:DescribeUserPool"}),
                 (arn("cognito-idp", "*", "userpool/*"),),
             ),
@@ -430,6 +439,55 @@ class TestMcpRolePermissionsModule:
         assert operations == ["ListServiceQuotas", "ListAWSDefaultServiceQuotas"]
         for operation in operations:
             assert f"servicequotas:{operation}" in UNSCOPED_READ_ACTIONS, operation
+
+    def test_the_quota_tools_calls_are_granted_on_their_resources(self, runner, monkeypatch):
+        """Every AWS call behind ``quotas_list``, ``quotas_search`` and ``quotas_history`` is granted.
+
+        The tools run ``gco quotas list``, ``search`` and ``history``, driven
+        here against an in-memory AWS that records each call. ``GetServiceQuota``
+        is authorized on the quota's ARN (EC2's, read by code) and
+        ``GetFoundationModel`` on the model's; the listings, AWS's defaults, the
+        request history and CloudWatch have no resource type.
+        """
+        from cli.commands import quotas_cmd
+        from cli.main import cli
+        from cli.quotas import QuotaService
+        from tests._quotas_fakes import FakeQuotaAws, add_bedrock_quotas, add_instance_quotas
+
+        aws = FakeQuotaAws()
+        add_instance_quotas(aws, "us-east-1")
+        add_bedrock_quotas(aws, "us-east-1")
+        monkeypatch.setattr(quotas_cmd, "_quota_service", lambda: QuotaService(aws.factory))
+        monkeypatch.setattr(quotas_cmd, "_load_cdk_json", lambda: {"regional": ["us-east-1"]})
+        monkeypatch.setenv("GCO_DEFAULT_REGION", "us-east-1")
+        for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "GCO_MISSION_BEDROCK_REGION"):
+            monkeypatch.delenv(name, raising=False)
+        for argv in (["list"], ["search", "bedrock", "kimi"], ["history", "--open"]):
+            result = runner.invoke(cli, ["--output", "json", "quotas", *argv])
+            assert result.exit_code == 0, result.output
+
+        def grants(statement: Any, action: str, resource: str) -> bool:
+            return action in statement.actions and any(
+                pattern == "*" or (resource != "*" and fnmatch.fnmatchcase(resource, pattern))
+                for pattern in statement.resources
+            )
+
+        statements = mcp_server_role_statements(self.SCOPE)
+        for call in aws.calls:
+            resource = call.resource(account=self.SCOPE.account)
+            assert any(grants(s, call.action, resource) for s in statements), (
+                call.action,
+                resource,
+            )
+        assert {call.operation for call in aws.calls} == {
+            "GetServiceQuota",
+            "GetAWSDefaultServiceQuota",
+            "ListServiceQuotas",
+            "ListAWSDefaultServiceQuotas",
+            "ListRequestedServiceQuotaChangeHistory",
+            "GetMetricData",
+            "GetFoundationModel",
+        }
 
     def test_images_orphans_endpoint_reads_are_granted(self, monkeypatch):
         """Every DynamoDB call ``images_orphans`` makes for the endpoint records is granted.

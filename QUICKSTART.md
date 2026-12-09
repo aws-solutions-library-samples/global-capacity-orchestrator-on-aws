@@ -342,7 +342,7 @@ See [docs/INFERENCE.md](docs/INFERENCE.md) for the full inference guide includin
 
 ### MCP Server (for Grok Build / Kiro / LLM integration)
 
-GCO includes an MCP server with 155 tools by default (up to 216 with all flags enabled) spanning the CLI and project-aware resources.
+GCO includes an MCP server with 158 tools by default (up to 220 with all flags enabled) spanning the CLI and project-aware resources.
 The recommended install needs no clone: the one-click buttons in the [README](README.md#install-the-mcp-server) add it to Kiro, Grok Build or VS Code pinned to the latest release, and [`gco_mcp/README.md`](gco_mcp/README.md#install-with-uv-recommended) has the equivalent `uvx` command for any other client.
 
 To run it from this checkout instead — when developing GCO, or for the clone-only resources (`docs://`, `source://`, `k8s://`, `infra://`) and the stack lifecycle tools — the CLI container already has the `[mcp]` extras installed, so all you need is the client-side config.

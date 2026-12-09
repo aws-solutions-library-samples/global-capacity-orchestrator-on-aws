@@ -30,6 +30,7 @@ def register_all_tools() -> None:
         monitoring,
         nodepools,
         queue,
+        quotas,
         semantic_progress,
         slurm,
         stacks,

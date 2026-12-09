@@ -10,9 +10,10 @@ roles), pass a role, or write a stack, an image, a model, a bucket object or
 an inference endpoint record.
 
 The gated families (deploy, destroy, build, push, upload, delete, capacity
-purchase, cdk.json edits, Mission, Swarm) and the default tools listed in
-:data:`DEFAULT_TOOLS_OUTSIDE_ROLE` need the operator's own credentials (unset
-``GCO_MCP_ROLE_ARN``) or a role the operator extends. gco_mcp/README.md
+purchase, quota increase requests, cdk.json edits, Mission, Swarm) and the
+default tools listed in :data:`DEFAULT_TOOLS_OUTSIDE_ROLE` need the
+operator's own credentials (unset ``GCO_MCP_ROLE_ARN``) or a role the
+operator extends. gco_mcp/README.md
 documents the boundary; ``tests/test_mcp_iam_role.py`` keeps this module, the
 regional stack and that document in step.
 
@@ -112,15 +113,21 @@ UNSCOPED_READ_ACTIONS: tuple[str, ...] = (
     "sagemaker:ListClusters",
     "sagemaker:ListTrainingPlans",
     "sagemaker:SearchTrainingPlanOfferings",
+    # Also quotas_list (a Bedrock model's quota is found by name) and
+    # quotas_search.
     "servicequotas:ListServiceQuotas",
     "servicequotas:ListAWSDefaultServiceQuotas",
+    # quotas_list (AWS's default values, open increase requests),
+    # quotas_history.
+    "servicequotas:GetAWSDefaultServiceQuota",
+    "servicequotas:ListRequestedServiceQuotaChangeHistory",
     # cost_summary, cost_by_region, cost_trend, cost_forecast,
     # cost_allocation_status, fleet_status.
     "ce:GetCostAndUsage",
     "ce:GetCostForecast",
     "ce:ListCostAllocationTags",
     "ce:ListCostAllocationTagBackfillHistory",
-    # metrics_cloudwatch_get, capacity_status.
+    # metrics_cloudwatch_get, capacity_status, quotas_list (EC2 vCPU usage).
     "cloudwatch:GetMetricData",
     "cloudwatch:GetMetricStatistics",
     "cloudwatch:ListMetrics",
@@ -287,6 +294,17 @@ def mcp_server_role_statements(scope: McpRoleScope) -> list[iam.PolicyStatement]
                 _arn(scope, "bedrock", "*", "foundation-model/*", account=False),
                 _arn(scope, "bedrock", "*", "inference-profile/*"),
             ],
+        ),
+        # quotas_list names each model's tokens-per-minute quota from the
+        # model's provider and name.
+        iam.PolicyStatement(
+            actions=["bedrock:GetFoundationModel"],
+            resources=[_arn(scope, "bedrock", "*", "foundation-model/*", account=False)],
+        ),
+        # quotas_list reads the EC2 instance quotas GCO's NodePools use.
+        iam.PolicyStatement(
+            actions=["servicequotas:GetServiceQuota"],
+            resources=[_arn(scope, "servicequotas", "*", "ec2/*")],
         ),
         iam.PolicyStatement(
             actions=["cognito-idp:DescribeUserPool"],

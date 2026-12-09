@@ -13,8 +13,8 @@ MCP tool definitions — one file per domain. Each module registers tools agains
 
 Counts are tools registered per module; tools gated behind a feature flag only
 appear when that flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set. At
-default registration the server exposes 155 tools; with every flag enabled the
-ceiling is 216. See [Feature Flags](../README.md#feature-flags) for the
+default registration the server exposes 158 tools; with every flag enabled the
+ceiling is 220. See [Feature Flags](../README.md#feature-flags) for the
 flag-to-tool mapping. These numbers, the Tools column below and the counts the
 top-level README, the quick start and the server README quote are written by
 `python scripts/generate_doc_indexes.py --write mcp-counts`; the rest of the
@@ -42,6 +42,7 @@ table is hand-written.
 | `monitoring.py` | 6 | `monitoring_status`, `monitoring_users_list`, `enable_monitoring`, `disable_monitoring`, `monitoring_user_add`, `monitoring_user_remove` (gated) |
 | `nodepools.py` | 5 | `nodepools_list`, `nodepools_describe`, `nodepools_create_odcr`, `nodepools_create_capacity_block`, `delete_nodepool` (gated) |
 | `queue.py` | 5 | `queue_list`, `queue_get`, `queue_stats`, `queue_submit`, `cancel_queue_job` (gated) |
+| `quotas.py` | 4 | `quotas_list`, `quotas_search`, `quotas_history` (Service Quotas reads), `request_quota_increase` (gated by `GCO_ENABLE_QUOTA_REQUESTS`) |
 | `semantic_progress.py` | 1 | `metrics_semantic_progress` (gated by `GCO_ENABLE_SEMANTIC_PROGRESS`, default-off) — `safe` LLM-as-judge progress score |
 | `slurm.py` | 9 | `slurm_backends`, `slurm_status`, `slurm_partitions`, `slurm_nodes`, `slurm_queue`, `slurm_job`, `slurm_accounting`, `slurm_submit`, `slurm_cancel` (gated) |
 | `stacks.py` | 36 | `list_stacks`, `stack_status`, `setup_cluster_access`, `fsx_status`, `stack_diff`, `stack_outputs`, `stack_synth`, `addons_status`, `valkey_status`, `aurora_status`, `eks_capabilities_status`, `hyperpod_status`, `hyperpod_preflight`, `enable_fsx`, `disable_fsx`, `enable_valkey`, `disable_valkey`, `enable_aurora`, `disable_aurora`, `addons_install` (gated), `deploy_stack` (gated), `deploy_all` (gated), `bootstrap_cdk` (gated), `destroy_stack` (gated), `destroy_all` (gated), `list_deployment_regions` (gated), `add_deployment_region` (gated), `remove_deployment_region` (gated), `set_deployment_region` (gated), `set_eks_endpoint_access` (gated), `set_mission_default_model` (gated), `set_capacity_advisor_default_model` (gated), `set_claude_code_default_model` (gated), `set_codex_default_model` (gated), `set_codex_reasoning_effort` (gated), `set_opencode_default_model` (gated) |
@@ -300,6 +301,15 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `queue_list` | `gco queue list` — list one page of jobs in the global queue. |
 | `queue_stats` | `gco queue stats` — show aggregate stats for the global queue. |
 | `queue_submit` | `gco queue submit` — submit a job manifest to the global queue. |
+
+### `quotas.py`
+
+| Tool | Description |
+|------|-------------|
+| `quotas_history` | `gco quotas history` — show the account's quota increase requests and what AWS decided. |
+| `quotas_list` | `gco quotas list` — show the EC2 vCPU quotas GCO's NodePools use and the Bedrock tokens-per-minute quotas of the models its features call, with any open increase request. |
+| `quotas_search` | `gco quotas search` — find a service's quotas by name, with their codes and values. |
+| `request_quota_increase` | `gco quotas request` — ask AWS to raise an EC2 or Bedrock quota in one or more Regions (gated by `GCO_ENABLE_QUOTA_REQUESTS`). |
 
 ### `semantic_progress.py`
 

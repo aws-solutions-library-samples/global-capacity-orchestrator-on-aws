@@ -26,6 +26,7 @@ from .models_cmd import models
 from .monitoring_cmd import monitoring
 from .nodepools_cmd import nodepools
 from .queue_cmd import queue
+from .quotas_cmd import quotas
 from .release_cmd import release
 from .slurm_cmd import slurm
 from .stacks_cmd import stacks
@@ -60,6 +61,7 @@ __all__ = [
     "monitoring",
     "nodepools",
     "queue",
+    "quotas",
     "release",
     "slurm",
     "stacks",

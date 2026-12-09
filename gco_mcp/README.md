@@ -25,6 +25,7 @@ This lets you manage your multi-region [EKS](https://docs.aws.amazon.com/eks/lat
   - [Job Management](#job-management)
   - [Queue Management](#queue-management)
   - [Capacity](#capacity)
+  - [Service Quotas](#service-quotas)
   - [Inference Endpoints](#inference-endpoints)
   - [Cost Tracking](#cost-tracking)
   - [Infrastructure](#infrastructure)
@@ -74,7 +75,7 @@ This lets you manage your multi-region [EKS](https://docs.aws.amazon.com/eks/lat
 
 ## Overview
 
-The MCP server exposes 155 tools by default (up to 216 with all flags enabled) across the full lifecycle of accelerated-workload management:
+The MCP server exposes 158 tools by default (up to 220 with all flags enabled) across the full lifecycle of accelerated-workload management:
 
 - Submit and monitor jobs across regions
 - Deploy and manage inference endpoints with canary deployments
@@ -565,6 +566,7 @@ Each flag is opt-in, defaults off, and is read fresh from the environment at ser
 | `GCO_ENABLE_LOCAL_STORAGE_SYNC` | `false` | `sync_storage_bucket` | Reads from or writes to the MCP host and can upload objects to S3. A large or unintended sync can consume local disk or [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) storage and network capacity, so the operator must opt in and confine local paths with `GCO_STORAGE_LOCAL_ROOT`. |
 | `GCO_ENABLE_SEMANTIC_PROGRESS` | `false` | `metrics_semantic_progress` | Invokes an LLM-as-judge progress scorer, which can incur model-call cost and sends the supplied scoring inputs to the configured model. |
 | `GCO_ENABLE_RUNAI_CAPACITY` | `false` | `runai_capacity` | Read-only, but calls a non-AWS service (an NVIDIA Run:ai control plane) with the client secret from the MCP host's environment (`GCO_RUNAI_URL`, `GCO_RUNAI_CLIENT_ID`, `GCO_RUNAI_CLIENT_SECRET`, optional `GCO_RUNAI_CA_FILE`). The tool takes no URL or credential argument, so a prompt cannot redirect the secret. See [`docs/RUNAI.md`](../docs/RUNAI.md). |
+| `GCO_ENABLE_QUOTA_REQUESTS` | `false` | `request_quota_increase` | Asks AWS to raise a [Service Quotas](https://docs.aws.amazon.com/servicequotas/latest/userguide/intro.html) quota (an EC2 vCPU quota, a Bedrock model's tokens per minute, or any quota by code) in one or more Regions. Nothing is charged, but the increase applies to the whole account, AWS may open a Support case for it, and an approved increase cannot be lowered through Service Quotas. The tool sends without a prompt, so run it with `dry_run=True` first. The reads (`quotas_list`, `quotas_search`, `quotas_history`) need no flag. |
 | `GCO_ENABLE_CONFIG_MANAGEMENT` | `false` | `list_deployment_regions`, `add_deployment_region`, `remove_deployment_region`, `set_deployment_region`, `set_eks_endpoint_access`, `set_mission_default_model`, `set_capacity_advisor_default_model`, `set_claude_code_default_model`, `set_codex_default_model`, `set_codex_reasoning_effort`, `set_opencode_default_model` | Edits the deployment configuration (`cdk.json`) on the MCP host through the managed-config engine — validated against the same rules CDK synth enforces, atomic, idempotent, and audited. Config-only (deploying is separately gated), but still a local-file mutation an agent could chain into a topology change, so the operator must opt in. Installed (`uvx`/`pip`) servers see a read-only packaged `cdk.json` and refuse with guidance; run from a checkout to use these tools. |
 
 ### Enabling a Flag
@@ -689,13 +691,14 @@ The role grants what the tools registered without a `GCO_ENABLE_*` flag call, de
 | S3 `ListBucket` | The model bucket | `list_models` |
 | CloudWatch metric reads, Logs Insights `StartQuery` on `/aws/containerinsights/<project>-*/application` and `GetQueryResults` | Metrics have no resource-level permissions | `metrics_cloudwatch_get`, `capacity_status`, the `get_job_logs` fallback |
 | EC2 capacity and zone describes, Spot placement scores, Pricing, SageMaker training plans and HyperPod clusters, PCS clusters, Service Quotas listings (applied and default quotas), Bedrock `InvokeModel` | Resource-level wherever the API has it | The capacity tools, `recommend_region`, `hyperpod_status`, `hyperpod_preflight`, `ai_recommend`, `capacity_predict`, the zone lookups behind `stack_synth` and `list_stacks` |
+| Service Quotas `GetServiceQuota`, `GetAWSDefaultServiceQuota`, `ListServiceQuotas`, `ListAWSDefaultServiceQuotas` and `ListRequestedServiceQuotaChangeHistory`; Bedrock `GetFoundationModel` | `GetServiceQuota` on EC2's quotas only, `GetFoundationModel` on foundation models; the rest have no resource-level permissions | `quotas_list`, `quotas_search`, `quotas_history` |
 | Cost Explorer reads | No resource-level permissions | `cost_summary`, `cost_by_region`, `cost_trend`, `cost_forecast`, `cost_allocation_status`, `fleet_status` |
 | ECR reads | `<project>/*` repositories; the repository and registry listings are account-wide | `images_list`, `images_tags`, `images_describe`, `images_orphans`, `images_mirror_plan`, `images_mirror_status`, `images_replication_get`, `images_replication_status`, `images_lifecycle_get` |
 | EFS and FSx describes, DynamoDB `Query` on `<project>-capacity-history`, Cognito user pool metadata | Describes and listings; no Cognito users | `list_file_systems`, `files_get`, `files_access_points`, `capacity_history_*`, `analytics_status`, `analytics_doctor` |
 | DynamoDB `Scan` and `GetItem` | `<project>-inference-endpoints` in the global Region | `images_orphans` (the images every inference endpoint names), `list_inference_endpoints` and `fleet_status` (`Scan`); `inference_status`, `mooncake_topology_status`, `invoke_inference`, `chat_inference`, `inference_health`, `list_endpoint_models` and the `gco://inference/{endpoint_name}` resource (`GetItem`) |
 
 No statement lets the role assume or pass a role, so it cannot use the CDK bootstrap roles that deploy, destroy and bootstrap need, and it writes no stack, image, model, bucket object or inference endpoint record.
-Every gated tool that deploys, destroys, builds, pushes, uploads, deletes or buys capacity, and these default tools, need your own credentials (unset `GCO_MCP_ROLE_ARN`) or a role you extend with the permission:
+Every gated tool that deploys, destroys, builds, pushes, uploads, deletes, buys capacity or requests a quota increase, and these default tools, need your own credentials (unset `GCO_MCP_ROLE_ARN`) or a role you extend with the permission:
 
 - `setup_cluster_access`: creates an EKS access entry for the caller with cluster-admin (AmazonEKSClusterAdminPolicy); the role has its own read-only entry.
 - `monitoring_users_list`: reads the Grafana admin Secret and port-forwards to Grafana.
@@ -846,6 +849,15 @@ Each table lists the `Risk Tier` and `Gated By` columns alongside the descriptio
 | `create_reservation` | Create a new On-Demand Capacity Reservation (supports dry-run) | cost-incurring | `GCO_ENABLE_CAPACITY_PURCHASE` |
 | `runai_capacity` | Read GPU capacity from an NVIDIA Run:ai control plane: per node pool total/allocated/free GPUs, whole-GPU upper bound, GPU models with their EC2 families, project quota headroom; rows are `submit_compatible: false` and outside the Region ranking | safe | `GCO_ENABLE_RUNAI_CAPACITY` |
 | `cancel_reservation` | Cancel an ODCR, releasing its reserved capacity (supports dry-run) | destructive | `GCO_ENABLE_DESTRUCTIVE_OPERATIONS` |
+
+### Service Quotas
+
+| Tool | Description | Risk Tier | Gated By |
+|------|-------------|-----------|----------|
+| `quotas_list` | Show the EC2 On-Demand and Spot vCPU quotas GCO's NodePools use (by alias: `p`, `g-spot`, `trn`, ...) and the Bedrock tokens-per-minute quota of each model GCO's features call, in the Region each feature calls it from, with AWS's default and any open increase request | safe | — |
+| `quotas_search` | Find any service's quotas by name, with their codes, values and AWS defaults | safe | — |
+| `quotas_history` | Show the account's quota increase requests and what AWS decided, newest first | safe | — |
+| `request_quota_increase` | Ask AWS to raise an EC2 or Bedrock quota, named by alias, instance type, model id or quota code, in one or more Regions (supports dry-run) | low-risk | `GCO_ENABLE_QUOTA_REQUESTS` |
 
 ### Inference Endpoints
 
