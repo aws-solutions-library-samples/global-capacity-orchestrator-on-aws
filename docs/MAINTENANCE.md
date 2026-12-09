@@ -1091,7 +1091,7 @@ EKS upgrade.
 ### Upgrading a running deployment
 
 `gco stacks deploy-all` updates the stacks a checkout describes, but it does not
-move the checkout, refresh the installed CLI or the dev image, or recreate the
+move the checkout, refresh the installed CLI or the CLI image, or recreate the
 regional stacks — and some release changes to the workload tier cannot be
 applied in place. `gco upgrade` does all of that in one pass: it checks out the
 latest release tag (preserving `cdk.json`), refreshes the local install, scales
@@ -1305,7 +1305,7 @@ order:
    carries a full reading order for users and operators).
 2. **How it is built** — [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) and
    [`docs/CONCEPTS.md`](CONCEPTS.md), backed by the generated `diagrams/`.
-3. **How to work on it** — [`CONTRIBUTING.md`](../CONTRIBUTING.md). The dev
+3. **How to work on it** — [`CONTRIBUTING.md`](../CONTRIBUTING.md). The CLI
    container is the supported environment; it matches CI bit-for-bit and avoids
    dependency-resolution pain.
 

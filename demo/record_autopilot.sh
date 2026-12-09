@@ -27,7 +27,7 @@
 # Prerequisites:
 #   - asciinema: brew install asciinema  (or pip install asciinema)
 #   - agg:       brew install agg        (or cargo install agg)
-#   - python3 with the repo's dependencies importable (dev container, or
+#   - python3 with the repo's dependencies importable (CLI container, or
 #     an environment where `python3 -m cli.main --help` works)
 #
 # Usage:
@@ -135,7 +135,7 @@ if (cd "$REPO_ROOT" && python3 -m cli.main --version &>/dev/null); then
     preflight_pass "GCO CLI importable (python3 -m cli.main)"
 else
     preflight_fail "GCO CLI not importable from this python3" \
-        "Run inside the dev container, or install the repo's deps (pip install -e .)"
+        "Run inside the CLI container, or install the repo's deps (pip install -e .)"
 fi
 
 if [ -f "${SCRIPT_DIR}/lib_demo.sh" ] && [ -f "${REPO_ROOT}/cdk.json" ]; then

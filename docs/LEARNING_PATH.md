@@ -51,7 +51,7 @@ The platform cost does not stop between levels. If you pause for a day or more, 
 ### Set up the CLI
 
 You need Git and a container runtime ([Docker](https://docs.docker.com/reference/), [Finch](https://runfinch.com/) or [Podman](https://podman.io/docs)).
-The setup script builds the dev container, which has every tool GCO needs at pinned versions, and adds a `gco` shell function that runs each command inside it:
+The setup script builds the CLI container, which has every tool GCO needs at pinned versions, and adds a `gco` shell function that runs each command inside it:
 
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
@@ -171,7 +171,7 @@ aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA 
 gco stacks deploy-all -y
 ```
 
-The dev container builds the deployment's images through your container runtime's socket, which the setup script found and shared.
+The CLI container builds the deployment's images through your container runtime's socket, which the setup script found and shared.
 If its summary said `Socket mount : none`, the [Quick Start](../QUICKSTART.md#step-4-deploy-infrastructure) says what to do instead.
 
 With the `cdk.json` in the repository, this deploys GCO's global control plane in `us-east-2` (the global API, the job queue and template tables, monitoring) and one workload Region, `us-east-1`, with a VPC, an EKS Auto Mode cluster, an internal load balancer and the GCO services.
@@ -418,7 +418,7 @@ The same API is open to you:
 ### Contributor: change GCO itself
 
 - **Rules of the road.**
-  [Project Tenets](../TENETS.md) rank the trade-offs, and [Contributing](../CONTRIBUTING.md) covers the dev container, the checks to run before a pull request, and the CI pipeline.
+  [Project Tenets](../TENETS.md) rank the trade-offs, and [Contributing](../CONTRIBUTING.md) covers the CLI container, the checks to run before a pull request, and the CI pipeline.
 - **Why things are the way they are.** The [Architecture Decision Records](adr/README.md) record the larger decisions and their alternatives.
 - **How changes are proven.**
   `gco examples validate --static-only` is the minimum check for any change under `examples/`.

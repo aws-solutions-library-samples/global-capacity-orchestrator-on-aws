@@ -82,8 +82,8 @@ MANIFEST_NAMES = frozenset(
     }
 )
 
-#: Trees copied into an image: the service and dev images copy gco/ (and the
-#: dev and dashboard images cli/, the dev image gco_mcp/ for its editable
+#: Trees copied into an image: the service and CLI images copy gco/ (and the
+#: CLI and dashboard images cli/, the CLI image gco_mcp/ for its editable
 #: install), and the two container Lambdas copy their own directories.
 #: tests/test_classify_changes.py holds this list to every COPY source and
 #: .dockerignore entry the image builds use.

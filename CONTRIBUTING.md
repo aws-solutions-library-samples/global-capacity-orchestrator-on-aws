@@ -6,7 +6,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
 
 - [Development Setup](#development-setup)
   - [Prerequisites](#prerequisites)
-  - [Using the Dev Container (Recommended)](#using-the-dev-container-recommended)
+  - [Using the CLI Container (Recommended)](#using-the-cli-container-recommended)
   - [Local Development Environment (Advanced)](#local-development-environment-advanced)
 - [Development Workflow](#development-workflow)
   - [Dependency Management](#dependency-management)
@@ -39,7 +39,7 @@ Thank you for contributing to Global Capacity Orchestrator (GCO)! This guide wil
 
 ### Prerequisites
 
-**Recommended path — the dev container only needs:**
+**Recommended path — the CLI container only needs:**
 
 - AWS account with appropriate permissions
 - Docker (or Finch / Colima) and Git
@@ -53,16 +53,16 @@ The container itself ships Python 3.14, Node.js 26, CDK, kubectl, AWS CLI, and e
 - kubectl
 - A clean virtualenv (or pipx) for the GCO Python deps — see the warning under [Local Development Environment (Advanced)](#local-development-environment-advanced).
 
-> **Strong recommendation:** use the dev container.
+> **Strong recommendation:** use the CLI container.
 > GCO pins many exact package versions (FastAPI, mypy, Ruff, AWS SDKs, CDK, etc.) so CI is reproducible.
 > Installing those on top of an existing Python environment frequently triggers `ResolutionImpossible` / resolver errors.
-> The dev container sidesteps this entirely and matches CI bit-for-bit.
+> The CLI container sidesteps this entirely and matches CI bit-for-bit.
 
-### Using the Dev Container (Recommended)
+### Using the CLI Container (Recommended)
 
-The dev container includes all dependencies pre-installed (Python 3.14, Node.js 26, CDK, kubectl, AWS CLI).
+The CLI container includes all dependencies pre-installed (Python 3.14, Node.js 26, CDK, kubectl, AWS CLI).
 This avoids "works on my machine" issues and is the supported path for everything from running tests to deploying stacks.
-[`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-dev-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
+[`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds the image and installs a `gco` shell function that runs the CLI inside it against your checkout — the [Quick Start](QUICKSTART.md#step-1-clone-and-build-the-cli-container) walks through it, including the host-socket pass-through that `gco stacks deploy-all` needs and the Colima/Finch socket notes:
 
 ```bash
 ./scripts/install-cli-container.sh   # builds gco-dev from Dockerfile.cli + installs the `gco` shell function
@@ -101,7 +101,7 @@ docker run -it --rm \
 ### Local Development Environment (Advanced)
 
 Use this path only if you specifically want to develop on your host (e.g., editor integrations like the Pyright/mypy LSP).
-It is not the supported path for one-off deploys or running tests — those should go through the dev container above.
+It is not the supported path for one-off deploys or running tests — those should go through the CLI container above.
 
 ```bash
 # Clone repository
@@ -118,7 +118,7 @@ pip install -e ".[dev]"
 ```
 
 If `pip install` fails with `ResolutionImpossible` or "the conflict is caused by..." messages, your venv is not actually clean (or you're on a Python version older than 3.14).
-Recreate the venv from scratch or switch to the dev container — please don't loosen the pins in `pyproject.toml` or `requirements-lock.txt` to make local install work, since CI will reject the lockfile drift.
+Recreate the venv from scratch or switch to the CLI container — please don't loosen the pins in `pyproject.toml` or `requirements-lock.txt` to make local install work, since CI will reject the lockfile drift.
 
 ## Development Workflow
 
@@ -219,7 +219,7 @@ produces a deterministic, Linux-targeted lockfile that matches CI, avoids
 host-specific path leakage, and doesn't require `pip-tools` on your machine.
 
 ```bash
-# Build the dev image once (cached between runs, ~2 minutes the first time)
+# Build the CLI image once (cached between runs, ~2 minutes the first time)
 docker build -f Dockerfile.cli -t gco-dev .
 
 # Regenerate the lockfile and strip the project self-reference
@@ -682,8 +682,8 @@ are the same surfaces invoked by `unit:pytest:core`, `lint:ruff:python`,
 `lint:mypy:strict`, `lint:pins:consistency`, and the explicit accelerator
 validation steps described under [CI/CD Pipeline](#cicd-pipeline).
 
-Run them from your dev-container shell (the recommended path — see
-[Using the Dev Container (Recommended)](#using-the-dev-container-recommended)):
+Run them from your CLI container shell (the recommended path — see
+[Using the CLI Container (Recommended)](#using-the-cli-container-recommended)):
 
 ```bash
 ruff format --check .   # CI lints the whole checkout, not a directory list
@@ -956,7 +956,7 @@ commit image copies.
 To preview changes locally with live reload:
 
 ```bash
-pip install -e ".[docs]"                 # once, in your venv (or use the dev container)
+pip install -e ".[docs]"                 # once, in your venv (or use the CLI container)
 python scripts/build_wiki.py serve       # stage + strict build + live server on :8000
 python scripts/build_wiki.py build       # just the CI-equivalent strict build into site/
 ```
@@ -965,7 +965,7 @@ python scripts/build_wiki.py build       # just the CI-equivalent strict build i
 exact build the `lint:zensical:strict` PR gate and the Pages deploy run — so a
 broken link or a nav entry without a file fails locally before CI sees it, then
 re-stages whenever a page, screenshot or spec sheet changes while the server
-runs. From the dev container, forward the port yourself
+runs. From the CLI container, forward the port yourself
 (`docker run -p 8000:8000 ... python scripts/build_wiki.py serve`); the `gco`
 shell function does not forward ports. The locally served coverage-report paths
 (`/python-coverage/`, `/bash-coverage/`, `/nodejs-coverage/`) 404 by design —

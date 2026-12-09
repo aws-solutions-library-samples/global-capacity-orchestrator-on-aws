@@ -818,7 +818,7 @@ jobs:
           gco autopilot --engine opencode --dry-run
           gco -o json autopilot --engine opencode --dry-run > /tmp/opencode-plan.json
           # Assertions live in the shared engine-aware CI contract — the same
-          # checks the dev-container step and boot probes consume.
+          # checks the CLI container step and boot probes consume.
           python3 .github/scripts/autopilot_ci_contract.py \
             verify-plan /tmp/autopilot-plan.json --claude-binary absent
           python3 .github/scripts/autopilot_ci_contract.py \

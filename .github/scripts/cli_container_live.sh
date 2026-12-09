@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# dev_alias_live.sh — LIVE proof that scripts/install-cli-container.sh generates a
+# cli_container_live.sh — LIVE proof that scripts/install-cli-container.sh generates a
 # working `gco` shell function against a real container runtime, using the real
 # gco-dev image.
 #
@@ -24,7 +24,7 @@
 #                                      which is where CDK pushes images from.
 #   * --no-socket                    — a function installed without the socket
 #                                      finds no runtime, and the CLI says how
-#                                      the dev container gets one.
+#                                      the CLI container gets one.
 #
 # Dockerfile.cli installs the CLI editable (`pip install -e .`) at /workspace,
 # so the generated function must be run from the project directory: it mounts
@@ -32,9 +32,9 @@
 # the repo root and drop the DAG fixture into a throwaway subdirectory of it.
 #
 # Modes:
-#   dev_alias_live.sh <docker|finch|podman> [--skip-build] [--image NAME]
+#   cli_container_live.sh <docker|finch|podman> [--skip-build] [--image NAME]
 #                     [--expect-socket PATH]
-#   dev_alias_live.sh --no-runtime
+#   cli_container_live.sh --no-runtime
 #
 # --expect-socket PATH additionally requires the function to share exactly
 # that socket, so a CI job pins which candidate socket discovery chose.
@@ -45,10 +45,10 @@
 set -euo pipefail
 
 # The checkout to prove: normally the one this script lives in. The BATS suite
-# points GCO_DEV_ALIAS_LIVE_REPO_ROOT at a disposable fixture (carrying the
+# points GCO_CLI_CONTAINER_LIVE_REPO_ROOT at a disposable fixture (carrying the
 # setup script and answering runtimes on PATH) so the tracked script runs in
 # place without writing its DAG fixture into a real checkout.
-REPO_ROOT="$(cd "${GCO_DEV_ALIAS_LIVE_REPO_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd)"
+REPO_ROOT="$(cd "${GCO_CLI_CONTAINER_LIVE_REPO_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}" && pwd)"
 SETUP="$REPO_ROOT/scripts/install-cli-container.sh"
 
 RUNTIME=""
@@ -70,7 +70,7 @@ while [ "$#" -gt 0 ]; do
         --expect-socket=*) EXPECT_SOCKET="${1#*=}"; shift ;;
         docker|finch|podman) RUNTIME="$1"; shift ;;
         -h|--help) grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "usage: dev_alias_live.sh <docker|finch|podman> [--skip-build] [--image NAME] [--expect-socket PATH] | --no-runtime (got: $1)" ;;
+        *) die "usage: cli_container_live.sh <docker|finch|podman> [--skip-build] [--image NAME] [--expect-socket PATH] | --no-runtime (got: $1)" ;;
     esac
 done
 
@@ -128,7 +128,7 @@ command -v "$RUNTIME" >/dev/null 2>&1 || die "$RUNTIME is not on PATH"
 "$RUNTIME" --version || true
 
 # ---------------------------------------------------------------------------
-# Setup GCO: install-cli-container.sh builds the dev image and installs the function.
+# Setup GCO: install-cli-container.sh builds the CLI image and installs the function.
 # ---------------------------------------------------------------------------
 # Building the image is the setup script's own job, so the normal path lets it
 # do exactly that: this is the end-to-end proof that `install-cli-container.sh` builds
@@ -169,19 +169,19 @@ fi
 grep -q '>>> gco >>>' "$rc" || die "setup script did not write a gco function block"
 
 # ---------------------------------------------------------------------------
-# Workspace fixture. The dev image's editable install needs the repo at
+# Workspace fixture. The CLI image's editable install needs the repo at
 # /workspace, so we run from the repo root (the function mounts $PWD) and drop
 # the DAG fixture into a throwaway subdir of it. The DAG references its manifest
 # by a path relative to cwd; DagDefinition.validate() checks both the DAG and
 # the manifest exist, so a successful validate proves the bind mount surfaced
 # the files and that cwd is /workspace.
 # ---------------------------------------------------------------------------
-FIXTURE_REL=".gco_dev_alias_live.$$"
+FIXTURE_REL=".gco_cli_container_live.$$"
 FIXTURE_DIR="$REPO_ROOT/$FIXTURE_REL"
 mkdir -p "$FIXTURE_DIR"
-printf '# placeholder job manifest for the dev-alias live proof\n' >"$FIXTURE_DIR/probe-job.yaml"
+printf '# placeholder job manifest for the cli-container live proof\n' >"$FIXTURE_DIR/probe-job.yaml"
 cat >"$FIXTURE_DIR/ci-dag.yaml" <<YAML
-name: dev-alias-live-probe
+name: cli-container-live-probe
 steps:
   - name: probe
     manifest: $FIXTURE_REL/probe-job.yaml
@@ -222,7 +222,7 @@ printf '%s\n' "$out" | grep -qi 'is valid' \
 
 # ---------------------------------------------------------------------------
 # Proof 3: the function shares a runtime socket that the container can build
-# through. install-cli-container.sh found the socket by probing from inside the dev
+# through. install-cli-container.sh found the socket by probing from inside the CLI
 # image. Here the CLI's own runtime detection must find a daemon in a container
 # started exactly as the function starts it, and an image built there must land
 # in the runtime's own store. gco_dev_run is the generated function with the
@@ -253,7 +253,7 @@ detect_py='from cli._container_runtime import container_runtime_error_message as
 if ! detected="$(in_container "$run_fn" python -c "$detect_py" 2>"$WORK/detect.err")"; then
     sed 's/^/  | /' "$WORK/detect.err"
     printf '%s\n' "$detected" | sed 's/^/  | /'
-    die "the CLI's runtime detection could not run in the dev container"
+    die "the CLI's runtime detection could not run in the CLI container"
 fi
 printf '  detect_container_runtime() in the container -> %s\n' "$(printf '%s\n' "$detected" | head -1)"
 [ "$(printf '%s\n' "$detected" | head -1)" = "docker" ] \
@@ -262,7 +262,7 @@ base_image="$(sed -n 's/^FROM \([^ ]*\).*/\1/p' "$REPO_ROOT/Dockerfile.cli" | he
 [ -n "$base_image" ] || die "no FROM line in $REPO_ROOT/Dockerfile.cli to build the proof image on"
 printf 'FROM %s\nRUN --mount=type=cache,target=/var/cache/gco-proof echo cached > /var/cache/gco-proof/marker && cat /var/cache/gco-proof/marker\nCOPY probe-job.yaml /probe-job.yaml\n' \
     "$base_image" >"$FIXTURE_DIR/Dockerfile.build-proof"
-BUILD_TAG="gco-dev-alias-live-build:$$"
+BUILD_TAG="gco-cli-container-live-build:$$"
 built=0
 retry_delay=15
 for attempt in 1 2 3; do
@@ -286,9 +286,9 @@ printf '  %s image inspect %s -> present in the runtime store\n' "$RUNTIME" "$BU
 
 # ---------------------------------------------------------------------------
 # Proof 4: a function installed with --no-socket shares none, the CLI in its
-# container finds no runtime, and it says how the dev container gets one.
+# container finds no runtime, and it says how the CLI container gets one.
 # ---------------------------------------------------------------------------
-note "prove --no-socket shares no socket and the CLI explains the dev container's options"
+note "prove --no-socket shares no socket and the CLI explains the CLI container's options"
 rc_no_socket="$WORK/rc-no-socket"
 "$SETUP" --runtime "$RUNTIME" --image "$IMAGE" --no-build --no-socket --rc "$rc_no_socket" >/dev/null \
     || die "install-cli-container.sh --no-socket failed to install the gco function for $RUNTIME"
@@ -300,12 +300,12 @@ command_runner "$rc_no_socket" "$run_fn_no_socket"
 if ! detected="$(in_container "$run_fn_no_socket" python -c "$detect_py" 2>"$WORK/detect.err")"; then
     sed 's/^/  | /' "$WORK/detect.err"
     printf '%s\n' "$detected" | sed 's/^/  | /'
-    die "the CLI's runtime detection could not run in the --no-socket dev container"
+    die "the CLI's runtime detection could not run in the --no-socket CLI container"
 fi
 printf '%s\n' "$detected" | sed 's/^/  | /'
 [ "$(printf '%s\n' "$detected" | head -1)" = "None" ] \
     || die "the CLI found a container runtime although the function shares no socket"
-printf '%s\n' "$detected" | grep -q 'No container runtime is reachable from the gco-dev container' \
-    || die "expected the dev container's 'no runtime' advice from the CLI"
+printf '%s\n' "$detected" | grep -q 'No container runtime is reachable from the CLI container' \
+    || die "expected the CLI container's 'no runtime' advice from the CLI"
 
 note "ALL CHECKS PASSED for $RUNTIME"

@@ -158,7 +158,7 @@ To learn GCO one idea at a time instead, follow the [Learning Path](docs/LEARNIN
   The commands that call the GCO API also need an IAM policy that allows `execute-api:Invoke` on it; administrator credentials have it ([Regional API Mode](docs/CLI.md#regional-api-mode))
 - Git and a container runtime: [Docker](https://docs.docker.com/reference/), [Finch](https://runfinch.com/) or [Podman](https://podman.io/docs) ([Colima](https://github.com/abiosoft/colima) also works)
 
-The dev container brings everything else — Python 3.14, Node.js 26, CDK, [kubectl](https://kubernetes.io/docs/reference/kubectl/), the [AWS CLI](https://aws.amazon.com/cli/) with the Session Manager plugin, and Docker CLI + [Buildx](https://github.com/docker/buildx) — at pinned versions.
+The CLI container brings everything else — Python 3.14, Node.js 26, CDK, [kubectl](https://kubernetes.io/docs/reference/kubectl/), the [AWS CLI](https://aws.amazon.com/cli/) with the Session Manager plugin, and Docker CLI + [Buildx](https://github.com/docker/buildx) — at pinned versions.
 A host install is possible but advanced; see *More ways to run GCO* below.
 
 ### Deploy
@@ -166,7 +166,7 @@ A host install is possible but advanced; see *More ways to run GCO* below.
 ```bash
 git clone https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git
 cd global-capacity-orchestrator-on-aws
-./scripts/install-cli-container.sh   # builds the dev container and installs the `gco` shell function
+./scripts/install-cli-container.sh   # builds the CLI container and installs the `gco` shell function
 source ~/.zshrc                      # or ~/.bashrc — the script prints which file it updated
 gco stacks deploy-all -y             # stands up every Region in cdk.json; billing starts here
 ```
@@ -212,12 +212,12 @@ Teardown is not an account-wide emptiness guarantee: retained ECR repositories, 
 See [`gco stacks destroy-all`](docs/CLI.md#gco-stacks-destroy-all) for the exact cleanup scope.
 
 <details>
-<summary><b>More ways to run GCO</b>: the dev container in depth, an interactive shell, or a host install</summary>
+<summary><b>More ways to run GCO</b>: the CLI container in depth, an interactive shell, or a host install</summary>
 
-**The dev container.**
+**The CLI container.**
 GCO pins exact versions of a lot of Python packages ([CDK](https://docs.aws.amazon.com/cdk/v2/guide/work-with-cdk-python.html), [AWS SDKs](https://pypi.org/project/boto3/), [FastAPI](https://fastapi.tiangolo.com/), [mypy](https://mypy-lang.org/), [Ruff](https://docs.astral.sh/ruff/), etc.),
 and installing them on top of an existing Python environment is the most common source of "it doesn't install" reports.
-The dev container ships a fully resolved environment so you skip the whole problem, and [`scripts/install-cli-container.sh`](./scripts/install-cli-container.sh) means you never hand-write a `docker run …` or live inside an interactive container shell:
+The CLI container ships a fully resolved environment so you skip the whole problem, and [`scripts/install-cli-container.sh`](./scripts/install-cli-container.sh) means you never hand-write a `docker run …` or live inside an interactive container shell:
 
 ```bash
 ./scripts/install-cli-container.sh   # builds gco-dev from Dockerfile.cli + installs the `gco` shell function
@@ -234,7 +234,7 @@ The function shares your container runtime's Docker-compatible socket with every
 when the [Volcano](https://volcano.sh/) image mirror is enabled in [cdk.json](./cdk.json) — mirrors third-party images from Docker Hub into your [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) before the Helm install runs.
 The same socket backs `gco images build` / `push`.
 This is host-socket pass-through, not Docker-in-Docker: anyone with access to the container has root-equivalent access to the host Docker daemon, so keep the container on a trusted host.
-The setup script finds that socket for Docker (including rootless Docker and Docker contexts), Podman and Finch by running the dev image with each likely path mounted, and prints which one it shares; `--socket PATH` names it yourself and `--no-socket` shares none.
+The setup script finds that socket for Docker (including rootless Docker and Docker contexts), Podman and Finch by running the CLI image with each likely path mounted, and prints which one it shares; `--socket PATH` names it yourself and `--no-socket` shares none.
 For Podman and Finch's finch-daemon, which have no BuildKit API, the function also sets `DOCKER_BUILDKIT=0`.
 
 **An interactive container shell.**
@@ -264,7 +264,7 @@ A host install additionally needs:
 - Python 3.14+ and Node.js 26 (use `.nvmrc`)
 - npm 12.2.3 and the repository's locked tooling graph: run `npm ci --ignore-scripts --no-audit --no-fund` at the repository root; `gco` prefers its local `node_modules/.bin/cdk` over a global CLI
 - A **clean** Python virtual environment or pipx — GCO pins exact versions of many packages, so installing into an existing environment commonly fails with dependency-resolver errors.
-  If you hit `ResolutionImpossible`, switch to the dev container instead of debugging your local environment.
+  If you hit `ResolutionImpossible`, switch to the CLI container instead of debugging your local environment.
 
 </details>
 
@@ -962,7 +962,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing, the GitHub Actions CI/CD layout, the release process, and dependency scanning schedules.
-The whole test-suite runs from the same dev container [`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds:
+The whole test-suite runs from the same CLI container [`scripts/install-cli-container.sh`](scripts/install-cli-container.sh) builds:
 
 ```bash
 docker run --rm -v $(pwd):/workspace -w /workspace gco-dev pytest tests/ -v

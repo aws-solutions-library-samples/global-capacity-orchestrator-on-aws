@@ -128,7 +128,7 @@ if command -v codex >/dev/null; then
 fi
 
 # Facts come from the shared autopilot CI contract — the same single source
-# unit:cli:autopilot, the dev-container step, and the Claude probe assert
+# unit:cli:autopilot, the CLI container step, and the Claude probe assert
 # against.
 CONTRACT=".github/scripts/autopilot_ci_contract.py"
 CODEX_PIN="$(python3 "$CONTRACT" pin --engine codex)"

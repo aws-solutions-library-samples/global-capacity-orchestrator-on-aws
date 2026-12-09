@@ -6,7 +6,7 @@ runs it in this process. Inside the ``gco-dev`` container both serve it in
 the foreground, on the port the ``gco`` shell function publishes. Both
 print a link carrying a fresh access token. ``open``, ``status``, ``logs``
 and ``stop`` find the running dashboard through ``~/.gco/dashboard.json``;
-in the dev container, where they cannot reach a dashboard another
+in the CLI container, where they cannot reach a dashboard another
 container serves, they say where it runs instead.
 See docs/DASHBOARD.md.
 """
@@ -38,14 +38,14 @@ from ..output import get_output_formatter
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
 
-#: Inside the dev container: the host port the ``gco`` function published.
+#: Inside the CLI container: the host port the ``gco`` function published.
 HOST_PORT_ENV = "GCO_DASHBOARD_PORT"
 
-#: Where the server listens in the dev container: every interface of the
+#: Where the server listens in the CLI container: every interface of the
 #: container, whose port the ``gco`` function publishes on the host's loopback only.
 _DEV_CONTAINER_ADDRESS = "0.0.0.0"  # nosec B104  # published on the host's 127.0.0.1 only
 
-#: Where a dashboard served in the dev container runs, for the commands that
+#: Where a dashboard served in the CLI container runs, for the commands that
 #: cannot reach it (see :func:`_out_of_reach`).
 _IN_ITS_TERMINAL = "The dashboard runs in the terminal it was started from"
 
@@ -69,7 +69,7 @@ def _token_option(function: Any) -> Any:
         is_flag=True,
         help=(
             "Admit any browser session without the link's access token (not recommended; "
-            "refused when the dashboard listens beyond loopback, as in the dev container)"
+            "refused when the dashboard listens beyond loopback, as in the CLI container)"
         ),
     )(function)
 
@@ -106,7 +106,7 @@ def _serve_here(
     """Serve in this process until interrupted, recording where for ``open``/``status``.
 
     The server listens on ``port``; browsers reach it on ``host_port``, which
-    the link and Streamlit's own start-up banner both name (in the dev
+    the link and Streamlit's own start-up banner both name (in the CLI
     container that is the host port the ``gco`` function publishes). Streamlit
     is checked first, so without it nothing is recorded and no link is printed.
     """
@@ -122,7 +122,7 @@ def _serve_here(
         project_dir=str(project_dir),
         started_at=container.now(),
         # ``stop`` checks this process to tell whether the dashboard still runs.
-        # A dev container's PIDs mean nothing on the host or in the other dev
+        # A CLI container's PIDs mean nothing on the host or in the other CLI
         # containers, so none is kept there.
         pid=None if container.in_dev_container() else os.getpid(),
     )
@@ -148,7 +148,7 @@ def _serve_here(
 def _serve_in_dev_container(
     config: Any, *, address: str, token: str | None, project_dir: Path
 ) -> None:
-    """Serve in the foreground in the gco-dev container, on the port the gco function publishes.
+    """Serve in the foreground in the CLI container, on the port the gco function publishes.
 
     The ``gco`` shell function (``scripts/install-cli-container.sh``) publishes the
     container's port 8501 on the host's 127.0.0.1, at ``GCO_DASHBOARD_PORT``
@@ -230,10 +230,10 @@ def dashboard_start(
     listens on 127.0.0.1 only, mounts ~/.aws and the checkout read-only, and
     keeps running until 'gco dashboard stop'.
 
-    In the gco-dev container (scripts/install-cli-container.sh), the dashboard is
+    In the CLI container (scripts/install-cli-container.sh), the dashboard is
     served in the foreground on the port the gco function publishes
     (GCO_DASHBOARD_PORT, default 8501); press Ctrl-C to stop it. It listens
-    on every interface of the dev container there, so it always needs its
+    on every interface of the CLI container there, so it always needs its
     access token.
     """
     formatter = get_output_formatter(config)
@@ -305,7 +305,7 @@ def dashboard_start(
 
 
 def _default_address() -> str:
-    """Loopback, or in the dev container the address ``start`` listens on there."""
+    """Loopback, or in the CLI container the address ``start`` listens on there."""
     return _DEV_CONTAINER_ADDRESS if container.in_dev_container() else LOOPBACK
 
 
@@ -314,7 +314,7 @@ def _default_address() -> str:
 @click.option(
     "--address",
     default=_default_address,
-    show_default=f"{LOOPBACK}; every interface in the gco-dev container",
+    show_default=f"{LOOPBACK}; every interface in the CLI container",
     help="Address to listen on; anything but loopback exposes the dashboard to the network",
 )
 @_token_option
@@ -332,9 +332,9 @@ def dashboard_serve(
     """Run the dashboard in this process until Ctrl-C.
 
     Needs Streamlit, which the 'dashboard' extra installs
-    (pip install 'gco-cli[dashboard]'; the dev image has it).
+    (pip install 'gco-cli[dashboard]'; the CLI image has it).
 
-    In the gco-dev container (scripts/install-cli-container.sh), it serves as
+    In the CLI container (scripts/install-cli-container.sh), it serves as
     'gco dashboard start' does there: on every interface unless --address
     says otherwise, on the port the gco function publishes on the host's
     127.0.0.1 (GCO_DASHBOARD_PORT, default 8501).
@@ -365,10 +365,10 @@ def _runtime_for(state: container.DashboardState | None) -> str | None:
 
 
 def _out_of_reach(state: container.DashboardState) -> bool:
-    """Whether ``state`` is a dashboard served in the dev container, out of this command's reach.
+    """Whether ``state`` is a dashboard served in the CLI container, out of this command's reach.
 
     The ``gco`` shell function (``scripts/install-cli-container.sh``) runs every
-    command in a dev container of its own and publishes the dashboard's port
+    command in a CLI container of its own and publishes the dashboard's port
     for ``gco dashboard start`` and ``serve`` alone. The dashboard those
     commands serve never answers on another container's loopback address
     and stops only with Ctrl-C in its terminal, so a silent health check
@@ -381,7 +381,7 @@ def _still_serving(state: container.DashboardState) -> bool:
     """Whether the process serving ``state`` (a ``serve`` dashboard on this machine) still runs.
 
     Its PID tells at once, also while the server is starting and does not
-    answer yet. A record without one to check (written in the dev container)
+    answer yet. A record without one to check (written in the CLI container)
     or a system that cannot check it (Windows) falls back to whether the
     dashboard answers on its port.
     """
@@ -428,7 +428,7 @@ def dashboard_status(config: Any) -> None:
     state = container.load_state()
     port = state.port if state is not None else DEFAULT_PORT
     answering = healthy(port)
-    # Whether a dashboard served from another dev container still runs cannot
+    # Whether a dashboard served from another CLI container still runs cannot
     # be told from this one: unknown, not "not running".
     unknown = state is not None and not answering and _out_of_reach(state)
     runtime = _runtime_for(state) if state is None or state.mode == "container" else None
@@ -456,7 +456,7 @@ def dashboard_status(config: Any) -> None:
     elif unknown and state is not None:
         formatter.print_info(f"{_IN_ITS_TERMINAL}, at {state.url}")
         formatter.print_info(
-            "Each gco command runs in a dev container of its own, so this one cannot "
+            "Each gco command runs in a CLI container of its own, so this one cannot "
             "check that it still answers."
         )
     elif status:

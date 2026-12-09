@@ -22,7 +22,7 @@ SCRIPT="$REPO_ROOT/scripts/install-cli-container.sh"
 #
 # A `<rt> run ... --mount type=bind,source=PATH,target=/var/run/docker.sock
 # IMAGE sh -c PROBE` is the setup script's socket probe; the shim answers it
-# the way the dev image would, steered through environment variables:
+# the way the CLI image would, steered through environment variables:
 #   GCO_SHIM_SOCKETS        space-separated PATH=SERVER pairs: only these paths
 #                           answer, each with that /_ping Server header (empty
 #                           for none). Unset: every path answers, as Docker
@@ -395,7 +395,7 @@ teardown() {
 }
 
 # -- Image build (always builds unless --no-build / --print) ------------------
-@test "install builds the dev image by default with the resolved runtime" {
+@test "install builds the CLI image by default with the resolved runtime" {
     make_shim "$SHIMDIR" docker 0
     export GCO_SHIM_LOG="$SHIMDIR/calls.log"
     : > "$GCO_SHIM_LOG"
@@ -506,7 +506,7 @@ SHIM
 # -- Dashboard port --------------------------------------------------------------
 #
 # `gco dashboard start` and `gco dashboard serve` serve the web dashboard from
-# the dev container (on every interface of it), so the function publishes its
+# the CLI container (on every interface of it), so the function publishes its
 # port on the host's loopback address for those two commands, and for no other.
 # Every `gco` runs in a container of its own: a port published for `gco
 # dashboard stop`, `status`, `logs` or `open` too would collide with the one
@@ -617,7 +617,7 @@ assert_publishes() {
 
 # -- Run only from a GCO checkout's root -----------------------------------------
 #
-# The container mounts $PWD at /workspace, over the checkout the dev image
+# The container mounts $PWD at /workspace, over the checkout the CLI image
 # installed the CLI from, so mounted from anywhere but a GCO checkout's root
 # (cdk.json beside app.py and the gco package, gco/cdk_json_paths.py) it cannot
 # import the CLI, not even for gco --help or gco --version. The function
@@ -641,7 +641,7 @@ refusal() {
 
 # not_a_root DIR: the line the function prints in DIR, outside any checkout.
 not_a_root() {
-    printf "✗ %s is not a GCO checkout's root; the dev container runs the CLI from the checkout it mounts, so run gco from a checkout's root." \
+    printf "✗ %s is not a GCO checkout's root; the CLI container runs the CLI from the checkout it mounts, so run gco from a checkout's root." \
         "$1"
 }
 

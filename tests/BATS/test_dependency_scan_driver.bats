@@ -1913,9 +1913,9 @@ YAML
     # whose own tests cover each rule; here they must reach the log, the
     # report table and the findings document unchanged.
     [[ "$output" == *"  - ruff (pyproject / pre-commit / lint action): 0.16.5 in pyproject.toml [dev], .github/workflows/lint.yml (job ruff, step 2); 0.17.0 in .pre-commit-config.yaml (astral-sh/ruff-pre-commit rev)"* ]]
-    [[ "$output" == *"  - Node.js major (runtime / packages / dev container): 24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node; 22 in Dockerfile.cli ARG NODE_VERSION; missing from .nvmrc"* ]]
-    [[ "$output" == *"  - npm (packageManager / dev container): 11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.cli ARG NPM_VERSION"* ]]
-    [[ "$output" == *"  - AWS CDK CLI (package / dev container): 2.1140.0 in Dockerfile.cli ARG CDK_VERSION; missing from package.json devDependencies.aws-cdk"* ]]
+    [[ "$output" == *"  - Node.js major (runtime / packages / CLI container): 24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node; 22 in Dockerfile.cli ARG NODE_VERSION; missing from .nvmrc"* ]]
+    [[ "$output" == *"  - npm (packageManager / CLI container): 11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.cli ARG NPM_VERSION"* ]]
+    [[ "$output" == *"  - AWS CDK CLI (package / CLI container): 2.1140.0 in Dockerfile.cli ARG CDK_VERSION; missing from package.json devDependencies.aws-cdk"* ]]
     [[ "$output" == *"  - npm dependency management: package.json: devDependencies.aws-cdk must use an exact version pin"* ]]
     [[ "$output" == *"  - CALICO_VERSION (across workflows): v3.30.0 in .github/workflows/integration-tests.yml; v3.29.0 in .github/workflows/lint.yml (job stray)"* ]]
     [[ "$output" == *"  - HELM_VERSION (literal workflow copy reintroduced): v4.0.0 in .github/workflows/lint.yml (job stray); derive it from lambda/helm-installer/Dockerfile pins v4.2.4"* ]]
@@ -1933,7 +1933,7 @@ YAML
     local findings
     findings="$(findings_path)"
     [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .count' "$findings")" = "13" ]
-    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / dev container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.cli ARG NPM_VERSION" ]
+    [ "$(jq -r '.surfaces[] | select(.surface == "Version Consistency") | .findings[] | select(.what == "npm (packageManager / CLI container)") | .pinned_values' "$findings")" = "11.0.0 in package.json packageManager; 12.0.2 in Dockerfile.cli ARG NPM_VERSION" ]
 }
 
 @test "a kind node image pinned by tag alone is a consistency finding, and its tag is still checked" {

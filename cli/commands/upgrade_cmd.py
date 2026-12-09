@@ -78,7 +78,7 @@ def _describe_install_steps(
         if plan.install.node_toolchain:
             lines.append("Refresh the checkout's CDK toolchain (npm ci)")
     if skip_container:
-        lines.append("Leave the dev-container image alone — --skip-container")
+        lines.append("Leave the CLI container image alone — --skip-container")
     elif plan.install.dev_image_present:
         lines.append(
             f"Rebuild the {plan.install.dev_image} container image with {plan.install.container_runtime}"
@@ -138,12 +138,12 @@ def _render_plan(
         "interrupted upgrade, or deploy a release a fork merged itself)"
     ),
 )
-@click.option("--skip-container", is_flag=True, help="Do not rebuild the dev-container image")
+@click.option("--skip-container", is_flag=True, help="Do not rebuild the CLI container image")
 @click.option(
     "--image",
     default=DEFAULT_DEV_IMAGE,
     show_default=True,
-    help="Dev-container image to rebuild when it exists locally",
+    help="CLI container image to rebuild when it exists locally",
 )
 @click.option(
     "--force",
@@ -187,7 +187,7 @@ def upgrade(  # noqa: C901 - predates the complexity limit
       2. refreshes the local install: pip install -e '.[cdk,...]' (the cdk
          extra plus every extra already installed) for an editable CLI,
          npm ci for a checkout-local CDK toolchain, and a rebuild of the
-         gco-dev container image when it exists;
+         CLI container image when it exists;
       3. checks that the checkout's deployable sources are readable by every
          user and that the new release's configuration loader accepts
          cdk.json, printing its warnings (stopping, with no stack touched,

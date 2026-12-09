@@ -17,7 +17,7 @@ setuptools installs maps only the packages present at build time; a package the
 context leaves out is not importable in the container even though the
 bind-mounted checkout has it. From v9.5.0 (when the CLI began importing
 ``gco_mcp.mission`` as a package) to v9.6.1, ``gco_mcp/`` was missing from the
-allowlist, so ``gco mission`` and ``gco swarm`` in the dev container failed
+allowlist, so ``gco mission`` and ``gco swarm`` in the CLI container failed
 with ``No module named 'gco_mcp'``.
 """
 
@@ -97,7 +97,7 @@ def test_the_dev_image_build_context_holds_every_top_level_package() -> None:
 
     Dockerfile.cli's ``pip install -e .`` maps only the packages in its build
     context, so a package the root ``.dockerignore`` drops is not importable
-    in the dev container at all. The re-excluded bytecode patterns keep a
+    in the CLI container at all. The re-excluded bytecode patterns keep a
     working checkout's ``__pycache__`` out of the context the way they do for
     the other packages, so the CDK image assets that share the root context
     hash the same files from a clean clone and a used checkout.

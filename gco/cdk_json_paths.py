@@ -20,7 +20,7 @@ here:
   ``gco release`` and ``gco examples`` (``cli/commands/release_cmd.py``)
   validate the working directory's checkout. The ``gco`` function
   ``scripts/install-cli-container.sh`` writes checks the same files in shell
-  before it starts the dev container, which runs the CLI from the directory
+  before it starts the CLI container, which runs the CLI from the directory
   it mounts: it refuses anywhere but a checkout's root, naming the root
   below one. The MCP server (``gco_mcp/cli_runner.py``) takes a
   ``GCO_PROJECT_ROOT`` below a checkout's root to mean that root, so its

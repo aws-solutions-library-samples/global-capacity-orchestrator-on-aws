@@ -32,7 +32,7 @@ Steps that add a third-party APT repo keep that setup in their own step — the 
 
 `update` is advisory: its exit code does not fail the attempt, `install` does.
 Hosted runner images ship third-party repos this action never needs (Google Chrome, Microsoft, …), and when one of them serves a stale `Packages` index against a freshly signed `Release`, the fetch fails its digest check (`Hash Sum mismatch`) and apt exits non-zero for the whole run —
-which failed an `integration:dev-alias:podman` job three attempts running while every Ubuntu index was `Hit` and `podman` was installable.
+which failed an `integration:cli-container:podman` job three attempts running while every Ubuntu index was `Hit` and `podman` was installable.
 apt already degrades correctly there ("ignored, or old ones used instead"), and no amount of retrying outruns a CDN skew measured in hours.
 Letting `install` decide keeps the real signal: a missing package, or a broken index that actually matters, still fails with apt's own error.
 The tradeoff is that a stale *Ubuntu* index can yield a slightly older version instead of a hard failure — the right trade for CI on an image that ships a recent index.
@@ -47,7 +47,7 @@ The tradeoff is that a stale *Ubuntu* index can yield a slightly older version i
 | `attempts` | `3` | Total update+install attempts. Set to `1` to disable retries. |
 | `delay` | `15` | Seconds to sleep between attempts. |
 
-**Used by:** `unit-tests.yml` (`unit:bats:shell`), `inference-streaming-proxy.yml` (`unit:node:inference-streaming-proxy`, for `lcov`), `deps-scan.yml` (system tooling), and `integration-tests.yml` (`integration:dev-alias:podman`, `integration:dev-alias:finch`) — every job that installs Ubuntu packages on a hosted runner.
+**Used by:** `unit-tests.yml` (`unit:bats:shell`), `inference-streaming-proxy.yml` (`unit:node:inference-streaming-proxy`, for `lcov`), `deps-scan.yml` (system tooling), and `integration-tests.yml` (`integration:cli-container:podman`, `integration:cli-container:finch`) — every job that installs Ubuntu packages on a hosted runner.
 Steps that add a third-party APT repo first (the Finch job) keep that setup in their own step; this action's `update` then indexes the new source before installing from it.
 
 **Usage:**
@@ -190,12 +190,12 @@ Genuine build failures still fail on the final attempt with the real error.
 | `attempts` | `3` | Total attempts. Set to `1` to disable retries. |
 | `delay` | `15` | Seconds between attempts, doubled after each failure |
 
-**Used by:** `integration:docker:dev-container` (`integration-tests.yml`) — the native-arch matrix that intentionally avoids Buildx and the GHA cache.
+**Used by:** `integration:docker:cli` (`integration-tests.yml`) — the native-arch matrix that intentionally avoids Buildx and the GHA cache.
 
 **Usage:**
 
 ```yaml
-- name: Build dev container
+- name: Build CLI container
   uses: ./.github/actions/docker-build-with-retry
   with:
     dockerfile: Dockerfile.cli
@@ -217,7 +217,7 @@ Retrying with backoff makes that class self-healing; a genuinely missing or unau
 | `delay` | `15` | Seconds to sleep between attempts. |
 
 **Used by:** `lint.yml` (`lint:hadolint:dockerfile`, `lint:shellcheck:shell`), `security.yml` (`security:trufflehog:secrets`, `security:gitleaks:secrets`, `security:checkov:iac`, `security:kics:iac`),
-`integration-tests.yml` (`integration:docker:dev-container` — DinD probe base image; every `integration:kind:*` job — kind node image, plus the probe and emulator images cluster-e2e and cost-pipeline load and the example images examples-smoke runs), and `mooncake-image.yml` — every job that runs or builds from a Docker Hub image it did not itself build.
+`integration-tests.yml` (`integration:docker:cli` — DinD probe base image; every `integration:kind:*` job — kind node image, plus the probe and emulator images cluster-e2e and cost-pipeline load and the example images examples-smoke runs), and `mooncake-image.yml` — every job that runs or builds from a Docker Hub image it did not itself build.
 
 **Usage:**
 

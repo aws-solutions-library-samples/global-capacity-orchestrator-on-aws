@@ -512,7 +512,7 @@ def test_node_major_names_the_disagreeing_and_the_missing_copies(checkout: Path)
     (checkout / ".nvmrc").unlink()
     _edit(checkout, "Dockerfile.cli", "ARG NODE_VERSION=v24.21.0", "ARG NODE_VERSION=v22.0.0")
     assert rows(checkout, pins.check_node_major) == [
-        "Node.js major (runtime / packages / dev container)|"
+        "Node.js major (runtime / packages / CLI container)|"
         "24 in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, package.json engines.node, "
         "lambda/streaming/package.json engines.node; 22 in Dockerfile.cli ARG NODE_VERSION; "
         "missing from .nvmrc"
@@ -528,7 +528,7 @@ def test_node_major_reads_literal_workflow_pins_and_odd_shapes(checkout: Path) -
         "jobs:\n  a:\n    steps:\n      - with:\n          node-version: 22\n",
     )
     assert rows(checkout, pins.check_node_major) == [
-        "Node.js major (runtime / packages / dev container)|"
+        "Node.js major (runtime / packages / CLI container)|"
         "NODEJS_LATEST in gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME; "
         "lts/iron in .nvmrc; 24 in Dockerfile.cli ARG NODE_VERSION, package.json engines.node, "
         "lambda/streaming/package.json engines.node; 22 in .github/workflows/node.yml node-version"
@@ -541,7 +541,7 @@ def test_a_package_without_engines_or_valid_json_is_missing_its_node_pin(checkou
     (checkout / "gco/stacks/constants.py").unlink()
     (checkout / "Dockerfile.cli").unlink()
     assert rows(checkout, pins.check_node_major) == [
-        "Node.js major (runtime / packages / dev container)|"
+        "Node.js major (runtime / packages / CLI container)|"
         "24 in .nvmrc, package.json engines.node; missing from "
         "gco/stacks/constants.py LAMBDA_NODEJS_RUNTIME, Dockerfile.cli ARG NODE_VERSION, "
         "lambda/streaming/package.json engines.node, tools/package.json engines.node"
@@ -552,7 +552,7 @@ def test_npm_names_every_package_manager_and_the_dev_container(checkout: Path) -
     _edit(checkout, "package.json", '"npm@12.0.2"', '"npm@11.0.0"')
     _edit(checkout, "lambda/streaming/package.json", '"npm@12.0.2"', '"pnpm@9.0.0"')
     assert rows(checkout, pins.check_npm_version) == [
-        "npm (packageManager / dev container)|11.0.0 in package.json packageManager; "
+        "npm (packageManager / CLI container)|11.0.0 in package.json packageManager; "
         "12.0.2 in Dockerfile.cli ARG NPM_VERSION; "
         "missing from lambda/streaming/package.json packageManager"
     ]
@@ -561,7 +561,7 @@ def test_npm_names_every_package_manager_and_the_dev_container(checkout: Path) -
 def test_npm_reports_a_dev_container_without_its_pin(checkout: Path) -> None:
     _edit(checkout, "Dockerfile.cli", "ARG NPM_VERSION=12.0.2\n", "")
     assert rows(checkout, pins.check_npm_version) == [
-        "npm (packageManager / dev container)|12.0.2 in package.json packageManager, "
+        "npm (packageManager / CLI container)|12.0.2 in package.json packageManager, "
         "lambda/streaming/package.json packageManager; missing from Dockerfile.cli ARG NPM_VERSION"
     ]
 
@@ -571,12 +571,12 @@ def test_the_cdk_cli_names_one_release_in_package_json_and_the_dev_container(
 ) -> None:
     _edit(checkout, "Dockerfile.cli", "CDK_VERSION=2.1140.0", "CDK_VERSION=2.1130.0")
     assert rows(checkout, pins.check_cdk_cli) == [
-        "AWS CDK CLI (package / dev container)|2.1140.0 in package.json devDependencies.aws-cdk; "
+        "AWS CDK CLI (package / CLI container)|2.1140.0 in package.json devDependencies.aws-cdk; "
         "2.1130.0 in Dockerfile.cli ARG CDK_VERSION"
     ]
     _edit(checkout, "Dockerfile.cli", "ARG CDK_VERSION=2.1130.0\n", "")
     assert rows(checkout, pins.check_cdk_cli) == [
-        "AWS CDK CLI (package / dev container)|2.1140.0 in package.json devDependencies.aws-cdk; "
+        "AWS CDK CLI (package / CLI container)|2.1140.0 in package.json devDependencies.aws-cdk; "
         "missing from Dockerfile.cli ARG CDK_VERSION"
     ]
 
@@ -584,7 +584,7 @@ def test_the_cdk_cli_names_one_release_in_package_json_and_the_dev_container(
 def test_a_ranged_cdk_cli_is_missing_its_exact_pin(checkout: Path) -> None:
     _edit(checkout, "package.json", '"aws-cdk": "2.1140.0"', '"aws-cdk": "^2"')
     assert rows(checkout, pins.check_cdk_cli) == [
-        "AWS CDK CLI (package / dev container)|2.1140.0 in Dockerfile.cli ARG CDK_VERSION; "
+        "AWS CDK CLI (package / CLI container)|2.1140.0 in Dockerfile.cli ARG CDK_VERSION; "
         "missing from package.json devDependencies.aws-cdk"
     ]
 
@@ -1118,7 +1118,7 @@ def test_main_fails_on_drift_and_names_the_fix(
     assert pins.main(["--root", str(checkout)]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "1 version pin(s) disagree with their copies:",
-        "  - Node.js major (runtime / packages / dev container): 24 in gco/stacks/constants.py "
+        "  - Node.js major (runtime / packages / CLI container): 24 in gco/stacks/constants.py "
         "LAMBDA_NODEJS_RUNTIME, Dockerfile.cli ARG NODE_VERSION, package.json engines.node, "
         "lambda/streaming/package.json engines.node; 22 in .nvmrc",
         "Move every copy listed to one value, then re-run "
@@ -1142,7 +1142,7 @@ def test_rows_print_every_finding_and_exit_zero(
     assert pins.main(["--root", str(checkout), "--format", "rows"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert [row.split("|", 1)[0] for row in out] == [
-        "Node.js major (runtime / packages / dev container)",
+        "Node.js major (runtime / packages / CLI container)",
         "kubernetes Python client (pyproject.toml / cdk.json)",
     ]
 

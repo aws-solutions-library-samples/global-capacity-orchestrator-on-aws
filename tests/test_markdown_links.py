@@ -388,7 +388,7 @@ def test_repository_deep_links_resolve_to_tracked_paths() -> None:
         ("Stack Stuck in REVIEW_IN_PROGRESS", "stack-stuck-in-review_in_progress"),
         ("**Bold** and *italic* and _emphasis_", "bold-and-italic-and-emphasis"),
         ("[Linked](https://example.com) heading", "linked-heading"),
-        ("Step 1: Clone & Build (the dev container)", "step-1-clone--build-the-dev-container"),
+        ("Step 1: Clone & Build (the CLI container)", "step-1-clone--build-the-cli-container"),
         (
             "`pip install` fails with dependency conflicts",
             "pip-install-fails-with-dependency-conflicts",

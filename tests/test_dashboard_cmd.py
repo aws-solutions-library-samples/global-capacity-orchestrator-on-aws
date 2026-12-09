@@ -6,7 +6,7 @@ reused, `--rebuild`, the runtime it detects, no runtime or no checkout pointing
 at `serve`, a container that never answers pointing at its logs), `serve` (a
 fresh token, `--no-token` refused beyond loopback, the extra named before any
 link is printed, the state cleared when the server stops), `stop`, `status`
-(with `-o json`), `logs` and `open`, each also as the dev container sees them
+(with `-o json`), `logs` and `open`, each also as the CLI container sees them
 (`GCO_DEV_CONTAINER=1`: serve in the foreground on the published port, and say
 where a dashboard served by another container runs). A few cases run the real
 container module against a fake runtime that keeps images and containers, or
@@ -118,8 +118,8 @@ def _record_saves(monkeypatch: pytest.MonkeyPatch) -> list[DashboardState]:
 
 
 EARLIER_URL = "http://localhost:9100/?token=earlier-token"
-#: What ``stop``, ``status``, ``logs`` and ``open`` say in the dev container about a
-#: dashboard another dev container serves.
+#: What ``stop``, ``status``, ``logs`` and ``open`` say in the CLI container about a
+#: dashboard another CLI container serves.
 IN_ITS_TERMINAL = "The dashboard runs in the terminal it was started from"
 
 
@@ -610,7 +610,7 @@ class TestStartAndServeInTheDevContainer:
         # The container's port is published on the host's loopback only, so the
         # server listens on every interface inside it, on Streamlit's port, and
         # Streamlit's own banner names the published port, as the link does. Its
-        # PID would mean nothing to the other dev containers, so none is kept.
+        # PID would mean nothing to the other CLI containers, so none is kept.
         assert served.calls == [
             {
                 "port": 8501,
@@ -682,7 +682,7 @@ class TestStartAndServeInTheDevContainer:
 
     @pytest.mark.parametrize("command", ["start", "serve"])
     def test_keeps_its_token_on_every_interface(self, served: FakeServer, command: str) -> None:
-        """Both listen on every interface of the dev container, which runs other tools too."""
+        """Both listen on every interface of the CLI container, which runs other tools too."""
         result = gco("dashboard", command, "--no-token")
 
         assert result.exit_code == 2
@@ -717,7 +717,7 @@ class TestStartAndServeInTheDevContainer:
 
         assert result.exit_code == 0, result.output
         text = " ".join(result.stdout.split())
-        assert "[default: (127.0.0.1; every interface in the gco-dev container)]" in text
+        assert "[default: (127.0.0.1; every interface in the CLI container)]" in text
         assert "on every interface unless --address says otherwise" in text
 
 
@@ -831,7 +831,7 @@ class TestServe:
     @pytest.mark.parametrize(
         ("command", "dev_container"),
         [("serve", False), ("start", True), ("serve", True)],
-        ids=["serve", "dev-container-start", "dev-container-serve"],
+        ids=["serve", "cli-container-start", "cli-container-serve"],
     )
     def test_without_streamlit_it_names_the_extra_before_printing_or_recording_a_link(
         self,
@@ -974,7 +974,7 @@ class TestStop:
     def test_without_a_pid_a_served_dashboard_that_answers_is_stopped_where_it_runs(
         self, fake: FakeContainers, detection: Detection, probe: Probe
     ) -> None:
-        """A record written in the dev container has no PID: its port is the next best sign."""
+        """A record written in the CLI container has no PID: its port is the next best sign."""
         container.save_state(_served_state())
         probe.answering = True
 
@@ -1015,7 +1015,7 @@ class TestStop:
         answering: bool,
         host_pid: bool,
     ) -> None:
-        """Another dev container cannot reach it, and a PID the host wrote means nothing here."""
+        """Another CLI container cannot reach it, and a PID the host wrote means nothing here."""
         monkeypatch.setenv("GCO_DEV_CONTAINER", "1")
         state = _served_state(pid=exited_pid if host_pid else None)
         container.save_state(state)
@@ -1169,7 +1169,7 @@ class TestStatus:
 
 
 class TestStatusInTheDevContainer:
-    """Each ``gco`` runs in a dev container of its own, so a served dashboard is out of reach."""
+    """Each ``gco`` runs in a CLI container of its own, so a served dashboard is out of reach."""
 
     @pytest.fixture(autouse=True)
     def _dev_container(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1185,7 +1185,7 @@ class TestStatusInTheDevContainer:
         assert result.exit_code == 0, result.output
         assert result.stdout == (
             f"ℹ {IN_ITS_TERMINAL}, at {EARLIER_URL}\n"
-            "ℹ Each gco command runs in a dev container of its own, so this one cannot "
+            "ℹ Each gco command runs in a CLI container of its own, so this one cannot "
             "check that it still answers.\n"
         )
         assert probe.ports == [9100]
@@ -1413,7 +1413,7 @@ class TestOpen:
     def test_in_the_dev_container_a_served_dashboard_link_is_printed_for_the_host(
         self, monkeypatch: pytest.MonkeyPatch, probe: Probe, browser: list[str]
     ) -> None:
-        """The dev container has no browser, and cannot reach a dashboard another one serves."""
+        """The CLI container has no browser, and cannot reach a dashboard another one serves."""
         monkeypatch.setenv("GCO_DEV_CONTAINER", "1")
         container.save_state(_served_state())
 

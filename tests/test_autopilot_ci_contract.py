@@ -1,6 +1,6 @@
 """Tests for the shared engine-aware Autopilot CI contract. The shared
 autopilot CI contract (`.github/scripts/autopilot_ci_contract.py`) — the single
-source of the autopilot assertions `unit:cli:autopilot`, the dev-container
+source of the autopilot assertions `unit:cli:autopilot`, the CLI container
 step, and the three boot probes consume. Holds the contract's facts in lockstep
 with the production registries for every engine (`expected-servers` mirrors
 `COMPANION_MCP_SERVERS`; pin/install-command/default-model match

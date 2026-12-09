@@ -30,7 +30,7 @@ compact: true
 #
 # - CKV_DOCKER_2 (HEALTHCHECK): the platform services are Kubernetes
 #   Deployments whose liveness/readiness contracts live in their manifests, and
-#   the Lambda/dev images are not long-running services. A Docker HEALTHCHECK
+#   the Lambda/CLI images are not long-running services. A Docker HEALTHCHECK
 #   would be dead metadata in both cases.
 # - CKV_DOCKER_3 (USER): claimed only by `Dockerfile.cli` and the
 #   helm-installer Lambda image. Every deployed service image sets `USER`, so

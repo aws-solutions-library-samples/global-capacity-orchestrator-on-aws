@@ -257,7 +257,7 @@ GCO_DEMO_FAST=1 bash demo/live_demo.sh
 | Problem | Fix |
 |---|---|
 | `jq: command not found` | Install jq: `brew install jq` or `apt install jq` |
-| `gco: command not found` | Install the GCO CLI. The recommended path is the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container); a host install (`pipx install -e .` from the repo root) is the advanced, non-recommended path. |
+| `gco: command not found` | Install the GCO CLI. The recommended path is the [CLI container](../QUICKSTART.md#step-1-clone-and-build-the-cli-container); a host install (`pipx install -e .` from the repo root) is the advanced, non-recommended path. |
 | Jobs stuck in Pending | Check node provisioning: `kubectl get nodes -w` — GPU nodes take 60-90s |
 | Script skips a scheduler you enabled | Re-run `gco stacks deploy-all -y` after changing cdk.json |
 | Colors not rendering | Ensure your terminal supports ANSI colors. Try `TERM=xterm-256color` |
@@ -266,5 +266,5 @@ GCO_DEMO_FAST=1 bash demo/live_demo.sh
 
 > **Installing the GCO CLI on your host?**
 > GCO pins exact versions of many Python packages, so host installs frequently fail with `ResolutionImpossible` / dependency-resolver errors.
-> Prefer the [dev container](../QUICKSTART.md#step-1-clone-and-build-the-dev-container) — it ships every dependency at the exact versions CI uses.
+> Prefer the [CLI container](../QUICKSTART.md#step-1-clone-and-build-the-cli-container) — it ships every dependency at the exact versions CI uses.
 > See [Common Issues](../QUICKSTART.md#pip-install-fails-with-resolutionimpossible-or-dependency-conflicts) for the resolver-error fix.

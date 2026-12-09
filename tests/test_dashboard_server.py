@@ -388,7 +388,7 @@ def test_require_streamlit_passes_with_the_extra_and_names_it_without(
 
     assert str(excinfo.value) == (
         "The dashboard needs Streamlit, which ships in the 'dashboard' extra: "
-        "pip install 'gco-cli[dashboard]' (the dev image already has it), or run "
+        "pip install 'gco-cli[dashboard]' (the CLI image already has it), or run "
         "it in its own container with 'gco dashboard start'."
     )
 
@@ -419,7 +419,7 @@ class TestServe:
         assert call["token_env"] is None
 
     def test_a_browser_port_reaches_streamlit(self, streamlit_main: list[dict[str, Any]]) -> None:
-        """The dev container serves on 8501 and the gco function publishes it on another port."""
+        """The CLI container serves on 8501 and the gco function publishes it on another port."""
         serve(port=8501, address="0.0.0.0", token="tok", browser_port=8502)
 
         (call,) = streamlit_main

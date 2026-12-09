@@ -144,7 +144,7 @@ def _dev_container_error_message() -> str:
         return "\n".join(
             [
                 "No container runtime answered on the socket the gco function mounts "
-                f"in the gco-dev container ({DEV_CONTAINER_SOCKET}).",
+                f"in the CLI container ({DEV_CONTAINER_SOCKET}).",
                 "",
                 "Start or restart the runtime on the host (Docker Desktop, "
                 "`colima start`, `podman machine start`, or for Finch's finch-daemon "
@@ -155,7 +155,7 @@ def _dev_container_error_message() -> str:
         )
     return "\n".join(
         [
-            "No container runtime is reachable from the gco-dev container: the gco "
+            "No container runtime is reachable from the CLI container: the gco "
             "function mounted no runtime socket, and this command needs a runtime to "
             "build images.",
             "",

@@ -32,7 +32,7 @@ _SERVICE_IMAGES = frozenset(discover_services())
 #: Dockerfile, so the list is the same for all of them.
 _SERVICE_IMAGE_COMMON_EXCLUDES = (
     "cli/**",
-    # .dockerignore keeps gco_mcp/ for the dev image's editable install; no
+    # .dockerignore keeps gco_mcp/ for the CLI image's editable install; no
     # service image copies it.
     "gco_mcp/**",
     "gco/stacks/**",

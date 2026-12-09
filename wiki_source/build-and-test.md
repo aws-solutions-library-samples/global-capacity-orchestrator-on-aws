@@ -70,7 +70,7 @@ three different stories.
 
 ## Developing locally
 
-The dev container is the supported path for everything from running tests
+The CLI container is the supported path for everything from running tests
 to deploying stacks.
 [CONTRIBUTING.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/CONTRIBUTING.md)
 documents the pre-PR verification sequence (format, lint, types, catalog

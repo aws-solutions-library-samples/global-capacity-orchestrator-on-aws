@@ -144,7 +144,7 @@ updates:
       - "live-validation-required"
 
   # Base images: the service images (service_images/Dockerfile.service, one
-  # builder stage for all six), the dev container and the dashboard
+  # builder stage for all six), the CLI container and the dashboard
   # (Dockerfile.cli and Dockerfile.dashboard at the repository root), and both
   # Lambda container images.
   #

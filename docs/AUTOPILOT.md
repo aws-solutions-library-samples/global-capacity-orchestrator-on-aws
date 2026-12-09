@@ -80,7 +80,7 @@ dependency scan reports drift for all three pins.
 - [GCO MCP Feature Flags](#gco-mcp-feature-flags)
 - [Bring Your Own Context](#bring-your-own-context)
 - [Passing Native Engine Arguments](#passing-native-engine-arguments)
-- [Dev-Container Persistence](#dev-container-persistence)
+- [CLI Container Persistence](#cli-container-persistence)
 - [Security Notes](#security-notes)
 - [Mission Compatibility](#mission-compatibility)
 - [How It Is Tested and Kept Fresh](#how-it-is-tested-and-kept-fresh)
@@ -103,7 +103,7 @@ gco autopilot --engine opencode       # or an OpenCode session
 The setup script builds `gco-dev` and installs a shell function that runs each
 `gco` command against the current checkout. It also supplies the persistent
 mounts every Autopilot engine needs; see
-[Dev-Container Persistence](#dev-container-persistence).
+[CLI Container Persistence](#cli-container-persistence).
 
 ## Requirements
 
@@ -119,10 +119,10 @@ mounts every Autopilot engine needs; see
 - Model access in the account and calling Region. Anthropic models have a
   first-time-use requirement; the OpenAI GPT and Moonshot AI Kimi profiles do
   not use that form.
-- The GCO CLI. The dev container is the recommended environment.
+- The GCO CLI. The CLI container is the recommended environment.
 - Node.js 26 and npm 12.2.3 for the repository-pinned lazy installation. The
-  dev container already supplies both.
-- `uvx` and `npx` at session runtime for companion MCP servers. The dev
+  CLI container already supplies both.
+- `uvx` and `npx` at session runtime for companion MCP servers. The CLI
   container supplies these too.
   The DeepWiki companion is DeepWiki's official remote server
   (`https://mcp.deepwiki.com/mcp`), which each engine reaches over HTTPS
@@ -465,7 +465,7 @@ otherwise print usage and exit; they still read the model and MCP set from the
 generated config. Combining one of them with `--continue`/`--resume` is
 reported as a contradiction instead of a silently dropped selector.
 
-## Dev-Container Persistence
+## CLI Container Persistence
 
 The `gco` function emitted by `scripts/install-cli-container.sh` mounts:
 
@@ -579,7 +579,7 @@ separate default model.
   caller's AWS credential values or home-directory path.
 - GIF validation fully decodes every frame and requires all three Autopilot
   assets to open on a nonblank banner frame for static previews.
-- `integration:docker:dev-container` validates all three engines on amd64 and
+- `integration:docker:cli` validates all three engines on amd64 and
   arm64 and proves Codex and OpenCode install/config persistence across
   separate containers.
 - The monthly dependency scan checks all three lazy npm pins, companion package

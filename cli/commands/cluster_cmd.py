@@ -224,7 +224,7 @@ def _kubectl_hint(kubectl_command: str) -> str:
         return f"Run kubectl in another shell with:\n    {kubectl_command}"
     container = socket.gethostname()
     return (
-        "This tunnel listens inside the gco-dev container, so kubectl on the host or in "
+        "This tunnel listens inside the CLI container, so kubectl on the host or in "
         "another `gco` call cannot reach it. From another shell, run kubectl in this "
         "container (use finch or podman instead of docker if that is your runtime):\n"
         f"    docker exec -it {container} {kubectl_command}"

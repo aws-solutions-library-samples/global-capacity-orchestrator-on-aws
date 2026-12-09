@@ -198,7 +198,7 @@ def _npm_pin_remedy(required_npm: str) -> str:
     """Return how to get the npm the inference streaming Lambda pins."""
     if _running_in_dev_container():
         return (
-            "This command runs in the gco-dev container, whose npm comes from the image, "
+            "This command runs in the CLI container, whose npm comes from the image, "
             "so installing npm on the host does not change it. The image was built from a "
             "different release than this checkout: rebuild it by running "
             "./scripts/install-cli-container.sh from the repository root on the host, then rerun "

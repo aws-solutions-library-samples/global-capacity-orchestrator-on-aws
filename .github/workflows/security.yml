@@ -472,7 +472,7 @@ jobs:
     # forgot this file: every service stage of `service_images/Dockerfile.service`
     # (built with its target and SERVICE build arg), every container Lambda
     # (`lambda/<name>/Dockerfile`), and every root `Dockerfile.<name>`. That
-    # last family is the contributor dev container —
+    # last family is the CLI container —
     # never deployed, but contributors run host-side gco/cdk/kubectl commands
     # inside it, and scanning it here surfaces a CVE on the PR that bumps its
     # base image rather than on the next weekly cve-scan run.

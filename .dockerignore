@@ -7,7 +7,7 @@
 # [tool.setuptools.packages.find] includes must be here: Dockerfile.cli runs
 # `pip install -e .` on this context, and the editable finder it installs maps
 # only the packages present at build time. From v9.5.0 to v9.6.1 gco_mcp/ was
-# missing, so `gco mission` and `gco swarm` in the dev container failed with
+# missing, so `gco mission` and `gco swarm` in the CLI container failed with
 # "No module named 'gco_mcp'" even though the bind-mounted checkout had it.
 # tests/test_packaging_config.py holds the two lists together.
 !gco/

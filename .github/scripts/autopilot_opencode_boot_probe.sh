@@ -137,7 +137,7 @@ if command -v opencode >/dev/null; then
 fi
 
 # Facts come from the shared autopilot CI contract — the same single source
-# unit:cli:autopilot, the dev-container step, and the other probes assert
+# unit:cli:autopilot, the CLI container step, and the other probes assert
 # against.
 CONTRACT=".github/scripts/autopilot_ci_contract.py"
 OPENCODE_PIN="$(python3 "$CONTRACT" pin --engine opencode)"

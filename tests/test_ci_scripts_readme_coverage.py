@@ -7,7 +7,7 @@ no longer exist. Added after four helpers (`check_npm_audit.py`,
 since it is the only index of what the pipeline shells out to, a missing row
 makes a script invisible to anyone auditing CI. Reads only the *first* cell of
 each row, because later cells legitimately reference files from other
-directories (the `dev_alias_live.sh` row names `scripts/install-cli-container.sh`),
+directories (the `cli_container_live.sh` row names `scripts/install-cli-container.sh`),
 which would otherwise make the reverse check demand they live in
 `.github/scripts`.
 
@@ -55,7 +55,7 @@ def _documented_in_table() -> set[str]:
 
     Only the leading cell is read, because that column is what indexes this
     directory. Later cells routinely reference files owned elsewhere — the
-    ``dev_alias_live.sh`` row names ``scripts/install-cli-container.sh``, others name
+    ``cli_container_live.sh`` row names ``scripts/install-cli-container.sh``, others name
     config files under ``.github/config`` — and treating those as rows would
     make the reverse check demand that files from other directories live here.
     """
