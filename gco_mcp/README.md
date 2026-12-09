@@ -166,7 +166,7 @@ If you have [`uv`](https://docs.astral.sh/uv/) installed, you can run the GCO MC
 
 ```bash
 # Current reviewed release; v3.2.0 was the first release that shipped gco-mcp.
-GCO_REF=v9.7.1
+GCO_REF=v9.8.0
 
 # Run it ad hoc — uvx builds a cached, throwaway environment:
 uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@${GCO_REF}" gco-mcp
@@ -190,7 +190,7 @@ Then point any stdio MCP client at that same command. For Kiro (`~/.kiro/setting
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -201,7 +201,7 @@ Then point any stdio MCP client at that same command. For Kiro (`~/.kiro/setting
 }
 ```
 
-> The `@v9.7.1` value is an exact reproducibility pin, not a version range.
+> The `@v9.8.0` value is an exact reproducibility pin, not a version range.
 > Update it deliberately when adopting a newer reviewed release.
 > (Shell snippets can interpolate `${GCO_REF}`; JSON cannot, so the tag is written inline.)
 >
@@ -244,7 +244,7 @@ either with the client's `cwd` setting (shown below; the server walks up from it
         "--python",
         "3.14",
         "--from",
-        "gco-cli[cdk] @ git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "gco-cli[cdk] @ git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "cwd": "/path/to/global-capacity-orchestrator-on-aws",
@@ -263,7 +263,7 @@ All three also need the non-Python tooling the CDK drives: **Node.js + the AWS C
 The dev container ships all of these; on a host, install them yourself.
 
 > **Optional metric-file formats.**
-> Reading Parquet or TensorBoard `tfevents` metric files (via `metrics_from_shared_storage_file` / `metrics_from_local_file`) needs extra libraries, added the same way: `.[metrics-parquet]` (pandas + pyarrow), `.[metrics-tfevents]` (tbparse + tensorboard), or `.[metrics]` for both — e.g. `pip install -e ".[cdk,metrics,mcp]"`, or `gco-cli[cdk,metrics] @ git+…@v9.7.1` for the `uvx` form.
+> Reading Parquet or TensorBoard `tfevents` metric files (via `metrics_from_shared_storage_file` / `metrics_from_local_file`) needs extra libraries, added the same way: `.[metrics-parquet]` (pandas + pyarrow), `.[metrics-tfevents]` (tbparse + tensorboard), or `.[metrics]` for both — e.g. `pip install -e ".[cdk,metrics,mcp]"`, or `gco-cli[cdk,metrics] @ git+…@v9.8.0` for the `uvx` form.
 > Every other metric source ([CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html), job logs, and JSON/CSV/JSONL/YAML/HF-Trainer-state files) works without them.
 
 ### Kiro
@@ -279,7 +279,7 @@ Add to your MCP config at `~/.kiro/settings/mcp.json`. The recommended `uvx` for
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ]
     }
@@ -298,7 +298,7 @@ To enable a feature flag, add an `env` block alongside `args`:
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -309,7 +309,7 @@ To enable a feature flag, add an `env` block alongside `args`:
 }
 ```
 
-The `@v9.7.1` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
+The `@v9.8.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
 **From a local clone (development).**
 When you need the clone-only resources or CDK/stack operations, point Kiro at `run_mcp.py` instead.
@@ -342,7 +342,7 @@ Add to your MCP config at `~/Library/Application Support/Claude/claude_desktop_c
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -353,7 +353,7 @@ Add to your MCP config at `~/Library/Application Support/Claude/claude_desktop_c
 }
 ```
 
-Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@v9.7.1` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
+Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@v9.8.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
 **From a local clone (development).** For the clone-only resources or CDK/stack operations, point Claude Desktop at the absolute path to `run_mcp.py` instead:
 
@@ -381,13 +381,13 @@ Replace `/path/to/global-capacity-orchestrator-on-aws` with the absolute path to
 [Claude Code](https://code.claude.com/docs/en/mcp) registers stdio servers with the `claude mcp add` CLI. The recommended `uvx` form needs no clone — everything after `--` is the launch command:
 
 ```bash
-claude mcp add gco -- uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1" gco-mcp
+claude mcp add gco -- uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0" gco-mcp
 ```
 
 Add a feature flag with `--env`:
 
 ```bash
-claude mcp add --env GCO_ENABLE_INFRASTRUCTURE_DEPLOY=true gco -- uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1" gco-mcp
+claude mcp add --env GCO_ENABLE_INFRASTRUCTURE_DEPLOY=true gco -- uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0" gco-mcp
 ```
 
 Pass `--scope project` to write a shareable `.mcp.json` at the project root (checked into version control) instead of your personal config.
@@ -402,7 +402,7 @@ That file uses the same `mcpServers` schema as the other clients:
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -413,7 +413,7 @@ That file uses the same `mcpServers` schema as the other clients:
 }
 ```
 
-The `@v9.7.1` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
+The `@v9.8.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 For a local clone (development), swap the launch command for `python3 /absolute/path/to/global-capacity-orchestrator-on-aws/gco_mcp/run_mcp.py`.
 
 ### OpenAI Codex
@@ -431,7 +431,7 @@ args = [
   "--python",
   "3.14",
   "--from",
-  "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+  "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
   "gco-mcp",
 ]
 enabled = true
@@ -463,7 +463,7 @@ To add only the GCO server to an existing [OpenCode](https://opencode.ai/docs/mc
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "enabled": true,
@@ -493,7 +493,7 @@ Grok Build is Cursor's name since its rename; it kept the `~/.cursor/mcp.json` c
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -504,7 +504,7 @@ Grok Build is Cursor's name since its rename; it kept the `~/.cursor/mcp.json` c
 }
 ```
 
-Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@v9.7.1` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
+Drop the `env` block if you do not need a [feature flag](#feature-flags). The `@v9.8.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
 **From a local clone (development).** For the clone-only resources or CDK/stack operations, point Grok Build at the absolute path to `run_mcp.py` instead:
 
@@ -527,7 +527,7 @@ After saving, toggle the `gco` server off and on from **Customize** in the sideb
 The server uses stdio transport (the MCP default). Any MCP client that supports stdio can launch the `gco-mcp` console script — the recommended `uvx` form needs no clone:
 
 ```bash
-GCO_REF=v9.7.1 # Current reviewed release; update deliberately.
+GCO_REF=v9.8.0 # Current reviewed release; update deliberately.
 uvx --python 3.14 --from "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@${GCO_REF}" gco-mcp
 ```
 
@@ -582,7 +582,7 @@ Set the flag in the MCP client `env` block. The same `env` block works whether y
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -604,7 +604,7 @@ Set the flag in the MCP client `env` block. The same `env` block works whether y
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -626,7 +626,7 @@ Set the flag in the MCP client `env` block. The same `env` block works whether y
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -637,7 +637,7 @@ Set the flag in the MCP client `env` block. The same `env` block works whether y
 }
 ```
 
-Each `@v9.7.1` above is an exact release pin; update all of them together when adopting a newer reviewed release.
+Each `@v9.8.0` above is an exact release pin; update all of them together when adopting a newer reviewed release.
 For a clone-based client, swap `command` / `args` for the `python3 gco_mcp/run_mcp.py` form (plus `cwd` on Kiro) shown in [Setup](#setup); the `env` block is identical.
 
 To enable everything for a development client, set the umbrella flag instead of every individual flag:
@@ -771,7 +771,7 @@ If your client relied on uploads, set the model-upload gate and an absolute conf
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ],
       "env": {
@@ -784,7 +784,7 @@ If your client relied on uploads, set the model-upload gate and an absolute conf
 }
 ```
 
-The `@v9.7.1` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
+The `@v9.8.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
 Setting the umbrella `GCO_ENABLE_ALL_TOOLS=true` enables every gated tool, but local-data tools still require their confinement-root variables.
 
@@ -1629,7 +1629,7 @@ The `gco` entry uses the recommended `uvx` form (no clone, no path to set); see 
         "--python",
         "3.14",
         "--from",
-        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.7.1",
+        "git+https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws.git@v9.8.0",
         "gco-mcp"
       ]
     },
