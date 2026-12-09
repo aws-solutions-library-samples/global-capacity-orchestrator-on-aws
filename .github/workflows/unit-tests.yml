@@ -155,7 +155,7 @@ jobs:
       - uses: ./.github/actions/free-disk-space
         with:
           required-gb: 25
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No root `npm ci` here, so the npm cache setup-node restores by default
@@ -792,7 +792,7 @@ jobs:
           python-version-file: ".python-version"
           cache: "pip"
           cache-dependency-path: "requirements-lock.txt"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No root `npm ci` here. The job's npm work is global installs of the
@@ -994,7 +994,7 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
@@ -1066,7 +1066,7 @@ jobs:
       - uses: ./.github/actions/free-disk-space
         with:
           required-gb: 15
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No root `npm ci` here, so the npm cache setup-node restores by default
@@ -1139,7 +1139,7 @@ jobs:
       - uses: ./.github/actions/free-disk-space
         with:
           required-gb: 15
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No root `npm ci` here, so the npm cache setup-node restores by default
@@ -1218,7 +1218,7 @@ jobs:
       - uses: ./.github/actions/free-disk-space
         with:
           required-gb: 15
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No root `npm ci` here, so the npm cache setup-node restores by default
@@ -1298,7 +1298,7 @@ jobs:
       - uses: ./.github/actions/free-disk-space
         with:
           required-gb: 15
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No root `npm ci` here (see unit:cdk:nag-compliance).
@@ -1421,7 +1421,7 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # No `npm ci` here at all, so the npm cache setup-node restores by default
