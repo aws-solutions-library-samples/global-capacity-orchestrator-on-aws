@@ -838,7 +838,7 @@ def test_committed_sheets_link_only_to_things_that_exist() -> None:
     catalogue = REPO_ROOT / "diagrams" / "api_specs"
     for path in catalogue.glob("*.md"):
         text = path.read_text(encoding="utf-8")
-        anchors = set(re.findall(r'<a id="([^"]+)"></a>', text))
+        anchors = set(re.findall(r'<a id="([^"]+)"></a>', text)) | _headings(text)
         for target in re.findall(r"\]\(([^)\s]+)\)", text):
             if target.startswith(("http://", "https://")):
                 continue

@@ -2,6 +2,10 @@
 
 The `gco` package contains the AWS CDK infrastructure, in-cluster services, shared data models, and validated configuration used by Global Capacity Orchestrator (GCO).
 
+## Table of Contents
+
+- [Package Map](#package-map)
+
 ## Package Map
 
 | Package | Responsibility | Detailed inventory |

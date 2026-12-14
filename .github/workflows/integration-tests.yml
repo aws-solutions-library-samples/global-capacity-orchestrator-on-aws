@@ -396,6 +396,16 @@ jobs:
           pip install -c requirements-lock.txt -e .
       - uses: ./.github/actions/build-lambda-package
       - name: Import each Lambda handler
+        # The script picks its container runtime as `gco stacks deploy` does:
+        # the first of docker, finch and podman that answers `<runtime> info`
+        # within five seconds. This is the job's first Docker call, and on a
+        # busy runner neither docker nor podman answered in time, so the job
+        # failed with "No container runtime is running" before it imported a
+        # handler. Hosted runners always have Docker, so the step names it:
+        # CDK_DOCKER skips the probe, and the script's image pull, which
+        # retries with a five-minute timeout, is what waits for the daemon.
+        env:
+          CDK_DOCKER: docker
         run: python3 .github/scripts/verify_lambda_imports.py
 
   integration-pytest-cross-module:
@@ -5456,8 +5466,21 @@ jobs:
             exit 1
           fi
           kubectl apply --server-side -f "${crd}"
-          kubectl wait --for=condition=Established \
-            crd/servicemonitors.monitoring.coreos.com --timeout=60s
+          # The API server stores a CRD it has just created with
+          # `conditions: null` until its controllers write the first one,
+          # and `kubectl wait --for=condition=Established` fails on that at
+          # once (".status.conditions accessor error") instead of waiting,
+          # so the condition is read until it is True.
+          deadline=$((SECONDS + 60))
+          established='{{range .status.conditions}}{{if eq .type "Established"}}{{.status}}{{end}}{{end}}'
+          until [ "$(kubectl get crd servicemonitors.monitoring.coreos.com \
+            -o go-template="${established}")" = "True" ]; do
+            if [ "${SECONDS}" -ge "${deadline}" ]; then
+              echo "::error::the ServiceMonitor CRD did not become Established"
+              exit 1
+            fi
+            sleep 1
+          done
           rm -rf "${pull_dir}"
       - name: Provide the observability StorageClass
         # The mlflow values pin storageClassName gco-observability-gp3 (an

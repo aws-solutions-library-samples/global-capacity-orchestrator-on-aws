@@ -7184,6 +7184,42 @@ def test_diagnose_deploy_failure_explains_a_hyperpod_minor_create_cluster_refuse
     assert cause < output.index("Suggested fix:"), "the cause comes before the stack advice"
 
 
+def test_diagnose_deploy_failure_explains_an_eks_grant_that_had_not_taken_effect(
+    stack_manager: Any,
+    capsys: Any,
+) -> None:
+    """A regional stack rolled back three minutes into a first deploy: EKS created its
+    grant on the new secrets key and was denied the key in the same second. The next
+    deploy, unchanged, succeeded, so the diagnosis says to run it again."""
+    stack_manager._get_deploy_region = MagicMock(return_value="us-east-1")
+    client = MagicMock()
+    client.describe_stack_events.return_value = {
+        "StackEvents": [
+            {
+                "LogicalResourceId": "GCOEksCluster",
+                "ResourceType": "AWS::EKS::Cluster",
+                "ResourceStatus": "CREATE_FAILED",
+                "ResourceStatusReason": (
+                    'Resource handler returned message: "Access denied to KMS key KEY_ARN due '
+                    "to explicit deny policy or revoked grant.Verify the key policy has no "
+                    'explicit denies and grants are active. (Service: Eks, Status Code: 400)"'
+                ),
+            }
+        ]
+    }
+    client.describe_stacks.return_value = {"Stacks": [{"StackStatus": "ROLLBACK_COMPLETE"}]}
+
+    with patch("boto3.client", return_value=client):
+        stack_manager._diagnose_deploy_failure("gco-us-east-1")
+
+    output = capsys.readouterr().out
+    assert "GCOEksCluster (AWS::EKS::Cluster): CREATE_FAILED" in output
+    cause = output.index("Likely cause: EKS created its grant on the cluster's new KMS key")
+    assert "run the deploy again, which deletes the rolled-back stack and recreates it" in output
+    assert output.count("Likely cause:") == 1
+    assert cause < output.index("Suggested fix:"), "the cause comes before the stack advice"
+
+
 def test_diagnose_deploy_failure_adds_no_hint_to_an_unexplained_reason(
     stack_manager: Any,
     capsys: Any,

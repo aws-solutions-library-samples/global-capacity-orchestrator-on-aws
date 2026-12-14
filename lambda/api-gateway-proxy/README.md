@@ -8,6 +8,8 @@ HMAC envelope; the reusable [Secrets Manager](https://docs.aws.amazon.com/secret
 
 - [Trigger](#trigger)
 - [How It Works](#how-it-works)
+- [Input](#input)
+- [Output](#output)
 - [Environment Variables](#environment-variables)
 - [IAM Permissions](#iam-permissions)
 - [Dependencies](#dependencies)

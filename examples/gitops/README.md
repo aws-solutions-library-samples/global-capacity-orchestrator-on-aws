@@ -8,9 +8,16 @@ cluster-scoped kinds, and never a ResourceQuota, LimitRange, NetworkPolicy,
 Role or RoleBinding). Manifests without a namespace land in the Application's
 destination namespace.
 
+## Table of Contents
+
+- [Fixtures](#fixtures)
+- [Trying the fixture on your own deployment](#trying-the-fixture-on-your-own-deployment)
+
+## Fixtures
+
 | Path | Contents |
 |------|----------|
-| [`hello-job/`](hello-job/) | One Job, `gco-gitops-hello`, with no namespace of its own and no `ttlSecondsAfterFinished` (automated sync with self-heal would re-create a Job the TTL controller removed). [`../argocd-gitops-job.yaml`](../argocd-gitops-job.yaml) syncs it into `gco-jobs`; the [example harness](../../docs/EXAMPLE_VALIDATION.md) pins that Application to the commit under validation and requires the Job to complete, and the kind CI job syncs it from the pull request's own commit. |
+| [`hello-job/`](hello-job/README.md) | One Job, `gco-gitops-hello`, with no namespace of its own and no `ttlSecondsAfterFinished` (automated sync with self-heal would re-create a Job the TTL controller removed). [`../argocd-gitops-job.yaml`](../argocd-gitops-job.yaml) syncs it into `gco-jobs`; the [example harness](../../docs/EXAMPLE_VALIDATION.md) pins that Application to the commit under validation and requires the Job to complete, and the kind CI job syncs it from the pull request's own commit. |
 
 ## Trying the fixture on your own deployment
 

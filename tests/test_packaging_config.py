@@ -85,10 +85,13 @@ def test_no_package_data_pattern_reaches_into_an_importable_subdirectory() -> No
 
 
 def test_the_dashboard_assets_are_covered_by_package_data() -> None:
+    """Every file in the data directory ships, except the README that documents it."""
     assets = REPO_ROOT / "cli" / "dashboard" / "assets"
     patterns = SETUPTOOLS["package-data"]["cli.dashboard.assets"]
     shipped = {path.name for pattern in patterns for path in assets.glob(pattern)}
-    assert shipped == {path.name for path in assets.iterdir() if path.is_file()}
+    data = {path.name for path in assets.iterdir() if path.is_file()} - {"README.md"}
+    assert shipped == data
+    assert "README.md" not in shipped
     assert ".streamlit/config.toml" in SETUPTOOLS["package-data"]["cli.dashboard"]
 
 

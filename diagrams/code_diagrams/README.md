@@ -21,10 +21,10 @@ rendered PNG.
 ## Regeneration
 
 ```bash
-# Re-render every stale chart (and refresh this index and the source markers)
+# Re-render every stale chart (and refresh this index, the directory READMEs and the source markers)
 python diagrams/generate.py --code-only
 
-# Read-only check: every chart current, every artifact, marker and index entry present
+# Read-only check: every chart current, every artifact, marker, README and index entry present
 python diagrams/generate.py --check --code-only
 
 # One target for local diagnosis
@@ -81,7 +81,8 @@ and also verifies every PNG with Pillow.
 
 Entries below are grouped by top-level directory and listed in source
 order. Each source file may contribute more than one flowchart if it
-has multiple charted entry points.
+has multiple charted entry points. Every directory under this one has a
+generated README that lists the charts it holds.
 
 ### `app.py/`
 

@@ -6,7 +6,8 @@ target), the `provenance.json` manifest and its refusals, the digest each
 chart's HTML (`<meta>`) and PNG (`tEXt` chunk) carries, staleness assessment
 with every reason, the static source markers (exact grammar, placement,
 idempotence, retired-marker pruning, the shared `MARKER_SOURCE_ROOTS`, shared
-Lambda copies), the README index, orphan pruning, rendering with node names
+Lambda copies), the README index and the README of each chart directory, orphan
+pruning, rendering with node names
 that do not depend on earlier charts, the Playwright wrapper through fakes, and
 `main()` end to end against a throwaway repository: a rerun with nothing stale
 writes nothing, editing one charted function re-renders that chart alone, edits
@@ -69,6 +70,7 @@ from diagrams.code_diagrams._renderer import (
     artifact_paths,
     prune_orphaned_artifacts,
     render_all,
+    write_directory_readmes,
     write_readme,
 )
 from diagrams.code_diagrams._source_marker import (
@@ -1241,6 +1243,134 @@ class TestRenderReadme:
         assert capsys.readouterr().out == ""
 
 
+class TestDirectoryReadmes:
+    """Each chart directory's README is a pure function of the catalogue, like the index."""
+
+    _TARGETS = [
+        Target(source="app.py", function="main"),
+        Target(source="lambda/b/h.py", function="f", title="B | handler"),
+        Target(source="cli/c.py", function="K.run"),
+        Target(source="lambda/a/deep/h.py", function="g"),
+        Target(source="lambda/b/h.py", function="g"),
+        Target(source="lambda/a/h.py", function="f", title="A handler"),
+    ]
+
+    @staticmethod
+    def _intro(directory: str, to_project: str, to_catalogue: str) -> list[str]:
+        return [
+            f"# Code Flowcharts: `{directory}/`",
+            "",
+            _readme.GENERATED_NOTICE,
+            "",
+            "Control-flow diagrams of the charted functions under "
+            f"[`{directory}/`]({to_project}{directory}/), generated from the source.",
+            f"[`diagrams/code_diagrams/README.md`]({to_catalogue}README.md) indexes every chart "
+            "and explains how the charts are regenerated and kept current.",
+            "",
+            "## Table of Contents",
+            "",
+        ]
+
+    def test_every_directory_down_to_a_chart_is_listed_with_its_own_charts(self) -> None:
+        directories = _readme.chart_directories(self._TARGETS)
+        assert list(directories) == ["cli", "lambda", "lambda/a", "lambda/a/deep", "lambda/b"]
+        assert directories["lambda"] == []
+        assert [target.function for target in directories["lambda/b"]] == ["f", "g"]
+        assert _readme.chart_directories(self._TARGETS[:1]) == {}
+
+    def test_a_directory_of_charts_lists_each_with_its_source_and_files(
+        self, tmp_path: Path
+    ) -> None:
+        rendered = _readme.render_directory_readmes(self._TARGETS, output_dir=tmp_path)
+        assert list(rendered) == [
+            tmp_path / directory / "README.md"
+            for directory in ("cli", "lambda", "lambda/a", "lambda/a/deep", "lambda/b")
+        ]
+        assert rendered[tmp_path / "lambda" / "b" / "README.md"].split("\n") == [
+            *self._intro("lambda/b", "../../../../", "../../"),
+            "- [Charts](#charts)",
+            "",
+            "## Charts",
+            "",
+            "Each chart is an interactive HTML page and a PNG of the same diagram.",
+            "",
+            "| Chart | Source | Function | Files |",
+            "|-------|--------|----------|-------|",
+            "| B \\| handler | [`h.py`](../../../../lambda/b/h.py) | `f` "
+            "| [HTML](h.f.html) · [PNG](h.f.png) |",
+            "| `g` | [`h.py`](../../../../lambda/b/h.py) | `g` | [HTML](h.g.html) · [PNG](h.g.png) |",
+            "",
+        ]
+        assert (
+            "| `K.run` | [`c.py`](../../../cli/c.py) | `K.run` "
+            "| [HTML](c.K_run.html) · [PNG](c.K_run.png) |"
+        ) in rendered[tmp_path / "cli" / "README.md"]
+
+    def test_a_directory_between_the_root_and_the_charts_lists_its_subdirectories(
+        self, tmp_path: Path
+    ) -> None:
+        rendered = _readme.render_directory_readmes(self._TARGETS, output_dir=tmp_path)
+        assert rendered[tmp_path / "lambda" / "README.md"].split("\n") == [
+            *self._intro("lambda", "../../../", "../"),
+            "- [Subdirectories](#subdirectories)",
+            "",
+            "## Subdirectories",
+            "",
+            "| Directory | Charts |",
+            "|-----------|-------:|",
+            "| [`a/`](a/README.md) | 2 |",
+            "| [`b/`](b/README.md) | 2 |",
+            "",
+        ]
+        both = rendered[tmp_path / "lambda" / "a" / "README.md"]
+        assert "- [Charts](#charts)\n- [Subdirectories](#subdirectories)\n\n## Charts\n" in both
+        assert both.endswith(
+            "| A handler | [`h.py`](../../../../lambda/a/h.py) | `f` "
+            "| [HTML](h.f.html) · [PNG](h.f.png) |\n"
+            "\n"
+            "## Subdirectories\n"
+            "\n"
+            "| Directory | Charts |\n"
+            "|-----------|-------:|\n"
+            "| [`deep/`](deep/README.md) | 1 |\n"
+        )
+
+    def test_the_index_carries_the_notice_that_marks_a_generated_readme(
+        self, tmp_path: Path
+    ) -> None:
+        assert _readme.GENERATED_NOTICE in _readme.render_readme([], output_dir=tmp_path)
+
+    def test_readmes_are_written_only_when_they_change(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        written = write_directory_readmes(self._TARGETS, output_dir=tmp_path)
+        assert written == list(_readme.render_directory_readmes(self._TARGETS, output_dir=tmp_path))
+        assert f"Wrote 5 chart directory README(s) under {tmp_path}" in capsys.readouterr().out
+        assert write_directory_readmes(self._TARGETS, output_dir=tmp_path) == []
+        assert capsys.readouterr().out == ""
+        assert write_directory_readmes(self._TARGETS[:-1], output_dir=tmp_path) == [
+            tmp_path / "lambda" / "README.md",
+            tmp_path / "lambda" / "a" / "README.md",
+        ]
+
+    def test_only_a_generated_readme_without_charts_is_an_orphan(self, tmp_path: Path) -> None:
+        targets = [Target(source="cli/alpha.py", function="f")]
+        write_directory_readmes(targets, output_dir=tmp_path)
+        index = _write(tmp_path, "README.md", _readme.render_readme(targets, output_dir=tmp_path))
+        notice = f"# Old\n\n{_readme.GENERATED_NOTICE}\n"
+        between = _write(tmp_path, "gco/README.md", notice)
+        retired = _write(tmp_path, "gco/old/README.md", notice)
+        by_hand = _write(tmp_path, "notes/README.md", "# Notes\n")
+        assert _readme.orphaned_directory_readmes(targets, output_dir=tmp_path) == [
+            between,
+            retired,
+        ]
+        assert prune_orphaned_artifacts(targets=targets, output_dir=tmp_path) == [between, retired]
+        assert not (tmp_path / "gco").exists()
+        assert index.is_file() and by_hand.is_file()
+        assert (tmp_path / "cli" / "README.md").is_file()
+
+
 # ---------------------------------------------------------------------------
 # Staleness
 # ---------------------------------------------------------------------------
@@ -2015,6 +2145,11 @@ class TestMainCli:
         assert (repo.output_dir / "README.md").read_text(encoding="utf-8") == (
             _readme.render_readme([repo.ALPHA, repo.BETA], output_dir=repo.output_dir)
         )
+        assert {
+            path: path.read_text(encoding="utf-8")
+            for path in repo.output_dir.rglob("README.md")
+            if path.parent != repo.output_dir
+        } == _readme.render_directory_readmes([repo.ALPHA, repo.BETA], output_dir=repo.output_dir)
         assert len(repo.ruff_calls) == 1
         assert set(repo.ruff_calls[0][5:]) == set(repo.SOURCES)
         assert repo.contract_issues() == []
@@ -2122,6 +2257,18 @@ class TestMainCli:
         assert not repo.artifact(repo.ALPHA_G, "png").exists()
         assert "cli/alpha.py::g" not in repo.manifest()
         assert "``g``" not in (repo.root / "cli" / "alpha.py").read_text(encoding="utf-8")
+        assert repo.contract_issues() == []
+
+    def test_retiring_the_last_chart_of_a_directory_removes_the_directory(
+        self, repo: _FakeRepo
+    ) -> None:
+        """Its generated README goes with its artifacts, so nothing keeps the directory."""
+        repo.run()
+        assert (repo.output_dir / "lambda" / "beta" / "README.md").is_file()
+        repo.use_targets([repo.ALPHA])
+        repo.run()
+        assert not (repo.output_dir / "lambda").exists()
+        assert (repo.output_dir / "cli" / "README.md").is_file()
         assert repo.contract_issues() == []
 
     def test_an_artifact_from_other_code_is_re_rendered(self, repo: _FakeRepo) -> None:

@@ -40,10 +40,10 @@ then performs locked production installs.
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-- uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+- uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
   with:
     node-version-file: ".nvmrc"
-- uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+- uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
   with:
     python-version-file: ".python-version"
 - run: pip install -c requirements-lock.txt -e ".[cdk]"

@@ -38,7 +38,7 @@ You run every step with the `gco` CLI from the repository root. No step needs ku
 | Level | What runs | Cost (US East, N. Virginia) |
 |-------|-----------|------------------------------|
 | 0 | Only your machine, plus free read-only AWS API calls | $0 |
-| 1 to 4 | The GCO platform in one workload Region, idle or busy | About $0.77 an hour (about $560 a month); the README's [sample cost table](../README.md#sample-cost-table) itemizes it |
+| 1 to 4 | The GCO platform in one workload Region, idle or busy | The platform's fixed hourly rate: the subtotal of the README's [sample cost table](../README.md#sample-cost-table), which itemizes it |
 | 2, and the GPU steps of the tracks | A GPU node, only while a pod needs it | A `g4dn.xlarge` is $0.526 an hour on demand plus $0.041 for EKS Auto Mode, billed per second; Spot is cheaper |
 
 The platform cost does not stop between levels. If you pause for a day or more, run [Clean up](#clean-up) and redeploy when you come back. `gco costs summary` shows what you have spent so far.
@@ -166,7 +166,7 @@ Drop `--dry-run` to send the request, and follow it with `gco quotas history --o
 ## Level 1: Deploy and run a first job
 
 **You will learn:** what a deployment creates, and the submit, watch and read-logs loop.
-**Cost:** billing starts here, at about $0.77 an hour for one Region (see [What it costs](#what-it-costs)).
+**Cost:** billing starts here, at the platform's hourly rate for one Region (see [What it costs](#what-it-costs)).
 
 ### Deploy
 
@@ -452,6 +452,7 @@ gco stacks destroy-all -y        # every stack; this stops the platform cost
 
 `destroy-all` removes every stack, then sweeps the leftovers it knows about.
 Some resources are kept on purpose, such as retained ECR repositories; [`gco stacks destroy-all`](CLI.md#gco-stacks-destroy-all) lists what it removes.
+One of them is billed: each regional stack's KMS key for Kubernetes Secrets, which you [schedule for deletion](CLI.md#the-eks-secrets-key-a-regional-stack-retains) yourself.
 To stop paying for the workload Regions while you keep the control plane, add `--keep-control-plane`.
 
 ## At a glance
@@ -459,7 +460,7 @@ To stop paying for the workload Regions while you keep the control plane, add `-
 | Level | You run | Done when | Cost |
 |-------|---------|-----------|------|
 | 0. Explore for free | `gco examples validate --static-only`, `gco jobs check-policy --offline`, `gco capacity check` | The policy check passes, then fails without the toleration | $0 |
-| 1. Deploy and run a first job | `gco stacks deploy-all -y`, `gco jobs submit-sqs examples/simple-job.yaml` | The logs say `Hello from GCO!` | About $0.77 an hour from here on |
+| 1. Deploy and run a first job | `gco stacks deploy-all -y`, `gco jobs submit-sqs examples/simple-job.yaml` | The logs say `Hello from GCO!` | The [platform's hourly rate](#what-it-costs) from here on |
 | 2. Run a GPU job | `gco jobs submit-sqs examples/gpu-job.yaml` | The logs show `nvidia-smi` | Plus a GPU node for minutes |
 | 3. Keep job outputs | `gco storage sync`, `gco files download --via-ssm auto` | Both outputs are on your machine | Plus pennies |
 | 4. Pipelines and repeatable jobs | `gco dag run`, `gco templates run`, `--auto-region` | Both pipeline steps complete | Plus pennies |

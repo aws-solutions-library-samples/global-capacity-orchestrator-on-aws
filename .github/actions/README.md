@@ -126,10 +126,10 @@ Node.js from `.nvmrc` (via `actions/setup-node`) before invoking this action.
 ```yaml
 steps:
   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-  - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+  - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
     with:
       node-version-file: ".nvmrc"
-  - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
     with:
       python-version-file: ".python-version"
   - run: pip install -c requirements-lock.txt -e ".[cdk]"
@@ -389,3 +389,4 @@ Drop-in replacement for `actions/upload-artifact`.
 3. Reference it in workflows with `uses: ./.github/actions/my-action`
 4. Document it under [Actions](#actions) above
 5. Add an anchor link in the [Table of Contents](#table-of-contents) so the action is discoverable from the top of the file
+6. Add a short `README.md` to the action's directory (behavior, inputs or outputs, usage) that links back to its section here; `tests/test_directory_readmes.py` requires one in every directory

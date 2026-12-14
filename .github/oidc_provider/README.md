@@ -206,7 +206,7 @@ permissions:
   contents: read
 
 steps:
-  - uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c  # v6.2.4
+  - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
     with:
       role-to-assume: ${{ secrets.GCO_CI_ROLE_ARN }}
       aws-region: us-east-1

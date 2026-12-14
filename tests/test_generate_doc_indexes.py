@@ -1,7 +1,7 @@
 """`scripts/generate_doc_indexes.py`, which renders the test index in
 `tests/README.md` from the module docstrings and `tests/categories.toml`, the
-`@test` counts in `tests/BATS/README.md`, and the MCP tool counts the docs
-quote, in `--check` and `--write` mode.
+`@test` counts in `tests/BATS/README.md`, the MCP tool counts the docs quote,
+and the file tables of the package READMEs, in `--check` and `--write` mode.
 
 Every target runs against a synthetic checkout under ``tmp_path``: category
 parsing and every validation error, name-over-pattern assignment and its
@@ -9,9 +9,11 @@ failure modes (a module with no category, two matching patterns, a stale or
 repeated name, an empty category), first-paragraph extraction and pipe
 escaping, the generated block's replacement, BATS row and total rewriting, the
 MCP count sentences and the Files-table counts against a faked enumeration
-subprocess, and the command line's check and write modes, exit codes and
-messages. The real checkout's indexes are checked by
-``tests/test_docs_coverage.py`` and ``tests/test_mcp_tool_count_docs.py``.
+subprocess, a package README's file table (the subdirectory and module rows,
+rebased links, and every reason a table cannot be built), and the command
+line's check and write modes, exit codes and messages. The real checkout's
+indexes are checked by ``tests/test_docs_coverage.py`` and
+``tests/test_mcp_tool_count_docs.py``.
 """
 
 from __future__ import annotations
@@ -528,6 +530,202 @@ def test_mcp_counts_reads_a_files_table_that_ends_the_document(mcp_docs: Path) -
     assert rendered[gdi.MCP_TOOLS_README].endswith(
         "| `jobs.py` | 2 | `list_jobs`, `delete_job` (gated) |\n"
     )
+
+
+# ─── file-index ──────────────────────────────────────────────────────────────
+
+
+def test_readme_summary_is_the_first_paragraph_under_the_title(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "README.md",
+        "<!-- a comment above the title -->\n"
+        "# Title\n"
+        "\n"
+        "<!-- a generated-file notice -->\n"
+        "First sentence.\n"
+        "  Second sentence, with [a link](x.md).\n"
+        "\n"
+        "A second paragraph.\n",
+    )
+    assert gdi.readme_summary(path, "pkg/README.md") == (
+        "First sentence. Second sentence, with [a link](x.md)."
+    )
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ["## Next\n\nLater.\n", "<!-- ends the paragraph -->\nLater.\n", ""],
+    ids=["a-heading", "a-comment", "the-end-of-the-file"],
+)
+def test_readme_summary_stops_at_whatever_ends_the_paragraph(tmp_path: Path, tail: str) -> None:
+    path = _write(tmp_path / "README.md", f"# Title\nOnly paragraph.\n{tail}")
+    assert gdi.readme_summary(path, "pkg/README.md") == "Only paragraph."
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["# Title\n\n## Section\n\nUnder a section.\n", "No title, only prose.\n", "# Title\n"],
+    ids=["a-section-first", "no-title", "nothing-under-the-title"],
+)
+def test_readme_summary_requires_a_paragraph_under_the_title(tmp_path: Path, text: str) -> None:
+    path = _write(tmp_path / "README.md", text)
+    with pytest.raises(
+        gdi.DocIndexError,
+        match=r"pkg/sub/README\.md has no paragraph under its title; start it with one",
+    ):
+        gdi.readme_summary(path, "pkg/sub/README.md")
+
+
+def test_rebased_links_prefix_only_the_targets_relative_to_the_readme() -> None:
+    text = (
+        "[up](../app.py) [down](deeper/x.md#part) [anchor](#here) [root](/docs/a.md) "
+        "[site](https://example.com/a) [mail](mailto:a@example.com)"
+    )
+    assert gdi._rebased_links(text, "sub") == (
+        "[up](app.py) [down](sub/deeper/x.md#part) [anchor](#here) [root](/docs/a.md) "
+        "[site](https://example.com/a) [mail](mailto:a@example.com)"
+    )
+
+
+def test_directory_entries_sorts_what_the_table_lists_and_skips_local_leftovers(
+    tmp_path: Path,
+) -> None:
+    for name in ("zeta.py", "Alpha.py", "beta.py", "data.json", "notes.txt", "README.md"):
+        _write(tmp_path / name, "")
+    _write(tmp_path / "stale.pyc", "")
+    _write(tmp_path / ".DS_Store", "")
+    _write(tmp_path / "__pycache__" / "README.md", "")
+    _write(tmp_path / "views" / "README.md", "")
+    _write(tmp_path / ".config" / "README.md", "")
+    _write(tmp_path / "undocumented" / "module.py", "")
+    assert gdi._directory_entries(tmp_path) == (
+        [".config", "views"],
+        ["Alpha.py", "beta.py", "zeta.py"],
+        ["data.json", "notes.txt"],
+    )
+
+
+def test_render_file_index_writes_one_table_with_escaped_cells() -> None:
+    block = gdi.render_file_index(
+        [("[`sub/`](sub/README.md)", "A | B."), ("`m.py`", "See :mod:`x`.")]
+    )
+    assert block == "\n".join(
+        [
+            gdi.FILE_INDEX_BEGIN,
+            "",
+            "| File | Description |",
+            "|------|-------------|",
+            "| [`sub/`](sub/README.md) | A \\| B. |",
+            "| `m.py` | See `x`. |",
+            "",
+            gdi.FILE_INDEX_END,
+        ]
+    )
+
+
+_PACKAGE_README = f"""\
+# Package
+
+What the package holds.
+
+## Files
+
+{gdi.FILE_INDEX_BEGIN}
+stale
+{gdi.FILE_INDEX_END}
+
+`settings.toml` configures it.
+"""
+
+
+@pytest.fixture
+def package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout whose one indexed README describes two modules, a subpackage and a data file."""
+    monkeypatch.setattr(gdi, "FILE_INDEX_READMES", ("pkg/README.md",))
+    _write(tmp_path / "pkg/README.md", _PACKAGE_README)
+    _write(tmp_path / "pkg/__init__.py", '"""The package."""\n')
+    _write(tmp_path / "pkg/core.py", '"""The core,\nover two lines.\n\nDetail."""\n')
+    _write(tmp_path / "pkg/settings.toml", "")
+    _write(
+        tmp_path / "pkg/views/README.md",
+        "# Views\n\nOne module per page of [the package](../README.md#files).\n",
+    )
+    return tmp_path
+
+
+def test_file_index_rebuilds_only_the_generated_block(package: Path) -> None:
+    [rendered] = gdi.file_index(package)
+    assert rendered.path == "pkg/README.md"
+    head, _, rest = rendered.text.partition(gdi.FILE_INDEX_BEGIN)
+    block, _, tail = rest.partition(gdi.FILE_INDEX_END)
+    assert head == "# Package\n\nWhat the package holds.\n\n## Files\n\n"
+    assert tail == "\n\n`settings.toml` configures it.\n"
+    assert block.splitlines()[2:] == [
+        "| File | Description |",
+        "|------|-------------|",
+        "| [`views/`](views/README.md) | One module per page of [the package](README.md#files). |",
+        "| `__init__.py` | The package. |",
+        "| `core.py` | The core, over two lines. |",
+        "",
+    ]
+
+
+def test_file_index_lists_every_problem_of_a_readme(package: Path) -> None:
+    _write(package / "pkg/empty.py", "VALUE = 1\n")
+    _write(package / "pkg/broken.py", "def broken(:\n")
+    _write(package / "pkg/assets/README.md", "# Assets\n")
+    _write(package / "pkg/world.json", "{}")
+    _write(package / "pkg/notes.txt", "")
+    with pytest.raises(gdi.DocIndexError) as error:
+        gdi.file_index(package)
+    lines = str(error.value).splitlines()
+    assert lines[1].startswith("pkg/broken.py does not parse: ") and lines[1].endswith("(line 1)")
+    assert [*lines[:1], *lines[2:]] == [
+        "pkg/assets/README.md has no paragraph under its title; start it with one that says "
+        "what the directory holds",
+        "pkg/empty.py has no module docstring; give it one whose first paragraph says what "
+        "the module is for",
+        "pkg/README.md does not describe notes.txt, world.json: its generated table lists "
+        "Python modules and subdirectories that have a README, so name every other file, in "
+        "backticks, in the README's own text",
+        "Then run: python scripts/generate_doc_indexes.py --write file-index",
+    ]
+
+
+def test_file_index_does_not_count_a_name_inside_the_generated_block(package: Path) -> None:
+    """Only the hand-written text describes a file; the table is rebuilt from scratch."""
+    readme = package / "pkg/README.md"
+    text = readme.read_text(encoding="utf-8")
+    readme.write_text(
+        text.replace("stale", "`settings.toml`").replace("`settings.toml` configures it.\n", ""),
+        encoding="utf-8",
+    )
+    with pytest.raises(gdi.DocIndexError, match=r"pkg/README\.md does not describe settings\.toml"):
+        gdi.file_index(package)
+
+
+def test_file_index_reports_each_listed_readme_that_cannot_be_rendered(
+    package: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        gdi, "FILE_INDEX_READMES", ("pkg/README.md", "gone/README.md", "bare/README.md")
+    )
+    _write(package / "bare/README.md", "# Bare\n\nNo markers.\n")
+    with pytest.raises(gdi.DocIndexError) as error:
+        gdi.file_index(package)
+    lines = str(error.value).splitlines()
+    assert lines[0] == (
+        "gone/README.md is missing; write it, or drop it from FILE_INDEX_READMES in "
+        "scripts/generate_doc_indexes.py"
+    )
+    assert lines[1].startswith("bare/README.md must hold exactly one generated block, from ")
+    assert len(lines) == 3
+
+
+def test_every_indexed_readme_is_a_readme_listed_once() -> None:
+    assert len(set(gdi.FILE_INDEX_READMES)) == len(gdi.FILE_INDEX_READMES)
+    assert all(name.endswith("/README.md") for name in gdi.FILE_INDEX_READMES)
+    assert list(gdi.FILE_INDEX_READMES) == sorted(gdi.FILE_INDEX_READMES)
 
 
 # ─── command line ────────────────────────────────────────────────────────────

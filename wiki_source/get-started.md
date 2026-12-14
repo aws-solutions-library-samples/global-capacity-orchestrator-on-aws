@@ -51,9 +51,12 @@ need to read source code to get past this step.
     `deploy-all` creates real, paid infrastructure: an EKS Auto Mode cluster,
     VPC and NAT gateways, an internal ALB, API Gateway, Lambda functions, and
     the global control plane. It stays billable until you
-    [tear down](#6-tear-down). Fixed platform cost is roughly $565/month
-    (about $0.77 an hour) for one Region before any GPU instance runs — see
-    [Evaluating & deploying](evaluating-and-deploying.md#what-it-costs).
+    [tear down](#6-tear-down). One Region has a fixed platform cost before
+    any GPU instance runs: the README's
+    [sample cost table](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/README.md#sample-cost-table)
+    has the current figure, and
+    [Evaluating & deploying](evaluating-and-deploying.md#what-it-costs)
+    explains what it covers.
 
 ```bash
 gco stacks deploy-all -y   # CDK bootstrap runs automatically for every Region in cdk.json
@@ -171,7 +174,9 @@ gco stacks destroy-all -y
 Removes every stack in dependency order with best-effort cleanup of the
 resources CloudFormation leaves behind (orphaned volumes, log groups, empty
 security groups). Run it whenever you are finished experimenting — the fixed
-platform cost accrues while the stacks exist.
+platform cost accrues while the stacks exist. Each regional stack keeps the
+KMS key that encrypted its cluster's Secrets, which is billed until you
+[schedule its deletion](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CLI.md#the-eks-secrets-key-a-regional-stack-retains).
 
 ## When something goes wrong
 
