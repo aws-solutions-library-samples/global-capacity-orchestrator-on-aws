@@ -1202,7 +1202,6 @@ class GCOApiGatewayGlobalStack(Stack):
             setting=str(
                 self.api_gateway_config.get("tls_security_policy", DEFAULT_TLS_SECURITY_POLICY)
             ),
-            region=self.region,
             edge_optimized=endpoint_type is apigateway.EndpointType.EDGE,
         )
 

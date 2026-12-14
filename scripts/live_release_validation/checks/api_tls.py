@@ -5,8 +5,8 @@ global API and on every regional API bridge (``gco/api_gateway_tls.py``): TLS
 1.3, TLS 1.2 only with forward-secret AEAD ciphers, and hybrid post-quantum
 key exchange. This reads each API back from API Gateway and requires the
 policy the configuration asks for, for the endpoint type the API reports. An
-API that the configuration leaves on API Gateway's default (``legacy``, or a
-Region without enhanced policies) is recorded and not judged.
+API that the configuration leaves on API Gateway's default (``legacy``) is
+recorded and not judged.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def api_security_policy_evidence(ctx: RunContext, *, scope: str, endpoint: Any) 
         list(configuration.get("types") or []) if isinstance(configuration, dict) else []
     )
     setting = _configured_setting(ctx)
-    expected = security_policy(setting, region, edge_optimized=endpoint_types == ["EDGE"])
+    expected = security_policy(setting, edge_optimized=endpoint_types == ["EDGE"])
     evidence: dict[str, Any] = {
         "scope": scope,
         "region": region,

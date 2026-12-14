@@ -465,8 +465,8 @@ The rules:
 ## Reviewing TLS security policies
 
 GCO names its TLS settings in three places. Review them when AWS announces new
-security policies or adds Regions for them, and when a base image changes its
-OpenSSL major or minor version:
+security policies, and when a base image changes its OpenSSL major or minor
+version:
 
 - **The internal ALB listener.** `sslPolicy` in
   `lambda/kubectl-applier-simple/manifests/post-helm-gateway.yaml`
@@ -476,10 +476,9 @@ OpenSSL major or minor version:
   `aws elbv2 describe-ssl-policies --names <policy> --region <region>` shows
   whether a Region has a policy.
 - **The API Gateway policies.** `gco/api_gateway_tls.py` names the Regional
-  and edge-optimized policies and lists `ENHANCED_SECURITY_POLICY_REGIONS`,
-  the Regions API Gateway announced them for. Add a Region when API Gateway
-  adds it: a Region missing from the set keeps API Gateway's default, which
-  accepts TLS 1.0, and a Region wrongly in it fails its API stacks.
+  and edge-optimized policies. No list of Regions needs maintaining: before a
+  deploy, `cli/stacks/api_tls.py` asks API Gateway whether each Region accepts
+  its policy, and a refusal stops the deploy with API Gateway's answer.
 - **The key exchange groups.** `lambda/tls-shared/openssl.cnf`, which
   `python -m gco.lambda_shared_sources --write` copies to the three
   request-path Lambdas, and `BACKEND_TLS_GROUPS` in

@@ -9,13 +9,16 @@ TLS 1.3, and TLS 1.2 only with forward-secret AEAD ciphers; a TLS 1.3 client
 that offers X25519MLKEM768 gets hybrid post-quantum key exchange. ``legacy``
 names no policy, which leaves (or restores) API Gateway's own.
 
-API Gateway announced the enhanced policies for a list of Regions
-(``ENHANCED_SECURITY_POLICY_REGIONS``). An API in any other Region keeps the
-service default even under ``post-quantum``, because naming a policy the
-Region does not have would fail the stack.
+API Gateway does not offer the enhanced policies in every Region, publishes
+no list of those that have them, and has no call that reports it. So the
+stacks name the policy wherever the setting asks for it, and ``gco stacks
+deploy`` asks API Gateway before it deploys an API that does not carry the
+policy yet (``cli/api_tls_policy.py``): a Region that refuses it stops the
+deploy, with API Gateway's message, before any stack changes.
 
 This module imports nothing from the CDK: the configuration loader, the stacks
-(``gco/stacks/api_security_policy.py``) and the live validation read it.
+(``gco/stacks/api_security_policy.py``), the deploy check and the live
+validation read it.
 """
 
 from __future__ import annotations
@@ -40,56 +43,20 @@ EDGE_SECURITY_POLICY = "SecurityPolicy_TLS12_PFS_2025_EDGE"
 #: and Host header differ or that arrives through another endpoint type.
 ENDPOINT_ACCESS_MODE = "BASIC"
 
-#: Where API Gateway offers enhanced security policies, from its announcement:
-#: https://aws.amazon.com/about-aws/whats-new/2025/11/amazon-api-gateway-tls-security-rest-apis/
-#: Add a Region when API Gateway adds it there. A Region missing from this set
-#: keeps the service default; a Region wrongly in it fails its API stack.
-ENHANCED_SECURITY_POLICY_REGIONS = frozenset(
-    {
-        "af-south-1",
-        "ap-east-1",
-        "ap-northeast-1",
-        "ap-northeast-2",
-        "ap-northeast-3",
-        "ap-south-1",
-        "ap-south-2",
-        "ap-southeast-1",
-        "ap-southeast-2",
-        "ap-southeast-3",
-        "ap-southeast-4",
-        "ap-southeast-5",
-        "ca-central-1",
-        "ca-west-1",
-        "eu-central-1",
-        "eu-central-2",
-        "eu-north-1",
-        "eu-south-1",
-        "eu-south-2",
-        "eu-west-1",
-        "eu-west-2",
-        "eu-west-3",
-        "il-central-1",
-        "me-central-1",
-        "sa-east-1",
-        "us-east-1",
-        "us-east-2",
-        "us-west-1",
-        "us-west-2",
-    }
-)
 
+def security_policy(setting: str, *, edge_optimized: bool) -> str | None:
+    """The enhanced security policy of an API, or ``None`` for API Gateway's default.
 
-def security_policy(setting: str, region: str, *, edge_optimized: bool) -> str | None:
-    """The enhanced security policy of an API in ``region``, or ``None`` for the service default.
+    ``None`` under ``legacy``.
 
-    ``None`` under ``legacy``, and in a Region API Gateway has announced no
-    enhanced policies for.
+    Raises:
+        ValueError: ``setting`` is not one of :data:`TLS_SECURITY_POLICIES`.
     """
     if setting not in TLS_SECURITY_POLICIES:
         raise ValueError(
             f"api_gateway.tls_security_policy must be one of {list(TLS_SECURITY_POLICIES)}, "
             f"got {setting!r}"
         )
-    if setting == "legacy" or region not in ENHANCED_SECURITY_POLICY_REGIONS:
+    if setting == "legacy":
         return None
     return EDGE_SECURITY_POLICY if edge_optimized else REGIONAL_SECURITY_POLICY

@@ -424,6 +424,9 @@ _DESTROY_CLEANUP_STUBS: dict[str, object] = {
     "_ecr_replication_deploy_preflight": None,
     "_ecr_replication_destroy_preflight": None,
     "_remove_gco_replication_rules": 0,
+    # Every deploy asks API Gateway whether it accepts the APIs' TLS security
+    # policy, by creating and deleting a REST API (cli/stacks/api_tls.py).
+    "check_api_tls_policies": None,
 }
 # Owner -> the helpers it exercises for real. An owner is a test class name,
 # a module-level test function name, or a test module name (its file stem);
@@ -476,6 +479,8 @@ _DESTROY_CLEANUP_OWNERS: dict[str, frozenset[str]] = {
     # Floci layer: drives the real method against the local emulator, so the
     # no-op stub would defeat the entire point of the module.
     "TestClusterVolumeSweepOverTheWire": frozenset({"_cleanup_cluster_volumes"}),
+    # Drives the check through its own fake CloudFormation and API Gateway.
+    "test_api_tls_policy_check": frozenset({"check_api_tls_policies"}),
     # Patches every sweep itself to assert the wiring; owns none for real.
     "TestDestroyOrchestratedImplicitCleanupWiring": frozenset(),
 }

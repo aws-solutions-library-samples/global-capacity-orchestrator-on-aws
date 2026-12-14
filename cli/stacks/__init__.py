@@ -16,6 +16,7 @@ its own module of this package:
     bootstrap             the CDKToolkit stack of each Region
     change_sets           strict deployments through prepared change sets
     ecr                   ECR replication-rule fences and the pre-deploy image mirror
+    api_tls               asking API Gateway whether it accepts the APIs' TLS policy
     deploy                deploying one stack
     destroy               destroying one stack, the analytics stack included
     cleanup_*             what a teardown removes after CloudFormation: bastions,
@@ -60,6 +61,7 @@ from .addons import (
     AddonRecord,
     read_addon_status,
 )
+from .api_tls import ApiTlsPolicyRefusedError, ApiTlsTarget
 from .asset_builds import (
     _CDK_ASSET_CONSUMER_MAX_ATTEMPTS,
     _LAMBDA_SOURCE_COPY_IGNORE_PATTERNS,
@@ -222,6 +224,8 @@ __all__ = [
     "_LAMBDA_SOURCE_IGNORED_FILES",
     "_LAMBDA_ZIP_UNZIPPED_LIMIT_BYTES",
     "AddonRecord",
+    "ApiTlsPolicyRefusedError",
+    "ApiTlsTarget",
     "AssetPermissionError",
     "CdkToolchainError",
     "ChangeSetPreparedCallback",

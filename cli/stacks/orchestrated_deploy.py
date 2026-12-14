@@ -108,6 +108,11 @@ class OrchestratedDeployMixin(DeployMixin):
                 on_change_set_prepared=on_change_set_prepared,
             )
 
+        # Ask API Gateway about every API this run deploys before the first
+        # stack changes; the per-stack deploys below reuse its answers.
+        self.check_api_tls_policies(
+            [target for target in self.api_tls_targets() if target.stack_name in stack_names]
+        )
         # Separate stacks into four dependency levels by suffix/marker so
         # ordering is independent of project_name (#139):
         # 1. Pre-regional global stacks (<project>-global, then the optional

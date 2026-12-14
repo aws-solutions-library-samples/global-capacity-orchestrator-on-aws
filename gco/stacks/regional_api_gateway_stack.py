@@ -493,7 +493,6 @@ class GCORegionalApiGatewayStack(Stack):
         apply_tls_security_policy(
             api,
             setting=str(api_config.get("tls_security_policy", DEFAULT_TLS_SECURITY_POLICY)),
-            region=self.deployment_region,
             edge_optimized=False,
         )
 

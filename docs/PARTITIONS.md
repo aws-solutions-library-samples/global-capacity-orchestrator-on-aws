@@ -55,7 +55,9 @@ The synth applies the gaps whatever the account can do, so a feature that AWS ha
 | `session_manager` | `aws-eusc` | Systems Manager Session Manager ([EU sovereign](https://docs.aws.eu/esc/latest/userguide/systems-manager.html)) | `gco` refuses `--via-ssm`, and the synth warns when `eks_cluster.endpoint_access` is `PRIVATE`. |
 | `capacity_blocks` | `aws-eusc` | EC2 Capacity Blocks for ML ([EU sovereign](https://docs.aws.eu/esc/latest/userguide/ec2.html)) | Nothing changes in the deployment; `gco capacity` finds no Capacity Blocks to reserve. |
 
-API Gateway offers its enhanced TLS security policies only in commercial Regions ([`gco/api_gateway_tls.py`](../gco/api_gateway_tls.py) lists them), so in the other three partitions the global API and the regional API bridges keep API Gateway's default policy, which also accepts TLS 1.0 and 1.1, under either value of `api_gateway.tls_security_policy` ([CUSTOMIZATION.md → API Gateway TLS Security Policy](CUSTOMIZATION.md#api-gateway-tls-security-policy)).
+API Gateway may not offer its enhanced TLS security policies in these partitions.
+`api_gateway.tls_security_policy` defaults to `post-quantum` in every partition, and before a deploy the CLI asks API Gateway whether each Region accepts the policy.
+A refusal stops the deploy before any stack changes, and `legacy` deploys there with API Gateway's default policy, which also accepts TLS 1.0 and 1.1 ([CUSTOMIZATION.md → API Gateway TLS Security Policy](CUSTOMIZATION.md#api-gateway-tls-security-policy)).
 
 SageMaker HyperPod (`hyperpod`) deploys only to the commercial Regions where SageMaker publishes the HyperPod health-monitoring agent ([`gco/hyperpod_config.py`](../gco/hyperpod_config.py)), so the synth refuses it in the other three partitions.
 

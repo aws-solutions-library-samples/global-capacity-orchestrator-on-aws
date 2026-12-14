@@ -1770,31 +1770,17 @@ class TestDeterministicTopologyReadiness:
 
         environment.ctx.aws_client.call_api.assert_not_called()
 
-    @pytest.mark.parametrize(
-        ("setting", "regions"),
-        [("legacy", ("us-east-1",)), ("post-quantum", ("us-east-1", "me-south-1"))],
-        ids=("legacy", "a-region-without-enhanced-policies"),
-    )
-    def test_an_api_the_configuration_leaves_on_the_service_default_is_recorded(
-        self, setting: str, regions: tuple[str, ...]
-    ) -> None:
-        """Nothing to require: GCO named no policy for that API."""
-        environment = self._environment(regions)
-        environment.ctx.deployment_regions = regions
-        environment.ctx.cdk_context["api_gateway"]["tls_security_policy"] = setting
-        regional = f"api{regions[-1].replace('-', '')}"
-        environment.rest_apis[regional].update(securityPolicy="TLS_1_0", endpointAccessMode=None)
-        if setting == "legacy":
-            environment.rest_apis["globalapi0"].update(
-                securityPolicy="TLS_1_0", endpointAccessMode=None
-            )
-
+    def test_an_api_the_configuration_leaves_on_the_service_default_is_recorded(self) -> None:
+        """Under legacy GCO names no policy, so there is nothing to require."""
+        environment = self._environment()
+        environment.ctx.cdk_context["api_gateway"]["tls_security_policy"] = "legacy"
+        for api in environment.rest_apis.values():
+            api.update(securityPolicy="TLS_1_0", endpointAccessMode=None)
         result = self._invoke(environment)
-
-        recorded = result["api_security_policies"][-1]
-        assert recorded["setting"] == setting
-        assert recorded["expected_security_policy"] is None
-        assert recorded["security_policy"] == "TLS_1_0"
+        for recorded in result["api_security_policies"]:
+            assert recorded["setting"] == "legacy"
+            assert recorded["expected_security_policy"] is None
+            assert recorded["security_policy"] == "TLS_1_0"
 
     @pytest.mark.parametrize(
         ("endpoint", "configuration"),

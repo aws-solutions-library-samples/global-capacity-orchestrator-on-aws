@@ -138,6 +138,7 @@ modules = [
 title = "CDK Stack Tests"
 modules = [
     "test_api_security_policy.py",
+    "test_api_tls_policy_check.py",
     "test_app_entrypoint.py",
     "test_cdk_logical_ids.py",
     "test_cdk_stacks.py",

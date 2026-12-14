@@ -153,7 +153,11 @@ release, while the control plane is updated in place and keeps its state:
    effect) is printed with what to do instead, and a `cdk.json` it rejects stops
    the command here too, with the loader's message. Upgrades from v8.23.0 or
    earlier skip this check; their teardown's first synth stops on the same
-   error before deleting anything. The monitoring stack is
+   error before deleting anything. Then API Gateway is asked whether it
+   accepts each API's TLS security policy (see
+   [CUSTOMIZATION.md → API Gateway TLS Security Policy](CUSTOMIZATION.md#api-gateway-tls-security-policy)),
+   and a refusal stops the command here too. Upgrades from v9.9.0 or earlier
+   skip this check. The monitoring stack is
    then updated in place with `--context gco:control-plane-only=true` so it
    stops referencing the regional stacks, and every regional API bridge and
    regional stack is destroyed — the same teardown as
@@ -2540,9 +2544,21 @@ about two minutes, and the endpoints keep answering meanwhile.
 - **The regional API bridges offer post-quantum key exchange.** A TLS 1.3
   caller that offers X25519MLKEM768 now gets it from them; the edge-optimized
   global API already offered it.
-- **The policy applies in 29 Regions.** In a Region where API Gateway has not
-  announced the enhanced policies, the APIs keep `TLS_1_0`, and `cdk synth`
-  says so.
+- **A Region whose API Gateway refuses the policy stops the deploy.** API
+  Gateway does not offer the enhanced policies everywhere, so `gco stacks
+  deploy`, `gco stacks deploy-all` and `gco upgrade` first ask it about each
+  API that does not carry its policy yet, by creating and deleting a REST API
+  with the policy (`<project>-tls-policy-check`). A refusal stops the command
+  before any stack changes, with API Gateway's answer; set `legacy` to deploy
+  there. See
+  [CUSTOMIZATION.md → API Gateway TLS Security Policy](CUSTOMIZATION.md#api-gateway-tls-security-policy).
+- **`gco upgrade` from v9.9.0 or earlier does not ask.** It runs the stack
+  cycle of the release it upgrades from, so a refusal surfaces only when the
+  redeploy reaches the API's stack, after the teardown. If a Region of yours
+  may lack the enhanced policies (GovCloud, China, the European Sovereign
+  Cloud, or a commercial Region launched recently), check out the new release
+  and run `gco upgrade --skip-checkout` from a fresh shell, which runs the new
+  release's stack cycle and its check, or set `legacy` first.
 
 ### A stuck stack's log groups are deleted with it
 

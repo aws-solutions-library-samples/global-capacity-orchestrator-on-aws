@@ -3739,11 +3739,29 @@ An enhanced policy also needs an endpoint access mode. GCO sets `BASIC`, which
 adds no check beyond the policy's; `STRICT` would also refuse a request whose
 TLS server name and `Host` header differ.
 
-API Gateway announced the enhanced policies for 29 Regions
-([announcement](https://aws.amazon.com/about-aws/whats-new/2025/11/amazon-api-gateway-tls-security-rest-apis/)),
-listed in `ENHANCED_SECURITY_POLICY_REGIONS` in `gco/api_gateway_tls.py`. An
-API in any other Region keeps API Gateway's default under either value, and
-`cdk synth` reports it in an info message that names the Region.
+API Gateway does not offer the enhanced policies in every Region, and it
+publishes no list of the Regions that have them. So before `gco stacks deploy`,
+`gco stacks deploy-all` or `gco upgrade` changes any stack, the CLI asks
+API Gateway about each API that does not carry its policy yet: it creates a
+REST API with the policy in that Region, named `<project>-tls-policy-check`,
+and deletes it again. An API that already carries its policy is not asked
+about, so a deployment that has the policies pays nothing. When API Gateway
+refuses, the command stops before any stack changes and prints API Gateway's
+answer for each Region it refused, for example:
+
+```text
+API Gateway refused the TLS security policy that api_gateway.tls_security_policy ("post-quantum") names, so the deploy stopped before changing any stack.
+  the regional API bridge in <region>: asked for a Regional REST API with SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09 in <region>, API Gateway answered: <API Gateway's message>
+```
+
+Set `legacy` to deploy there with API Gateway's default policy. API Gateway
+allows one REST API deletion every 30 seconds per account, so the first deploy
+into new Regions waits about 30 seconds for each Region after the first. The
+identity that runs the command needs `apigateway:POST` on
+`arn:<partition>:apigateway:<region>::/restapis` and `apigateway:DELETE` on
+`arn:<partition>:apigateway:<region>::/restapis/*` for the check; without them the command
+prints a warning and deploys, and CloudFormation reports a refusal when it
+reaches the API's stack.
 
 A change takes effect when the next `gco stacks deploy-all -y` has updated the
 API stacks. API Gateway applies a new policy to the running endpoint within
@@ -3767,7 +3785,7 @@ the `RegionalApiEndpoint` output of each `gco-regional-api-REGION` stack.
 
 The setting covers only the connections clients make to API Gateway. The proxy
 Lambdas' connections to the internal ALBs are TLS 1.3 with the same key
-exchange under either value; see
+exchange whatever its value; see
 [ARCHITECTURE.md → Transport encryption](ARCHITECTURE.md#transport-encryption).
 
 ---
