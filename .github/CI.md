@@ -405,7 +405,9 @@ GH_TOKEN=$(gh auth token) \
 
 Because the finding is now structurally impossible, semgrep's
 `github-actions-mutable-action-tag` suppression was removed from
-`.github/config/semgrep-excluded-rules.txt`; that file is intentionally empty.
+`.github/config/semgrep-excluded-rules.txt`. The one rule that file excludes
+today is semgrep's P-384 minimum for elliptic curves, with its rationale
+([`config/README.md`](config/README.md#semgrep-excluded-rulestxt)).
 
 ### Single-source pins
 
