@@ -55,6 +55,26 @@ It finds where NVIDIA GPU, [Trainium](https://aws.amazon.com/ai/machine-learning
 It runs on your machine with your AWS credentials.
 The live demo and the other terminal recordings are under [See it running](#see-it-running).</sub>
 
+## Table of Contents
+
+- [In production at Manifold Bio](#in-production-at-manifold-bio)
+- [Why GCO?](#why-gco)
+- [Get started](#get-started)
+- [See it running](#see-it-running)
+- [Install the MCP server](#install-the-mcp-server)
+- [Architecture Overview](#architecture-overview)
+- [Key Features](#key-features)
+- [AWS Services in this Guidance](#aws-services-in-this-guidance)
+- [Sample Cost Table](#sample-cost-table)
+- [Supported AWS Regions](#supported-aws-regions)
+- [Documentation](#documentation)
+- [Project Tenets](#project-tenets)
+- [Project Structure](#project-structure)
+- [Contributing](#contributing)
+- [Support](#support)
+- [Security](#security)
+- [License](#license)
+
 ## In production at Manifold Bio
 
 [Manifold Bio](https://manifold.bio/) designs protein therapeutics with AI and tests them at a scale where one experiment covered a million designs, so the GPUs that design candidates set the pace of its research.
@@ -209,6 +229,7 @@ gco stacks destroy-all -y   # destroys every stack, then sweeps known leftovers
 ```
 
 Teardown is not an account-wide emptiness guarantee: retained ECR repositories, resources configured for retention, and unexpected resources can remain.
+Each regional stack also keeps the KMS key that encrypted its cluster's Secrets, which is billed until you [schedule its deletion](docs/CLI.md#the-eks-secrets-key-a-regional-stack-retains).
 See [`gco stacks destroy-all`](docs/CLI.md#gco-stacks-destroy-all) for the exact cleanup scope.
 
 <details>

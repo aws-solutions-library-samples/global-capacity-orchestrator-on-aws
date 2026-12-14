@@ -29,16 +29,19 @@ guide: how the code is organized and where a new check belongs.
 | `artifact_io.py` | Owner-only report/checkpoint directory validation (the reports, the checkpoint, the isolated `kubeconfig`, `console-after-hangup.log`, and the run's own `model-repositories/` directory are the only entries a resume accepts), atomic text writes, and the owner-only append the console log uses. |
 | `console.py` | `RunConsole`: moves the run's standard output and standard error to `console-after-hangup.log` in the report directory once its terminal is gone (see [How a run executes](#how-a-run-executes)). |
 | `inference_contract.py` | Strict vLLM/SGLang/Triton request, structured-decision (`/v1/systemone`), Decisions API (`/v1/decisions`), probe, endpoint, and resume-identity helpers used by main `RunSettings`. |
-| `actions/` | One module per action. This is the "test case" layer. |
-| `checks/` | Reusable validation helpers (polling, waiting, payload validation) shared by actions. |
-| `ownership/` | Durable proof of what this run created and may therefore destroy. |
-| `cleanup/` | Deletion of exactly those proven-owned resources, plus `cleanup/local_images.py`: the best-effort prune of the local CDK asset images (`cdkasset-<hash>` and the bootstrap ECR repository tags) every `deploy` leaves in the host's container store, so successive runs cannot fill the disk. It removes those tags, never an image ID, so an image that also carries a tag of the operator's stays. |
+| [`actions/`](actions/README.md) | One module per action. This is the "test case" layer. |
+| [`checks/`](checks/README.md) | Reusable validation helpers (polling, waiting, payload validation) shared by actions. |
+| [`ownership/`](ownership/README.md) | Durable proof of what this run created and may therefore destroy. |
+| [`cleanup/`](cleanup/README.md) | Deletion of exactly those proven-owned resources, plus `cleanup/local_images.py`: the best-effort prune of the local CDK asset images (`cdkasset-<hash>` and the bootstrap ECR repository tags) every `deploy` leaves in the host's container store, so successive runs cannot fill the disk. It removes those tags, never an image ID, so an image that also carries a tag of the operator's stays. |
 | `protected.py` | The ownership boundary: identity matching that keeps pre-existing account resources untouchable. |
 | `context.py` | Run identity helpers: git SHA/branch, topology profile, Region selection. |
 | `constants.py` | Tags, labels, and tuning constants shared across modules. |
 | `json_utils.py` | Dependency-free strict JSON decoding for security-sensitive checkpoint and response evidence. |
-| `inventory/` | Read-only AWS inventory collection and baseline comparison, split per concern (`stacks`, `ecr`, `scanners`, `project`). |
-| `manifests/` | The Kubernetes Job manifests the job-path actions submit. |
+| [`inventory/`](inventory/README.md) | Read-only AWS inventory collection and baseline comparison, split per concern (`stacks`, `ecr`, `scanners`, `project`). |
+| [`manifests/`](manifests/README.md) | The Kubernetes Job manifests the job-path actions submit. |
+
+Each directory in the table has a README of its own that lists its files.
+The file tables of the Python packages are generated from the module docstrings (`python scripts/generate_doc_indexes.py --write file-index`).
 
 Every action module maps to exactly one registry entry, so the module name
 matches the action name printed in the run log. The one deliberate exception is

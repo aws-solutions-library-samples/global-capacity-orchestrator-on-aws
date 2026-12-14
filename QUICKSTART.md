@@ -429,6 +429,9 @@ When you're done testing:
 gco stacks destroy-all -y
 ```
 
+The teardown keeps one thing that is billed: each regional stack's KMS key for Kubernetes Secrets.
+[The EKS secrets key a regional stack retains](docs/CLI.md#the-eks-secrets-key-a-regional-stack-retains) shows how to find it and schedule its deletion.
+
 ---
 
 **Need help?** Check [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)

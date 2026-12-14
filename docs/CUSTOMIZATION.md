@@ -3891,17 +3891,22 @@ A single `g5.xlarge` (1x A10G GPU) costs ~$1.00/hour on-demand. Stopping an endp
 
 ### Sample Monthly Costs
 
-These estimates cover compute costs only.
-Add ~$250-300/month per region for fixed infrastructure (EKS cluster fee, NAT Gateways, ALB, Global Accelerator).
-Storage and data transfer costs are additional.
+A deployment's monthly cost has two parts:
 
-| Deployment | Config | Compute Cost | Total (with infra) |
-|-----------|--------|-------------|-------------------|
-| Small | 1 region, 2× g5.xlarge spot (2 GPUs) | ~$450-600/mo | ~$700-900/mo |
-| Medium | 2 regions, 8× g5.2xlarge spot (8 GPUs), EFS + FSx | ~$2,100-2,800/mo | ~$3,000-4,000/mo |
-| Large | 4 regions, 4× p4d.24xlarge spot (32 GPUs total), EFS + FSx | ~$29,000-38,000/mo | ~$31,000-40,000/mo |
+- **The platform**, a fixed cost for each Region before any workload runs.
+  The README's [Sample Cost Table](../README.md#sample-cost-table) itemizes it, with its pricing date, and is the one estimate the project keeps current.
+  Multiply its subtotal by the number of Regions you deploy.
+- **GPU compute**, which dominates and scales with the instances and the hours they run: instances × hours × the hourly price, plus the EKS Auto Mode management fee for each instance-hour.
+  The same table works one example through, a `g5.xlarge` on demand and on Spot.
 
-Costs vary significantly by instance type, spot availability, and utilization. Use `gco costs summary` and `gco costs forecast` for actual spend tracking.
+Spot prices change hourly and differ between Availability Zones, so price your own instance types when you plan:
+
+```bash
+gco capacity spot-prices -i g5.xlarge -r us-east-1   # current, average, minimum and maximum price in each zone
+```
+
+Storage and data transfer are additional.
+Use `gco costs summary` and `gco costs forecast` to track what a deployment actually spends.
 
 ---
 

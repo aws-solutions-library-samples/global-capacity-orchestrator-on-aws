@@ -12,6 +12,14 @@ HTTPRoute and the service documents. The documents are committed under
 deterministic rendering of them — so a route, parameter or model change shows up
 here in the same pull request as the code.
 
+## Table of Contents
+
+- [Documents](#documents)
+- [How the surfaces fit together](#how-the-surfaces-fit-together)
+- [Regenerating](#regenerating)
+
+## Documents
+
 | Document | Kind | API | Version | Endpoints | OpenAPI document | Swagger UI |
 |---|---|---|---|---|---|---|
 | [`api-gateway-global`](api-gateway-global.md) | API Gateway | GCO Global API Gateway | `1.0.0` | 14 | [`json`](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/openapi/api-gateway-global.json) | [`/docs`](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/swagger/api-gateway-global/) |

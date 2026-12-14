@@ -1161,7 +1161,7 @@ Mission caps only the controls the loop has direct visibility into. Real-time wo
 - EBS, EFA, data-egress, KMS, and control-plane fees are billed separately and not in the Pricing API estimate.
 - Cost Explorer is the source of truth, but its 24h latency means a Mission cap based on it would fire a day after the spend happened.
 
-For account-level cost guardrails, configure **AWS Budgets** ($0.10 / month / budget, alerts at configurable thresholds, uses actual billing data) and **AWS Cost Anomaly Detection** (free, ML-based, catches the "agent went rogue and spawned 50 GPUs" case better than a static cap).
+For account-level cost guardrails, configure **AWS Budgets** (free to monitor and alert with, alerts at configurable thresholds, uses actual billing data) and **AWS Cost Anomaly Detection** (free, ML-based, catches the "agent went rogue and spawned 50 GPUs" case better than a static cap).
 Both already exist for everyone running training jobs at scale.
 
 ## Checkpoint Cadences

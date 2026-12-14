@@ -10,6 +10,7 @@ Each stack is a self-contained unit that can be deployed independently (respecti
 - [Files](#files)
 - [Deployment](#deployment)
 - [Adding a New Stack](#adding-a-new-stack)
+- [Control-Flow Diagrams](#control-flow-diagrams)
 
 ## Overview
 
@@ -65,6 +66,9 @@ Each regional stack creates one [VPC](https://docs.aws.amazon.com/vpc/latest/use
 | `regional_api_gateway_stack.py` | Always-deployed aggregation bridge with IAM auth and VPC Lambdas that resolve/verify the internal ALB and connect with HMAC plus private-root TLS; the resource policy names only the aggregator role, and region-pinned callers need their own `execute-api:Invoke` permission |
 | `regional_persistent_stack.py` | Optional per-region `<project>-<region>-persistent` stack: a versioned, KMS-encrypted bucket, its access-logs bucket and key, lifecycle rules for `regional_persistent_bucket.expiration_days`, and the SSM parameters the regional stack reads to grant the job-pod role access; in the control-plane tier, so `gco upgrade` keeps it ([REGIONAL_PERSISTENT_BUCKET.md](../../docs/REGIONAL_PERSISTENT_BUCKET.md)) |
 | `regional_stack.py` | `GCORegionalStack`: per-region VPC (spans all AZs in the region), [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) Auto Mode cluster, [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html), EFS/FSx storage, [ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) images, Lambda functions (kubectl-applier, helm-installer, GA registration, [Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html)), [IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) roles; the `tracing` wiring (always-substituted `{{TRACING_*}}` tokens, the X-Ray export grant on the four traced service roles, the CloudWatch Observability add-on's Application Signals exclusions) and the OpenCost/Grafana chart TLS sidecars. The file holds the constructor, which creates the VPC and the job queues and calls the parts in `regional/` in order, and the outputs |
+
+[`assets/`](assets/README.md) holds the shell scripts `hyperpod_cluster.py` and `pcs_cluster.py` hand to their services.
+It is not a Python package, so it has no row above.
 
 ## Deployment
 

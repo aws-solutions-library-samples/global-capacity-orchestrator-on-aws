@@ -16,8 +16,8 @@ author still records "Not required" with a reason in the template.
 Scope is deliberately narrow. The script only ever adds the one label it owns
 and never removes it, so a maintainer who applies it by hand, or Dependabot's
 ``runtime`` group, which applies it from ``.github/dependabot.yml``, is never
-overridden. Markdown files are ignored everywhere: a README next to a Lambda
-does not ship.
+overridden. Markdown files are ignored everywhere: a README in a Lambda's
+directory is zipped with the function and changes nothing it runs.
 
 Usage::
 

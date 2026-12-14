@@ -18,8 +18,9 @@ A chart is stale when the code it draws changed (see
 :mod:`diagrams.code_diagrams._provenance`), when ``RENDERER_VERSION`` changed,
 or when one of its artifacts is missing or records other code. Every run also
 brings the marker block in each charted source, the checked-in copies of
-charted shared Lambda sources, and the README index up to date, writing only
-what differs, so a run with nothing to do changes no file.
+charted shared Lambda sources, the README index and the README of each chart
+directory up to date, writing only what differs, so a run with nothing to do
+changes no file.
 
 Outputs mirror the source tree under ``diagrams/code_diagrams/``:
 
@@ -63,6 +64,7 @@ from diagrams.code_diagrams._renderer import (
     artifact_paths,
     prune_orphaned_artifacts,
     render_all,
+    write_directory_readmes,
     write_readme,
 )
 from diagrams.code_diagrams._source_marker import (
@@ -320,6 +322,7 @@ def main() -> None:
     if write_manifest(project_root, Manifest(renderer_version=RENDERER_VERSION, charts=charts)):
         print(f"📝 Wrote {manifest_path(project_root)}")
     write_readme(TARGETS, output_dir=output_dir)
+    write_directory_readmes(TARGETS, output_dir=output_dir)
 
     print("\n" + "=" * 50)
     if targets:

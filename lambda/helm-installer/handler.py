@@ -535,6 +535,14 @@ CRD_BUNDLE_APPLY_COMMAND_TIMEOUT_SECONDS = 180
 # ``--request-timeout`` (30s) so the wait, not a cut request, ends a stall.
 CRD_ESTABLISHED_TIMEOUT = "25s"
 CRD_ESTABLISHED_COMMAND_TIMEOUT_SECONDS = 40
+# The API server stores a CRD it has just created with ``status.conditions:
+# null`` until its controllers write the first condition. ``kubectl wait``
+# does not wait through that: it reads the field, fails at once with this
+# error, and exits non-zero. A wait that failed with it is run again after a
+# short delay, at most this many times in all.
+CRD_CONDITIONS_UNSET_ERROR = ".status.conditions accessor error"
+CRD_ESTABLISHED_WAIT_ATTEMPTS = 5
+CRD_ESTABLISHED_RETRY_DELAY_SECONDS = 1.0
 
 
 class _ValidationTimeout(RuntimeError):
@@ -2510,6 +2518,45 @@ def _require_version_annotation(
             )
 
 
+def _wait_for_established_crds(crd_names: list[str], kubeconfig: str) -> None:
+    """Return once every named CRD is ``Established``; raise when one does not get there.
+
+    A wait that starts before a new CRD has any status condition fails at once
+    (see ``CRD_CONDITIONS_UNSET_ERROR``), so that one failure is tried again
+    after a short delay, a bounded number of times. Every other failure is
+    final, the wait's own timeout included.
+    """
+    attempt = 1
+    while True:
+        code, stdout, stderr = run_kubectl(
+            [
+                "wait",
+                "--for=condition=Established",
+                f"--timeout={CRD_ESTABLISHED_TIMEOUT}",
+                *(f"crd/{name}" for name in crd_names),
+            ],
+            kubeconfig,
+            command_timeout_seconds=CRD_ESTABLISHED_COMMAND_TIMEOUT_SECONDS,
+        )
+        if code == 0:
+            return
+        diagnostic = stderr or stdout
+        if attempt >= CRD_ESTABLISHED_WAIT_ATTEMPTS or CRD_CONDITIONS_UNSET_ERROR not in diagnostic:
+            raise RuntimeError(
+                f"applied CRDs did not become Established: {_bounded_diagnostic(diagnostic)}"
+            )
+        logger.info(
+            "The applied CRDs have no status conditions yet (wait %d of %d); "
+            "waiting again in %.0fs",
+            attempt,
+            CRD_ESTABLISHED_WAIT_ATTEMPTS,
+            CRD_ESTABLISHED_RETRY_DELAY_SECONDS,
+        )
+        # nosemgrep: arbitrary-sleep - bounded retry of a wait that ran before the CRD had a status
+        time.sleep(CRD_ESTABLISHED_RETRY_DELAY_SECONDS)
+        attempt += 1
+
+
 def _apply_crd_bundles(
     bundles: tuple[_PinnedManifestBundle, ...],
     kubeconfig: str,
@@ -2558,20 +2605,7 @@ def _apply_crd_bundles(
                 }
             )
     if wait_established and crd_names:
-        code, stdout, stderr = run_kubectl(
-            [
-                "wait",
-                "--for=condition=Established",
-                f"--timeout={CRD_ESTABLISHED_TIMEOUT}",
-                *(f"crd/{name}" for name in crd_names),
-            ],
-            kubeconfig,
-            command_timeout_seconds=CRD_ESTABLISHED_COMMAND_TIMEOUT_SECONDS,
-        )
-        if code != 0:
-            raise RuntimeError(
-                f"applied CRDs did not become Established: {_bounded_diagnostic(stderr or stdout)}"
-            )
+        _wait_for_established_crds(crd_names, kubeconfig)
     return evidence
 
 

@@ -15,18 +15,46 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# The list is intentionally empty.
+# ECDSA P-256 is the curve GCO's two private PKIs use, on purpose.
 # -----------------------------------------------------------------------------
-# It previously held `github-actions-mutable-action-tag`, which flags
-# `uses: owner/action@<tag>` because a tag is a mutable pointer the action's
-# publisher can move onto different code. That suppression is gone because the
-# finding is gone: every third-party action is now pinned to a 40-character
-# commit SHA with the tag kept as a trailing `# vX.Y.Z` comment, so Dependabot
-# still recognizes and bumps it while the ref itself cannot be repointed.
-# `tests/test_workflow_security_contract.py` fails the build if a tag ref or a
-# comment-less SHA comes back, so re-adding this rule here would hide a
-# regression that CI already refuses to merge.
+# The rule flags every `ec.generate_private_key(...)` whose curve is not P-384
+# or P-521, the curves of the NSA's CNSA suite for national security systems.
+# Until semgrep-rules#4181 ("Raise crypto rule minimums: P-384+ curves,
+# RSA-3072, no DSA, TLS 1.3", merged 2026-12-05) the same rule flagged only
+# SECP192R1, SECT163K1 and SECT163R2, and offered SECP256R1 as the fix. No code
+# changed here: main scanned clean on 2026-12-09, and the same tree failed on
+# 2026-12-14 with 16 findings, two in lambda/tls-certificate-manager/handler.py
+# and fourteen in test fixtures.
 #
-# Keep the file even while empty: run-semgrep.sh degrades to "no excludes" if it
-# is missing, and an empty-but-present list is the reviewable place a future
+# P-256 is a documented choice: the backend TLS root and its leaves
+# (lambda/tls-certificate-manager/README.md) and the in-cluster CA and its
+# leaves (docs/ARCHITECTURE.md, "In-cluster TLS") are ECDSA P-256. NIST
+# approves the curve (SP 800-186, FIPS 186-5) at 128 bits of security strength,
+# which SP 800-57 Part 1 accepts beyond 2030, and TLS 1.3 makes secp256r1 its
+# mandatory curve (RFC 8446, section 9.1).
+#
+# What the rule used to catch stays caught: tests/test_elliptic_curve_minimum.py
+# fails for any `ec.generate_private_key` call whose curve is not P-256, P-384
+# or P-521. bandit's B505 does not cover it: it misses a curve written as a
+# call, `ec.SECP192R1()`, the form this codebase uses.
+#
+# Remove this line in the change that moves both PKIs to P-384 or to a
+# post-quantum signature scheme. That is a deployed change with its own live
+# and upgrade validation, not a lint fix.
+python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
+
+# -----------------------------------------------------------------------------
+# Formerly listed
+# -----------------------------------------------------------------------------
+# `github-actions-mutable-action-tag` flags `uses: owner/action@<tag>` because a
+# tag is a mutable pointer the action's publisher can move onto different code.
+# That suppression is gone because the finding is gone: every third-party
+# action is now pinned to a 40-character commit SHA with the tag kept as a
+# trailing `# vX.Y.Z` comment, so Dependabot still recognizes and bumps it while
+# the ref itself cannot be repointed. `tests/test_workflow_security_contract.py`
+# fails the build if a tag ref or a comment-less SHA comes back, so re-adding
+# this rule here would hide a regression that CI already refuses to merge.
+#
+# Keep the file even if it empties again: run-semgrep.sh degrades to "no
+# excludes" if it is missing, and a present list is the reviewable place a
 # suppression goes.

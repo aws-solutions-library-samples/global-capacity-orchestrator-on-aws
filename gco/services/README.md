@@ -3,6 +3,14 @@
 Runtime services and shared support modules used by the in-cluster GCO control plane.
 The HTTP applications are `health_api.py`, `manifest_api.py`, `inference_api.py`, and `cost_api.py`; loop-based workers and shared modules are listed alongside them so this file remains the authoritative package inventory.
 
+## Table of Contents
+
+- [Module Inventory](#module-inventory)
+- [API Routes](#api-routes)
+- [HTTP Clients, TLS, and Tracing](#http-clients-tls-and-tracing)
+- [How Services Are Deployed](#how-services-are-deployed)
+- [Adding a Service Module](#adding-a-service-module)
+
 ## Module Inventory
 
 | File | Description |

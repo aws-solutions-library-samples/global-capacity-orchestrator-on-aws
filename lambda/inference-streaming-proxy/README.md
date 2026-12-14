@@ -4,6 +4,12 @@ Node.js 26 [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) r
 Set `ROUTING_MODE=global` to use [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) or `ROUTING_MODE=regional` to discover and verify the regional internal ALB.
 The deployable package owns a separate exact-pinned npm graph containing only the three AWS SDK clients it imports.
 
+## Table of Contents
+
+- [Environment](#environment)
+- [Dependencies and CI](#dependencies-and-ci)
+- [Behavior](#behavior)
+
 ## Environment
 
 | Variable | Mode | Description |

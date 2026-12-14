@@ -100,14 +100,15 @@ section has the numbers side by side.
 
 ## What it costs
 
-A single-Region deployment with default settings carries roughly
-**$565/month of fixed platform cost** (the EC2 nodes that run GCO's own
-services, the EKS control plane, NAT gateways, the internal ALB, Global
-Accelerator, CloudWatch); GPU instances dominate real spend and scale with
-usage, and multi-Region deployments scale linearly.
+A single-Region deployment with default settings carries a
+**fixed platform cost** before any workload runs (the EC2 nodes that run
+GCO's own services, the EKS control plane, NAT gateways, the internal ALB,
+Global Accelerator, CloudWatch); GPU instances dominate real spend and scale
+with usage, and multi-Region deployments scale linearly.
 Optional add-ons cost nothing until you enable them. The README's
 [sample cost table](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/README.md#sample-cost-table)
-carries the itemized numbers and their pricing date.
+has the monthly figure, the itemized numbers and their pricing date; it is
+the one place they are kept current.
 
 ## Where to go next
 

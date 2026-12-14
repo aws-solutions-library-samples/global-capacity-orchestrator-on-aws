@@ -175,10 +175,13 @@ def prune_orphaned_artifacts(*, targets: list[Target], output_dir: Path) -> list
     """Delete generated HTML/PNG files that no longer have a target.
 
     Only full-catalog runs call this helper. Restricting cleanup to the two
-    generated suffixes preserves the generator source, README, and unrelated
-    files while removing renamed-source trees and retired targets. Empty
-    directories left behind by those artifacts are removed bottom-up.
+    generated suffixes, and to the generated README of a directory that no
+    longer holds a chart, preserves the generator source, the index, and
+    unrelated files while removing renamed-source trees and retired targets.
+    Empty directories left behind by those artifacts are removed bottom-up.
     """
+    from diagrams.code_diagrams._readme import orphaned_directory_readmes
+
     expected: set[Path] = set()
     for target in targets:
         expected.update(artifact_paths(target, output_dir=output_dir))
@@ -193,6 +196,10 @@ def prune_orphaned_artifacts(*, targets: list[Target], output_dir: Path) -> list
             artifact.unlink()
             removed.append(artifact)
             print(f"   🧹 removed obsolete artifact {artifact.relative_to(output_dir)}")
+    for readme in orphaned_directory_readmes(targets, output_dir=output_dir):
+        readme.unlink()
+        removed.append(readme)
+        print(f"   🧹 removed obsolete README {readme.relative_to(output_dir)}")
 
     directories = sorted(
         (path for path in output_dir.rglob("*") if path.is_dir()),
@@ -219,6 +226,22 @@ def write_readme(targets: list[Target], *, output_dir: Path) -> bool:
     readme_path.write_text(content, encoding="utf-8")
     print(f"\n📝 Wrote {readme_path}")
     return True
+
+
+def write_directory_readmes(targets: list[Target], *, output_dir: Path) -> list[Path]:
+    """(Re)generate the README of every chart directory; return the ones written."""
+    from diagrams.code_diagrams._readme import render_directory_readmes
+
+    written: list[Path] = []
+    for path, content in render_directory_readmes(targets, output_dir=output_dir).items():
+        if path.is_file() and path.read_text(encoding="utf-8") == content:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        written.append(path)
+    if written:
+        print(f"📝 Wrote {len(written)} chart directory README(s) under {output_dir}")
+    return written
 
 
 def _require_pyflowchart() -> None:

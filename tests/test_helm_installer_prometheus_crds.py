@@ -325,13 +325,90 @@ class TestApplyPrometheusOperatorCrds:
                 helm_handler,
                 "run_kubectl",
                 side_effect=[(0, "applied", ""), (1, "", "timed out waiting for the condition")],
-            ),
+            ) as run_kubectl,
+            patch.object(helm_handler.time, "sleep") as sleep,
             pytest.raises(
                 RuntimeError,
                 match="applied CRDs did not become Established: timed out waiting",
             ),
         ):
             helm_handler._apply_crd_bundles(bundles, "/tmp/kc", wait_established=True)
+        # A wait that timed out is final: the apply, then one wait.
+        assert run_kubectl.call_count == 2
+        sleep.assert_not_called()
+
+    _CONDITIONS_UNSET = (
+        "error: .status.conditions accessor error: <nil> is of the type <nil>, "
+        "expected []interface{}"
+    )
+
+    def test_a_wait_that_ran_before_the_crd_had_conditions_is_run_again(self):
+        """The API server stores a new CRD with ``conditions: null`` until its
+        controllers write the first one, and ``kubectl wait`` fails on that at
+        once instead of waiting. The JobSet CRD step of a kind job failed that
+        way 200 ms after its apply."""
+        bundles = (_bundle(b"x", name="first"),)
+        resources = {"first": [_crd("first.monitoring.coreos.com")]}
+        with (
+            patch.object(
+                helm_handler, "_verified_crd_bundle", side_effect=_verified_stub(resources)
+            ),
+            patch.object(
+                helm_handler,
+                "run_kubectl",
+                side_effect=[
+                    (0, "applied", ""),
+                    (1, "", self._CONDITIONS_UNSET),
+                    (1, self._CONDITIONS_UNSET, ""),
+                    (0, "condition met", ""),
+                ],
+            ) as run_kubectl,
+            patch.object(helm_handler.time, "sleep") as sleep,
+        ):
+            evidence = helm_handler._apply_crd_bundles(bundles, "/tmp/kc", wait_established=True)
+        assert [item["bundle"] for item in evidence] == ["first"]
+        waits = [call for call in run_kubectl.call_args_list if call.args[0][0] == "wait"]
+        assert len(waits) == 3
+        assert waits[0] == waits[1] == waits[2]
+        assert [call.args for call in sleep.call_args_list] == [
+            (helm_handler.CRD_ESTABLISHED_RETRY_DELAY_SECONDS,)
+        ] * 2
+
+    def test_a_crd_that_never_gets_conditions_fails_after_the_last_attempt(self):
+        bundles = (_bundle(b"x", name="first"),)
+        resources = {"first": [_crd("first.monitoring.coreos.com")]}
+        attempts = helm_handler.CRD_ESTABLISHED_WAIT_ATTEMPTS
+        with (
+            patch.object(
+                helm_handler, "_verified_crd_bundle", side_effect=_verified_stub(resources)
+            ),
+            patch.object(
+                helm_handler,
+                "run_kubectl",
+                side_effect=[(0, "applied", ""), *[(1, "", self._CONDITIONS_UNSET)] * attempts],
+            ) as run_kubectl,
+            patch.object(helm_handler.time, "sleep") as sleep,
+            pytest.raises(
+                RuntimeError,
+                match=r"applied CRDs did not become Established: error: \.status\.conditions",
+            ),
+        ):
+            helm_handler._apply_crd_bundles(bundles, "/tmp/kc", wait_established=True)
+        assert attempts > 1
+        assert run_kubectl.call_count == 1 + attempts
+        assert sleep.call_count == attempts - 1
+
+    def test_the_docs_state_the_retry_the_constants_give(self):
+        """The installer's README and the CI reference describe the retry in words."""
+        assert helm_handler.CRD_ESTABLISHED_WAIT_ATTEMPTS == 5
+        assert helm_handler.CRD_ESTABLISHED_RETRY_DELAY_SECONDS == 1.0
+        assert helm_handler.CRD_ESTABLISHED_TIMEOUT == "25s"
+        root = Path(__file__).resolve().parents[1]
+        readme = (root / "lambda/helm-installer/README.md").read_text(encoding="utf-8")
+        assert "again, a second later, up to five times in all" in readme
+        assert "its own 25-second timeout included" in readme
+        ci = (root / ".github/CI.md").read_text(encoding="utf-8")
+        assert "again, a second later, up to five times in all" in ci
 
     def test_bundles_without_crds_need_no_wait(self):
         bundles = (_bundle(b"x", name="first"),)

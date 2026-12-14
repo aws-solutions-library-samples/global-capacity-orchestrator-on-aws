@@ -90,14 +90,25 @@ STUB
     grep -qx 'scan' "$SEMGREP_ARGS_OUT"
 }
 
-# The committed list is empty on purpose: every third-party action is pinned to
-# a commit SHA, so mutable-action-tag has nothing left to flag. Re-suppressing it
-# would mask a real regression, and an all-comment file must still scan cleanly.
-# These two run under `sh` — the interpreter the script ships for.
+# The committed list no longer holds mutable-action-tag: every third-party action
+# is pinned to a commit SHA, so the rule has nothing left to flag, and
+# re-suppressing it would mask a real regression. These run under `sh`, the
+# interpreter the script ships for.
 @test "the committed default suppression file no longer excludes mutable-action-tag" {
     run sh "$SCRIPT"
     [ "$status" -eq 0 ]
     ! grep -q 'github-actions-mutable-action-tag' "$SEMGREP_ARGS_OUT"
+}
+
+# The one rule the committed list excludes is semgrep's P-384 minimum for
+# elliptic curves: GCO's PKIs use P-256 on purpose (the file says why), and
+# tests/test_elliptic_curve_minimum.py keeps weaker curves out. Another rule in
+# the list is a decision this test makes someone state.
+@test "the committed default suppression file excludes the elliptic-curve minimum and nothing else" {
+    run sh "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c -x -e '--exclude-rule' "$SEMGREP_ARGS_OUT")" -eq 1 ]
+    grep -qx 'python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size' "$SEMGREP_ARGS_OUT"
 }
 
 @test "the committed default suppression file still drives a clean scan" {

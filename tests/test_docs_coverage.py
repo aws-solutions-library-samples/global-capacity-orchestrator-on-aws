@@ -1,10 +1,10 @@
-"""Documentation-coverage guards: the generated test index and BATS counts are
-current, every `gco` Click command is documented in `docs/CLI.md`, every
-registered MCP tool appears in `gco_mcp/tools/README.md`, every documented
-`uvx` / `uv tool install` snippet pins the project's minimum Python, and the
-wiki's copy-paste commands and example paths exist.
+"""Documentation-coverage guards: the generated test index, BATS counts and
+package file tables are current, every `gco` Click command is documented in
+`docs/CLI.md`, every registered MCP tool appears in `gco_mcp/tools/README.md`,
+every documented `uvx` / `uv tool install` snippet pins the project's minimum
+Python, and the wiki's copy-paste commands and example paths exist.
 
-Seven checks fail CI when reference docs fall behind the code they describe:
+Eight checks fail CI when reference docs fall behind the code they describe:
 
 * test_tests_readme_index_is_current: tests/README.md's per-module index is
   what scripts/generate_doc_indexes.py renders from the module docstrings and
@@ -12,6 +12,10 @@ Seven checks fail CI when reference docs fall behind the code they describe:
   a category and a current row.
 * test_bats_readme_counts_are_current: the per-file @test counts and the total
   in tests/BATS/README.md match the suites.
+* test_package_file_indexes_are_current: the file table of every package
+  README in generate_doc_indexes.FILE_INDEX_READMES is what the module
+  docstrings and the subdirectories' READMEs render, so a new module or
+  subdirectory there has a description and a current row.
 * test_every_cli_command_is_documented: every command in the gco Click tree is
   documented in docs/CLI.md (matched as `gco <path>`).
 * test_every_mcp_tool_is_documented: every registered MCP tool (all feature
@@ -71,6 +75,21 @@ def test_bats_readme_counts_are_current() -> None:
     _assert_generated_docs_current("bats-index")
     counts = generate_doc_indexes.bats_counts(REPO_ROOT)
     assert sum(counts.values()) > 500, f"sanity floor: only counted {counts}"
+
+
+def test_package_file_indexes_are_current() -> None:
+    _assert_generated_docs_current("file-index")
+    rows = 0
+    for readme in generate_doc_indexes.FILE_INDEX_READMES:
+        text = (REPO_ROOT / readme).read_text(encoding="utf-8")
+        block = text.partition(generate_doc_indexes.FILE_INDEX_BEGIN)[2].partition(
+            generate_doc_indexes.FILE_INDEX_END
+        )[0]
+        listed = set(re.findall(r"^\| `([^`]+\.py)` \|", block, re.MULTILINE))
+        modules = {path.name for path in (REPO_ROOT / readme).parent.glob("*.py")}
+        assert listed == modules, f"{readme}: rows {sorted(listed ^ modules)} do not match"
+        rows += len(listed)
+    assert rows > 50, f"sanity floor: only {rows} module rows across the package READMEs"
 
 
 def _iter_cli_commands(cmd: object, prefix: str = "") -> list[str]:
