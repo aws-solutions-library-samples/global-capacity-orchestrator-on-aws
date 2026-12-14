@@ -1237,7 +1237,7 @@ def test_kind_cluster_e2e_runs_the_platform_on_internal_ca_tls() -> None:
     assert 'env={**os.environ, "OPENSSL_CONF": cnf}' in verify
     assert 'hybrid = handshake_with_only("X25519MLKEM768")' in verify
     assert 'refused = handshake_with_only("ffdhe8192")' in verify
-    assert '"HANDSHAKE_FAILURE" in refused.stderr' in verify
+    assert '"do_handshake" in refused.stderr and "ssl.SSL" in refused.stderr' in verify
     assert (
         order.index("Wait for inference proxy TLS rollout")
         < order.index(verify_name)
