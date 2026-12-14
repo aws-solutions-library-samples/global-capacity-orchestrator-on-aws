@@ -15,6 +15,9 @@ On the live cluster this requires, per Region:
 
 * the ``gco-internal-ca`` ClusterIssuer ``Ready``;
 * the CA Certificate ``Ready``, ``isCA``, issued by the bootstrap issuer;
+* the CA and every leaf asking for an ECDSA P-384 key (the clusters this check
+  reads are new ones: a release validation deploys from nothing and
+  ``gco upgrade`` builds a new cluster, so none holds an older CA's key);
 * every GCO leaf Certificate the configuration deploys ``Ready`` with
   ``spec.issuerRef`` naming the ``gco-internal-ca`` ClusterIssuer (the
   cost-monitor and OpenCost leaves only with cost monitoring, the Grafana
@@ -48,6 +51,10 @@ LEGACY_ISSUER_NAME = "gco-api-selfsigned"
 _CERTIFICATES = "certificates.cert-manager.io"
 _CLUSTER_ISSUERS = "clusterissuers.cert-manager.io"
 _ISSUERS = "issuers.cert-manager.io"
+#: The key every shipped Certificate asks cert-manager for: ECDSA P-384.
+KEY_ALGORITHM = "ECDSA"
+KEY_SIZE = 384
+
 #: Issuance takes seconds; this covers a renewal that happens to be in flight.
 _READY_TIMEOUT_SECONDS = 300
 
@@ -144,6 +151,20 @@ def _cluster_issuer_ref(ref: dict[str, Any], name: str) -> bool:
     return ref == {"name": name, "kind": "ClusterIssuer", "group": "cert-manager.io"}
 
 
+def _key(obj: dict[str, Any]) -> dict[str, Any]:
+    private_key = _dict(_dict(obj.get("spec")).get("privateKey"))
+    return {"key_algorithm": private_key.get("algorithm"), "key_size": private_key.get("size")}
+
+
+def _key_violation(label: str, key: dict[str, Any]) -> str | None:
+    if key == {"key_algorithm": KEY_ALGORITHM, "key_size": KEY_SIZE}:
+        return None
+    return (
+        f"{label} has privateKey algorithm={key['key_algorithm']!r} size={key['key_size']!r}; "
+        f"expected {KEY_ALGORITHM!r} and {KEY_SIZE}"
+    )
+
+
 def _snapshot(
     ctx: RunContext,
     kubectl: KubectlRunner,
@@ -185,8 +206,12 @@ def _snapshot(
                 "is_ca": _dict(ca.get("spec")).get("isCA") is True,
                 "issuer": ref["name"],
                 "issuer_kind": ref["kind"],
+                **_key(ca),
             }
         )
+        key_violation = _key_violation(ca_label, _key(ca))
+        if key_violation is not None:
+            violations.append(key_violation)
         if not _cluster_issuer_ref(ref, BOOTSTRAP_ISSUER):
             violations.append(f"{ca_label} is not issued by ClusterIssuer {BOOTSTRAP_ISSUER}")
         if not ca_evidence["is_ca"]:
@@ -218,7 +243,11 @@ def _snapshot(
             "ready": ready,
             "issuer": ref["name"],
             "issuer_kind": ref["kind"],
+            **_key(certificate),
         }
+        key_violation = _key_violation(f"Certificate {label}", _key(certificate))
+        if key_violation is not None:
+            violations.append(key_violation)
         if not _cluster_issuer_ref(ref, INTERNAL_CA_ISSUER):
             violations.append(
                 f"Certificate {label} is issued by {ref['kind']} {ref['name']!r}, "

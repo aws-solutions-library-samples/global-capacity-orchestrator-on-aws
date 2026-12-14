@@ -61,7 +61,8 @@ The handler accepts only `GET`, `HEAD`, and `POST` under `/inference/...`, rejec
 It forwards only the existing request-header allowlist, strips hop-by-hop response headers, and drops upstream `Set-Cookie` rather than corrupting repeated cookie values in Lambda's single-value streaming metadata.
 It signs the exact outbound method, encoded path/query (including duplicate query values), UTF-8 body digest, timestamp, and nonce with the Python-compatible `v1` HMAC envelope.
 
-Both modes require HTTPS/443 with a public root bundle loaded from SSM, TLS 1.2 or newer, and explicit `BACKEND_TLS_SERVER_NAME` SNI/hostname verification.
+Both modes require HTTPS/443 with a public root bundle loaded from SSM, TLS 1.3 only, and explicit `BACKEND_TLS_SERVER_NAME` SNI/hostname verification.
+The agent names its key exchange groups (`ecdhCurve`): X25519MLKEM768, the hybrid post-quantum group the load balancer's listener prefers, then X25519 and the NIST curves; the list is the one the Python proxies read from [`lambda/tls-shared/openssl.cnf`](../tls-shared/README.md#key-exchange).
 Regional mode accepts only the SSM-registered ELB DNS name after ELB confirms the exact account/region, internal application type, GCO cluster tag, and `gco.aws/gateway` ownership tag.
 Secret and trust refresh failures may use only bounded stale cache entries; failed or expired route verification is never accepted.
 

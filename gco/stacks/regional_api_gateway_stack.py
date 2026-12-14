@@ -44,12 +44,15 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
+from gco.api_gateway_tls import DEFAULT_TLS_SECURITY_POLICY
 from gco.config.config_loader import ConfigLoader
 from gco.stacks.api_ip_address_type import DEFAULT_IP_ADDRESS_TYPE, api_ip_address_type
+from gco.stacks.api_security_policy import apply_tls_security_policy
 from gco.stacks.constants import (
     AGGREGATOR_REGIONAL_API_ROUTES,
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     LAMBDA_NODEJS_RUNTIME,
+    LAMBDA_OPENSSL_CONF,
     LAMBDA_PYTHON_RUNTIME,
     api_gateway_auth_secret_name,
     backend_tls_root_ca_parameter_name,
@@ -258,6 +261,7 @@ class GCORegionalApiGatewayStack(Stack):
         # compatibility callers. Production app wiring omits it so replacements
         # are discovered from SSM without requiring an ALB at deploy time.
         environment = {
+            "OPENSSL_CONF": LAMBDA_OPENSSL_CONF,
             "SECRET_ARN": self.auth_secret_arn,
             "REGISTRY_REGION": registry_region,
             "TARGET_REGION": self.deployment_region,
@@ -486,6 +490,12 @@ class GCORegionalApiGatewayStack(Stack):
             cloud_watch_role_removal_policy=RemovalPolicy.DESTROY,
         )
         retain_execution_log_group(api, stage_name)
+        apply_tls_security_policy(
+            api,
+            setting=str(api_config.get("tls_security_policy", DEFAULT_TLS_SECURITY_POLICY)),
+            region=self.deployment_region,
+            edge_optimized=False,
+        )
 
         # The resource policy names only the aggregator execution role, for
         # exactly the routes it fans out to. Every other caller in the account

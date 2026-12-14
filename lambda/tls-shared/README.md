@@ -7,6 +7,7 @@ This directory is a shared source library, not a standalone Lambda deployment pa
 
 - [Contents](#contents)
 - [Security Guarantees](#security-guarantees)
+- [Key Exchange](#key-exchange)
 - [How It Works](#how-it-works)
 - [Trust Refresh and Caching](#trust-refresh-and-caching)
 - [Environment Variables](#environment-variables)
@@ -17,13 +18,15 @@ This directory is a shared source library, not a standalone Lambda deployment pa
 ## Contents
 
 - `backend_tls.py` — Loads the public root bundle from [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html), builds a private-root-only `ssl.SSLContext`, and returns a reusable `urllib3.PoolManager` with explicit SNI and hostname assertion.
+- `openssl.cnf` — The OpenSSL settings the Python Lambdas on the request path start with (`OPENSSL_CONF=/var/task/openssl.cnf`): the Lambda runtime's own crypto policy, with the key exchange groups replaced so that X25519MLKEM768 comes first.
 
 ## Security Guarantees
 
 The transport enforces all of the following:
 
 - TLS is mandatory; callers construct only `https://` backend URLs.
-- TLS 1.2 is the minimum protocol version.
+- TLS 1.3 is the only protocol version: the client offers nothing older, and the load balancer's listener accepts nothing older.
+- The handshake offers hybrid post-quantum key exchange first (see [Key Exchange](#key-exchange)).
 - Certificate verification is required and hostname checking remains enabled.
 - SNI and hostname verification use the stable deployment-local identity from `BACKEND_TLS_SERVER_NAME`, not the dynamic connection hostname.
 - The SSL context trusts only certificates in the project SSM trust bundle.
@@ -31,6 +34,30 @@ The transport enforces all of the following:
 - Empty or malformed trust bundles fail closed.
 - Clients never receive permission to read the root secret or root [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) key.
 - Native urllib3 retries are disabled so each caller's bounded retry policy remains authoritative.
+
+## Key Exchange
+
+A TLS 1.3 client names the key exchange groups it supports and sends a key share for the ones it prefers.
+The load balancer's listener policy prefers X25519MLKEM768, which combines X25519 with ML-KEM-768 so that traffic recorded today stays private from an attacker who later has a quantum computer.
+The API Gateway endpoints accept the same group ([CUSTOMIZATION.md → API Gateway TLS Security Policy](../../docs/CUSTOMIZATION.md#api-gateway-tls-security-policy)).
+
+Python 3.14 has no API to name those groups (`ssl.SSLContext.set_groups` arrives in 3.15), so a client offers what its OpenSSL offers by default.
+OpenSSL 3.5 puts X25519MLKEM768 first by default, but the Lambda Python runtime applies Amazon Linux's system crypto policy, whose group list is classical only.
+`openssl.cnf` restores the group for the functions that ship it and name it in `OPENSSL_CONF`:
+
+```ini
+[gco_tls_defaults]
+.include = /etc/crypto-policies/back-ends/opensslcnf.config
+Groups = ?*X25519MLKEM768:*X25519:secp256r1:secp384r1:secp521r1
+```
+
+The `.include` keeps the rest of the runtime's policy (protocol floor, security level, cipher and signature preferences).
+`*` sends a key share for a group, and `?` skips a group that the OpenSSL in use does not know.
+X25519 keeps a key share so a server without the hybrid group still answers in one round trip.
+OpenSSL reads the file once, when the interpreter loads its TLS library, so it applies to every TLS client in the process, the AWS SDK's included.
+
+The Node.js streaming proxy carries its own OpenSSL and names the same list in code (`ecdhCurve`); a test holds the two lists equal.
+`integration:lambda:imports` runs [`check_tls_key_exchange.py`](../../.github/scripts/check_tls_key_exchange.py) in the Lambda Python base image with the code of each function that ships the file mounted at `/var/task`, and fails if a TLS 1.3 client there sends no X25519MLKEM768 key share.
 
 ## How It Works
 
@@ -49,7 +76,7 @@ This allows authenticated TLS without registering a public domain or coupling ce
 1. Validate the server identity and SSM trust configuration.
 2. Read the public PEM bundle from the configured SSM region.
 3. Reject private or malformed material.
-4. Create a client-only SSL context with required verification and TLS 1.2 minimum.
+4. Create a client-only SSL context with required verification that accepts TLS 1.3 only.
 5. Create and cache a small urllib3 connection pool with explicit SNI and hostname assertion.
 
 ## Trust Refresh and Caching
@@ -81,9 +108,15 @@ The certificate manager publishes pending roots before promotion and retains pre
 - `lambda/api-gateway-proxy/backend_tls.py`
 - `lambda/regional-api-proxy/backend_tls.py`
 
+and `openssl.cnf` into the three functions that set `OPENSSL_CONF`:
+
+- `lambda/api-gateway-proxy/openssl.cnf`
+- `lambda/cross-region-aggregator/openssl.cnf`, which calls the regional API Gateway endpoints and uses nothing else from this directory
+- `lambda/regional-api-proxy/openssl.cnf`
+
 Checked-in copies keep direct `cdk synth` deterministic, while deploy-time synchronization prevents stale assets.
 The two API proxy packages also receive the canonical `proxy_utils.py` implementation from `lambda/proxy-shared/`.
-The aggregator intentionally does not receive this module because it calls regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) over the AWS-managed TLS chain rather than connecting to an ALB.
+The aggregator intentionally does not receive `backend_tls.py` because it calls regional [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) over the AWS-managed TLS chain rather than connecting to an ALB.
 
 ## IAM Permissions
 

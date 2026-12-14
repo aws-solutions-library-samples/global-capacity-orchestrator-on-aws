@@ -10,6 +10,13 @@
 # (rotationPolicy: Never), so a renewed CA certificate still verifies every
 # leaf the previous one signed; leaves keep rotating their own keys.
 #
+# Keys. The CA and every leaf are ECDSA P-384. A cluster whose CA an earlier
+# release created keeps that CA's P-256 key: cert-manager cannot change the
+# key of a Certificate whose key never rotates, and a new key would orphan
+# every leaf the old one signed, so the applier does not send this manifest's
+# algorithm or size to a CA that already exists (_certificate_patch_body in
+# handler.py). That cluster's leaves still re-issue as P-384 on the apply.
+#
 # Trust distribution. cert-manager writes the issuing CA certificate into every
 # leaf Secret as ca.crt. A client container projects only that key, from a
 # Secret in its own namespace, at /var/run/gco/ca/ca.crt and trusts nothing
@@ -36,7 +43,7 @@
 # post-helm-cost-monitoring-tls.yaml, grafana-tls and gco-monitoring-trust in
 # post-helm-monitoring-tls.yaml.
 #
-# Every leaf: ECDSA P-256 (PKCS#8) with a fresh key per issuance, 90 days,
+# Every leaf: ECDSA P-384 (PKCS#8) with a fresh key per issuance, 90 days,
 # renewed 30 days before expiry, server auth only, and the four Service DNS
 # forms (short, .ns, .ns.svc, .ns.svc.cluster.local).
 ---
@@ -71,7 +78,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Never
   usages:
     - cert sign
@@ -109,7 +116,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature
@@ -142,7 +149,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature
@@ -175,7 +182,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature
@@ -210,7 +217,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature
@@ -246,7 +253,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature

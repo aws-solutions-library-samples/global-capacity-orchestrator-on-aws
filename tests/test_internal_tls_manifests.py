@@ -2,7 +2,7 @@
 manifests the way the applier plans them: the chain (selfSigned bootstrap
 ClusterIssuer, the `gco-internal-ca` CA Certificate in `cert-manager` keeping
 its key, the CA ClusterIssuer, no other issuers), the complete leaf inventory
-(rotating P-256 server leaves, one-label wildcard for `gco-inference`,
+(rotating P-384 server leaves, one-label wildcard for `gco-inference`,
 optional-feature leaves in files gated like their feature, all post-Helm), each
 sidecar alone mounting its leaf and no client container mounting a key, every
 client's CA source and the Service host it verifies (manifest-processor →
@@ -238,7 +238,7 @@ class TestCertificateAuthority:
         assert "namespace" not in issuer["metadata"]
         assert issuer["spec"] == {"selfSigned": {}}
 
-    def test_the_ca_certificate_is_a_long_lived_p256_ca_that_keeps_its_key(self) -> None:
+    def test_the_ca_certificate_is_a_long_lived_p384_ca_that_keeps_its_key(self) -> None:
         ca = _find(CORE_PKI, "Certificate", "gco-internal-ca")
         assert ca["metadata"]["namespace"] == "cert-manager"
         spec = ca["spec"]
@@ -251,7 +251,7 @@ class TestCertificateAuthority:
         assert spec["privateKey"] == {
             "algorithm": "ECDSA",
             "encoding": "PKCS8",
-            "size": 256,
+            "size": 384,
             "rotationPolicy": "Never",
         }
         assert int(spec["renewBefore"].removesuffix("h")) > 2160
@@ -317,7 +317,7 @@ class TestLeaves:
         assert shipped == {name: leaf[0] for name, leaf in LEAVES.items()}
 
     @pytest.mark.parametrize("name", sorted(LEAVES))
-    def test_every_leaf_is_a_rotating_p256_server_leaf_from_the_internal_ca(
+    def test_every_leaf_is_a_rotating_p384_server_leaf_from_the_internal_ca(
         self, name: str
     ) -> None:
         filename, namespace, dns_names = LEAVES[name]
@@ -330,7 +330,7 @@ class TestLeaves:
         assert spec["privateKey"] == {
             "algorithm": "ECDSA",
             "encoding": "PKCS8",
-            "size": 256,
+            "size": 384,
             "rotationPolicy": "Always",
         }
         assert (spec["duration"], spec["renewBefore"]) == ("2160h", "720h")

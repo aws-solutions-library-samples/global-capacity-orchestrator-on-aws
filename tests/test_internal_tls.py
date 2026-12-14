@@ -1,8 +1,8 @@
 """`gco/services/internal_tls.py`, the trust helper every in-cluster HTTPS
 client uses: the projected `/var/run/gco/ca/ca.crt` default and the
 `GCO_INTERNAL_CA_FILE` override, fail-closed `InternalTLSError` for a missing
-or invalid bundle, hostname verification and TLS 1.2 minimum, the
-per-file-identity context cache that picks up a rotated bundle,
+or invalid bundle, hostname verification and TLS 1.3 only (read from the
+context's ClientHello), the per-file-identity context cache that picks up a rotated bundle,
 `verify_for_url` returning the internal-CA context only for `https` URLs, and
 real handshakes that accept a leaf for the dialled Service and reject one for
 another Service or from a foreign CA.
@@ -30,6 +30,7 @@ from gco.services.internal_tls import (
     internal_ssl_context,
     verify_for_url,
 )
+from tests._tls_client_hello import TLS_1_3, client_hello
 
 SERVICE_HOST = "cost-monitor.gco-system.svc.cluster.local"
 
@@ -46,7 +47,7 @@ def _name(common_name: str) -> x509.Name:
 def _make_ca(
     common_name: str = "GCO internal CA",
 ) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
@@ -72,7 +73,7 @@ def _make_ca(
             critical=True,
         )
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     return cert, key
 
@@ -82,7 +83,7 @@ def _make_leaf(
     ca_key: ec.EllipticCurvePrivateKey,
     dns_names: list[str],
 ) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
@@ -102,7 +103,7 @@ def _make_leaf(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
             critical=False,
         )
-        .sign(ca_key, hashes.SHA256())
+        .sign(ca_key, hashes.SHA384())
     )
     return cert, key
 
@@ -181,14 +182,16 @@ def test_invalid_ca_bundle_fails_closed(tmp_path: Path) -> None:
         internal_ssl_context(bundle)
 
 
-def test_context_verifies_hostname_and_requires_tls12(tmp_path: Path) -> None:
+def test_context_verifies_hostname_and_requires_tls13(tmp_path: Path) -> None:
     ca_cert, _ = _make_ca()
     bundle = tmp_path / "ca.crt"
     bundle.write_bytes(_pem(ca_cert))
     context = internal_ssl_context(bundle)
     assert context.verify_mode is ssl.CERT_REQUIRED
     assert context.check_hostname is True
-    assert context.minimum_version is ssl.TLSVersion.TLSv1_2
+    assert context.minimum_version is ssl.TLSVersion.TLSv1_3
+    # On the wire: the ClientHello offers TLS 1.3 and nothing older.
+    assert client_hello(context, "cost-monitor.gco-system.svc").versions == (TLS_1_3,)
     # Only the internal CA is trusted: no system anchors were loaded.
     assert [item["subject"] for item in context.get_ca_certs()] == [
         ((("commonName", "GCO internal CA"),),)

@@ -287,6 +287,10 @@ canonical file to its copies:
 | `gco/eks_bearer_token.py` | `lambda/ga-registration/`, `lambda/helm-installer/`, `lambda/kubectl-applier-simple/` |
 | `lambda/proxy-shared/proxy_utils.py` | `lambda/api-gateway-proxy/`, `lambda/regional-api-proxy/` |
 | `lambda/tls-shared/backend_tls.py` | `lambda/proxy-shared/`, `lambda/api-gateway-proxy/`, `lambda/regional-api-proxy/` |
+| `lambda/tls-shared/openssl.cnf` | `lambda/api-gateway-proxy/`, `lambda/cross-region-aggregator/`, `lambda/regional-api-proxy/` |
+
+`openssl.cnf` is not a module: those three functions read it at start-up
+through `OPENSSL_CONF` ([lambda/tls-shared/README.md](lambda/tls-shared/README.md#key-exchange)).
 
 Edit only the canonical file. Then refresh the copies and commit them with it:
 

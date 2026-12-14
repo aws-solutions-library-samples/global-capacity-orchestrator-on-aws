@@ -4,7 +4,10 @@ Tests for the kubectl-applier Lambda
 typed TLS CPU request/HPA defaults, fixed application resources and HPA
 behavior, complete-file skip behavior when either required autoscaling token is
 unresolved, the PriorityClass branch's cluster-scoped create, patch-on-409
-convergence, and loud failure paths, and the self-managed Argo CD and
+convergence, and loud failure paths, an existing Certificate whose key never
+rotates patched without a change of key algorithm or size (the P-256 CA an
+older cluster holds, while a new cluster gets the manifest's P-384 one and a
+rotating leaf is patched as written), and the self-managed Argo CD and
 Crossplane manifests (`post-helm-argocd-access.yaml`,
 `post-helm-argocd-gitops.yaml`, `post-helm-crossplane.yaml`): API versions that
 match the applier's non-overlapping custom-object maps, post-Helm placement
@@ -849,6 +852,204 @@ class TestCertManagerCRDs:
         assert result["FailedCount"] == 0
         args = mock_custom.create_namespaced_custom_object.call_args.args
         assert args[:4] == ("cert-manager.io", "v1", "gco-system", plural)
+
+
+class TestNeverRotatingCertificateKeepsItsKey:
+    """An existing Certificate whose key never rotates is patched without a new key spec.
+
+    cert-manager v1.21 answers a changed ``privateKey.size`` on such a
+    Certificate with CannotRegenerateKey and leaves it not Ready, which would
+    fail the applier's own validation on every in-place redeploy. The shipped
+    case is the CA: a cluster an earlier release created holds a P-256 CA while
+    the manifest now asks for P-384.
+    """
+
+    @staticmethod
+    def _shipped_ca() -> dict:
+        manifests = Path(__file__).parent.parent / "lambda/kubectl-applier-simple/manifests"
+        documents = yaml.safe_load_all(
+            (manifests / "post-helm-api-workload-certificates.yaml").read_text()
+        )
+        (ca,) = [
+            document
+            for document in documents
+            if document["kind"] == "Certificate"
+            and document["metadata"]["name"] == "gco-internal-ca"
+        ]
+        return ca
+
+    @staticmethod
+    def _live(private_key: dict | None) -> dict:
+        spec: dict = {"isCA": True}
+        if private_key is not None:
+            spec["privateKey"] = private_key
+        return {"metadata": {"name": "gco-internal-ca"}, "spec": spec}
+
+    def test_the_shipped_ca_never_rotates_its_p384_key(self, handler_module) -> None:
+        ca = self._shipped_ca()
+        assert ca["spec"]["privateKey"] == {
+            "algorithm": "ECDSA",
+            "encoding": "PKCS8",
+            "size": 384,
+            "rotationPolicy": "Never",
+        }
+        assert handler_module._private_key_never_rotates(ca) is True
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            {"spec": {"privateKey": {"algorithm": "ECDSA", "rotationPolicy": "Always"}}},
+            {"spec": {"privateKey": {"algorithm": "ECDSA"}}},
+            {"spec": {"secretName": "tls"}},
+            {"spec": {"privateKey": "ECDSA"}},
+            {"spec": None},
+            {},
+        ],
+        ids=("always", "unset-policy", "no-key", "malformed-key", "malformed-spec", "no-spec"),
+    )
+    def test_any_other_certificate_takes_the_manifests_key(self, handler_module, document) -> None:
+        assert handler_module._private_key_never_rotates(document) is False
+
+    def test_an_older_clusters_ca_keeps_its_p256_key(self, handler_module, caplog) -> None:
+        ca = self._shipped_ca()
+        live = self._live({"algorithm": "ECDSA", "encoding": "PKCS1", "size": 256})
+
+        with caplog.at_level(logging.INFO):
+            patch_body = handler_module._certificate_patch_body(ca, live)
+
+        assert patch_body["spec"]["privateKey"] == {
+            "algorithm": "ECDSA",
+            "encoding": "PKCS8",
+            "size": 256,
+            "rotationPolicy": "Never",
+        }
+        # Every other field is the manifest's, and the manifest itself is untouched.
+        assert {**patch_body["spec"], "privateKey": None} == {**ca["spec"], "privateKey": None}
+        assert ca["spec"]["privateKey"]["size"] == 384
+        assert "Certificate cert-manager/gco-internal-ca keeps its" in caplog.text
+        assert "'size': 256" in caplog.text and "'size': 384" in caplog.text
+
+    def test_a_ca_already_on_the_manifests_key_is_patched_as_written(
+        self, handler_module, caplog
+    ) -> None:
+        ca = self._shipped_ca()
+
+        with caplog.at_level(logging.INFO):
+            patch_body = handler_module._certificate_patch_body(
+                ca, self._live({"algorithm": "ECDSA", "size": 384})
+            )
+
+        assert patch_body == ca
+        assert "keeps its" not in caplog.text
+
+    @pytest.mark.parametrize(
+        ("live_key", "expected"),
+        [
+            # No key spec at all: cert-manager's defaults stay, so neither field is sent.
+            (None, {"encoding": "PKCS8", "rotationPolicy": "Never"}),
+            ("ECDSA", {"encoding": "PKCS8", "rotationPolicy": "Never"}),
+            # An algorithm with cert-manager's default size: the size stays unset.
+            (
+                {"algorithm": "ECDSA"},
+                {"algorithm": "ECDSA", "encoding": "PKCS8", "rotationPolicy": "Never"},
+            ),
+        ],
+        ids=("no-key-spec", "malformed-key-spec", "default-size"),
+    )
+    def test_a_field_the_live_object_lacks_is_left_out_of_the_patch(
+        self, handler_module, live_key, expected
+    ) -> None:
+        patch_body = handler_module._certificate_patch_body(
+            self._shipped_ca(), self._live(live_key)
+        )
+
+        assert patch_body["spec"]["privateKey"] == expected
+
+    def test_a_live_object_without_a_spec_keeps_whatever_it_has(self, handler_module) -> None:
+        patch_body = handler_module._certificate_patch_body(self._shipped_ca(), {"metadata": {}})
+
+        assert patch_body["spec"]["privateKey"] == {"encoding": "PKCS8", "rotationPolicy": "Never"}
+
+    def _apply(self, handler_module, tmp_path, document: dict, *, exists: bool, live: dict):
+        from kubernetes.client.rest import ApiException
+
+        (tmp_path / "post-helm-certificates.yaml").write_text(yaml.safe_dump(document))
+        with (
+            patch.object(handler_module, "configure_k8s_client"),
+            patch("handler.client") as mock_client,
+        ):
+            mock_custom = MagicMock()
+            if exists:
+                mock_custom.create_namespaced_custom_object.side_effect = ApiException(status=409)
+            mock_custom.get_namespaced_custom_object.return_value = live
+            mock_client.CustomObjectsApi.return_value = mock_custom
+            result = handler_module.apply_manifests(
+                "c", "us-east-1", str(tmp_path), {}, post_helm=True
+            )
+        assert (result["AppliedCount"], result["FailedCount"]) == (1, 0)
+        return mock_custom
+
+    def test_an_in_place_apply_reads_the_live_ca_and_keeps_its_key(
+        self, handler_module, tmp_path
+    ) -> None:
+        ca = self._shipped_ca()
+        custom = self._apply(
+            handler_module,
+            tmp_path,
+            ca,
+            exists=True,
+            live=self._live({"algorithm": "ECDSA", "encoding": "PKCS8", "size": 256}),
+        )
+
+        custom.get_namespaced_custom_object.assert_called_once_with(
+            "cert-manager.io", "v1", "cert-manager", "certificates", "gco-internal-ca"
+        )
+        patched = custom.patch_namespaced_custom_object.call_args
+        assert patched.args == (
+            "cert-manager.io",
+            "v1",
+            "cert-manager",
+            "certificates",
+            "gco-internal-ca",
+        )
+        assert patched.kwargs["body"]["spec"]["privateKey"]["size"] == 256
+
+    def test_a_new_cluster_gets_the_manifests_p384_ca(self, handler_module, tmp_path) -> None:
+        ca = self._shipped_ca()
+        custom = self._apply(handler_module, tmp_path, ca, exists=False, live={})
+
+        assert custom.create_namespaced_custom_object.call_args.kwargs["body"] == ca
+        custom.get_namespaced_custom_object.assert_not_called()
+        custom.patch_namespaced_custom_object.assert_not_called()
+
+    def test_an_existing_rotating_leaf_is_patched_to_the_manifests_key(
+        self, handler_module, tmp_path
+    ) -> None:
+        """A leaf rotates its key on every issuance, so cert-manager re-issues it as P-384."""
+        leaf = {
+            "apiVersion": "cert-manager.io/v1",
+            "kind": "Certificate",
+            "metadata": {"name": "health-monitor-tls", "namespace": "gco-system"},
+            "spec": {
+                "secretName": "health-monitor-tls",
+                "privateKey": {
+                    "algorithm": "ECDSA",
+                    "encoding": "PKCS8",
+                    "size": 384,
+                    "rotationPolicy": "Always",
+                },
+            },
+        }
+        custom = self._apply(
+            handler_module,
+            tmp_path,
+            leaf,
+            exists=True,
+            live=self._live({"algorithm": "ECDSA", "size": 256}),
+        )
+
+        assert custom.patch_namespaced_custom_object.call_args.kwargs["body"] == leaf
+        custom.get_namespaced_custom_object.assert_not_called()
 
 
 class TestPrometheusOperatorCRDs:

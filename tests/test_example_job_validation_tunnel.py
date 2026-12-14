@@ -228,7 +228,7 @@ class TestTransportErrors:
 
 
 def _self_signed_server_context(tmp_path: Path) -> ssl.SSLContext:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, HOST)])
     now = datetime.now(UTC)
     certificate = (
@@ -240,7 +240,7 @@ def _self_signed_server_context(tmp_path: Path) -> ssl.SSLContext:
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(hours=1))
         .add_extension(x509.SubjectAlternativeName([x509.DNSName(HOST)]), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     cert_path = tmp_path / "server.pem"
     key_path = tmp_path / "server.key"

@@ -43,6 +43,10 @@ from typing import Any, Protocol, cast
 
 import boto3
 
+from gco.api_gateway_tls import (
+    DEFAULT_TLS_SECURITY_POLICY as DEFAULT_API_GATEWAY_TLS_SECURITY_POLICY,
+)
+from gco.api_gateway_tls import TLS_SECURITY_POLICIES as API_GATEWAY_TLS_SECURITY_POLICIES
 from gco.argocd_config import ArgoCdConfigError, validate_argocd_config
 from gco.cloudwatch_logs_config import (
     CLOUDWATCH_LOGS_CONTEXT_KEY,
@@ -287,6 +291,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "metrics_enabled",
             "tracing_enabled",
             "ip_address_type",
+            "tls_security_policy",
             "regional_api_enabled",  # deprecated (DEPRECATED_BLOCK_KEYS)
         }
     ),
@@ -1921,6 +1926,15 @@ class ConfigLoader:
                 f"{list(API_GATEWAY_IP_ADDRESS_TYPES)}, got {ip_address_type!r}"
             )
 
+        tls_security_policy = api_gw_config.get(
+            "tls_security_policy", DEFAULT_API_GATEWAY_TLS_SECURITY_POLICY
+        )
+        if tls_security_policy not in API_GATEWAY_TLS_SECURITY_POLICIES:
+            raise ConfigValidationError(
+                "api_gateway.tls_security_policy must be one of "
+                f"{list(API_GATEWAY_TLS_SECURITY_POLICIES)}, got {tls_security_policy!r}"
+            )
+
     def _validate_eks_cluster_config(self) -> None:
         """Validate EKS cluster configuration"""
         eks_config = self.app.node.try_get_context("eks_cluster") or {}
@@ -3442,6 +3456,9 @@ class ConfigLoader:
             - ip_address_type: "dualstack" (default) or "ipv4", the IP
               address types that can invoke the global API and the regional
               API bridges
+            - tls_security_policy: "post-quantum" (default) or "legacy", the
+              TLS security policy of the global API and the regional API
+              bridges
 
             A deprecated ``regional_api_enabled`` key is passed through
             unread (:data:`DEPRECATED_BLOCK_KEYS`): callers reach the
@@ -3455,6 +3472,7 @@ class ConfigLoader:
             "metrics_enabled": True,
             "tracing_enabled": True,
             "ip_address_type": DEFAULT_API_GATEWAY_IP_ADDRESS_TYPE,
+            "tls_security_policy": DEFAULT_API_GATEWAY_TLS_SECURITY_POLICY,
         }
         return {**default_config, **(self.app.node.try_get_context("api_gateway") or {})}
 

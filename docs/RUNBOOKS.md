@@ -363,8 +363,12 @@ or log. The commands below inspect only secret metadata and public material.
    edit encrypted state manually. The manager publishes the pending public root,
    starts the activation delay only after that publication succeeds, promotes
    it after the configured delay, reimports leaves into stable ACM ARNs, and
-   retains the previous public root for the overlap window. Monitor all
-   `BackendTls*` alarms throughout the activation and overlap periods.
+   retains the previous public root for the overlap window. The root it stages
+   is ECDSA P-384 whatever the curve of the root it replaces; each leaf keeps
+   its own key type when it is reimported
+   ([Key Algorithms](../lambda/tls-certificate-manager/README.md#key-algorithms)).
+   Monitor all `BackendTls*` alarms throughout the activation and overlap
+   periods.
 
 5. **Escalate when the secret or every root-state version is irrecoverable.**
    Private root material cannot be reconstructed from SSM or ACM. If

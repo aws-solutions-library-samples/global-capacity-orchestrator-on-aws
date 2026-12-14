@@ -100,15 +100,14 @@ STUB
     ! grep -q 'github-actions-mutable-action-tag' "$SEMGREP_ARGS_OUT"
 }
 
-# The one rule the committed list excludes is semgrep's P-384 minimum for
-# elliptic curves: GCO's PKIs use P-256 on purpose (the file says why), and
-# tests/test_elliptic_curve_minimum.py keeps weaker curves out. Another rule in
-# the list is a decision this test makes someone state.
-@test "the committed default suppression file excludes the elliptic-curve minimum and nothing else" {
+# The committed list is empty: the elliptic-curve minimum it held for one
+# release went when GCO's PKIs moved to P-384. A rule in the list is a decision
+# this test makes someone state.
+@test "the committed default suppression file excludes no rule" {
     run sh "$SCRIPT"
     [ "$status" -eq 0 ]
-    [ "$(grep -c -x -e '--exclude-rule' "$SEMGREP_ARGS_OUT")" -eq 1 ]
-    grep -qx 'python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size' "$SEMGREP_ARGS_OUT"
+    ! grep -q -x -e '--exclude-rule' "$SEMGREP_ARGS_OUT"
+    ! grep -q 'insufficient-ec-key-size' "$SEMGREP_ARGS_OUT"
 }
 
 @test "the committed default suppression file still drives a clean scan" {

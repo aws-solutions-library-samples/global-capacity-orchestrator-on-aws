@@ -23,6 +23,7 @@ decisions.
 - [Upgrading the EKS Kubernetes version](#upgrading-the-eks-kubernetes-version)
 - [Refreshing base-image security patches](#refreshing-base-image-security-patches)
 - [Renewing CVE suppressions](#renewing-cve-suppressions)
+- [Reviewing TLS security policies](#reviewing-tls-security-policies)
 - [Routine dependency bumps](#routine-dependency-bumps)
   - [Charts whose CRDs the installer owns](#charts-whose-crds-the-installer-owns)
 - [Refreshing the Bedrock default model](#refreshing-the-bedrock-default-model)
@@ -461,6 +462,40 @@ The rules:
 - To see which `.trivyignore` entries still match a finding, build every image the container scan builds (`python -m gco.service_images --github-matrix` lists them) and scan each with the CI-pinned Trivy, the flags of `security:trivy:container-scan` and `--show-suppressed`, which lists each suppressed finding with the file that suppressed it.
 - Keep the files short. A growing ignore file is a smell.
 
+## Reviewing TLS security policies
+
+GCO names its TLS settings in three places. Review them when AWS announces new
+security policies or adds Regions for them, and when a base image changes its
+OpenSSL major or minor version:
+
+- **The internal ALB listener.** `sslPolicy` in
+  `lambda/kubectl-applier-simple/manifests/post-helm-gateway.yaml`
+  (`ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`), which the live release
+  validation expects too (`LISTENER_SSL_POLICY` in
+  `scripts/live_release_validation/checks/alb_tls.py`).
+  `aws elbv2 describe-ssl-policies --names <policy> --region <region>` shows
+  whether a Region has a policy.
+- **The API Gateway policies.** `gco/api_gateway_tls.py` names the Regional
+  and edge-optimized policies and lists `ENHANCED_SECURITY_POLICY_REGIONS`,
+  the Regions API Gateway announced them for. Add a Region when API Gateway
+  adds it: a Region missing from the set keeps API Gateway's default, which
+  accepts TLS 1.0, and a Region wrongly in it fails its API stacks.
+- **The key exchange groups.** `lambda/tls-shared/openssl.cnf`, which
+  `python -m gco.lambda_shared_sources --write` copies to the three
+  request-path Lambdas, and `BACKEND_TLS_GROUPS` in
+  `lambda/inference-streaming-proxy/index.mjs`; a test holds the two lists
+  equal. `integration:lambda:imports` and `integration:docker:inference-proxy`
+  fail when a base image's OpenSSL stops offering X25519MLKEM768.
+
+Python 3.15 adds `ssl.SSLContext.set_groups()`, which names key exchange
+groups (post-quantum ones included) and the key shares a client sends,
+`ssl.SSLSocket.group()`, which returns the group a connection negotiated, and
+`ssl.SSLContext.set_ciphersuites()` for TLS 1.3 cipher suites. When GCO moves
+to 3.15 (held; see [Routine dependency bumps](#routine-dependency-bumps)),
+the request-path Lambdas can name their groups in code instead of shipping
+`openssl.cnf`, and the key exchange checks can read the negotiated group
+instead of inferring it.
+
 ## Routine dependency bumps
 
 The monthly [`deps-scan`](../.github/CI.md#dependency-scan-script) issue lists
@@ -555,7 +590,10 @@ The load balancer controller's, KubeRay's and JobSet's CRDs carry no release mar
 It also renders every chart in `charts.yaml` with its values, with and without `--include-crds`, and fails when a chart would install a CRD from a `crds/` directory (its own or an enabled subchart's) unless the chart sets `skip_crds: true` and its `CHART_CRDS_DIRECTORY_BUNDLES` hold exactly those CRDs, so a chart that starts shipping `crds/` fails CI before it reaches a cluster.
 
 **Python 3.15 is held (2026-12).**
-The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14; every other compiled package in the lock has 3.15 wheels at its latest release.
+The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14 and no source distribution; every other compiled package in the lock has 3.15 wheels at its latest release.
+The request for 3.15 wheels upstream ([cel-expr/cel-python#114](https://github.com/cel-expr/cel-python/issues/114)) was still open on 2026-12-14.
+Two other CEL packages were checked as replacements and rejected: `cel-python` 0.5.0 (pure Python) evaluates three expressions differently from what `tests/_cel.py` pins and has no type checker, and `common-expression-language` 0.10.0 publishes 3.15 wheels only for Linux x86.
+Either would weaken the tests that prove the admission policies.
 `.python-version`, `LAMBDA_PYTHON_RUNTIME` and the Python base images stay on the 3.14 series until a `cel-expr-python` release ships 3.15 wheels.
 
 Python dependencies are intentionally not tracked by [Dependabot](https://docs.github.com/en/code-security/dependabot) — they are

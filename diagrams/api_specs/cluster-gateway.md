@@ -48,7 +48,7 @@ In document order; the controller awards precedence by path specificity (longest
     {
       "defaultCertificate": "{{BACKEND_TLS_CERTIFICATE_ARN}}",
       "protocolPort": "HTTPS:443",
-      "sslPolicy": "ELBSecurityPolicy-TLS13-1-2-2021-06"
+      "sslPolicy": "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
     }
   ],
   "loadBalancerAttributes": [

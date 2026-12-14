@@ -30,7 +30,6 @@ from .base import (
 from .cdk_cli import _sigterm_raises_terminated
 from .cleanup_backup import BackupCleanupMixin
 from .cleanup_iam import IamCleanupMixin
-from .cleanup_logs import LogGroupCleanupMixin
 from .cleanup_network import NetworkCleanupMixin
 from .cleanup_parameters import ParameterCleanupMixin
 from .cleanup_volumes import VolumeCleanupMixin
@@ -49,12 +48,15 @@ class OrchestratedDestroyMixin(
     DestroyMixin,
     BackupCleanupMixin,
     IamCleanupMixin,
-    LogGroupCleanupMixin,
     NetworkCleanupMixin,
     ParameterCleanupMixin,
     VolumeCleanupMixin,
 ):
-    """Destroy every stack in reverse dependency order."""
+    """Destroy every stack in reverse dependency order.
+
+    The log-group cleanup (``LogGroupCleanupMixin``) is inherited through
+    ``DestroyMixin``: a deploy uses it as well, when it clears a stuck stack.
+    """
 
     def _resolve_strict_teardown_resources(
         self,

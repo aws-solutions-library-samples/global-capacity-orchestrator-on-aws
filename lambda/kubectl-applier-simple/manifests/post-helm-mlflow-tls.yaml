@@ -52,7 +52,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature
@@ -115,7 +115,7 @@ spec:
   privateKey:
     algorithm: ECDSA
     encoding: PKCS8
-    size: 256
+    size: 384
     rotationPolicy: Always
   usages:
     - digital signature

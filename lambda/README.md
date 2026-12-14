@@ -31,7 +31,7 @@ These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide
 | `regional-api-proxy/` | [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html) proxy behind each regional aggregation bridge; verifies the internal ALB and uses HMAC plus private-root TLS. |
 | `secret-rotation/` | Daily overlap-safe rotation of the backend HMAC key in [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html). |
 | `tls-certificate-manager/` | Bootstraps the encrypted private root, rotates regional ACM leaves, publishes trust, and manages staged root rollover. |
-| `tls-shared/` | Canonical strict private-root TLS and SNI client shared by backend proxy packages. |
+| `tls-shared/` | Canonical strict private-root TLS and SNI client shared by backend proxy packages, and the `openssl.cnf` that gives the request-path Python Lambdas post-quantum key exchange. |
 | `traffic-dial-controller/` | Scheduled, health-driven Global Accelerator traffic-dial convergence with manual overrides and last-healthy-region protection. |
 | `transaction-search/` | Regional-stack custom resource that switches on [CloudWatch Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html) for the API services' X-Ray span export when it is not already on; Delete is a no-op because the setting is account-level and shared. |
 | `vector-ingest/` | S3-triggered chunking and Bedrock embedding pipeline for the optional DynamoDB global vector store. |
@@ -66,7 +66,9 @@ handlers inside the built images. To run it locally you need Docker or Finch:
 A handler cannot import code from another Lambda's directory, so a module
 that several handlers import is checked in next to each of them. Each copy is
 byte-identical to its canonical file (`lambda/proxy-shared/proxy_utils.py`,
-`lambda/tls-shared/backend_tls.py` or `gco/eks_bearer_token.py`), and
+`lambda/tls-shared/backend_tls.py` or `gco/eks_bearer_token.py`; likewise
+`lambda/tls-shared/openssl.cnf`, which three functions read through
+`OPENSSL_CONF`), and
 `LAMBDA_SHARED_SOURCE_TARGETS` in `gco/lambda_shared_sources.py` lists the
 copies of each. Edit the canonical file, then run
 `python -m gco.lambda_shared_sources --write`.

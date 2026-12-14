@@ -63,6 +63,15 @@ const DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576;
 const MAX_CONFIGURABLE_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
 const RESPONSE_METADATA_DELIMITER = Buffer.alloc(8);
 const MAX_RESPONSE_METADATA_PREFIX_BYTES = 16 * 1024;
+// The backend connection is TLS 1.3 only. Both ends are GCO's: this client and
+// the load balancer listener, whose security policy accepts nothing older.
+// Only TLS 1.3 carries the hybrid post-quantum key exchange the policy prefers.
+const BACKEND_TLS_MIN_VERSION = "TLSv1.3";
+// Key exchange groups, the same list the Python proxies read from
+// openssl.cnf (lambda/tls-shared): X25519MLKEM768 first, with a key share
+// for X25519 too, so a server without the hybrid group answers in the same
+// round trip. "?" skips a group this OpenSSL does not know.
+const BACKEND_TLS_GROUPS = "?*X25519MLKEM768:*X25519:secp256r1:secp384r1:secp521r1";
 
 function boundedEnvFloat(name, defaultValue, minimum, maximum) {
   const raw = process.env[name];
@@ -307,7 +316,8 @@ function newTlsTransport(serverName, trustBundle) {
     maxFreeSockets: 4,
     rejectUnauthorized: true,
     ca: trustBundle,
-    minVersion: "TLSv1.2",
+    minVersion: BACKEND_TLS_MIN_VERSION,
+    ecdhCurve: BACKEND_TLS_GROUPS,
     servername: serverName,
     checkServerIdentity: verifyServerIdentity,
   });
@@ -929,7 +939,8 @@ function openUpstream({
           agent: transport.agent,
           servername: transport.serverName,
           rejectUnauthorized: true,
-          minVersion: "TLSv1.2",
+          minVersion: BACKEND_TLS_MIN_VERSION,
+          ecdhCurve: BACKEND_TLS_GROUPS,
           checkServerIdentity: transport.verifyServerIdentity,
         },
         (incoming) => {

@@ -2240,6 +2240,7 @@ class TestUpgradedTopology:
             "_record_stack_identity": lambda *_args: None,
             "_converge_region_addons": lambda ctx, **_kwargs: None,
             "_alb_https_target_evidence": lambda ctx, **_kwargs: {"targets": "healthy"},
+            "api_security_policy_evidence": lambda ctx, **_kwargs: {"policy": "checked"},
             "_health_warmup_samples": lambda ctx, **_kwargs: [],
             "_health_stability_samples": health,
             "_metrics_reachability_samples": lambda ctx, **_kwargs: [],

@@ -277,7 +277,9 @@ aws cloudformation describe-stack-resources \
   --query 'StackResources[?ResourceStatus==`CREATE_FAILED`]'
 
 # 3. Fix the cause, then deploy again. The deploy deletes a stack left in
-#    ROLLBACK_COMPLETE and recreates it; stacks that deployed are not recreated.
+#    ROLLBACK_COMPLETE, with the log groups its functions and cluster left, and
+#    recreates it; stacks that deployed are not recreated. Read the failed
+#    attempt's logs before this step.
 gco stacks deploy-all -y
 ```
 
@@ -296,7 +298,7 @@ The key policy is not at fault.
 The deploy prints this as the likely cause under the CloudFormation failure details.
 
 **Solution**: Deploy again.
-The deploy deletes the rolled-back stack and recreates it, and the stacks that deployed are not recreated.
+The deploy deletes the rolled-back stack, with the log groups its functions left, and recreates it; the stacks that deployed are not recreated.
 
 ```bash
 gco stacks deploy-all -y

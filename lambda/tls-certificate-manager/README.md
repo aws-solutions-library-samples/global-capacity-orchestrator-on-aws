@@ -12,6 +12,7 @@ The function runs as a container-image [Lambda](https://docs.aws.amazon.com/lamb
   - [Root Rollover](#root-rollover)
   - [Delete](#delete)
 - [Security Model](#security-model)
+- [Key Algorithms](#key-algorithms)
 - [Certificate Identity](#certificate-identity)
 - [Configuration](#configuration)
   - [Environment Variables](#environment-variables)
@@ -27,12 +28,13 @@ The function runs as a container-image [Lambda](https://docs.aws.amazon.com/lamb
 
 The manager:
 
-1. Bootstraps an ECDSA P-256 root CA for one GCO deployment.
+1. Bootstraps an ECDSA P-384 root CA for one GCO deployment.
 2. Stores root state only in a customer-managed-KMS-encrypted [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html) secret.
 3. Publishes a public-only root trust bundle to the project's [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) namespace.
-4. Issues a unique short-lived ECDSA leaf certificate for every configured workload region.
+4. Issues a unique short-lived ECDSA P-384 leaf certificate for every configured workload region.
 5. Imports each leaf into ACM in its target region and records the ARN in global-region SSM.
 6. Reimports renewed leaves into the existing ACM ARN so [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) certificate associations remain stable.
+   A renewal keeps the key type the certificate already has, because ACM refuses a reimport that changes it.
 7. Stages root rollover so clients receive the next public root before any leaf starts using it.
 8. Emits root and leaf expiry metrics for operational alarms.
 9. Persists regions removed by an Update until their certificates and public
@@ -40,6 +42,8 @@ The manager:
    uses a leaf.
 10. Removes current and persisted-retired certificates plus public SSM
     parameters during ordered stack teardown.
+11. Replaces, during a deploy, a leaf on an older curve that no load balancer
+    uses (see [Key Algorithms](#key-algorithms)).
 
 ## Lifecycle
 
@@ -51,6 +55,8 @@ It then creates or loads the root, publishes the trust bundle, and ensures every
 
 The custom resource uses a stable physical ID.
 Updating lifecycle policy therefore reconciles the existing PKI rather than replacing it.
+CloudFormation sends an `Update` only when a property changes, so the resource carries the GCO release (`Release`) and a version of the issuing policy (`PolicyVersion`): the first deploy of each release reconciles once, with that release's manager.
+A deploy is also the only caller that replaces a leaf on an older curve; the schedule never does.
 When `Regions` removes a workload region, the manager records that retirement in the encrypted root state before cleanup.
 If ACM reports that an ALB listener still uses the leaf, the public ARN parameter remains intact and scheduled reconciliation retries after listener teardown.
 
@@ -81,7 +87,7 @@ The root secret and [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/
 
 ## Security Model
 
-- Root and leaf keys use ECDSA P-256.
+- Root and leaf keys use ECDSA P-384, and P-256 only where an earlier release issued them (see [Key Algorithms](#key-algorithms)).
 - The root private key exists durably only inside the KMS-encrypted root secret.
 - Leaf private keys exist only in Lambda memory long enough to call ACM `ImportCertificate`.
 - SSM stores public certificates and ACM ARNs only.
@@ -92,6 +98,31 @@ The root secret and [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/
 - Reconciliation is serialized by the infrastructure stack to prevent concurrent root transitions.
 
 The HMAC request envelope is separate from TLS. TLS supplies transport confidentiality and endpoint authentication; HMAC supplies application-level integrity, freshness, and replay resistance.
+
+## Key Algorithms
+
+Every key the manager generates is ECDSA P-384: a new root, a root staged by a rollover, and the leaf of a Region that has none.
+A certificate is signed with the digest that goes with its signer's curve (SHA-384 under a P-384 root, SHA-256 under a P-256 one), which is how TLS 1.3 pairs them.
+
+ACM and cert-manager cannot issue or import post-quantum certificates, so the signatures stay classical.
+The key exchange on this path is post-quantum; see [ARCHITECTURE.md → Transport encryption](../../docs/ARCHITECTURE.md#transport-encryption).
+
+A deployment that began on a release that issued P-256 keys keeps working, and converges like this:
+
+| Key | What happens |
+|---|---|
+| Root | Stays valid, and signs with SHA-256, until the next rollover. The root that a rollover stages is P-384. Raise `backend_tls.root_generation` by one to start a rollover ([Root Rollover](#root-rollover)); otherwise it happens when the root nears expiry. |
+| Leaf a load balancer uses | Renewed in place on P-256. ACM refuses a reimport that changes the key type, and the regional stack reads the certificate ARN only when it is created, so the ARN cannot change under a listener. |
+| Leaf nothing uses | Replaced during a deploy by a P-384 certificate with a new ARN. ACM's own refusal to delete a certificate in use is the test. `gco upgrade` destroys the regional stacks before it deploys this one, so an upgrade moves every leaf. |
+
+To see what a Region has:
+
+```bash
+arn=$(aws ssm get-parameter --region <global-region> \
+  --name /<project>/backend-tls/certificate-arn/<region> --query Parameter.Value --output text)
+aws acm describe-certificate --region <region> --certificate-arn "$arn" \
+  --query 'Certificate.[KeyAlgorithm, SignatureAlgorithm, InUseBy]'
+```
 
 ## Certificate Identity
 
@@ -147,6 +178,8 @@ The handler accepts the same policy through environment variables and custom-res
 | `RootOverlapDays` | Previous-root retention period |
 | `LeafValidityDays` | Leaf lifetime |
 | `LeafRotateBeforeDays` | Leaf renewal window |
+| `PolicyVersion` | Raised when a release changes what the manager issues, so the deploy applies it (`2`: P-384 keys). The handler does not read it |
+| `Release` | The GCO release being deployed, so each release's first deploy reconciles once. The handler does not read it |
 
 ## Published State
 
@@ -201,6 +234,7 @@ Each region's leaf is reconciled on its own: when one region fails, the error is
 Such a run publishes no `ReconciliationSuccess` heartbeat and skips the retired-region cleanup, which waits for a run (or a CloudFormation rollback) that succeeds.
 A pending root's activation delay starts only after SSM successfully publishes a trust bundle containing it, so an SSM outage cannot silently consume the proxy propagation window.
 A retired certificate that is still attached is the deliberate exception: its ARN parameter and encrypted retirement record remain until a scheduled retry can safely remove both.
+A registry parameter that names a certificate ACM no longer has is not a failure either: ACM deletes only a certificate nothing uses, so the Region is treated as unregistered, reconciliation imports a new leaf over the stale parameter, and cleanup removes it.
 CloudFormation or EventBridge retry behavior, the encrypted dead-letter queue, heartbeat/expiry metrics, and CloudWatch alarms surface failures.
 Expiry and heartbeat metric publication is the only best-effort operation because an observability outage must not interrupt an otherwise safe certificate rotation.
 

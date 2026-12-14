@@ -54,6 +54,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 import gco.services.mooncake_pd_proxy as shipped_program
+from tests._tls_client_hello import TLS_1_3, client_hello
 
 PROGRAM_PATH = Path(shipped_program.__file__)
 _PROGRAM_ENV = (
@@ -91,7 +92,7 @@ def _name(common_name: str) -> x509.Name:
 
 
 def _make_ca(common_name: str) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
@@ -117,7 +118,7 @@ def _make_ca(common_name: str) -> tuple[x509.Certificate, ec.EllipticCurvePrivat
             critical=True,
         )
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     return cert, key
 
@@ -126,7 +127,7 @@ def _make_leaf(
     ca_cert: x509.Certificate, ca_key: ec.EllipticCurvePrivateKey
 ) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
     """A serving certificate for the loopback address the test server binds."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
@@ -146,7 +147,7 @@ def _make_leaf(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
             critical=False,
         )
-        .sign(ca_key, hashes.SHA256())
+        .sign(ca_key, hashes.SHA384())
     )
     return cert, key
 
@@ -296,7 +297,9 @@ def test_ca_file_trusts_exactly_that_bundle(load_program, tmp_path) -> None:
     assert isinstance(context, ssl.SSLContext)
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
-    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_3
+    # On the wire: the ClientHello offers TLS 1.3 and nothing older.
+    assert client_hello(context, "decode.gco-inference.svc").versions == (TLS_1_3,)
     # The internal CA is the only anchor: no system store was loaded.
     [anchor] = context.get_ca_certs()
     assert anchor["subject"] == ((("commonName", "GCO internal CA"),),)

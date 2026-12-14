@@ -273,7 +273,7 @@ class _UpstreamWire:
 
 def _ca_pem(common_name: str) -> bytes:
     """A throwaway self-signed CA certificate, PEM-encoded."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
     now = datetime.now(UTC)
     cert = (
@@ -285,7 +285,7 @@ def _ca_pem(common_name: str) -> bytes:
         .not_valid_before(now - timedelta(minutes=5))
         .not_valid_after(now + timedelta(days=1))
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     return cert.public_bytes(serialization.Encoding.PEM)
 

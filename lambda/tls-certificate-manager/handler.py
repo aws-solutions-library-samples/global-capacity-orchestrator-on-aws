@@ -12,6 +12,12 @@ named by ``ROOT_SECRET_ARN``. Leaf private keys are generated in memory and sent
 directly to the regional ACM ``ImportCertificate`` API; they are never written
 to logs, SSM, or durable Lambda storage. SSM contains only public trust material
 and ACM certificate ARNs.
+
+New keys are ECDSA P-384, signed with SHA-384. A root or a leaf that an earlier
+release created on P-256 stays valid: the root until its next rotation, and a
+leaf for as long as a load balancer uses it, because ACM cannot change the key
+type of a certificate it reimports. A deploy replaces a P-256 leaf that nothing
+uses with a P-384 one.
 """
 
 from __future__ import annotations
@@ -46,6 +52,10 @@ LOGGER.setLevel(logging.INFO)
 _SCHEMA_VERSION = 1
 _REGION_RE = re.compile(r"^[a-z]{2,4}(?:-[a-z0-9]+)+-[0-9]+$")
 _MANAGED_BY_TAG_VALUE = "gco-backend-tls-manager"
+# ACM key types a managed leaf can have: P-384, and P-256 for a leaf that was
+# first imported before P-384 became the curve of new keys. ACM lists only
+# RSA certificates unless the key types are named.
+_MANAGED_KEY_TYPES = ("EC_secp384r1", "EC_prime256v1")
 _CERTIFICATE_STATUSES = (
     "PENDING_VALIDATION",
     "ISSUED",
@@ -245,9 +255,43 @@ def _root_subject(project_name: str, generation: int) -> x509.Name:
     )
 
 
+def _signature_hash(
+    signing_key: ec.EllipticCurvePrivateKey,
+) -> hashes.SHA256 | hashes.SHA384 | hashes.SHA512:
+    """Return the digest that goes with the signing key's curve.
+
+    TLS 1.3 names an ECDSA signature scheme by curve and digest together
+    (``ecdsa_secp256r1_sha256``, ``ecdsa_secp384r1_sha384``,
+    ``ecdsa_secp521r1_sha512``). A root on P-256, which a deployment created
+    before P-384 became the curve of new keys still holds, therefore keeps
+    signing with SHA-256.
+    """
+    key_size = signing_key.curve.key_size
+    if key_size <= 256:
+        return hashes.SHA256()
+    if key_size <= 384:
+        return hashes.SHA384()
+    return hashes.SHA512()
+
+
+def _leaf_curve(renews: x509.Certificate | None) -> ec.EllipticCurve:
+    """Return the curve of the next leaf key.
+
+    A new certificate uses P-384. A renewal is a reimport into the ARN the
+    load balancer already holds, and ACM refuses a reimport that changes the
+    key type or size, so it keeps the curve of the certificate it renews.
+    """
+    if renews is None:
+        return ec.SECP384R1()
+    public_key = renews.public_key()
+    if not isinstance(public_key, ec.EllipticCurvePublicKey):
+        raise ValueError("The registered backend leaf certificate does not hold an ECDSA key")
+    return public_key.curve
+
+
 def _generate_root(config: ManagerConfig, generation: int) -> dict[str, Any]:
     now = _now()
-    private_key = ec.generate_private_key(ec.SECP256R1())
+    private_key = ec.generate_private_key(ec.SECP384R1())
     subject = _root_subject(config.project_name, generation)
     certificate = (
         x509.CertificateBuilder()
@@ -276,7 +320,7 @@ def _generate_root(config: ManagerConfig, generation: int) -> dict[str, Any]:
             x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()),
             critical=False,
         )
-        .sign(private_key, hashes.SHA256())
+        .sign(private_key, _signature_hash(private_key))
     )
     return {
         "generation": generation,
@@ -500,7 +544,9 @@ def _ensure_root(config: ManagerConfig) -> tuple[dict[str, Any], bool]:
 def _generate_leaf(
     config: ManagerConfig,
     root_record: dict[str, Any],
+    renews: x509.Certificate | None = None,
 ) -> tuple[bytes, bytes, datetime]:
+    """Issue a leaf from the current root; ``renews`` is the leaf it replaces in place."""
     root_key, root_certificate = _validate_root_record(root_record, "current")
     now = _now()
     root_expiry = _certificate_not_after(root_certificate)
@@ -509,7 +555,7 @@ def _generate_leaf(
     if leaf_expiry <= now + timedelta(days=config.leaf_rotate_before_days):
         raise RuntimeError("Current root expires too soon to issue a safe leaf certificate")
 
-    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ec.generate_private_key(_leaf_curve(renews))
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, config.server_name)])
     certificate = (
         x509.CertificateBuilder()
@@ -550,7 +596,7 @@ def _generate_leaf(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(root_key.public_key()),
             critical=False,
         )
-        .sign(root_key, hashes.SHA256())
+        .sign(root_key, _signature_hash(root_key))
     )
     private_key_pem = leaf_key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -717,7 +763,7 @@ def _recover_unregistered_certificate(
     paginator = acm_client.get_paginator("list_certificates")
     for page in paginator.paginate(
         CertificateStatuses=list(_CERTIFICATE_STATUSES),
-        Includes={"keyTypes": ["EC_prime256v1"]},
+        Includes={"keyTypes": list(_MANAGED_KEY_TYPES)},
     ):
         for summary in page.get("CertificateSummaryList", []):
             if summary.get("Type") not in (None, "IMPORTED"):
@@ -789,10 +835,23 @@ def _registered_certificate(
     )
 
     acm_client = boto3.client("acm", region_name=region)
-    ownership = _certificate_ownership_status(
-        config,
-        _certificate_tags(acm_client, certificate_arn),
-    )
+    try:
+        tags = _certificate_tags(acm_client, certificate_arn)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+            raise
+        # The registry names a certificate ACM no longer has: a delete that
+        # removed the certificate and then failed to remove its parameter, or
+        # a certificate deleted by hand. ACM deletes only a certificate nothing
+        # uses, so there is no listener to keep and nothing to adopt. Callers
+        # treat the Region as unregistered: reconciliation imports a new leaf
+        # over the stale entry, and cleanup removes it.
+        LOGGER.warning(
+            "The registered backend leaf certificate for %s no longer exists in ACM",
+            region,
+        )
+        return None, None
+    ownership = _certificate_ownership_status(config, tags)
     if ownership == "conflicting":
         raise PermissionError(
             f"Registered ACM certificate for {region} has conflicting ownership tags"
@@ -875,7 +934,11 @@ def _ensure_certificate(
         assert existing_certificate is not None
         return certificate_arn, _certificate_not_after(existing_certificate), False
 
-    certificate_pem, private_key_pem, leaf_expiry = _generate_leaf(config, state["current"])
+    certificate_pem, private_key_pem, leaf_expiry = _generate_leaf(
+        config,
+        state["current"],
+        existing_certificate,
+    )
     acm_client = boto3.client("acm", region_name=region)
     import_args: dict[str, Any] = {
         "Certificate": certificate_pem,
@@ -970,6 +1033,8 @@ def _publish_expiry_metrics(
 def _reconcile(
     config: ManagerConfig,
     newly_retired: tuple[str, ...] = (),
+    *,
+    replace_unused_leaves: bool = False,
 ) -> dict[str, Any]:
     """Reconcile the root, every Region's leaf, retired Regions, and metrics.
 
@@ -978,6 +1043,9 @@ def _reconcile(
     raises one error naming every failed Region, without the
     ``ReconciliationSuccess`` heartbeat and before the retired-Region cleanup,
     which is left to a run (or a CloudFormation rollback) that succeeds.
+
+    ``replace_unused_leaves`` is set by a deploy and not by the schedule; see
+    :func:`_replace_unused_leaf`.
     """
     state, root_changed = _ensure_root(config)
     expiries: dict[str, datetime] = {}
@@ -985,6 +1053,8 @@ def _reconcile(
     failures: dict[str, Exception] = {}
     for region in config.regions:
         try:
+            if replace_unused_leaves:
+                _replace_unused_leaf(config, state, region)
             _, expiry, rotated = _ensure_certificate(config, state, region)
         except Exception as exc:  # renew the other Regions, raise once below
             LOGGER.exception("Could not reconcile the backend leaf certificate in %s", region)
@@ -1111,12 +1181,18 @@ def _certificate_registry_regions(config: ManagerConfig) -> frozenset[str]:
         next_token = token
 
     for region, certificate_arn in certificates.items():
-        _require_certificate_ownership(
-            config,
-            region,
-            certificate_arn,
-            boto3.client("acm", region_name=region),
-        )
+        try:
+            _require_certificate_ownership(
+                config,
+                region,
+                certificate_arn,
+                boto3.client("acm", region_name=region),
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                raise
+            # No certificate is left to own or to delete. The Region stays in
+            # the inventory so cleanup removes its stale parameter.
     return frozenset(certificates)
 
 
@@ -1128,11 +1204,11 @@ def _delete_regional_certificate(
 ) -> bool:
     """Delete one managed certificate and its ARN parameter when safe.
 
-    ACM refuses deletion while an ALB listener still uses the certificate. An
-    Update or scheduled reconciliation preserves the parameter and returns
-    ``False`` so durable retired-region state can retry later. Delete events
-    fail instead: once the custom resource disappears no scheduler remains to
-    finish cleanup.
+    ACM refuses deletion while an ALB listener still uses the certificate.
+    With ``defer_in_use`` the parameter is preserved and ``False`` returned, so
+    durable retired-region state can retry later and a leaf on an older curve
+    stays in service. Delete events fail instead: once the custom resource
+    disappears no scheduler remains to finish cleanup.
     """
     certificate_arn, _ = _registered_certificate(config, region)
     if certificate_arn is None:
@@ -1151,8 +1227,8 @@ def _delete_regional_certificate(
             code = exc.response.get("Error", {}).get("Code")
             if code == "ResourceInUseException" and defer_in_use:
                 LOGGER.info(
-                    "Backend certificate in retired region %s is still attached; "
-                    "retaining its ARN for scheduled cleanup",
+                    "Backend certificate in %s is still attached to a load balancer; "
+                    "keeping it and its registered ARN",
                     region,
                 )
                 return False
@@ -1161,6 +1237,45 @@ def _delete_regional_certificate(
     _delete_parameter(
         boto3.client("ssm", region_name=config.registry_region),
         config.certificate_parameter_name(region),
+    )
+    return True
+
+
+def _replace_unused_leaf(config: ManagerConfig, state: dict[str, Any], region: str) -> bool:
+    """Remove a registered leaf that is not on P-384 when no load balancer uses it.
+
+    ACM cannot change a certificate's key type in place, so a leaf imported
+    before P-384 became the curve of new keys moves only as a new certificate
+    with a new ARN. A regional stack reads that ARN once, when it is created,
+    so the ARN may change only while nothing holds the old one. ACM refuses to
+    delete a certificate a listener uses, and that refusal is the test: a leaf
+    in use is left alone and keeps renewing on its own curve.
+
+    Only a deploy calls this, never the schedule. A regional stack that is
+    being created has read the ARN before it builds its listener, and the
+    deploy order (this stack first, regional stacks after) is what keeps that
+    window from overlapping the removal. ``gco upgrade`` destroys the regional
+    stacks before it deploys this one, so an upgrade is when a leaf moves.
+
+    Returns ``True`` when the leaf was removed; the caller then imports a new
+    P-384 certificate as it does for a Region that never had one.
+    """
+    _, certificate = _registered_certificate(
+        config,
+        region,
+        migration_roots=_managed_root_certificates(state),
+    )
+    if certificate is None:
+        return False
+    curve = _leaf_curve(certificate)
+    if isinstance(curve, ec.SECP384R1):
+        return False
+    if not _delete_regional_certificate(config, region, defer_in_use=True):
+        return False
+    LOGGER.info(
+        "Removed the unused %s backend leaf certificate in %s; a P-384 certificate replaces it",
+        curve.name,
+        region,
     )
     return True
 
@@ -1226,7 +1341,7 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         raise ValueError(f"Unsupported certificate manager event: {request_type!r}")
 
     newly_retired = _retired_regions_from_update(event, config) if request_type == "Update" else ()
-    result = _reconcile(config, newly_retired)
+    result = _reconcile(config, newly_retired, replace_unused_leaves=True)
     return {
         "PhysicalResourceId": physical_id,
         "Data": result,

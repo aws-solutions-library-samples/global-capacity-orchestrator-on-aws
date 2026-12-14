@@ -106,16 +106,14 @@ yamllint rule overrides — line length, indentation, and ignored paths.
 ## `semgrep-excluded-rules.txt`
 
 Repo-wide semgrep rule suppressions — one rule ID per line, with rationale.
-**One rule is excluded:** `insufficient-ec-key-size`, which since December 2026
-accepts only the P-384 and P-521 curves. GCO's backend TLS root and in-cluster
-CA use ECDSA P-256 on purpose, and the file gives the reasoning and the
-condition for removing the line. `tests/test_elliptic_curve_minimum.py` keeps
-the check the rule used to make: no curve weaker than P-256 in tracked Python.
-An earlier entry, `github-actions-mutable-action-tag`, was retired once every
-third-party action was pinned to a commit SHA (see
-[Action pinning](../CI.md#action-pinning)). The file stays in place whatever
-it holds: `run-semgrep.sh` degrades to "no excludes" when it is absent, and a
-present list is the reviewable home for a suppression.
+**Currently empty.** Two entries have been retired, and the file records why:
+`github-actions-mutable-action-tag`, once every third-party action was pinned
+to a commit SHA (see [Action pinning](../CI.md#action-pinning)), and
+`insufficient-ec-key-size`, once GCO's backend TLS root and in-cluster CA moved
+from ECDSA P-256 to P-384, the minimum that rule has enforced since December
+2026. The file stays in place because `run-semgrep.sh` degrades to "no
+excludes" when it is absent, and an empty-but-present list is the reviewable
+home for a future suppression.
 
 - **Used by:** `security:semgrep:sast` in `.github/workflows/security.yml`
   through `.github/scripts/run-semgrep.sh`, which expands each line into a

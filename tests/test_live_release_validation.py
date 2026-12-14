@@ -1290,7 +1290,7 @@ class TestDeterministicTopologyReadiness:
                     "ListenerArn": f"{load_balancer_arn}/listener/https443",
                     "Protocol": "HTTPS",
                     "Port": 443,
-                    "SslPolicy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+                    "SslPolicy": "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09",
                     "Certificates": [{"CertificateArn": certificate_arn}],
                 }
             ]
@@ -1381,6 +1381,33 @@ class TestDeterministicTopologyReadiness:
                 ]
             }
             clients[("elbv2", region)] = elbv2
+            acm = MagicMock()
+            # ACM answers with a hyphen where its requests take an underscore.
+            acm.describe_certificate.return_value = {
+                "Certificate": {"CertificateArn": certificate_arn, "KeyAlgorithm": "EC-secp384r1"}
+            }
+            clients[("acm", region)] = acm
+
+        # The global API is edge-optimized and lives in the global Region; each
+        # regional bridge is a Regional endpoint in its own Region. API Gateway
+        # reports the enhanced security policy of each API's endpoint type.
+        rest_apis: dict[str, dict[str, object]] = {
+            "globalapi0": {
+                "endpointConfiguration": {"types": ["EDGE"]},
+                "securityPolicy": "SecurityPolicy_TLS12_PFS_2025_EDGE",
+                "endpointAccessMode": "BASIC",
+            }
+        }
+        for region in regions:
+            rest_apis[f"api{region.replace('-', '')}"] = {
+                "endpointConfiguration": {"types": ["REGIONAL"]},
+                "securityPolicy": "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+                "endpointAccessMode": "BASIC",
+            }
+        for region in {"us-east-1", *regions}:
+            apigateway = MagicMock()
+            apigateway.get_rest_api.side_effect = lambda *, restApiId: rest_apis[restApiId]
+            clients[("apigateway", region)] = apigateway
 
         dynamodb = MagicMock()
         dynamodb.describe_table.return_value = {
@@ -1402,10 +1429,12 @@ class TestDeterministicTopologyReadiness:
             "dlq_messages": 0,
         }
         ctx.aws_client.get_api_endpoint.return_value = SimpleNamespace(
-            url="https://global.example.test"
+            url="https://global.example.test", api_id="globalapi0", region="us-east-1"
         )
         ctx.aws_client.get_regional_api_endpoint.side_effect = lambda region, **_: SimpleNamespace(
-            url=f"https://{region}.example.test"
+            url=f"https://{region}.example.test",
+            api_id=f"api{region.replace('-', '')}",
+            region=region,
         )
 
         def call_api(*, method: str, path: str, region: str | None, max_attempts: int):
@@ -1452,6 +1481,7 @@ class TestDeterministicTopologyReadiness:
             target_group_tags=target_group_tags,
             listeners=listeners,
             listener_certificates=listener_certificates,
+            rest_apis=rest_apis,
             events=events,
             inputs=inputs,
             metadata=metadata,
@@ -1504,13 +1534,14 @@ class TestDeterministicTopologyReadiness:
             ),
             "protocol": "HTTPS",
             "port": 443,
-            "ssl_policy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+            "ssl_policy": "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09",
             "certificates": [
                 "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-useast1"
             ],
             "default_certificates": [
                 "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-useast1"
             ],
+            "certificate_key_algorithm": "EC_secp384r1",
         }
         assert len(tls_evidence["target_groups"]) == 3
         assert {group["backend"] for group in tls_evidence["target_groups"]} == {
@@ -1643,6 +1674,153 @@ class TestDeterministicTopologyReadiness:
             self._invoke(environment)
 
         environment.ctx.aws_client.call_api.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("certificate", "found"),
+        [
+            ({"KeyAlgorithm": "EC-prime256v1"}, "EC_prime256v1"),
+            ({"KeyAlgorithm": "RSA-2048"}, "RSA_2048"),
+            ({}, "missing"),
+            (None, "missing"),
+        ],
+        ids=("p256", "rsa", "no-key-algorithm", "no-certificate"),
+    )
+    def test_a_leaf_that_is_not_p384_is_rejected_before_api_probes(
+        self, certificate: dict[str, str] | None, found: str
+    ) -> None:
+        """A fresh deployment and an upgraded one both hold an ECDSA P-384 leaf."""
+        environment = self._environment()
+        acm = environment.clients[("acm", "us-east-1")]
+        acm.describe_certificate.return_value = {"Certificate": certificate}
+
+        with pytest.raises(RuntimeError, match=f"has a {found} key; expected EC_secp384r1"):
+            self._invoke(environment)
+
+        acm.describe_certificate.assert_called_once_with(
+            CertificateArn=(
+                "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-useast1"
+            )
+        )
+        environment.ctx.aws_client.call_api.assert_not_called()
+
+    def test_the_previous_listener_policy_is_rejected(self) -> None:
+        """TLS 1.2 on the listener, or no post-quantum groups, is not the shipped policy."""
+        environment = self._environment()
+        environment.listeners["us-east-1"][0]["SslPolicy"] = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+
+        with pytest.raises(RuntimeError, match="ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"):
+            self._invoke(environment)
+
+        environment.ctx.aws_client.call_api.assert_not_called()
+
+    def test_every_api_carries_the_security_policy_of_its_endpoint_type(self) -> None:
+        """TLS 1.2 with forward secrecy at least, and post-quantum key exchange on TLS 1.3."""
+        result = self._invoke(self._environment())
+
+        assert result["api_security_policies"] == [
+            {
+                "scope": "global",
+                "region": "us-east-1",
+                "endpoint_types": ["EDGE"],
+                "setting": "post-quantum",
+                "expected_security_policy": "SecurityPolicy_TLS12_PFS_2025_EDGE",
+                "security_policy": "SecurityPolicy_TLS12_PFS_2025_EDGE",
+                "endpoint_access_mode": "BASIC",
+            },
+            {
+                "scope": "regional us-east-1",
+                "region": "us-east-1",
+                "endpoint_types": ["REGIONAL"],
+                "setting": "post-quantum",
+                "expected_security_policy": "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+                "security_policy": "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+                "endpoint_access_mode": "BASIC",
+            },
+        ]
+
+    @pytest.mark.parametrize(
+        ("api_id", "reported", "message"),
+        [
+            (
+                "apiuseast1",
+                {"securityPolicy": "TLS_1_0", "endpointAccessMode": None},
+                "The regional us-east-1 API in us-east-1 has security policy 'TLS_1_0'",
+            ),
+            (
+                "globalapi0",
+                {"securityPolicy": "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09"},
+                "expected 'SecurityPolicy_TLS12_PFS_2025_EDGE' with 'BASIC'",
+            ),
+            (
+                "globalapi0",
+                {"endpointAccessMode": "STRICT"},
+                "with endpoint access mode 'STRICT'",
+            ),
+        ],
+        ids=("regional-on-the-service-default", "global-with-the-regional-policy", "access-mode"),
+    )
+    def test_an_api_without_its_security_policy_is_rejected_before_api_probes(
+        self, api_id: str, reported: dict[str, object], message: str
+    ) -> None:
+        environment = self._environment()
+        environment.rest_apis[api_id].update(reported)
+
+        with pytest.raises(RuntimeError, match=re.escape(message)):
+            self._invoke(environment)
+
+        environment.ctx.aws_client.call_api.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("setting", "regions"),
+        [("legacy", ("us-east-1",)), ("post-quantum", ("us-east-1", "me-south-1"))],
+        ids=("legacy", "a-region-without-enhanced-policies"),
+    )
+    def test_an_api_the_configuration_leaves_on_the_service_default_is_recorded(
+        self, setting: str, regions: tuple[str, ...]
+    ) -> None:
+        """Nothing to require: GCO named no policy for that API."""
+        environment = self._environment(regions)
+        environment.ctx.deployment_regions = regions
+        environment.ctx.cdk_context["api_gateway"]["tls_security_policy"] = setting
+        regional = f"api{regions[-1].replace('-', '')}"
+        environment.rest_apis[regional].update(securityPolicy="TLS_1_0", endpointAccessMode=None)
+        if setting == "legacy":
+            environment.rest_apis["globalapi0"].update(
+                securityPolicy="TLS_1_0", endpointAccessMode=None
+            )
+
+        result = self._invoke(environment)
+
+        recorded = result["api_security_policies"][-1]
+        assert recorded["setting"] == setting
+        assert recorded["expected_security_policy"] is None
+        assert recorded["security_policy"] == "TLS_1_0"
+
+    @pytest.mark.parametrize(
+        ("endpoint", "configuration"),
+        [
+            (SimpleNamespace(url="https://global.example.test", api_id="", region="us-east-1"), {}),
+            (SimpleNamespace(url="https://global.example.test"), {}),
+        ],
+        ids=("empty-id", "no-id"),
+    )
+    def test_an_endpoint_without_an_api_id_is_rejected(
+        self, endpoint: SimpleNamespace, configuration: dict[str, object]
+    ) -> None:
+        environment = self._environment()
+        environment.ctx.aws_client.get_api_endpoint.return_value = endpoint
+
+        with pytest.raises(RuntimeError, match="The global API endpoint has no REST API ID"):
+            self._invoke(environment)
+
+    def test_an_api_that_reports_no_endpoint_type_is_held_to_the_regional_policy(self) -> None:
+        environment = self._environment()
+        del environment.rest_apis["globalapi0"]["endpointConfiguration"]
+
+        with pytest.raises(
+            RuntimeError, match="expected 'SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09'"
+        ):
+            self._invoke(environment)
 
     def test_unregistered_listener_certificate_is_rejected(self) -> None:
         environment = self._environment()

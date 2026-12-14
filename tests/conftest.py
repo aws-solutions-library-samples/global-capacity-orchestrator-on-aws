@@ -449,6 +449,11 @@ _DESTROY_CLEANUP_OWNERS: dict[str, frozenset[str]] = {
     "TestRegeneratedLogGroupCleanup": frozenset(
         {"_collect_stack_identities", "_cleanup_regenerated_log_groups"}
     ),
+    # A deploy that clears a stuck stack deletes the log groups it left; the
+    # class drives both sweeps through its own CloudFormation and Logs mocks.
+    "TestCheckAndFixStuckStack": frozenset(
+        {"_cleanup_implicit_log_groups", "_cleanup_regenerated_log_groups"}
+    ),
     "TestRemovedFunctionLogGroups": frozenset(
         {
             "_collect_stack_functions",

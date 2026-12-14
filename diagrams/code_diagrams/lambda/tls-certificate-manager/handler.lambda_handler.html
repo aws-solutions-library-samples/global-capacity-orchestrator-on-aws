@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="c467b5aa5c1987604b5f1cde9abbe8627b830fe855c733becadfa81114be994c">
+        <meta name="gco-source-digest" content="fa36e99040c897f7ed27b8afb5813335f7d1abaca8d867666bdd56e8bd269438">
         <title>Backend TLS Certificate Manager Lambda</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -220,7 +220,7 @@ io36=>inputoutput: output: {'PhysicalResourceId': physical_id}
 e34=>end: end function return
 cond43=>operation: raise ValueError(f'Unsupported certificate manager event: {request_type!r}') if  request_type not in {'Create', 'Update'}
 op53=>operation: newly_retired = _retired_regions_from_update(event, config) if request_type == 'Update' else ()
-op55=>operation: result = _reconcile(config, newly_retired)
+op55=>operation: result = _reconcile(config, newly_retired, replace_unused_leaves=True)
 io60=>inputoutput: output: {'PhysicalResourceId': physical_id, 'Data': result}
 e58=>end: end function return
 

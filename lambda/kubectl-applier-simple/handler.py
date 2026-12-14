@@ -782,6 +782,54 @@ def _deployment_patch_body(document: dict[str, Any]) -> dict[str, Any]:
     return patch_body
 
 
+def _private_key_never_rotates(document: dict[str, Any]) -> bool:
+    """Whether a cert-manager Certificate keeps one private key for its whole life."""
+    spec = document.get("spec")
+    private_key = spec.get("privateKey") if isinstance(spec, dict) else None
+    return isinstance(private_key, dict) and private_key.get("rotationPolicy") == "Never"
+
+
+def _certificate_patch_body(document: dict[str, Any], live: object) -> dict[str, Any]:
+    """Copy a never-rotating Certificate's update without a change of key algorithm or size.
+
+    cert-manager cannot give such a Certificate a different key. It records
+    CannotRegenerateKey, waits for user intervention and leaves the
+    Certificate not Ready, which the validation pass then reports as a failed
+    apply. The Certificate this guards is the CA, cert-manager/gco-internal-ca.
+    A different CA key would also orphan every leaf the old key signed: each
+    client trusts the ``ca.crt`` of its own leaf Secret, and cert-manager
+    re-issues a leaf only when the leaf itself changes.
+
+    The patch therefore carries the algorithm and size the live object has, and
+    leaves out the one it does not have, so the merge keeps what is there. A
+    cluster this release creates gets the manifest's key. An older cluster
+    keeps its CA until ``gco upgrade`` builds a new cluster.
+    """
+    patch_body = copy.deepcopy(document)
+    private_key = patch_body["spec"]["privateKey"]
+    live_spec = live.get("spec") if isinstance(live, dict) else None
+    live_key = live_spec.get("privateKey") if isinstance(live_spec, dict) else None
+    if not isinstance(live_key, dict):
+        live_key = {}
+    wanted = {field: private_key.get(field) for field in ("algorithm", "size")}
+    kept = {field: live_key.get(field) for field in wanted}
+    for field, value in kept.items():
+        if value is None:
+            private_key.pop(field, None)
+        else:
+            private_key[field] = value
+    if kept != wanted:
+        metadata = document.get("metadata", {})
+        logger.info(
+            "Certificate %s/%s keeps its %s key; the manifest's %s is for a new cluster",
+            metadata.get("namespace"),
+            metadata.get("name"),
+            kept,
+            wanted,
+        )
+    return patch_body
+
+
 def _api_error_detail(exc: ApiException) -> str:
     """Return the API server's own message for a failed call, as a log suffix.
 
@@ -2108,8 +2156,16 @@ def apply_manifests(
                                     group, version, plural, name, body=doc
                                 )
                             else:
+                                patch_body = doc
+                                if kind == "Certificate" and _private_key_never_rotates(doc):
+                                    patch_body = _certificate_patch_body(
+                                        doc,
+                                        custom_api.get_namespaced_custom_object(
+                                            group, version, namespace, plural, name
+                                        ),
+                                    )
                                 custom_api.patch_namespaced_custom_object(
-                                    group, version, namespace, plural, name, body=doc
+                                    group, version, namespace, plural, name, body=patch_body
                                 )
 
                     elif kind == "StorageClass":

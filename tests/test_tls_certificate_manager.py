@@ -3,8 +3,12 @@ Tests for the TLS certificate manager Lambda: strict project ownership, ACM
 certificate discovery and reconciliation (each region independently: a failed
 region does not stop the others, whose expiry is published without the
 heartbeat, and one error names every failed region before any retired-region
-cleanup), SSM state recovery, cryptographic legacy-certificate migration, and
-safe cleanup of managed resources.
+cleanup), SSM state recovery, cryptographic legacy-certificate migration, safe
+cleanup of managed resources, the curves (a new root and a first import on
+ECDSA P-384, each signature with the digest of its signing curve, a renewal on
+the curve of the certificate it reimports, a deploy replacing a P-256 leaf no
+load balancer uses while the schedule never does), and a registry entry whose
+certificate ACM no longer has being treated as an unregistered Region.
 """
 
 import json
@@ -21,6 +25,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
+from tests._aws import client_error
 from tests._lambda_imports import load_lambda_module
 
 
@@ -185,6 +190,7 @@ def test_removed_region_is_retried_then_delete_includes_persisted_retirements() 
         patch.object(handler, "_load_root_state", return_value=state),
         patch.object(handler, "_certificate_registry_regions", return_value=frozenset()),
         patch.object(handler, "_delete_parameter") as delete_parameter,
+        patch.object(handler, "_replace_unused_leaf") as replace_leaf,
         patch.object(handler.boto3, "client", return_value=MagicMock()),
     ):
         update_result = handler.lambda_handler(
@@ -203,6 +209,8 @@ def test_removed_region_is_retried_then_delete_includes_persisted_retirements() 
         assert rotate_result["PendingRetiredRegions"] == []
         assert state["retired_regions"] == []
         assert retired_attempts == 2
+        # The Update, a deploy, looked for a leaf to replace; the Rotate did not.
+        replace_leaf.assert_called_once_with(config, state, "us-east-1")
 
         state["retired_regions"] = ["eu-west-1"]
         delete_calls.clear()
@@ -357,7 +365,7 @@ def test_tagged_unregistered_certificate_is_adopted_before_import() -> None:
     paginator = acm_client.get_paginator.return_value
     paginator.paginate.assert_called_once_with(
         CertificateStatuses=list(handler._CERTIFICATE_STATUSES),
-        Includes={"keyTypes": ["EC_prime256v1"]},
+        Includes={"keyTypes": ["EC_secp384r1", "EC_prime256v1"]},
     )
     ssm_client.put_parameter.assert_called_once_with(
         Name="/gco-test/tls/us-west-2/certificate-arn",
@@ -844,7 +852,7 @@ def _client_factory(**clients):
 
 def _self_signed_record(handler, config, *, basic_constraints, now=_NOW):
     """Build a root record whose certificate carries the given constraints."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     subject = handler._root_subject(config.project_name, 1)
     builder = (
         x509.CertificateBuilder()
@@ -857,7 +865,7 @@ def _self_signed_record(handler, config, *, basic_constraints, now=_NOW):
     )
     if basic_constraints is not None:
         builder = builder.add_extension(basic_constraints, critical=True)
-    certificate = builder.sign(key, hashes.SHA256())
+    certificate = builder.sign(key, hashes.SHA384())
     return {
         "generation": 1,
         "private_key_pem": handler._serialize_private_key(key),
@@ -2125,13 +2133,21 @@ def test_create_reports_rotated_regions_and_default_physical_id() -> None:
     state = {"current": {}, "retired_regions": []}
     expiry = _NOW + timedelta(days=30)
 
+    steps: list[tuple[str, str]] = []
+
     def ensure_certificate(_config, _state, region):
+        steps.append(("ensure", region))
         return f"arn:{region}", expiry, region == "eu-west-1"
+
+    def replace_unused_leaf(_config, _state, region):
+        steps.append(("replace", region))
+        return False
 
     with (
         patch.object(handler.ManagerConfig, "from_event", return_value=config),
         patch.object(handler, "_ensure_root", return_value=(state, True)),
         patch.object(handler, "_ensure_certificate", side_effect=ensure_certificate),
+        patch.object(handler, "_replace_unused_leaf", side_effect=replace_unused_leaf),
         patch.object(handler, "_validate_root_record", return_value=(MagicMock(), MagicMock())),
         patch.object(handler, "_certificate_not_after", return_value=expiry),
         patch.object(handler, "_publish_expiry_metrics") as metrics,
@@ -2152,6 +2168,12 @@ def test_create_reports_rotated_regions_and_default_physical_id() -> None:
     }
     metrics.assert_called_once_with(config, {"us-west-2": expiry, "eu-west-1": expiry}, expiry)
     delete_region.assert_not_called()
+    assert steps == [
+        ("replace", "us-west-2"),
+        ("ensure", "us-west-2"),
+        ("replace", "eu-west-1"),
+        ("ensure", "eu-west-1"),
+    ]
 
 
 def test_a_failed_region_does_not_stop_the_others(caplog) -> None:
@@ -2513,3 +2535,460 @@ def test_delete_regional_certificate_raises_when_it_cannot_defer(
         handler._delete_regional_certificate(config, "us-west-2", defer_in_use=defer_in_use)
 
     ssm.delete_parameter.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Curves: new keys are P-384; what an earlier release issued on P-256 stays valid.
+# ---------------------------------------------------------------------------
+
+
+def _p256_key() -> ec.EllipticCurvePrivateKey:
+    """A key on P-256, the curve of the roots and leaves earlier releases issued.
+
+    The one P-256 key these tests generate, on purpose: a deployment that began
+    on an earlier release still holds such a root and such leaves, and the
+    manager has to keep them working.
+    """
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def _legacy_root_state(handler, config, *, now=_NOW):
+    """Root state as an earlier release wrote it: a P-256 root."""
+    with patch.object(handler.ec, "generate_private_key", return_value=_p256_key()):
+        return _root_state(handler, config, now=now)
+
+
+def _legacy_leaf(handler, config, root_record, *, now=_NOW) -> bytes:
+    """The PEM of a P-256 leaf, as an earlier release imported it."""
+    with (
+        patch.object(handler, "_now", return_value=now),
+        patch.object(handler.ec, "generate_private_key", return_value=_p256_key()),
+    ):
+        certificate_pem, _, _ = handler._generate_leaf(config, root_record)
+    return certificate_pem
+
+
+def _curve_name(certificate: x509.Certificate) -> str:
+    public_key = certificate.public_key()
+    assert isinstance(public_key, ec.EllipticCurvePublicKey)
+    return public_key.curve.name
+
+
+def test_a_new_root_is_p384_and_signs_itself_with_sha384() -> None:
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+
+    key, certificate = handler._validate_root_record(
+        _root_state(handler, config)["current"], "current"
+    )
+
+    assert key.curve.name == "secp384r1"
+    assert isinstance(certificate.signature_hash_algorithm, hashes.SHA384)
+
+
+@pytest.mark.parametrize(
+    ("key", "digest"),
+    [
+        (_p256_key(), hashes.SHA256),
+        (ec.generate_private_key(ec.SECP384R1()), hashes.SHA384),
+        (ec.generate_private_key(ec.SECP521R1()), hashes.SHA512),
+    ],
+    ids=("p256", "p384", "p521"),
+)
+def test_the_signature_digest_goes_with_the_signing_curve(key, digest) -> None:
+    """TLS 1.3 pairs each ECDSA curve with one digest; a P-256 root keeps SHA-256."""
+    handler = load_lambda_module("tls-certificate-manager")
+
+    assert isinstance(handler._signature_hash(key), digest)
+
+
+@pytest.mark.parametrize(
+    ("legacy_root", "digest"),
+    [(False, hashes.SHA384), (True, hashes.SHA256)],
+    ids=("p384-root", "p256-root"),
+)
+def test_a_new_leaf_is_p384_under_either_root(legacy_root: bool, digest) -> None:
+    """A first import is P-384 even when the root an earlier release made is P-256."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    state = (_legacy_root_state if legacy_root else _root_state)(handler, config)
+    _, root_certificate = handler._validate_root_record(state["current"], "current")
+
+    with patch.object(handler, "_now", return_value=_NOW):
+        certificate_pem, private_key_pem, _ = handler._generate_leaf(config, state["current"])
+
+    leaf = x509.load_pem_x509_certificate(certificate_pem)
+    assert _curve_name(leaf) == "secp384r1"
+    assert serialization.load_pem_private_key(private_key_pem, None).curve.name == "secp384r1"
+    assert isinstance(leaf.signature_hash_algorithm, digest)
+    assert handler._certificate_signed_by_root(leaf, root_certificate)
+
+
+@pytest.mark.parametrize("legacy_leaf", [True, False], ids=("renews-p256", "renews-p384"))
+def test_a_renewal_keeps_the_curve_of_the_leaf_it_replaces(legacy_leaf: bool) -> None:
+    """ACM refuses a reimport that changes the key type, so a renewal does not."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    root = _root_state(handler, config)["current"]
+    if legacy_leaf:
+        existing_pem = _legacy_leaf(handler, config, root)
+    else:
+        with patch.object(handler, "_now", return_value=_NOW):
+            existing_pem, _, _ = handler._generate_leaf(config, root)
+    existing = x509.load_pem_x509_certificate(existing_pem)
+
+    with patch.object(handler, "_now", return_value=_NOW):
+        certificate_pem, private_key_pem, _ = handler._generate_leaf(config, root, existing)
+
+    expected = "secp256r1" if legacy_leaf else "secp384r1"
+    assert _curve_name(existing) == expected
+    assert _curve_name(x509.load_pem_x509_certificate(certificate_pem)) == expected
+    assert serialization.load_pem_private_key(private_key_pem, None).curve.name == expected
+
+
+def test_a_leaf_without_an_ecdsa_key_cannot_be_renewed() -> None:
+    handler = load_lambda_module("tls-certificate-manager")
+    key = ed25519.Ed25519PrivateKey.generate()
+    name = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "not ecdsa")])
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(_NOW)
+        .not_valid_after(_NOW + timedelta(days=1))
+        .sign(key, None)
+    )
+
+    with pytest.raises(ValueError, match="does not hold an ECDSA key"):
+        handler._leaf_curve(certificate)
+
+
+def test_a_renewal_reimports_on_the_leafs_own_curve_into_the_same_arn() -> None:
+    """A P-256 leaf a listener holds is renewed as P-256, at its stable ARN."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    state = _root_state(handler, config)
+    _, root_certificate = handler._validate_root_record(state["current"], "current")
+    existing_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/held-by-a-listener"
+    ssm = MagicMock()
+    ssm.get_parameter.return_value = {"Parameter": {"Value": existing_arn}}
+    acm = MagicMock()
+    acm.list_tags_for_certificate.return_value = {"Tags": _OWNED_TAGS}
+    acm.get_certificate.return_value = {
+        "Certificate": _legacy_leaf(handler, config, state["current"]).decode("ascii")
+    }
+    acm.import_certificate.return_value = {"CertificateArn": existing_arn}
+    # Nine days before the 30-day leaf expires: inside the 10-day renewal window.
+    renewal_time = _NOW + timedelta(days=21)
+
+    with (
+        patch.object(handler, "_now", return_value=renewal_time),
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", side_effect=_client_factory(acm=acm, ssm=ssm)),
+    ):
+        arn, _, rotated = handler._ensure_certificate(config, state, "us-west-2")
+
+    assert (arn, rotated) == (existing_arn, True)
+    import_args = acm.import_certificate.call_args.kwargs
+    assert set(import_args) == {"Certificate", "PrivateKey", "CertificateArn"}
+    assert import_args["CertificateArn"] == existing_arn
+    renewed = x509.load_pem_x509_certificate(import_args["Certificate"])
+    assert _curve_name(renewed) == "secp256r1"
+    assert serialization.load_pem_private_key(import_args["PrivateKey"], None).curve.name == (
+        "secp256r1"
+    )
+    assert handler._certificate_signed_by_root(renewed, root_certificate)
+    acm.delete_certificate.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# A registry entry whose certificate ACM no longer has.
+# ---------------------------------------------------------------------------
+
+
+def test_a_registered_certificate_acm_no_longer_has_is_unregistered(caplog) -> None:
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    ssm = MagicMock()
+    ssm.get_parameter.return_value = {
+        "Parameter": {"Value": f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/gone"}
+    }
+    acm = MagicMock()
+    acm.list_tags_for_certificate.side_effect = client_error(
+        "ResourceNotFoundException", operation="ListTagsForCertificate"
+    )
+
+    with (
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", side_effect=_client_factory(acm=acm, ssm=ssm)),
+        caplog.at_level(logging.WARNING),
+    ):
+        assert handler._registered_certificate(config, "us-west-2") == (None, None)
+
+    assert "for us-west-2 no longer exists in ACM" in caplog.text
+    acm.get_certificate.assert_not_called()
+    acm.add_tags_to_certificate.assert_not_called()
+
+
+def test_registered_certificate_propagates_other_acm_errors() -> None:
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    ssm = MagicMock()
+    ssm.get_parameter.return_value = {
+        "Parameter": {"Value": f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/denied"}
+    }
+    acm = MagicMock()
+    acm.list_tags_for_certificate.side_effect = client_error(
+        "AccessDeniedException", operation="ListTagsForCertificate"
+    )
+
+    with (
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", side_effect=_client_factory(acm=acm, ssm=ssm)),
+        pytest.raises(ClientError, match="AccessDeniedException"),
+    ):
+        handler._registered_certificate(config, "us-west-2")
+
+
+def test_a_stale_registry_entry_is_overwritten_by_a_new_import() -> None:
+    """Before, the missing certificate failed every reconciliation of the Region."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    state = _root_state(handler, config)
+    imported_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/fresh"
+    ssm = MagicMock()
+    ssm.get_parameter.return_value = {
+        "Parameter": {"Value": f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/gone"}
+    }
+    acm = MagicMock()
+    acm.list_tags_for_certificate.side_effect = client_error(
+        "ResourceNotFoundException", operation="ListTagsForCertificate"
+    )
+    acm.get_paginator.return_value.paginate.return_value = [{"CertificateSummaryList": []}]
+    acm.import_certificate.return_value = {"CertificateArn": imported_arn}
+
+    with (
+        patch.object(handler, "_now", return_value=_NOW),
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", side_effect=_client_factory(acm=acm, ssm=ssm)),
+    ):
+        arn, _, rotated = handler._ensure_certificate(config, state, "us-west-2")
+
+    assert (arn, rotated) == (imported_arn, True)
+    import_args = acm.import_certificate.call_args.kwargs
+    assert set(import_args) == {"Certificate", "PrivateKey", "Tags"}
+    assert _curve_name(x509.load_pem_x509_certificate(import_args["Certificate"])) == "secp384r1"
+    assert ssm.put_parameter.call_args.kwargs["Value"] == imported_arn
+
+
+@pytest.mark.parametrize(
+    ("code", "kept"),
+    [("ResourceNotFoundException", True), ("AccessDeniedException", False)],
+    ids=("certificate-gone", "unexpected-error"),
+)
+def test_cleanup_inventory_keeps_a_region_whose_certificate_is_gone(code: str, kept: bool) -> None:
+    """Cleanup still removes the stale parameter; any other ACM error stops it."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    ssm = MagicMock()
+    ssm.get_parameters_by_path.return_value = {
+        "Parameters": [
+            {
+                "Name": "/gco-test/backend-tls/certificate-arn/us-west-2",
+                "Value": f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/gone",
+            }
+        ]
+    }
+    acm = MagicMock()
+    acm.list_tags_for_certificate.side_effect = client_error(
+        code, operation="ListTagsForCertificate"
+    )
+
+    with (
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", side_effect=_client_factory(acm=acm, ssm=ssm)),
+    ):
+        if kept:
+            assert handler._certificate_registry_regions(config) == frozenset({"us-west-2"})
+        else:
+            with pytest.raises(ClientError, match=code):
+                handler._certificate_registry_regions(config)
+
+
+# ---------------------------------------------------------------------------
+# A deploy replaces a leaf on an older curve that no load balancer uses.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("leaf", "deletable", "replaced"),
+    [
+        ("none", True, False),
+        ("p384", True, False),
+        ("p256", True, True),
+        ("p256", False, False),
+    ],
+    ids=("no-leaf", "already-p384", "p256-unused", "p256-in-use"),
+)
+def test_replace_unused_leaf(leaf: str, deletable: bool, replaced: bool, caplog) -> None:
+    """Only a leaf on another curve is offered to ACM, and only an unused one goes."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    state = _root_state(handler, config)
+    certificate = None
+    if leaf == "p256":
+        certificate = x509.load_pem_x509_certificate(
+            _legacy_leaf(handler, config, state["current"])
+        )
+    elif leaf == "p384":
+        with patch.object(handler, "_now", return_value=_NOW):
+            certificate_pem, _, _ = handler._generate_leaf(config, state["current"])
+        certificate = x509.load_pem_x509_certificate(certificate_pem)
+    roots = handler._managed_root_certificates(state)
+
+    with (
+        patch.object(
+            handler,
+            "_registered_certificate",
+            return_value=("arn:registered" if certificate else None, certificate),
+        ) as registered,
+        patch.object(handler, "_delete_regional_certificate", return_value=deletable) as delete,
+        caplog.at_level(logging.INFO),
+    ):
+        assert handler._replace_unused_leaf(config, state, "us-west-2") is replaced
+
+    # Reconciliation's lookup, so a proven legacy leaf is tagged before it is judged.
+    registered.assert_called_once_with(config, "us-west-2", migration_roots=roots)
+    if leaf == "p256":
+        delete.assert_called_once_with(config, "us-west-2", defer_in_use=True)
+    else:
+        delete.assert_not_called()
+    assert ("Removed the unused secp256r1 backend leaf certificate" in caplog.text) is replaced
+
+
+class _Registry:
+    """An SSM stand-in that keeps the parameters the manager writes."""
+
+    def __init__(self, parameters: dict[str, str]) -> None:
+        self.parameters = dict(parameters)
+
+    def get_parameter(self, **request):
+        if request["Name"] not in self.parameters:
+            raise client_error("ParameterNotFound", operation="GetParameter")
+        return {"Parameter": {"Value": self.parameters[request["Name"]]}}
+
+    def put_parameter(self, **request) -> None:
+        self.parameters[request["Name"]] = request["Value"]
+
+    def delete_parameter(self, **request) -> None:
+        if request["Name"] not in self.parameters:
+            raise client_error("ParameterNotFound", operation="DeleteParameter")
+        del self.parameters[request["Name"]]
+
+
+@pytest.mark.parametrize(
+    ("event", "in_use", "replaced"),
+    [
+        (
+            {"RequestType": "Update", "OldResourceProperties": {"Regions": ["us-west-2"]}},
+            False,
+            True,
+        ),
+        ({"RequestType": "Create"}, False, True),
+        (
+            {"RequestType": "Update", "OldResourceProperties": {"Regions": ["us-west-2"]}},
+            True,
+            False,
+        ),
+        ({"Action": "Rotate"}, False, False),
+    ],
+    ids=("update-unused", "create-unused", "update-in-use", "schedule-unused"),
+)
+def test_only_a_deploy_replaces_an_unused_p256_leaf(event, in_use: bool, replaced: bool) -> None:
+    """The whole path: a P-256 root and leaf from an earlier release, real certificates.
+
+    A deploy removes the leaf nothing uses and imports a P-384 one under a new
+    ARN. A leaf a listener holds stays, and the schedule never tries.
+    """
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    state = _legacy_root_state(handler, config)
+    old_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/p256-leaf"
+    new_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/p384-leaf"
+    parameter = "/gco-test/backend-tls/certificate-arn/us-west-2"
+    registry = _Registry({parameter: old_arn})
+    secrets = MagicMock()
+    secrets.get_secret_value.return_value = {"SecretString": json.dumps(state)}
+    acm = MagicMock()
+    acm.list_tags_for_certificate.return_value = {"Tags": _OWNED_TAGS}
+    acm.get_certificate.return_value = {
+        "Certificate": _legacy_leaf(handler, config, state["current"]).decode("ascii")
+    }
+    acm.get_paginator.return_value.paginate.return_value = [{"CertificateSummaryList": []}]
+    acm.import_certificate.return_value = {"CertificateArn": new_arn}
+    if in_use:
+        acm.delete_certificate.side_effect = client_error(
+            "ResourceInUseException", operation="DeleteCertificate"
+        )
+    clients = _client_factory(acm=acm, ssm=registry, secretsmanager=secrets, cloudwatch=MagicMock())
+
+    with (
+        patch.object(handler, "_now", return_value=_NOW + timedelta(days=1)),
+        patch.object(handler.ManagerConfig, "from_event", return_value=config),
+        patch.dict(
+            os.environ,
+            {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID, "ROOT_SECRET_ARN": "root"},
+        ),
+        patch.object(handler.boto3, "client", side_effect=clients),
+    ):
+        result = handler.lambda_handler(event, None)
+
+    data = result.get("Data", result)
+    assert data["RotatedRegions"] == (["us-west-2"] if replaced else [])
+    assert registry.parameters[parameter] == (new_arn if replaced else old_arn)
+    if not replaced:
+        acm.import_certificate.assert_not_called()
+        assert acm.delete_certificate.called is in_use
+        return
+    acm.delete_certificate.assert_called_once_with(CertificateArn=old_arn)
+    import_args = acm.import_certificate.call_args.kwargs
+    assert set(import_args) == {"Certificate", "PrivateKey", "Tags"}
+    imported = x509.load_pem_x509_certificate(import_args["Certificate"])
+    assert _curve_name(imported) == "secp384r1"
+    # The root is still the P-256 one, so it signs the new leaf with SHA-256.
+    _, root_certificate = handler._validate_root_record(state["current"], "current")
+    assert _curve_name(root_certificate) == "secp256r1"
+    assert isinstance(imported.signature_hash_algorithm, hashes.SHA256)
+    assert handler._certificate_signed_by_root(imported, root_certificate)
+
+
+def test_a_replacement_that_fails_is_its_regions_failure_alone() -> None:
+    """The other Region is still renewed, and the one error names the failed Region."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = replace(_manager_config(handler), regions=("us-west-2", "eu-west-1"))
+    state = {"current": {}, "retired_regions": []}
+    expiry = _NOW + timedelta(days=30)
+
+    def replace_unused_leaf(_config, _state, region):
+        if region == "us-west-2":
+            raise PermissionError("conflicting ownership tags")
+        return False
+
+    with (
+        patch.object(handler, "_ensure_root", return_value=(state, False)),
+        patch.object(handler, "_replace_unused_leaf", side_effect=replace_unused_leaf),
+        patch.object(
+            handler, "_ensure_certificate", return_value=("arn:leaf", expiry, False)
+        ) as ensure,
+        patch.object(handler, "_validate_root_record", return_value=(MagicMock(), MagicMock())),
+        patch.object(handler, "_certificate_not_after", return_value=expiry),
+        patch.object(handler, "_publish_expiry_metrics") as metrics,
+        pytest.raises(RuntimeError, match=r"1 of 2 region\(s\): us-west-2: conflicting ownership"),
+    ):
+        handler._reconcile(config, replace_unused_leaves=True)
+
+    ensure.assert_called_once_with(config, state, "eu-west-1")
+    metrics.assert_called_once_with(config, {"eu-west-1": expiry}, expiry, reconciled=False)

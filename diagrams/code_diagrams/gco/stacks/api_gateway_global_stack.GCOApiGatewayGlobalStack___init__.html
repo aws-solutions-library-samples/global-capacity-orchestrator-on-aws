@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="8956775108a58ca663afff00ebc3d43efe32e0a6feb3b282bee827473a809e73">
+        <meta name="gco-source-digest" content="1af0d01337e6043542f21551de50f08d3273d59620898b3441282d24d1b47c0b">
         <title>API Gateway stack constructor (REST API + IAM + WAF)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -217,7 +217,7 @@ op16=>operation: self.backend_tls_server_name = backend_tls_server_name(self.pro
 op18=>operation: self.backend_tls_root_ca_parameter_name = backend_tls_root_ca_parameter_name(self.project_name)
 op20=>operation: self.backend_tls_certificate_parameter_prefix = backend_tls_certificate_parameter_prefix(self.project_name)
 op22=>operation: self.max_request_body_bytes = validated_request_body_limit(max_request_body_bytes)
-op24=>operation: default_api_gateway_config: dict[str, Any] = {'throttle_rate_limit': 1000, 'throttle_burst_limit': 2000, 'log_level': 'INFO', 'metrics_enabled': True, 'tracing_enabled': True, 'ip_address_type': DEFAULT_IP_ADDRESS_TYPE}
+op24=>operation: default_api_gateway_config: dict[str, Any] = {'throttle_rate_limit': 1000, 'throttle_burst_limit': 2000, 'log_level': 'INFO', 'metrics_enabled': True, 'tracing_enabled': True, 'ip_address_type': DEFAULT_IP_ADDRESS_TYPE, 'tls_security_policy': DEFAULT_TLS_SECURITY_POLICY}
 cond27=>condition: if api_gateway_config is not None
 op31=>operation: configured_api_gateway = api_gateway_config
 op40=>operation: self.api_gateway_config = {**default_api_gateway_config, **configured_api_gateway}

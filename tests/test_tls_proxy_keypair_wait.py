@@ -79,7 +79,7 @@ def _config(tmp_path: Path, **overrides: Any) -> ProxyConfig:
 
 
 def _write_keypair(cert_file: Path, key_file: Path, common_name: str = "localhost") -> None:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
     now = datetime.now(UTC)
     certificate = (
@@ -91,7 +91,7 @@ def _write_keypair(cert_file: Path, key_file: Path, common_name: str = "localhos
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(hours=1))
         .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     key_file.write_bytes(
         key.private_bytes(

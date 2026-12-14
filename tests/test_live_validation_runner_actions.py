@@ -5413,6 +5413,10 @@ class TestActionTopology:
             patch_live_validation_helper(
                 "_alb_https_target_evidence", return_value={"listener": "https"}
             ) as alb,
+            patch_live_validation_helper(
+                "api_security_policy_evidence",
+                side_effect=lambda ctx, *, scope, endpoint: {"scope": scope, "url": endpoint.url},
+            ) as api_policy,
             patch_live_validation_helper("_health_warmup_samples", return_value=[{"warmup": True}]),
             patch_live_validation_helper("_health_stability_samples", return_value=health),
             patch_live_validation_helper(
@@ -5424,6 +5428,7 @@ class TestActionTopology:
                 "record_identity": record_identity,
                 "converge": converge,
                 "alb": alb,
+                "api_policy": api_policy,
             }
 
     def test_full_topology_evidence_probes_the_regional_api(self) -> None:
@@ -5466,6 +5471,17 @@ class TestActionTopology:
         checks["alb"].assert_called_once_with(
             ctx, region="us-east-1", cluster_name="gco-live-us-east-1"
         )
+        # The TLS security policy of the global API and of each regional
+        # bridge, read for the endpoints the run resolved.
+        assert result["api_security_policies"] == [
+            {"scope": "global", "url": "https://global.example/api"},
+            {"scope": "regional us-east-1", "url": "https://regional.example/api"},
+        ]
+        assert [call.kwargs["scope"] for call in checks["api_policy"].call_args_list] == [
+            "global",
+            "regional us-east-1",
+        ]
+        assert all(call.args == (ctx,) for call in checks["api_policy"].call_args_list)
         ctx.aws_client.get_api_endpoint.assert_called_once_with(force_refresh=True)
         ctx.aws_client.get_regional_api_endpoint.assert_called_once_with(
             "us-east-1", force_refresh=True

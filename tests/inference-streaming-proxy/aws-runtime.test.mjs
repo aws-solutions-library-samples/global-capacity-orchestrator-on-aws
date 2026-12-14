@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import https from "node:https";
+import net from "node:net";
 import { rootCertificates } from "node:tls";
 import test, { afterEach, beforeEach } from "node:test";
 
-import { __test } from "./support.mjs";
+import { __test, parseClientHello } from "./support.mjs";
+
+const BACKEND_TLS_GROUPS = "?*X25519MLKEM768:*X25519:secp256r1:secp384r1:secp521r1";
+// TLS protocol version and IANA supported-group numbers.
+const TLS_1_3 = 0x0304;
+const X25519 = 0x001d;
+const X25519MLKEM768 = 0x11ec;
 
 const ENV_NAMES = [
   "AWS_ACCOUNT_ID",
@@ -336,12 +345,59 @@ test("TLS settings and public trust material are validated before agent creation
   assert.equal(transport.serverName, "backend.gco.internal");
   assert.equal(transport.agent.options.keepAlive, true);
   assert.equal(transport.agent.options.rejectUnauthorized, true);
-  assert.equal(transport.agent.options.minVersion, "TLSv1.2");
+  assert.equal(transport.agent.options.minVersion, "TLSv1.3");
+  assert.equal(transport.agent.options.ecdhCurve, BACKEND_TLS_GROUPS);
   const identityError = transport.verifyServerIdentity("ignored.example", {
     subject: { CN: "different.example" },
   });
   assert.ok(identityError instanceof Error);
   transport.agent.destroy();
+});
+
+test("the backend agent offers TLS 1.3 only and a post-quantum key share", async () => {
+  // What the agent puts on the wire, read from the ClientHello a local TCP
+  // server receives: no TLS 1.2, and key shares for the X25519MLKEM768 hybrid
+  // group and for X25519, the classical fallback, in that order.
+  const transport = __test.newTlsTransport("backend.gco.internal", TEST_CERTIFICATE);
+  const record = await new Promise((resolve, reject) => {
+    const server = net.createServer((socket) => {
+      const chunks = [];
+      socket.on("data", (chunk) => {
+        chunks.push(chunk);
+        const received = Buffer.concat(chunks);
+        if (received.length >= 5 && received.length >= 5 + received.readUInt16BE(3)) {
+          socket.destroy();
+          server.close(() => resolve(received));
+        }
+      });
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const request = https.request({
+        agent: transport.agent,
+        host: "127.0.0.1",
+        port: server.address().port,
+      });
+      request.on("error", () => {});
+      request.end();
+    });
+  });
+  transport.agent.destroy();
+
+  const hello = parseClientHello(record);
+  assert.deepEqual(hello.versions, [TLS_1_3]);
+  assert.deepEqual(hello.keyShares, [X25519MLKEM768, X25519]);
+});
+
+test("the Python proxies' openssl.cnf names the same key exchange groups", () => {
+  // One list for both clients of the load balancer: the Node agent takes it
+  // as ecdhCurve, the Python Lambdas from the file OPENSSL_CONF names.
+  const openssl = readFileSync(
+    new URL("../../lambda/tls-shared/openssl.cnf", import.meta.url),
+    "utf8",
+  );
+  const groups = openssl.split("\n").filter((line) => line.startsWith("Groups = "));
+  assert.deepEqual(groups, [`Groups = ${BACKEND_TLS_GROUPS}`]);
 });
 
 test("TLS trust refreshes are shared, bounded-stale, and fail closed", async () => {

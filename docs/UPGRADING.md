@@ -82,6 +82,9 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The CLI container's Dockerfile, its script and `dockerfiles/` are renamed](#the-cli-containers-dockerfile-its-script-and-dockerfiles-are-renamed)
   - [Submitting to a Local Zone the deployment does not have is refused](#submitting-to-a-local-zone-the-deployment-does-not-have-is-refused)
   - [The MCP server role reads quotas](#the-mcp-server-role-reads-quotas)
+  - [Post-quantum key exchange and P-384 certificates](#post-quantum-key-exchange-and-p-384-certificates)
+  - [The APIs refuse TLS 1.0 and 1.1](#the-apis-refuse-tls-10-and-11)
+  - [A stuck stack's log groups are deleted with it](#a-stuck-stacks-log-groups-are-deleted-with-it)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2475,6 +2478,86 @@ Since v9.9.0.
 The new `quotas_list`, `quotas_search` and `quotas_history` MCP tools read Service Quotas, the EC2 vCPU usage CloudWatch records and Bedrock's model names, and `McpServerRole` now grants those reads.
 A server with `GCO_MCP_ROLE_ARN` set gets `AccessDenied` from them until `gco stacks deploy-all` or `gco upgrade` updates the regional stacks.
 `request_quota_increase` registers only with `GCO_ENABLE_QUOTA_REQUESTS` and, like the other gated tools, is outside the role: run it with your own credentials.
+
+### Post-quantum key exchange and P-384 certificates
+
+Since the release after v9.9.0.
+
+The release moves both private certificate authorities to ECDSA P-384 and
+makes every TLS hop GCO controls prefer hybrid post-quantum key exchange
+([ARCHITECTURE.md → Transport encryption](ARCHITECTURE.md#transport-encryption)).
+An in-place redeploy changes running deployments in these ways:
+
+- **The internal ALB listener accepts only TLS 1.3.** Its security policy moves
+  from `ELBSecurityPolicy-TLS13-1-2-2021-06` to
+  `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`, which the AWS Load Balancer
+  Controller applies to the running listener. GCO's proxy Lambdas connect with
+  TLS 1.3 in every release; a client of your own that calls the internal ALB
+  directly needs TLS 1.3 too.
+- **The in-cluster leaves are re-issued as P-384, and the CA keeps its key.**
+  The post-Helm pass sets every leaf Certificate's key to P-384, cert-manager
+  re-issues each leaf within seconds, and the TLS sidecars load the new leaves
+  without a restart. The `gco-internal-ca` CA keeps its P-256 key: cert-manager
+  cannot re-key a certificate whose key never rotates, and a new key would leave
+  every leaf it signed unverifiable. A cluster that `gco upgrade` creates starts
+  with a P-384 CA.
+- **The load balancer certificates move to P-384 with `gco upgrade`.** The
+  backend root keeps its P-256 key until the next rollover, which stages a
+  P-384 root; raise `backend_tls.root_generation` by one to roll it sooner. The
+  ACM leaf a listener uses is renewed in place on P-256, because ACM refuses a
+  reimport that changes the key type. `gco upgrade` destroys the regional
+  stacks before it deploys the API Gateway stack, so the certificate manager
+  then replaces each Region's leaf with a P-384 one
+  ([Key Algorithms](../lambda/tls-certificate-manager/README.md#key-algorithms)).
+- **GCO's in-cluster clients require TLS 1.3.** The clients built on
+  `gco/services/internal_tls.py` (the inference proxy, the manifest processor's
+  cost client and the cost monitor's OpenCost client) and the Mooncake PD proxy
+  refuse TLS 1.2. Every server they call is a GCO TLS sidecar, which accepts
+  TLS 1.3, so these calls are unaffected. The sidecars still accept TLS 1.2
+  from clients GCO does not build, such as Prometheus.
+- **Three Lambdas set `OPENSSL_CONF`.** The API Gateway proxy, the regional API
+  proxy and the cross-region aggregator now start with
+  `OPENSSL_CONF=/var/task/openssl.cnf`, which puts the hybrid group first for
+  every TLS client in those functions, the AWS SDK's included.
+
+### The APIs refuse TLS 1.0 and 1.1
+
+Since the release after v9.9.0.
+
+The global API and every regional API bridge now name an enhanced API Gateway
+security policy (`api_gateway.tls_security_policy`, default `post-quantum`; see
+[CUSTOMIZATION.md → API Gateway TLS Security Policy](CUSTOMIZATION.md#api-gateway-tls-security-policy)),
+where earlier releases left them on API Gateway's default, `TLS_1_0`. The
+redeploy updates both APIs in place; API Gateway applies the policy within
+about two minutes, and the endpoints keep answering meanwhile.
+
+- **BREAKING: clients limited to TLS 1.0 or 1.1 are refused,** and so are TLS
+  1.2 clients that offer only RSA key exchange or CBC ciphers. Their handshake
+  fails before any request is sent, so the API's access logs do not show them.
+  The GCO CLI and MCP server, the AWS SDKs and CLI, curl and current browsers
+  are unaffected. To keep the default, set `"tls_security_policy": "legacy"`
+  in the `api_gateway` block of your `cdk.json` before redeploying.
+- **The regional API bridges offer post-quantum key exchange.** A TLS 1.3
+  caller that offers X25519MLKEM768 now gets it from them; the edge-optimized
+  global API already offered it.
+- **The policy applies in 29 Regions.** In a Region where API Gateway has not
+  announced the enhanced policies, the APIs keep `TLS_1_0`, and `cdk synth`
+  says so.
+
+### A stuck stack's log groups are deleted with it
+
+Since the release after v9.9.0.
+
+When `gco stacks deploy` or `gco stacks deploy-all` finds a stack that
+CloudFormation cannot update, such as one left in `ROLLBACK_COMPLETE` by a
+failed first deploy, it deletes the stack and creates it again. It now also
+deletes the CloudWatch log groups that stack left outside CloudFormation: the
+`/aws/lambda/<function>` group of each of its functions, its cluster's
+control-plane and Container Insights groups, and a log group of its own that
+Lambda created again after the rollback deleted it
+([CLI.md → `gco stacks deploy`](CLI.md#gco-stacks-deploy)). Those groups hold
+the failed attempt's logs, so read what you need before you deploy again.
+Groups the stack retains are kept.
 
 ### `gco stacks synth --no-quiet`
 

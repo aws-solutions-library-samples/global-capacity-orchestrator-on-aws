@@ -114,7 +114,13 @@ spec:
   listenerConfigurations:
     - protocolPort: HTTPS:443
       defaultCertificate: "{{BACKEND_TLS_CERTIFICATE_ARN}}"
-      sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      # TLS 1.3 only, preferring hybrid post-quantum key exchange
+      # (X25519MLKEM768, then the two NIST-curve hybrids) over the classical
+      # groups it still accepts. The listener's only clients are GCO's proxy
+      # Lambdas, which offer X25519MLKEM768 first. A post-quantum listener
+      # policy also makes the load balancer offer those groups to its
+      # targets, the TLS sidecars.
+      sslPolicy: ELBSecurityPolicy-TLS13-1-3-PQ-2025-09
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway

@@ -73,7 +73,12 @@ def _new_pool(server_name: str, trust_bundle: str) -> urllib3.PoolManager:
     if "PRIVATE KEY" in trust_bundle or "-----BEGIN CERTIFICATE-----" not in trust_bundle:
         raise RuntimeError("Backend TLS trust parameter contains invalid public material")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # TLS 1.3 only. Both ends are GCO's: this client and the load balancer
+    # listener, whose security policy accepts nothing older. Only TLS 1.3
+    # carries the hybrid post-quantum key exchange that policy prefers. The
+    # group itself comes from the function's OPENSSL_CONF (openssl.cnf beside
+    # the handler): the Lambda runtime's OpenSSL does not offer it otherwise.
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.verify_mode = ssl.CERT_REQUIRED
     context.check_hostname = True
     try:

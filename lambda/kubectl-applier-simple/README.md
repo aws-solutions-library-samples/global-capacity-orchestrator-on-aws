@@ -39,6 +39,12 @@ Pure Python implementation using the `kubernetes` client library — no Docker o
    DaemonSets and PodDisruptionBudgets are replaced with the manifest at the
    live `resourceVersion` instead. The log line for any rejected resource
    carries the server's own Status message, not just the HTTP phrase.
+   An existing cert-manager `Certificate` whose key never rotates
+   (`privateKey.rotationPolicy: Never`, which is the internal CA) is patched
+   with the key algorithm and size the live object has, not the manifest's:
+   cert-manager cannot give such a Certificate a different key and would
+   leave it not Ready, and a new CA key would orphan every leaf the old one
+   signed. A new cluster gets the manifest's key.
 5. Restarts key deployments in `gco-system` to pick up new images
 
 ### Delete

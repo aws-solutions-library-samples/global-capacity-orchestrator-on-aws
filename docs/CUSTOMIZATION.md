@@ -136,6 +136,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [Security Considerations](#security-considerations)
 - [Backend TLS Certificates](#backend-tls-certificates)
 - [API Gateway IP Address Type](#api-gateway-ip-address-type)
+- [API Gateway TLS Security Policy](#api-gateway-tls-security-policy)
 - [Queue Processor (SQS Consumer)](#queue-processor-sqs-consumer)
   - [Queue Processor Configuration](#configuration)
   - [Disabling the Built-In Consumer](#disabling-the-built-in-consumer)
@@ -3601,7 +3602,12 @@ root in SSM, and issues one leaf certificate per workload Region into ACM,
 where the ALB listener uses it. An EventBridge schedule runs the manager, which
 renews leaves before they expire and replaces the root in stages: it publishes
 the new root next to the current one, waits long enough for every proxy's
-cached copy of the roots to include it, then signs leaves with it. The
+cached copy of the roots to include it, then signs leaves with it. Every key
+the manager generates is ECDSA P-384, and each certificate is signed with the
+digest of its signer's curve. A deployment that an earlier release created
+keeps its P-256 root until the next rollover and moves its leaves as
+[Key Algorithms](../lambda/tls-certificate-manager/README.md#key-algorithms)
+describes. The
 `backend_tls` block sets the lifetimes and timings:
 
 ```json
@@ -3693,6 +3699,76 @@ in the `ApiEndpoint` output of the `gco-api-gateway` stack and the
 The setting covers only the API Gateway endpoints that clients call. GCO's
 VPCs, EKS clusters, internal ALBs and Global Accelerator stay IPv4, and so do
 the proxy Lambdas' connections to them.
+
+## API Gateway TLS Security Policy
+
+`api_gateway.tls_security_policy` in `cdk.json` sets the TLS versions and
+ciphers that the global API and every regional API bridge accept:
+
+```json
+"api_gateway": {
+  "ip_address_type": "dualstack",
+  "tls_security_policy": "post-quantum"
+}
+```
+
+| Value | Regional API | Edge-optimized API |
+|-------|--------------|--------------------|
+| `post-quantum` (default) | `SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09`: TLS 1.3, and TLS 1.2 with ECDHE and AES-GCM; hybrid post-quantum key exchange on TLS 1.3 | `SecurityPolicy_TLS12_PFS_2025_EDGE`: TLS 1.3, and TLS 1.2 with ECDHE and AES-GCM or ChaCha20-Poly1305; hybrid post-quantum key exchange on TLS 1.3 |
+| `legacy` | API Gateway's default, `TLS_1_0`: TLS 1.0 to 1.3, RSA key exchange and CBC ciphers included; classical key exchange only | API Gateway's default, `TLS_1_0`: TLS 1.0 to 1.3, RSA key exchange and CBC ciphers included; hybrid post-quantum key exchange on TLS 1.3 |
+
+The global API is edge-optimized in the `aws` partition and Regional in the
+others; the regional API bridges are Regional everywhere. API Gateway lists
+each policy's ciphers in
+[Supported security policies](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-security-policies-list.html).
+
+Hybrid post-quantum key exchange (X25519MLKEM768) combines X25519 with
+ML-KEM-768, so traffic recorded today stays private from an attacker who later
+has a quantum computer. A client gets it when its TLS library offers the group
+on TLS 1.3: OpenSSL 3.5 and later (the GCO dev container's Python included),
+Go 1.24 and later, and current browsers do by default. Other clients fall back
+to X25519 or another classical group.
+
+A client that `post-quantum` refuses fails its TLS handshake before it sends a
+request: a client limited to TLS 1.0 or 1.1, or a TLS 1.2 client that offers
+only RSA key exchange or CBC ciphers. The GCO CLI and MCP server, the AWS SDKs
+and CLI, curl and current browsers all negotiate TLS 1.3 or ECDHE with AES-GCM.
+Set `legacy` while a client of yours still needs the older protocols.
+
+An enhanced policy also needs an endpoint access mode. GCO sets `BASIC`, which
+adds no check beyond the policy's; `STRICT` would also refuse a request whose
+TLS server name and `Host` header differ.
+
+API Gateway announced the enhanced policies for 29 Regions
+([announcement](https://aws.amazon.com/about-aws/whats-new/2025/11/amazon-api-gateway-tls-security-rest-apis/)),
+listed in `ENHANCED_SECURITY_POLICY_REGIONS` in `gco/api_gateway_tls.py`. An
+API in any other Region keeps API Gateway's default under either value, and
+`cdk synth` reports it in an info message that names the Region.
+
+A change takes effect when the next `gco stacks deploy-all -y` has updated the
+API stacks. API Gateway applies a new policy to the running endpoint within
+about two minutes, and the endpoint keeps answering meanwhile. Moving back to
+`legacy` removes the policy, which returns the APIs to `TLS_1_0`.
+
+To check an API, read its policy and make a TLS 1.3 handshake that offers only
+the hybrid group:
+
+```bash
+aws apigateway get-rest-api --region <region> --rest-api-id <api-id> \
+  --query '[securityPolicy, endpointAccessMode]'
+openssl s_client -connect <api-id>.execute-api.<region>.amazonaws.com:443 \
+  -tls1_3 -groups X25519MLKEM768 -brief </dev/null
+```
+
+With OpenSSL 3.5 or later, the handshake prints
+`Negotiated TLS1.3 group: X25519MLKEM768`. The API IDs are the first label of
+the host names in the `ApiEndpoint` output of the `gco-api-gateway` stack and
+the `RegionalApiEndpoint` output of each `gco-regional-api-REGION` stack.
+
+The setting covers only the connections clients make to API Gateway. The proxy
+Lambdas' connections to the internal ALBs are TLS 1.3 with the same key
+exchange under either value; see
+[ARCHITECTURE.md → Transport encryption](ARCHITECTURE.md#transport-encryption).
 
 ---
 

@@ -113,10 +113,23 @@ def test_omit_excludes_only_structural_files() -> None:
     )
 
 
+def _python_shared_sources() -> dict[str, tuple[str, ...]]:
+    """The shared Lambda sources coverage measures: the Python ones.
+
+    The map also carries a settings file (``openssl.cnf``). Coverage never
+    reads it, so its copies have no place in ``omit``.
+    """
+    return {
+        canonical: copies
+        for canonical, copies in LAMBDA_SHARED_SOURCE_TARGETS.items()
+        if canonical.endswith(".py")
+    }
+
+
 def test_shared_lambda_copies_are_omitted_and_their_canonical_sources_are_not() -> None:
     """Each shared source counts exactly once: the canonical file, never a copy."""
     matcher = GlobMatcher(prep_patterns(_omit_patterns()))
-    for canonical, copies in LAMBDA_SHARED_SOURCE_TARGETS.items():
+    for canonical, copies in _python_shared_sources().items():
         assert not matcher.match(abs_file(str(PROJECT_ROOT / canonical))), (
             f"the canonical shared source {canonical} must be measured"
         )
@@ -130,7 +143,7 @@ def test_shared_lambda_copies_are_omitted_and_their_canonical_sources_are_not() 
 
 def test_every_omitted_source_file_is_a_shared_copy() -> None:
     """Exact-path entries in ``omit`` may name only the shared Lambda copies."""
-    shared_copies = {copy for copies in LAMBDA_SHARED_SOURCE_TARGETS.values() for copy in copies}
+    shared_copies = {copy for copies in _python_shared_sources().values() for copy in copies}
     exact_entries = [pattern for pattern in _omit_patterns() if "*" not in pattern]
     strays = [entry for entry in exact_entries if entry not in shared_copies]
     assert not strays, (

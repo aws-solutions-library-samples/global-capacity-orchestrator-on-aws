@@ -92,4 +92,5 @@ The role cannot read the root private-key secret or use its [KMS](https://docs.a
 
 - `urllib3`, `boto3` (see `requirements.txt`)
 - `proxy_utils.py` — shared secret caching, HMAC signing, and HTTPS forwarding utilities
-- `backend_tls.py` — synchronized from `lambda/tls-shared/`; strict public-trust loading, TLS 1.2+, SNI, and hostname verification
+- `backend_tls.py` — synchronized from `lambda/tls-shared/`; strict public-trust loading, TLS 1.3 only, SNI, and hostname verification
+- `openssl.cnf` — synchronized from `lambda/tls-shared/`; named by the function's `OPENSSL_CONF`, it makes the handshake offer the X25519MLKEM768 post-quantum key exchange group first ([Key Exchange](../tls-shared/README.md#key-exchange))

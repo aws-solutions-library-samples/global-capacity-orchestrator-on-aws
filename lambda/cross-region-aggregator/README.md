@@ -54,6 +54,7 @@ Global API Gateway → aggregator Lambda
 ```
 
 The aggregator trusts the AWS-managed API Gateway certificate chain.
+Its handshake with each regional API offers the X25519MLKEM768 post-quantum key exchange group first, which the APIs' security policy accepts: the function starts with the `openssl.cnf` it ships (`OPENSSL_CONF`), because the Lambda Python runtime offers only classical groups otherwise ([Key Exchange](../tls-shared/README.md#key-exchange)).
 It does **not** read the backend HMAC secret, the ALB-hostname [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) registry, the private-root public trust bundle, the root private-key secret, or the root [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) key.
 The regional [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html) proxy owns [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) resolution, HMAC signing, and the private-root TLS hop.
 
@@ -73,6 +74,7 @@ Transport details, API identifiers, credentials, and certificate state are never
 | `PROJECT_NAME` | No | Prefix used in deterministic regional stack names; defaults to `gco` |
 | `TARGET_REGIONS` | Yes | JSON array of required workload regions |
 | `AWS_URL_SUFFIX` | Yes | CDK-provided DNS suffix for the active AWS partition; endpoint validation requires `execute-api.<region>.<suffix>` |
+| `OPENSSL_CONF` | No | `/var/task/openssl.cnf`, the OpenSSL settings shipped beside the handler; without it the function still works, on classical key exchange |
 
 ## IAM Permissions
 
@@ -98,3 +100,5 @@ The execution role receives only:
 - `urllib3==2.8.0`
 
 See `requirements.txt` for the deployable package pins.
+
+- `openssl.cnf` — copied from `lambda/tls-shared/`; see [Key Exchange](../tls-shared/README.md#key-exchange)
