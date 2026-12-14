@@ -8,6 +8,8 @@ The [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) follows 
 
 - [Trigger](#trigger)
 - [How It Works](#how-it-works)
+- [Input](#input)
+- [Output](#output)
 - [IAM Permissions](#iam-permissions)
 - [Dependencies](#dependencies)
 

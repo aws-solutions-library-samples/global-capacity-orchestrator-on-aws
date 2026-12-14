@@ -8077,6 +8077,33 @@ error interrupts the teardown, the log-group sweep still runs, for every stack
 CloudFormation confirms is gone, before the error is reported: the names were
 read from the live stacks, so a later run could not find them.
 
+##### The EKS secrets key a regional stack retains
+
+Each regional stack creates a customer-managed KMS key that encrypts its cluster's Kubernetes Secrets (`EksSecretsEncryptionKey`), with a removal policy of `RETAIN`.
+CloudFormation therefore keeps the key when the stack is deleted, and neither `destroy` nor `destroy-all` schedules its deletion.
+`gco upgrade` leaves one behind in each Region as well, because the regional stacks it recreates get a new key.
+So does a regional stack that failed to create and was deleted.
+
+Once its cluster is gone the key protects nothing, and KMS bills for it every month until it is scheduled for deletion.
+The key's tags are the deployment's common tags, which do not name the stack it came from, but a deleted stack still lists what its deletion skipped, for 90 days.
+Read the key ID from there, then schedule the deletion:
+
+```bash
+# Every deleted <project>-<region> stack: when it was deleted, and its stack ID
+aws cloudformation list-stacks --region <region> --stack-status-filter DELETE_COMPLETE \
+  --query "StackSummaries[?StackName=='<project>-<region>'].[DeletionTime,StackId]" --output text
+
+# What one deletion kept: the logical ID EksSecretsEncryptionKey... and the key ID
+aws cloudformation list-stack-resources --region <region> --stack-name <stack-id> \
+  --query "StackResourceSummaries[?ResourceStatus=='DELETE_SKIPPED'].[LogicalResourceId,PhysicalResourceId]" --output text
+
+# Delete the key after a waiting period of 7 to 30 days
+aws kms schedule-key-deletion --region <region> --key-id <key-id> --pending-window-in-days 7
+```
+
+A key that is pending deletion can be restored with `aws kms cancel-key-deletion` until the waiting period ends; after that the deletion is permanent.
+Check the key ID against the stack you destroyed before you schedule it, and never choose a key by its description alone: every deployment in the account uses the same one.
+
 #### `gco stacks bootstrap`
 
 Bootstrap CDK in a region. This is run automatically by `deploy` and `deploy-all` when needed, so manual bootstrapping is optional.

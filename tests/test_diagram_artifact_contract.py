@@ -2,7 +2,8 @@
 every code flowchart current against the digest of the code it draws (recorded
 in `provenance.json` and embedded in each chart's HTML and PNG, never resolved
 through Git, and with no commit or time recorded anywhere), exact artifact,
-README index and source-marker symmetry, the required high-value flow subset,
+README index, chart-directory README and source-marker symmetry, the required
+high-value flow subset,
 Pillow verification and nonzero dimensions for every PNG, the fixed
 six-stack/two-aggregate infrastructure catalogue, and, over synthetic
 catalogues, one precise diagnostic per broken invariant followed by the one
@@ -39,7 +40,11 @@ from diagrams.code_diagrams._provenance import (
     manifest_path,
     write_manifest,
 )
-from diagrams.code_diagrams._readme import render_readme
+from diagrams.code_diagrams._readme import (
+    GENERATED_NOTICE,
+    render_directory_readmes,
+    render_readme,
+)
 from diagrams.code_diagrams._renderer import artifact_paths
 from diagrams.code_diagrams._source_marker import (
     MARKER_BEGIN,
@@ -130,7 +135,7 @@ def test_the_committed_catalogue_records_no_commit_or_time() -> None:
         assert block is not None, source
         if any(stamp.search(line) or sha.search(line) for line in block):
             offenders.append(source)
-    for document in (output_dir / "README.md", manifest_path(ROOT)):
+    for document in (*sorted(output_dir.rglob("README.md")), manifest_path(ROOT)):
         text = document.read_text(encoding="utf-8")
         if stamp.search(text) or sha.search(text):
             offenders.append(document.relative_to(ROOT).as_posix())
@@ -228,6 +233,8 @@ def _write_catalogue(root: Path, sources: list[str]) -> list[Target]:
     (output_dir / "README.md").write_text(
         render_readme(targets, output_dir=output_dir), encoding="utf-8"
     )
+    for path, text in render_directory_readmes(targets, output_dir=output_dir).items():
+        path.write_text(text, encoding="utf-8")
     return targets
 
 
@@ -316,6 +323,31 @@ class TestCodeCatalogue:
         readme.unlink()
         assert self._issues(root) == [
             "stale code flowchart index: diagrams/code_diagrams/README.md",
+            REGENERATE,
+        ]
+
+    def test_a_chart_directory_readme_must_be_exactly_as_generated(self, root: Path) -> None:
+        readme = root / "diagrams" / "code_diagrams" / "cli" / "README.md"
+        issues = [
+            "stale code flowchart directory README: diagrams/code_diagrams/cli/README.md",
+            REGENERATE,
+        ]
+        readme.write_text(readme.read_text(encoding="utf-8") + "hand edit\n", encoding="utf-8")
+        assert self._issues(root) == issues
+        readme.unlink()
+        assert self._issues(root) == issues
+
+    def test_a_generated_readme_where_no_chart_is_left_is_an_orphan(self, root: Path) -> None:
+        """Only a README the generator wrote: one written by hand is not its to report."""
+        output_dir = root / "diagrams" / "code_diagrams"
+        (output_dir / "gco" / "old").mkdir(parents=True)
+        (output_dir / "gco" / "old" / "README.md").write_text(
+            f"# Code Flowcharts: `gco/old/`\n\n{GENERATED_NOTICE}\n", encoding="utf-8"
+        )
+        (output_dir / "notes").mkdir()
+        (output_dir / "notes" / "README.md").write_text("# Notes\n", encoding="utf-8")
+        assert self._issues(root) == [
+            "orphan code flowchart directory README: diagrams/code_diagrams/gco/old/README.md",
             REGENERATE,
         ]
 
@@ -415,6 +447,7 @@ class TestCodeCatalogue:
         monkeypatch.setattr(diagrams_generate, "TARGETS", self.targets[:1])
         for path in artifact_paths(self.targets[1], output_dir=root / "diagrams" / "code_diagrams"):
             path.unlink()
+        (root / "diagrams" / "code_diagrams" / "cli" / "README.md").unlink()
         (root / "diagrams" / "code_diagrams" / "README.md").write_text(
             render_readme(self.targets[:1], output_dir=root / "diagrams" / "code_diagrams")
         )

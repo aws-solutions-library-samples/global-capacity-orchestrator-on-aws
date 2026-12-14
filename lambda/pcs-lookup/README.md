@@ -3,6 +3,13 @@
 [CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html) custom resources (one CDK `cr.Provider` on-event handler) that look up the [AWS PCS](https://docs.aws.amazon.com/pcs/latest/userguide/what-is-service.html) facts a managed-mode `pcs` block needs at deploy time and `cr.AwsCustomResource` cannot shape (`gco/stacks/pcs_cluster.py` `PcsLookup`).
 The event's `ResourceType` selects the lookup.
 
+## Table of Contents
+
+- [`Custom::PcsAmiLookup`](#custompcsamilookup)
+- [`Custom::PcsControllerLookup`](#custompcscontrollerlookup)
+- [`Custom::PcsSubnetLookup`](#custompcssubnetlookup)
+- [Permissions](#permissions)
+
 ## `Custom::PcsAmiLookup`
 
 Resolves the AMI a compute node group launches. A node group's `ami` is `sample`, `dlami` or an `ami-` id. The two keywords resolve differently, and neither fits `cr.AwsCustomResource`:

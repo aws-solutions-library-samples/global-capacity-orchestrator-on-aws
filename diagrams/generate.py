@@ -15,7 +15,11 @@ sys.path.insert(0, str(ROOT))
 
 from diagrams.api_specs.generate import api_contract_issues  # noqa: E402
 from diagrams.code_diagrams._provenance import REGENERATION_COMMAND  # noqa: E402
-from diagrams.code_diagrams._readme import render_readme  # noqa: E402
+from diagrams.code_diagrams._readme import (  # noqa: E402
+    orphaned_directory_readmes,
+    render_directory_readmes,
+    render_readme,
+)
 from diagrams.code_diagrams._renderer import artifact_paths  # noqa: E402
 from diagrams.code_diagrams._source_marker import (  # noqa: E402
     MARKER_SOURCE_ROOTS,
@@ -73,7 +77,7 @@ def _marker_issues(source: str, expected: list[str], source_name: str) -> list[s
 
 
 def _code_artifact_contract(project_root: Path) -> list[str]:
-    """Every chart current, every artifact, marker and index entry exactly as generated.
+    """Every chart current, every artifact, marker, README and index entry exactly as generated.
 
     Freshness compares the digest of the code each chart draws with the digest
     recorded in ``provenance.json`` and embedded in the chart's HTML and PNG
@@ -118,6 +122,20 @@ def _code_artifact_contract(project_root: Path) -> list[str]:
     index_current = readme.is_file() and readme.read_text(encoding="utf-8") == expected_index
     if not index_current:
         issues.append("stale code flowchart index: diagrams/code_diagrams/README.md")
+    stale_readmes = [
+        path
+        for path, text in render_directory_readmes(TARGETS, output_dir=output_dir).items()
+        if not path.is_file() or path.read_text(encoding="utf-8") != text
+    ]
+    issues.extend(
+        f"stale code flowchart directory README: {path.relative_to(project_root).as_posix()}"
+        for path in stale_readmes
+    )
+    orphan_readmes = orphaned_directory_readmes(TARGETS, output_dir=output_dir)
+    issues.extend(
+        f"orphan code flowchart directory README: {path.relative_to(project_root).as_posix()}"
+        for path in orphan_readmes
+    )
 
     by_source: dict[str, list[Target]] = defaultdict(list)
     for target in TARGETS:
@@ -154,7 +172,8 @@ def _code_artifact_contract(project_root: Path) -> list[str]:
                 marker_issues.append(f"retired source marker: {relative}")
     issues.extend(marker_issues)
 
-    if regenerate or orphans or not index_current or marker_issues:
+    readmes_current = index_current and not stale_readmes and not orphan_readmes
+    if regenerate or orphans or not readmes_current or marker_issues:
         issues.append(f"regenerate with `{REGENERATION_COMMAND}`")
     return issues
 

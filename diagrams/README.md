@@ -74,6 +74,10 @@ Consequences of keying code charts to the drawn code:
   chart. A function's signature and decorators do not.
 - The source marker in each charted file lists its charts and the command to
   run. It changes only when the set of charts for that file changes.
+- Each directory under `code_diagrams/` has a README the generator writes,
+  which lists the charts in it and the directories under it. It changes
+  only when the charts in or under that directory change, and the check
+  compares it byte for byte.
 - After a generator change that alters the artifacts of unchanged code, bump
   `RENDERER_VERSION` in `code_diagrams/_provenance.py`; the check then reports
   every chart stale until the catalogue is regenerated.

@@ -381,6 +381,7 @@ modules = [
     "test_coverage_omit_policy.py",
     "test_cve_scan_report.py",
     "test_dependency_pin_consistency.py",
+    "test_directory_readmes.py",
     "test_disambiguate_lcov_functions.py",
     "test_distroless_build_scripts.py",
     "test_doc_hygiene.py",

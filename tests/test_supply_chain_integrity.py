@@ -2853,6 +2853,10 @@ def test_workflows_invoke_behaviorally_tested_runtime_verifiers() -> None:
     staged = steps.index("./.github/actions/build-lambda-package")
     verified = next(i for i, step in enumerate(steps) if "verify_lambda_imports.py" in step)
     assert staged < verified
+    # The script's runtime probe gives `docker info` five seconds, which a busy
+    # runner missed ("No container runtime is running"). Naming Docker skips
+    # the probe, and the script's retried pull waits for the daemon instead.
+    assert lambda_job["steps"][verified]["env"] == {"CDK_DOCKER": "docker"}
     assert "verify_container_tool_versions.py helm-installer --image helm-installer:ci" in (
         " ".join(helm_step.split())
     )
@@ -3610,6 +3614,48 @@ def test_composite_action_descriptions_never_name_a_stale_pin() -> None:
             )
             checked += 1
     assert checked >= 3
+
+
+def test_action_pins_quoted_in_the_docs_are_the_pins_ci_uses() -> None:
+    """Usage snippets in the Markdown docs quoted action releases CI had moved
+    on from (setup-node v7.0.0 against v7.2.0, setup-python v7.0.0 against
+    v7.1.0, configure-aws-credentials v6.2.4 against v6.3.2 and kind-action
+    v1.15.0 against v1.15.2), so a job copied from a README pinned an older
+    release than the workflows run. Every ``uses: <action>@<sha>  # <version>``
+    a tracked Markdown file quotes must be a pin a workflow or a composite
+    action uses."""
+    pinned_use = re.compile(r"uses:\s*([\w./-]+@[0-9a-f]{40})\s+#\s*(v\d+(?:\.\d+)*)")
+    sources = [
+        *sorted((ROOT / ".github/workflows").glob("*.yml")),
+        *sorted((ROOT / ".github/actions").glob("*/action.yml")),
+    ]
+    current = {
+        pin for source in sources for pin in pinned_use.findall(source.read_text(encoding="utf-8"))
+    }
+    assert len(current) >= 10, f"sanity floor: only found {sorted(current)}"
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.md"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\0")
+    quoted = 0
+    stale = []
+    for relative in filter(None, tracked):
+        path = ROOT / relative
+        if not path.is_file():
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for pin in pinned_use.findall(line):
+                quoted += 1
+                if pin not in current:
+                    stale.append(f"{relative}:{number}: {pin[0]}  # {pin[1]}")
+    assert quoted >= 5, f"sanity floor: only {quoted} pinned actions quoted in the docs"
+    assert not stale, (
+        "these docs quote an action pin no workflow uses; copy the current "
+        "`uses:` line from .github/workflows/:\n  " + "\n  ".join(stale)
+    )
 
 
 def test_ci_md_names_every_permission_beyond_contents_read() -> None:

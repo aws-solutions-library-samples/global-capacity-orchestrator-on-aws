@@ -36,8 +36,8 @@ works whichever module defines ``X``. A test that patches a name patches it in
 the module that looks it up, for example ``cli.stacks.deploy._detect_container_runtime``.
 
 Key design decisions:
-    - Regional stacks deploy in parallel for speed; global, API Gateway and
-      monitoring stacks deploy one at a time
+    - Global, API Gateway and monitoring stacks deploy one at a time; regional
+      stacks deploy in parallel when --parallel asks for it
     - Generated Lambda builds are checked before every CDK command that
       evaluates app.py and rebuilt only when their sources changed
     - The container runtime is auto-detected; CDK_DOCKER overrides it

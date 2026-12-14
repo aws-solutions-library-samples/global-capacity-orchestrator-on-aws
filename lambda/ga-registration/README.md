@@ -7,6 +7,8 @@ registers the ALB created for `gco-system/gco-gateway` with AWS [Global Accelera
 
 - [Trigger](#trigger)
 - [How It Works](#how-it-works)
+- [Input](#input)
+- [Output](#output)
 - [CloudFormation Properties](#cloudformation-properties)
 - [IAM Permissions](#iam-permissions)
 

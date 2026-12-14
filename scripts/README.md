@@ -32,7 +32,7 @@ Utility scripts for development, testing, and operations.
 | `generate_api_gateway_openapi.py` | Synthesizes the global and regional API Gateway stacks in-process and writes or checks their OpenAPI documents (`docs/openapi/api-gateway-*.json`), including each route's authorization, integration, Lambda backend and hop chain. |
 | `generate_cli_reference.py` | Writes or checks the generated parts of `docs/CLI.md`: each command's usage line and options table, and each group's command list, from the `gco` Click tree. |
 | `generate_cluster_gateway_openapi.py` | Composes the in-cluster Gateway's OpenAPI document (`docs/openapi/cluster-gateway.json`) from the HTTPRoute manifest and the service documents: the operations the internal ALB actually delivers, tagged with their backend Service. |
-| `generate_doc_indexes.py` | Writes or checks the inventories and counts the docs would otherwise repeat by hand: the per-module test index in `tests/README.md` (from module docstrings and `tests/categories.toml`), the BATS counts in `tests/BATS/README.md`, and the MCP tool counts in the READMEs and the quick start. |
+| `generate_doc_indexes.py` | Writes or checks the inventories and counts the docs would otherwise repeat by hand: the per-module test index in `tests/README.md` (from module docstrings and `tests/categories.toml`), the BATS counts in `tests/BATS/README.md`, the MCP tool counts in the READMEs and the quick start, and the file tables of the package READMEs (from module docstrings and the subdirectories' READMEs). |
 | `generate_openapi.py` | Writes or checks the committed OpenAPI documents for all four GCO HTTP services. |
 | `install-cli-container.sh` | Builds the CLI image and installs the shell function that runs `gco` through the containerized toolchain. |
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |
@@ -153,7 +153,8 @@ python3 scripts/update_cdk_logical_id_snapshot.py --check                   # co
 ### Generate Documentation Indexes
 
 Some docs repeat what the code already knows: one row per test module, the
-`@test` count of every BATS suite, and how many tools the MCP server registers.
+`@test` count of every BATS suite, how many tools the MCP server registers, and
+one row per module of a package.
 This script renders those parts from the code. `--check` writes nothing and
 exits 1 with a short diff when a file is stale; `--write` rewrites it.
 
@@ -168,6 +169,7 @@ python3 scripts/generate_doc_indexes.py --write tests-index   # one target
 | `tests-index` | The "Test Files by Category" tables in `tests/README.md` | The first paragraph of each `tests/*.py` module docstring, and `tests/categories.toml` |
 | `bats-index` | The per-file counts and the total in `tests/BATS/README.md` | The `@test` lines of each suite |
 | `mcp-counts` | The default and all-flags tool counts in `README.md`, `QUICKSTART.md`, `gco_mcp/README.md` and `gco_mcp/tools/README.md`, and that last file's per-module counts | The tools the server registers with every flag off, and with `GCO_ENABLE_ALL_TOOLS` |
+| `file-index` | The file table, between the `BEGIN FILE INDEX` and `END FILE INDEX` markers, of each package README listed in `FILE_INDEX_READMES` | The first paragraph of each module's docstring in that directory, and the first paragraph of each subdirectory's README |
 
 `tests/test_docs_coverage.py` and `tests/test_mcp_tool_count_docs.py` run the
 same check, so a stale file fails CI with the command that fixes it.

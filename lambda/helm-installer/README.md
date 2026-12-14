@@ -35,6 +35,9 @@ Create/update convergence and delete teardown use separate [CloudFormation](http
    - Kubeflow Trainer's task does the same for the JobSet CRD of its bundled JobSet subchart, unless an override sets `jobset.install: false` for a cluster that runs its own JobSet.
    - KubeRay's task does the same for the RayCluster, RayJob, RayService and RayCronJob CRDs.
 
+   The API server stores a CRD it has just created with `status.conditions: null` until its controllers write the first condition, and `kubectl wait` fails on that at once instead of waiting.
+   The installer runs a wait that failed that way again, a second later, up to five times in all; any other failure of the wait, its own 25-second timeout included, fails the task.
+
    The CRD files are part of the installer's image, so the installer downloads none of them at run time (the charts still come from their Helm repositories).
    The image build runs `bake_crd_bundles`, which downloads every file of `ALL_PINNED_CRD_BUNDLES`, retries a failed download (four attempts in all, 5, 10 and 20 seconds apart), checks the file's size, SHA-256, object and CRD counts and version annotation, and writes it to `/opt/gco-crds/<bundle name>.yaml`; a file that fails a check fails the build.
    The image sets `GCO_CRD_BUNDLE_DIR=/opt/gco-crds`, and with it set the installer reads each file from there, runs the same checks again, and fails the task when a file is missing instead of downloading it.

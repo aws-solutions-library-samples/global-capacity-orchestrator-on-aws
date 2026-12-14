@@ -12,6 +12,7 @@ Common issues and their solutions.
   - [CLI Container: `No module named 'gco_mcp'` from `gco mission` or `gco swarm`](#cli-container-no-module-named-gco_mcp-from-gco-mission-or-gco-swarm)
 - [Deployment Issues](#deployment-issues)
   - [Stack Creation Fails](#stack-creation-fails)
+  - [EKS Cluster Creation Is Denied Its KMS Key](#eks-cluster-creation-is-denied-its-kms-key)
   - [Deploy Fails on Image Mirror or linux/amd64 Asset Build (Apple Silicon)](#deploy-fails-on-image-mirror-or-linuxamd64-asset-build-apple-silicon)
   - [CLI Container Shares No Runtime Socket](#cli-container-shares-no-runtime-socket)
   - [Image Builds Run Out of Space or Memory in the Finch VM](#image-builds-run-out-of-space-or-memory-in-the-finch-vm)
@@ -275,10 +276,34 @@ aws cloudformation describe-stack-resources \
   --region REGION \
   --query 'StackResources[?ResourceStatus==`CREATE_FAILED`]'
 
-# 3. Delete failed stack and retry
-gco stacks destroy-all -y
+# 3. Fix the cause, then deploy again. The deploy deletes a stack left in
+#    ROLLBACK_COMPLETE and recreates it; stacks that deployed are not recreated.
 gco stacks deploy-all -y
 ```
+
+### EKS Cluster Creation Is Denied Its KMS Key
+
+**Symptom**: A regional stack rolls back a few minutes into its creation, and the resource that failed is the EKS cluster:
+
+```text
+GCOEksCluster... (AWS::EKS::Cluster): CREATE_FAILED
+  Resource handler returned message: "Access denied to KMS key <key ARN> due to explicit deny policy or revoked grant. ..."
+```
+
+**Cause**: The regional stack creates a KMS key for the cluster's Kubernetes Secrets, and EKS creates a grant on that key as it creates the cluster.
+A new grant can take a moment to take effect throughout KMS ([grants are eventually consistent](https://docs.aws.amazon.com/kms/latest/developerguide/grants.html)), and on rare occasions EKS uses the grant before it has.
+The key policy is not at fault.
+The deploy prints this as the likely cause under the CloudFormation failure details.
+
+**Solution**: Deploy again.
+The deploy deletes the rolled-back stack and recreates it, and the stacks that deployed are not recreated.
+
+```bash
+gco stacks deploy-all -y
+```
+
+The rolled-back stack keeps its key, as every regional stack does; [schedule the key's deletion](CLI.md#the-eks-secrets-key-a-regional-stack-retains).
+If the same error returns on the second attempt, the denial is real: look for a service control policy or a permissions boundary that denies KMS to EKS.
 
 ### Deploy Fails on Image Mirror or `linux/amd64` Asset Build (Apple Silicon)
 

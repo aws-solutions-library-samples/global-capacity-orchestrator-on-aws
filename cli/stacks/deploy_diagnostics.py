@@ -116,6 +116,19 @@ class DeployDiagnosticsMixin(RegionsMixin):
             "EKS cannot downgrade a running cluster. `gco stacks hyperpod preflight` checks "
             "the minor before a deploy.",
         ),
+        (
+            # AWS::EKS::Cluster: EKS creates a grant on the stack's new secrets
+            # key and uses it at once, and a new grant can take a moment to
+            # work throughout KMS. CloudTrail showed CreateGrant succeed in
+            # the second the cluster's creation failed, and the next deploy,
+            # unchanged, succeeded.
+            "due to explicit deny policy or revoked grant",
+            "EKS created its grant on the cluster's new KMS key and used it before the grant "
+            "had taken effect throughout KMS. This is usually transient, and the key policy "
+            "is not at fault: run the deploy again, which deletes the rolled-back stack and "
+            "recreates it. If the same error returns, look for a service control policy or "
+            "a permissions boundary that denies KMS to EKS.",
+        ),
     )
 
     @classmethod

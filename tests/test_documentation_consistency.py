@@ -3,8 +3,9 @@ Bidirectional human-index contracts: all 43 top-level guides exactly match
 `docs/README.md`; all 32 Click command modules exactly match the `docs/CLI.md`
 TOC and `cli/README.md`; all 14 workflows have the same
 six-primary/eight-satellite partition in the three authoritative inventories;
-and all six `image-*` dependency groups map one-to-one to Dockerfiles selecting
-only their own group.
+all six `image-*` dependency groups map one-to-one to Dockerfiles selecting
+only their own group; and the platform's cost is stated once, in the README's
+Sample Cost Table, which every other document links to.
 """
 
 from __future__ import annotations
@@ -441,4 +442,57 @@ def test_config_package_readme_inventory_is_exact() -> None:
         "gco/config/README.md source inventory drifted; "
         f"missing={sorted(actual - documented)!r}, "
         f"stale={sorted(documented - actual)!r}"
+    )
+
+
+def test_the_platform_cost_is_stated_once_in_the_readme() -> None:
+    """The wiki, the Learning Path and the customization guide each restated what
+    one Region of the platform costs, and the copies drifted: about $560 a
+    month and $250 to $300 a month against the README's $565. The README's
+    Sample Cost Table is the one place the figure is kept. Its summary and its
+    notes must agree with the table's subtotal, and no other tracked Markdown
+    file may repeat the monthly or the hourly figure: it links to the table."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = _section(readme, "## Sample Cost Table", "## Supported AWS Regions")
+    subtotal = re.search(
+        r"^\| \*\*Subtotal \(platform, no GPU workloads\)\*\* \| \| "
+        r"\*\*~\$(?P<monthly>\d[\d,]*)/month\*\* \|$",
+        section,
+        re.MULTILINE,
+    )
+    assert subtotal, "the Sample Cost Table lost its platform subtotal row"
+    monthly = subtotal["monthly"]
+    summary = re.search(
+        r"costs roughly \*\*\$(?P<monthly>\d[\d,]*) a month\*\* "
+        r"\(about \$(?P<hourly>\d+\.\d\d) an hour\)",
+        section,
+    )
+    assert summary, "the Sample Cost Table lost its summary sentence"
+    hourly = summary["hourly"]
+    assert summary["monthly"] == monthly, "the summary and the subtotal row disagree"
+    assert f"The platform subtotal (~${monthly}/month)" in section, (
+        "the table's notes and its subtotal row disagree"
+    )
+    # 730 hours: the month the table's own notes price a GPU instance over.
+    assert abs(int(monthly.replace(",", "")) / 730 - float(hourly)) < 0.01, (
+        f"${monthly} a month is not ${hourly} an hour"
+    )
+
+    restated = re.compile(
+        rf"\${re.escape(monthly)}(?![\d,.]*\d)"
+        rf"|\${re.escape(hourly)}\d*\s*(?:an hour|per hour|/hour|/hr)"
+    )
+    files, _directories = _tracked_paths()
+    documents = sorted(path for path in files if path.endswith(".md") and path != "README.md")
+    assert len(documents) > 100, f"sanity floor: only {len(documents)} Markdown files"
+    repeats = [
+        f"{path}:{number}: {line.strip()[:120]}"
+        for path in documents
+        if (ROOT / path).is_file()
+        for number, line in enumerate((ROOT / path).read_text(encoding="utf-8").splitlines(), 1)
+        if restated.search(line)
+    ]
+    assert not repeats, (
+        "the platform's cost is restated outside README.md; link to its Sample Cost Table "
+        "(README.md#sample-cost-table) instead of repeating the figure:\n  " + "\n  ".join(repeats)
     )

@@ -669,7 +669,8 @@ writes its rows: `scripts/generate_doc_indexes.py` renders them. For a new
 A new BATS suite needs a hand-written row in
 [`tests/BATS/README.md`](tests/BATS/README.md); the same command fills in its
 `@test` count and the total. It also rewrites the MCP tool counts the READMEs
-and the quick start quote, so adding a tool needs no hand-edited number.
+and the quick start quote, so adding a tool needs no hand-edited number, and
+the file tables of the package READMEs (see [Directory READMEs](#directory-readmes)).
 `--check` writes nothing and exits 1 with a diff when anything is stale;
 `tests/test_docs_coverage.py` and `tests/test_mcp_tool_count_docs.py` run it in
 CI. See [Documenting a New Test Module](tests/README.md#documenting-a-new-test-module).
@@ -912,15 +913,16 @@ Where a change belongs:
 - `QUICKSTART.md`: the one install-and-first-job walkthrough. Other files link to it rather than restating install steps.
 - `TENETS.md`: the normative north star and prioritized decision guidance; `docs/adr/`: the append-only log of significant architectural decisions.
 - `docs/README.md`: the index of every guide under `docs/` (a test keeps it exact); each guide owns its topic — CLI reference, REST API, concepts, customization, troubleshooting, runbooks, the per-feature guides.
-- Package `README.md` files (`cli/`, `gco/`, `gco_mcp/`, `lambda/`, `scripts/`, `tests/`, …): what the directory is for and its inventory; several are test-pinned to the directory contents.
+- Directory `README.md` files: every directory has one, saying what the directory is for and what it holds (see [Directory READMEs](#directory-readmes)); several inventories are test-pinned to the directory contents, and some file tables are generated.
 - `wiki_source/` + `zensical.toml`: the orientation wiki published to GitHub Pages (see [Developing the wiki](#developing-the-wiki)); it summarizes and links, never restates.
 - `CONTRIBUTING.md`: this file.
 
 Repository inventories move in pairs and are guarded by tests. When adding or
 removing a top-level `docs/*.md` guide, CLI command module, workflow, production
 `image-*` dependency group/Dockerfile, or count-bearing MCP document, update its
-human index in the same change. The test index, the BATS counts and the MCP tool
-counts are generated instead: run `python scripts/generate_doc_indexes.py --write`
+human index in the same change. The test index, the BATS counts, the MCP tool
+counts and the package file tables are generated instead: run
+`python scripts/generate_doc_indexes.py --write`
 (see [Documenting New Tests](#documenting-new-tests)). Run
 `tests/test_documentation_consistency.py`, `tests/test_docs_coverage.py`,
 `tests/test_mcp_tool_count_docs.py`, and `tests/test_mcp_gating_consistency.py`
@@ -935,6 +937,23 @@ Commit a change to a charted function together with its regenerated charts.
 Only the charts whose drawn code changed are re-rendered, and edits elsewhere
 in a charted file need no regeneration. When something is stale, `--check`
 names it and the command that fixes it.
+
+### Directory READMEs
+
+Every directory has a `README.md`, and every README has a `## Table of Contents` that lists each of its `##` sections.
+[`tests/test_directory_readmes.py`](tests/test_directory_readmes.py) fails when either is missing.
+When you add a directory:
+
+1. Write its `README.md`: a title, one paragraph that says what the directory holds, a `## Table of Contents`, and a section that describes the files.
+2. For a package of Python modules, generate the file table instead of writing it.
+   Copy the `BEGIN FILE INDEX` and `END FILE INDEX` marker lines from [`cli/stacks/README.md`](cli/stacks/README.md), add the README to `FILE_INDEX_READMES` in `scripts/generate_doc_indexes.py`, and run `python scripts/generate_doc_indexes.py --write file-index`.
+   Each row is the first paragraph of a module's docstring, or of a subdirectory's README, so a new module in that package needs only a docstring and another run.
+3. Name every file that is not a Python module in the README's own text.
+
+Two cases differ:
+
+- `.github/` has no `README.md`, because GitHub shows one there in place of the repository's root README. Its README is [`.github/AUTOMATION.md`](.github/AUTOMATION.md), which follows the same rules.
+- The flowchart generator writes the READMEs under `diagrams/code_diagrams/`; `python diagrams/generate.py --code-only` refreshes them, and `--check` fails when one is stale.
 
 ### Developing the wiki
 

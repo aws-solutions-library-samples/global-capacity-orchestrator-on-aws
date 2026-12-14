@@ -39,7 +39,7 @@ Used by the `integration:kind:cluster-e2e`, `integration:kind:cost-pipeline` and
 
 ```yaml
 - name: Create kind cluster
-  uses: helm/kind-action@06c1ae10762d3b9c1644e7fe69596ae519e015a2  # v1.15.0
+  uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
   with:
     config: .github/kind/kind-calico.yaml
 ```

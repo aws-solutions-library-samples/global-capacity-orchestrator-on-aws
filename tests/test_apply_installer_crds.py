@@ -106,12 +106,26 @@ def _synthetic_resources(bundle: Any) -> list[dict[str, Any]]:
     return resources
 
 
+#: What ``kubectl wait`` prints for a CRD whose ``status.conditions`` is still ``null``.
+_CONDITIONS_UNSET = (
+    "error: .status.conditions accessor error: <nil> is of the type <nil>, expected []interface{}"
+)
+
+
 class FakeCluster:
     """The pinned downloads and kubectl, against an API server that stores what is applied."""
 
-    def __init__(self, installer: Any, *, drop_live_property: bool = False) -> None:
+    def __init__(
+        self,
+        installer: Any,
+        *,
+        drop_live_property: bool = False,
+        waits_before_conditions: int = 0,
+    ) -> None:
         self.installer = installer
         self.drop_live_property = drop_live_property
+        #: Waits that find the new CRDs without a status condition yet.
+        self.waits_before_conditions = waits_before_conditions
         self.files: dict[str, list[dict[str, Any]]] = {}
         self.live: dict[str, dict[str, Any]] = {}
         self.calls: list[list[str]] = []
@@ -148,6 +162,9 @@ class FakeCluster:
                 self.live[stored["metadata"]["name"]] = stored
             return 0, "serverside-applied", ""
         if args[0] == "wait":
+            if self.waits_before_conditions:
+                self.waits_before_conditions -= 1
+                return 1, "", _CONDITIONS_UNSET
             return 0, "condition met", ""
         assert args[:2] == ["get", "-f"], args
         items = [self.live[resource["metadata"]["name"]] for resource in self.files[args[2]]]
@@ -245,6 +262,29 @@ class TestInstallerCode:
             assert ("live versions and schemas" in line) is bundle.match_live_schema
             if bundle.version_annotation is not None:
                 assert "=".join(bundle.version_annotation) in line
+
+    def test_a_wait_that_beats_the_first_status_condition_is_run_again(
+        self,
+        installer: Any,
+        kubeconfig: str,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The JobSet step of a kind job failed 200 ms after its apply: the API
+        server had not yet written the new CRD's first condition, and ``kubectl
+        wait`` fails on ``conditions: null`` instead of waiting."""
+        cluster = FakeCluster(installer, waits_before_conditions=1)
+        cluster.install(monkeypatch)
+        delays: list[float] = []
+        monkeypatch.setattr(installer.time, "sleep", delays.append)
+
+        assert _run(installer, "--kubeconfig", kubeconfig, TRAINER) == 0
+
+        waits = [call for call in cluster.calls if call[0] == "wait"]
+        assert len(waits) == 2
+        assert waits[0] == waits[1]
+        assert delays == [installer.CRD_ESTABLISHED_RETRY_DELAY_SECONDS]
+        assert f"{TRAINER}: applied 1 pinned CRD bundle(s) server-side" in capsys.readouterr().out
 
     def test_several_charts_run_in_order(
         self,

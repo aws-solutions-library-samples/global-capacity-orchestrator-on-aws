@@ -474,7 +474,8 @@ The rule it enforces, and how to fix a report, are in [CONTRIBUTING.md](../CONTR
 
 Shared logic used by multiple jobs. Invoked with `uses: ./.github/actions/<name>`.
 [`actions/README.md`](actions/README.md) documents all ten (inputs, defaults,
-and which jobs use each); the one with the most moving parts is:
+and which jobs use each), and each action's directory has a short README of its
+own; the one with the most moving parts is:
 
 - **`actions/build-lambda-package`** — stages `lambda/kubectl-applier-simple-build/`, `lambda/helm-installer-build/`, and the production-only `lambda/inference-streaming-proxy-build/` graph that CDK synth, pytest, and KICS scans expect.
   Callers must configure Python 3.14 and Node.js from `.nvmrc`; the action installs and verifies the exact npm version from the Lambda `packageManager` pin before its locked install.
@@ -943,7 +944,7 @@ To turn the check on without introducing long-lived access keys, configure a Git
      contents: read
    steps:
      # ...existing checkout + tooling install steps...
-     - uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c  # v6.2.4
+     - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
        with:
          role-to-assume: arn:aws:iam::<ACCOUNT_ID>:role/GCODependencyScanRole
          aws-region: us-east-1
@@ -1272,6 +1273,7 @@ Each run prints one line per bundle with its live object and CRD counts, its SHA
 A failure is one `::error::<chart>: installer CRD step failed: <message>` line carrying the handler's message.
 A schema the API server did not store as applied reads `live <bundle>: <crd> <version> schema differs from the pinned file (N entries missing, M extra; it lacks '<keyword>'), so the CRD is not the pinned release`.
 A rejected apply reads `failed to apply <bundle>: <kubectl output>`, and a stalled wait `applied CRDs did not become Established: <kubectl output>`.
+A wait that starts before the API server has written a new CRD's first status condition fails at once with `.status.conditions accessor error`; the handler runs it again, a second later, up to five times in all, here as in a deployment.
 Only a connection-level download failure retries the chart's step (three attempts, server-side apply being idempotent); anything else fails the step at once.
 `tests/test_apply_installer_crds.py` runs the real handler against a recorded kubectl and pins the wiring: every chart the installer owns CRDs for is applied in a kind job, and every `helm install` or `helm upgrade` of a `skip_crds` chart runs with `--skip-crds` after the script applied that chart's CRDs.
 
