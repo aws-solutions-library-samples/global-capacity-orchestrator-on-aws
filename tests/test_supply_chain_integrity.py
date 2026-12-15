@@ -1782,10 +1782,10 @@ def test_kind_manifests_are_authenticated_before_local_apply() -> None:
         r"kubectl\s+apply\s+-f\s+(?:\\\s*)?[\"']?https://",
         workflow,
     )
-    calico = _read(".github/scripts/install-calico.sh")
-    assert 'kubectl apply -f "${calico_manifest}"' in calico
+    calico = _read(".github/scripts/install_calico.py")
+    assert '_run(["kubectl", "apply", "-f", str(manifest)])' in calico
     assert 'kubectl apply -f "${metrics_manifest}"' in workflow
-    assert 'echo "${CALICO_SHA256}  ${calico_manifest}" | sha256sum -c -' in calico
+    assert "hashlib.sha256(destination.read_bytes()).hexdigest()" in calico
     assert 'echo "${METRICS_SERVER_SHA256}  ${metrics_manifest}" | sha256sum -c -' in workflow
     # Piping curl into kubectl would evade the URL regex above while skipping
     # the checksum; every downloaded manifest lands in a file first.
@@ -3384,7 +3384,7 @@ def test_repeated_workflow_pins_agree_across_jobs() -> None:
 def _installs_calico(step: dict) -> bool:
     """The step installs Calico: the shared script, or an inline download."""
     run = step.get("run") or ""
-    return "install-calico.sh" in run or "projectcalico/calico" in run
+    return "install_calico.py" in run or "projectcalico/calico" in run
 
 
 def test_every_calico_installing_job_pins_version_and_checksum() -> None:
@@ -3727,13 +3727,13 @@ def _all_steps(document: dict | None) -> list[dict]:
 def test_ci_installs_uv_at_the_dockerfile_cli_pin() -> None:
     """Four jobs ran ``pip install uv`` (whatever PyPI served)
     while Dockerfile.cli pins UV_VERSION and the deps scan tracks that pin.
-    Every uv install goes through use-pinned-uv.sh, which reads it."""
+    Every uv install goes through use_pinned_uv.py, which reads it."""
     installs = []
     for path in sorted((ROOT / ".github").rglob("*.yml")):
         for step in _all_steps(yaml.safe_load(path.read_text(encoding="utf-8"))):
             run = step.get("run") or ""
             assert not re.search(r"pip install\s+['\"]?uv\b", run), f"{path}: {run}"
-            if "use-pinned-uv.sh" in run:
+            if "use_pinned_uv.py" in run:
                 installs.append(path.name)
     assert sorted(installs) == ["integration-tests.yml"] * 3 + ["unit-tests.yml"]
     assert re.search(r"^ARG UV_VERSION=\d+\.\d+\.\d+$", _read("Dockerfile.cli"), re.MULTILINE)
@@ -3786,9 +3786,9 @@ def test_cve_scan_job_installs_nothing_trivy_does_not_need() -> None:
 def test_every_kind_calico_install_runs_the_one_script() -> None:
     """The Calico install was copied into three kind jobs and
     the copies diverged (two lost the calico-node describe diagnostics and
-    the retry log line). All three now run .github/scripts/install-calico.sh,
+    the retry log line). All three now run .github/scripts/install_calico.py,
     which keeps the authenticated download, the retried rollout wait and the
-    fullest diagnostics (tests/BATS/test_install_calico.bats runs it)."""
+    fullest diagnostics (tests/test_install_calico.py runs it)."""
     workflow_text = _read(".github/workflows/integration-tests.yml")
     workflow = yaml.safe_load(workflow_text)
     steps = {
@@ -3803,24 +3803,28 @@ def test_every_kind_calico_install_runs_the_one_script() -> None:
         "integration-kind-examples-smoke",
     }
     for job_id, step in steps.items():
-        assert step["run"].strip() == "bash .github/scripts/install-calico.sh", job_id
+        assert step["run"].strip() == "python3 .github/scripts/install_calico.py", job_id
     # The pins stay the workflow-level env the script reads.
     assert re.fullmatch(r"v\d+\.\d+\.\d+", workflow["env"]["CALICO_VERSION"])
     assert re.fullmatch(r"[0-9a-f]{64}", workflow["env"]["CALICO_SHA256"])
     assert "projectcalico/calico/" not in workflow_text
-    script = _read(".github/scripts/install-calico.sh")
-    download = script[script.index("curl --fail") : script.index("sha256sum -c -")]
-    for option in ("--connect-timeout 15", "--max-time 60", "--retry 3", "--retry-all-errors"):
-        assert option in download, option
-    assert "projectcalico/calico/${CALICO_VERSION}/manifests/calico.yaml" in download
+    script = _read(".github/scripts/install_calico.py")
+    for option in (
+        '"--connect-timeout",\n    "15"',
+        '"--max-time",\n    "60"',
+        '"--retry",\n    "3"',
+        '"--retry-all-errors"',
+    ):
+        assert option in script, option
+    assert "projectcalico/calico/{version}/manifests/calico.yaml" in script
     for diagnostic in (
-        "get pods -o wide",
-        "describe daemonset/calico-node",
-        "describe pods -l k8s-app=calico-node",
-        "get events --sort-by=.lastTimestamp",
+        '"get", "pods", "-o", "wide"',
+        '"describe", "daemonset/calico-node"',
+        '"describe", "pods", "-l", "k8s-app=calico-node"',
+        '"get", "events", "--sort-by=.lastTimestamp"',
     ):
         assert diagnostic in script, diagnostic
-    assert 'echo "Retrying in ${delay}s..."' in script
+    assert 'print(f"Retrying in {delay:g}s...", flush=True)' in script
 
 
 def test_kind_queue_processor_job_renders_every_non_role_token() -> None:

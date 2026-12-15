@@ -53,7 +53,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: "lambda/inference-streaming-proxy/package-lock.json"
       - name: Install and verify the declared npm version
-        run: bash ../../.github/scripts/use-pinned-npm.sh package.json
+        run: python3 ../../.github/scripts/use_pinned_npm.py package.json
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
       # genhtml (from the lcov package) renders the tracefile the test script

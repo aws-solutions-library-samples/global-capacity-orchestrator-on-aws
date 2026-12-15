@@ -64,7 +64,7 @@
 # can refresh this probe alongside the pin.
 #
 # Requirements: gco (this checkout, installed), node+npm (pinned via
-# .github/scripts/use-pinned-npm.sh; npm >= 11.5 so --allow-scripts is
+# .github/scripts/use_pinned_npm.py; npm >= 11.5 so --allow-scripts is
 # honoured), uv/uvx, python3, GNU coreutils `timeout`. The `opencode` binary
 # must NOT be preinstalled — the probe exists to prove autopilot's own install
 # path works.

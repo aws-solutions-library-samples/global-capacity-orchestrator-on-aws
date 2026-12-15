@@ -386,7 +386,7 @@ test fixture pre-builds every Lambda asset, and the inference-streaming
 Lambda's packager enforces the exact npm version pinned in its
 `packageManager` field against `npm --version` on PATH. Put a matching
 npm first on PATH (Node 26 ships an older npm, so install the pinned one into it with
-`bash .github/scripts/use-pinned-npm.sh package.json`, as CI does), then run the
+`python3 .github/scripts/use_pinned_npm.py package.json`, as CI does), then run the
 focused loop:
 
 ```bash

@@ -177,7 +177,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: "package-lock.json"
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - name: Install locked repository Node tooling
         # Brings in the pinned swagger-ui-dist the consoles are served from.
         run: npm ci --ignore-scripts --no-audit --no-fund

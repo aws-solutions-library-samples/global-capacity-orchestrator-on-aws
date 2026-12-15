@@ -836,7 +836,7 @@ resolve, the environment is dirty — fix the environment, don't loosen the pin.
 
    ```bash
    # Install and verify npm from the exact packageManager pin first.
-   bash .github/scripts/use-pinned-npm.sh package.json
+   python3 .github/scripts/use_pinned_npm.py package.json
 
    # Root development tooling
    npm install --save-dev --save-exact --ignore-scripts --no-audit --no-fund \

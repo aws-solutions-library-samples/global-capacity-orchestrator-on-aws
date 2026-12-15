@@ -294,7 +294,7 @@ jobs:
             package-lock.json
             lambda/inference-streaming-proxy/package-lock.json
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - name: Verify every npm graph is locked and Dependabot-managed
         shell: bash
         run: |
@@ -724,10 +724,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run semgrep
         # Suppressed rules live in .github/config/semgrep-excluded-rules.txt;
-        # run-semgrep.sh expands them into --exclude-rule flags. shell: sh is
-        # set because the semgrep container image is not guaranteed to ship bash.
+        # run_semgrep.py expands them into --exclude-rule flags. shell: sh is
+        # set because the semgrep container image is not guaranteed to ship
+        # bash; it does ship the python3 semgrep itself runs on.
         shell: sh
-        run: sh .github/scripts/run-semgrep.sh
+        run: python3 .github/scripts/run_semgrep.py
       - name: Upload semgrep report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -789,7 +790,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: "package-lock.json"
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"

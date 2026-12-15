@@ -434,7 +434,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -475,7 +475,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -534,7 +534,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -547,7 +547,7 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the autopilot session to the credential boundary
         run: bash .github/scripts/autopilot_claude_code_boot_probe.sh
       - name: Upload session evidence
@@ -596,7 +596,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -609,7 +609,7 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the codex autopilot session to the credential boundary
         run: bash .github/scripts/autopilot_codex_boot_probe.sh
       - name: Upload session evidence
@@ -661,7 +661,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -674,7 +674,7 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the opencode autopilot session to the credential boundary
         run: bash .github/scripts/autopilot_opencode_boot_probe.sh
       - name: Upload session evidence
@@ -1868,7 +1868,7 @@ jobs:
         # The one script every kind job shares downloads the pinned manifest
         # (CALICO_VERSION / CALICO_SHA256 in this workflow's env), checks it,
         # applies it, waits with retries and prints diagnostics on failure.
-        run: bash .github/scripts/install-calico.sh
+        run: python3 .github/scripts/install_calico.py
       - name: Install Metrics Server for HPA reconciliation
         # Production uses the EKS managed metrics-server add-on. kind needs the
         # upstream component plus insecure kubelet TLS because its node serving
@@ -4157,7 +4157,7 @@ jobs:
         # The one script every kind job shares downloads the pinned manifest
         # (CALICO_VERSION / CALICO_SHA256 in this workflow's env), checks it,
         # applies it, waits with retries and prints diagnostics on failure.
-        run: bash .github/scripts/install-calico.sh
+        run: python3 .github/scripts/install_calico.py
       - name: Set up Buildx (enables shared GHA layer cache)
         uses: ./.github/actions/setup-buildx-with-retry
       - name: Build cost-monitor image
@@ -5362,7 +5362,7 @@ jobs:
         # The one script every kind job shares downloads the pinned manifest
         # (CALICO_VERSION / CALICO_SHA256 in this workflow's env), checks it,
         # applies it, waits with retries and prints diagnostics on failure.
-        run: bash .github/scripts/install-calico.sh
+        run: python3 .github/scripts/install_calico.py
       - name: Apply platform namespaces + RBAC
         # 01-serviceaccounts / 02-rbac carry {{...ROLE_ARN}} IRSA annotation
         # tokens; annotations are opaque strings to the apiserver, so the
@@ -7573,10 +7573,10 @@ jobs:
           # container runtime does not need a systemd session.
           sudo loginctl enable-linger "$(id -un)" 2>/dev/null || true
           mkdir -p "$HOME/.config/containers"
-          # The default configuration, written by .github/scripts/podman_ci_config.sh
+          # The default configuration, written by .github/scripts/podman_ci_config.py
           # so the live step can rewrite it for the fallback attempt using the
           # same code path. See that script for why two configurations exist.
-          .github/scripts/podman_ci_config.sh crun
+          python3 .github/scripts/podman_ci_config.py crun
       - name: Live-prove the generated gco function against Podman
         run: |
           set -euo pipefail
@@ -7617,14 +7617,14 @@ jobs:
           # Two OCI runtime configurations are viable here and each fails in a
           # way the other survives, so try both rather than depending on which
           # podman/crun pairing the runner image shipped. See
-          # .github/scripts/podman_ci_config.sh for both failure modes.
+          # .github/scripts/podman_ci_config.py for both failure modes.
           #
           # This is a genuine alternative configuration, not a blind retry: the
           # crun failure is deterministic inside a given runner, so re-running
           # the same setup could never clear it.
           for runtime in crun runc; do
             echo "::group::podman cli-container attempt with ${runtime}"
-            .github/scripts/podman_ci_config.sh "${runtime}"
+            python3 .github/scripts/podman_ci_config.py "${runtime}"
             if .github/scripts/cli_container_live.sh podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
               echo "::endgroup::"
               echo "cli-container succeeded with the ${runtime} configuration"

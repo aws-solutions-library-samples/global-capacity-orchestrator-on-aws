@@ -114,7 +114,7 @@ the same PR.
 **Infrastructure diagrams** ([cdk-dia](https://github.com/pistazie/cdk-dia) + Graphviz + Node):
 
 ```bash
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 npm ci --ignore-scripts --no-audit --no-fund  # locked cdk-dia + CDK CLI
 pip install -e '.[cdk]'                       # CDK libs used to synthesize the app in-process
 brew install graphviz                         # or: apt-get install graphviz  (provides `dot`)

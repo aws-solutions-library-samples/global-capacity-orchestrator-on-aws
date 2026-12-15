@@ -2,7 +2,7 @@
 `.github/scripts` must have a row in the "Files" table of
 `.github/scripts/README.md`, and the table must not carry rows for scripts that
 no longer exist. Added after four helpers (`check_npm_audit.py`,
-`use-pinned-npm.sh`, `validate_k8s_manifests.py`,
+`use_pinned_npm.py`, `validate_k8s_manifests.py`,
 `verify_inference_streaming_bundle_freshness.py`) drifted out of that table —
 since it is the only index of what the pipeline shells out to, a missing row
 makes a script invisible to anyone auditing CI. Reads only the *first* cell of
@@ -13,7 +13,7 @@ which would otherwise make the reverse check demand they live in
 
 ``.github/scripts/README.md`` carries a "Files" table that maps each helper to
 the job that invokes it. Four scripts had drifted out of that table before this
-guard existed (``check_npm_audit.py``, ``use-pinned-npm.sh``,
+guard existed (``check_npm_audit.py``, ``use_pinned_npm.py``,
 ``validate_k8s_manifests.py``, ``verify_inference_streaming_bundle_freshness.py``),
 which is the failure mode this closes: the table is the only index of what CI
 shells out to, so a missing row makes a script effectively invisible to anyone

@@ -414,15 +414,11 @@ jobs:
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install bats + deps (with retry)
-        # nodejs: use-pinned-npm.sh reads package.json through `node -e`, and
-        # its suite skips itself without a node on PATH — which the coverage
-        # gate would then report as an unmeasured script. The runner image
-        # ships a node already; installing it here makes that a guarantee
-        # rather than an assumption. python3 also runs scripts/split_bats.py
-        # (standard library only; this job has no project virtualenv).
+        # python3 also runs scripts/split_bats.py (standard library only; this
+        # job has no project virtualenv).
         uses: ./.github/actions/apt-install-with-retry
         with:
-          packages: bats jq python3 python3-yaml bash nodejs
+          packages: bats jq python3 python3-yaml bash
       # bashcov measures which lines of each shell script the suite executes.
       # It needs Ruby; the runner image ships an older series than the one the
       # project pins, so the version comes from .ruby-version — the same
@@ -804,7 +800,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - name: Install CLI
         run: |
           pip install -c requirements-lock.txt -e .
@@ -1000,7 +996,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: "package-lock.json"
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -1524,7 +1520,7 @@ jobs:
           python-version-file: ".python-version"
       - name: Install uv
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Derive the documented --python value from requires-python
         run: |
           set -euo pipefail

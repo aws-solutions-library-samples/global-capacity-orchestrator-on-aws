@@ -185,7 +185,7 @@ Before installing either graph, select Node from `.nvmrc` and install/verify the
 exact npm release declared by `packageManager`:
 
 ```bash
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 ```
 
 Keep these graphs separate: root development tools must never enter the deployable Lambda bundle.
@@ -837,7 +837,7 @@ yamllint -c .github/config/.yamllint.yml --strict .
 python3 .github/scripts/check_version_pins.py
 
 # Install locked tooling and the isolated production-Lambda graph.
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 npm ci --ignore-scripts --no-audit --no-fund
 npm run lint:markdown
 npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --no-fund

@@ -114,11 +114,11 @@ the check the rule used to make: no curve weaker than P-256 in tracked Python.
 An earlier entry, `github-actions-mutable-action-tag`, was retired once every
 third-party action was pinned to a commit SHA (see
 [Action pinning](../CI.md#action-pinning)). The file stays in place whatever
-it holds: `run-semgrep.sh` degrades to "no excludes" when it is absent, and a
+it holds: `run_semgrep.py` degrades to "no excludes" when it is absent, and a
 present list is the reviewable home for a suppression.
 
 - **Used by:** `security:semgrep:sast` in `.github/workflows/security.yml`
-  through `.github/scripts/run-semgrep.sh`, which expands each line into a
+  through `.github/scripts/run_semgrep.py`, which expands each line into a
   `--exclude-rule` flag. Keeping the IDs in a data file (like `.trivyignore`)
   keeps suppressions reviewable instead of buried in pipeline YAML.
 

@@ -44,7 +44,7 @@
 # marker so the bump PR can refresh this probe alongside the pin.
 #
 # Requirements: gco (this checkout, installed), node+npm (pinned via
-# .github/scripts/use-pinned-npm.sh), uv/uvx, python3, GNU coreutils
+# .github/scripts/use_pinned_npm.py), uv/uvx, python3, GNU coreutils
 # `timeout`. The `claude` binary must NOT be preinstalled — the probe
 # exists to prove autopilot's own install path works.
 #
