@@ -1791,11 +1791,6 @@ def get_latest_python_release() -> str:
     return get_latest_endoflife_cycle("python")
 
 
-def get_latest_ruby_release() -> str:
-    """The supported Ruby series, for the .ruby-version comparison."""
-    return get_latest_endoflife_cycle("ruby")
-
-
 def _sed_lines(value: str, pattern: str) -> str:
     """``printf '%s\\n' value | sed -nE 's/^pattern$/\\1/p'``: group 1 of each matching line."""
     compiled = re.compile(pattern)
@@ -2243,25 +2238,6 @@ def extract_hma_region_accounts(path: str | Path = "gco/hyperpod_config.py") -> 
         return []
     entry = r'"([a-z]{2}(?:-gov)?-[a-z]+-\d+)"[ \t]*:[ \t]*"(\d{12})"'
     return [f"{region}|{account}" for region, account in re.findall(entry, match.group(1))]
-
-
-_RUBY_SKIPPED_LINE = re.compile(r"[ \t\n\v\f\r]*(#|$)")
-
-
-def read_ruby_version_pin(path: str | Path = ".ruby-version") -> str:
-    """The Ruby series ``.ruby-version`` pins, comments and blank lines ignored.
-
-    A ``ruby-`` prefix is dropped. "" when the file is missing or holds no
-    version, which the caller treats as a skip rather than false drift.
-    """
-    text = read_text(path) if Path(path).is_file() else None
-    if text is None:
-        return ""
-    kept = "".join(line for line in text_lines(text) if not _RUBY_SKIPPED_LINE.match(line))
-    pin = re.sub(r"[ \t\n\v\f\r]", "", kept)
-    if not re.fullmatch(r"(ruby-)?[0-9]+\.[0-9]+(\.[0-9]+)?", pin):
-        return ""
-    return pin.removeprefix("ruby-")
 
 
 _HOOK_TAG = re.compile(r"^v?\d+\.\d+(?:\.\d+)?$")

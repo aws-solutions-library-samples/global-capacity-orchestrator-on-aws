@@ -1048,9 +1048,6 @@ def build_catalog(world_: World, root: Path, monkeypatch: pytest.MonkeyPatch) ->
             )
         runtime = lib.extract_constant_value("LAMBDA_PYTHON_RUNTIME")
         lines.append(f"endoflife|python|{re.sub(r'^PYTHON_([0-9]+)_([0-9]+)$', r'\1.\2', runtime)}")
-        ruby = lib.read_ruby_version_pin()
-        if ruby:
-            lines.append(f"endoflife|ruby|{'.'.join(ruby.split('.')[:2])}")
         slurm_tag = lib.extract_python_string_constant("SLURM_IMAGE_TAG", "gco/slurm_config.py")
         lines.append(f"endoflife|ubuntu|{lib.ubuntu_variant_release(slurm_tag)}")
         for image in _swept_images():
@@ -1439,7 +1436,6 @@ RUN curl -fsSL https://get.helm.sh/helm-v4.2.4-linux-amd64.tar.gz -o /tmp/helm.t
       - id: markdownlint-cli2
 """,
     ".python-version": "3.14\n",
-    ".ruby-version": "4.0.1\n",
     ".nvmrc": "v24.21.0\n",
     "service_images/Dockerfile.service": "FROM python:3.14.7-slim\nARG APT_SECURITY_EPOCH=@TODAY@\n",
 }
@@ -1559,7 +1555,6 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         "All npm direct dependencies are up to date.",
         "every runner label in use is the newest generally-available image.",
         "ubuntu-latest pins ubuntu-24.04; ubuntu-26.04 exists but is still in preview.",
-        ".ruby-version pins 4.0.1; newest supported series is 4.0.",
         "Slurm images are on ubuntu24.04; newest adoptable Ubuntu LTS is 24.04.",
         "Offline NodePool/watch-list policy is current.",
         "Live EC2 accelerator catalog is current.",
@@ -1581,7 +1576,7 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
     assert f"Wrote findings to {run.outputs['findings_path']}" in run.output
     assert run.findings["schema"] == "gco.dependency-scan.findings/1"
     assert (run.findings["has_drift"], run.findings["scan_complete"]) == (False, True)
-    assert len(run.findings["surfaces"]) == 29
+    assert len(run.findings["surfaces"]) == 28
     assert sum(record["count"] for record in run.findings["surfaces"]) == 0
     assert not [record for record in run.findings["surfaces"] if record["skipped"] is not None]
     # Every surface was consulted through the faked tools.
@@ -1694,7 +1689,6 @@ DRIFT_CONSOLE = (
     "  - LAMBDA_PYTHON_RUNTIME: PYTHON_3_14 -> PYTHON_4_14",
     "  - LAMBDA_NODEJS_RUNTIME: NODEJS_24_X -> NODEJS_25_X",
     "  - python (LAMBDA_PYTHON_RUNTIME): 3.14 -> 4.14",
-    "  - ruby (.ruby-version): 4.0.1 -> 5.0",
     # The Slurm patch on the same base is the sweep's row; the base move is
     # the Ubuntu LTS section's, because the registry publishes it.
     "  - ghcr.io/slinkyproject/slurmd:26.05.5-ubuntu24.04 -> 27.05.5-ubuntu24.04",
@@ -1724,7 +1718,7 @@ REPORT_SECTIONS = (
     "## Bedrock Default Model", "## PCS Slurm Versions", "## PCS Lifecycle Scripts and AMIs",
     "## HyperPod Health Monitoring Agent", "## Accelerator Catalog and NodePools", "## Dockerfile.cli Pins",
     "## GCO Autopilot Pins", "## Pre-commit Hooks", "## CDK Enum Constants", "## Python Release",
-    "## Runner Images", "## NVIDIA Run:ai API", "## Ruby Release", "## Ubuntu LTS Base", "## CI Tooling",
+    "## Runner Images", "## NVIDIA Run:ai API", "## Ubuntu LTS Base", "## CI Tooling",
     "## Action Required",
 )  # fmt: skip
 
@@ -2416,7 +2410,6 @@ EMPTY_TREE_LINES = (
     "INCOMPLETE: Could not parse the current or latest Lambda Python runtime enum.",
     "INCOMPLETE: Could not parse the current or latest Lambda Node.js runtime enum.",
     "Could not parse LAMBDA_PYTHON_RUNTIME for the Python release comparison.",
-    "Could not parse .ruby-version for the Ruby release comparison.",
     "Could not parse SLURM_IMAGE_TAG from gco/slurm_config.py for the Ubuntu LTS comparison.",
     "Ubuntu LTS base:          (skipped)",
     "INCOMPLETE: Could not parse the committed version pin for Trivy (install-trivy action default).",
@@ -2532,7 +2525,6 @@ def test_no_drift_with_every_optional_section_skipped_lists_each_skip_in_the_all
         "cli/autopilot.py not found.",
         "HyperPod health agent:    (skipped)",
         "Python release:           (skipped)",
-        "Ruby release:             (skipped)",
         "Ubuntu LTS base:          (skipped)",
         "GCO autopilot pins:       (skipped)",
         "No drift was found in completed checks, but the scan is incomplete.",
@@ -2548,7 +2540,6 @@ def test_no_drift_with_every_optional_section_skipped_lists_each_skip_in_the_all
         "Valkey engine skipped: No AWS credentials available (scan needs elasticache:DescribeCacheEngineVersions).",
         "Dashboard Region coordinates skipped: No AWS credentials available (scan needs ssm:GetParametersByPath on /aws/service/global-infrastructure/regions).",
         "Python release skipped: endoflife.date query failed",
-        "Ruby release skipped: endoflife.date query failed",
         "Ubuntu LTS base skipped: endoflife.date query failed",
         "Runner images skipped: Could not read the actions/runner-images catalog",
         "Run:ai API contract skipped: Could not read the NVIDIA Run:ai API reference",

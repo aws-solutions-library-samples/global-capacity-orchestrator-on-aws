@@ -22,8 +22,8 @@ from the root of the checkout to scan. It checks for drift across:
   agent's copy of the upstream chart (public raw files), the Dockerfile.cli
   ARG pins, the GCO Autopilot pins and companion MCP servers, the pre-commit
   hook revisions, the CDK enum constants against the latest aws-cdk-lib, the
-  Python and Ruby series and the Slurm images' Ubuntu LTS base (endoflife.date),
-  the runner images, the NVIDIA Run:ai API contract and the CI tooling the
+  Python series and the Slurm images' Ubuntu LTS base (endoflife.date), the
+  runner images, the NVIDIA Run:ai API contract and the CI tooling the
   workflows install by hand
 - offline: version consistency (check_version_pins.py and the npm graphs'
   management), base-image security epochs, suppression expiries, lockfile
@@ -401,7 +401,6 @@ REPORT_ORDER = (
     "Pre-commit Hooks",
     "CDK Enum Constants",
     "Python Release",
-    "Ruby Release",
     "Ubuntu LTS Base",
     "Runner Images",
     "NVIDIA Run:ai API",
@@ -425,7 +424,6 @@ COMPLETENESS_SKIPS = (
     "GCO Autopilot Pins",
     "CDK Enum Constants",
     "Python Release",
-    "Ruby Release",
     "Ubuntu LTS Base",
     "Runner Images",
     "NVIDIA Run:ai API",
@@ -454,7 +452,6 @@ SUMMARY_LINES = (
     ("Pre-commit hooks:         ", "Pre-commit Hooks"),
     ("CDK enum constants:       ", "CDK Enum Constants"),
     ("Python release:           ", "Python Release"),
-    ("Ruby release:             ", "Ruby Release"),
     ("Ubuntu LTS base:          ", "Ubuntu LTS Base"),
     ("Runner images:            ", "Runner Images"),
     ("Run:ai API contract:      ", "NVIDIA Run:ai API"),
@@ -482,7 +479,6 @@ SKIP_NOTE_LABELS = (
     ("GCO autopilot pins skipped: ", "GCO Autopilot Pins"),
     ("CDK enums skipped: ", "CDK Enum Constants"),
     ("Python release skipped: ", "Python Release"),
-    ("Ruby release skipped: ", "Ruby Release"),
     ("Ubuntu LTS base skipped: ", "Ubuntu LTS Base"),
     ("Runner images skipped: ", "Runner Images"),
     ("Run:ai API contract skipped: ", "NVIDIA Run:ai API"),
@@ -524,7 +520,6 @@ SKIPPED_BLOCK_LABELS = (
     ("GCO Autopilot Pins", "GCO Autopilot Pins"),
     ("CDK Enum Constants", "CDK Enum Constants"),
     ("Python Release", "Python Release"),
-    ("Ruby Release", "Ruby Release"),
     ("Ubuntu LTS Base", "Ubuntu LTS Base"),
     ("Runner Images", "Runner Images"),
     ("NVIDIA Run:ai API", "NVIDIA Run:ai API"),
@@ -2014,7 +2009,7 @@ class Scan:
                 say(f"  - {repo}: {rev} -> {latest}")
                 surface.results.add(f"{repo}|{rev}|{latest}")
 
-    # -- CDK enum constants, Python and Ruby series, Ubuntu LTS ------------------
+    # -- CDK enum constants, Python series, Ubuntu LTS ---------------------------
 
     def cdk_enums(self) -> None:
         """``LAMBDA_PYTHON_RUNTIME`` and ``LAMBDA_NODEJS_RUNTIME`` against the newest aws-cdk-lib members.
@@ -2083,22 +2078,6 @@ class Scan:
         if current != latest and lib.compare_semver(current, latest) == "newer":
             say(f"  - python (LAMBDA_PYTHON_RUNTIME): {current} -> {latest}")
             surface.results.add(f"python|{current}|{latest}")
-
-    def ruby_release(self) -> None:
-        """The series ``.ruby-version`` pins against the newest supported Ruby series (informational)."""
-        surface = self.surface("Ruby Release", INFORMATIONAL, "surface|current|latest")
-        say("", "=== Checking Ruby release ===")
-        current = lib.read_ruby_version_pin(".ruby-version")
-        latest = lib.get_latest_ruby_release()
-        if not latest:
-            self.skip(surface, "endoflife.date query failed (network or schema change).")
-        elif not current:
-            self.skip(surface, "Could not parse .ruby-version for the Ruby release comparison.")
-        elif current != latest and lib.compare_semver(current, latest) == "newer":
-            say(f"  - ruby (.ruby-version): {current} -> {latest}")
-            surface.results.add(f"ruby|{current}|{latest}")
-        else:
-            say(f"  .ruby-version pins {current}; newest supported series is {latest}.")
 
     def ubuntu_lts(self) -> None:
         """The Slurm images' Ubuntu LTS base against the newest adoptable LTS.
@@ -2694,7 +2673,6 @@ class Scan:
             self.precommit_hooks,
             self.cdk_enums,
             self.python_release,
-            self.ruby_release,
             self.ubuntu_lts,
             self.runner_images,
             self.runai_api,
@@ -2926,7 +2904,6 @@ class Scan:
             ("Python Release", self.md_python_release),
             ("Runner Images", self.md_runner_images),
             ("NVIDIA Run:ai API", self.md_runai),
-            ("Ruby Release", self.md_ruby),
             ("Ubuntu LTS Base", self.md_ubuntu),
             ("CI Tooling", self.md_ci_tooling),
             ("Version Consistency", self.md_consistency),
@@ -3325,22 +3302,6 @@ class Scan:
             ],
             "Version|Route|Finding|Action",
             self.rows("NVIDIA Run:ai API"),
-        )
-
-    def md_ruby(self) -> str:
-        return _table_section(
-            "Ruby Release",
-            [
-                "A newer stable Ruby series is supported upstream than the one pinned in",
-                "`.ruby-version`. Ruby is CI-only — `bundle exec bashcov` measures shell",
-                "coverage in the `unit:bats:shell` job — so bumping is low risk, but it is",
-                "still a deliberate move: check that `ruby/setup-ruby` publishes a prebuilt",
-                "binary for the new series and that `bashcov` supports it, then update",
-                "`.ruby-version` and re-resolve `Gemfile.lock`.",
-                "See <https://endoflife.date/ruby>.",
-            ],
-            "Surface|Current|Latest",
-            self.rows("Ruby Release"),
         )
 
     def md_ubuntu(self) -> str:

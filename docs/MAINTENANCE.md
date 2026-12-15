@@ -806,8 +806,7 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
   `.ruby-version`, mirroring `.python-version`. Nothing shipped depends on Ruby,
   but a CI-only dependency is still a dependency: Dependabot watches the
   `bundler` ecosystem, `security:bundler-audit:deps` audits the graph against
-  the Ruby advisory database, the monthly scan compares `.ruby-version` against
-  the newest supported series, and `tests/test_supply_chain_integrity.py`
+  the Ruby advisory database, and `tests/test_supply_chain_integrity.py`
   asserts the pins stay exact.
 - Versions that live outside `pyproject.toml` — workflow `*_VERSION` env pins,
   Dockerfile `ARG`s, `lambda/helm-installer/charts.yaml`,

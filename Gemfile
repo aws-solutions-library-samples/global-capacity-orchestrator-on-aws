@@ -18,8 +18,7 @@
 #     package-lock.json), including the CHECKSUMS block Bundler 4 emits — a
 #     sha256 per gem, so a republished gem cannot change under us;
 #   * the interpreter is pinned in .ruby-version, mirroring .python-version.
-#     Ruby 4.0 is the current stable series (supported to 2029-03-31); the
-#     dependency scan reports when a newer stable series ships;
+#     Ruby 4.0 is the current stable series (supported to 2029-03-31);
 #   * Dependabot watches the "bundler" ecosystem (.github/dependabot.yml);
 #   * security:bundler-audit:deps checks the graph against the Ruby advisory
 #     database, mirroring security:pip-audit:deps and security:npm-audit:deps;

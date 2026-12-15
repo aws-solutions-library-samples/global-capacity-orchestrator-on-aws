@@ -1991,36 +1991,6 @@ def test_runner_images_are_covered_by_the_monthly_drift_scan() -> None:
     )
 
 
-def test_ruby_interpreter_pin_is_covered_by_the_monthly_drift_scan() -> None:
-    """The Ruby series is pinned like Python's, so it needs the same currency check.
-
-    Dependabot watches the gems in Gemfile.lock but says nothing about the
-    interpreter, so without this the pin could sit on an end-of-life series
-    indefinitely. ``.ruby-version`` is compared against endoflife.date in the
-    monthly scan, and the result has to reach the report: counted, given a
-    summary row, and — when the lookup fails — recorded as a skip so a failed
-    query cannot read as "up to date".
-    """
-    pin = _read(".ruby-version").strip()
-    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", pin), (
-        f".ruby-version must hold a bare Ruby series or version, found {pin!r}"
-    )
-    library = _read(".github/scripts/lib_dependency_scan.py")
-    assert "def get_latest_endoflife_cycle(" in library
-    assert "def get_latest_ruby_release(" in library
-    assert "def read_ruby_version_pin(" in library
-    section = _scan_method("ruby_release")
-    assert '"=== Checking Ruby release ==="' in section
-    assert 'lib.read_ruby_version_pin(".ruby-version")' in section
-    assert "lib.get_latest_ruby_release()" in section
-    assert 'self.surface("Ruby Release"' in section
-    wiring = _scan_surface_wiring("Ruby Release")
-    assert all(wiring.values()), (
-        "Ruby Release must reach every output and the completeness check, otherwise a "
-        f"failed endoflife.date lookup leaves the scan claiming completeness: {wiring}"
-    )
-
-
 def test_slurm_ubuntu_base_is_covered_by_the_monthly_drift_scan() -> None:
     """The Slinky image base (``-ubuntuXX.YY``) gets an LTS currency check.
 

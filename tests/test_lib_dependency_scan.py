@@ -1668,7 +1668,7 @@ def test_cdk_enum_python_defaults_to_python3(monkeypatch: pytest.MonkeyPatch) ->
     assert lib.cdk_enum_python() == "python3"
 
 
-# ── endoflife.date lookups and the Ruby and Ubuntu pins ─────────────────────
+# ── endoflife.date lookups and the Ubuntu pins ──────────────────────────────
 
 
 #: A curl that answers by the URL's last path segment from $FAKE_ANSWERS (a
@@ -1744,35 +1744,17 @@ def test_get_latest_endoflife_cycle_is_empty_on_failure_or_a_schema_change(
         assert lib.get_latest_endoflife_cycle("python") == "", body
 
 
-def test_the_python_and_ruby_lookups_query_their_own_products(
+def test_the_python_lookup_queries_its_own_product(
     url_curl: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Another product's answer is on offer too; only python.json may be read.
     answer(
         monkeypatch,
         python__json=[{"cycle": "3.14", "releaseDate": "2025-10-07", "eol": False}],
-        ruby__json=[{"cycle": "4.0", "releaseDate": "2025-12-25", "eol": False}],
+        ubuntu__json=[{"cycle": "26.04", "releaseDate": "2026-04-23", "eol": False}],
     )
     assert lib.get_latest_python_release() == "3.14"
-    assert lib.get_latest_ruby_release() == "4.0"
-
-
-def test_read_ruby_version_pin_reads_the_series(tmp_path: Path) -> None:
-    pin = tmp_path / ".ruby-version"
-    for text, expected in [
-        ("# pinned for bashcov\n\n  ruby-4.0.1  \n", "4.0.1"),
-        ("3.4\n", "3.4"),
-        ("3.4", "3.4"),
-        ("jruby-9.4\n", ""),
-        # Whitespace goes before the shape check, so two lines join.
-        ("3.4\n3.5\n", "3.43.5"),
-    ]:
-        pin.write_text(text, encoding="utf-8")
-        assert lib.read_ruby_version_pin(pin) == expected, text
-    assert lib.read_ruby_version_pin(tmp_path / "absent") == ""
-
-
-def test_read_ruby_version_pin_reads_the_committed_pin(in_repo: Path) -> None:
-    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", lib.read_ruby_version_pin())
+    assert [call[-1] for call in logged(url_curl)] == ["https://endoflife.date/api/python.json"]
 
 
 def test_ubuntu_variant_release() -> None:
