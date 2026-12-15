@@ -422,6 +422,10 @@ exclude = [
 # whose floor is 3.11 (tomllib), so the file keeps to that grammar.
 # tests/test_check_version_pins.py parses it with the 3.11 grammar.
 ".github/scripts/check_version_pins.py" = "py311"
+# The Semgrep SAST job runs run_semgrep.py inside the pinned semgrep image,
+# whose python3 is 3.12, so the file keeps to that grammar.
+# tests/test_run_semgrep.py parses it with the 3.12 grammar.
+".github/scripts/run_semgrep.py" = "py312"
 
 [tool.ruff.lint]
 select = [

@@ -7480,7 +7480,7 @@ jobs:
   # and proves that the CLI in the container finds a daemon through it and that
   # a `docker build` there lands in the runtime's own image store, where CDK
   # pushes deployment images from. Logic lives in
-  # .github/scripts/cli_container_live.sh so it can be run locally too.
+  # .github/scripts/cli_container_live.py so it can be run locally too.
   # --------------------------------------------------------------------------
 
   integration-cli-container-docker:
@@ -7505,7 +7505,7 @@ jobs:
       - name: Live-prove the generated gco function against Docker
         # Runner user is in the docker group, so the emitted `docker run`
         # (no sudo) works as-is.
-        run: .github/scripts/cli_container_live.sh docker --expect-socket /var/run/docker.sock
+        run: python3 .github/scripts/cli_container_live.py docker --expect-socket /var/run/docker.sock
 
   integration-cli-container-docker-custom-socket:
     name: "integration:cli-container:docker-custom-socket"
@@ -7544,7 +7544,7 @@ jobs:
             exit 1
           fi
           [ ! -e /var/run/docker.sock ]
-          .github/scripts/cli_container_live.sh docker --expect-socket /run/gco-docker/docker.sock
+          python3 .github/scripts/cli_container_live.py docker --expect-socket /run/gco-docker/docker.sock
 
   integration-cli-container-podman:
     name: "integration:cli-container:podman"
@@ -7625,7 +7625,7 @@ jobs:
           for runtime in crun runc; do
             echo "::group::podman cli-container attempt with ${runtime}"
             python3 .github/scripts/podman_ci_config.py "${runtime}"
-            if .github/scripts/cli_container_live.sh podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
+            if python3 .github/scripts/cli_container_live.py podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
               echo "::endgroup::"
               echo "cli-container succeeded with the ${runtime} configuration"
               exit 0
@@ -7729,7 +7729,7 @@ jobs:
         # Linux finch talks to a root-owned daemon, so the whole script runs as
         # root. install-cli-container.sh emits a plain `finch run` (no sudo); running
         # the generated function as root is what makes it work on Linux.
-        run: sudo --preserve-env=PATH .github/scripts/cli_container_live.sh finch --expect-socket /run/finch.sock
+        run: sudo --preserve-env=PATH python3 .github/scripts/cli_container_live.py finch --expect-socket /run/finch.sock
 
   integration-cli-container-none:
     name: "integration:cli-container:none"
@@ -7748,7 +7748,7 @@ jobs:
         # Docker is preinstalled on the runner, so the script masks all three
         # runtimes with stubs that fail `<rt> info` to exercise the refusal
         # path deterministically.
-        run: .github/scripts/cli_container_live.sh --no-runtime
+        run: python3 .github/scripts/cli_container_live.py --no-runtime
 
   # --------------------------------------------------------------------------
   # gate:integration-tests — the one required status check this workflow reports.

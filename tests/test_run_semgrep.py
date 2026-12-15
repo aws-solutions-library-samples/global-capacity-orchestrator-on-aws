@@ -8,11 +8,13 @@ excludes, the scan still runs), the committed file and its location relative
 to the script, the caller's arguments forwarded ahead of the excludes, the
 whole command (`semgrep scan --config auto --error ... --json -o
 semgrep-report.json .`), and that the script replaces itself with semgrep, so
-semgrep's exit status is the job's.
+semgrep's exit status is the job's. It also parses with the Python 3.12
+grammar, the python3 of the semgrep image the job runs it in.
 """
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
@@ -175,3 +177,9 @@ def test_semgreps_exit_status_is_the_scripts(tmp_path: Path) -> None:
     )
     assert result.returncode == 7, result.stderr
     assert (tmp_path / "args").read_text(encoding="utf-8").splitlines()[0] == "scan"
+
+
+def test_the_script_parses_as_the_semgrep_images_python() -> None:
+    """The job runs this with the semgrep image's python3 3.12; 3.14-only syntax would stop it."""
+    script = REPO_ROOT / ".github" / "scripts" / "run_semgrep.py"
+    ast.parse(script.read_text(encoding="utf-8"), feature_version=(3, 12))

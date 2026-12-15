@@ -240,6 +240,7 @@ modules = [
     "test_check_version_pins.py",
     "test_ci_runtime_verifiers.py",
     "test_classify_changes.py",
+    "test_cli_container_live.py",
     "test_container_smoke_scripts.py",
     "test_default_images.py",
     "test_free_disk_space_action.py",
