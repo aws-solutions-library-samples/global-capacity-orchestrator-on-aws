@@ -1,8 +1,8 @@
-"""Render the shields.io endpoint JSON for the README's three coverage badges.
+"""Render the shields.io endpoint JSON for the README's two coverage badges.
 
 ``pages.yml`` publishes one coverage report per test stack and, next to each,
-the badge JSON the README's ``img.shields.io/endpoint`` badges read. The three
-numbers come from three different tools, so they are read here, in one place,
+the badge JSON the README's ``img.shields.io/endpoint`` badges read. The two
+numbers come from two different tools, so they are read here, in one place,
 and written in one schema:
 
 ``python-coverage-badge.json``
@@ -11,21 +11,14 @@ and written in one schema:
     statements and branches together because ``[tool.coverage.run]`` measures
     branches.
 
-``bash-coverage-badge.json``
-    from ``summary.json`` written by ``check_bash_coverage.py --report``
-    (shipped in the ``bash-coverage-report`` artifact): the statement coverage
-    after the checker's lexer corrections — the number the gate enforces, not
-    SimpleCov's raw line count. A summary recording a failed floor is refused
-    rather than badged.
-
 ``nodejs-coverage-badge.json``
     from the ``lcov.info`` Node's test runner writes (``--test-reporter=lcov``,
     shipped in the ``node-inference-streaming-proxy-coverage`` artifact): lines
     and branches together (``LH+BRH`` over ``LF+BRF``), the same combination
-    coverage.py reports, so the three badges measure alike.
+    coverage.py reports, so the two badges measure alike.
 
 Every badge is bright green at exactly 100% and red below it. That is the same
-floor the three test jobs enforce (``--cov-fail-under=100``, the shell checker,
+floor the two test jobs enforce (``--cov-fail-under=100`` and
 ``--test-coverage-lines=100`` and friends), so the badge never introduces a
 second threshold: green means the gate would pass on this measurement.
 
@@ -33,13 +26,12 @@ Usage::
 
     python3 .github/scripts/render_coverage_badges.py \\
         --python coverage-data/coverage.json \\
-        --bash bash-coverage-data/report/summary.json \\
         --node node-coverage-data/lcov.info \\
         --out site
 
 Exit codes::
 
-    0  the three badge files were written
+    0  the two badge files were written
     2  an input is missing, unreadable or not the document it should be
 """
 
@@ -55,7 +47,6 @@ FLOOR = 100.0
 BADGES: tuple[tuple[str, str, str], ...] = (
     # (command-line option, badge label, output file name)
     ("python", "python coverage", "python-coverage-badge.json"),
-    ("bash", "bash coverage", "bash-coverage-badge.json"),
     ("node", "node.js coverage", "nodejs-coverage-badge.json"),
 )
 
@@ -89,19 +80,6 @@ def python_percent(path: Path) -> float:
             f"{path} has no totals.percent_covered; is it coverage.py's coverage.json?"
         )
     return _number(totals["percent_covered"], f"{path}: totals.percent_covered")
-
-
-def bash_percent(path: Path) -> float:
-    """``percent`` from the shell checker's summary, refusing a failed floor."""
-    data = _read_json(path, "the shell coverage summary")
-    if data.get("ok") is not True:
-        raise BadgeError(
-            f"{path} records a run that did not pass the shell coverage floor "
-            f"(ok={data.get('ok')!r}); a badge is not rendered for it"
-        )
-    if "percent" not in data:
-        raise BadgeError(f"{path} has no percent; is it check_bash_coverage.py's summary.json?")
-    return _number(data["percent"], f"{path}: percent")
 
 
 def node_percent(path: Path) -> float:
@@ -144,18 +122,15 @@ def badge(label: str, percent: float) -> dict[str, object]:
     }
 
 
-READERS = {"python": python_percent, "bash": bash_percent, "node": node_percent}
+READERS = {"python": python_percent, "node": node_percent}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--python", type=Path, required=True, help="coverage.py's coverage.json")
-    parser.add_argument(
-        "--bash", type=Path, required=True, help="check_bash_coverage.py's summary.json"
-    )
     parser.add_argument("--node", type=Path, required=True, help="Node's lcov.info tracefile")
     parser.add_argument(
-        "--out", type=Path, required=True, help="directory the three badge files are written to"
+        "--out", type=Path, required=True, help="directory the two badge files are written to"
     )
     args = parser.parse_args(argv)
 

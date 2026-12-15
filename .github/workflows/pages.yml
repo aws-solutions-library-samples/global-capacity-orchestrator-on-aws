@@ -1,5 +1,5 @@
 # =============================================================================
-# pages.yml — Publish the wiki, the API consoles + the three coverage reports to GitHub Pages
+# pages.yml — Publish the wiki, the API consoles + the two coverage reports to GitHub Pages
 # =============================================================================
 #
 # Deploys ONE Pages artifact containing:
@@ -18,22 +18,17 @@
 #                          CDN: the site makes zero third-party requests)
 #   /python-coverage/    — coverage.py's HTML report (htmlcov/) from that run,
 #                          copied as-is (no pytest re-run, no regeneration)
-#   /bash-coverage/      — the statement-level shell report that
-#                          check_bash_coverage.py --report wrote in the same
-#                          run (the corrected view the gate enforces, not
-#                          SimpleCov's raw line count)
 #   /nodejs-coverage/    — the genhtml rendering of Node's lcov tracefile from
 #                          the "Inference Streaming Proxy" run for the same
 #                          commit (that suite lives in its own workflow)
 #   /coverage/           — a redirect to /python-coverage/, the report's old
 #                          address, so links published before the split keep
 #                          resolving
-#   /python-coverage-badge.json, /bash-coverage-badge.json,
-#   /nodejs-coverage-badge.json
+#   /python-coverage-badge.json, /nodejs-coverage-badge.json
 #                        — the shields.io endpoint documents the README's
-#                          three coverage badges read, rendered by
+#                          two coverage badges read, rendered by
 #                          .github/scripts/render_coverage_badges.py from the
-#                          three reports above and kept at the site ROOT so
+#                          two reports above and kept at the site ROOT so
 #                          the badges' percent-encoded shields URLs never
 #                          change
 # served at https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/.
@@ -60,14 +55,14 @@
 #
 # How it gets the reports:
 #   `workflow_run` fires when "Unit Tests" finishes on main. pages:build then
-#   downloads the `pytest-coverage` and `bash-coverage-report` artifacts from
-#   that run (via actions/download-artifact with run-id + github-token — the
-#   documented way to pull an artifact from another run), locates the
-#   "Inference Streaming Proxy" run for the same commit and downloads its
+#   downloads the `pytest-coverage` artifact from that run (via
+#   actions/download-artifact with run-id + github-token — the documented way
+#   to pull an artifact from another run), locates the "Inference Streaming
+#   Proxy" run for the same commit and downloads its
 #   `node-inference-streaming-proxy-coverage` artifact, builds the wiki from
-#   the same commit, renders the three badges, merges everything into one
-#   site tree, and uploads it; pages:deploy deploys it. Every report describes
-#   the one commit.
+#   the same commit, renders the two badges, merges everything into one site
+#   tree, and uploads it; pages:deploy deploys it. Every report describes the
+#   one commit.
 #
 # Note: workflow_run always uses the workflow definition from the default
 # branch, so edits here only take effect once merged to main (they can't be
@@ -198,21 +193,14 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: python-coverage-data
-      - name: Download the shell coverage artifact from the Unit Tests run
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: bash-coverage-report
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-          path: bash-coverage-data
       - name: Locate the Inference Streaming Proxy run for the same commit
         # The Node suite runs in its own workflow, triggered by the same push.
         # It takes a minute or two against Unit Tests' ten-plus, so it has
         # normally finished long before this job starts; the loop covers a
         # run that queued late. A missing or failed sibling run fails the
         # deploy on purpose — the site describes one commit, and publishing
-        # two reports with a stale third would say otherwise — and the
-        # previous deployment keeps serving.
+        # a fresh Python report next to a stale Node.js one would say
+        # otherwise — and the previous deployment keeps serving.
         id: node_run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -248,18 +236,16 @@ jobs:
           run-id: ${{ steps.node_run.outputs.run_id }}
           github-token: ${{ github.token }}
           path: node-coverage-data
-      - name: Merge the three reports into the site
+      - name: Merge the two reports into the site
         # Each report tree is moved unmodified: htmlcov/index.html becomes
-        # /python-coverage/index.html, the checker's report/index.html becomes
-        # /bash-coverage/index.html, and genhtml's coverage/index.html becomes
-        # /nodejs-coverage/index.html. `mv` fails loudly if a side is missing,
-        # which is the desired behavior. /coverage/ was the Python report's
-        # address before the reports were split by stack; a redirect stub
-        # keeps every link published under that address resolving.
+        # /python-coverage/index.html, and genhtml's coverage/index.html
+        # becomes /nodejs-coverage/index.html. `mv` fails loudly if a side is
+        # missing, which is the desired behavior. /coverage/ was the Python
+        # report's address before the reports were split by stack; a redirect
+        # stub keeps every link published under that address resolving.
         run: |
           set -euo pipefail
           mv python-coverage-data/htmlcov site/python-coverage
-          mv bash-coverage-data/report site/bash-coverage
           mv node-coverage-data/coverage site/nodejs-coverage
           mkdir site/coverage
           cat > site/coverage/index.html <<'HTML'
@@ -269,16 +255,14 @@ jobs:
           <link rel="canonical" href="../python-coverage/">
           <title>Moved to /python-coverage/</title></head>
           <body><p>The Python coverage report now lives at <a href="../python-coverage/">/python-coverage/</a>.
-          The shell and Node.js reports are at <a href="../bash-coverage/">/bash-coverage/</a> and
-          <a href="../nodejs-coverage/">/nodejs-coverage/</a>.</p></body></html>
+          The Node.js report is at <a href="../nodejs-coverage/">/nodejs-coverage/</a>.</p></body></html>
           HTML
       - name: Render the shields.io badge endpoint JSON
         # One badge per report, from the number each gate enforces: coverage.py's
-        # totals.percent_covered, the shell checker's summary.json (statements
-        # after its lexer corrections), and Node's lcov.info (lines and
-        # branches together). Bright green at exactly 100% — the floor every
-        # test job enforces — and red below it, so the badges never introduce
-        # a second threshold. The files stay at the SITE ROOT: the README
+        # totals.percent_covered and Node's lcov.info (lines and branches
+        # together). Bright green at exactly 100% — the floor both test jobs
+        # enforce — and red below it, so the badges never introduce a second
+        # threshold. The files stay at the SITE ROOT: the README
         # badges percent-encode those exact root URLs, so keeping them there
         # means the shields URLs — and their fork-migration rewrite rule —
         # never change.
@@ -286,7 +270,6 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/render_coverage_badges.py \
             --python python-coverage-data/coverage.json \
-            --bash site/bash-coverage/summary.json \
             --node node-coverage-data/lcov.info \
             --out site
       - name: Name the Pages artifact for this attempt
@@ -295,10 +278,10 @@ jobs:
       - name: Package the merged site as a Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:
-          # site/ holds the built wiki at the root, the three reports under
-          # python-coverage/, bash-coverage/ and nodejs-coverage/, the
-          # /coverage/ redirect, and the three badge JSONs at the root — the
-          # single deployment GitHub Pages serves.
+          # site/ holds the built wiki at the root, the two reports under
+          # python-coverage/ and nodejs-coverage/, the /coverage/ redirect,
+          # and the two badge JSONs at the root — the single deployment GitHub
+          # Pages serves.
           path: site
           # One artifact name per attempt. Artifacts outlive a re-run of this
           # job, and deploy-pages looks its artifact up by name across the

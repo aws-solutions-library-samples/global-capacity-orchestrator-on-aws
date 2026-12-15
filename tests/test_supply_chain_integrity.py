@@ -2119,102 +2119,21 @@ def test_setup_node_restores_the_npm_cache_only_where_the_job_installs_from_the_
     assert not problems, "\n".join(problems)
 
 
-def test_ruby_version_file_is_the_only_source_of_the_ci_ruby() -> None:
-    """One pin, read by the workflow — never a literal duplicated in YAML."""
-    literals: list[str] = []
-    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        for match in re.finditer(
-            r"ruby-version:\s*[\"']?([^\"'\n]+)[\"']?", workflow.read_text(encoding="utf-8")
-        ):
-            value = match.group(1).strip()
-            if value != ".ruby-version":
-                literals.append(f"{workflow.name}: {value}")
-    assert not literals, (
-        f"workflows must set ruby-version to '.ruby-version', not a literal: {literals}"
-    )
+def test_unit_bats_shell_runs_every_suite_in_one_job() -> None:
+    """The shell that stays shell keeps its BATS tests, all of them, in one job.
 
+    Running the directory rather than a list means a new ``tests/BATS/*.bats``
+    file is picked up with nothing else to edit, and the display name stays the
+    one the docs and the gate's ``needs`` name.
+    """
+    workflow = yaml.safe_load(_read(".github/workflows/unit-tests.yml"))
+    job = workflow["jobs"]["unit-bats-shell"]
+    assert job["name"] == "unit:bats:shell"
+    assert "strategy" not in job, "one job runs every suite; nothing shards them"
     step = _workflow_job_step(
-        ".github/workflows/unit-tests.yml", "unit-bats-shell-shard", "Set up Ruby"
+        ".github/workflows/unit-tests.yml", "unit-bats-shell", "Run the BATS suites"
     )
-    assert step["with"]["ruby-version"] == ".ruby-version"
-
-
-def test_gem_dependencies_are_exactly_pinned_and_locked() -> None:
-    """Gems get the same treatment as pip and npm: exact pins plus a lockfile."""
-    gemfile = _read("Gemfile")
-    declared = re.findall(r'^gem "([^"]+)", "([^"]+)"$', gemfile, re.MULTILINE)
-    assert declared, "Gemfile declares no exactly-pinned gems"
-    for name, version in declared:
-        assert re.fullmatch(r"\d+\.\d+\.\d+", version), (
-            f"gem {name} must be pinned to an exact version, found {version!r}"
-        )
-
-    lock = _read("Gemfile.lock")
-    assert "CHECKSUMS" in lock, (
-        "Gemfile.lock must carry the Bundler CHECKSUMS block so a republished "
-        "gem cannot change under us"
-    )
-    assert "BUNDLED WITH" in lock
-    for name, version in declared:
-        assert f"{name} ({version}) sha256=" in lock, f"no committed checksum for {name} {version}"
-
-    dependabot = yaml.safe_load(_read(".github/dependabot.yml"))
-    ecosystems = {entry["package-ecosystem"] for entry in dependabot["updates"]}
-    assert "bundler" in ecosystems, "Dependabot must watch the bundler ecosystem"
-
-
-def test_shell_coverage_gate_installs_the_committed_gem_lock() -> None:
-    """Each bats shard must install exactly Gemfile.lock; the aggregate enforces the floor."""
-    install = _workflow_job_step(
-        ".github/workflows/unit-tests.yml",
-        "unit-bats-shell-shard",
-        "Install the committed gem lock",
-    )["run"]
-    assert "bundle config set --local frozen true" in install, (
-        "without frozen, Bundler silently re-resolves instead of failing on drift"
-    )
-    assert "bundle install" in install
-
-    # Outside pull requests the suite runs once plain, as a contributor runs
-    # it, and once traced; a pull request runs the traced pass only
-    # (tests/test_split_bats.py pins which run gates which event). The traced
-    # run goes through tests/BATS/bashcov_wrapper.sh rather than
-    # `bashcov -- bats`, because bashcov's own SHELLOPTS propagation dragged
-    # bats's `nounset`/`errexit`/`pipefail` into scripts that never opted into
-    # them; the wrapper carries tracing through BASH_ENV instead, so both runs
-    # execute the same suite and both exit codes gate the job.
-    plain = _workflow_job_step(
-        ".github/workflows/unit-tests.yml", "unit-bats-shell-shard", "Run BATS suite"
-    )["run"]
-    assert 'bats "${SHARD_FILES[@]}"' in plain
-    assert "bashcov" not in plain, (
-        "the authoritative BATS run must not be instrumented; coverage is measured "
-        "by the separate traced run"
-    )
-
-    measure = _workflow_job_step(
-        ".github/workflows/unit-tests.yml", "unit-bats-shell-shard", "Measure shell coverage"
-    )["run"]
-    assert "bundle exec bashcov" in measure
-    assert 'tests/BATS/bashcov_wrapper.sh "${SHARD_FILES[@]}"' in measure, (
-        "the traced run must go through the wrapper (over the same suites as the "
-        "plain run), not `bashcov -- bats`, or instrumentation leaks into the "
-        "scripts under test"
-    )
-    assert "bashcov -- bats" not in measure
-    # Both runs read the one list the shard computed, so they cannot diverge.
-    assert "mapfile -t SHARD_FILES < shard-suites.txt" in plain
-    assert "mapfile -t SHARD_FILES < shard-suites.txt" in measure
-
-    gate = _workflow_job_step(
-        ".github/workflows/unit-tests.yml", "unit-bats-shell", "Enforce the shell coverage floor"
-    )["run"]
-    assert "check_bash_coverage.py shard-artifacts/" in gate, (
-        "the floor is enforced once, over every shard's resultset, by the aggregate job"
-    )
-    assert "--report coverage/report" in gate, (
-        "the statement-level report pages.yml publishes is written by the gate step"
-    )
+    assert step["run"].strip() == "bats tests/BATS/"
 
 
 def test_dependency_scanner_remains_directly_executable() -> None:

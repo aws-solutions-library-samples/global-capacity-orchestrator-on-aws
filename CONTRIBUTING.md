@@ -816,10 +816,11 @@ Every job uses `category:tool:test_name` display names (for example, `unit:pytes
 
 #### Published coverage reports and badges
 
-After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` and `bash-coverage-report` artifacts, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
-It publishes the three reports at `/python-coverage/` (coverage.py's `htmlcov/`), `/bash-coverage/` (the statement-level report `check_bash_coverage.py --report` writes) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
-keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json`, `bash-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
-The README's three shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
+After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` artifact, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
+It publishes the two reports at `/python-coverage/` (coverage.py's `htmlcov/`) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
+keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
+The README's two shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
+The shell scripts that remain keep BATS behavior tests, but their line coverage is not measured, so there is no shell report or badge.
 Pull requests cannot deploy Pages because the workflow requires a successful same-repository default-branch push.
 
 #### Running the pipeline locally
@@ -959,9 +960,9 @@ Two cases differ:
 
 The [project wiki](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/)
 is a small [Zensical](https://zensical.org/) site built from `wiki_source/*.md` and
-`zensical.toml`, published to GitHub Pages by `pages.yml` with the three
-coverage reports embedded at `/python-coverage/`, `/bash-coverage/` and
-`/nodejs-coverage/`. [`wiki_source/README.md`](wiki_source/README.md) describes every page
+`zensical.toml`, published to GitHub Pages by `pages.yml` with the two
+coverage reports embedded at `/python-coverage/` and `/nodejs-coverage/`.
+[`wiki_source/README.md`](wiki_source/README.md) describes every page
 and the full build and publish pipeline; this section is the working checklist.
 It is an orientation layer: pages **summarize and link** to the authoritative
 docs on GitHub — they must not restate reference detail (flags, config keys,
@@ -987,7 +988,7 @@ re-stages whenever a page, screenshot or spec sheet changes while the server
 runs. From the CLI container, forward the port yourself
 (`docker run -p 8000:8000 ... python scripts/build_wiki.py serve`); the `gco`
 shell function does not forward ports. The locally served coverage-report paths
-(`/python-coverage/`, `/bash-coverage/`, `/nodejs-coverage/`) 404 by design —
+(`/python-coverage/`, `/nodejs-coverage/`) 404 by design —
 the reports are merged in at deploy time, not built by Zensical.
 
 Before pushing wiki changes, also run the wiki's guard tests and markdownlint:
@@ -1192,7 +1193,7 @@ The GitHub Releases page is GCO's changelog — there is no separate `CHANGELOG.
 
 Dependency drift is tracked through three layers:
 
-1. **Dependabot (one weekly PR)** — GitHub Actions, Docker, the locked root npm tooling graph, the deployable inference-streaming Lambda graph, and the CI-only RubyGems graph, batched into a single grouped pull request every Monday.
+1. **Dependabot (two grouped PRs)** — GitHub Actions and the locked root npm tooling graph in one pull request every Monday, and the deployable inference-streaming Lambda graph and every Docker base image in one pull request on the 1st of each month, labeled `live-validation-required`.
    See `.github/dependabot.yml` and [`.github/CI.md`](.github/CI.md#dependabot).
    Python packages are intentionally excluded because `requirements-lock.txt` is managed through `pip-compile` and bumped intentionally.
 2. **`deps-scan` workflow (monthly issue)** — runs on the 1st of each month at 09:00 UTC.

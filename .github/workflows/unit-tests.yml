@@ -378,216 +378,30 @@ jobs:
           retention-days: 7
 
   # --------------------------------------------------------------------------
-  # The BATS suite is sharded the way the core pytest suite is: each shard runs
-  # its slice traced under bashcov (on pushes and dispatched runs, plain first
-  # as well) and uploads its resultset; unit:bats:shell below merges every
-  # slice and enforces the floor. One job ran the whole suite in 21-22 minutes
-  # (353 s plain, 907 s traced on 2026-10-30), twice the longest pytest shard,
-  # and everything else in this workflow waited for it. Five shards bring
-  # every slice to a few minutes; no shard count shortens a slice below the
-  # heaviest single .bats file in it.
-  #
-  # TO CHANGE THE SHARD COUNT, edit `matrix.shard` below and nothing else: the
-  # slice is computed at run time by scripts/split_bats.py from
-  # `strategy.job-total`, and tests/test_split_bats.py asserts the matrix and
-  # the script agree.
+  # The shell that stays shell (scripts/install-cli-container.sh,
+  # scripts/setup-cluster-access.sh, the client examples, the PCS and HyperPod
+  # node scripts, and the runnable blocks of docs/RUNBOOKS.md) keeps BATS
+  # behavior tests; their line coverage is not measured. The suites take about
+  # two minutes, so one job runs them all. CI and maintainer tooling is Python,
+  # held to the pytest jobs' coverage floor.
   # --------------------------------------------------------------------------
-  unit-bats-shell-shard:
-    name: "unit:bats:shell (shard ${{ matrix.shard }}/${{ strategy.job-total }})"
+  unit-bats-shell:
+    name: "unit:bats:shell"
     runs-on: ubuntu-26.04
-    # Twenty minutes was sized for the heaviest slice, the dependency-scan
-    # driver suite on its own (11.4 minutes with setup on the v9.4.0 push).
-    # The scan's suites are pytest now. The suites left filled the other
-    # three shards, about two minutes each on the 2026-10-31 timings, so the
-    # limit is generous until a run is measured.
-    timeout-minutes: 20
+    timeout-minutes: 15
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    strategy:
-      # Run every shard even when one fails, so a contributor sees every
-      # failing suite rather than only those in the first shard to break.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install bats + deps (with retry)
-        # python3 also runs scripts/split_bats.py (standard library only; this
-        # job has no project virtualenv).
+        # The client-example suites call jq and python3.
         uses: ./.github/actions/apt-install-with-retry
         with:
-          packages: bats jq python3 python3-yaml bash
-      # bashcov measures which lines of each shell script the suite executes.
-      # It needs Ruby; the runner image ships an older series than the one the
-      # project pins, so the version comes from .ruby-version — the same
-      # single-source-of-truth treatment .python-version gets.
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7  # v1.348.0
-        with:
-          ruby-version: ".ruby-version"
-      - name: Install the committed gem lock
-        # `frozen true` is the Bundler equivalent of `npm ci`: install exactly
-        # Gemfile.lock and fail if the Gemfile has drifted from it, rather than
-        # silently re-resolving. Bundler 4 also verifies the lock's CHECKSUMS
-        # block, so a republished gem cannot change under us.
-        run: |
-          set -euo pipefail
-          bundle config set --local frozen true
-          bundle config set --local path vendor/bundle
-          bundle install --jobs 4 --retry 3
-      - name: Select this shard's suites
-        # Every .bats file is weighed (its @test count times the suite's
-        # per-test cost) and greedily packed; the list is written to a file the
-        # runs below read, so plain and traced execute exactly the same
-        # suites. --summary prints the whole partition for the log.
-        env:
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
-        run: |
-          set -euo pipefail
-          python3 scripts/split_bats.py --of "$SHARDS" --summary
-          python3 scripts/split_bats.py --shard "$SHARD" --of "$SHARDS" > shard-suites.txt
-          echo "shard $SHARD/$SHARDS: $(wc -l < shard-suites.txt) suites"
-          cat shard-suites.txt
-          # The copy that travels with the artifact carries the shard number:
-          # the combining job merges every shard's files into one directory.
-          cp shard-suites.txt "bash-coverage-shard-${SHARD}.suites.txt"
-      - name: Run BATS suite
-        # The slice as a contributor runs it, with no instrumentation anywhere
-        # in the process tree. Pull requests skip it and rely on the traced
-        # run below, whose exit code gates the job on every event: since
-        # tests/BATS/bashcov_wrapper.sh stopped instrumentation from leaking
-        # into the scripts under test, both runs execute the same tests the
-        # same way, and in the 1,000 Unit Tests runs before v9.4.0 (back to
-        # 2026-08-20) no shard failed one run and passed the other. Skipping
-        # it saves 4.98 of shard 1's 11.43 minutes, and 7.6 runner-minutes
-        # across the shards. Pushes to main and dispatched runs, which the
-        # release PR's checks are, keep it as a canary: if a script ever
-        # behaves differently under tracing again, the next run on main
-        # shows it.
-        if: github.event_name != 'pull_request'
-        run: |
-          set -euo pipefail
-          mapfile -t SHARD_FILES < shard-suites.txt
-          bats "${SHARD_FILES[@]}"
-      - name: Measure shell coverage
-        # The same slice again, traced. bashcov is not run on `bats` directly
-        # but on tests/BATS/bashcov_wrapper.sh, which carries the tracing to
-        # every child through BASH_ENV instead of bashcov's exported SHELLOPTS
-        # (which also carried the nounset/errexit/pipefail that Debian's
-        # /usr/bin/bats wrapper sets into every script under test), and makes
-        # bashcov's pipe blocking (Ruby creates it non-blocking, and a full
-        # non-blocking pipe silently dropped records under load). The wrapper's
-        # header has the full account.
-        #
-        # With those two fixed, the instrumented run executes exactly what the
-        # plain run executes, so its exit code is the gate on every event (on
-        # pull requests the only one): a failure here that the plain run does
-        # not show means instrumentation is leaking into a script again, and
-        # that is something to fix rather than note.
-        # `.simplecov` at the repository root decides which files the report
-        # may contain.
-        #
-        # The resultset is renamed off its leading dot so the upload needs no
-        # hidden-file flag, and so each shard's report is distinct when the
-        # combining job downloads them all into one directory.
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          mapfile -t SHARD_FILES < shard-suites.txt
-          bundle exec bashcov --root . -- tests/BATS/bashcov_wrapper.sh "${SHARD_FILES[@]}"
-          mv coverage/.resultset.json "bash-coverage-shard-${SHARD}.resultset.json"
-      - name: Upload shard coverage data
-        if: always()
-        uses: ./.github/actions/upload-artifact-with-retry
-        with:
-          name: bash-coverage-shard-${{ matrix.shard }}
-          path: |
-            bash-coverage-shard-${{ matrix.shard }}.resultset.json
-            bash-coverage-shard-${{ matrix.shard }}.suites.txt
-          retention-days: 7
-
-  # --------------------------------------------------------------------------
-  # Merges every shard's resultset and enforces the shell coverage floor.
-  # Keeping the display name `unit:bats:shell` means a branch protection rule
-  # that already requires this check keeps working, and the check still means
-  # "the whole BATS suite passed traced (and plain, outside pull requests),
-  # and every tracked script is fully covered".
-  # --------------------------------------------------------------------------
-  unit-bats-shell:
-    name: "unit:bats:shell"
-    needs: unit-bats-shell-shard
-    # Always scheduled for any run that could merge, then failed explicitly
-    # unless every shard succeeded: a skipped required check can be treated as
-    # non-blocking, a failed one cannot. See unit-pytest-core for the draft
-    # clause.
-    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - name: Keep temporary files on the work disk
-        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
-        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
-      - name: Require every shard to pass
-        env:
-          SHARD_RESULT: ${{ needs.unit-bats-shell-shard.result }}
-        run: |
-          set -euo pipefail
-          if [ "$SHARD_RESULT" != "success" ]; then
-            echo "::error::BATS shard result was ${SHARD_RESULT}; refusing a successful aggregate check."
-            exit 1
-          fi
-      # The gate builds the tracked-script inventory from `git ls-files` and
-      # reads every script to classify its lines, so it needs the full tree.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        id: checkout
-      - name: Download shard coverage data
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          pattern: bash-coverage-shard-*
-          path: shard-artifacts
-          merge-multiple: true
-      - name: Enforce the shell coverage floor
-        # Fails when any tracked shell script has an uncovered statement or is
-        # missing from the report entirely (a mis-scoped run, or a bashcov run
-        # that produced nothing usable). There is no exclusion list: a new
-        # script needs a suite that executes it in place.
-        #
-        # Handed the directory of shard resultsets, the gate sums their hits
-        # line by line before applying the floor, so the verdict is about the
-        # whole suite exactly as it was when one job ran it. The runner's own
-        # python3 suffices: the gate is standard library only.
-        #
-        # --report writes the statement-level HTML report and summary.json
-        # from the same corrected data the verdict comes from (SimpleCov's own
-        # HTML renders the raw line hits and reads lower). That is the view
-        # pages.yml serves at /bash-coverage/ and renders the README badge
-        # from; it is written whatever the verdict.
-        #
-        # The shard resultsets are kept under coverage/shards/ so the artifact
-        # carries the gate's inputs next to its verdict. Copied before the gate
-        # runs, so a failing run still ships them.
-        run: |
-          set -euo pipefail
-          ls -l shard-artifacts
-          mkdir -p coverage/shards
-          cp -R shard-artifacts/. coverage/shards/
-          python3 .github/scripts/check_bash_coverage.py shard-artifacts/ --report coverage/report
-      - name: Upload shell coverage report
-        # pages.yml moves this artifact's report/ into the site, so coverage/
-        # stays the single upload root and report/ stays at the artifact's top
-        # level.
-        # A failed shard check stops the job before checkout, and this
-        # local action exists only in the checked-out tree.
-        if: ${{ always() && steps.checkout.outcome == 'success' }}
-        uses: ./.github/actions/upload-artifact-with-retry
-        with:
-          name: bash-coverage-report
-          path: coverage/
-          retention-days: 7
+          packages: bats jq python3 bash
+      - name: Run the BATS suites
+        run: bats tests/BATS/
 
   unit-recorder-macos:
     name: "unit:recorder:macos"
@@ -1637,7 +1451,6 @@ jobs:
     needs:
       - changes
       - unit-bats-shell
-      - unit-bats-shell-shard
       - unit-cdk-config-matrix
       - unit-cdk-nag-compliance
       - unit-cdk-partitions

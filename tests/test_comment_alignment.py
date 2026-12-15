@@ -54,7 +54,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 HASH_SUFFIXES = {".toml", ".yaml", ".yml", ".sh", ".bash", ".bats", ".zsh", ".txt", ".cfg", ".ini"}
 HASH_NAMES = {
     "Dockerfile",
-    "Gemfile",
     "CODEOWNERS",
     "Makefile",
     ".gitignore",
@@ -63,7 +62,6 @@ HASH_NAMES = {
     ".semgrepignore",
     ".pip-audit-ignore",
     ".npm-audit-ignore",
-    ".simplecov",
 }
 SLASH_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".mts"}
 # Generated (never hand-edited) or comment-free files.

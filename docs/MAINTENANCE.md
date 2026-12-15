@@ -560,10 +560,9 @@ The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 
 
 Python dependencies are intentionally not tracked by [Dependabot](https://docs.github.com/en/code-security/dependabot) — they are
 pinned through `requirements-lock.txt` with `pip-compile` and reviewed
-deliberately. GitHub Actions, Docker base images, both repository-owned npm
-graphs, and the CI-only RubyGems graph *are* tracked by Dependabot, batched
-into one pull request a week; see [Dependabot](../.github/CI.md#dependabot) for
-the split.
+deliberately. GitHub Actions, Docker base images and both repository-owned
+npm graphs *are* tracked by Dependabot, batched into a weekly and a monthly
+pull request; see [Dependabot](../.github/CI.md#dependabot) for the split.
 
 ## Refreshing the Bedrock default model
 
@@ -799,15 +798,6 @@ resolved lockfile, so a clean checkout installs the same graph CI ran.
   `LAMBDA_NODEJS_RUNTIME` in `gco/stacks/constants.py`.
   A new Node.js major moves all of them together, once `aws-cdk-lib` has the matching `Runtime.NODEJS_<major>_X` and the `jsii` it requires lists that major in its `@jsii/check-node` release table (on an unlisted major every Python synth prints "This software has not been tested with node v...").
   Node.js held on 24 in the 2026-11 bump because aws-cdk-lib 2.275.0 had no `NODEJS_26_X`, and moved to 26 on 2026-11-30 with aws-cdk-lib 2.278.0, which requires jsii 1.143.0, the first jsii that lists Node.js 26.
-- CI-only Ruby tooling — exact `gem` pins in `Gemfile` (`bashcov`, which
-  measures shell coverage for `unit:bats:shell`, and `bundler-audit`) with the
-  resolved graph in `Gemfile.lock`, including the Bundler `CHECKSUMS` block so a
-  republished gem cannot change under us. The interpreter series is pinned in
-  `.ruby-version`, mirroring `.python-version`. Nothing shipped depends on Ruby,
-  but a CI-only dependency is still a dependency: Dependabot watches the
-  `bundler` ecosystem, `security:bundler-audit:deps` audits the graph against
-  the Ruby advisory database, and `tests/test_supply_chain_integrity.py`
-  asserts the pins stay exact.
 - Versions that live outside `pyproject.toml` — workflow `*_VERSION` env pins,
   Dockerfile `ARG`s, `lambda/helm-installer/charts.yaml`,
   `gco/stacks/constants.py`, the default container images in
@@ -888,16 +878,16 @@ for acting on a monthly drift report.
 
 | Layer | What runs | Cadence |
 |-------|-----------|---------|
-| `security.yml` | bandit, pip-audit, npm audit (every owned graph), bundler-audit, Trivy (filesystem + per-image), semgrep, checkov, KICS, trufflehog, gitleaks, [CodeQL](https://codeql.github.com/docs/) (Python + JavaScript) | Every push + PR |
+| `security.yml` | bandit, pip-audit, npm audit (every owned graph), Trivy (filesystem + per-image), semgrep, checkov, KICS, trufflehog, gitleaks, [CodeQL](https://codeql.github.com/docs/) (Python + JavaScript) | Every push + PR |
 | `cve-scan.yml` | Trivy re-run against fresh CVE databases (source tree and every image), with a rolling issue while it fails | Weekly (Mon 09:00 UTC) |
 | `deps-scan.yml` | Version drift across every pinned surface | Monthly |
 
 When a scanner flags a CVE with no upstream fix yet, suppress it with an
 expiring entry — see [Renewing CVE suppressions](#renewing-cve-suppressions).
 
-**Automated updates.** Dependabot is scoped to **GitHub Actions, Docker, both
-repository-owned npm graphs, and the CI-only RubyGems graph**
-(`.github/dependabot.yml`) in two grouped pull requests: a weekly `ci-tooling`
+**Automated updates.** Dependabot is scoped to **GitHub Actions, Docker, and
+both repository-owned npm graphs** (`.github/dependabot.yml`) in two grouped
+pull requests: a weekly `ci-tooling`
 batch that merges on green, and a monthly `runtime` batch (the streaming
 Lambda's npm graph and the Docker base images) labeled
 `live-validation-required`, which goes out with the monthly dependency PR and
@@ -936,25 +926,17 @@ The dedicated `unit:node:inference-streaming-proxy` job separately
 requires **exact 100%** lines, functions, and branches over
 `lambda/inference-streaming-proxy/index.mjs` from Node.js 26's built-in V8
 coverage (V8 reports no statement metric, so none is claimed). After each
-`main` run, `pages.yml` publishes the three HTML reports to GitHub Pages at
-`/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`, with the
-README's three coverage badges rendered from the same runs.
+`main` run, `pages.yml` publishes the two HTML reports to GitHub Pages at
+`/python-coverage/` and `/nodejs-coverage/`, with the README's two coverage
+badges rendered from the same runs.
 
-Shell scripts get the same treatment from `unit:bats:shell`, which runs the
-BATS suite under `bashcov` and then applies
-`.github/scripts/check_bash_coverage.py`: every tracked `*.sh` file outside
-`tests/` must be at 100%, measured in statements (the checker corrects the
-lexer for the lines Bash never traces and for statements that span lines). The
-climb was staged through a shrink-only `[tool.bash-coverage] ratchet` list in
-`pyproject.toml`, the same contract the Python side followed; it emptied and
-was deleted, the checker reads no exclusion list, and the policy tests in
-`tests/test_check_bash_coverage.py` keep the section from returning. A new
-script ships with a suite that executes it — in place, not a copy under
-`$BATS_TEST_TMPDIR`, which BATS deletes before the report is rendered. See
-[shell coverage gate](../.github/CI.md#shell-coverage-gate) for how the
-measurement works and how to run it locally. A script missing from the report
-entirely fails the gate rather than passing it, so a mis-scoped run cannot read
-as success.
+The shell that stays shell (`scripts/install-cli-container.sh`,
+`scripts/setup-cluster-access.sh`, the client examples under
+`docs/client-examples/`, the PCS and HyperPod node scripts under
+`gco/stacks/assets/`, and the runnable blocks of `docs/RUNBOOKS.md`) keeps its
+BATS behavior tests, which `unit:bats:shell` runs; its line coverage is not
+measured, so there is no shell floor. CI and maintainer tooling is written in
+Python, where the floor above applies.
 
 An exact floor leaves no headroom, which is the point: any new uncovered line
 or branch fails CI on the pull request that introduced it. Ship new code with
