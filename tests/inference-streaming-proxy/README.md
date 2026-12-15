@@ -44,7 +44,7 @@ Use the Node version in [`.nvmrc`](../../.nvmrc) and the exact npm version in
 the Lambda package's `packageManager` field.
 
 ```bash
-bash .github/scripts/use-pinned-npm.sh \
+python3 .github/scripts/use_pinned_npm.py \
   lambda/inference-streaming-proxy/package.json
 npm ci --prefix lambda/inference-streaming-proxy \
   --ignore-scripts --no-audit --no-fund

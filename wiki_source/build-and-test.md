@@ -21,9 +21,8 @@ draft (draft PRs skip every job until marked ready for review):
   autopilot boot probes, and MCP server tests.
 - **Floci Tests** — an emulated-AWS layer: production code issuing real SDK
   requests against a local emulator, with zero AWS credentials in CI.
-- **Security** — bandit, pip-audit, npm audit, bundler-audit, Trivy
-  (filesystem and per-image), trufflehog, gitleaks, semgrep, checkov, KICS,
-  and CodeQL.
+- **Security** — bandit, pip-audit, npm audit, Trivy (filesystem and
+  per-image), trufflehog, gitleaks, semgrep, checkov, KICS, and CodeQL.
 - **Linting** — actionlint, hadolint, markdownlint, mypy (strict), ruff,
   shellcheck, and yamllint. The strict Zensical build of this wiki runs here
   too.
@@ -44,16 +43,16 @@ report applies the floor. Coverage is measured from the repository root, so
 every authored Python file counts: application packages, Lambda handlers, the
 CDK entry point and repository tooling alike. Nothing is excluded except the
 test-suite itself, package markers, generated trees and the byte-identical
-shared Lambda copies, and a test guards that list. The shell scripts and the
-Node.js streaming Lambda are held to the same exact floor by their own suites
-(BATS under `bashcov`, and Node's built-in test runner), and the three HTML
-reports published from every `main` run are embedded in this site:
+shared Lambda copies, and a test guards that list. The Node.js streaming
+Lambda is held to the same exact floor by Node's built-in test runner. The
+shell scripts that remain keep BATS behavior tests; their line coverage is not
+measured. The two HTML reports published from every `main` run are embedded in
+this site:
 
 **[Python](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/python-coverage/) ·
-[Bash](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/bash-coverage/) ·
 [Node.js](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/nodejs-coverage/)**
 
-The README's three coverage badges read JSON endpoints generated from the same
+The README's two coverage badges read JSON endpoints generated from the same
 runs, so for each stack the badge, the report, and the gate can never tell
 three different stories.
 

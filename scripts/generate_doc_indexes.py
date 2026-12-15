@@ -13,8 +13,8 @@ code it describes:
     them is hand-written.
 ``bats-index``
     The per-file ``@test`` counts in ``tests/BATS/README.md``'s "What's
-    Tested" table and the total under it, counted the way
-    ``scripts/split_bats.py`` (and ``bats --count``) count.
+    Tested" table and the total under it, counted the way ``bats --count``
+    counts.
 ``mcp-counts``
     The MCP tool counts the docs quote: the default registration and the
     all-flags ceiling in README.md, QUICKSTART.md, gco_mcp/README.md and
@@ -61,10 +61,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from scripts.split_bats import TEST_LINE  # noqa: E402
 
 SCRIPT = "scripts/generate_doc_indexes.py"
 
@@ -331,6 +327,10 @@ def tests_index(root: Path) -> list[Rendered]:
 
 BATS_DIR = "tests/BATS"
 BATS_README = "tests/BATS/README.md"
+
+#: One ``@test`` per line that starts with the keyword, which is how bats-core
+#: itself counts (``bats --count``): a test is always declared at column one.
+TEST_LINE = re.compile(r"^@test\s", re.MULTILINE)
 
 #: A "What's Tested" row: the file, the script under test, the count, and what
 #: it covers. Only the count is generated.

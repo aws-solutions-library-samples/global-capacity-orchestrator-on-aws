@@ -64,7 +64,7 @@ permissions:
 # with two different engines. Workflow-level env inherits into every job, so
 # run-blocks interpolate ${CALICO_VERSION} directly and `with:` blocks use
 # ${{ env.KIND_VERSION }}. Tracked for drift by the "CI tooling" section of
-# dependency-scan.sh; single-job pins (METRICS_SERVER_*, KUBECONFORM_*) stay
+# dependency_scan.py; single-job pins (METRICS_SERVER_*, KUBECONFORM_*) stay
 # scoped to their one job on purpose.
 env:
   KIND_VERSION: "v0.33.0"
@@ -155,8 +155,7 @@ jobs:
         # installer Lambda ships and a bump edits one file only.
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         # The pin (version + checksum) was derived from the installer
@@ -195,7 +194,7 @@ jobs:
       # Scoped to this job: kubeconform is a lint-time-only tool, used
       # exclusively by the schema-validation step below, so it's installed
       # and pinned here rather than globally. Tracked for drift by the
-      # "CI tooling" section of dependency-scan.sh, the same way
+      # "CI tooling" section of dependency_scan.py, the same way
       # HELM_VERSION and the install-trivy action default are.
       KUBECONFORM_VERSION: "v0.8.0"
       KUBECONFORM_SHA256: "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
@@ -460,7 +459,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -501,7 +500,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -560,7 +559,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -573,9 +572,9 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the autopilot session to the credential boundary
-        run: bash .github/scripts/autopilot_claude_code_boot_probe.sh
+        run: python3 .github/scripts/autopilot_boot_probe.py --engine claude-code
       - name: Upload session evidence
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -622,7 +621,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -635,9 +634,9 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the codex autopilot session to the credential boundary
-        run: bash .github/scripts/autopilot_codex_boot_probe.sh
+        run: python3 .github/scripts/autopilot_boot_probe.py --engine codex
       - name: Upload session evidence
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -687,7 +686,7 @@ jobs:
           # SEGMENT_DOWNLOAD_TIMEOUT_MINS above).
           package-manager-cache: false
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -700,9 +699,9 @@ jobs:
         run: pip install -c requirements-lock.txt -e ".[mcp]"
       - name: Install uv (uvx launches the PyPI companion MCP servers)
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
-        run: bash .github/scripts/use-pinned-uv.sh
+        run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the opencode autopilot session to the credential boundary
-        run: bash .github/scripts/autopilot_opencode_boot_probe.sh
+        run: python3 .github/scripts/autopilot_boot_probe.py --engine opencode
       - name: Upload session evidence
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -771,7 +770,7 @@ jobs:
         # shell-less container, 10s stability, and graceful SIGTERM exit 0.
         # OpenCost/S3 round-trips stay deployed-environment concerns.
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image cost-monitor:ci --name cost-monitor-fn --host-port 18080 \
             --env "COST_REPORT_BUCKET=gco-ci-fn-bucket" \
             --env "AWS_REGION=us-east-1" \
@@ -877,7 +876,7 @@ jobs:
             assert p.namespace == 'GCO/HealthMonitor', p.namespace;
             assert p.cluster_name == 'ci-cluster'
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image health-monitor:ci --name health-monitor-fn --host-port 18080 \
             --kubeconfig "${RUNNER_TEMP}/kubeconfig" \
             --probe "/healthz=200" \
@@ -966,7 +965,7 @@ jobs:
         # GCO_DEV_MODE), the manifest's preStop ["python","-c",...] exec
         # shape, and graceful SIGTERM exit 0 (queue-worker drain included).
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image manifest-processor:ci --name manifest-processor-fn --host-port 18080 \
             --kubeconfig "${RUNNER_TEMP}/kubeconfig" \
             --probe "/healthz=200" \
@@ -1043,7 +1042,7 @@ jobs:
         # errors are caught, not fatal), and SIGTERM exits 0 within the
         # reconcile interval via the PID-1 signal handler in main().
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image inference-monitor:ci --name inference-monitor-fn --host-port 19090 \
             --container-port 9090 --wait-path /metrics \
             --kubeconfig "${RUNNER_TEMP}/kubeconfig" \
@@ -1115,7 +1114,7 @@ jobs:
         # manifest's preStop ["python","-c",...] exec shape, and graceful
         # SIGTERM exit 0 (uvicorn's 900s drain applies only to open streams).
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image inference-proxy:ci --name inference-proxy-fn --host-port 18080 \
             --probe "/healthz=200" \
             --probe "/readyz=200" \
@@ -1430,7 +1429,7 @@ jobs:
         # proving the runtime bootstrap, the handler's full import graph,
         # the CMD wiring, and event decode inside the deployable artifact.
         run: >-
-          bash .github/scripts/rie_smoke_test.sh
+          python3 .github/scripts/rie_smoke_test.py
           --image helm-installer:ci
           --name helm-installer-rie
           --host-port 19000
@@ -1508,7 +1507,7 @@ jobs:
         # unsupported RequestType raises at dispatch — deterministically,
         # before the handler's first AWS SDK call.
         run: >-
-          bash .github/scripts/rie_smoke_test.sh
+          python3 .github/scripts/rie_smoke_test.py
           --image tls-certificate-manager:ci
           --name tls-certificate-manager-rie
           --host-port 19001
@@ -1903,7 +1902,7 @@ jobs:
         # The one script every kind job shares downloads the pinned manifest
         # (CALICO_VERSION / CALICO_SHA256 in this workflow's env), checks it,
         # applies it, waits with retries and prints diagnostics on failure.
-        run: bash .github/scripts/install-calico.sh
+        run: python3 .github/scripts/install_calico.py
       - name: Install Metrics Server for HPA reconciliation
         # Production uses the EKS managed metrics-server add-on. kind needs the
         # upstream component plus insecure kubelet TLS because its node serving
@@ -4125,8 +4124,7 @@ jobs:
         # charts-valid job for the full rationale).
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         run: |
@@ -4233,7 +4231,7 @@ jobs:
         # The one script every kind job shares downloads the pinned manifest
         # (CALICO_VERSION / CALICO_SHA256 in this workflow's env), checks it,
         # applies it, waits with retries and prints diagnostics on failure.
-        run: bash .github/scripts/install-calico.sh
+        run: python3 .github/scripts/install_calico.py
       - name: Set up Buildx (enables shared GHA layer cache)
         uses: ./.github/actions/setup-buildx-with-retry
       - name: Build cost-monitor image
@@ -5332,8 +5330,7 @@ jobs:
         # charts-valid job for the full rationale).
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         run: |
@@ -5438,7 +5435,7 @@ jobs:
         # The one script every kind job shares downloads the pinned manifest
         # (CALICO_VERSION / CALICO_SHA256 in this workflow's env), checks it,
         # applies it, waits with retries and prints diagnostics on failure.
-        run: bash .github/scripts/install-calico.sh
+        run: python3 .github/scripts/install_calico.py
       - name: Apply platform namespaces + RBAC
         # 01-serviceaccounts / 02-rbac carry {{...ROLE_ARN}} IRSA annotation
         # tokens; annotations are opaque strings to the apiserver, so the
@@ -6753,8 +6750,7 @@ jobs:
       - name: Derive the Helm pin from the production installer Dockerfile
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         run: |
@@ -7568,7 +7564,7 @@ jobs:
   # and proves that the CLI in the container finds a daemon through it and that
   # a `docker build` there lands in the runtime's own image store, where CDK
   # pushes deployment images from. Logic lives in
-  # .github/scripts/cli_container_live.sh so it can be run locally too.
+  # .github/scripts/cli_container_live.py so it can be run locally too.
   # --------------------------------------------------------------------------
 
   integration-cli-container-docker:
@@ -7593,7 +7589,7 @@ jobs:
       - name: Live-prove the generated gco function against Docker
         # Runner user is in the docker group, so the emitted `docker run`
         # (no sudo) works as-is.
-        run: .github/scripts/cli_container_live.sh docker --expect-socket /var/run/docker.sock
+        run: python3 .github/scripts/cli_container_live.py docker --expect-socket /var/run/docker.sock
 
   integration-cli-container-docker-custom-socket:
     name: "integration:cli-container:docker-custom-socket"
@@ -7632,7 +7628,7 @@ jobs:
             exit 1
           fi
           [ ! -e /var/run/docker.sock ]
-          .github/scripts/cli_container_live.sh docker --expect-socket /run/gco-docker/docker.sock
+          python3 .github/scripts/cli_container_live.py docker --expect-socket /run/gco-docker/docker.sock
 
   integration-cli-container-podman:
     name: "integration:cli-container:podman"
@@ -7661,10 +7657,10 @@ jobs:
           # container runtime does not need a systemd session.
           sudo loginctl enable-linger "$(id -un)" 2>/dev/null || true
           mkdir -p "$HOME/.config/containers"
-          # The default configuration, written by .github/scripts/podman_ci_config.sh
+          # The default configuration, written by .github/scripts/podman_ci_config.py
           # so the live step can rewrite it for the fallback attempt using the
           # same code path. See that script for why two configurations exist.
-          .github/scripts/podman_ci_config.sh crun
+          python3 .github/scripts/podman_ci_config.py crun
       - name: Live-prove the generated gco function against Podman
         run: |
           set -euo pipefail
@@ -7705,15 +7701,15 @@ jobs:
           # Two OCI runtime configurations are viable here and each fails in a
           # way the other survives, so try both rather than depending on which
           # podman/crun pairing the runner image shipped. See
-          # .github/scripts/podman_ci_config.sh for both failure modes.
+          # .github/scripts/podman_ci_config.py for both failure modes.
           #
           # This is a genuine alternative configuration, not a blind retry: the
           # crun failure is deterministic inside a given runner, so re-running
           # the same setup could never clear it.
           for runtime in crun runc; do
             echo "::group::podman cli-container attempt with ${runtime}"
-            .github/scripts/podman_ci_config.sh "${runtime}"
-            if .github/scripts/cli_container_live.sh podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
+            python3 .github/scripts/podman_ci_config.py "${runtime}"
+            if python3 .github/scripts/cli_container_live.py podman --expect-socket "$XDG_RUNTIME_DIR/podman/podman.sock"; then
               echo "::endgroup::"
               echo "cli-container succeeded with the ${runtime} configuration"
               exit 0
@@ -7817,7 +7813,7 @@ jobs:
         # Linux finch talks to a root-owned daemon, so the whole script runs as
         # root. install-cli-container.sh emits a plain `finch run` (no sudo); running
         # the generated function as root is what makes it work on Linux.
-        run: sudo --preserve-env=PATH .github/scripts/cli_container_live.sh finch --expect-socket /run/finch.sock
+        run: sudo --preserve-env=PATH python3 .github/scripts/cli_container_live.py finch --expect-socket /run/finch.sock
 
   integration-cli-container-none:
     name: "integration:cli-container:none"
@@ -7836,7 +7832,7 @@ jobs:
         # Docker is preinstalled on the runner, so the script masks all three
         # runtimes with stubs that fail `<rt> info` to exercise the refusal
         # path deterministically.
-        run: .github/scripts/cli_container_live.sh --no-runtime
+        run: python3 .github/scripts/cli_container_live.py --no-runtime
 
   # --------------------------------------------------------------------------
   # gate:integration-tests — the one required status check this workflow reports.

@@ -16,7 +16,6 @@
 #   - security:bandit:sast               — bandit on every authored Python file
 #                                          (repo root) + demo GIF and SVG asset
 #                                          content validation
-#   - security:bundler-audit:deps        — bundler-audit on Gemfile.lock
 #   - security:checkov:iac               — checkov against the whole repo
 #   - security:codeql:javascript-code-analysis
 #                                        — CodeQL security-and-quality pack on JavaScript
@@ -242,40 +241,6 @@ jobs:
           path: pip-audit-report.json
           retention-days: 30
 
-  security-bundler-audit-deps:
-    name: "security:bundler-audit:deps"
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    steps:
-      - name: Keep temporary files on the work disk
-        # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
-        run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # The RubyGems half of the dependency graph: bashcov + bundler-audit
-      # itself, pinned in Gemfile and resolved in Gemfile.lock. Ruby is CI-only
-      # (bashcov measures shell coverage in unit:bats:shell), but a CI-only
-      # dependency is still a dependency, so its graph is audited on the same
-      # schedule as requirements-lock.txt and the npm lockfiles.
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7  # v1.348.0
-        with:
-          ruby-version: ".ruby-version"
-      - name: Install the committed gem lock
-        run: |
-          set -euo pipefail
-          bundle config set --local frozen true
-          bundle config set --local path vendor/bundle
-          bundle install --jobs 4 --retry 3
-      - name: Run bundler-audit
-        # `update` refreshes the local copy of the Ruby advisory database before
-        # checking, so the job is not scanning against whatever was vendored in
-        # the pinned gem. Both commands fail the job on error.
-        run: |
-          set -euo pipefail
-          bundle exec bundler-audit update
-          bundle exec bundler-audit check --verbose
-
   security-npm-audit:
     name: "security:npm-audit:all-packages"
     runs-on: ubuntu-26.04
@@ -294,18 +259,12 @@ jobs:
             package-lock.json
             lambda/inference-streaming-proxy/package-lock.json
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - name: Verify every npm graph is locked and Dependabot-managed
-        shell: bash
-        run: |
-          set -euo pipefail
-          # shellcheck source=.github/scripts/lib_dependency_scan.sh
-          source .github/scripts/lib_dependency_scan.sh
-          problems="$(check_npm_package_management . .github/dependabot.yml)"
-          if [ -n "$problems" ]; then
-            printf '%s\n' "$problems" >&2
-            exit 1
-          fi
+        # Prints one package.json|problem line per graph that is not locked
+        # and managed, and exits 1 when there is any. The runner's python3 is
+        # enough: the check reads files with the standard library only.
+        run: python3 .github/scripts/lib_dependency_scan.py npm-package-management . .github/dependabot.yml
       - name: Install and audit every locked npm graph
         shell: bash
         env:
@@ -313,8 +272,6 @@ jobs:
           AUDIT_RETRY_DELAY: "15"
         run: |
           set -euo pipefail
-          # shellcheck source=.github/scripts/lib_dependency_scan.sh
-          source .github/scripts/lib_dependency_scan.sh
           mkdir -p npm-audit-reports
           audit_status=0
           while IFS= read -r package_dir; do
@@ -365,7 +322,7 @@ jobs:
               audit_status=1
             fi
             npm audit --prefix "$package_dir" --audit-level=moderate || true
-          done < <(list_npm_package_dirs .)
+          done < <(python3 .github/scripts/lib_dependency_scan.py npm-package-dirs .)
           exit "$audit_status"
       - name: Upload npm audit reports
         if: always()
@@ -724,10 +681,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run semgrep
         # Suppressed rules live in .github/config/semgrep-excluded-rules.txt;
-        # run-semgrep.sh expands them into --exclude-rule flags. shell: sh is
-        # set because the semgrep container image is not guaranteed to ship bash.
+        # run_semgrep.py expands them into --exclude-rule flags. shell: sh is
+        # set because the semgrep container image is not guaranteed to ship
+        # bash; it does ship the python3 semgrep itself runs on.
         shell: sh
-        run: sh .github/scripts/run-semgrep.sh
+        run: python3 .github/scripts/run_semgrep.py
       - name: Upload semgrep report
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -789,7 +747,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: "package-lock.json"
       - name: Install and verify the declared npm version
-        run: bash .github/scripts/use-pinned-npm.sh package.json
+        run: python3 .github/scripts/use_pinned_npm.py package.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version-file: ".python-version"
@@ -956,7 +914,6 @@ jobs:
     needs:
       - changes
       - security-bandit-sast
-      - security-bundler-audit-deps
       - security-checkov-iac
       - security-codeql-javascript-code-analysis
       - security-codeql-python-code-analysis

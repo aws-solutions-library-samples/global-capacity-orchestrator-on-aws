@@ -1325,7 +1325,7 @@ Useful when an agent needs to reason about or explain a CI job, debug a workflow
 | `ci://gco/index` | Browse workflows, composite actions, scripts, templates, and policy files |
 | `ci://gco/workflows/{filename}` | Read a workflow YAML (unit-tests.yml, security.yml, cve-scan.yml, etc.) |
 | `ci://gco/actions/{name}` | Read a composite action's `action.yml` (e.g. `build-lambda-package`) |
-| `ci://gco/scripts/{filename}` | Read a helper script invoked by the workflows (e.g. `dependency-scan.sh`) |
+| `ci://gco/scripts/{filename}` | Read a helper script invoked by the workflows (e.g. `dependency_scan.py`) |
 | `ci://gco/templates/{filename}` | Read an issue template or `pull_request_template.md` |
 | `ci://gco/codeql/{filename}` | Read CodeQL configuration (query filters, scanned paths) |
 | `ci://gco/kind/{filename}` | Read kind-cluster configuration used by integration tests |
@@ -1359,7 +1359,7 @@ Source code resources cover `gco/`, `cli/`, `lambda/`, `gco_mcp/`, `scripts/`, `
 | `demos://gco/DEMO_WALKTHROUGH` | Step-by-step infrastructure and jobs demo |
 | `demos://gco/INFERENCE_WALKTHROUGH` | End-to-end inference demo (deploy, invoke, scale, autoscale) |
 | `demos://gco/LIVE_DEMO` | Automated live demo documentation |
-| `demos://gco/{script}` | Demo scripts (live_demo.sh, lib_demo.sh, record_*.sh) |
+| `demos://gco/{script}` | Demo scripts (live_demo.py, lib_demo.py, record_*.py) |
 
 ### API Client Examples (`clients://`)
 

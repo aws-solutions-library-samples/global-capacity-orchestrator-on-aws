@@ -127,7 +127,7 @@ node --version
 npm --version
 
 # Install and verify the repository's exact npm pin, then the locked CDK CLI
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 npm ci --ignore-scripts --no-audit --no-fund
 npm exec -- cdk --version
 ```

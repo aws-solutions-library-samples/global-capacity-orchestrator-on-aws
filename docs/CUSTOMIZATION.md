@@ -2849,7 +2849,7 @@ When updating a version:
 3. Run `pytest tests/test_nag_compliance.py` to verify compliance
 4. Redeploy with `gco stacks deploy-all -y`
 
-The monthly `deps-scan` workflow (`.github/scripts/dependency-scan.sh`) checks these constants against the latest available versions and opens a GitHub issue when updates are available.
+The monthly `deps-scan` workflow (`.github/scripts/dependency_scan.py`) checks these constants against the latest available versions and opens a GitHub issue when updates are available.
 
 ## Bedrock Model Selection
 
@@ -3096,7 +3096,7 @@ newest system-defined inference profile in the *same scope and model family*
 issue when one is available. It will not cross-suggest a geographic profile, another
 tier, or another provider. It uses read-only Bedrock list permissions on the CI
 OIDC role; see [CI documentation](../.github/CI.md#dependency-scan-script) and
-`.github/scripts/dependency-scan.sh`.
+`.github/scripts/dependency_scan.py`.
 
 ## CDK-nag Compliance
 

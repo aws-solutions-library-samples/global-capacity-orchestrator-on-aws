@@ -2,7 +2,7 @@
 # semgrep-excluded-rules.txt — repo-wide semgrep rule suppressions
 # =============================================================================
 #
-# Consumed by .github/scripts/run-semgrep.sh, which turns each non-comment,
+# Consumed by .github/scripts/run_semgrep.py, which turns each non-comment,
 # non-blank line into a `--exclude-rule <id>` flag for `semgrep scan`. Keeping
 # the suppressed rule IDs in this version-controlled data file (mirroring
 # .github/config/.trivyignore and .github/config/.pip-audit-ignore) means a
@@ -36,6 +36,6 @@
 # for what a deployment from an earlier release still holds; that line carries
 # its own `nosemgrep` comment (tests/test_tls_certificate_manager.py).
 #
-# Keep the file even if it empties again: run-semgrep.sh degrades to "no
+# Keep the file even if it empties again: run_semgrep.py degrades to "no
 # excludes" if it is missing, and a present list is the reviewable place a
 # suppression goes.

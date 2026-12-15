@@ -13,7 +13,7 @@ contributor's machine, or a Lambda ships a library CI never ran.
 This script reads every copy and reports each set that disagrees, naming the
 files and the value each one holds. The ``lint:pins:consistency`` job runs it
 on every pull request and push, so the change that splits a pin fails on its
-own pull request. The monthly dependency scan (``dependency-scan.sh``) runs it
+own pull request. The monthly dependency scan (``dependency_scan.py``) runs it
 with ``--format rows`` and files the same findings under Version Consistency.
 It only reads files: no network, and nothing is imported from the project.
 
@@ -171,7 +171,7 @@ class Finding:
     blocking: bool = True
 
     def as_row(self) -> str:
-        """``what|detail``, the shape ``dependency-scan.sh`` renders as a table row."""
+        """``what|detail``, the shape ``dependency_scan.py`` renders as a table row."""
         cells = (" ".join(cell.replace("|", "/").split()) for cell in (self.what, self.detail))
         return "|".join(cells)
 

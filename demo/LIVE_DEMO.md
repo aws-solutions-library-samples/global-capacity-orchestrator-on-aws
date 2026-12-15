@@ -1,7 +1,7 @@
 # Live Demo Script
 
 Automated feature demonstration for **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region.*
-Run `live_demo.sh` in a terminal during presentations to showcase the platform's capabilities in real time.
+Run `live_demo.py` in a terminal during presentations to showcase the platform's capabilities in real time.
 
 ---
 
@@ -20,7 +20,7 @@ Run `live_demo.sh` in a terminal during presentations to showcase the platform's
 
 ## What It Does
 
-`live_demo.sh` is a single script designed to be run in a visible terminal during a live presentation.
+`live_demo.py` is a single script designed to be run in a visible terminal during a live presentation.
 It walks through GCO's core capabilities automatically, with clear narration, pauses, and visually formatted output so the audience can follow along.
 
 The script detects which optional features are enabled (schedulers, FSx, Valkey, Aurora pgvector, the vector store) and adapts its flow accordingly — it only demos what's actually deployed.
@@ -35,7 +35,7 @@ See [Feature detection](#feature-detection) for how that decision is made.
 - EKS endpoint set to `PUBLIC_AND_PRIVATE` (for kubectl access during demo)
 - Cluster access configured (`./scripts/setup-cluster-access.sh`)
 - `kubectl` working (`kubectl get nodes`)
-- `jq` installed (`brew install jq` / `apt install jq`)
+- Python 3.14 or newer as `python3`, the version the repository supports (the live demo needs only its standard library)
 - Terminal with at least 120 columns and color support
 
 ---
@@ -44,10 +44,10 @@ See [Feature detection](#feature-detection) for how that decision is made.
 
 ```bash
 # From the repo root:
-bash demo/live_demo.sh
+python3 demo/live_demo.py
 
 # Or with a specific region override:
-GCO_DEMO_REGION=us-west-2 bash demo/live_demo.sh
+GCO_DEMO_REGION=us-west-2 python3 demo/live_demo.py
 ```
 
 The script pauses between sections. Press Enter to advance.
@@ -56,12 +56,15 @@ The script pauses between sections. Press Enter to advance.
 
 ## Recording the Demo
 
-`record_demo.sh` captures a non-interactive run of `live_demo.sh` as an animated GIF for embedding in READMEs and documentation.
+`record_demo.py` captures a non-interactive run of `live_demo.py` as an animated GIF for embedding in READMEs and documentation.
 
 ### Recording Prerequisites
 
-Everything needed for `live_demo.sh` (see [Prerequisites](#prerequisites) above), plus:
+Everything needed for `live_demo.py` (see [Prerequisites](#prerequisites) above), plus:
 
+- `python3` with this checkout's dependencies importable (the CLI container, or an
+  environment where `python3 -m cli.main --help` works). The recorder runs the
+  checkout's CLI on its own interpreter, and its preflight checks the import.
 - `asciinema` — records the terminal session as a `.cast` file
 
   ```bash
@@ -85,14 +88,14 @@ Everything needed for `live_demo.sh` (see [Prerequisites](#prerequisites) above)
 GCO_RECORDING_LIVE=1 \
 GCO_EXPECTED_GIT_SHA="<40-character CI-green SHA>" \
 GCO_EXPECTED_ACCOUNT_ID="<12-digit authorized account>" \
-bash demo/record_demo.sh
+python3 demo/record_demo.py
 
 # Re-render the verified tracked cast without AWS or Kubernetes calls
-RENDER_EXISTING=1 bash demo/record_demo.sh
+RENDER_EXISTING=1 python3 demo/record_demo.py
 
 # Custom dimensions and speed
 RENDER_EXISTING=1 DEMO_COLS=116 DEMO_ROWS=36 DEMO_SPEED=3 \
-  bash demo/record_demo.sh
+  python3 demo/record_demo.py
 ```
 
 Live mode is fail-closed: it requires explicit mutation consent, an exact clean
@@ -122,7 +125,7 @@ Output files:
 
 ### Re-recording After Changes
 
-After editing `live_demo.sh` or `lib_demo.sh`, commit the recorder changes, wait
+After editing `live_demo.py` or `lib_demo.py`, commit the recorder changes, wait
 for CI, then record from that exact green SHA with the live guards above. Use
 `RENDER_EXISTING=1` for subsequent visual tuning without repeating cloud
 mutations.
@@ -181,30 +184,30 @@ nonzero without publishing the failed take.
 - **Skip sections:** Set environment variables to skip specific parts:
 
   ```bash
-  SKIP_COSTS=1 bash demo/live_demo.sh         # Skip fleet/cost overview
-  SKIP_CAPACITY=1 bash demo/live_demo.sh      # Skip capacity section
-  SKIP_SCHEDULERS=1 bash demo/live_demo.sh    # Skip all scheduler demos
+  SKIP_COSTS=1 python3 demo/live_demo.py         # Skip fleet/cost overview
+  SKIP_CAPACITY=1 python3 demo/live_demo.py      # Skip capacity section
+  SKIP_SCHEDULERS=1 python3 demo/live_demo.py    # Skip all scheduler demos
   ```
 
 - **Region:** Override the auto-detected region:
 
   ```bash
-  GCO_DEMO_REGION=eu-west-1 bash demo/live_demo.sh
+  GCO_DEMO_REGION=eu-west-1 python3 demo/live_demo.py
   ```
 
 - **Speed:** Adjust the typing delay and pause duration:
 
   ```bash
-  GCO_DEMO_FAST=1 bash demo/live_demo.sh      # Shorter pauses
+  GCO_DEMO_FAST=1 python3 demo/live_demo.py      # Shorter pauses
   ```
 
 ### Feature detection
 
-`detect_features` in `lib_demo.sh` reads each optional feature's `enabled` flag
-out of `cdk.json` with `jq`, then applies `GCO_DEMO_ENABLE` on top:
+`detect_features` in `lib_demo.py` reads each optional feature's `enabled` flag
+out of `cdk.json`, then applies `GCO_DEMO_ENABLE` on top:
 
 ```bash
-GCO_DEMO_ENABLE=fsx_lustre,valkey,aurora_pgvector,vector_store,slurm,yunikorn bash demo/live_demo.sh
+GCO_DEMO_ENABLE=fsx_lustre,valkey,aurora_pgvector,vector_store,slurm,yunikorn python3 demo/live_demo.py
 ```
 
 `GCO_DEMO_ENABLE` takes the same names as
@@ -230,13 +233,13 @@ Two properties follow from that:
 
 This script depends on the example manifests in `examples/` and the `gco` CLI. When updating GCO, check the following:
 
-1. **New schedulers or features added to cdk.json** — Add a detection block and demo section in `live_demo.sh`. Follow the pattern of existing scheduler sections.
+1. **New schedulers or features added to cdk.json** — Add the feature's `cdk.json` path to `FEATURE_FLAGS` in `lib_demo.py` and a demo section in `live_demo.py`. Follow the pattern of existing scheduler sections.
 2. **Example manifest names changed** — Update the corresponding `submit` commands in the script. The manifest filenames are referenced directly.
 3. **CLI command changes** — If `gco` subcommands change syntax, update the commands in the script.
    The recorded overview uses `gco status --with-costs --with-policy`; later sections call `gco capacity`, `gco jobs`, `gco files`, and `gco inference`.
 4. **New example jobs** — If a new example is added that showcases a feature worth demoing, add a section.
    Use the `section_header`, `narrate`, and `run_cmd` helper functions for consistent formatting.
-5. **cdk.json schema changes** — The script parses `cdk.json` with `jq`. If the config structure changes (e.g., `helm.volcano.enabled` moves), update the `jq` queries.
+5. **cdk.json schema changes** — `lib_demo.py` reads `cdk.json` by key path. If the config structure changes (e.g., `helm.volcano.enabled` moves), update the paths in `FEATURE_FLAGS` and the `cdk_text` lookups.
 
 ### Testing Changes
 
@@ -244,10 +247,13 @@ After editing the script, do a dry run:
 
 ```bash
 # Check syntax
-bash -n demo/live_demo.sh
+python3 -m py_compile demo/live_demo.py demo/lib_demo.py
+
+# Run the demo's unit tests
+pytest tests/test_live_demo.py tests/test_lib_demo.py
 
 # Run with a quick pass (shorter pauses)
-GCO_DEMO_FAST=1 bash demo/live_demo.sh
+GCO_DEMO_FAST=1 python3 demo/live_demo.py
 ```
 
 ---
@@ -256,7 +262,6 @@ GCO_DEMO_FAST=1 bash demo/live_demo.sh
 
 | Problem | Fix |
 |---|---|
-| `jq: command not found` | Install jq: `brew install jq` or `apt install jq` |
 | `gco: command not found` | Install the GCO CLI. The recommended path is the [CLI container](../QUICKSTART.md#step-1-clone-and-build-the-cli-container); a host install (`pipx install -e .` from the repo root) is the advanced, non-recommended path. |
 | Jobs stuck in Pending | Check node provisioning: `kubectl get nodes -w` — GPU nodes take 60-90s |
 | Script skips a scheduler you enabled | Re-run `gco stacks deploy-all -y` after changing cdk.json |

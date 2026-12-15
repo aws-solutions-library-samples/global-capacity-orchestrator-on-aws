@@ -89,7 +89,7 @@ def test_deployed_paths_are_flagged(script: Any, path: str) -> None:
         "cli/commands/jobs_cmd.py",
         "gco_mcp/server.py",
         "lambda",
-        "Gemfile.lock",
+        "zensical.toml",
         "lambda/inference-streaming-proxy/CHANGELOG.md",
     ],
 )

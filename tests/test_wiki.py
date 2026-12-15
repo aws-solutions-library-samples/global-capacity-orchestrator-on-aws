@@ -10,8 +10,8 @@ path in the checkout; requires relative links to be sibling wiki pages or
 `assets/images/*` references satisfying the staging mapping back to `images/`;
 bans externally hosted images and relative `docs/` links (which would 404 on
 the built site); and pins the nav's external entries to the canonical Pages
-`/swagger/`, `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`
-URLs where pages.yml merges the consoles and reports (and checks that pages.yml
+`/swagger/`, `/python-coverage/` and `/nodejs-coverage/` URLs where
+pages.yml merges the consoles and reports (and checks that pages.yml
 places a tree at each). The directory's own `wiki_source/README.md` is documentation,
 not a page: the page-level guards skip it, and three README-level guards pin
 that the staging step leaves it out of the tree Zensical builds (there is no
@@ -188,13 +188,13 @@ def test_nav_and_wiki_pages_are_one_to_one() -> None:
 
 #: Where pages.yml merges each stack's coverage report into the site, in nav
 #: order. With the Swagger consoles these are the nav's only external entries.
-COVERAGE_REPORT_PATHS = ("python-coverage/", "bash-coverage/", "nodejs-coverage/")
+COVERAGE_REPORT_PATHS = ("python-coverage/", "nodejs-coverage/")
 
 
 def test_nav_external_entries_are_the_canonical_pages_urls() -> None:
     """Everything pages.yml adds outside the Zensical build — the Swagger UI
-    consoles at /swagger/ and the coverage reports at /python-coverage/,
-    /bash-coverage/ and /nodejs-coverage/ — is reached through external nav
+    consoles at /swagger/ and the coverage reports at /python-coverage/
+    and /nodejs-coverage/ — is reached through external nav
     entries, which must keep pointing exactly there, on the canonical origin,
     or a tree silently falls out of the site's navigation."""
     external = [entry for entry in _load_nav() if entry.startswith("http")]
@@ -205,7 +205,7 @@ def test_nav_external_entries_are_the_canonical_pages_urls() -> None:
 
 
 def test_pages_workflow_serves_every_tree_the_nav_links() -> None:
-    """The nav promises four addresses outside the build; pages.yml must place a tree at each."""
+    """The nav promises three addresses outside the build; pages.yml must place a tree at each."""
     pages = (PROJECT_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     for path in COVERAGE_REPORT_PATHS:
         assert re.search(rf"^\s*mv \S+ site/{re.escape(path.rstrip('/'))}$", pages, re.M), (

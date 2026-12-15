@@ -111,12 +111,12 @@ Repo-wide semgrep rule suppressions — one rule ID per line, with rationale.
 to a commit SHA (see [Action pinning](../CI.md#action-pinning)), and
 `insufficient-ec-key-size`, once GCO's backend TLS root and in-cluster CA moved
 from ECDSA P-256 to P-384, the minimum that rule has enforced since December
-2026. The file stays in place because `run-semgrep.sh` degrades to "no
+2026. The file stays in place because `run_semgrep.py` degrades to "no
 excludes" when it is absent, and an empty-but-present list is the reviewable
 home for a future suppression.
 
 - **Used by:** `security:semgrep:sast` in `.github/workflows/security.yml`
-  through `.github/scripts/run-semgrep.sh`, which expands each line into a
+  through `.github/scripts/run_semgrep.py`, which expands each line into a
   `--exclude-rule` flag. Keeping the IDs in a data file (like `.trivyignore`)
   keeps suppressions reviewable instead of buried in pipeline YAML.
 

@@ -38,7 +38,6 @@ Utility scripts for development, testing, and operations.
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |
 | `migrate_fork.py` | Safely rewrites references owned by this repository when adopting GCO into a fork. See [`docs/FORKING.md`](../docs/FORKING.md). |
 | `setup-cluster-access.sh` | Configures kubectl access to a GCO [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster. |
-| `split_bats.py` | Deterministically balances the BATS suite across CI shards: each suite's `@test` count times a per-suite cost (`SUITE_WEIGHTS`, with the measurement behind each entry), packed with `split_tests.py`'s greedy algorithm. Standard library only. |
 | `split_tests.py` | Collects and deterministically balances the core pytest suite across CI shards. |
 | `sync_image_refs.py` | Checks or rewrites the copies of the default container images (examples, manifests, docs, demo, docstrings) to the tags pinned in `gco/stacks/default_images.json`, and fails on a reference to one of the images on a tag that is not a copy of its pin. |
 | `sync_lambda_requirements.py` | Copies each `lambda/*/requirements.txt` pin's version from `requirements-lock.txt`: `--check` lists stale pins, `--write` rewrites them. Run `--write` after regenerating the lock. Standard library only. |
@@ -49,7 +48,7 @@ Utility scripts for development, testing, and operations.
 | `upgrade_validation/` | Authorized live validation of `gco upgrade`: deploys the previous release with its own `gco` from a private clone, upgrades it to the checkout, verifies what the upgrade keeps and recreates, and tears it down. Its `compat.py` is the offline check, run in CI on every code change, that the previous release's `gco upgrade` can load the checkout's modules. See its [README](upgrade_validation/README.md) for the layout and why it owns stacks by run tag. |
 
 > CI-only scripts live under [`.github/scripts/`](../.github/scripts/).
-> In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
+> In particular, [`.github/scripts/dependency_scan.py`](../.github/scripts/dependency_scan.py) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
 
 Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell).
 The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.

@@ -441,7 +441,7 @@ class TestCiIndex:
         assert "not found" in body
 
     def test_script_resource_round_trips(self) -> None:
-        body = _read_resource("ci://gco/scripts/dependency-scan.sh")
+        body = _read_resource("ci://gco/scripts/dependency_scan.py")
         # Either the script content or the not-found message is fine —
         # we just want to exercise the read path.
         assert isinstance(body, str)

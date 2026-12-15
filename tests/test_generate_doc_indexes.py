@@ -18,7 +18,6 @@ indexes are checked by ``tests/test_docs_coverage.py`` and
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys
@@ -29,9 +28,6 @@ from typing import Any
 import pytest
 
 from scripts import generate_doc_indexes as gdi
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = PROJECT_ROOT / "scripts" / "generate_doc_indexes.py"
 
 
 def _write(path: Path, text: str) -> Path:
@@ -110,20 +106,6 @@ def test_replace_block_swaps_the_block_and_keeps_the_rest() -> None:
 def test_replace_block_refuses_anything_but_one_ordered_block(text: str) -> None:
     with pytest.raises(gdi.DocIndexError, match=r"f\.md must hold exactly one generated block"):
         gdi.replace_block(text, "<B>", "<E>", "x", "f.md")
-
-
-def test_script_puts_the_checkout_on_sys_path_when_run_directly(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``python scripts/…`` only adds ``scripts/`` itself; the module adds the checkout."""
-    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != str(PROJECT_ROOT)])
-    spec = importlib.util.spec_from_file_location("gco_generate_doc_indexes_direct", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, spec.name, module)
-    spec.loader.exec_module(module)
-    assert sys.path[0] == str(PROJECT_ROOT)
-    assert module.TARGETS.keys() == gdi.TARGETS.keys()
 
 
 # ─── tests-index: categories ─────────────────────────────────────────────────
