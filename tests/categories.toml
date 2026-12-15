@@ -246,6 +246,7 @@ modules = [
     "test_default_images.py",
     "test_free_disk_space_action.py",
     "test_install_calico.py",
+    "test_lib_dependency_scan.py",
     "test_packaging_config.py",
     "test_podman_ci_config.py",
     "test_run_semgrep.py",

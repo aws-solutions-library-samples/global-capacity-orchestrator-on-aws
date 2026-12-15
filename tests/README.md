@@ -357,6 +357,7 @@ and inverse-derivation logic.
 | `test_default_images.py` | The default container image pins, the copies that follow them and the code that reads them. |
 | `test_free_disk_space_action.py` | The free-disk-space composite action cleans up only when a job needs the space. |
 | `test_install_calico.py` | `.github/scripts/install_calico.py`: the pinned Calico release in a kind cluster. |
+| `test_lib_dependency_scan.py` | `.github/scripts/lib_dependency_scan.py`: the helpers the monthly dependency scan is built from. |
 | `test_packaging_config.py` | The wheel's package discovery and package data stay in the layout setuptools supports. |
 | `test_podman_ci_config.py` | `.github/scripts/podman_ci_config.py`: the two rootless podman configurations CI tries. |
 | `test_run_semgrep.py` | `.github/scripts/run_semgrep.py`: semgrep with the repository's rule suppressions. |
