@@ -28,7 +28,7 @@
 #   - unit:mcp:install              — uv-installs gco-mcp from source, then launches the server
 #   - unit:pytest:core              — combines shard coverage and enforces the 100% floor
 #   - unit:pytest:core (shard N/M)  — one dynamic balanced slice of the core suite
-#   - unit:recorder:macos-bash32    — recorder syntax and redaction under system Bash 3.2
+#   - unit:recorder:macos           — demo scripts' guards and offline re-render on macOS
 #   - unit:workload:imports         — K8s service import + circular-import detection
 #
 # The HTML coverage report is published to GitHub Pages by a separate
@@ -589,45 +589,90 @@ jobs:
           path: coverage/
           retention-days: 7
 
-  unit-recorder-macos-bash32:
-    name: "unit:recorder:macos-bash32"
+  unit-recorder-macos:
+    name: "unit:recorder:macos"
     runs-on: macos-26
     timeout-minutes: 5
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Verify recorder syntax and guards with macOS system Bash
+      # The demo scripts use only the standard library, so nothing else is
+      # installed; the interpreter is the repository's own version.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: ".python-version"
+      - name: Import the demo scripts and run their guards on macOS
+        # Presenters run the live demo, and maintainers run the recorders, on
+        # their own Macs, while the pytest suites for these scripts run on
+        # Linux. Here each script must compile and import, the GIF converter
+        # must print its usage and exit 2 without ffmpeg, the Git guard must
+        # accept this clean checkout at its own SHA with the runner's git, and
+        # the cast sanitizer must redact an account ID and an access-key ID
+        # and then pass its own verification.
         run: |
           set -euo pipefail
-          bash_version=$(/bin/bash -c 'printf "%s" "$BASH_VERSION"')
-          case "$bash_version" in
-            3.2.*) ;;
-            *) echo "Expected macOS Bash 3.2, found $bash_version" >&2; exit 1 ;;
-          esac
-          for script in \
-            demo/lib_demo.sh \
-            demo/record_deploy.sh \
-            demo/record_destroy.sh \
-            demo/record_autopilot.sh
-          do
-            /bin/bash -n "$script"
+          python3 -m py_compile demo/*.py
+          status=0
+          python3 demo/gif_to_mp4.py --help > /dev/null || status=$?
+          if [ "$status" -ne 2 ]; then
+            echo "gif_to_mp4.py --help exited $status, expected 2" >&2
+            exit 1
+          fi
+          GCO_EXPECTED_GIT_SHA=$(git rev-parse HEAD) python3 - <<'MACOS'
+          import importlib
+          import os
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          sys.path.insert(0, "demo")
+          for script in sorted(Path("demo").glob("*.py")):
+              importlib.import_module(script.stem)
+          lib_demo = sys.modules["lib_demo"]
+
+          if lib_demo.verify_recording_git_state(os.getcwd()) != 0:
+              sys.exit("The Git guard refused a clean checkout at its own SHA")
+          with tempfile.TemporaryDirectory() as directory:
+              cast = os.path.join(directory, "test.cast")
+              access_key = "AKIA" "ABCDEFGHIJKLMNOP"
+              with open(cast, "w", encoding="utf-8") as handle:
+                  handle.write(
+                      '{"version":2}\n[0.1,"o","account 123456789012 key %s"]\n' % access_key
+                  )
+              lib_demo.sanitize_cast(cast)
+              if lib_demo.verify_cast_sanitized(cast) != 0:
+                  sys.exit("The sanitized cast failed verification")
+              with open(cast, encoding="utf-8") as handle:
+                  text = handle.read()
+              if "000000000000" not in text or "REDACTED_AWS_ACCESS_KEY_ID" not in text:
+                  sys.exit("The sanitizer left an account or access-key ID behind")
+          MACOS
+      - name: Re-render the committed recordings offline
+        # RENDER_EXISTING=1 SKIP_GIF=1 runs each recorder end to end without
+        # AWS, Kubernetes, asciinema or agg: the preflight, the lock (a hard
+        # link in Git's common directory), a private staging directory, the
+        # cast passes and the paired publication. A committed cast is already
+        # sanitized and normalized, so the published cast must match the
+        # tracked one byte for byte. Publishing a cast alone removes its GIF,
+        # so the three GIF deletions must be the only other changes; a staging
+        # directory or a lock left behind fails the step.
+        run: |
+          set -euo pipefail
+          for recorder in record_deploy record_destroy record_demo; do
+            RENDER_EXISTING=1 SKIP_GIF=1 python3 "demo/${recorder}.py"
           done
-          /bin/bash -eu <<'BASH32'
-          source demo/lib_demo.sh
-          GCO_EXPECTED_GIT_SHA=$(git rev-parse HEAD)
-          export GCO_EXPECTED_GIT_SHA
-          verify_recording_git_state "$PWD"
-          temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/gco-recorder.XXXXXX")
-          trap 'rm -rf "$temp_dir"' EXIT
-          cast_file="$temp_dir/test.cast"
-          access_key="AKIA""ABCDEFGHIJKLMNOP"
-          printf '{"version":2}\n[0.1,"o","account 123456789012 key %s"]\n' \
-            "$access_key" > "$cast_file"
-          sanitize_cast "$cast_file"
-          verify_cast_sanitized "$cast_file"
-          grep -q '000000000000' "$cast_file"
-          grep -q 'REDACTED_AWS_ACCESS_KEY_ID' "$cast_file"
-          BASH32
+          git diff --exit-code -- demo/deploy.cast demo/destroy.cast demo/live_demo.cast
+          expected=$(printf '%s\n' ' D demo/deploy.gif' ' D demo/destroy.gif' ' D demo/live_demo.gif')
+          actual=$(git status --porcelain --untracked-files=all)
+          if [ "$actual" != "$expected" ]; then
+            printf 'Unexpected changes after the re-render:\n%s\n' "$actual" >&2
+            exit 1
+          fi
+          git_dir=$(git rev-parse --git-common-dir)
+          if ls "$git_dir"/gco-legacy-recording.lock* > /dev/null 2>&1; then
+            echo "A recorder left its lock in $git_dir" >&2
+            exit 1
+          fi
 
   unit-cli-smoke:
     name: "unit:cli:smoke"
@@ -1607,7 +1652,7 @@ jobs:
       - unit-mcp-install
       - unit-pytest-core
       - unit-pytest-core-shard
-      - unit-recorder-macos-bash32
+      - unit-recorder-macos
       - unit-workload-imports
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-26.04
