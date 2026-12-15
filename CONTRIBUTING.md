@@ -185,7 +185,7 @@ Before installing either graph, select Node from `.nvmrc` and install/verify the
 exact npm release declared by `packageManager`:
 
 ```bash
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 ```
 
 Keep these graphs separate: root development tools must never enter the deployable Lambda bundle.
@@ -330,7 +330,7 @@ mypy runs with the strict options in `pyproject.toml`, over every authored
 Python file — application packages, repo tooling and Lambda handlers alike. CI
 separates three dependency and module-resolution boundaries:
 
-1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/`, and `docs/client-examples/`, excluding `gco/stacks/` so the fast job does not need CDK.
+1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/`, `docs/client-examples/`, and `demo/`, excluding `gco/stacks/` so the fast job does not need CDK.
 2. **`lint:mypy:stacks`** — checks `gco/stacks/`, `app.py`, and `diagrams/` with the CDK dependencies installed (`diagrams/infra_diagrams/` imports `aws_cdk`).
    It also runs `.github/oidc_provider/` as a second invocation, because that tree and the repository root both contain a module named `app` and mypy rejects two source files resolving to one module name.
 3. **`lint:mypy:lambda`** — checks every authored Python package under `lambda/` one directory at a time.
@@ -341,7 +341,7 @@ To run the same scopes locally:
 
 ```bash
 # Strict non-stack packages and repo tooling (fast, no CDK needed)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 
 # Stacks and app entry point (requires: pip install -e ".[cdk,typecheck]")
 mypy gco/stacks/ app.py diagrams/
@@ -689,7 +689,7 @@ Run them from your CLI container shell (the recommended path — see
 ```bash
 ruff format --check .   # CI lints the whole checkout, not a directory list
 ruff check .
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 python3 .github/scripts/check_version_pins.py
 python scripts/accelerator_catalog.py validate
 pytest tests/test_accelerator_catalog.py -q
@@ -816,10 +816,11 @@ Every job uses `category:tool:test_name` display names (for example, `unit:pytes
 
 #### Published coverage reports and badges
 
-After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` and `bash-coverage-report` artifacts, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
-It publishes the three reports at `/python-coverage/` (coverage.py's `htmlcov/`), `/bash-coverage/` (the statement-level report `check_bash_coverage.py --report` writes) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
-keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json`, `bash-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
-The README's three shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
+After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` artifact, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
+It publishes the two reports at `/python-coverage/` (coverage.py's `htmlcov/`) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
+keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
+The README's two shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
+The shell scripts that remain keep BATS behavior tests, but their line coverage is not measured, so there is no shell report or badge.
 Pull requests cannot deploy Pages because the workflow requires a successful same-repository default-branch push.
 
 #### Running the pipeline locally
@@ -837,14 +838,14 @@ yamllint -c .github/config/.yamllint.yml --strict .
 python3 .github/scripts/check_version_pins.py
 
 # Install locked tooling and the isolated production-Lambda graph.
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 npm ci --ignore-scripts --no-audit --no-fund
 npm run lint:markdown
 npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --no-fund
 npm --prefix lambda/inference-streaming-proxy test
 
 # Run type checks (everything except stacks — fast, no CDK needed)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 
 # Run type checks on stacks (requires CDK)
 pip install -e ".[cdk,typecheck]"
@@ -959,9 +960,9 @@ Two cases differ:
 
 The [project wiki](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/)
 is a small [Zensical](https://zensical.org/) site built from `wiki_source/*.md` and
-`zensical.toml`, published to GitHub Pages by `pages.yml` with the three
-coverage reports embedded at `/python-coverage/`, `/bash-coverage/` and
-`/nodejs-coverage/`. [`wiki_source/README.md`](wiki_source/README.md) describes every page
+`zensical.toml`, published to GitHub Pages by `pages.yml` with the two
+coverage reports embedded at `/python-coverage/` and `/nodejs-coverage/`.
+[`wiki_source/README.md`](wiki_source/README.md) describes every page
 and the full build and publish pipeline; this section is the working checklist.
 It is an orientation layer: pages **summarize and link** to the authoritative
 docs on GitHub — they must not restate reference detail (flags, config keys,
@@ -987,7 +988,7 @@ re-stages whenever a page, screenshot or spec sheet changes while the server
 runs. From the CLI container, forward the port yourself
 (`docker run -p 8000:8000 ... python scripts/build_wiki.py serve`); the `gco`
 shell function does not forward ports. The locally served coverage-report paths
-(`/python-coverage/`, `/bash-coverage/`, `/nodejs-coverage/`) 404 by design —
+(`/python-coverage/`, `/nodejs-coverage/`) 404 by design —
 the reports are merged in at deploy time, not built by Zensical.
 
 Before pushing wiki changes, also run the wiki's guard tests and markdownlint:
@@ -1192,14 +1193,14 @@ The GitHub Releases page is GCO's changelog — there is no separate `CHANGELOG.
 
 Dependency drift is tracked through three layers:
 
-1. **Dependabot (one weekly PR)** — GitHub Actions, Docker, the locked root npm tooling graph, the deployable inference-streaming Lambda graph, and the CI-only RubyGems graph, batched into a single grouped pull request every Monday.
+1. **Dependabot (two grouped PRs)** — GitHub Actions and the locked root npm tooling graph in one pull request every Monday, and the deployable inference-streaming Lambda graph and every Docker base image in one pull request on the 1st of each month, labeled `live-validation-required`.
    See `.github/dependabot.yml` and [`.github/CI.md`](.github/CI.md#dependabot).
    Python packages are intentionally excluded because `requirements-lock.txt` is managed through `pip-compile` and bumped intentionally.
 2. **`deps-scan` workflow (monthly issue)** — runs on the 1st of each month at 09:00 UTC.
    Checks Python packages, Docker images, Helm charts, EKS add-on versions, Aurora PostgreSQL engine versions, the ElastiCache Valkey major version, the dashboard's Region coordinate table against the public Region list, pre-commit hook revisions, and accelerator catalog/NodePool/watch-list policy.
    Deterministic accelerator validation always runs offline; with OIDC credentials the scan also compares the checked-in catalog with the live enabled-Region EC2 union.
    If anything is out of date or an online check cannot run correctly, it updates one GitHub issue labeled `dependencies, automated`.
-   The scan logic lives in [`.github/scripts/dependency-scan.sh`](.github/scripts/dependency-scan.sh) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes).
+   The scan logic lives in [`.github/scripts/dependency_scan.py`](.github/scripts/dependency_scan.py) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes).
    Pinned versions are centralised in [`gco/stacks/constants.py`](gco/stacks/constants.py).
 3. **`cve-scan` workflow (weekly job)** — runs Mondays at 09:00 UTC.
    Re-runs Trivy against the latest CVE databases over the source tree and every buildable image, with the flags the per-push `security.yml` scan uses, so a finding here is what the next push to `main` and the next PR that changes an image input would hit.

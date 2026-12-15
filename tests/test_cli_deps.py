@@ -10,12 +10,13 @@ STS-skip), and operational-error mapping; plus the checkout guard: the
 scanner runs in the working directory, which must be a GCO checkout's root
 holding the scanner, even inside another git repository.
 
-The scanner itself is a shell script exercised by CI and BATS; these tests
-pin the *wrapper* contract: GITHUB_OUTPUT plumbing and parsing, report
-handling for drift / clean / incomplete scans, the JSON envelope shape the
-MCP tool passes through, the nodepools-only fast path (offline + online +
-credential skip), and operational-failure surfacing. Every subprocess is
-faked — no network, no bash.
+The scanner itself is a Python script with an end-to-end suite of its own
+(tests/test_dependency_scan_driver.py); these tests pin the *wrapper*
+contract: GITHUB_OUTPUT plumbing and parsing, report handling for drift /
+clean / incomplete scans, the JSON envelope shape the MCP tool passes
+through, the nodepools-only fast path (offline + online + credential skip),
+and operational-failure surfacing. Every subprocess is faked — no network,
+no scan.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 _REAL_REPO_ROOT = deps_cmd._repo_root
 
 #: What a checkout's root must hold for the scan: its root files and the scanner.
-_ROOT_FILES = (*CHECKOUT_ROOT_FILES, ".github/scripts/dependency-scan.sh")
+_ROOT_FILES = (*CHECKOUT_ROOT_FILES, ".github/scripts/dependency_scan.py")
 
 
 @pytest.fixture(autouse=True)
@@ -110,9 +111,9 @@ class TestFullScan:
         result = _invoke(["scan"])
         assert result.exit_code == 0
         assert "fake drift" in result.output
-        # The scanner ran through bash against the checked-in script.
-        assert fake.calls[0][0] == "bash"
-        assert fake.calls[0][1].endswith("dependency-scan.sh")
+        # The scanner ran under this interpreter against the checked-in script.
+        assert fake.calls[0][0] == sys.executable
+        assert fake.calls[0][1].endswith("dependency_scan.py")
 
     def test_github_output_env_is_private_and_step_summary_stripped(self, monkeypatch):
         fake = _FakeScan()
@@ -243,6 +244,8 @@ class TestFullScan:
         result = _invoke(["scan"])
         assert result.exit_code == 0
         assert "warning: missing tools" in result.stderr
+        # The scanner reads JSON itself; jq is not one of its tools.
+        assert "jq" not in result.stderr
 
 
 class _FakeCatalogRuns:
@@ -370,7 +373,7 @@ class TestRepoRootGuard:
         monkeypatch.setattr(deps_cmd.subprocess, "run", run)
         result = _invoke(["scan"])
         assert result.exit_code == 0, result.output
-        assert scan.calls == [["bash", ".github/scripts/dependency-scan.sh"]]
+        assert scan.calls == [[sys.executable, ".github/scripts/dependency_scan.py"]]
         assert directories == [checkout.resolve()]
 
     @pytest.mark.parametrize("missing", _ROOT_FILES)
@@ -398,7 +401,7 @@ class TestRepoRootGuard:
         monkeypatch.chdir(app)
         with pytest.raises(click.ClickException) as raised:
             _REAL_REPO_ROOT()
-        assert "(it has no gco/__init__.py and .github/scripts/dependency-scan.sh)" in (
+        assert "(it has no gco/__init__.py and .github/scripts/dependency_scan.py)" in (
             raised.value.message
         )
 
@@ -414,6 +417,6 @@ class TestRepoRootGuard:
         assert result.exit_code == 1
         assert result.output == (
             f"Error: {tmp_path.resolve()} is not the root of a GCO checkout (it has no "
-            "cdk.json, app.py, gco/__init__.py and .github/scripts/dependency-scan.sh); "
+            "cdk.json, app.py, gco/__init__.py and .github/scripts/dependency_scan.py); "
             "run gco deps scan from the checkout's root\n"
         )

@@ -2435,7 +2435,7 @@ Since v9.5.0.
 - **`gco upgrade`, the release harnesses and `gco deps scan` run from the root too.**
   `gco upgrade` no longer walks up to the checkout, and `gco release validate`, `validate-upgrade`, `gco examples validate` and `gco deps scan` take the working directory as the checkout instead of git's top level.
   The harnesses (`python -m scripts.live_release_validation`, `scripts.upgrade_validation` and `scripts.example_job_validation`) default `--repo-root` to the working directory and name the root to run from when it is below one.
-  Each requires `cdk.json`, `app.py` and the `gco` package in the checkout's root, and `.git` beside them, except `gco deps scan`, which requires its scanner (`.github/scripts/dependency-scan.sh`) instead.
+  Each requires `cdk.json`, `app.py` and the `gco` package in the checkout's root, and `.git` beside them, except `gco deps scan`, which requires its scanner (`.github/scripts/dependency_scan.py`) instead.
   A copy of the checkout inside another git repository now scans itself, where `gco deps scan` used to look for the scanner in the other repository and fail.
 - **`--config-path` defaults to the working directory's `cdk.json`** for `gco stacks regions` and `gco stacks bedrock`.
   An explicit path is used as given, and the "not found" message no longer says "or any parent".

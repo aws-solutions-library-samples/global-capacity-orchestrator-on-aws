@@ -6,7 +6,7 @@
 # isolation changes whenever setuptools releases, so two builds of the same
 # commit could package differently. The dependency scanner enforces the
 # exact-pin shape and reports when a newer setuptools release is available
-# (see extract_build_system_pins in .github/scripts/lib_dependency_scan.sh).
+# (see extract_build_system_pins in .github/scripts/lib_dependency_scan.py).
 # ``wheel`` is deliberately NOT listed: setuptools >= 70.1 vendors its own
 # wheel support, and the setuptools docs say not to declare it.
 requires = ["setuptools==84.2.1"]
@@ -418,10 +418,15 @@ exclude = [
 [tool.ruff.per-file-target-version]
 "gco/services/mooncake_pd_proxy.py" = "py312"
 # The dependency scan runs the version-pin check with whatever python3 is on
-# PATH (the BATS shards' distribution Python, a contributor's `gco deps scan`),
-# whose floor is 3.11 (tomllib), so the file keeps to that grammar.
+# PATH, which in a contributor's `gco deps scan` need not be the interpreter
+# running the scan; its floor is 3.11 (tomllib), so the file keeps to that
+# grammar.
 # tests/test_check_version_pins.py parses it with the 3.11 grammar.
 ".github/scripts/check_version_pins.py" = "py311"
+# The Semgrep SAST job runs run_semgrep.py inside the pinned semgrep image,
+# whose python3 is 3.12, so the file keeps to that grammar.
+# tests/test_run_semgrep.py parses it with the 3.12 grammar.
+".github/scripts/run_semgrep.py" = "py312"
 
 [tool.ruff.lint]
 select = [
@@ -592,8 +597,9 @@ warn_unused_ignores = false
 # packages it does check, and without this it fails on them (e.g.
 # tests/test_nag_compliance.py under disallow_untyped_decorators). Do not delete
 # it on the strength of that note: confirm against the real CI command,
-# `mypy gco/ cli/ gco_mcp/ scripts/ --exclude 'gco/stacks/'`, which does not
-# report the section as unused. Typechecking tests/ wholesale is a separate
+# `mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/
+# docs/client-examples/ demo/ --exclude 'gco/stacks/'`, which does not report
+# the section as unused. Typechecking tests/ wholesale is a separate
 # project — it currently reports ~3.3k errors across 229 modules.
 [[tool.mypy.overrides]]
 module = "tests.*"

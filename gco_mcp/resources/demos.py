@@ -4,7 +4,7 @@ from ..cli_runner import PROJECT_ROOT  # runtime-resolved checkout root (uvx-saf
 from ..server import mcp
 
 DEMO_DIR = PROJECT_ROOT / "demo"
-_DEMO_EXTENSIONS = {".md", ".sh"}
+_DEMO_EXTENSIONS = {".md", ".py"}
 
 
 @mcp.resource("demos://gco/index")
@@ -19,11 +19,11 @@ def demos_index() -> str:
     lines.append("\n- `demos://gco/README` — Demo starter kit overview")
     lines.append("\n## Live Demo Scripts")
     for name in (
-        "live_demo.sh",
-        "lib_demo.sh",
-        "record_demo.sh",
-        "record_deploy.sh",
-        "record_destroy.sh",
+        "live_demo.py",
+        "lib_demo.py",
+        "record_demo.py",
+        "record_deploy.py",
+        "record_destroy.py",
     ):
         path = DEMO_DIR / name
         if path.is_file():

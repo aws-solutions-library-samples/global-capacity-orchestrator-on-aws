@@ -491,7 +491,7 @@ def _detect_follow_ups() -> list[tuple[str, str]]:
                 ", ".join(recordings),
                 "Terminal recordings that captured the upstream clone URL. Editing "
                 "captured output would desynchronize the recording from reality; "
-                "re-record with demo/record_demo.sh instead.",
+                "re-record with demo/record_demo.py instead.",
             )
         )
 

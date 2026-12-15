@@ -2,7 +2,7 @@
 # semgrep-excluded-rules.txt — repo-wide semgrep rule suppressions
 # =============================================================================
 #
-# Consumed by .github/scripts/run-semgrep.sh, which turns each non-comment,
+# Consumed by .github/scripts/run_semgrep.py, which turns each non-comment,
 # non-blank line into a `--exclude-rule <id>` flag for `semgrep scan`. Keeping
 # the suppressed rule IDs in this version-controlled data file (mirroring
 # .github/config/.trivyignore and .github/config/.pip-audit-ignore) means a
@@ -55,6 +55,6 @@ python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
 # fails the build if a tag ref or a comment-less SHA comes back, so re-adding
 # this rule here would hide a regression that CI already refuses to merge.
 #
-# Keep the file even if it empties again: run-semgrep.sh degrades to "no
+# Keep the file even if it empties again: run_semgrep.py degrades to "no
 # excludes" if it is missing, and a present list is the reviewable place a
 # suppression goes.

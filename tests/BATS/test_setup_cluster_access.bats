@@ -13,7 +13,6 @@
 load 'helpers.sh'
 
 SCRIPT="$REPO_ROOT/scripts/setup-cluster-access.sh"
-LIB="$REPO_ROOT/demo/lib_demo.sh"
 
 # ── Syntax & Structure ───────────────────────────────────────────────────────
 
@@ -52,41 +51,6 @@ LIB="$REPO_ROOT/demo/lib_demo.sh"
 @test "second argument overrides region" {
     run bash -c 'set -- "c" "eu-west-1"; REGION="${2:-us-east-1}"; echo "$REGION"'
     [ "$output" = "eu-west-1" ]
-}
-
-# ── Assumed-Role ARN Transformation (uses real functions from lib_demo.sh) ────
-
-@test "is_assumed_role matches sts assumed-role ARNs" {
-    source "$LIB"
-    is_assumed_role "arn:aws:sts::123456789012:assumed-role/Role/session"
-}
-
-@test "is_assumed_role rejects IAM user ARNs" {
-    source "$LIB"
-    ! is_assumed_role "arn:aws:iam::123456789012:user/developer"
-}
-
-@test "is_assumed_role rejects non-assumed IAM role ARNs" {
-    source "$LIB"
-    ! is_assumed_role "arn:aws:iam::123456789012:role/MyRole"
-}
-
-@test "extract_role_name gets role from assumed-role ARN" {
-    source "$LIB"
-    result=$(extract_role_name "arn:aws:sts::123456789012:assumed-role/MyAdminRole/session-name")
-    [ "$result" = "MyAdminRole" ]
-}
-
-@test "extract_role_name handles hyphens and underscores" {
-    source "$LIB"
-    result=$(extract_role_name "arn:aws:sts::111111111111:assumed-role/My_Complex-Role-Name/user@corp.com")
-    [ "$result" = "My_Complex-Role-Name" ]
-}
-
-@test "build_role_arn reconstructs correct IAM role ARN" {
-    source "$LIB"
-    result=$(build_role_arn "MyRole" "123456789012")
-    [ "$result" = "arn:aws:iam::123456789012:role/MyRole" ]
 }
 
 # ── Error Handling Patterns ──────────────────────────────────────────────────

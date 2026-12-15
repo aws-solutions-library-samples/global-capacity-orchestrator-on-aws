@@ -146,7 +146,7 @@ Use macOS or Linux with:
 From the clean repository root, install the pinned toolchain:
 
 ```bash
-bash .github/scripts/use-pinned-npm.sh package.json
+python3 .github/scripts/use_pinned_npm.py package.json
 npm ci --ignore-scripts --no-audit --no-fund
 export PATH="$PWD/node_modules/.bin:$PATH"
 python -m pip install ".[cdk]"

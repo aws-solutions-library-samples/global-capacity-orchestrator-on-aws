@@ -137,8 +137,7 @@ jobs:
         # installer Lambda ships and a bump edits one file only.
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         # The pin (version + checksum) was derived from the installer

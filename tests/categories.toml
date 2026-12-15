@@ -237,16 +237,25 @@ modules = [
 title = "CI and Supply-Chain Tests"
 modules = [
     "test_workflow_*.py",
+    "test_autopilot_boot_probe.py",
     "test_check_version_pins.py",
     "test_ci_runtime_verifiers.py",
     "test_classify_changes.py",
+    "test_cli_container_live.py",
+    "test_container_smoke_scripts.py",
     "test_default_images.py",
+    "test_dependency_scan_driver.py",
     "test_free_disk_space_action.py",
+    "test_install_calico.py",
+    "test_lib_dependency_scan.py",
     "test_packaging_config.py",
+    "test_podman_ci_config.py",
+    "test_run_semgrep.py",
     "test_shellcheck_ci_contract.py",
     "test_structured_logging_sanitizer.py",
     "test_summarize_junit.py",
     "test_supply_chain_integrity.py",
+    "test_use_pinned_tools.py",
     "test_validate_demo_gifs.py",
     "test_validate_svg_assets.py",
     "test_verify_action_pins.py",
@@ -275,12 +284,30 @@ modules = [
     "test_image_mirror.py",
     "test_mcp_install_smoke.py",
     "test_migrate_fork.py",
-    "test_split_bats.py",
     "test_split_tests.py",
     "test_sync_lambda_requirements.py",
     "test_upgrade_validation.py",
     "test_upgrade_validation_compat.py",
     "test_webhook_delivery_script.py",
+]
+
+[[category]]
+title = "Demo Script Tests"
+intro = '''
+Tests for the live demo and the recorders under `demo/`. They run the scripts
+against fake aws, kubectl, gco, asciinema, agg, ffmpeg and expect programs on
+an isolated PATH, so nothing records, deploys or calls AWS. The cast
+sanitizer's expected outputs are pinned in
+`tests/fixtures/demo_cast_passes.json`.
+'''
+modules = [
+    "test_demo_cast_passes.py",
+    "test_gif_to_mp4.py",
+    "test_lib_demo.py",
+    "test_live_demo.py",
+    "test_record_autopilot.py",
+    "test_record_demo.py",
+    "test_record_deploy_destroy.py",
 ]
 
 [[category]]
@@ -370,7 +397,6 @@ modules = [
     "test_aws_client_config.py",
     "test_bats_readme_coverage.py",
     "test_cdk_json_keys_documented.py",
-    "test_check_bash_coverage.py",
     "test_check_runai_api_contract.py",
     "test_check_runner_images.py",
     "test_ci_config_paths.py",
@@ -434,9 +460,11 @@ modules = [
     "_cdk_config_matrix.py",
     "_cdk_logical_ids.py",
     "_cel.py",
+    "_ci_scripts.py",
     "_cfn_json.py",
     "_cli_results.py",
     "_config_fakes.py",
+    "_demo_scripts.py",
     "_descriptor_stubs.py",
     "_ec2_instance_types.py",
     "_floci.py",

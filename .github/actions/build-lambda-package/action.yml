@@ -20,7 +20,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        bash "${{ github.action_path }}/../../scripts/use-pinned-npm.sh" \
+        python3 "${{ github.action_path }}/../../scripts/use_pinned_npm.py" \
           "${GITHUB_WORKSPACE}/lambda/inference-streaming-proxy/package.json"
 
     - name: Prepare source-current Lambda assets atomically

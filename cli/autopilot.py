@@ -15,7 +15,7 @@ launch plan wins over any per-repository ``opencode.json``.
 None of the CLIs is baked into the development container. Autopilot detects
 the selected engine's binary and offers to install its exact npm pin lazily.
 
-Scanner contract (``.github/scripts/lib_dependency_scan.sh``):
+Scanner contract (``.github/scripts/lib_dependency_scan.py``):
 
 * ``extract_claude_code_pin``, ``extract_codex_pin``, and
   ``extract_opencode_pin`` read :data:`CLAUDE_CODE_VERSION`,

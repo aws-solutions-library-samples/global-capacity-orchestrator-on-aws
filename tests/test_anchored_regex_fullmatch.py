@@ -94,16 +94,6 @@ ALLOWED_MATCH_SITES: dict[tuple[str, str, str], str] = {
         "_SBATCH_RE",
     ): "parses one stripped line from str.splitlines(), which holds no newline",
     (
-        ".github/scripts/check_bash_coverage.py",
-        "untraceable_lines",
-        "_TERMINATOR_WITH_REDIRECTIONS",
-    ): "parses one line from str.splitlines(), which holds no newline",
-    (
-        ".github/scripts/check_bash_coverage.py",
-        "untraceable_lines",
-        "_EMPTY_CASE_ARM",
-    ): "parses one line from str.splitlines(), which holds no newline",
-    (
         ".github/scripts/disambiguate_lcov_functions.py",
         "parse_records",
         "FN_RE",
