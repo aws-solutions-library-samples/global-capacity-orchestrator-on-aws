@@ -745,7 +745,7 @@ jobs:
         # shell-less container, 10s stability, and graceful SIGTERM exit 0.
         # OpenCost/S3 round-trips stay deployed-environment concerns.
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image cost-monitor:ci --name cost-monitor-fn --host-port 18080 \
             --env "COST_REPORT_BUCKET=gco-ci-fn-bucket" \
             --env "AWS_REGION=us-east-1" \
@@ -851,7 +851,7 @@ jobs:
             assert p.namespace == 'GCO/HealthMonitor', p.namespace;
             assert p.cluster_name == 'ci-cluster'
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image health-monitor:ci --name health-monitor-fn --host-port 18080 \
             --kubeconfig "${RUNNER_TEMP}/kubeconfig" \
             --probe "/healthz=200" \
@@ -940,7 +940,7 @@ jobs:
         # GCO_DEV_MODE), the manifest's preStop ["python","-c",...] exec
         # shape, and graceful SIGTERM exit 0 (queue-worker drain included).
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image manifest-processor:ci --name manifest-processor-fn --host-port 18080 \
             --kubeconfig "${RUNNER_TEMP}/kubeconfig" \
             --probe "/healthz=200" \
@@ -1017,7 +1017,7 @@ jobs:
         # errors are caught, not fatal), and SIGTERM exits 0 within the
         # reconcile interval via the PID-1 signal handler in main().
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image inference-monitor:ci --name inference-monitor-fn --host-port 19090 \
             --container-port 9090 --wait-path /metrics \
             --kubeconfig "${RUNNER_TEMP}/kubeconfig" \
@@ -1080,7 +1080,7 @@ jobs:
         # manifest's preStop ["python","-c",...] exec shape, and graceful
         # SIGTERM exit 0 (uvicorn's 900s drain applies only to open streams).
         run: |
-          .github/scripts/functional_container_test.sh \
+          python3 .github/scripts/functional_container_test.py \
             --image inference-proxy:ci --name inference-proxy-fn --host-port 18080 \
             --probe "/healthz=200" \
             --probe "/readyz=200" \
@@ -1395,7 +1395,7 @@ jobs:
         # proving the runtime bootstrap, the handler's full import graph,
         # the CMD wiring, and event decode inside the deployable artifact.
         run: >-
-          bash .github/scripts/rie_smoke_test.sh
+          python3 .github/scripts/rie_smoke_test.py
           --image helm-installer:ci
           --name helm-installer-rie
           --host-port 19000
@@ -1473,7 +1473,7 @@ jobs:
         # unsupported RequestType raises at dispatch — deterministically,
         # before the handler's first AWS SDK call.
         run: >-
-          bash .github/scripts/rie_smoke_test.sh
+          python3 .github/scripts/rie_smoke_test.py
           --image tls-certificate-manager:ci
           --name tls-certificate-manager-rie
           --host-port 19001
