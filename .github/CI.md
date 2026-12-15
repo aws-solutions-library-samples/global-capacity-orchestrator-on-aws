@@ -65,7 +65,7 @@ For contributor-facing docs (how to run tests locally, release process, dependen
 │   └── kind-calico.yaml              # Kind cluster config for the three integration:kind:* jobs
 ├── oidc_provider/                    # CDK app for the GitHub OIDC role deps-scan assumes
 ├── scripts/                          # Helpers the workflows call (inventory in scripts/README.md)
-│   ├── dependency-scan.sh            #   monthly dependency-drift scanner
+│   ├── dependency_scan.py            #   monthly dependency-drift scanner
 │   ├── check_bash_coverage.py        #   shell coverage gate + HTML report
 │   ├── verify_action_pins.py         #   SHA-pin / tag-comment cross-check
 │   └── ...                           #   validators, probes, smoke tests
@@ -419,7 +419,7 @@ Every version CI installs is declared in exactly one place; jobs read that place
 | Node / npm | `.nvmrc` / `packageManager` in `package.json` | `node-version-file` + `.github/scripts/use_pinned_npm.py` | `lint:pins:consistency` compares the Node.js major of `.nvmrc`, `LAMBDA_NODEJS_RUNTIME`, `Dockerfile.cli` and every `package.json` (and any literal `node-version`), and npm across every `packageManager` and `Dockerfile.cli` |
 | Trivy | `version` input **default** of `.github/actions/install-trivy/action.yml` | callers pass no `version:` | deps-scan reads the default via `extract_install_trivy_pin`; a workflow-level `TRIVY_VERSION` no longer exists |
 | kind binary + node image, Calico version + sha | workflow-level `env` block of `integration-tests.yml` (`KIND_VERSION`, `KIND_NODE_IMAGE` as `kindest/node:<tag>@sha256:<digest>`, the reference the kind release notes publish, `CALICO_VERSION`, `CALICO_SHA256`) | `.github/scripts/install_calico.py`, which the three Calico kind jobs run, reads `${CALICO_*}` from that env; `helm/kind-action` steps use `${{ env.* }}` | `test_repeated_workflow_pins_agree_across_jobs` requires the workflow-level declarations and rejects job-level shadows; `test_kind_examples_smoke_issues_the_shipped_internal_pki` requires the node image's digest; `extract_kind_pins` resolves the env references for the drift scan, which checks the digest against the tag and the tag against its minor's newest patch |
-| Helm + kubectl (version and sha256) | the authenticated `RUN` lines of `lambda/helm-installer/Dockerfile` — the binaries production actually ships | a "Derive … pins" step sources `lib_dependency_scan.sh` and loads `extract_helm_installer_pins` output into `GITHUB_ENV` (`integration-tests.yml` ×4, `grafana-dashboards.yml`, `deps-scan.yml`), and an `Install Helm` step after it downloads that release and checks its SHA-256 | `test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile` bans literal `HELM_*`/`KUBECTL_*` declarations in workflows; `lint:pins:consistency` reports a reintroduced copy too and cross-checks `Dockerfile.cli`'s kubectl |
+| Helm + kubectl (version and sha256) | the authenticated `RUN` lines of `lambda/helm-installer/Dockerfile` — the binaries production actually ships | a "Derive … pins" step runs `lib_dependency_scan.py helm-installer-pins` and loads its output into `GITHUB_ENV` (`integration-tests.yml` ×4, `grafana-dashboards.yml`, `deps-scan.yml`), and an `Install Helm` step after it downloads that release and checks its SHA-256 | `test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile` bans literal `HELM_*`/`KUBECTL_*` declarations in workflows; `lint:pins:consistency` reports a reintroduced copy too and cross-checks `Dockerfile.cli`'s kubectl |
 | Python packages CI needs at runtime | `pyproject.toml` — jobs install the project, never a named distribution | `pip install -c requirements-lock.txt -e .` (base deps, e.g. PyYAML for the Grafana dashboard validator), `pip install -c requirements-lock.txt -e ".[extra]"`, or `pip install -r requirements-lock.txt` + `pip install -e . --no-deps` for the reproducibility-critical jobs. The lock is the constraints file for every project install, so no job resolves a transitive dependency against live PyPI; the two exceptions are `unit:fresh-install`, which proves a cold install resolves from `pyproject.toml` alone, and `deps-scan.yml`. `integration:docker:queue-processor` needs a real SQS wire API and installs nothing at all: it reuses the digest-pinned Floci service container that `floci-tests.yml` already runs | `test_workflows_never_pip_install_a_package_pyproject_declares` fails on any workflow step that pip-installs a distribution `pyproject.toml` declares — in any form, including a bare name or an interpolated version. This drifted for real: a `moto[server]==5.2.2` pin sat against a lock constraining 5.2.3, so pip refused to resolve at all; deriving the version would have fixed the symptom and kept the second copy, so the packages are not named. Targets that are not declared distributions stay legal (`pip==26.3`, `uv` through `use_pinned_uv.py`, `pip-audit==${PIP_AUDIT_VERSION}`, `cfn-lint==${CFN_LINT_VERSION}`, lock-derived `"$pin"`), and `deps-scan.yml` is exempt because resolving against *latest* is its purpose. `test_project_installs_are_constrained_by_the_lock` fails on any workflow or composite-action step that installs the project (`.` or `.[extra]`) without `-c requirements-lock.txt` or `--no-deps`, outside the `unit:fresh-install` exemption |
 | Scanner and linter images (tag + digest) | one `<repository>:<tag>@sha256:<digest>` value per gate: the job-level `*_IMAGE` env of `security:trufflehog:secrets`, `security:gitleaks:secrets`, `security:checkov:iac` and `security:kics:iac` (`security.yml`) and of `lint:hadolint:dockerfile` and `lint:shellcheck:shell` (`lint.yml`); `security:semgrep:sast` names its job container as a literal, because the `env` context is not available to `jobs.<id>.container` | the `docker-pull-with-retry` pre-pull reads `${{ env.*_IMAGE }}` and the `docker run` reads `"$*_IMAGE"`. The digest keeps a re-pushed tag from changing what a gate runs, and so what it lets through, with no diff here | `test_gate_images_are_pinned_by_tag_and_digest` walks every job of both workflows (job container, services, pre-pulls and `docker run` operands) and fails on an image without a digest; `test_direct_docker_scanners_are_prepulled_with_retry` requires the one env source. The drift scan checks each digest against its tag and compares the tag against newer releases |
 | uv | `ARG UV_VERSION` in `Dockerfile.cli`, the CLI container's pin, which the deps scan already tracks | `.github/scripts/use_pinned_uv.py` installs `uv==<pin>` and verifies `uv --version` in the three `integration:autopilot:*-boot` probes and `unit:mcp:install` | `test_ci_installs_uv_at_the_dockerfile_cli_pin` rejects a bare `pip install uv` in any workflow or composite action |
@@ -533,24 +533,19 @@ plain run) and uploads its SimpleCov resultset as `bash-coverage-shard-N`;
 line and enforces the shell coverage floor over the whole suite. The single job
 this replaced took 21–22 minutes (353 s plain, 907 s traced on 2026-10-30),
 twice the longest pytest shard and the job everything else in the workflow
-waited for. Five shards bring every slice but one to a few minutes; the
-longest slice is the heaviest single suite by itself (11.4 minutes with both
-runs on the v9.4.0 push, about 6.5 traced only), which no shard count shortens.
+waited for. Five shards bring every slice to a few minutes; no shard count
+shortens a slice below the heaviest single suite in it.
 
 The slice is computed at run time by
 [`scripts/split_bats.py`](../scripts/split_bats.py). A suite's weight is its
 `@test` count times a per-suite cost, and the costs are the one thing checked
-in: a typical bats test runs in 0.1–0.5 s, but each test of
-`test_dependency_scan_driver.bats` runs the whole dependency-scan driver against
-the faked upstream world (8.8 s plain, 11.2 s traced), so by count alone it
-would share a shard and make that shard a third longer than the heaviest file by
-itself. `SUITE_WEIGHTS` carries that suite's relative cost with the measurement
-it came from, and with it the greedy pack lands on the same partition a pack by
-measured duration does: the driver suite alone, `test_dependency_scan.bats`
-alone, and the remaining suites split evenly across the other shards (on the
-2026-10-31 timings, 597 s and 329 s for the two single-suite cells and about
-two minutes for each of the other three).
-Re-measure from a shard log's TAP timestamps when a suite's shape changes;
+in: a typical bats test runs in 0.1–0.5 s, so a suite `SUITE_WEIGHTS` does not
+list costs one per test. A suite whose every test costs far more would share a
+shard by count alone and make it the long pole, so `SUITE_WEIGHTS` carries such
+a suite's relative cost with the measurement it came from. The dependency
+scan's driver suite (8.8 s plain, 11.2 s traced per test) carried a weight of 25
+until the scan moved to Python and its suites to pytest; no suite carries one
+now. Re-measure from a shard log's TAP timestamps when a suite's shape changes;
 `--summary` prints the resulting balance.
 
 **To change the shard count, edit `matrix.shard` in `unit-bats-shell-shard` and
@@ -661,7 +656,7 @@ Ecosystems tracked:
   The glob is not redundant — for this ecosystem `/` scans `.github/workflows` and an `action.yml` at the *repository root* only, so without it the third-party refs inside `.github/actions/*/action.yml` would never be bumped.
   Only the plural `directories` key supports the `*` wildcard.
   Since every ref is a commit SHA ([Action pinning](#action-pinning)), this is what keeps the pins current rather than frozen; `tests/test_workflow_security_contract.py` fails if a composite action pins something Dependabot cannot see.
-- npm root tooling (`/`) and the deployable streaming Lambda (`/lambda/inference-streaming-proxy`), one entry each, because `check_npm_package_management` in `scripts/lib_dependency_scan.sh` matches a singular npm `directory:` entry to every repository-owned `package.json`
+- npm root tooling (`/`) and the deployable streaming Lambda (`/lambda/inference-streaming-proxy`), one entry each, because `check_npm_package_management` in `scripts/lib_dependency_scan.py` matches a singular npm `directory:` entry to every repository-owned `package.json`
 - Docker (`Dockerfile.cli` and `Dockerfile.dashboard` at repo root, `service_images/`, `lambda/helm-installer/`, `lambda/tls-certificate-manager/`).
   The Python bases take patch releases only: an `ignore` rule holds back minor and major bumps of `python` and `lambda/python`, because a new Python series moves `.python-version`, `requires-python`, `LAMBDA_PYTHON_RUNTIME`, and every image together and is made deliberately from the `deps-scan` report.
   Without it Dependabot also proposes the next series' betas and release candidates
@@ -679,7 +674,7 @@ without a row). The ones the workflows lean on most:
 
 - **`scripts/use_pinned_npm.py`** — installs (when necessary) and verifies the exact npm release declared by a supplied `package.json` `packageManager` field.
   Every CI path that invokes npm calls this helper first; the Lambda packaging composite also enforces it internally.
-- **`scripts/dependency-scan.sh`** — backs the `deps-scan` workflow. See [below](#dependency-scan-script) for the full reference.
+- **`scripts/dependency_scan.py`** — backs the `deps-scan` workflow and `gco deps scan`. See [below](#dependency-scan-script) for the full reference.
 - **`scripts/check_pip_audit_ignore.py`** — backs the `security:pip-audit:deps` job. See [below](#pip-audit-ignore-validator) for the full reference.
 - **`scripts/check_bash_coverage.py`** — gates `unit:bats:shell` and renders the published shell coverage report. See [below](#shell-coverage-gate).
 - **`scripts/verify_action_pins.py`** — cross-checks every `uses:` SHA against its `# vX.Y.Z` comment. See [Action pinning](#action-pinning).
@@ -687,7 +682,7 @@ without a row). The ones the workflows lean on most:
 
 ### Dependency-scan script
 
-`scripts/dependency-scan.sh` is the engine behind the monthly `deps-scan` workflow.
+`scripts/dependency_scan.py` is the engine behind the monthly `deps-scan` workflow, built from the helpers in `scripts/lib_dependency_scan.py`.
 It detects drift across every dependency surface the project controls and, when run from CI, writes a Markdown report.
 The workflow opens or refreshes one rolling issue while drift exists, then posts a dated resolution comment and closes that issue only when a later scan reports both no drift and no explicitly skipped checks.
 The script's `scan_complete` output prevents missing AWS credentials or another recorded skip from being mistaken for a clean result.
@@ -696,10 +691,10 @@ The script's `scan_complete` output prevents missing AWS credentials or another 
 
 | Surface | Source | Notes |
 |---------|--------|-------|
-| Python packages | `pip list --outdated` against an editable install of the current repo with **every** `[project.optional-dependencies]` group enabled (groups enumerated by `extract_python_extras` in `lib_dependency_scan.sh`), filtered to packages we pin *directly* in `pyproject.toml` | Transitive-only drift is excluded because those versions are controlled by upstream pins (`jsii`, `aws-cdk-lib`, `botocore`, `fastmcp`, …) and bumping them ourselves either no-ops or breaks the resolver. The filter is driven by `extract_direct_python_deps` in `lib_dependency_scan.sh`. Installing all extras closes the gap where pins living *only* in an optional group (`aws-cdk-lib` in `cdk`, `playwright` in `diagrams`, …) were invisible to `pip list --outdated` and so never reached the report. |
-| npm packages | Exact direct pins (`dependencies` + `devDependencies`) in every repository-owned `package.json`, enumerated by `list_npm_package_dirs` and parsed by `extract_npm_direct_pins` in `lib_dependency_scan.sh` | Public registry, no AWS creds. Compares each pin against the package's `latest` dist-tag — the npm analogue of the Python-packages surface. Closes the gap where `aws-cdk` and `markdownlint-cli2` drift only surfaced indirectly (Dockerfile ARG, pre-commit rev) and the inference-streaming-proxy's `@aws-sdk` clients surfaced nowhere. Transitives are excluded; lockfiles own those |
+| Python packages | `pip list --outdated` against an editable install of the current repo with **every** `[project.optional-dependencies]` group enabled (groups enumerated by `extract_python_extras` in `lib_dependency_scan.py`), filtered to packages we pin *directly* in `pyproject.toml` | Transitive-only drift is excluded because those versions are controlled by upstream pins (`jsii`, `aws-cdk-lib`, `botocore`, `fastmcp`, …) and bumping them ourselves either no-ops or breaks the resolver. The filter is driven by `extract_direct_python_deps` in `lib_dependency_scan.py`. Installing all extras closes the gap where pins living *only* in an optional group (`aws-cdk-lib` in `cdk`, `playwright` in `diagrams`, …) were invisible to `pip list --outdated` and so never reached the report. |
+| npm packages | Exact direct pins (`dependencies` + `devDependencies`) in every repository-owned `package.json`, enumerated by `list_npm_package_dirs` and parsed by `extract_npm_direct_pins` in `lib_dependency_scan.py` | Public registry, no AWS creds. Compares each pin against the package's `latest` dist-tag — the npm analogue of the Python-packages surface. Closes the gap where `aws-cdk` and `markdownlint-cli2` drift only surfaced indirectly (Dockerfile ARG, pre-commit rev) and the inference-streaming-proxy's `@aws-sdk` clients surfaced nowhere. Transitives are excluded; lockfiles own those |
 | Node/npm package management | Every repository-owned `package.json`, its adjacent lockfile, and `.github/dependabot.yml` | Requires exact direct pins, `packageManager`, a committed lockfile, and a matching Dependabot npm directory; `security:npm-audit:all-packages` runs the same check on every pull request. Node/npm/CDK agreement with `.nvmrc`, `Dockerfile.cli`, and `gco/stacks/constants.py` is the Version consistency row's. |
-| Docker image tags | `image: …:<tag>` references in `.github/workflows/*.yml`, `lambda/kubectl-applier-simple/manifests/`, `examples/`, `scripts/live_release_validation/manifests/`, and `lambda/helm-installer/charts.yaml`; every `<repository>:<tag>@sha256:<digest>` reference in `.github/workflows/*.yml` (the scanner and linter images, the Floci emulator); the default images pinned in `gco/stacks/default_images.json` (the vLLM, SGLang and Triton serving images, the vLLM one also the Mooncake default, the example Jobs' base images, and the PyTorch, Ray and MariaDB images); the model-sync `AWS_CLI_IMAGE` in `gco/services/inference_monitor_deployments.py`; and the TLS sidecar's `ENDPOINT_TLS_PROXY_IMAGE` in `gco/services/inference_monitor_tls.py` | Queries the image's own registry via `skopeo` (with retries); any first path component containing a dot/port is honored as the registry, so new registries need no scanner change. Comparison is **same-variant**: a pin is compared only against tags sharing its exact suffix (`24.01-py3` against `-py3` tags, `3.14.6-slim` against `-slim`, bare semver against bare semver) — moving variants (another CUDA line or base distro) is a human decision, not drift (`newer_same_variant_tag` in `lib_dependency_scan.sh`). Each row also names the newest tag in the pin's own major.minor line and variant (**Newest in its line**, `latest_in_line` in the findings), so a held line still shows the patch it can take: `python:3.14.9-slim` offers `3.14.10-slim` beside `3.15.2-slim`, and MariaDB's long-term `11.8.9` offers `11.8.10` beside `13.1.2`. The Mooncake image is a Python constant — not a Dockerfile `FROM` or a manifest — so Dependabot doesn't see it; surfacing its drift here is the cue to validate and bump the pin (the `mooncake-image` workflow re-runs the image contract tests against the new tag). The AWS CLI and TLS sidecar images are additionally bound to their readable tags by hashing the raw multi-architecture registry manifest and comparing it with the committed digest, on the registry their pods pull from (the sidecar's is Amazon ECR Public's mirror of the Docker Official Images). The Crossplane `function-go-templating` package in `post-helm-crossplane.yaml`, pinned by tag and image-index digest, gets the same digest check. It stays out of the tag sweep, because its release drift is the CI tooling row's GitHub release check. Every digest-pinned workflow image other than the kind node image (which the CI tooling row covers) gets the digest check too, and its tag joins the sweep: the workflow sweep otherwise reads only `image:` keys and bare names such as `alpine:<tag>` in run steps, so the tags of the six scanners and linters started with `docker run` were never compared. |
+| Docker image tags | `image: …:<tag>` references in `.github/workflows/*.yml`, `lambda/kubectl-applier-simple/manifests/`, `examples/`, `scripts/live_release_validation/manifests/`, and `lambda/helm-installer/charts.yaml`; every `<repository>:<tag>@sha256:<digest>` reference in `.github/workflows/*.yml` (the scanner and linter images, the Floci emulator); the default images pinned in `gco/stacks/default_images.json` (the vLLM, SGLang and Triton serving images, the vLLM one also the Mooncake default, the example Jobs' base images, and the PyTorch, Ray and MariaDB images); the model-sync `AWS_CLI_IMAGE` in `gco/services/inference_monitor_deployments.py`; and the TLS sidecar's `ENDPOINT_TLS_PROXY_IMAGE` in `gco/services/inference_monitor_tls.py` | Queries the image's own registry via `skopeo` (with retries); any first path component containing a dot/port is honored as the registry, so new registries need no scanner change. Comparison is **same-variant**: a pin is compared only against tags sharing its exact suffix (`24.01-py3` against `-py3` tags, `3.14.6-slim` against `-slim`, bare semver against bare semver) — moving variants (another CUDA line or base distro) is a human decision, not drift (`newer_same_variant_tag` in `lib_dependency_scan.py`). Each row also names the newest tag in the pin's own major.minor line and variant (**Newest in its line**, `latest_in_line` in the findings), so a held line still shows the patch it can take: `python:3.14.9-slim` offers `3.14.10-slim` beside `3.15.2-slim`, and MariaDB's long-term `11.8.9` offers `11.8.10` beside `13.1.2`. The Mooncake image is a Python constant — not a Dockerfile `FROM` or a manifest — so Dependabot doesn't see it; surfacing its drift here is the cue to validate and bump the pin (the `mooncake-image` workflow re-runs the image contract tests against the new tag). The AWS CLI and TLS sidecar images are additionally bound to their readable tags by hashing the raw multi-architecture registry manifest and comparing it with the committed digest, on the registry their pods pull from (the sidecar's is Amazon ECR Public's mirror of the Docker Official Images). The Crossplane `function-go-templating` package in `post-helm-crossplane.yaml`, pinned by tag and image-index digest, gets the same digest check. It stays out of the tag sweep, because its release drift is the CI tooling row's GitHub release check. Every digest-pinned workflow image other than the kind node image (which the CI tooling row covers) gets the digest check too, and its tag joins the sweep: the workflow sweep otherwise reads only `image:` keys and bare names such as `alpine:<tag>` in run steps, so the tags of the six scanners and linters started with `docker run` were never compared. |
 | Helm charts | `lambda/helm-installer/charts.yaml` | Uses `helm show chart` for OCI charts and `helm search repo` for traditional repos |
 | EKS add-ons | `addon_name`/`addon_version` pairs extracted from `gco/stacks/constants.py` | Requires AWS credentials (via OIDC). The script pre-flights `sts get-caller-identity`; without valid creds the add-on section is explicitly **skipped** and the report notes why — everything else still runs |
 | Accelerator catalog and Karpenter NodePools | `gco/config/accelerator_catalog.json` (also the offline fallback `cli/nodepools.py` taints reservation NodePools from), NodePool manifests `40`–`46`, `cdk.json` `historical.watch_instance_types`, the `ConfigLoader` fallback, and the `INSTANCE_POOLS` Spot Placement Score pools | Always runs deterministic offline policy validation: rejects deprecated/end-of-life scheduling, reports newer unreferenced generations with exact NodePool guidance, requires both watch lists to equal the catalog, and holds every pool to three-plus watched members with an explicit pooled-or-unpooled decision per watched type. With OIDC, sequential paginated EC2 discovery compares the catalog with all NVIDIA GPU/AWS Neuron types across enabled commercial Regions |
@@ -728,7 +723,7 @@ The script's `scan_complete` output prevents missing AWS credentials or another 
 
 Images matching `gco/*` are skipped (we build those).
 Tags without a leading numeric version (`latest`, branch names, SHAs) are ignored.
-Every registry and HTTP lookup retries transient failures first (`skopeo --retry-times 3`, curl `--retry 2 --retry-connrefused` within 30 s, and three attempts for each Helm repository/chart call via `with_retries`), so a single dropped connection no longer makes the whole scan incomplete; `tests/BATS/test_dependency_scan.bats` fails if a new lookup is added without one.
+Every registry and HTTP lookup retries transient failures first (`skopeo --retry-times 3`, curl `--retry 2 --retry-connrefused` within 30 s, and three attempts for each Helm repository/chart call via `with_retries`), so a single dropped connection no longer makes the whole scan incomplete; `tests/test_lib_dependency_scan.py` fails if a new lookup is added without one.
 Each distinct image is looked up once per registry, whatever its spelling (`python:3.14.9-slim` and `docker.io/library/python:3.14.9-slim` are one lookup, via `dedupe_image_refs`).
 The report then has one row per image, naming every spelling the tree uses (`merge_image_spellings`): a Docker Official Image and Amazon ECR Public's `docker/library` mirror of it are one image, as `scripts/sync_image_refs.py` treats them, so the row moves every copy together.
 Each registry is still looked up on its own, because a mirror's tag list or digest can differ, and rows whose lookups disagree stay apart.
@@ -743,7 +738,7 @@ releases, one tags page per GitHub-hosted pre-commit hook, and the five
 Dockerfile.cli pins that live in GitHub repositories (`AWSCLI_VERSION`,
 `DOCKER_VERSION`, `BUILDX_VERSION`, `UV_VERSION`,
 `SESSION_MANAGER_PLUGIN_VERSION`). All of them go through one
-helper, `github_api_get` in `lib_dependency_scan.sh`, and the workflow passes
+helper, `github_api_get` in `lib_dependency_scan.py`, and the workflow passes
 the job's own `GITHUB_TOKEN` to the scan step so they are sent as bearer-token
 requests. That is not a permissions matter — every repository queried is
 public and `contents: read` is enough — it is a rate-limit one. Anonymous
@@ -800,7 +795,7 @@ Both fields are additive under the same schema name, so a consumer reading the o
 The scan emits facts only; which findings to act on is the consumer's policy.
 The workflow uploads the document as the `dependency-scan-findings` artifact (90 days) and the drift report embeds a copy in a collapsed **Machine-readable findings** block between `<!-- gco-deps-findings:begin -->` and `<!-- gco-deps-findings:end -->`, unless it exceeds 40 KB (an issue body is capped at 64 KB), in which case the report points at the artifact.
 `gco -o json deps scan` returns it under `findings`.
-The helpers are the "Machine-readable findings" block of `lib_dependency_scan.sh`, covered by `tests/BATS/test_dependency_scan.bats`; the driver suite asserts the document the clean and drift scans produce.
+The helpers are the "Machine-readable findings" block of `lib_dependency_scan.py`, covered by `tests/test_lib_dependency_scan.py`; the driver suite, `tests/test_dependency_scan_driver.py`, asserts the document the clean and drift scans produce.
 
 Exit code is `0` whether the report is current or contains drift — drift is a
 signal, not a scheduled-workflow failure. Deterministic policy findings, live
@@ -816,21 +811,21 @@ for the reviewed accelerator workflow.
 #### Running it locally
 
 ```bash
-# Requires: python3 (with PyYAML; boto3 for online EC2 discovery), pip, jq,
-# skopeo, helm, kubectl, aws (AWS CLI v2)
+# Requires: python3 3.14 with the project installed (PyYAML; boto3 for online
+# EC2 discovery), pip, curl, skopeo, helm, kubectl, aws (AWS CLI v2)
 # Missing/invalid AWS credentials explicitly skip AWS-backed reads; offline
 # accelerator policy validation still runs.
 
-bash .github/scripts/dependency-scan.sh
+python3 .github/scripts/dependency_scan.py
 ```
 
 The console output shows each surface's drift inline. To trigger the exact workflow path from GitHub, go to Actions → "Deps scan" → "Run workflow" and pick `main`.
 
 #### Extending it
 
-- **New Docker image source** — add a `grep … >> "$ALL_IMAGES"` block alongside the existing ones. Anything with a semver tag is picked up automatically.
+- **New Docker image source** — add a `(label, directory)` pair to the manifest loop of `Scan._collect_images` alongside the existing ones. Anything with a semver tag is picked up automatically.
 - **New Helm chart** — nothing to change; the script walks every entry in `lambda/helm-installer/charts.yaml`.
-- **New EKS add-on** — add the constant in `gco/stacks/constants.py`, reference it in `gco/stacks/regional/eks_addons.py` (or `hyperpod_cluster.py` for the HyperPod-only mixed-compute add-ons), and list it in `extract_eks_addons` (`lib_dependency_scan.sh`), which imports the constants module by name;
+- **New EKS add-on** — add the constant in `gco/stacks/constants.py`, reference it in `gco/stacks/regional/eks_addons.py` (or `hyperpod_cluster.py` for the HyperPod-only mixed-compute add-ons), and list it in `extract_eks_addons` (`lib_dependency_scan.py`), which imports the constants module by name;
   kube-proxy is pinned per EKS minor (`EKS_ADDON_KUBE_PROXY_BY_MINOR`): the add-on section reports the cdk.json minor's build, the EKS Kubernetes version section every other entry (`extract_kube_proxy_pins`), so a new per-minor add-on would follow the same split.
 - **New Aurora engine version** — update the plain `AURORA_POSTGRES_VERSION` string in `gco/stacks/constants.py`; the stack applies it with `AuroraPostgresEngineVersion.of()`, so no aws-cdk-lib enum needs to exist.
   The CloudFormation resource specification bundled with aws-cdk-lib can still lag the release, and then CDK's built-in template validation reports `E9006` on the `AWS::RDS::DBCluster`'s `EngineVersion` and `tests/test_nag_compliance.py` fails.
@@ -838,8 +833,8 @@ The console output shows each surface's drift inline. To trigger the exact workf
 - **New Valkey major** — raise `VALKEY_MAJOR_ENGINE_VERSION` in `gco/stacks/constants.py` and describe the major's behavior changes in `docs/UPGRADING.md`.
   CloudFormation upgrades a deployed cache in place, and a cache cannot go back to an older major.
 - **New pre-commit hook** — nothing to change; `extract_precommit_hooks` walks every `repo:` block in `.pre-commit-config.yaml` and the GitHub-tags lookup picks up the hook automatically (as long as the upstream lives on GitHub and tags semver-shaped releases).
-- **New CDK enum constant** — add the constant in `gco/stacks/constants.py`, then add a comparison block in `dependency-scan.sh`'s "Checking CDK enum constants" section that calls a new `get_latest_<name>` helper from `lib_dependency_scan.sh`.
-  Pattern-match the existing `LAMBDA_PYTHON_RUNTIME` block.
+- **New CDK enum constant** — add the constant in `gco/stacks/constants.py`, then add a comparison to `Scan.cdk_enums` in `dependency_scan.py` (the "Checking CDK enum constants" section) that calls a new `get_latest_<name>` helper in `lib_dependency_scan.py`.
+  Pattern-match the existing `LAMBDA_PYTHON_RUNTIME` comparison.
 - **New accelerator family or type** — follow the reviewed catalog workflow in [`docs/MAINTENANCE.md`](../docs/MAINTENANCE.md#adding-a-new-instance-type-or-family).
   Add family policy before `refresh`; synchronize both watch lists and update NodePools only after reviewing architecture, lifecycle, generation, and workload fit.
   No scanner code change is needed.
@@ -848,11 +843,11 @@ The console output shows each surface's drift inline. To trigger the exact workf
   The "Checking Bedrock default model" section tracks each key's model family automatically, including `context.bedrock.embedding_model_id` (Mission memory).
   Embedding drift carries a data caveat: stored vectors are only comparable to vectors from the same model, so re-embed or segregate existing Mission-memory data when adopting a newer embedding model.
   If a new Mission, Codex, or OpenCode default has no captured scaffold fixture yet, run `python scripts/capture_scaffold_fixtures.py --model <id>`.
-- **New CI tool pin** — add a `check_github_tool <name> <pin> <owner/repo> <url>` call in the "Checking CI tooling pins" section (or a `dl.k8s.io` / registry lookup for non-GitHub tools), reading the current pin via `extract_workflow_env_pin` or `extract_kind_pins` from `lib_dependency_scan.sh`.
+- **New CI tool pin** — add a `(name, pin, owner/repo)` entry to the GitHub-release loop of `Scan.ci_tooling` (the "Checking CI tooling pins" section; or a `dl.k8s.io` / registry lookup for non-GitHub tools), reading the current pin with `Scan._env_pin` (`extract_workflow_env_pin`) or `extract_kind_pins` from `lib_dependency_scan.py`.
 - **New consistency check** — add a `check_*` function to `.github/scripts/check_version_pins.py` that reads the copies and returns `compare(what, copies, missing)`, list it in `CHECKS`, and test it in `tests/test_check_version_pins.py` (a fixture case plus a `test_moving_any_real_copy_is_reported` case for each real copy).
-  `lint:pins:consistency` and the monthly report pick it up with no other change; only a comparison that needs the network or AWS credentials belongs in `dependency-scan.sh`'s section.
-- **New recurring-hygiene check** (suppression file, base-image epoch, lockfile, …) — add a parser to `lib_dependency_scan.sh` and a section that filters by the shared thresholds (`SUPPRESSION_EXPIRY_WARN_DAYS`, `SECURITY_EPOCH_STALE_DAYS`).
-  Remember to wire the new `*_COUNT` into the summary, the all-zero `has_drift` gate, and both `rm -f` cleanup lines.
+  `lint:pins:consistency` and the monthly report pick it up with no other change; only a comparison that needs the network or AWS credentials belongs in `dependency_scan.py`'s section.
+- **New recurring-hygiene check** (suppression file, base-image epoch, lockfile, …) — add a parser to `lib_dependency_scan.py` and a `Scan` section method that filters by the shared thresholds (`SUPPRESSION_EXPIRY_WARN_DAYS`, `SECURITY_EPOCH_STALE_DAYS`), and call it from `Scan.run`.
+  Remember to add its title to `REPORT_ORDER` (the summary table and the findings document), `SUMMARY_LINES` (the console summary) and `section_renderers` (the detailed section), and for a check that can be skipped to `COMPLETENESS_SKIPS`, `SKIP_NOTE_LABELS` and `SKIPPED_BLOCK_LABELS`; `has_drift` counts every registered surface by itself.
 
 #### Failure modes & debugging
 
@@ -863,7 +858,7 @@ The console output shows each surface's drift inline. To trigger the exact workf
 | AWS-backed sections explicitly skipped | No AWS credentials. Either expected for a local run or an OIDC misconfiguration. See [Enabling AWS-backed dependency checks](#enabling-aws-backed-dependency-checks) |
 | Accelerator offline finding | A NodePool uses deprecated hardware, a newer generation needs review, a watch list differs from the catalog, or an instance pool breaks the three-member/subset/coverage policy. Run `python scripts/accelerator_catalog.py validate` for exact files and recommended changes |
 | Accelerator operational finding | Offline validation, online EC2 discovery, or JSON parsing failed. Re-run the named command; do not treat the catalog as current until the operational finding is resolved |
-| Helm chart resolution silently skipped | `helm repo add` failed. The script runs with `\|\| true` for these to avoid aborting on a single flaky repo; check the console log |
+| Helm chart lookup incomplete | `helm repo add` or the chart search still failed after its retries; the scan records an incomplete lookup for that chart and moves on to the next one. Check the console log |
 
 #### Enabling AWS-backed dependency checks
 
@@ -1095,7 +1090,7 @@ Exit `2` is reserved for a missing or unparseable report, so "never ran" stays d
 - suites that copied their script into `$BATS_TEST_TMPDIR` and ran the copy (BATS deletes that directory before SimpleCov renders the report, so those hits were dropped) now run the tracked file in place from a fixture checkout, through a repository-root override on the script (`GCO_RECORDING_REPO_ROOT` for the recorders, `GCO_CLI_CONTAINER_LIVE_REPO_ROOT` for the cli-container proof);
 - `test_run_semgrep.bats` runs its POSIX-sh subject under `bash` for the fixture-driven cases — dash has no `BASH_XTRACEFD`, so nothing run under `sh` is traceable — and keeps the `sh` runs for the committed default;
 - the suites that only asserted on their script's *text* now execute it against PATH shims for every external tool (`aws`, `kubectl`, `curl`, `aws-sigv4-proxy`, …) that record their argv;
-- the scripts with no suite at all got one, each driving the script against faked tools and, for `dependency-scan.sh`, a whole faked upstream world answering from a catalog of the pins in the tree under scan.
+- the scripts with no suite at all got one, each driving the script against faked tools and, for the dependency scan, a whole faked upstream world answering from a catalog of the pins in the tree under scan.
 
 #### Running it locally
 

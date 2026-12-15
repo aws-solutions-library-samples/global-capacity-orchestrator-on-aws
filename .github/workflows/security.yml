@@ -296,16 +296,10 @@ jobs:
       - name: Install and verify the declared npm version
         run: python3 .github/scripts/use_pinned_npm.py package.json
       - name: Verify every npm graph is locked and Dependabot-managed
-        shell: bash
-        run: |
-          set -euo pipefail
-          # shellcheck source=.github/scripts/lib_dependency_scan.sh
-          source .github/scripts/lib_dependency_scan.sh
-          problems="$(check_npm_package_management . .github/dependabot.yml)"
-          if [ -n "$problems" ]; then
-            printf '%s\n' "$problems" >&2
-            exit 1
-          fi
+        # Prints one package.json|problem line per graph that is not locked
+        # and managed, and exits 1 when there is any. The runner's python3 is
+        # enough: the check reads files with the standard library only.
+        run: python3 .github/scripts/lib_dependency_scan.py npm-package-management . .github/dependabot.yml
       - name: Install and audit every locked npm graph
         shell: bash
         env:
@@ -313,8 +307,6 @@ jobs:
           AUDIT_RETRY_DELAY: "15"
         run: |
           set -euo pipefail
-          # shellcheck source=.github/scripts/lib_dependency_scan.sh
-          source .github/scripts/lib_dependency_scan.sh
           mkdir -p npm-audit-reports
           audit_status=0
           while IFS= read -r package_dir; do
@@ -365,7 +357,7 @@ jobs:
               audit_status=1
             fi
             npm audit --prefix "$package_dir" --audit-level=moderate || true
-          done < <(list_npm_package_dirs .)
+          done < <(python3 .github/scripts/lib_dependency_scan.py npm-package-dirs .)
           exit "$audit_status"
       - name: Upload npm audit reports
         if: always()

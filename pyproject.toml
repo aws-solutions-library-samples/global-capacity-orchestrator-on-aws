@@ -6,7 +6,7 @@
 # isolation changes whenever setuptools releases, so two builds of the same
 # commit could package differently. The dependency scanner enforces the
 # exact-pin shape and reports when a newer setuptools release is available
-# (see extract_build_system_pins in .github/scripts/lib_dependency_scan.sh).
+# (see extract_build_system_pins in .github/scripts/lib_dependency_scan.py).
 # ``wheel`` is deliberately NOT listed: setuptools >= 70.1 vendors its own
 # wheel support, and the setuptools docs say not to declare it.
 requires = ["setuptools==84.2.1"]
@@ -418,8 +418,9 @@ exclude = [
 [tool.ruff.per-file-target-version]
 "gco/services/mooncake_pd_proxy.py" = "py312"
 # The dependency scan runs the version-pin check with whatever python3 is on
-# PATH (the BATS shards' distribution Python, a contributor's `gco deps scan`),
-# whose floor is 3.11 (tomllib), so the file keeps to that grammar.
+# PATH, which in a contributor's `gco deps scan` need not be the interpreter
+# running the scan; its floor is 3.11 (tomllib), so the file keeps to that
+# grammar.
 # tests/test_check_version_pins.py parses it with the 3.11 grammar.
 ".github/scripts/check_version_pins.py" = "py311"
 # The Semgrep SAST job runs run_semgrep.py inside the pinned semgrep image,

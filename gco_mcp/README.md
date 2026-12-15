@@ -1325,7 +1325,7 @@ Useful when an agent needs to reason about or explain a CI job, debug a workflow
 | `ci://gco/index` | Browse workflows, composite actions, scripts, templates, and policy files |
 | `ci://gco/workflows/{filename}` | Read a workflow YAML (unit-tests.yml, security.yml, cve-scan.yml, etc.) |
 | `ci://gco/actions/{name}` | Read a composite action's `action.yml` (e.g. `build-lambda-package`) |
-| `ci://gco/scripts/{filename}` | Read a helper script invoked by the workflows (e.g. `dependency-scan.sh`) |
+| `ci://gco/scripts/{filename}` | Read a helper script invoked by the workflows (e.g. `dependency_scan.py`) |
 | `ci://gco/templates/{filename}` | Read an issue template or `pull_request_template.md` |
 | `ci://gco/codeql/{filename}` | Read CodeQL configuration (query filters, scanned paths) |
 | `ci://gco/kind/{filename}` | Read kind-cluster configuration used by integration tests |

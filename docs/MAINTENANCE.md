@@ -980,8 +980,8 @@ closing it.
 - Heavy tests are opt-in via env vars so the default run stays fast:
   `GCO_MOONCAKE_IMAGE_TEST=1` (pulls the ~9 GB [vLLM](https://docs.vllm.ai/en/latest/) image) and
   `GCO_HELM_CHART_VALIDATION=1` (needs `helm` + network).
-- `tests/BATS/` — Bash tests for the shell scripts (`dependency-scan.sh`, the
-  demo recorders, cluster-access setup), run by the `unit:bats:*` jobs.
+- `tests/BATS/` — Bash tests for the shell scripts (the demo recorders,
+  cluster-access setup), run by the `unit:bats:*` jobs.
 - `tests/inference-streaming-proxy/` — native `node:test` coverage for the
   production response-streaming Lambda. Its isolated Node.js 26 workflow runs
   `npm ci` in the Lambda's dependency graph before enforcing exact 100%

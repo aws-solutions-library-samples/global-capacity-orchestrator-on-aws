@@ -1,9 +1,9 @@
 """Tests for `scripts/split_bats.py`, which shards the BATS suite across
 parallel CI jobs: no suite lost or duplicated for any shard count, the
-per-suite weights name real suites with a dated measurement and are what give
-the dependency-scan driver suite a shard to itself, the workflow matrix and
-`--of` agree, the plain and traced runs read one shard list, and the aggregate
-keeps the `unit:bats:shell` name and the artifact layout `pages.yml` publishes.
+per-suite weights name real suites with a dated measurement and give a costly
+suite a shard to itself, the workflow matrix and `--of` agree, the plain and
+traced runs read one shard list, and the aggregate keeps the `unit:bats:shell`
+name and the artifact layout `pages.yml` publishes.
 
 The same property that matters for the pytest splitter matters here: sharding
 must neither lose nor duplicate a suite, because a splitter that drops a
@@ -14,9 +14,9 @@ counts from 1 to 6.
 The rest guard what a change to the shard count or to a suite's cost would
 touch: that the workflow matrix and the script agree, that ``--of`` is derived
 from the matrix rather than hardcoded a second time, that the per-suite weights
-name real suites and are the reason the heaviest suite gets a shard to itself,
-that the plain and traced runs read the same shard list, and that the traced
-run gates every event while the plain run skips pull requests.
+name real suites and give a costly suite a shard to itself, that the plain and
+traced runs read the same shard list, and that the traced run gates every event
+while the plain run skips pull requests.
 """
 
 from __future__ import annotations
@@ -37,11 +37,10 @@ SCRIPT = PROJECT_ROOT / "scripts" / "split_bats.py"
 WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "unit-tests.yml"
 SUITE_DIR = PROJECT_ROOT / "tests" / "BATS"
 
-#: A stand-in inventory: uneven counts, so balancing has something to do. The
-#: weighted driver suite is present because ``weigh`` refuses a weight whose
-#: suite is not in the inventory.
+#: A stand-in inventory: uneven counts, so balancing has something to do.
+#: ``test_heavy.bats`` is the suite the weighting test gives a per-test cost.
 _SAMPLE_COUNTS = {
-    "tests/BATS/test_dependency_scan_driver.bats": 22,
+    "tests/BATS/test_heavy.bats": 22,
     "tests/BATS/test_a.bats": 380,
     "tests/BATS/test_b.bats": 100,
     "tests/BATS/test_c.bats": 70,
@@ -121,8 +120,10 @@ def test_collect_counts_refuses_an_empty_suite_directory(split: Any, tmp_path: P
 
 
 def test_suite_weights_name_real_suites_with_a_measured_reason(split: Any) -> None:
-    """Every weighted suite exists, costs more than a typical test, and says why."""
-    assert split.SUITE_WEIGHTS, "the weights table is what makes the balance match the timings"
+    """Every weighted suite exists, costs more than a typical test, and says why.
+
+    No suite carries a weight today; any suite given one must meet these rules.
+    """
     for path, (weight, reason) in split.SUITE_WEIGHTS.items():
         assert (PROJECT_ROOT / path).is_file(), f"SUITE_WEIGHTS names a missing suite: {path}"
         assert weight > 1, f"{path}: a weight of {weight} is the default; drop the entry"
@@ -140,22 +141,22 @@ def test_weigh_rejects_a_weight_for_a_suite_that_does_not_exist(split: Any) -> N
             split.weigh(_SAMPLE_COUNTS)
 
 
-def test_the_driver_suite_gets_a_shard_to_itself(split: Any) -> None:
-    """The reason the weights exist: by count alone it would share a shard and be the long pole.
+def test_a_weight_gives_a_costly_suite_a_shard_to_itself(split: Any) -> None:
+    """What the weights are for: by count alone a costly suite shares a shard and is the long pole.
 
-    On the 2026-10-30 timings, each dependency-scan driver test costs about 25
-    typical tests, so weighted it is over a third of the suite and the greedy
-    pack must leave it alone in its shard. Balanced by count it would be
-    packed with ten other suites and that shard would run about 30% longer
-    than the heaviest file by itself.
+    The dependency scan's driver suite was the case: on the 2026-10-30
+    timings each of its tests cost about 25 typical tests, so weighted it was
+    over a third of the suite and the greedy pack left it alone in its shard.
     """
-    driver = "tests/BATS/test_dependency_scan_driver.bats"
-    counts = split.collect_counts()
-    groups = split.balance(split.weigh(counts), 5)
-    assert [driver] in groups, "the driver suite should be alone in its shard"
-    by_count = split.balance(counts, 5)
-    assert [driver] not in by_count, (
-        "if counts alone isolate the driver, the weight is no longer needed"
+    heavy = "tests/BATS/test_heavy.bats"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(split, "SUITE_WEIGHTS", {heavy: (25, "about 25 typical tests each")})
+        weights = split.weigh(_SAMPLE_COUNTS)
+    assert weights[heavy] == _SAMPLE_COUNTS[heavy] * 25
+    assert weights["tests/BATS/test_a.bats"] == _SAMPLE_COUNTS["tests/BATS/test_a.bats"]
+    assert [heavy] in split.balance(weights, 5), "the weighted suite should be alone in its shard"
+    assert [heavy] not in split.balance(_SAMPLE_COUNTS, 5), (
+        "by count alone the suite shares a shard, which is why the weight exists"
     )
 
 
@@ -216,13 +217,13 @@ def test_workflow_shard_matrix_is_a_contiguous_range(workflow: dict[str, Any]) -
 
 
 def test_workflow_uses_five_shards_that_do_not_fail_fast(workflow: dict[str, Any]) -> None:
-    """Five cells: the heaviest suite alone, the second heaviest alone, the rest in three.
+    """Five cells that all run to the end, even when one fails.
 
-    On the 2026-10-31 timings the two single-suite cells run 597 s and 329 s
-    of plain-plus-traced work and the other three about two minutes each,
-    against 1,260 s for the single job this replaced. The longest cell is one
-    file, so no shard count shortens it further; the fifth shard shortens
-    the rest.
+    Five was sized on the 2026-10-31 timings, when the two dependency-scan
+    suites took a cell each (597 s and 329 s of plain-plus-traced work) and
+    the other three ran about two minutes each, against 1,260 s for the
+    single job this replaced. The scan's suites are pytest now, so the
+    remaining suites spread over all five cells.
     """
     job = _shard_job(workflow)
     assert job["strategy"]["fail-fast"] is False

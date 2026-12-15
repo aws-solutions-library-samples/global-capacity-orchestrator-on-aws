@@ -13,15 +13,14 @@ sorted heaviest first, and each goes to whichever shard is currently lightest
 (the same greedy bin-pack as split_tests.py, imported from it so the two cannot
 disagree).
 
-A file's weight is its ``@test`` count times a per-suite cost. For pytest the
-count alone is a fair proxy, because the slow, uneven work lives in dedicated
-jobs. Here it is not: a typical bats test costs 0.1-0.5 s, while one that runs
-the whole dependency-scan driver end to end against the faked upstream world
-costs about 9 s plain and 11 s traced. Balancing by count alone would put that
-suite in a shard with others and make it a third longer than the heaviest file
-by itself (measured on the 2026-10-30 timings: 568 s against 440 s).
-SUITE_WEIGHTS carries the relative per-test cost of each suite whose tests are
-not typical, with the measurement it came from, so a reader can re-measure.
+A file's weight is its ``@test`` count times a per-suite cost. A typical bats
+test costs 0.1-0.5 s, so for most suites the count alone is a fair proxy, as it
+is for pytest. A suite whose every test costs far more would share a shard and
+make it the long pole. The dependency scan's end-to-end driver suite (about
+9 s plain and 11 s traced per test on the 2026-10-30 timings) was such a suite
+until the scan moved to Python and its suites to pytest. SUITE_WEIGHTS carries
+the relative per-test cost of each suite whose tests are not typical, with the
+measurement it came from, so a reader can re-measure. No suite needs one today.
 
 Usage::
 
@@ -59,15 +58,7 @@ TEST_LINE = re.compile(r"^@test\s", re.MULTILINE)
 #: measurement each number came from. A suite not listed costs 1 per test.
 #: Re-measure from a ``unit:bats:shell`` log (the TAP lines carry timestamps)
 #: when a suite's shape changes; ``--summary`` shows the resulting balance.
-SUITE_WEIGHTS: dict[str, tuple[int, str]] = {
-    "tests/BATS/test_dependency_scan_driver.bats": (
-        25,
-        "each test runs .github/scripts/dependency-scan.sh end to end against the "
-        "faked upstream world: 8.8 s plain and 11.2 s traced per test on 2026-10-30, "
-        "against 0.16 s plain and 0.62 s traced for the average test elsewhere, so "
-        "one of its tests costs about 25 typical tests",
-    ),
-}
+SUITE_WEIGHTS: dict[str, tuple[int, str]] = {}
 
 
 def collect_counts(root: Path = REPO_ROOT) -> dict[str, int]:

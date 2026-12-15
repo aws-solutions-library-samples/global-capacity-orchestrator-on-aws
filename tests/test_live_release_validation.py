@@ -5581,7 +5581,7 @@ class TestSmokeManifestSupplyChain:
                     )
             assert "imagePullPolicy: IfNotPresent" in content
 
-        dependency_scan = (root / ".github/scripts/dependency-scan.sh").read_text(encoding="utf-8")
+        dependency_scan = (root / ".github/scripts/dependency_scan.py").read_text(encoding="utf-8")
         assert "scripts/live_release_validation/manifests/" in dependency_scan
 
     def test_smoke_jobs_survive_a_node_drain_but_probes_do_not(self) -> None:

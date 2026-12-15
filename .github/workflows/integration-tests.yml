@@ -64,7 +64,7 @@ permissions:
 # with two different engines. Workflow-level env inherits into every job, so
 # run-blocks interpolate ${CALICO_VERSION} directly and `with:` blocks use
 # ${{ env.KIND_VERSION }}. Tracked for drift by the "CI tooling" section of
-# dependency-scan.sh; single-job pins (METRICS_SERVER_*, KUBECONFORM_*) stay
+# dependency_scan.py; single-job pins (METRICS_SERVER_*, KUBECONFORM_*) stay
 # scoped to their one job on purpose.
 env:
   KIND_VERSION: "v0.33.0"
@@ -155,8 +155,7 @@ jobs:
         # installer Lambda ships and a bump edits one file only.
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         # The pin (version + checksum) was derived from the installer
@@ -195,7 +194,7 @@ jobs:
       # Scoped to this job: kubeconform is a lint-time-only tool, used
       # exclusively by the schema-validation step below, so it's installed
       # and pinned here rather than globally. Tracked for drift by the
-      # "CI tooling" section of dependency-scan.sh, the same way
+      # "CI tooling" section of dependency_scan.py, the same way
       # HELM_VERSION and the install-trivy action default are.
       KUBECONFORM_VERSION: "v0.8.0"
       KUBECONFORM_SHA256: "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
@@ -4049,8 +4048,7 @@ jobs:
         # charts-valid job for the full rationale).
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         run: |
@@ -5256,8 +5254,7 @@ jobs:
         # charts-valid job for the full rationale).
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         run: |
@@ -6665,8 +6662,7 @@ jobs:
       - name: Derive the Helm pin from the production installer Dockerfile
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_' | tee -a "$GITHUB_ENV"
           grep -q '^HELM_VERSION=' "$GITHUB_ENV" && grep -q '^HELM_SHA256=' "$GITHUB_ENV"
       - name: Install Helm
         run: |

@@ -37,6 +37,7 @@ for its pods.
 
 import ast
 import importlib.metadata
+import inspect
 import json
 import os
 import re
@@ -51,6 +52,8 @@ from pathlib import Path
 import pytest
 import yaml
 from packaging.requirements import Requirement
+
+from tests._ci_scripts import load_ci_script
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -232,7 +235,7 @@ def test_downloaded_release_assets_have_committed_checksums(
             # and the download/verify binding is unchanged.
             ".github/workflows/integration-tests.yml",
             "Install Helm",
-            "extract_helm_installer_pins lambda/helm-installer/Dockerfile | grep '^HELM_'",
+            "lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | grep '^HELM_'",
             "grep -q '^HELM_SHA256=' \"$GITHUB_ENV\"",
             "helm-${HELM_VERSION}-linux-amd64.tar.gz",
             'echo "${HELM_SHA256}  ${archive}" | sha256sum -c -',
@@ -256,7 +259,7 @@ def test_downloaded_release_assets_have_committed_checksums(
         (
             ".github/workflows/deps-scan.yml",
             "Install pinned Helm",
-            "extract_helm_installer_pins lambda/helm-installer/Dockerfile | tr '|' '='",
+            "lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | tee -a",
             'grep -q "^${pin}=" "$GITHUB_ENV"',
             "helm-${HELM_VERSION}-linux-amd64.tar.gz",
             'echo "${HELM_SHA256}  ${archive}" | sha256sum -c -',
@@ -264,7 +267,7 @@ def test_downloaded_release_assets_have_committed_checksums(
         (
             ".github/workflows/deps-scan.yml",
             "Install pinned kubectl",
-            "extract_helm_installer_pins lambda/helm-installer/Dockerfile | tr '|' '='",
+            "lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | tee -a",
             'grep -q "^${pin}=" "$GITHUB_ENV"',
             "dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl",
             'echo "${KUBECTL_SHA256}  ${binary}" | sha256sum -c -',
@@ -293,10 +296,10 @@ def test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile() -> None:
 
     lambda/helm-installer/Dockerfile is the single source: CI jobs load
     HELM_* / KUBECTL_* into GITHUB_ENV from it via
-    ``extract_helm_installer_pins``. A literal ``HELM_VERSION: "vX"`` in any
+    ``lib_dependency_scan.py helm-installer-pins``. A literal ``HELM_VERSION: "vX"`` in any
     workflow would shadow the derived value inside that job and silently
     drift from what the installer Lambda actually ships. (Runtime half of
-    this guard: the version-consistency section of dependency-scan.sh
+    this guard: the version-consistency section of dependency_scan.py
     reports any reintroduced workflow copy.)
     """
     installer = _read("lambda/helm-installer/Dockerfile")
@@ -319,7 +322,7 @@ def test_helm_and_kubectl_pins_live_only_in_the_installer_dockerfile() -> None:
 
     # Both deriving workflows must actually run the derive step.
     for workflow in (".github/workflows/integration-tests.yml", ".github/workflows/deps-scan.yml"):
-        assert "extract_helm_installer_pins" in _read(workflow), (
+        assert "lib_dependency_scan.py helm-installer-pins" in _read(workflow), (
             f"{workflow} no longer derives its Helm/kubectl pins from the installer Dockerfile"
         )
 
@@ -1845,73 +1848,63 @@ def test_dependency_scan_keeps_each_credential_in_its_own_job() -> None:
 
 
 def test_dependency_scanner_records_incomplete_queries_before_issue_closure() -> None:
-    scanner = _read(".github/scripts/dependency-scan.sh")
+    scanner = _read(".github/scripts/dependency_scan.py")
 
-    assert "INCOMPLETE_REASONS_FILE=" in scanner
-    assert "mark_scan_incomplete()" in scanner
-    assert "dependency_scan_is_complete" in scanner
-    assert 'echo "scan_complete=$SCAN_COMPLETE"' in scanner
-    assert scanner.count("mark_scan_incomplete ") >= 20
+    assert "self.reasons += reason" in _scan_method("incomplete")
+    run = _scan_method("run")
+    assert "lib.dependency_scan_is_complete(" in run
+    assert "scan_complete={str(complete).lower()}" in run
+    assert "scan_complete={str(complete).lower()}" in _scan_method("all_clear")
+    assert scanner.count("self.incomplete(") >= 20
 
 
 def test_accelerator_operational_errors_always_mark_the_scan_incomplete() -> None:
-    scanner = _read(".github/scripts/dependency-scan.sh")
-    section = scanner[
-        scanner.index("# Accelerator catalog and Karpenter NodePools") : scanner.index(
-            "# Summary + Markdown report"
-        )
-    ]
-    wrapper = section[
-        section.index("record_accelerator_operational_error()") : section.index(
-            "python3 scripts/accelerator_catalog.py validate"
-        )
-    ]
+    checks = _scan_method("_offline_catalog") + _scan_method("_online_catalog")
 
-    assert 'mark_scan_incomplete "${title}: ${detail}"' in wrapper
-    assert len(re.findall(r"^\s+record_accelerator_operational_error ", section, re.MULTILINE)) == 5
-    assert len(re.findall(r"^\s+write_accelerator_operational_report ", section, re.MULTILINE)) == 1
+    assert 'self.incomplete(f"{title}: {detail}")' in _scan_method("_operational_report")
+    assert checks.count("self._operational_report(") == 5
 
 
 def test_new_authenticated_pins_are_in_monthly_drift_inventory() -> None:
-    scanner = _read(".github/scripts/dependency-scan.sh")
-
-    assert "ACTIONLINT_PIN=" in scanner
-    assert '"rhysd/actionlint"' in scanner
-    assert "CALICO_PIN=" in scanner
-    assert '"projectcalico/calico"' in scanner
+    scanner = _read(".github/scripts/dependency_scan.py")
+    tooling = _scan_method("ci_tooling")
+    pinned = _scan_method("_check_pinned_images")
+    assert 'self._env_pin("ACTIONLINT_VERSION")' in tooling
+    assert '"rhysd/actionlint"' in tooling
+    assert 'self._env_pin("CALICO_VERSION")' in tooling
+    assert '"projectcalico/calico"' in tooling
     # The Crossplane Function package in post-helm-crossplane.yaml is an xpkg
     # reference, not an ``image:`` line or a charts.yaml pin, so nothing but
     # this scan would notice it ageing. The retired Argo CD CRD tag is gone.
-    assert "FUNCTION_GO_TEMPLATING_PIN=" in scanner
-    assert "extract_crossplane_function_pin" in scanner
-    assert '"crossplane-contrib/function-go-templating"' in scanner
+    assert 'lib.extract_crossplane_function_pin(crossplane, "function-go-templating")' in tooling
+    assert '"crossplane-contrib/function-go-templating"' in tooling
     # The package is also pinned by digest. The digest gets the same
-    # committed-vs-published check as every other digest pin, and ``no`` keeps
-    # the package out of the image sweep, which would report the GitHub
-    # release check's drift a second time.
-    assert "extract_crossplane_function_packages" in scanner
+    # committed-vs-published check as every other digest pin, and
+    # ``sweep=False`` keeps the package out of the image sweep, which would
+    # report the GitHub release check's drift a second time.
     assert (
-        'check_pinned_digest "$package_ref" '
-        '"lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml" no'
-    ) in scanner
-    assert "ARGOCD_PIN" not in scanner
-    assert "extract_python_string_constant" in scanner
-    assert "AWS_CLI_IMAGE gco/services/inference_monitor_deployments.py" in scanner
-    # The digest-freshness mechanics moved into shared lib helpers so every
+        'lib.extract_crossplane_function_packages(crossplane, "function-go-templating")' in pinned
+    )
+    assert (
+        'crossplane = "lambda/kubectl-applier-simple/manifests/post-helm-crossplane.yaml"' in pinned
+    )
+    assert "self._check_pinned_digest(ref.strip(), crossplane, by_lookup, sweep=False)" in pinned
+    assert "ARGOCD" not in scanner
+    assert "lib.extract_python_string_constant(constant, module)" in pinned
+    assert re.search(r'"AWS_CLI_IMAGE",\s+"gco/services/inference_monitor_deployments\.py"', pinned)
+    # The digest-freshness mechanics are shared lib helpers so every
     # digest-pinned image (AWS CLI runtime + live-validation smoke images)
     # gets the same committed-vs-published comparison.
-    library = _read(".github/scripts/lib_dependency_scan.sh")
-    assert 'skopeo inspect "${SCAN_SKOPEO_RETRY[@]}" --raw' in library
-    assert "split_pinned_image_ref" in library
-    assert "published_manifest_digest" in library
-    assert "check_pinned_digest" in scanner
-    assert 'check_pinned_digest "$AWS_CLI_RUNTIME_IMAGE"' in scanner
-    assert "scripts/live_release_validation/manifests/" in scanner
-    assert 'if [ "$committed" != "$published" ]; then' in scanner
+    library = _read(".github/scripts/lib_dependency_scan.py")
+    assert '"skopeo", "inspect", *SCAN_SKOPEO_RETRY, "--raw"' in library
+    assert "def split_pinned_image_ref(" in library
+    assert "def published_manifest_digest(" in library
+    assert "self._check_pinned_digest(pinned, module, by_lookup)" in pinned
+    assert "scripts/live_release_validation/manifests/" in pinned
+    assert "if committed != published:" in _scan_method("_check_pinned_digest")
     # The TLS sidecar's image gets the same check, read the same way.
-    assert "ENDPOINT_TLS_PROXY_IMAGE gco/services/inference_monitor_tls.py" in scanner
-    assert (
-        'check_pinned_digest "$TLS_PROXY_IMAGE" "gco/services/inference_monitor_tls.py"' in scanner
+    assert re.search(
+        r'"ENDPOINT_TLS_PROXY_IMAGE",\s+"gco/services/inference_monitor_tls\.py"', pinned
     )
 
 
@@ -1919,11 +1912,11 @@ def test_every_digest_pin_the_platform_ships_gets_the_scans_digest_check() -> No
     """Each file in gco/, cli/ or lambda/ holding a ``repo:tag@sha256:`` pin names a scan pass.
 
     A digest pin names the build its tag pointed at when it was written; only
-    the monthly scan's ``check_pinned_digest`` notices the tag moving on. The
+    the monthly scan's ``_check_pinned_digest`` notices the tag moving on. The
     TLS sidecar's image went unchecked because no pass named its file, so
-    every such file must be the origin of a ``check_pinned_digest`` call.
+    every such file must be named where the scan checks the pinned digests.
     """
-    scanner = _read(".github/scripts/dependency-scan.sh")
+    pinned_images = _scan_method("_check_pinned_images")
     tracked = subprocess.run(
         ["git", "ls-files", "-z", "--", "gco", "cli", "lambda"],
         cwd=ROOT,
@@ -1942,24 +1935,37 @@ def test_every_digest_pin_the_platform_ships_gets_the_scans_digest_check() -> No
         if pinned.search(re.sub(r"@[\"'][\s,]*[\"']sha256:", "@sha256:", text)):
             holders.append(path)
     assert "gco/services/inference_monitor_tls.py" in holders, holders
-    unchecked = [
-        path
-        for path in holders
-        if not re.search(rf'^\s*check_pinned_digest "\S+" "{re.escape(path)}"', scanner, re.M)
-    ]
-    assert not unchecked, f"no dependency-scan.sh check_pinned_digest pass names {unchecked}"
+    unchecked = [path for path in holders if f'"{path}"' not in pinned_images]
+    assert not unchecked, f"no dependency_scan.py digest check names {unchecked}"
 
 
-def _scan_completeness_arguments(scanner: str) -> str:
-    """Return the argument list passed to ``dependency_scan_is_complete``.
+def _scan_method(name: str) -> str:
+    """The source of one method of the dependency scan's ``Scan`` class."""
+    return inspect.getsource(getattr(load_ci_script("dependency_scan").Scan, name))
 
-    Matching the whole call rather than ``"$X_SKIP_REASON"; then`` means adding a
-    surface to the end of the list cannot break the assertions for the ones
-    already there.
+
+def _scan_surface_wiring(title: str) -> dict[str, bool]:
+    """Where one dependency-scan surface reaches the scan's outputs, read from its tables.
+
+    A surface left out of the summary table (and so the findings document),
+    the console summary or the detailed sections is checked but never
+    reported; one left out of the completeness check or the skip notes is
+    skipped without the scan saying so. The all-clear condition counts every
+    surface the scan registered, so no surface can be forgotten there.
     """
-    match = re.search(r"dependency_scan_is_complete \\\n(?P<args>.*?); then", scanner, re.DOTALL)
-    assert match is not None, "could not locate the dependency_scan_is_complete call"
-    return match.group("args")
+    driver = load_ci_script("dependency_scan")
+    return {
+        "summary table": title in driver.REPORT_ORDER,
+        "console summary": title in {surface for _, surface in driver.SUMMARY_LINES},
+        "detailed section": title in {name for name, _ in driver.Scan().section_renderers()},
+        "completeness check": title in driver.COMPLETENESS_SKIPS,
+        "all-clear skip notes": title in {surface for _, surface in driver.SKIP_NOTE_LABELS},
+        "collapsed skip list": title in {surface for _, surface in driver.SKIPPED_BLOCK_LABELS},
+        "all-clear condition": (
+            "drift = any(surface.count for surface in self.surfaces.values())"
+            in _scan_method("run")
+        ),
+    }
 
 
 def test_runner_images_are_covered_by_the_monthly_drift_scan() -> None:
@@ -1970,20 +1976,19 @@ def test_runner_images_are_covered_by_the_monthly_drift_scan() -> None:
     become a recorded skip — otherwise an upstream README change would silently
     turn the check into a permanent all-clear.
     """
-    scanner = _read(".github/scripts/dependency-scan.sh")
-
-    assert "=== Checking runner images ===" in scanner
-    assert "check_runner_images.py --format rows" in scanner
-    assert "check_runner_images.py --format notes" in scanner, (
+    section = _scan_method("runner_images")
+    assert '"=== Checking runner images ==="' in section
+    assert '".github/scripts/check_runner_images.py", "--format", "rows"' in section
+    assert '".github/scripts/check_runner_images.py", "--format", "notes"' in section, (
         "preview images must be reported separately from actionable drift"
     )
-    assert 'summary_row "Runner Images"' in scanner
-    assert "RUNNER_IMAGE_SKIP_REASON" in _scan_completeness_arguments(scanner), (
-        "RUNNER_IMAGE_SKIP_REASON must reach dependency_scan_is_complete, otherwise a "
-        "failed catalog read leaves the scan claiming completeness"
+    assert 'self.surface("Runner Images"' in section
+    assert "self.skip(" in section
+    wiring = _scan_surface_wiring("Runner Images")
+    assert all(wiring.values()), (
+        "Runner Images must reach every output and the completeness check, otherwise a "
+        f"failed catalog read leaves the scan claiming completeness: {wiring}"
     )
-    assert '[ "$RUNNER_IMAGE_COUNT" -eq 0 ]' in scanner
-    assert scanner.count('"$RUNNER_IMAGE_RESULTS"') >= 3
 
 
 def test_ruby_interpreter_pin_is_covered_by_the_monthly_drift_scan() -> None:
@@ -2000,26 +2005,19 @@ def test_ruby_interpreter_pin_is_covered_by_the_monthly_drift_scan() -> None:
     assert re.fullmatch(r"\d+\.\d+(\.\d+)?", pin), (
         f".ruby-version must hold a bare Ruby series or version, found {pin!r}"
     )
-
-    library = _read(".github/scripts/lib_dependency_scan.sh")
-    assert "get_latest_endoflife_cycle()" in library
-    assert "get_latest_ruby_release()" in library
-    assert "read_ruby_version_pin()" in library
-
-    scanner = _read(".github/scripts/dependency-scan.sh")
-    assert "=== Checking Ruby release ===" in scanner
-    assert 'RUBY_PIN_CURRENT="$(read_ruby_version_pin .ruby-version)"' in scanner
-    assert 'LATEST_RUBY="$(get_latest_ruby_release)"' in scanner
-    assert 'summary_row "Ruby Release"' in scanner
-    assert "RUBY_RELEASE_SKIP_REASON" in _scan_completeness_arguments(scanner), (
-        "RUBY_RELEASE_SKIP_REASON must be passed to dependency_scan_is_complete, "
-        "otherwise a failed endoflife.date lookup leaves the scan claiming completeness"
-    )
-    assert '[ "$RUBY_RELEASE_COUNT" -eq 0 ]' in scanner, (
-        "the all-clear condition must include the Ruby count"
-    )
-    assert scanner.count('"$RUBY_RELEASE_RESULTS"') >= 3, (
-        "the Ruby results tempfile must be written, rendered and cleaned up"
+    library = _read(".github/scripts/lib_dependency_scan.py")
+    assert "def get_latest_endoflife_cycle(" in library
+    assert "def get_latest_ruby_release(" in library
+    assert "def read_ruby_version_pin(" in library
+    section = _scan_method("ruby_release")
+    assert '"=== Checking Ruby release ==="' in section
+    assert 'lib.read_ruby_version_pin(".ruby-version")' in section
+    assert "lib.get_latest_ruby_release()" in section
+    assert 'self.surface("Ruby Release"' in section
+    wiring = _scan_surface_wiring("Ruby Release")
+    assert all(wiring.values()), (
+        "Ruby Release must reach every output and the completeness check, otherwise a "
+        f"failed endoflife.date lookup leaves the scan claiming completeness: {wiring}"
     )
 
 
@@ -2039,32 +2037,24 @@ def test_slurm_ubuntu_base_is_covered_by_the_monthly_drift_scan() -> None:
 
     assert re.fullmatch(r"\d+\.\d+(\.\d+)?-ubuntu\d{2}\.\d{2}", slurm_config.SLURM_IMAGE_TAG), (
         "SLURM_IMAGE_TAG is expected to be an Ubuntu-based Slinky tag; if the base "
-        "moves, revisit the Ubuntu LTS section of dependency-scan.sh"
+        "moves, revisit the Ubuntu LTS section of dependency_scan.py"
     )
-
-    library = _read(".github/scripts/lib_dependency_scan.sh")
-    assert "ubuntu_variant_release()" in library
-    assert "get_latest_ubuntu_lts()" in library
+    library = _read(".github/scripts/lib_dependency_scan.py")
+    assert "def ubuntu_variant_release(" in library
+    assert "def get_latest_ubuntu_lts(" in library
     assert "https://endoflife.date/api/ubuntu.json" in library
-
-    scanner = _read(".github/scripts/dependency-scan.sh")
-    assert "=== Checking Ubuntu LTS base (Slurm images) ===" in scanner
-    assert (
-        'SLURM_IMAGE_TAG_CURRENT="$(extract_python_string_constant SLURM_IMAGE_TAG gco/slurm_config.py)"'
-        in scanner
-    )
-    assert 'LATEST_UBUNTU_LTS="$(get_latest_ubuntu_lts)"' in scanner
-    assert 'skopeo list-tags "${SCAN_SKOPEO_RETRY[@]}" "docker://${SLURMD_REPOSITORY}"' in scanner
-    assert 'summary_row "Ubuntu LTS Base"' in scanner
-    assert "UBUNTU_LTS_SKIP_REASON" in _scan_completeness_arguments(scanner), (
-        "UBUNTU_LTS_SKIP_REASON must be passed to dependency_scan_is_complete, "
-        "otherwise a failed endoflife.date lookup leaves the scan claiming completeness"
-    )
-    assert '[ "$UBUNTU_LTS_COUNT" -eq 0 ]' in scanner, (
-        "the all-clear condition must include the Ubuntu LTS count"
-    )
-    assert scanner.count('"$UBUNTU_LTS_RESULTS"') >= 3, (
-        "the Ubuntu LTS results tempfile must be written, rendered and cleaned up"
+    section = _scan_method("ubuntu_lts")
+    assert '"=== Checking Ubuntu LTS base (Slurm images) ==="' in section
+    assert 'lib.extract_python_string_constant("SLURM_IMAGE_TAG", "gco/slurm_config.py")' in section
+    assert "lib.get_latest_ubuntu_lts()" in section
+    # The registry probe goes through the scan's skopeo wrapper, which retries.
+    assert 'self._list_tags(f"docker://{slurmd}")' in section
+    assert 'lib.skopeo("list-tags", reference)' in _scan_method("_list_tags")
+    assert 'self.surface("Ubuntu LTS Base"' in section
+    wiring = _scan_surface_wiring("Ubuntu LTS Base")
+    assert all(wiring.values()), (
+        "Ubuntu LTS Base must reach every output and the completeness check, otherwise a "
+        f"failed endoflife.date lookup leaves the scan claiming completeness: {wiring}"
     )
 
 
@@ -2258,16 +2248,16 @@ def test_shell_coverage_gate_installs_the_committed_gem_lock() -> None:
 
 
 def test_dependency_scanner_remains_directly_executable() -> None:
-    mode = (ROOT / ".github/scripts/dependency-scan.sh").stat().st_mode
+    mode = (ROOT / ".github/scripts/dependency_scan.py").stat().st_mode
 
     assert mode & stat.S_IXUSR
 
 
 def test_incomplete_reports_do_not_claim_zero_count_surfaces_are_current() -> None:
-    scanner = _read(".github/scripts/dependency-scan.sh")
+    scanner = _read(".github/scripts/dependency_scan.py")
 
-    assert "No drift was found in completed checks, but the scan is incomplete." in scanner
-    assert 'label="no drift found (incomplete scan)"' in scanner
+    assert '"No drift was found in completed checks, but the scan is incomplete."' in scanner
+    assert 'label = "no drift found (incomplete scan)"' in scanner
     assert "Zero-count surfaces are provisional, not confirmed current." in scanner
 
 
@@ -2811,8 +2801,9 @@ def test_latest_cdk_enum_install_is_isolated_and_cannot_cost_the_report() -> Non
         'python -m venv "$venv"'
     )
     assert '"${venv}/bin/pip" install --quiet aws-cdk-lib' in run
-    scanner = _read(".github/scripts/dependency-scan.sh")
-    assert '"${CDK_ENUM_PYTHON:-python3}" -c "import aws_cdk"' in scanner
+    library = _read(".github/scripts/lib_dependency_scan.py")
+    assert 'return os.environ.get("CDK_ENUM_PYTHON") or "python3"' in library
+    assert 'run_tool([cdk_enum_python(), "-c", "import aws_cdk"])' in library
 
 
 def test_incomplete_dependency_scan_ends_with_a_failing_step() -> None:
@@ -3711,7 +3702,9 @@ def test_jobs_that_run_helm_install_the_installer_pinned_helm_first() -> None:
                 elif _HELM_COMMAND.search(run) and not installed:
                     offenders.append(f"{path.name}:{job_id}:{step.get('name')}")
     assert not offenders, offenders
-    assert "extract_helm_installer_pins" in _read(".github/workflows/grafana-dashboards.yml")
+    assert "lib_dependency_scan.py helm-installer-pins" in _read(
+        ".github/workflows/grafana-dashboards.yml"
+    )
 
 
 def _all_steps(document: dict | None) -> list[dict]:

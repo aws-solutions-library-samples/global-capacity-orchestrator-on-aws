@@ -49,7 +49,7 @@ Utility scripts for development, testing, and operations.
 | `upgrade_validation/` | Authorized live validation of `gco upgrade`: deploys the previous release with its own `gco` from a private clone, upgrades it to the checkout, verifies what the upgrade keeps and recreates, and tears it down. Its `compat.py` is the offline check, run in CI on every code change, that the previous release's `gco upgrade` can load the checkout's modules. See its [README](upgrade_validation/README.md) for the layout and why it owns stacks by run tag. |
 
 > CI-only scripts live under [`.github/scripts/`](../.github/scripts/).
-> In particular, [`.github/scripts/dependency-scan.sh`](../.github/scripts/dependency-scan.sh) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
+> In particular, [`.github/scripts/dependency_scan.py`](../.github/scripts/dependency_scan.py) powers the monthly `deps-scan` workflow and invokes `accelerator_catalog.py` for the offline and online accelerator maintenance tiers — see [`.github/CI.md`](../.github/CI.md#dependency-scan-script) for its full reference.
 
 Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (shell).
 The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.

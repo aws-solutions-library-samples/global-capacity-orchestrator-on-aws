@@ -2198,7 +2198,7 @@ class TestCIResources:
         result = asyncio.run(run_mcp.mcp.read_resource("ci://gco/index"))
         content = result.contents[0].content
         assert "## Scripts" in content
-        assert "ci://gco/scripts/dependency-scan.sh" in content
+        assert "ci://gco/scripts/dependency_scan.py" in content
 
     def test_ci_index_lists_templates(self):
         result = asyncio.run(run_mcp.mcp.read_resource("ci://gco/index"))

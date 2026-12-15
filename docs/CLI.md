@@ -3142,7 +3142,7 @@ gco deps [OPTIONS] COMMAND [ARGS]...
 
 #### `gco deps scan`
 
-Run the repository's dependency scanner (`.github/scripts/dependency-scan.sh`
+Run the repository's dependency scanner (`.github/scripts/dependency_scan.py`
 — the script behind the rolling "[Automated] Dependency updates available"
 issue) and print its Markdown report. Surfaces that need AWS credentials or
 missing host tools (`skopeo`, `helm`, `aws`, …) are skipped and flagged as

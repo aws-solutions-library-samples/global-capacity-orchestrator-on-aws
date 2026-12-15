@@ -153,7 +153,7 @@ jobs:
       - name: Install system tooling (with retry)
         uses: ./.github/actions/apt-install-with-retry
         with:
-          packages: jq skopeo curl
+          packages: skopeo curl
           no-install-recommends: "true"
       - name: Install Python security tooling
         # The AWS-backed checks use the runner image's AWS CLI v2, the major
@@ -163,7 +163,7 @@ jobs:
         run: |
           pip install -e ".[security]"
       - name: Install latest aws-cdk-lib (for CDK enum drift check)
-        # The CDK-enum section of dependency-scan.sh introspects
+        # The CDK-enum section of dependency_scan.py introspects
         # ``aws_cdk.aws_lambda.Runtime`` (the Python and Node.js managed
         # runtimes) to find the newest enum members shipped by the library,
         # then compares them against the constants pinned in
@@ -195,8 +195,7 @@ jobs:
         # file only.
         run: |
           set -euo pipefail
-          source .github/scripts/lib_dependency_scan.sh
-          extract_helm_installer_pins lambda/helm-installer/Dockerfile | tr '|' '=' | tee -a "$GITHUB_ENV"
+          python3 .github/scripts/lib_dependency_scan.py helm-installer-pins lambda/helm-installer/Dockerfile | tee -a "$GITHUB_ENV"
           for pin in HELM_VERSION HELM_SHA256 KUBECTL_VERSION KUBECTL_SHA256; do
             grep -q "^${pin}=" "$GITHUB_ENV"
           done
@@ -251,7 +250,7 @@ jobs:
           # repo queried is public. Nothing else in the scan step uses the
           # token, and it cannot write issues: that grant lives in drift-issue.
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/dependency-scan.sh
+        run: python3 .github/scripts/dependency_scan.py
       - name: Upload the machine-readable findings
         # The same findings as JSON, written on every run. The drift issue
         # embeds a copy, but an issue body is capped at 64 KiB and the issue

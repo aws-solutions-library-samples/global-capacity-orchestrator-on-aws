@@ -1,7 +1,7 @@
 """Dependency maintenance commands.
 
 ``gco deps scan`` wraps the repository's dependency scanner
-(``.github/scripts/dependency-scan.sh``) — the same script the monthly
+(``.github/scripts/dependency_scan.py``) — the same script the monthly
 ``deps-scan`` workflow runs to build the rolling
 "[Automated] Dependency updates available" issue — so an operator or agent
 can generate the exact same update list on demand instead of waiting for
@@ -54,14 +54,13 @@ from gco.cdk_json_paths import CHECKOUT_ROOT_FILES
 #: without them. Missing entries are warnings, not errors — the scanner
 #: records the gap and keeps going, exactly as it does in CI.
 _OPTIONAL_TOOLS: tuple[tuple[str, str], ...] = (
-    ("jq", "Python-package report rendering"),
     ("curl", "npm / GitHub / endoflife.date lookups"),
     ("skopeo", "Docker image tag and digest checks"),
     ("helm", "Helm chart version checks"),
     ("aws", "EKS / Aurora / EMR / Bedrock / online accelerator checks"),
 )
 
-_SCAN_SCRIPT = Path(".github") / "scripts" / "dependency-scan.sh"
+_SCAN_SCRIPT = Path(".github") / "scripts" / "dependency_scan.py"
 _CATALOG_SCRIPT = Path("scripts") / "accelerator_catalog.py"
 
 
@@ -225,7 +224,7 @@ def _run_full_scan(repo_root: Path, *, stream: bool) -> dict[str, object]:
         env.setdefault("WORKFLOWS_DIR", ".github/workflows")
 
         result = subprocess.run(  # fixed argv, repo-owned script
-            ["bash", str(_SCAN_SCRIPT)],
+            [sys.executable, str(_SCAN_SCRIPT)],
             cwd=repo_root,
             env=env,
             check=False,

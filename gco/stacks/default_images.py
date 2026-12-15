@@ -12,7 +12,7 @@ docstrings and help text that show an image) are kept on the pinned tags by
 ``scripts/sync_image_refs.py``, and ``tests/test_default_images.py`` fails
 while one differs. The monthly dependency scan reads the file to report a
 newer upstream tag (``extract_default_images`` in
-``.github/scripts/lib_dependency_scan.sh``).
+``.github/scripts/lib_dependency_scan.py``).
 
 Bumping an image is one edit of the JSON file followed by
 ``python scripts/sync_image_refs.py --write``; CONTRIBUTING.md ("Bumping a

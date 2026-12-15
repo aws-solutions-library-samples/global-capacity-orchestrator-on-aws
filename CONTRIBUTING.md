@@ -1199,7 +1199,7 @@ Dependency drift is tracked through three layers:
    Checks Python packages, Docker images, Helm charts, EKS add-on versions, Aurora PostgreSQL engine versions, the ElastiCache Valkey major version, the dashboard's Region coordinate table against the public Region list, pre-commit hook revisions, and accelerator catalog/NodePool/watch-list policy.
    Deterministic accelerator validation always runs offline; with OIDC credentials the scan also compares the checked-in catalog with the live enabled-Region EC2 union.
    If anything is out of date or an online check cannot run correctly, it updates one GitHub issue labeled `dependencies, automated`.
-   The scan logic lives in [`.github/scripts/dependency-scan.sh`](.github/scripts/dependency-scan.sh) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes).
+   The scan logic lives in [`.github/scripts/dependency_scan.py`](.github/scripts/dependency_scan.py) — see [`.github/CI.md`](.github/CI.md#dependency-scan-script) for the full reference (surfaces checked, inputs, outputs, extension points, failure modes).
    Pinned versions are centralised in [`gco/stacks/constants.py`](gco/stacks/constants.py).
 3. **`cve-scan` workflow (weekly job)** — runs Mondays at 09:00 UTC.
    Re-runs Trivy against the latest CVE databases over the source tree and every buildable image, with the flags the per-push `security.yml` scan uses, so a finding here is what the next push to `main` and the next PR that changes an image input would hit.

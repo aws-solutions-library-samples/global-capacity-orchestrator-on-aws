@@ -83,5 +83,5 @@ def test_tracked_shell_inventory_is_nonempty_and_complete() -> None:
     assert paths, "repository unexpectedly has no tracked shell scripts"
     assert all(path.suffix == ".sh" for path in paths)
     assert Path("demo/record_autopilot.sh") in paths
-    assert Path(".github/scripts/dependency-scan.sh") in paths
+    assert Path("scripts/install-cli-container.sh") in paths
     assert len(paths) == len(set(paths))

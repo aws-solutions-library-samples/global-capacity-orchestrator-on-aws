@@ -113,7 +113,7 @@ updates:
   # the monthly deps-scan report, as part of the validated dependency PR.
   #
   # The two npm graphs keep one entry each with a singular `directory`:
-  # check_npm_package_management (.github/scripts/lib_dependency_scan.sh, run
+  # check_npm_package_management (.github/scripts/lib_dependency_scan.py, run
   # by security.yml and deps-scan) requires a matching npm `directory:` entry
   # for every repository-owned package.json.
   - package-ecosystem: "npm"

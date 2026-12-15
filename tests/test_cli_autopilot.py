@@ -1189,9 +1189,10 @@ def test_registry_source_stays_extractable_by_the_deps_scanner() -> None:
     """Locks the file format the scanner regexes depend on.
 
     ``extract_claude_code_pin`` and ``extract_companion_mcp_packages`` in
-    ``.github/scripts/lib_dependency_scan.sh`` parse ``cli/autopilot.py``
-    textually (no imports) so BATS can test them against fixtures. This
-    guard fails if a refactor breaks that textual contract.
+    ``.github/scripts/lib_dependency_scan.py`` parse ``cli/autopilot.py``
+    textually (no imports) so tests/test_lib_dependency_scan.py can test them
+    against fixtures. This guard fails if a refactor breaks that textual
+    contract.
     """
     source = _AUTOPILOT_SOURCE.read_text(encoding="utf-8")
 

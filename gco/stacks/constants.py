@@ -5,7 +5,7 @@ Centralising these makes it easy to:
 
 1. See every pinned version at a glance
 2. Update versions in one place
-3. Let the dependency scanner (`.github/scripts/dependency-scan.sh`)
+3. Let the dependency scanner (`.github/scripts/dependency_scan.py`)
    find them with a simple import instead of regex scraping
 4. Write tests that assert versions haven't drifted
 

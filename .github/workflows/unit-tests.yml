@@ -384,8 +384,8 @@ jobs:
   # slice and enforces the floor. One job ran the whole suite in 21-22 minutes
   # (353 s plain, 907 s traced on 2026-10-30), twice the longest pytest shard,
   # and everything else in this workflow waited for it. Five shards bring
-  # every slice but one to a few minutes; the worst slice is the heaviest
-  # single .bats file by itself, which no shard count shortens.
+  # every slice to a few minutes; no shard count shortens a slice below the
+  # heaviest single .bats file in it.
   #
   # TO CHANGE THE SHARD COUNT, edit `matrix.shard` below and nothing else: the
   # slice is computed at run time by scripts/split_bats.py from
@@ -395,11 +395,11 @@ jobs:
   unit-bats-shell-shard:
     name: "unit:bats:shell (shard ${{ matrix.shard }}/${{ strategy.job-total }})"
     runs-on: ubuntu-26.04
-    # The heaviest slice is test_dependency_scan_driver.bats on its own: 5.0
-    # minutes plain plus 6.0 traced on the v9.4.0 push, 11.4 with setup.
-    # Pull requests skip the plain run, so theirs takes about 6.5. Twenty
-    # minutes is still close to twice the longest run, the margin the other
-    # jobs carry, so a script that genuinely hangs is killed promptly.
+    # Twenty minutes was sized for the heaviest slice, the dependency-scan
+    # driver suite on its own (11.4 minutes with setup on the v9.4.0 push).
+    # The scan's suites are pytest now. The suites left filled the other
+    # three shards, about two minutes each on the 2026-10-31 timings, so the
+    # limit is generous until a run is measured.
     timeout-minutes: 20
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
