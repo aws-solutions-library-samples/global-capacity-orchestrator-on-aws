@@ -13,7 +13,7 @@
 # Jobs (alphabetical by display name):
 #   - changes                       — path filter: which job groups a PR's diff can affect
 #   - gate:unit-tests               — the single required check: needs every job here
-#   - unit:bats:shell               — BATS shell tests
+#   - unit:bats:shell               — BATS shell tests under kcov, held to 100% line coverage
 #   - unit:cdk:config-matrix        — serial in-process config synthesis matrix
 #   - unit:cdk:nag-compliance       — cdk-nag compliance for every NAG_CONFIGS entry, one job
 #   - unit:cdk:partitions           — the app synthesized, nag-checked and cfn-linted per AWS partition
@@ -31,7 +31,7 @@
 #   - unit:recorder:macos           — demo scripts' guards and offline re-render on macOS
 #   - unit:workload:imports         — K8s service import + circular-import detection
 #
-# The HTML coverage report is published to GitHub Pages by a separate
+# The HTML coverage reports are published to GitHub Pages by a separate
 # workflow — pages.yml ("Deploy Pages") — triggered via workflow_run after
 # this workflow completes on main. Keeping the deploy out of this file means a
 # GitHub Pages outage can't turn this test gate red.
@@ -378,12 +378,13 @@ jobs:
           retention-days: 7
 
   # --------------------------------------------------------------------------
-  # The shell that stays shell (scripts/install-cli-container.sh,
-  # scripts/setup-cluster-access.sh, the client examples, the PCS and HyperPod
-  # node scripts, and the runnable blocks of docs/RUNBOOKS.md) keeps BATS
-  # behavior tests; their line coverage is not measured. The suites take about
-  # two minutes, so one job runs them all. CI and maintainer tooling is Python,
-  # held to the pytest jobs' coverage floor.
+  # The shell that stays shell (scripts/install-cli-container.sh, the client
+  # examples, and the PCS and HyperPod node scripts) has BATS behavior tests,
+  # and the runnable blocks of docs/RUNBOOKS.md have BATS tests too. One job
+  # runs every suite under kcov and holds the scripts to the floor the Python
+  # and Node.js code meet: every line kcov counts in every tracked *.sh outside
+  # tests/ must run. .github/scripts/bash_coverage.py runs kcov and applies the
+  # floor; .github/CI.md ("Shell coverage gate") has the details.
   # --------------------------------------------------------------------------
   unit-bats-shell:
     name: "unit:bats:shell"
@@ -395,14 +396,35 @@ jobs:
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
         run: echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Install bats + deps (with retry)
-        # The client-example suites call jq and python3.
+        id: checkout
+      - name: Install bats, kcov + deps (with retry)
+        # The client-example suites call jq and python3; kcov measures the
+        # scripts' line coverage.
         uses: ./.github/actions/apt-install-with-retry
         with:
-          packages: bats jq python3 bash
-      - name: Run the BATS suites
-        run: bats tests/BATS/
-
+          packages: bats kcov jq python3 bash
+      - name: Run the BATS suites under kcov
+        # Every suite in tests/BATS/, with kcov tracing only the tracked
+        # scripts. Exits with bats' status.
+        run: python3 .github/scripts/bash_coverage.py run coverage -- bats tests/BATS/
+      - name: Enforce the shell coverage floor
+        # Fails when a tracked script has a line kcov counts that never ran,
+        # or is missing from kcov's report. There is no exclusion list: a new
+        # script needs a suite that runs it in place. --report copies kcov's
+        # HTML report with a summary.json, which pages.yml serves at
+        # /bash-coverage/ and renders the README's Bash badge from; it is
+        # written whatever the verdict.
+        run: python3 .github/scripts/bash_coverage.py check coverage --report coverage/report
+      - name: Upload shell coverage report
+        # pages.yml moves this artifact's report/ into the site, so coverage/
+        # stays the single upload root and report/ stays at the artifact's top
+        # level. A failed run still uploads what kcov wrote.
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/upload-artifact-with-retry
+        with:
+          name: bash-coverage-report
+          path: coverage/
+          retention-days: 7
   unit-recorder-macos:
     name: "unit:recorder:macos"
     runs-on: macos-26

@@ -184,7 +184,7 @@ All walkthroughs can be run independently. The inference walkthrough assumes inf
 
 - [ ] Infrastructure deployed (`gco stacks deploy-all -y`)
 - [ ] [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) endpoint set to `PUBLIC_AND_PRIVATE` for local kubectl access
-- [ ] Cluster access configured (`./scripts/setup-cluster-access.sh`)
+- [ ] Cluster access configured (`gco stacks access`)
 - [ ] `kubectl get nodes` works
 - [ ] GPU quota available in your demo region
 - [ ] Valkey enabled in `cdk.json` if demoing the cache walkthrough

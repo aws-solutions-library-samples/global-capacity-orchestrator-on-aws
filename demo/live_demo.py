@@ -279,28 +279,23 @@ class LiveDemo:
             # The cluster answered with no nodes: normal when it scales to zero.
             preflight.ok("kubectl connected to cluster (0 nodes — will scale on demand)")
             return
-        setup_fix = f"./scripts/setup-cluster-access.sh gco-{self.region} {self.region}"
         # A guarded recording validated its private kubeconfig snapshot before
-        # it started and never reconfigures access; an interactive demo keeps
-        # the convenience of the setup script.
+        # it started and never reconfigures access; an interactive demo
+        # configures it with `gco stacks access` and asks again.
         if guarded():
             preflight.fail(
                 "kubectl cannot reach the pre-authorized cluster",
                 "Restore the validated context before recording; auto-setup is disabled",
             )
-        elif os.path.isfile("./scripts/setup-cluster-access.sh"):
-            lib_demo.narrate("  Attempting to configure cluster access...")
-            lib_demo.run(
-                ["bash", "./scripts/setup-cluster-access.sh", f"gco-{self.region}", self.region],
-                stderr=subprocess.STDOUT,
-            )
-            _, retry = lib_demo.capture(nodes_command, stderr=subprocess.STDOUT)
-            if lines_matching(NODE_LISTING_AFTER_SETUP, retry):
-                preflight.ok("kubectl connected (auto-configured via setup-cluster-access.sh)")
-            else:
-                preflight.fail("kubectl cannot reach the cluster", setup_fix)
+            return
+        setup = ["gco", "stacks", "access", "-r", self.region]
+        lib_demo.narrate("  Attempting to configure cluster access...")
+        lib_demo.run(setup, stderr=subprocess.STDOUT)
+        _, retry = lib_demo.capture(nodes_command, stderr=subprocess.STDOUT)
+        if lines_matching(NODE_LISTING_AFTER_SETUP, retry):
+            preflight.ok("kubectl connected (configured with gco stacks access)")
         else:
-            preflight.fail("kubectl cannot reach the cluster", setup_fix)
+            preflight.fail("kubectl cannot reach the cluster", " ".join(setup))
 
     def check_terminal(self) -> None:
         """The output reads best at 120+ columns and in colour."""

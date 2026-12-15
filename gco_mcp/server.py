@@ -48,7 +48,7 @@ mcp = FastMCP(
         "- source:// — Full source code of the platform\n"
         "- demos:// — Demo walkthroughs and live demo scripts\n"
         "- clients:// — API client examples (Python, curl, AWS CLI)\n"
-        "- scripts:// — Utility scripts for cluster access, versioning, testing\n"
+        "- scripts:// — Utility scripts for the CLI container, versioning, testing\n"
         "- tests:// — Test suite documentation, patterns, and configuration\n"
         "- config:// — CDK configuration and environment variables\n"
         "- images:// — ECR repositories, tags, image details, and replication state\n"

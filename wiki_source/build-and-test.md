@@ -14,7 +14,8 @@ draft (draft PRs skip every job until marked ready for review):
 - **Unit Tests** — the sharded pytest suite with a combined-coverage gate,
   plus CDK synth and a config-synthesis matrix over every curated `cdk.json`
   combination, lockfile freshness,
-  BATS, CLI and autopilot smoke checks, and MCP install/launch smoke.
+  BATS under kcov with its own 100% floor for the shell scripts, CLI and
+  autopilot smoke checks, and MCP install/launch smoke.
 - **Integration Tests** — per-Dockerfile build and functional container
   contracts, kind-based end-to-end clusters with real NetworkPolicy
   enforcement, Kubernetes manifest schema validation, the per-engine
@@ -43,16 +44,16 @@ report applies the floor. Coverage is measured from the repository root, so
 every authored Python file counts: application packages, Lambda handlers, the
 CDK entry point and repository tooling alike. Nothing is excluded except the
 test-suite itself, package markers, generated trees and the byte-identical
-shared Lambda copies, and a test guards that list. The Node.js streaming
-Lambda is held to the same exact floor by Node's built-in test runner. The
-shell scripts that remain keep BATS behavior tests; their line coverage is not
-measured. The two HTML reports published from every `main` run are embedded in
-this site:
+shared Lambda copies, and a test guards that list. The shell scripts and the
+Node.js streaming Lambda are held to the same exact floor by their own suites
+(BATS under kcov, and Node's built-in test runner), and the three HTML
+reports published from every `main` run are embedded in this site:
 
 **[Python](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/python-coverage/) ·
+[Bash](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/bash-coverage/) ·
 [Node.js](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/nodejs-coverage/)**
 
-The README's two coverage badges read JSON endpoints generated from the same
+The README's three coverage badges read JSON endpoints generated from the same
 runs, so for each stack the badge, the report, and the gate can never tell
 three different stories.
 

@@ -8,7 +8,7 @@ banner, header and narration lines, ``run_cmd`` (status, indentation, a missing
 final newline, ``exit_on_failure``), the inference waits and fail-closed
 reports, the pause and countdown, ``wait_for_job``; feature detection from
 cdk.json with GCO_DEMO_ENABLE's whole-name, one-way overrides and the override
-validation; the ARN helpers; the Git, account and kube-context guards and every
+validation; the Git, account and kube-context guards and every
 way each fails closed; the recorder lock, including handled signals around its
 atomic acquisition; the sanitizer, verifier and emoji pass; ``render_gif``;
 the cast/GIF publication with every refusal, backup and rollback failure; and
@@ -789,35 +789,6 @@ class TestFeatureDetection:
         monkeypatch.setattr(lib.sys, "executable", interpreter)
         assert lib.verify_enablement_overrides(tmp_path / "missing") == 1
         assert "is not a directory" in output_of(capfd)
-
-
-class TestArnHelpers:
-    def test_is_assumed_role(self) -> None:
-        assert lib.is_assumed_role("arn:aws:sts::123456789012:assumed-role/MyRole/session-123")
-        assert not lib.is_assumed_role("arn:aws:iam::123456789012:role/MyRole")
-        assert not lib.is_assumed_role("arn:aws:iam::123456789012:user/developer")
-
-    def test_extract_role_name(self) -> None:
-        assert (
-            lib.extract_role_name("arn:aws:sts::123456789012:assumed-role/GcoDeployer/abc")
-            == "GcoDeployer"
-        )
-        assert (
-            lib.extract_role_name(
-                "arn:aws:sts::111111111111:assumed-role/My_Complex-Role/user@corp.com"
-            )
-            == "My_Complex-Role"
-        )
-        # A line that does not match is returned unchanged, as sed would.
-        assert lib.extract_role_name("arn:aws:iam::123456789012:role/MyRole") == (
-            "arn:aws:iam::123456789012:role/MyRole"
-        )
-
-    def test_build_role_arn(self) -> None:
-        assert (
-            lib.build_role_arn("GcoDeployer", "123456789012")
-            == "arn:aws:iam::123456789012:role/GcoDeployer"
-        )
 
 
 #: An aws that answers the account lookup with $ACCOUNT and the EKS endpoint

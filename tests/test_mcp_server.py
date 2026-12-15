@@ -1945,7 +1945,7 @@ class TestSourceResources:
 
     def test_file_resource_reads_shell_script(self):
         result = asyncio.run(
-            run_mcp.mcp.read_resource("source://gco/file/scripts/setup-cluster-access.sh")
+            run_mcp.mcp.read_resource("source://gco/file/scripts/install-cli-container.sh")
         )
         content = result.contents[0].content
         assert len(content) > 50
@@ -2087,11 +2087,11 @@ class TestScriptResources:
         content = result.contents[0].content
         assert "Utility Scripts" in content
         assert "scripts://gco/README" in content
-        assert "setup-cluster-access.sh" in content
+        assert "install-cli-container.sh" in content
         assert "bump_version.py" in content
 
     def test_script_reads_shell_script(self):
-        result = asyncio.run(run_mcp.mcp.read_resource("scripts://gco/setup-cluster-access.sh"))
+        result = asyncio.run(run_mcp.mcp.read_resource("scripts://gco/install-cli-container.sh"))
         content = result.contents[0].content
         assert len(content) > 50
 

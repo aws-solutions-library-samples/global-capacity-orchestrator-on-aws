@@ -51,7 +51,7 @@ the site's navigation order, which lives in the `nav` list of
 | [`evaluating-and-deploying.md`](evaluating-and-deploying.md) | `/evaluating-and-deploying/` (For users) | The questions before and after that fast path: what a deployment needs, the deploy/upgrade/destroy lifecycle, what it costs, and what can be customized. |
 | [`what-you-can-run.md`](what-you-can-run.md) | `/what-you-can-run/` (For users) | The workload surface, one category at a time — schedulers, distributed training, inference serving, observability and cost, optional interactive analytics, and the goal-directed mission loop — each backed by a ready-to-submit example manifest. |
 | [`repo-tour.md`](repo-tour.md) | `/repo-tour/` (For developers) | Which door to open: every top-level directory with a condensed description and a link to its own README, plus a suggested first hour. |
-| [`build-and-test.md`](build-and-test.md) | `/build-and-test/` (For developers) | CI at a glance — the workflows, the 100% coverage gate across Python and Node.js, the quality signals beyond tests, and how to run the same checks locally. |
+| [`build-and-test.md`](build-and-test.md) | `/build-and-test/` (For developers) | CI at a glance — the workflows, the 100% coverage gate across Python, Bash and Node.js, the quality signals beyond tests, and how to run the same checks locally. |
 | [`contributing.md`](contributing.md) | `/contributing/` | The shape of a good change, how to report bugs and request features, running your own copy (forking), and the community standards; routes into `CONTRIBUTING.md`. |
 | `README.md` | not published | This file. |
 
@@ -69,9 +69,9 @@ build, and `zensical.toml` points `docs_dir` at that tree:
 | `/assets/images/<name>` | [`images/`](../images/README.md) | Every tracked screenshot (not the directory's README) is staged as `assets/images/<name>`. Pages reference that path; the screenshots stay single-source, and the strict build fails if a referenced one is missing. |
 | `/api/` and `/api/<document>/` | [`diagrams/api_specs/`](../diagrams/api_specs/README.md) | The generated API spec sheets (two API Gateways, the in-cluster Gateway, four services) and the interaction diagram they embed are staged as `api/`. They are rendered from `docs/openapi/*.json` by `diagrams/api_specs/generate.py`, which refuses to let a stale sheet through (`--check`); the generator itself is not staged. |
 | `/swagger/` | [`docs/openapi/`](../docs/openapi/README.md) | A Swagger UI console per OpenAPI document, built by the deploy workflow with `diagrams/api_specs/generate.py --swagger-ui-dir` and the pinned `swagger-ui-dist` package served from `/swagger/assets/`, so the site still makes zero third-party asset requests. |
-| `/python-coverage/`, `/nodejs-coverage/` | Artifacts of the `Unit Tests` and `Inference Streaming Proxy` runs for the same commit | Copied into the site tree by the deploy workflow — no re-run, no regeneration. The nav links them as full external URLs because they are not part of the Zensical build (locally they 404, by design). |
+| `/python-coverage/`, `/bash-coverage/`, `/nodejs-coverage/` | Artifacts of the `Unit Tests` and `Inference Streaming Proxy` runs for the same commit | Copied into the site tree by the deploy workflow — no re-run, no regeneration. The nav links them as full external URLs because they are not part of the Zensical build (locally they 404, by design). |
 | `/coverage/` | the deploy workflow | A redirect to `/python-coverage/`, the Python report's old address, so links published before the reports were split keep resolving. |
-| `/python-coverage-badge.json`, `/nodejs-coverage-badge.json` | [`.github/scripts/render_coverage_badges.py`](../.github/scripts/render_coverage_badges.py) | The shields.io endpoint documents behind the two coverage badges in the root README, rendered from the two reports above and kept at the site root so the badge URLs never change. |
+| `/python-coverage-badge.json`, `/bash-coverage-badge.json`, `/nodejs-coverage-badge.json` | [`.github/scripts/render_coverage_badges.py`](../.github/scripts/render_coverage_badges.py) | The shields.io endpoint documents behind the three coverage badges in the root README, rendered from the three reports above and kept at the site root so the badge URLs never change. |
 
 The staging step is a sync, not a wholesale copy: files are copied when
 missing or changed, files whose source disappeared are removed, and the tree is
@@ -136,9 +136,9 @@ coverage reports ship together. From a change to a live page:
    `tests/test_wiki.py`, `tests/test_build_wiki.py` and markdownlint run on the
    same PR.
 2. **The PR merges and `Unit Tests` runs on `main`.** That run measures Python
-   coverage and uploads it as the `pytest-coverage` artifact; the `Inference
-   Streaming Proxy` workflow for the same commit uploads
-   `node-inference-streaming-proxy-coverage`.
+   and shell coverage and uploads them as the `pytest-coverage` and
+   `bash-coverage-report` artifacts; the `Inference Streaming Proxy` workflow
+   for the same commit uploads `node-inference-streaming-proxy-coverage`.
 3. **`Deploy Pages` fires.** It is triggered by `workflow_run` when `Unit
    Tests` completes, and only proceeds when that run succeeded, was a `push`
    to the default branch, and came from this repository (not a fork's PR
@@ -147,11 +147,11 @@ coverage reports ship together. From a change to a live page:
 4. **The site tree is assembled.** `python scripts/build_wiki.py build` stages
    `build/wiki` and runs `zensical build --clean --strict` into `site/`; the
    locked npm toolchain is installed and `diagrams/api_specs/generate.py
-   --swagger-ui-dir site/swagger` builds the consoles; the two coverage
+   --swagger-ui-dir site/swagger` builds the consoles; the three coverage
    artifacts are downloaded (the Node.js one by locating the sibling run for
-   the same commit) and moved to `site/python-coverage` and
-   `site/nodejs-coverage`; the `/coverage/` redirect stub is written; and
-   `render_coverage_badges.py` writes the two badge JSON files at the site
+   the same commit) and moved to `site/python-coverage`, `site/bash-coverage`
+   and `site/nodejs-coverage`; the `/coverage/` redirect stub is written; and
+   `render_coverage_badges.py` writes the three badge JSON files at the site
    root.
 5. **The tree is deployed.** `actions/upload-pages-artifact` packages `site/`
    and `actions/deploy-pages` publishes it. A `pages` concurrency group
@@ -180,7 +180,7 @@ those is a PR-time failure:
   on, fonts are not fetched, and the MkDocs-only settings Zensical ignores are
   absent); the nav and the pages are one-to-one (the staged `api/` sheets
   included); the nav's only external entries are the canonical Pages addresses
-  of the Swagger consoles and the two coverage reports, and `pages.yml`
+  of the Swagger consoles and the three coverage reports, and `pages.yml`
   places a tree at each; every GitHub deep link resolves to a path in the
   checkout; relative links resolve to sibling pages or staged assets; no image
   comes from an external host; no page links to `docs/` relatively (it would

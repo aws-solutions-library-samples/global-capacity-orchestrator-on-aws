@@ -2125,21 +2125,52 @@ def test_setup_node_restores_the_npm_cache_only_where_the_job_installs_from_the_
     assert not problems, "\n".join(problems)
 
 
-def test_unit_bats_shell_runs_every_suite_in_one_job() -> None:
-    """The shell that stays shell keeps its BATS tests, all of them, in one job.
+def test_unit_bats_shell_runs_every_suite_in_one_job_under_the_coverage_floor() -> None:
+    """The shell that stays shell keeps its BATS tests, all of them, in one job,
+    measured by kcov and held at 100%.
 
     Running the directory rather than a list means a new ``tests/BATS/*.bats``
     file is picked up with nothing else to edit, and the display name stays the
-    one the docs and the gate's ``needs`` name.
+    one the docs and the gate's ``needs`` name. The floor runs after the suites
+    and its report is uploaded under the artifact name ``pages.yml`` downloads.
     """
     workflow = yaml.safe_load(_read(".github/workflows/unit-tests.yml"))
     job = workflow["jobs"]["unit-bats-shell"]
     assert job["name"] == "unit:bats:shell"
     assert "strategy" not in job, "one job runs every suite; nothing shards them"
-    step = _workflow_job_step(
-        ".github/workflows/unit-tests.yml", "unit-bats-shell", "Run the BATS suites"
+    install = _workflow_job_step(
+        ".github/workflows/unit-tests.yml",
+        "unit-bats-shell",
+        "Install bats, kcov + deps (with retry)",
     )
-    assert step["run"].strip() == "bats tests/BATS/"
+    assert {"bats", "kcov"} <= set(install["with"]["packages"].split())
+    run = _workflow_job_step(
+        ".github/workflows/unit-tests.yml", "unit-bats-shell", "Run the BATS suites under kcov"
+    )
+    assert run["run"].strip() == (
+        "python3 .github/scripts/bash_coverage.py run coverage -- bats tests/BATS/"
+    )
+    floor = _workflow_job_step(
+        ".github/workflows/unit-tests.yml", "unit-bats-shell", "Enforce the shell coverage floor"
+    )
+    assert floor["run"].strip() == (
+        "python3 .github/scripts/bash_coverage.py check coverage --report coverage/report"
+    )
+    names = [step.get("name") for step in job["steps"]]
+    assert names.index("Run the BATS suites under kcov") < names.index(
+        "Enforce the shell coverage floor"
+    )
+    upload = _workflow_job_step(
+        ".github/workflows/unit-tests.yml", "unit-bats-shell", "Upload shell coverage report"
+    )
+    assert upload["with"] == {
+        "name": "bash-coverage-report",
+        "path": "coverage/",
+        "retention-days": 7,
+    }
+    pages = _read(".github/workflows/pages.yml")
+    assert "name: bash-coverage-report" in pages
+    assert "mv bash-coverage-data/report site/bash-coverage" in pages
 
 
 def test_dependency_scanner_remains_directly_executable() -> None:

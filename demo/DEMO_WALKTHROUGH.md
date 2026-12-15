@@ -188,7 +188,7 @@ This is where EKS Auto Mode shines. GPU nodes are provisioned on-demand and remo
 **In a second terminal, set up cluster access and watch nodes:**
 
 ```bash
-./scripts/setup-cluster-access.sh gco-us-east-1 us-east-1
+gco stacks access -r us-east-1
 kubectl get nodes -w
 ```
 

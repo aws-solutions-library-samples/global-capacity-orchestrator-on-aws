@@ -47,12 +47,16 @@ echo -e "${GREEN}Using the active AWS identity:${NC}"
 aws sts get-caller-identity
 
 echo -e "\n${GREEN}Getting ApiEndpoint from ${STACK_NAME} in ${API_REGION}...${NC}"
-# shellcheck disable=SC2016
-API_ENDPOINT=$(aws cloudformation describe-stacks \
-  --stack-name "$STACK_NAME" \
-  --region "$API_REGION" \
-  --query 'Stacks[0].Outputs[?OutputKey==`ApiEndpoint`].OutputValue' \
-  --output text)
+# The ApiEndpoint output of the stack.
+stack_api_endpoint() {
+  # shellcheck disable=SC2016
+  aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --region "$API_REGION" \
+    --query 'Stacks[0].Outputs[?OutputKey==`ApiEndpoint`].OutputValue' \
+    --output text
+}
+API_ENDPOINT=$(stack_api_endpoint)
 API_ENDPOINT=${API_ENDPOINT%/}
 
 if [[ -z "$API_ENDPOINT" || "$API_ENDPOINT" == "None" ]]; then
@@ -70,10 +74,8 @@ ACCESS_KEY_ID=$(jq -er '.AccessKeyId' <<<"$CREDENTIALS_JSON")
 SECRET_ACCESS_KEY=$(jq -er '.SecretAccessKey' <<<"$CREDENTIALS_JSON")
 SESSION_TOKEN=$(jq -r '.SessionToken // empty' <<<"$CREDENTIALS_JSON")
 
-SIGV4_ARGS=(
-  --aws-sigv4 "aws:amz:${API_REGION}:execute-api"
-  --user "${ACCESS_KEY_ID}:${SECRET_ACCESS_KEY}"
-)
+SIGV4_ARGS=(--aws-sigv4 "aws:amz:${API_REGION}:execute-api")
+SIGV4_ARGS+=(--user "${ACCESS_KEY_ID}:${SECRET_ACCESS_KEY}")
 if [[ -n "$SESSION_TOKEN" ]]; then
   SIGV4_ARGS+=(--header "X-Amz-Security-Token: ${SESSION_TOKEN}")
 fi
@@ -82,8 +84,17 @@ signed_curl() {
   curl -sS "${SIGV4_ARGS[@]}" "$@"
 }
 
-echo -e "\n${GREEN}Example 1: submit a Job manifest${NC}"
-MANIFEST_PAYLOAD=$(cat <<'EOF'
+# POSTs a manifests payload (its first argument) to the API.
+post_manifests() {
+  signed_curl \
+    -X POST "${API_ENDPOINT}/api/v1/manifests" \
+    -H "Content-Type: application/json" \
+    --data "$1"
+}
+
+# A Job that prints a greeting.
+job_manifest() {
+  cat <<'EOF'
 {
   "manifests": [
     {
@@ -112,13 +123,13 @@ MANIFEST_PAYLOAD=$(cat <<'EOF'
   ]
 }
 EOF
-)
+}
+
+echo -e "\n${GREEN}Example 1: submit a Job manifest${NC}"
+MANIFEST_PAYLOAD=$(job_manifest)
 
 echo "$MANIFEST_PAYLOAD" | jq '.'
-RESPONSE=$(signed_curl \
-  -X POST "${API_ENDPOINT}/api/v1/manifests" \
-  -H "Content-Type: application/json" \
-  --data "$MANIFEST_PAYLOAD")
+RESPONSE=$(post_manifests "$MANIFEST_PAYLOAD")
 echo "$RESPONSE" | jq '.'
 
 echo -e "\n${GREEN}Example 2: list Jobs in gco-jobs${NC}"
@@ -130,8 +141,9 @@ signed_curl \
 echo -e "\n${GREEN}Example 3: inspect the submitted Job${NC}"
 signed_curl "${API_ENDPOINT}/api/v1/jobs/gco-jobs/example-job" | jq '.'
 
-echo -e "\n${GREEN}Example 4: validate a GPU Job without applying it${NC}"
-GPU_MANIFEST_PAYLOAD=$(cat <<'EOF'
+# A GPU Job, sent with dry_run so the API validates it without applying it.
+gpu_job_manifest() {
+  cat <<'EOF'
 {
   "manifests": [
     {
@@ -170,12 +182,11 @@ GPU_MANIFEST_PAYLOAD=$(cat <<'EOF'
   "dry_run": true
 }
 EOF
-)
+}
 
-signed_curl \
-  -X POST "${API_ENDPOINT}/api/v1/manifests" \
-  -H "Content-Type: application/json" \
-  --data "$GPU_MANIFEST_PAYLOAD" | jq '.'
+echo -e "\n${GREEN}Example 4: validate a GPU Job without applying it${NC}"
+GPU_MANIFEST_PAYLOAD=$(gpu_job_manifest)
+post_manifests "$GPU_MANIFEST_PAYLOAD" | jq '.'
 
 echo -e "\n${BLUE}=== Examples complete ===${NC}"
 echo "The API expects a 'manifests' array of JSON objects."

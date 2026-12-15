@@ -51,7 +51,8 @@ live = load_demo_script("live_demo")
 #: dash, Ubuntu's sh, does not always exec them, so the parent can be the
 #: shell) once the endpoint was deployed; FAKE_GCO_VERSION_STATUS fails
 #: --version; FAKE_GCO_STACKS and
-#: FAKE_GCO_STATUS_REPLY and FAKE_GCO_DEPLOY_REPLY replace three answers.
+#: FAKE_GCO_STATUS_REPLY and FAKE_GCO_DEPLOY_REPLY replace three answers;
+#: `stacks access` leaves $SCENARIO_DIR/stacks-access.ran behind.
 #: Everything else answers like a healthy fleet.
 FAKE_GCO = r"""
 import os, signal, sys
@@ -74,6 +75,9 @@ if key == "--version ":
     sys.exit(int(os.environ.get("FAKE_GCO_VERSION_STATUS", "0")))
 elif key == "stacks list":
     print(os.environ.get("FAKE_GCO_STACKS", "gco-us-east-1 CREATE_COMPLETE"))
+elif key == "stacks access":
+    open(os.path.join(os.environ["SCENARIO_DIR"], "stacks-access.ran"), "w").close()
+    print("access configured")
 elif key == "inference deploy":
     sys.stdout.write(os.environ.get("FAKE_GCO_DEPLOY_REPLY", "endpoint demo-llm registered\n"))
 elif key == "inference status":
@@ -91,7 +95,7 @@ else:
 """
 
 #: kubectl: logs every call to $KUBECTL_CALLS. FAKE_NODES is ready, empty,
-#: fail or after-setup (fails until the fixture's setup script has run);
+#: fail or after-setup (fails until `gco stacks access` has run);
 #: FAKE_LEFTOVER_ROUNDS and FAKE_OLD_PODS_ROUNDS count how often a stale job
 #: pod and an old inference pod (FAKE_OLD_POD_LINE, Terminating by default)
 #: are still there; FAKE_INFERENCE_POD
@@ -115,7 +119,7 @@ if line == "version --client -o json":
     print(reply)
 elif line == "get nodes --request-timeout=5s":
     mode = os.environ.get("FAKE_NODES", "ready")
-    marker = os.path.join(os.environ["SCENARIO_DIR"], "setup-cluster-access.ran")
+    marker = os.path.join(os.environ["SCENARIO_DIR"], "stacks-access.ran")
     if mode == "ready" or (mode == "after-setup" and os.path.exists(marker)):
         print("NAME STATUS\nnode-1 Ready")
     elif mode == "empty":
@@ -215,12 +219,6 @@ class Demo:
     def topology(self, enabled: bool, endpoint: str = "PUBLIC") -> Demo:
         (self.checkout / "cdk.json").write_text(cdk_json(enabled, endpoint), encoding="utf-8")
         return self
-
-    def setup_script(self, source: str) -> None:
-        script = self.checkout / "scripts" / "setup-cluster-access.sh"
-        script.parent.mkdir(exist_ok=True)
-        script.write_text(source, encoding="utf-8")
-        script.chmod(0o755)
 
     def run(self, stdin: str = "", **steer: str) -> Run:
         for name, value in steer.items():
@@ -651,40 +649,29 @@ class TestPreflight:
         assert "Guarded recording mode never force-continues preflight failures." in run.output
         assert not any(call.startswith("inference") for call in run.gco_calls)
 
-    def test_an_unreachable_cluster_is_auto_configured_through_the_setup_script(
-        self, demo: Demo
-    ) -> None:
-        demo.setup_script(
-            '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" > "$SCENARIO_DIR/setup-cluster-access.ran"\necho configured\n'
-        )
+    def test_an_unreachable_cluster_is_configured_with_gco_stacks_access(self, demo: Demo) -> None:
         run = demo.run(FAKE_NODES="after-setup")
         assert run.status == 0, run.output
         assert "    Attempting to configure cluster access..." in run.output
-        assert "configured\n" in run.output
-        assert "kubectl connected (auto-configured via setup-cluster-access.sh)" in run.output
-        assert (demo.root / "setup-cluster-access.ran").read_text(
-            encoding="utf-8"
-        ) == "gco-us-east-1 us-east-1\n"
+        assert "access configured\n" in run.output
+        assert "kubectl connected (configured with gco stacks access)" in run.output
+        assert run.gco_calls.count("stacks access -r us-east-1") == 1
 
-    def test_an_unreachable_cluster_the_setup_script_cannot_fix_is_a_preflight_failure(
-        self, demo: Demo
-    ) -> None:
-        demo.setup_script("#!/usr/bin/env bash\nexit 0\n")
-        run = demo.run(FAKE_NODES="fail")
+    def test_a_failing_gco_stacks_access_is_a_preflight_failure(self, demo: Demo) -> None:
+        run = demo.run(FAKE_NODES="fail", FAKE_GCO_FAIL="stacks access")
         # Non-interactive runs force past the failure, so the run completes.
         assert run.status == 0
         assert "Attempting to configure cluster access..." in run.output
-        assert "Fix: ./scripts/setup-cluster-access.sh gco-us-east-1 us-east-1" in run.output
+        assert "✗ kubectl cannot reach the cluster" in run.output
+        assert "Fix: gco stacks access -r us-east-1" in run.output
         assert "Continuing despite failures" in run.output
 
-    def test_an_unreachable_cluster_without_the_setup_script_names_the_fix(
-        self, demo: Demo
-    ) -> None:
+    def test_a_cluster_gco_stacks_access_cannot_reach_names_the_fix(self, demo: Demo) -> None:
         run = demo.run(FAKE_NODES="fail")
         assert run.status == 0
-        assert "Attempting to configure cluster access..." not in run.output
+        assert "access configured\n" in run.output
         assert "✗ kubectl cannot reach the cluster" in run.output
-        assert "Fix: ./scripts/setup-cluster-access.sh gco-us-east-1 us-east-1" in run.output
+        assert "Fix: gco stacks access -r us-east-1" in run.output
 
     def test_a_scaled_to_zero_cluster_and_a_private_endpoint_are_reported_not_fatal(
         self, demo: Demo
