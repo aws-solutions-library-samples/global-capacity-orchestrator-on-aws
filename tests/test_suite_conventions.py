@@ -36,6 +36,7 @@ _COVERAGE_STYLE_NAME = re.compile(r"test_\w+_(?:gap_coverage|coverage|extended|e
 _NAMED_FOR_WHAT_THEY_CHECK = frozenset(
     {
         "test_api_docs_coverage.py",
+        "test_bash_coverage.py",
         "test_bats_readme_coverage.py",
         "test_ci_scripts_readme_coverage.py",
         "test_docs_coverage.py",
