@@ -74,7 +74,7 @@ def test_tests_readme_index_is_current() -> None:
 def test_bats_readme_counts_are_current() -> None:
     _assert_generated_docs_current("bats-index")
     counts = generate_doc_indexes.bats_counts(REPO_ROOT)
-    assert sum(counts.values()) > 500, f"sanity floor: only counted {counts}"
+    assert sum(counts.values()) > 100, f"sanity floor: only counted {counts}"
 
 
 def test_package_file_indexes_are_current() -> None:

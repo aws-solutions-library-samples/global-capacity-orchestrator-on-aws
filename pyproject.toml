@@ -597,8 +597,9 @@ warn_unused_ignores = false
 # packages it does check, and without this it fails on them (e.g.
 # tests/test_nag_compliance.py under disallow_untyped_decorators). Do not delete
 # it on the strength of that note: confirm against the real CI command,
-# `mypy gco/ cli/ gco_mcp/ scripts/ --exclude 'gco/stacks/'`, which does not
-# report the section as unused. Typechecking tests/ wholesale is a separate
+# `mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/
+# docs/client-examples/ demo/ --exclude 'gco/stacks/'`, which does not report
+# the section as unused. Typechecking tests/ wholesale is a separate
 # project — it currently reports ~3.3k errors across 229 modules.
 [[tool.mypy.overrides]]
 module = "tests.*"

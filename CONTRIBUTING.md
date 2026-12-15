@@ -330,7 +330,7 @@ mypy runs with the strict options in `pyproject.toml`, over every authored
 Python file — application packages, repo tooling and Lambda handlers alike. CI
 separates three dependency and module-resolution boundaries:
 
-1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/`, and `docs/client-examples/`, excluding `gco/stacks/` so the fast job does not need CDK.
+1. **`lint:mypy:strict`** — checks `gco/`, `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/`, `docs/client-examples/`, and `demo/`, excluding `gco/stacks/` so the fast job does not need CDK.
 2. **`lint:mypy:stacks`** — checks `gco/stacks/`, `app.py`, and `diagrams/` with the CDK dependencies installed (`diagrams/infra_diagrams/` imports `aws_cdk`).
    It also runs `.github/oidc_provider/` as a second invocation, because that tree and the repository root both contain a module named `app` and mypy rejects two source files resolving to one module name.
 3. **`lint:mypy:lambda`** — checks every authored Python package under `lambda/` one directory at a time.
@@ -341,7 +341,7 @@ To run the same scopes locally:
 
 ```bash
 # Strict non-stack packages and repo tooling (fast, no CDK needed)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 
 # Stacks and app entry point (requires: pip install -e ".[cdk,typecheck]")
 mypy gco/stacks/ app.py diagrams/
@@ -689,7 +689,7 @@ Run them from your CLI container shell (the recommended path — see
 ```bash
 ruff format --check .   # CI lints the whole checkout, not a directory list
 ruff check .
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 python3 .github/scripts/check_version_pins.py
 python scripts/accelerator_catalog.py validate
 pytest tests/test_accelerator_catalog.py -q
@@ -845,7 +845,7 @@ npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --n
 npm --prefix lambda/inference-streaming-proxy test
 
 # Run type checks (everything except stacks — fast, no CDK needed)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 
 # Run type checks on stacks (requires CDK)
 pip install -e ".[cdk,typecheck]"

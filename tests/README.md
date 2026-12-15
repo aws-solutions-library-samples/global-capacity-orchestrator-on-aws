@@ -1427,7 +1427,7 @@ When adding new features, ensure tests cover:
 
 CI runs mypy with the strict `[tool.mypy]` settings in three `lint.yml` jobs:
 
-- `lint:mypy:strict` — `gco/` (except `gco/stacks/`), `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/` and `docs/client-examples/`
+- `lint:mypy:strict` — `gco/` (except `gco/stacks/`), `cli/`, `gco_mcp/`, `scripts/`, `.github/scripts/`, `service_images/`, `docs/client-examples/` and `demo/`
 - `lint:mypy:stacks` — `gco/stacks/`, `app.py` and `diagrams/` with `aws-cdk-lib` installed, then `.github/oidc_provider/` in a run of its own (its `app.py` and the root one would be two modules named `app`)
 - `lint:mypy:lambda` — each Python Lambda directory under `lambda/` on its own (the job lists them; the generated `*-build` directories are not checked)
 
@@ -1445,7 +1445,7 @@ so stubs resolve properly.
 Run locally with the same commands:
 
 ```bash
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 mypy gco/stacks/ app.py diagrams/
 mypy .github/oidc_provider/
 for d in lambda/*/; do case "$d" in *-build/) continue ;; esac; ls "$d"*.py >/dev/null 2>&1 && mypy "$d"; done

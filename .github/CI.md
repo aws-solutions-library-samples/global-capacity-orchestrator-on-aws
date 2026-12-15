@@ -1182,7 +1182,7 @@ npm ci --prefix lambda/inference-streaming-proxy --ignore-scripts --no-audit --n
 npm --prefix lambda/inference-streaming-proxy test
 
 # Type check (matches lint:mypy:strict and lint:mypy:stacks)
-mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ --exclude 'gco/stacks/'
+mypy gco/ cli/ gco_mcp/ scripts/ .github/scripts/ service_images/ docs/client-examples/ demo/ --exclude 'gco/stacks/'
 mypy gco/stacks/ app.py diagrams/   # requires ".[cdk,typecheck]"
 mypy .github/oidc_provider/         # separate run: two modules named "app"
 

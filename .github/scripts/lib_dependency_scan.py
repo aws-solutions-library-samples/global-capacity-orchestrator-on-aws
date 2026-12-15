@@ -636,7 +636,7 @@ def newer_same_variant_tag(current: str, tags: Iterable[str], line_parts: int = 
     the pin's own release line, the patch a maintainer can take while the
     line is held (``python:3.14.10-slim`` while ``.python-version`` holds 3.14).
     """
-    match = _LEADING_VERSION.match(current)
+    match = _LEADING_VERSION.fullmatch(current)
     if not match:
         return ""
     suffix = match.group(2)
@@ -649,7 +649,7 @@ def newer_same_variant_tag(current: str, tags: Iterable[str], line_parts: int = 
         tag = raw.strip()
         if not tag:
             continue
-        candidate = pattern.match(tag)
+        candidate = pattern.fullmatch(tag)
         if candidate is None:
             continue
         key = [int(part) for part in candidate.group(1).split(".")]
@@ -1413,7 +1413,7 @@ def extract_dockerfile_pins(path: str | Path = "Dockerfile.cli") -> list[str]:
         return []
     pins = []
     for line in text.split("\n"):
-        match = _ARG_LINE.match(line.split("#", 1)[0])
+        match = _ARG_LINE.fullmatch(line.split("#", 1)[0])
         if match and match.group(1) in DOCKERFILE_PIN_ALLOWLIST:
             pins.append(f"{match.group(1)}|{match.group(2)}")
     return pins
@@ -1444,7 +1444,7 @@ def extract_npm_direct_pins(path: str | Path = "package.json") -> list[str]:
             if not isinstance(entries, dict):
                 continue
             for name, version in sorted(entries.items()):
-                if isinstance(version, str) and _EXACT_NPM_VERSION.match(version):
+                if isinstance(version, str) and _EXACT_NPM_VERSION.fullmatch(version):
                     pins.append(f"{name}|{version}")
     except AttributeError:
         return pins
@@ -2151,13 +2151,14 @@ def hma_instance_types(text: str, daemonset: str) -> list[str]:
             continue
         lines = document.splitlines()
         start = next(
-            (index for index, line in enumerate(lines) if _INSTANCE_TYPE_KEY.match(line)), None
+            (index for index, line in enumerate(lines) if _INSTANCE_TYPE_KEY.fullmatch(line)),
+            None,
         )
         if start is None:
             return []
         values: list[str] = []
         for index in range(start + 1, len(lines)):
-            inline = _INLINE_VALUES.match(lines[index])
+            inline = _INLINE_VALUES.fullmatch(lines[index])
             if inline:
                 values = [
                     item.strip().strip(_QUOTES)
@@ -2165,9 +2166,9 @@ def hma_instance_types(text: str, daemonset: str) -> list[str]:
                     if item.strip()
                 ]
                 break
-            if _BLOCK_VALUES.match(lines[index]):
+            if _BLOCK_VALUES.fullmatch(lines[index]):
                 for item_line in lines[index + 1 :]:
-                    item = _LIST_ITEM.match(item_line)
+                    item = _LIST_ITEM.fullmatch(item_line)
                     if not item:
                         break
                     values.append(item.group(1).strip(_QUOTES))
@@ -2210,7 +2211,7 @@ def hma_readme_regions(text: str) -> list[str]:
     rows = []
     seen = set()
     for line in text.splitlines():
-        match = _HMA_README_ROW.match(line)
+        match = _HMA_README_ROW.fullmatch(line)
         if match and match.group(1) not in seen:
             seen.add(match.group(1))
             rows.append(f"{match.group(1)}|{match.group(2)}|{match.group(3)}")
@@ -2273,7 +2274,7 @@ def get_latest_precommit_hook_release(repo_url: str) -> str:
         candidates = []
         for entry in data or []:
             name = (entry or {}).get("name", "")
-            if not _HOOK_TAG.match(name):
+            if not _HOOK_TAG.fullmatch(name):
                 continue
             # int() reads every digit the pattern's \d admits.
             candidates.append((tuple(int(part) for part in name.lstrip("v").split(".")), name))
@@ -2835,7 +2836,7 @@ def extract_kind_pins(path: str | Path = ".github/workflows/integration-tests.ym
 
         def resolve(raw: Any, job_env: dict[str, str]) -> str:
             value = str(raw or "")
-            match = _ENV_REFERENCE.match(value.strip())
+            match = _ENV_REFERENCE.fullmatch(value.strip())
             if not match:
                 return value
             reference = match.group(1)
@@ -3032,7 +3033,7 @@ def extract_security_epochs(path: str | Path) -> list[str]:
         return []
     epochs = []
     for line in text.split("\n"):
-        match = _SECURITY_EPOCH.match(line.split("#", 1)[0])
+        match = _SECURITY_EPOCH.fullmatch(line.split("#", 1)[0])
         if match:
             epochs.append(f"{match.group(1)}|{match.group(2)}")
     return epochs
