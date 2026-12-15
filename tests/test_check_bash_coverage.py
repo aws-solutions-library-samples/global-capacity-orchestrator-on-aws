@@ -605,7 +605,7 @@ def test_evaluate_collects_paths_that_map_to_nothing() -> None:
 def test_tracked_shell_scripts_lists_the_repository_and_excludes_the_suite() -> None:
     scripts = checker.tracked_shell_scripts(REPO_ROOT)
     assert scripts == sorted(scripts)
-    assert "demo/gif_to_mp4.sh" in scripts
+    assert "scripts/setup-cluster-access.sh" in scripts
     assert not [path for path in scripts if path.startswith("tests/")], (
         "the BATS suite's own helpers are not subjects of the gate"
     )

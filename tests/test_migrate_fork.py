@@ -567,7 +567,7 @@ def test_run_apply_rewrites_only_identifying_references(
     notes = dict(report.follow_ups)
     assert "Assigns review to @acme-labs/platform-team, @octocat" in notes[".github/CODEOWNERS"]
     assert "SOLUTION_ID = 'SO9999'" in notes["app.py"]
-    assert "re-record with demo/record_demo.sh" in notes["demo/demo.cast"]
+    assert "re-record with demo/record_demo.py" in notes["demo/demo.cast"]
 
     # A second pass over the rewritten tree finds nothing left to rewrite.
     again = migrate.run("acme-labs", "gco-fork", apply=True)

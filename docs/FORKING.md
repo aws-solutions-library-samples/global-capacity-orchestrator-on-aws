@@ -116,7 +116,7 @@ explain the upstream identity: `scripts/migrate_fork.py`,
 Terminal recordings (`demo/*.cast`) are reported but not edited. They captured a
 real session against the upstream URL; rewriting the captured output would
 desynchronize the recording from what actually ran. Re-record with
-[`demo/record_demo.sh`](../demo/record_demo.sh) if the URL on screen matters to
+[`demo/record_demo.py`](../demo/record_demo.py) if the URL on screen matters to
 you.
 
 A test named `test_every_upstream_reference_is_classified` walks every tracked

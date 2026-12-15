@@ -10,9 +10,9 @@
 # Subjects are referenced by ABSOLUTE path (see REPO_ROOT). bashcov records
 # BASH_SOURCE as the script was invoked and resolves a relative one through a
 # single working-directory stack shared by every traced shell; with fixture
-# repositories that carry same-named copies (demo/lib_demo.sh under a temp
-# checkout, say), a relative `source demo/lib_demo.sh` can be credited to the
-# wrong file in either direction. An absolute path needs no resolution.
+# repositories that carry same-named copies (a tracked script copied under a
+# temp checkout, say), a relative `source` of that name can be credited to
+# the wrong file in either direction. An absolute path needs no resolution.
 # =============================================================================
 
 # Absolute path of the checkout the suite is testing.

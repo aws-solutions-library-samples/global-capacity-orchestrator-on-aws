@@ -79,6 +79,7 @@ from gco.bedrock import (
     get_default_codex_reasoning_effort,
     get_default_opencode_model_id,
 )
+from tests._demo_scripts import load_demo_script
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _AUTOPILOT_SOURCE = _REPO_ROOT / "cli" / "autopilot.py"
@@ -1601,11 +1602,9 @@ def test_codex_allows_recorder_to_narrow_to_required_gco_docs_tools(
 
 
 def test_codex_live_recorder_is_docs_only_and_fails_closed_on_prompts() -> None:
-    source = (_REPO_ROOT / "demo" / "record_autopilot.sh").read_text(encoding="utf-8")
-    codex_branch = source.split(
-        'if [ "$DEMO_MODE" = "live" ] && [ "$DEMO_ENGINE" = "codex" ]; then',
-        1,
-    )[1].split('elif [ "$DEMO_MODE" = "live" ]; then', 1)[0]
+    recorder = load_demo_script("record_autopilot")
+    source = (_REPO_ROOT / "demo" / "record_autopilot.py").read_text(encoding="utf-8")
+    codex_branch = recorder.CODEX_EXPECT
 
     for required in (
         "--engine codex --no-companions --",
@@ -1628,7 +1627,7 @@ def test_codex_live_recorder_is_docs_only_and_fails_closed_on_prompts() -> None:
     answer_wait = answer_wait.split("# Leave the complete short answer", 1)[0]
     assert "press_enter" not in answer_wait
     assert "submit_retries" not in codex_branch
-    assert "asciinema rec \\\n    --return" in source
+    assert re.search(r'"asciinema",\s*"rec",\s*"--return"', source)
     assert 'doc[1] == "x"' in source
     assert "valid_exit" in source
     assert "calledgcofinddocs" in source
@@ -2927,11 +2926,9 @@ def test_opencode_pin_source_is_an_exact_scanner_friendly_literal() -> None:
 
 
 def test_opencode_live_recorder_is_docs_only_and_fails_closed_on_prompts() -> None:
-    source = (_REPO_ROOT / "demo" / "record_autopilot.sh").read_text(encoding="utf-8")
-    opencode_branch = source.split(
-        'elif [ "$DEMO_MODE" = "live" ] && [ "$DEMO_ENGINE" = "opencode" ]; then',
-        1,
-    )[1].split('elif [ "$DEMO_MODE" = "live" ]; then', 1)[0]
+    recorder = load_demo_script("record_autopilot")
+    source = (_REPO_ROOT / "demo" / "record_autopilot.py").read_text(encoding="utf-8")
+    opencode_branch = recorder.OPENCODE_EXPECT
 
     for required in (
         "spawn gco autopilot --engine opencode --no-companions",
@@ -2945,10 +2942,11 @@ def test_opencode_live_recorder_is_docs_only_and_fails_closed_on_prompts() -> No
         "-re {Ask anything} {}",
         "-re {submit-sqs} {}",
         "-timeout 6 -re {.+}",
-        "shopt -u checkwinsize",
         'send -- "/exit"',
     ):
         assert required in opencode_branch, required
+    # The recorded session keeps the recording's width for every banner.
+    assert 'os.environ["COLUMNS"] = os.environ["COLS"]' in source
     # The permission floor stays in place: nothing lifts it for the recording.
     assert "--auto" not in opencode_branch
     assert "press_enter" not in opencode_branch

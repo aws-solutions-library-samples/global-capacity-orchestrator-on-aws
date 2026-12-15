@@ -116,7 +116,7 @@ SECURITY_RESPONSE.md
 THREAT_MODEL.md
 
 # Locally generated video conversions of the committed demo GIFs
-# (see demo/gif_to_mp4.sh) — the GIFs are the tracked source of truth.
+# (see demo/gif_to_mp4.py) — the GIFs are the tracked source of truth.
 demo/*.mp4
 # Zensical build output for the orientation wiki (zensical.toml) — built in
 # CI (lint:zensical:strict, pages.yml), never committed. Its staged source

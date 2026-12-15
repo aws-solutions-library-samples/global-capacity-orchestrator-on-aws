@@ -71,11 +71,11 @@ fail-closed for normal committed output.
    another process's lock. Raw casts, rendered GIFs, wrappers, the live
    kubeconfig, and prior-artifact backups are staged beside the tracked outputs.
    Final cast/GIF publication uses two individually atomic renames wrapped in a
-   shared rollback transaction: an `EXIT` trap restores both prior artifacts
-   (or removes both new artifacts) after an ordinary failure or handled `HUP`,
-   `INT`, or `TERM`. Publication is complete only after both final-path
-   operations succeed. `SIGKILL` cannot be trapped and leaves the lock
-   fail-closed for operator inspection.
+   shared rollback transaction: the recorder's cleanup restores both prior
+   artifacts (or removes both new artifacts) after an ordinary failure or a
+   handled `HUP`, `INT`, or `TERM`. Publication is complete only after both
+   final-path operations succeed. `SIGKILL` cannot be trapped and leaves the
+   lock fail-closed for operator inspection.
 7. `SKIP_SANITIZE=1` remains a lower-level local debugging escape hatch. The
    three publishable legacy recorders reject it and never install bypassed
    artifacts.
@@ -113,7 +113,7 @@ cast through visual rendering without AWS or Kubernetes calls.
 - Casts and derived GIFs have a machine-checked redaction boundary rather than
   relying on visual review.
 - Failed recorded commands cannot be mistaken for successful lifecycle assets.
-- Interrupted recording sessions do not leave executable temporary wrappers,
+- Interrupted recording sessions do not leave temporary wrappers behind,
   and handled interruptions cannot leave a mixed-generation cast/GIF pair.
 
 ### Negative
@@ -170,7 +170,7 @@ cast through visual rendering without AWS or Kubernetes calls.
 ## References
 
 - PR #161
-- [`../../demo/record_deploy.sh`](../../demo/record_deploy.sh)
-- [`../../demo/record_destroy.sh`](../../demo/record_destroy.sh)
-- [`../../demo/lib_demo.sh`](../../demo/lib_demo.sh)
+- [`../../demo/record_deploy.py`](../../demo/record_deploy.py)
+- [`../../demo/record_destroy.py`](../../demo/record_destroy.py)
+- [`../../demo/lib_demo.py`](../../demo/lib_demo.py)
 - [`../../demo/README.md`](../../demo/README.md)

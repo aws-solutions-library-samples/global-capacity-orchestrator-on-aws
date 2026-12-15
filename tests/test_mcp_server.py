@@ -1999,8 +1999,8 @@ class TestDemoResources:
     def test_demos_index_contains_scripts(self):
         result = asyncio.run(run_mcp.mcp.read_resource("demos://gco/index"))
         content = result.contents[0].content
-        assert "demos://gco/live_demo.sh" in content
-        assert "demos://gco/lib_demo.sh" in content
+        assert "demos://gco/live_demo.py" in content
+        assert "demos://gco/lib_demo.py" in content
 
     def test_demo_reads_walkthrough_with_md_fallback(self):
         result = asyncio.run(run_mcp.mcp.read_resource("demos://gco/DEMO_WALKTHROUGH"))
@@ -2017,13 +2017,13 @@ class TestDemoResources:
         content = result.contents[0].content
         assert len(content) > 100
 
-    def test_demo_reads_shell_script(self):
-        result = asyncio.run(run_mcp.mcp.read_resource("demos://gco/live_demo.sh"))
+    def test_demo_reads_live_demo_script(self):
+        result = asyncio.run(run_mcp.mcp.read_resource("demos://gco/live_demo.py"))
         content = result.contents[0].content
         assert len(content) > 50
 
     def test_demo_reads_lib_script(self):
-        result = asyncio.run(run_mcp.mcp.read_resource("demos://gco/lib_demo.sh"))
+        result = asyncio.run(run_mcp.mcp.read_resource("demos://gco/lib_demo.py"))
         content = result.contents[0].content
         assert len(content) > 50
 

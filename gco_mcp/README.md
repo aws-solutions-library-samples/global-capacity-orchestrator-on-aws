@@ -1359,7 +1359,7 @@ Source code resources cover `gco/`, `cli/`, `lambda/`, `gco_mcp/`, `scripts/`, `
 | `demos://gco/DEMO_WALKTHROUGH` | Step-by-step infrastructure and jobs demo |
 | `demos://gco/INFERENCE_WALKTHROUGH` | End-to-end inference demo (deploy, invoke, scale, autoscale) |
 | `demos://gco/LIVE_DEMO` | Automated live demo documentation |
-| `demos://gco/{script}` | Demo scripts (live_demo.sh, lib_demo.sh, record_*.sh) |
+| `demos://gco/{script}` | Demo scripts (live_demo.py, lib_demo.py, record_*.py) |
 
 ### API Client Examples (`clients://`)
 

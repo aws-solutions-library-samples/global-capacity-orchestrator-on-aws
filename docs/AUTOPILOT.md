@@ -19,7 +19,7 @@ does not change an existing workflow.
 ![GCO Autopilot with Claude Code](../demo/autopilot-claude-code.gif)
 
 *A real Claude Code session grounded by the GCO MCP server
-([re-record](../demo/record_autopilot.sh)).*
+([re-record](../demo/record_autopilot.py)).*
 
 </details>
 
@@ -31,7 +31,7 @@ does not change an existing workflow.
 *A real Bedrock-backed Codex session grounded by only the GCO MCP
 `find_docs` and `read_resource` tools. The recording disables companions and
 shell access and fails on trust/approval prompts ([docs](#security-notes) ·
-[re-record](../demo/record_autopilot.sh) with
+[re-record](../demo/record_autopilot.py) with
 `DEMO_ENGINE=codex DEMO_MODE=live`).*
 
 </details>
@@ -44,7 +44,7 @@ shell access and fails on trust/approval prompts ([docs](#security-notes) ·
 *A real Bedrock-backed OpenCode session (Kimi K3) grounded by only the GCO MCP
 `find_docs` and `read_resource` tools. The recording disables companions and
 denies every built-in OpenCode tool, and fails on permission prompts
-([docs](#security-notes) · [re-record](../demo/record_autopilot.sh) with
+([docs](#security-notes) · [re-record](../demo/record_autopilot.py) with
 `DEMO_ENGINE=opencode DEMO_MODE=live`).*
 
 </details>
