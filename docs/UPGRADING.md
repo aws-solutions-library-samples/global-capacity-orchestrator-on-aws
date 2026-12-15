@@ -2485,7 +2485,7 @@ A server with `GCO_MCP_ROLE_ARN` set gets `AccessDenied` from them until `gco st
 
 ### Post-quantum key exchange and P-384 certificates
 
-Since the release after v9.9.0.
+Since v9.10.0.
 
 The release moves both private certificate authorities to ECDSA P-384 and
 makes every TLS hop GCO controls prefer hybrid post-quantum key exchange
@@ -2526,7 +2526,7 @@ An in-place redeploy changes running deployments in these ways:
 
 ### The APIs refuse TLS 1.0 and 1.1
 
-Since the release after v9.9.0.
+Since v9.10.0.
 
 The global API and every regional API bridge now name an enhanced API Gateway
 security policy (`api_gateway.tls_security_policy`, default `post-quantum`; see
@@ -2562,7 +2562,7 @@ about two minutes, and the endpoints keep answering meanwhile.
 
 ### A stuck stack's log groups are deleted with it
 
-Since the release after v9.9.0.
+Since v9.10.0.
 
 When `gco stacks deploy` or `gco stacks deploy-all` finds a stack that
 CloudFormation cannot update, such as one left in `ROLLBACK_COMPLETE` by a
