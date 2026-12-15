@@ -231,8 +231,8 @@ class TestTheWholeProof:
         # container and removed its image; the --no-socket function ran
         # without the socket mount.
         assert any(
-            re.match(
-                r"run .* -v /var/run/docker.sock:/var/run/docker.sock .* docker build "
+            re.search(
+                r"^run .* -v /var/run/docker.sock:/var/run/docker.sock .* docker build "
                 r"--platform linux/amd64 -t gco-cli-container-live-build:\d+ ",
                 call,
             )

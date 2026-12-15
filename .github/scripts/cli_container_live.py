@@ -170,7 +170,7 @@ def retried(attempt: Callable[[], bool], failure: str, cause: str) -> bool:
 def base_image(dockerfile: Path) -> str:
     """The image of the first ``FROM`` line, or "" when there is none."""
     for line in text_of(dockerfile).splitlines():
-        if match := re.match(r"FROM ([^ ]*)", line):
+        if match := re.search(r"^FROM ([^ ]*)", line):
             return match.group(1)
     return ""
 
