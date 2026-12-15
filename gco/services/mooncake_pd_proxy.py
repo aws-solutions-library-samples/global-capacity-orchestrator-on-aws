@@ -165,7 +165,8 @@ def _upstream_verify() -> ssl.SSLContext | bool:
     if cached is not None and cached[0] == identity:
         return cached[1]
     context = ssl.create_default_context(cafile=CA_FILE)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # The decode backend's TLS sidecar is GCO's, so nothing older is needed.
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
     _verify_cache = (identity, context)
     return context
 

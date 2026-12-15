@@ -406,6 +406,32 @@ jobs:
         env:
           CDK_DOCKER: docker
         run: python3 .github/scripts/verify_lambda_imports.py
+      - name: The request-path Lambdas offer post-quantum key exchange
+        # The Lambda runtime's system crypto policy lists classical key
+        # exchange groups only, so a Python Lambda sends an X25519MLKEM768
+        # key share only when OPENSSL_CONF names the openssl.cnf it ships
+        # (LAMBDA_OPENSSL_CONF in gco/stacks/constants.py): the two API
+        # proxies and the cross-region aggregator do. Run the check as each
+        # function would run: in the Lambda Python base image, with its code
+        # at /var/task and that variable set.
+        run: |
+          set -euo pipefail
+          # The image the handlers above were imported in, read the same way.
+          image="$(python3 - <<'PY'
+          import sys
+          sys.path.insert(0, ".github/scripts")
+          import verify_lambda_imports as verifier
+          print(verifier.read_base_image(verifier.REPO_ROOT))
+          PY
+          )"
+          for function in api-gateway-proxy cross-region-aggregator regional-api-proxy; do
+            echo "::group::lambda/${function} in ${image}"
+            docker run --rm -i --network none \
+              -v "${PWD}/lambda/${function}:/var/task:ro" \
+              -e OPENSSL_CONF=/var/task/openssl.cnf \
+              --entrypoint python3 "${image}" - < .github/scripts/check_tls_key_exchange.py
+            echo "::endgroup::"
+          done
 
   integration-pytest-cross-module:
     name: "integration:pytest:cross-module"
@@ -1070,6 +1096,15 @@ jobs:
         run: |
           docker run --rm inference-proxy:ci \
             python -c "${FAST_PATH_SNIPPET}"
+      - name: The service runtime offers post-quantum key exchange
+        # GCO's in-cluster TLS clients, and the TLS sidecars they dial, name
+        # no key exchange groups: they take them from the OpenSSL of the one
+        # runtime stage every service image shares. Fail here if that OpenSSL
+        # stops sending an X25519MLKEM768 key share, instead of connecting on
+        # a classical group with nothing to say so.
+        run: |
+          docker run --rm -i --network none inference-proxy:ci \
+            python - < .github/scripts/check_tls_key_exchange.py
       - name: Functional container test
         # The proxy has no startup dependencies (per-request resolution), so
         # it boots with no env at all. Asserts the serving contract under the
@@ -2191,7 +2226,7 @@ jobs:
         # (post-helm-api-workload-certificates.yaml, and the cost monitor's in
         # post-helm-cost-monitoring-tls.yaml). This raw-manifest Kind job
         # deliberately installs no Helm add-ons, so a one-day CI CA stands in
-        # for cert-manager: an ECDSA P-256 root, and for each Secret the
+        # for cert-manager: an ECDSA P-384 root, and for each Secret the
         # platform pods mount a leaf with the dnsNames of the shipped
         # Certificate of the same name (read from those files, which must name
         # the internal CA as issuer). Every Secret carries the three keys
@@ -2248,18 +2283,18 @@ jobs:
           keyUsage = critical, keyCertSign, cRLSign, digitalSignature
           subjectKeyIdentifier = hash
           EOF
-          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
             -pkeyopt ec_param_enc:named_curve -out "${ca_dir}/ca.key"
-          openssl req -new -x509 -sha256 -days 1 -config "${ca_dir}/ca.cnf" \
+          openssl req -new -x509 -sha384 -days 1 -config "${ca_dir}/ca.cnf" \
             -key "${ca_dir}/ca.key" -out "${ca_dir}/ca.crt"
           # The list is read on its own descriptor, so no command in the body
           # can consume it through stdin.
           while read -r namespace secret dns_names <&3; do
             leaf="${ca_dir}/${namespace}-${secret}"
             mkdir -p "${leaf}"
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
               -pkeyopt ec_param_enc:named_curve -out "${leaf}/tls.key"
-            openssl req -new -sha256 -config "${ca_dir}/ca.cnf" -key "${leaf}/tls.key" \
+            openssl req -new -sha384 -config "${ca_dir}/ca.cnf" -key "${leaf}/tls.key" \
               -subj "/CN=${dns_names%%,*}" -out "${leaf}/tls.csr"
             printf '%s\n' \
               "basicConstraints = critical, CA:FALSE" \
@@ -2268,7 +2303,7 @@ jobs:
               "subjectKeyIdentifier = hash" \
               "authorityKeyIdentifier = keyid" \
               "subjectAltName = DNS:${dns_names//,/,DNS:}" > "${leaf}/leaf.cnf"
-            openssl x509 -req -sha256 -days 1 -in "${leaf}/tls.csr" \
+            openssl x509 -req -sha384 -days 1 -in "${leaf}/tls.csr" \
               -CA "${ca_dir}/ca.crt" -CAkey "${ca_dir}/ca.key" \
               -set_serial "0x$(openssl rand -hex 16)" \
               -extfile "${leaf}/leaf.cnf" -out "${leaf}/tls.crt"
@@ -2899,12 +2934,20 @@ jobs:
       - name: Verify the internal CA chain through the services' own trust code
         # Every in-cluster HTTPS client GCO ships verifies its peer with
         # gco.services.internal_tls: only the CA projected from its own leaf
-        # Secret's ca.crt, TLS 1.2 or later, the dialled Service name checked.
+        # Secret's ca.crt, TLS 1.3 only, the dialled Service name checked.
         # Run exactly that inside a live inference-proxy application
         # container (the model-endpoint client) against its own api-tls-proxy
         # sidecar over pod loopback: the handshake has to verify for the
         # Service's cluster name and /healthz answer through the proxy, and
         # the same leaf has to be refused for any other Service's name.
+        #
+        # Then the key exchange. Python 3.14 can neither name a hybrid group
+        # nor read the one negotiated, so a fresh interpreter's OpenSSL is
+        # limited to one group through OPENSSL_CONF. Limited to
+        # X25519MLKEM768, the handshake must succeed, which the sidecar allows
+        # only by choosing that group. Limited to ffdhe8192, which the sidecar
+        # does not accept, its handshake must fail, which shows the limit took
+        # effect.
         run: |
           set -euo pipefail
           kubectl -n gco-system exec deploy/inference-proxy -c inference-proxy -- python -c '
@@ -2925,6 +2968,7 @@ jobs:
 
           version, status = get_healthz("inference-proxy.gco-system.svc.cluster.local")
           print(f"verified against {internal_ca_file()}: {version}, {status}")
+          assert version == "TLSv1.3", version
           assert status.split(" ")[1:2] == ["200"], status
           try:
               get_healthz("inference-monitor.gco-system.svc.cluster.local")
@@ -2932,6 +2976,38 @@ jobs:
               print(f"another Service name is refused: {error.verify_message}")
           else:
               raise SystemExit("the inference-proxy leaf verified for another Service name")
+          import os
+          import subprocess
+          import sys
+          def handshake_with_only(group):
+              cnf = f"/tmp/gco-ci-{group}.cnf"
+              with open(cnf, "w") as handle:
+                  handle.write(
+                      "openssl_conf = gco_init\n[gco_init]\nssl_conf = gco_ssl\n"
+                      "[gco_ssl]\nsystem_default = gco_tls\n"
+                      f"[gco_tls]\nGroups = {group}\n"
+                  )
+              probe = "\n".join((
+                  "import socket, sys",
+                  "from gco.services.internal_tls import internal_ssl_context",
+                  "raw = socket.create_connection((sys.argv[1], 8443), timeout=5)",
+                  "tls = internal_ssl_context().wrap_socket(raw, server_hostname=sys.argv[2])",
+                  "print(tls.version())",
+              ))
+              return subprocess.run(
+                  [sys.executable, "-c", probe, "127.0.0.1",
+                   "inference-proxy.gco-system.svc.cluster.local"],
+                  env={**os.environ, "OPENSSL_CONF": cnf},
+                  capture_output=True, text=True, timeout=30,
+              )
+          hybrid = handshake_with_only("X25519MLKEM768")
+          assert hybrid.returncode == 0 and hybrid.stdout.strip() == "TLSv1.3", hybrid
+          refused = handshake_with_only("ffdhe8192")
+          # The sidecar runs on uvloop, which closes a failed handshake
+          # without an alert, so the client reports an unexpected EOF.
+          assert refused.returncode != 0, refused
+          assert "do_handshake" in refused.stderr and "ssl.SSL" in refused.stderr, refused
+          print("the sidecar negotiates X25519MLKEM768 with a client that offers no other group")
           '
       - name: Verify inference proxy HPA is actively computing replicas
         # Admission/readback alone does not prove autoscaling works. Wait for
@@ -4611,18 +4687,18 @@ jobs:
           keyUsage = critical, keyCertSign, cRLSign, digitalSignature
           subjectKeyIdentifier = hash
           EOF
-          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
             -pkeyopt ec_param_enc:named_curve -out "${ca_dir}/ca.key"
-          openssl req -new -x509 -sha256 -days 1 -config "${ca_dir}/ca.cnf" \
+          openssl req -new -x509 -sha384 -days 1 -config "${ca_dir}/ca.cnf" \
             -key "${ca_dir}/ca.key" -out "${ca_dir}/ca.crt"
           # The list is read on its own descriptor, so no command in the body
           # can consume it through stdin.
           while read -r namespace secret dns_names <&3; do
             leaf="${ca_dir}/${namespace}-${secret}"
             mkdir -p "${leaf}"
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
               -pkeyopt ec_param_enc:named_curve -out "${leaf}/tls.key"
-            openssl req -new -sha256 -config "${ca_dir}/ca.cnf" -key "${leaf}/tls.key" \
+            openssl req -new -sha384 -config "${ca_dir}/ca.cnf" -key "${leaf}/tls.key" \
               -subj "/CN=${dns_names%%,*}" -out "${leaf}/tls.csr"
             printf '%s\n' \
               "basicConstraints = critical, CA:FALSE" \
@@ -4631,7 +4707,7 @@ jobs:
               "subjectKeyIdentifier = hash" \
               "authorityKeyIdentifier = keyid" \
               "subjectAltName = DNS:${dns_names//,/,DNS:}" > "${leaf}/leaf.cnf"
-            openssl x509 -req -sha256 -days 1 -in "${leaf}/tls.csr" \
+            openssl x509 -req -sha384 -days 1 -in "${leaf}/tls.csr" \
               -CA "${ca_dir}/ca.crt" -CAkey "${ca_dir}/ca.key" \
               -set_serial "0x$(openssl rand -hex 16)" \
               -extfile "${leaf}/leaf.cnf" -out "${leaf}/tls.crt"
@@ -5706,6 +5782,13 @@ jobs:
           kubectl -n cert-manager get secret gco-internal-ca -o jsonpath='{.data.tls\.crt}' \
             | base64 -d > "${pki}/ca.crt"
           openssl x509 -in "${pki}/ca.crt" -noout -subject -ext basicConstraints,keyUsage
+          # A cluster created from these manifests holds P-384 keys: the CA
+          # here and, in the loop below, every leaf it signs.
+          openssl x509 -in "${pki}/ca.crt" -noout -text > "${pki}/ca.txt"
+          if ! grep -qF 'NIST CURVE: P-384' "${pki}/ca.txt"; then
+            echo "::error::cert-manager/gco-internal-ca is not an ECDSA P-384 certificate"
+            exit 1
+          fi
           ca_fingerprint="$(openssl x509 -in "${pki}/ca.crt" -noout -fingerprint -sha256)"
           # "<namespace> <certificate> <secret> <host>" per leaf; a wildcard
           # leaf is checked for one concrete Service label.
@@ -5734,6 +5817,11 @@ jobs:
             fi
             openssl verify -x509_strict -purpose sslserver -CAfile "${pki}/ca.crt" \
               -verify_hostname "${host}" "${pki}/${secret}.crt"
+            openssl x509 -in "${pki}/${secret}.crt" -noout -text > "${pki}/${secret}.txt"
+            if ! grep -qF 'NIST CURVE: P-384' "${pki}/${secret}.txt"; then
+              echo "::error::${namespace}/${secret} is not an ECDSA P-384 certificate"
+              exit 1
+            fi
           done 3< "${pki}/leaves.txt"
 
           # The issuance fence. A new policy takes a moment to be enforced, so
@@ -5790,7 +5878,7 @@ jobs:
 
           # Only cert-manager files requests with the GCO ClusterIssuers:
           # system:masters clears RBAC, so the fence alone refuses this one.
-          openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+          openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
             -keyout "${fence}/tenant.key" -out "${fence}/tenant.csr" \
             -subj "/CN=cost-monitor.gco-system.svc.cluster.local" \
             -addext "subjectAltName=DNS:cost-monitor.gco-system.svc.cluster.local"

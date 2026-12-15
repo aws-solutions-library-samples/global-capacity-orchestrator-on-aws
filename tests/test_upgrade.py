@@ -923,6 +923,34 @@ def test_run_stack_cycle_checks_the_configuration_before_the_teardown(
     assert log[0] == "Checking cdk.json with the checked-out release's configuration loader..."
 
 
+def test_run_stack_cycle_asks_api_gateway_before_the_teardown() -> None:
+    """The redeploy names each API's TLS policy; API Gateway is asked before Phase 1."""
+    manager = _manager([(True, ["gco-us-east-1"], [])])
+    log: list[str] = []
+    engine.run_stack_cycle(manager, log=log.append, sleep=lambda _s: None)
+    names = [call[0] for call in manager.mock_calls]
+    assert names.index("check_api_tls_policies") < names.index("destroy_orchestrated")
+    assert manager.check_api_tls_policies.call_args.kwargs == {"log": log.append}
+
+
+def test_a_refused_tls_policy_stops_the_upgrade_before_any_stack_is_touched() -> None:
+    from cli.stacks import ApiTlsPolicyRefusedError
+
+    manager = _manager([(True, ["gco-us-east-1"], [])])
+    manager.check_api_tls_policies.side_effect = ApiTlsPolicyRefusedError(
+        "API Gateway refused the TLS security policy. Set legacy."
+    )
+    with pytest.raises(UpgradeError) as raised:
+        engine.run_stack_cycle(manager, sleep=lambda _s: None)
+    assert str(raised.value) == (
+        "Stopped before the teardown: API Gateway refused the TLS security policy. Set "
+        "legacy. The upgrade kept cdk.json byte for byte; after the change, run 'gco "
+        "upgrade --skip-checkout' to cycle the stacks on this checkout."
+    )
+    manager.destroy_orchestrated.assert_not_called()
+    manager.deploy_orchestrated.assert_not_called()
+
+
 def test_configuration_warnings_go_to_the_log_without_a_warn_callback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

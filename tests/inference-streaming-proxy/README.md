@@ -36,7 +36,7 @@ The package's `npm test` script discovers the test files in this directory.
 | `handler-preflight.test.mjs` | Handler input validation and failures before an upstream request starts |
 | `pure-functions.test.mjs` | Deterministic parsing, validation, routing, signing, and helper behavior |
 | `streaming.test.mjs` | Streaming response metadata, body delivery, timeout, and error behavior |
-| `support.mjs` | Shared fakes, stream collectors, fixtures, and access to test-only exports from production code |
+| `support.mjs` | Shared fakes, stream collectors, fixtures, a TLS ClientHello parser, and access to test-only exports from production code |
 
 ## Running the suite
 

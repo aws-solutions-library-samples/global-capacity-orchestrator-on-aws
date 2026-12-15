@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from ..checks.alb_tls import _alb_https_target_evidence
+from ..checks.api_tls import api_security_policy_evidence
 from ..checks.topology import (
     _bounded_topology_evidence,
     _converge_region_addons,
@@ -154,6 +155,9 @@ def action_topology(ctx: RunContext) -> dict[str, Any]:
         raise RuntimeError("Global API endpoint has no URL")
     # Every deployment has a regional API bridge in each regional Region, and
     # the run's identity may call it, so each one is probed.
+    api_security_policies = [
+        api_security_policy_evidence(ctx, scope="global", endpoint=global_endpoint)
+    ]
     regional_urls: dict[str, str] = {}
     for region in ctx.deployment_regions:
         endpoint = ctx.aws_client.get_regional_api_endpoint(region, force_refresh=True)
@@ -161,6 +165,9 @@ def action_topology(ctx: RunContext) -> dict[str, Any]:
         if not endpoint_url:
             raise RuntimeError(f"Direct regional API endpoint is absent in {region}")
         regional_urls[region] = endpoint_url
+        api_security_policies.append(
+            api_security_policy_evidence(ctx, scope=f"regional {region}", endpoint=endpoint)
+        )
 
     health_warmup_samples = _health_warmup_samples(
         ctx,
@@ -220,6 +227,7 @@ def action_topology(ctx: RunContext) -> dict[str, Any]:
         "clusters": clusters,
         "convergence": convergence,
         "alb_https_targets": alb_https_targets,
+        "api_security_policies": api_security_policies,
         "health_warmup_samples": health_warmup_samples,
         "health_samples": health_samples,
         "metrics_samples": metrics_samples,

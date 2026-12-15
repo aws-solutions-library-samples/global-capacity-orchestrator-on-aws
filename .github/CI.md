@@ -32,6 +32,7 @@ For contributor-facing docs (how to run tests locally, release process, dependen
   - [pip-audit-ignore validator](#pip-audit-ignore-validator)
 - [Kind config](#kind-config)
   - [In-cluster TLS in the kind jobs](#in-cluster-tls-in-the-kind-jobs)
+  - [Post-quantum key exchange](#post-quantum-key-exchange)
   - [The SQS consumer's apply path](#the-sqs-consumers-apply-path)
   - [The installer's CRD step on a real API server](#the-installers-crd-step-on-a-real-api-server)
 - [Markdownlint config](#markdownlint-config)
@@ -401,8 +402,7 @@ GH_TOKEN=$(gh auth token) \
 
 Because the finding is now structurally impossible, semgrep's
 `github-actions-mutable-action-tag` suppression was removed from
-`.github/config/semgrep-excluded-rules.txt`. The one rule that file excludes
-today is semgrep's P-384 minimum for elliptic curves, with its rationale
+`.github/config/semgrep-excluded-rules.txt`; that file is intentionally empty
 ([`config/README.md`](config/README.md#semgrep-excluded-rulestxt)).
 
 ### Single-source pins
@@ -994,6 +994,7 @@ Every in-cluster hop GCO owns is verified HTTPS: a TLS sidecar (`gco.services.tl
 The kind jobs split that in two:
 
 - **The shipped chain** meets the pinned cert-manager in `integration:kind:examples-smoke`, the one job that installs it anyway: `post-helm-api-workload-certificates.yaml` is applied as shipped, both ClusterIssuers and the CA Certificate must turn Ready, and every leaf must turn Ready with the CA's own certificate as `ca.crt` and pass `openssl verify -x509_strict` for the name clients dial.
+  The CA and every leaf must hold ECDSA P-384 keys.
   Strict is the point: Python 3.13+ verifies chains with `VERIFY_X509_STRICT` by default, so a chain that only passes a lenient check would fail every service call.
 - **The issuance fence** (`08-internal-ca-issuance.yaml`, the `gco-internal-ca-issuance` ValidatingAdmissionPolicy) is applied just before the chain, then proven in the same API server once a server-side dry run shows it enforced.
   A tenant `Certificate` in `gco-jobs` naming `gco-internal-ca` must be refused with the policy's message.
@@ -1021,7 +1022,9 @@ The kind jobs split that in two:
 - **The services** run on leaves from a one-day CI CA in `integration:kind:cluster-e2e` and `integration:kind:cost-pipeline`, which install no cert-manager.
   Each leaf takes the namespace, `secretName` and `dnsNames` of the shipped Certificate of the same name, each Secret carries the three keys cert-manager writes (`tls.crt`, `tls.key`, `ca.crt` — a pod whose Secret lacks `ca.crt` never leaves ContainerCreating), and every leaf is verified with `openssl verify -x509_strict` before it is stored.
 
-On top of the rollouts, cluster-e2e runs `internal_ssl_context()` inside a live inference-proxy container against its own sidecar (the Service name verifies, any other name is refused), and its NetworkPolicy probes cover the TLS-only ports: the inference monitor's metrics on 9443 admitted and 9090 denied, and model pods on 8443 from the inference proxy only.
+On top of the rollouts, cluster-e2e runs `internal_ssl_context()` inside a live inference-proxy container against its own sidecar: the connection is TLS 1.3, the Service name verifies and any other name is refused.
+The same step checks the sidecar's key exchange ([Post-quantum key exchange](#post-quantum-key-exchange)).
+The job's NetworkPolicy probes cover the TLS-only ports: the inference monitor's metrics on 9443 admitted and 9090 denied, and model pods on 8443 from the inference proxy only.
 Its server-side dry-run of the monitor's model Deployments checks each one's `endpoint-tls-proxy` sidecar.
 A second dry-run submits the model cache cleanup Job the monitor runs after an endpoint with an S3 model source is deleted (`<name>-rmcache`), rendered by the monitor for the longest endpoint name, whose 63-character Job name the API server copies into the pods' `batch.kubernetes.io/job-name` label, and for an endpoint with a canary.
 A Job's dry run creates no pod, so the step asserts what only pod admission on EKS would meet (the restricted security context, the literal `rm` argv on the pinned AWS CLI image, the `efs-claim` claim `20-storage-efs.yaml` creates in `gco-inference`) and waits for the `default` ServiceAccount the Job's pods run as.
@@ -1029,6 +1032,19 @@ A Job's dry run creates no pod, so the step asserts what only pod admission on E
 The cost pipeline's two hops are covered in [The cost pipeline against the real OpenCost](#the-cost-pipeline-against-the-real-opencost).
 Tracing is rendered off in both jobs (`{{TRACING_ENABLED}}` `"false"`): kind has no X-Ray endpoint or credentials.
 Both renders let only listed opaque tokens (role ARNs, table and SSM parameter names, the Mooncake image) fall back to a stub; a new token a service parses fails the render until it gets a CI value.
+
+### Post-quantum key exchange
+
+GCO's TLS clients and the sidecars take their key exchange groups from the OpenSSL they run on ([ARCHITECTURE.md → Transport encryption](../docs/ARCHITECTURE.md#transport-encryption)), so CI checks each runtime that matters:
+
+- `integration:lambda:imports` runs [`check_tls_key_exchange.py`](scripts/check_tls_key_exchange.py) in the Lambda Python base image for each function that ships `openssl.cnf` (the two API proxies and the cross-region aggregator), with the function's code at `/var/task` and `OPENSSL_CONF` set as the stacks set it.
+  The script reads, in memory, the ClientHello that a TLS 1.3 client context writes, and fails unless it carries an X25519MLKEM768 key share.
+- `integration:docker:inference-proxy` runs the same script in the built service image, whose runtime stage every service image shares.
+- `integration:kind:cluster-e2e` connects to a live `api-tls-proxy` sidecar with `internal_ssl_context()` from an interpreter whose OpenSSL is limited to X25519MLKEM768 through `OPENSSL_CONF`, which succeeds only if the sidecar negotiates that group, and from one limited to `ffdhe8192`, which the sidecar does not accept and which must fail.
+  Python 3.14 cannot read the negotiated group itself.
+- The unit tests read the ClientHello of GCO's own client contexts for the protocol versions they offer (`tests/test_check_tls_key_exchange.py`, `tests/test_backend_tls_openssl_conf.py`), and `tests/inference-streaming-proxy/aws-runtime.test.mjs` holds the Node.js streaming proxy's group list equal to `openssl.cnf`'s.
+
+Nothing in CI observes the internal ALB's handshakes; the live release validation checks the listener's security policy.
 
 ### The SQS consumer's apply path
 

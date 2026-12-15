@@ -24,7 +24,7 @@ The Kubernetes Jobs the [live release validation harness](../README.md) submits 
 | `keep-warm-smoke-job.yaml` | `keep-warm` | A GPU Job submitted twice, back to back, with the keep-warm settings; the second must land on the node the first one left. |
 | `pod-terminations-oom-smoke-job.yaml` | `pod-terminations` | Allocates memory until the kernel kills it at its limit. |
 | `pod-terminations-evict-smoke-job.yaml` | `pod-terminations` | Runs until the action evicts its pod through the Eviction API, as a node drain would. |
-| `netpol-probe-job.yaml` | `network-posture` | The client: dials one URL until the answer holds steady, and exits 0 when the server answered, 42 when nothing did and 43 when the answer never settled. |
+| `netpol-probe-job.yaml` | `network-posture` | The client: dials one URL until the answer holds steady, and exits 0 when the server answered (any HTTP status, or an `https://` connection that got as far as TLS: BusyBox's TLS client cannot finish a handshake with GCO's P-384 certificates), 42 when nothing did and 43 when the answer never settled. |
 | `netpol-target-job.yaml` | `network-posture` | A listener the default-deny policies select; the action runs one in `gco-system` and one in `gco-jobs`. |
 | `netpol-model-target-job.yaml` | `network-posture` | A stand-in for a model pod in `gco-inference`, listening on the model port with the label the inference policies select. |
 

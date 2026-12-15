@@ -10,7 +10,8 @@ inference-proxy), fixed health/manifest TLS resource profiles, inference-only
 autoscaling token scope, HTTPS probes/Services, PodMonitors that verify each
 leaf against the internal CA with the Service `serverName`, leaves issued by
 the `gco-internal-ca` ClusterIssuer with the four Service DNS forms, Gateway
-target protocol/ports, and NetworkPolicy ingress on 8443.
+target protocol/ports, the listener's TLS 1.3-only post-quantum security
+policy, and NetworkPolicy ingress on 8443.
 """
 
 from __future__ import annotations
@@ -89,7 +90,7 @@ def _proxy_config(tmp_path: Path) -> ProxyConfig:
 
 
 def _write_test_keypair(config: ProxyConfig, common_name: str = "localhost") -> str:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
     now = datetime.now(UTC)
     certificate = (
@@ -101,7 +102,7 @@ def _write_test_keypair(config: ProxyConfig, common_name: str = "localhost") -> 
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(hours=1))
         .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     config.cert_file.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
     config.key_file.write_bytes(
@@ -471,7 +472,7 @@ def test_cert_manager_issues_one_rotating_ecdsa_leaf_per_api_workload() -> None:
         assert spec["privateKey"] == {
             "algorithm": "ECDSA",
             "encoding": "PKCS8",
-            "size": 256,
+            "size": 384,
             "rotationPolicy": "Always",
         }
         assert spec["issuerRef"] == {
@@ -519,6 +520,30 @@ def test_gateway_reencrypts_to_https_service_ports() -> None:
     assert {
         backend["port"] for rule in route["spec"]["rules"] for backend in rule["backendRefs"]
     } == {443}
+
+
+def test_gateway_listener_is_tls_13_only_with_post_quantum_key_exchange() -> None:
+    """One HTTPS listener, on the policy the live validation requires of the load balancer.
+
+    The policy name says what it does: ``TLS13-1-3`` accepts TLS 1.3 and
+    nothing older, and ``PQ`` prefers the hybrid ML-KEM key exchange groups.
+    """
+    from scripts.live_release_validation.checks.alb_tls import LISTENER_SSL_POLICY
+
+    (configuration,) = [
+        document
+        for document in _documents("post-helm-gateway.yaml")
+        if document["kind"] == "LoadBalancerConfiguration"
+    ]
+
+    assert configuration["spec"]["listenerConfigurations"] == [
+        {
+            "protocolPort": "HTTPS:443",
+            "defaultCertificate": "test-value",
+            "sslPolicy": "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09",
+        }
+    ]
+    assert LISTENER_SSL_POLICY == "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
 
 
 def test_api_podmonitors_scrape_over_encrypted_transport() -> None:

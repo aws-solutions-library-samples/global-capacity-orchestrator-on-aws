@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="806674dca4932dac4c44cd5086081a4451f9b3f604131e5012f61e6bb5aa67cf">
+        <meta name="gco-source-digest" content="87630c9349b510896fb9432035b05ce1924adf9a982437f930934985eb0e2630">
         <title>gco stacks deploy-all — orchestrated multi-stack deploy</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -214,20 +214,21 @@ op10=>operation: project_name = self.config.project_name
 op12=>operation: ordered_stacks = get_stack_deployment_order(stacks, project_name=project_name)
 op14=>operation: strict_deployment = strict_deployment_token is not None or on_change_set_prepared is not None
 cond17=>operation: self._validate_strict_orchestrated_deployment(stacks, ordered_stacks, allow_bootstrap=allow_bootstrap, bootstrap_stacks=bootstrap_stacks, expected_stack_ids=expected_stack_ids, prepared_change_sets=prepared_change_sets, authorize_stack=authorize_stack, strict_deployment_token=strict_deployment_token, on_change_set_prepared=on_change_set_prepared) if  strict_deployment
-op27=>operation: pre_regional_stacks = [s for s in ordered_stacks if _is_pre_regional_stack(s, project_name=project_name)]
-op29=>operation: regional_api_stacks = [s for s in ordered_stacks if _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names)]
-op31=>operation: regional_stacks = [s for s in ordered_stacks if not s.endswith('-monitoring') and (not _is_pre_regional_stack(s, project_name=project_name)) and (not _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names))]
-op33=>operation: post_regional_stacks = [s for s in ordered_stacks if s.endswith('-monitoring')]
-op35=>operation: successful: list[str] = []
-op37=>operation: failed: list[str] = []
-op39=>operation: deployment_safety: _StackOperationSafetyKwargs = {'allow_bootstrap': allow_bootstrap, 'bootstrap_stacks': bootstrap_stacks, 'expected_stack_ids': expected_stack_ids, 'prepared_change_sets': prepared_change_sets, 'authorize_stack': authorize_stack, 'strict_deployment_token': strict_deployment_token, 'on_change_set_prepared': on_change_set_prepared, 'on_ecr_repository_created': on_ecr_repository_created}
-op41=>operation: phases = ((pre_regional_stacks, False, False), (regional_stacks, parallel, True), (regional_api_stacks, parallel, True), (post_regional_stacks, False, True))
-cond44=>condition: for phase_stacks, phase_parallel, exclusively in phases
-cond49=>condition: if not self._deploy_phase(phase_stacks, parallel=phase_parallel, exclusively=exclusively, successful=successful, failed=failed, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete, max_workers=max_workers, deployment_safety=deployment_safety)
-io56=>inputoutput: output: (False, successful, failed)
-e54=>end: end function return
-io67=>inputoutput: output: (len(failed) == 0, successful, failed)
-e65=>end: end function return
+sub27=>subroutine: self.check_api_tls_policies([target for target in self.api_tls_targets() if target.stack_name in stack_names])
+op29=>operation: pre_regional_stacks = [s for s in ordered_stacks if _is_pre_regional_stack(s, project_name=project_name)]
+op31=>operation: regional_api_stacks = [s for s in ordered_stacks if _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names)]
+op33=>operation: regional_stacks = [s for s in ordered_stacks if not s.endswith('-monitoring') and (not _is_pre_regional_stack(s, project_name=project_name)) and (not _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names))]
+op35=>operation: post_regional_stacks = [s for s in ordered_stacks if s.endswith('-monitoring')]
+op37=>operation: successful: list[str] = []
+op39=>operation: failed: list[str] = []
+op41=>operation: deployment_safety: _StackOperationSafetyKwargs = {'allow_bootstrap': allow_bootstrap, 'bootstrap_stacks': bootstrap_stacks, 'expected_stack_ids': expected_stack_ids, 'prepared_change_sets': prepared_change_sets, 'authorize_stack': authorize_stack, 'strict_deployment_token': strict_deployment_token, 'on_change_set_prepared': on_change_set_prepared, 'on_ecr_repository_created': on_ecr_repository_created}
+op43=>operation: phases = ((pre_regional_stacks, False, False), (regional_stacks, parallel, True), (regional_api_stacks, parallel, True), (post_regional_stacks, False, True))
+cond46=>condition: for phase_stacks, phase_parallel, exclusively in phases
+cond51=>condition: if not self._deploy_phase(phase_stacks, parallel=phase_parallel, exclusively=exclusively, successful=successful, failed=failed, require_approval=require_approval, outputs_file=outputs_file, parameters=parameters, tags=tags, progress=progress, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete, max_workers=max_workers, deployment_safety=deployment_safety)
+io58=>inputoutput: output: (False, successful, failed)
+e56=>end: end function return
+io69=>inputoutput: output: (len(failed) == 0, successful, failed)
+e67=>end: end function return
 
 op2->sub4
 sub4->op6
@@ -236,21 +237,22 @@ op8->op10
 op10->op12
 op12->op14
 op14->cond17
-cond17->op27
-op27->op29
+cond17->sub27
+sub27->op29
 op29->op31
 op31->op33
 op33->op35
 op35->op37
 op37->op39
 op39->op41
-op41->cond44
-cond44(yes)->cond49
-cond49(yes)->io56
-io56->e54
-cond49(no)->cond44
-cond44(no)->io67
-io67->e65
+op41->op43
+op43->cond46
+cond46(yes)->cond51
+cond51(yes)->io58
+io58->e56
+cond51(no)->cond46
+cond46(no)->io69
+io69->e67
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)

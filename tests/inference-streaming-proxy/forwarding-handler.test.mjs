@@ -250,7 +250,8 @@ test("openUpstream pins TLS options and returns a cleanup-capable response", asy
     agent: { name: "test-agent" },
     servername: "backend.gco.internal",
     rejectUnauthorized: true,
-    minVersion: "TLSv1.2",
+    minVersion: "TLSv1.3",
+    ecdhCurve: "?*X25519MLKEM768:*X25519:secp256r1:secp384r1:secp521r1",
     checkServerIdentity: args.transport.verifyServerIdentity,
   });
   assert.deepEqual(state.request.endedBody, Buffer.from("{}"));

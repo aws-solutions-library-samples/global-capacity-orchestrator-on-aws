@@ -1,0 +1,37 @@
+# OpenSSL settings for the GCO Python Lambdas on the request path: the two
+# proxies, which call the internal load balancer, and the cross-region
+# aggregator, which calls the regional API Gateway endpoints.
+#
+# The Lambda Python runtime uses the operating system's OpenSSL, and the system
+# crypto policy there lists classical key exchange groups only. This file keeps
+# that policy and puts X25519MLKEM768 first, so a TLS 1.3 handshake with a
+# server that has the group uses hybrid post-quantum key exchange. The load
+# balancer's listener and the API Gateway endpoints both prefer it. X25519
+# keeps a key share as well, so a server without the hybrid group still answers
+# in one round trip.
+#
+# The function's OPENSSL_CONF environment variable names this file. OpenSSL
+# reads it once, when the interpreter loads its TLS library, so it applies to
+# every TLS client in the process, the AWS SDK's included.
+#
+# Python 3.15 can name the groups of one context (ssl.SSLContext.set_groups).
+# Until the Lambdas run on it, this file is how the groups are set.
+#
+# lambda/tls-shared/openssl.cnf is the canonical copy. After changing it,
+# refresh the copy beside each handler that ships it:
+#   python -m gco.lambda_shared_sources --write
+
+openssl_conf = gco_openssl_init
+
+[gco_openssl_init]
+ssl_conf = gco_ssl_module
+
+[gco_ssl_module]
+system_default = gco_tls_defaults
+
+[gco_tls_defaults]
+# The runtime's own policy: protocol floor, security level, and cipher and
+# signature preferences. OpenSSL skips the line when the file does not exist.
+.include = /etc/crypto-policies/back-ends/opensslcnf.config
+# "?" skips a group this OpenSSL does not know. "*" sends a key share for it.
+Groups = ?*X25519MLKEM768:*X25519:secp256r1:secp384r1:secp521r1

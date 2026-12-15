@@ -45,6 +45,15 @@ LAMBDA_SHARED_SOURCE_TARGETS: dict[str, tuple[str, ...]] = {
         "lambda/api-gateway-proxy/backend_tls.py",
         "lambda/regional-api-proxy/backend_tls.py",
     ),
+    # Not a module: the OpenSSL settings the Python Lambdas on the request
+    # path start with (OPENSSL_CONF=/var/task/openssl.cnf), which put a
+    # post-quantum key exchange group first. It ships beside each handler
+    # like the modules do.
+    "lambda/tls-shared/openssl.cnf": (
+        "lambda/api-gateway-proxy/openssl.cnf",
+        "lambda/cross-region-aggregator/openssl.cnf",
+        "lambda/regional-api-proxy/openssl.cnf",
+    ),
 }
 
 

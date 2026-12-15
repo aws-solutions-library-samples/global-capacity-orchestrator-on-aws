@@ -19,6 +19,7 @@ The code behind `gco stacks` and the stack cycle of `gco upgrade`: CDK bootstrap
 |------|-------------|
 | `__init__.py` | Stack management for the GCO CLI. |
 | `addons.py` | Add-on status records: what a regional deploy's convergence phases and Helm charts recorded. |
+| `api_tls.py` | Asking API Gateway, before a deploy, whether it accepts the APIs' TLS security policy. |
 | `asset_builds.py` | Building the generated Lambda assets, and the entry points that prepare them. |
 | `assets.py` | The generated Lambda assets: what proves a build current, and how one is published. |
 | `base.py` | The state every part of `cli.stacks.StackManager` shares. |
@@ -55,7 +56,7 @@ The code behind `gco stacks` and the stack cycle of `gco upgrade`: CDK bootstrap
 | `base.py` | The state every mixin shares: configuration, project root, run-scoped CDK settings and the strict-mode callback types |
 | `asset_builds.py`, `cdk_cli.py`, `bootstrap.py` | What a CDK command needs first: the generated Lambda assets, the CDK CLI itself and the `CDKToolkit` stack of each Region |
 | `regions.py`, `cloudformation.py` | Where each stack lives, and reading, waiting on and deleting stacks through CloudFormation |
-| `deploy.py`, `change_sets.py`, `deploy_diagnostics.py`, `ecr.py` | Deploying one stack, strictly through a prepared change set when asked, with the ECR checks before it and the report of a failed deploy after it |
+| `deploy.py`, `change_sets.py`, `deploy_diagnostics.py`, `ecr.py`, `api_tls.py` | Deploying one stack, strictly through a prepared change set when asked, with the ECR checks and the API Gateway TLS policy check before it and the report of a failed deploy after it |
 | `destroy.py`, `cleanup_*.py` | Destroying one stack, and the sweeps for what CloudFormation leaves behind: bastions, network interfaces and security groups, EBS volumes, log groups, IAM, backup recovery points and SSM parameters |
 | `orchestrated_deploy.py`, `orchestrated_destroy.py` | `gco stacks deploy-all` and `gco stacks destroy-all`: every stack in dependency order |
 

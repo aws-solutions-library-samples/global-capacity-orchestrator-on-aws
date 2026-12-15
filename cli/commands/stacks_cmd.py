@@ -227,7 +227,10 @@ def deploy_stack(
 
     A regional stack with AWS PCS or SageMaker HyperPod on is preflighted
     first ('gco stacks pcs preflight', 'gco stacks hyperpod preflight'); a
-    failure stops the deploy before CloudFormation starts.
+    failure stops the deploy before CloudFormation starts. So does an API
+    Gateway that refuses the TLS security policy (api_gateway.tls_security_policy)
+    of an API the deploy creates or updates: it is asked first, through a REST
+    API created and deleted for the purpose.
     """
     from ..stacks import get_stack_manager
 
@@ -403,7 +406,10 @@ def deploy_all_orchestrated(
 
     Regions with AWS PCS or SageMaker HyperPod on are preflighted first
     ('gco stacks pcs preflight', 'gco stacks hyperpod preflight'); a failure
-    stops the deploy before CloudFormation starts.
+    stops the deploy before CloudFormation starts. So does an API Gateway that
+    refuses the TLS security policy (api_gateway.tls_security_policy) of one of
+    the APIs: each Region is asked first, through a REST API created and
+    deleted for the purpose.
 
     \b
     Examples:

@@ -113,6 +113,11 @@ NAMED_SETTINGS: dict[Callable[[], Config], dict[str, Any]] = {
         "read_timeout": 10,
         "retries": {"total_max_attempts": 2, "mode": "standard"},
     },
+    aws_client_config.api_tls_policy_check_config: {
+        "connect_timeout": 5,
+        "read_timeout": 20,
+        "retries": {"total_max_attempts": 1},
+    },
     aws_client_config.bedrock_runtime_config: {"read_timeout": BEDROCK_READ_TIMEOUT_SECONDS},
     aws_client_config.capacity_block_search_config: {
         "retries": {"max_attempts": 10, "mode": "adaptive"},
@@ -315,6 +320,12 @@ def _cli_inference_store() -> Config:
 
     manager = InferenceManager(GCOConfig(default_region="us-east-1"))
     return _passed_to("boto3.resource", manager._get_store)
+
+
+def _api_tls_policy_check() -> Config:
+    from cli.stacks.api_tls import _client
+
+    return _passed_to("boto3.client", lambda: _client("apigateway", "us-east-1"))
 
 
 def _teardown_pricing() -> Config:
@@ -558,6 +569,11 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "gco/services/queue_processor.py process_one_message",
         _queue_processor("process_one_message"),
         aws_client_config.job_queue_consumer_config,
+    ),
+    (
+        "cli/stacks/api_tls.py _client",
+        _api_tls_policy_check,
+        aws_client_config.api_tls_policy_check_config,
     ),
     (
         "gco/services/queue_processor.py drain_one_message_after_config_failure",

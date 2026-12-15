@@ -45,6 +45,7 @@ from gco.bedrock import BEDROCK_READ_TIMEOUT_SECONDS
 
 __all__ = [
     "alb_hostname_sync_config",
+    "api_tls_policy_check_config",
     "bedrock_fixture_capture_config",
     "bedrock_runtime_config",
     "capacity_block_search_config",
@@ -130,6 +131,21 @@ def service_quotas_config() -> Config:
     timeouts are botocore's defaults.
     """
     return Config(retries={"max_attempts": 10, "mode": "adaptive"})
+
+
+def api_tls_policy_check_config() -> Config:
+    """The API Gateway and CloudFormation calls of the pre-deploy TLS policy check.
+
+    ``cli/stacks/api_tls.py`` reads each API's stack output and security
+    policy, and creates and deletes a REST API to ask API Gateway whether a
+    Region accepts the policy. The check waits out API Gateway's throttling
+    itself: the account-wide quotas allow one REST API deletion, and one
+    edge-optimized creation, every 30 seconds, far longer than botocore's
+    backoff. So the client makes one attempt per call (botocore would also
+    retry a creation whose answer was lost, which can leave a second API
+    behind), with a 5-second connect and a 20-second read timeout.
+    """
+    return Config(connect_timeout=5, read_timeout=20, retries={"total_max_attempts": 1})
 
 
 def teardown_price_lookup_config() -> Config:

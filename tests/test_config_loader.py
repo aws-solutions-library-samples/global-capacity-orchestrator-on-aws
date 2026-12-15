@@ -786,6 +786,40 @@ class TestApiGatewayValidation:
         context = json.loads(Path("cdk.json").read_text(encoding="utf-8"))["context"]
         assert context["api_gateway"]["ip_address_type"] == "dualstack"
 
+    def test_tls_security_policy_defaults_to_post_quantum(self, valid_context):
+        valid_context["api_gateway"].pop("tls_security_policy", None)
+        config = ConfigLoader(ContextApp(valid_context))
+        assert config.get_api_gateway_config()["tls_security_policy"] == "post-quantum"
+
+    @pytest.mark.parametrize("value", ["post-quantum", "legacy"])
+    def test_tls_security_policy_accepts_its_two_values(self, valid_context, value):
+        valid_context["api_gateway"]["tls_security_policy"] = value
+        config = ConfigLoader(ContextApp(valid_context))
+        assert config.get_api_gateway_config()["tls_security_policy"] == value
+
+    @pytest.mark.parametrize(
+        "value", ["TLS_1_2", "SecurityPolicy_TLS13_1_3_2025_09", "Post-Quantum", "", None, True]
+    )
+    def test_tls_security_policy_rejects_anything_else(self, valid_context, value):
+        """A policy name is not a value: GCO picks the policy for each endpoint type."""
+        valid_context["api_gateway"]["tls_security_policy"] = value
+        with pytest.raises(
+            ConfigValidationError,
+            match=r"api_gateway.tls_security_policy must be one of \['post-quantum', 'legacy'\]",
+        ):
+            ConfigLoader(ContextApp(valid_context))
+
+    def test_tls_security_policy_values_are_the_ones_the_stacks_apply(self):
+        """Config validation and synthesis read one list of values and one default."""
+        from gco import api_gateway_tls
+        from gco.config import config_loader
+
+        assert config_loader.API_GATEWAY_TLS_SECURITY_POLICIES is (
+            api_gateway_tls.TLS_SECURITY_POLICIES
+        )
+        assert api_gateway_tls.TLS_SECURITY_POLICIES == ("post-quantum", "legacy")
+        assert config_loader.DEFAULT_API_GATEWAY_TLS_SECURITY_POLICY == "post-quantum"
+
     @pytest.mark.parametrize("value", [True, False, "yes"])
     def test_regional_api_enabled_warns_and_is_ignored(self, valid_context, value):
         """The resource policies no longer read the flag, so any value only warns.

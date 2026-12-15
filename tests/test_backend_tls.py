@@ -1,10 +1,10 @@
 """The strict private-root TLS transport shared by the proxy Lambdas
 (`lambda/tls-shared/backend_tls.py`): settings validation that fails closed on
 a missing server identity or trust parameter, bounded tuning values,
-trust-bundle sanity checks (no private keys, real PEM, TLS 1.2+ with hostname
-verification), the SSM-backed pool cache (TTL, bounded stale grace, retry
-throttling, double-checked locking under a simulated concurrent refresh) and
-the cold-start reset hook. Uses a self-signed root generated at import time, so
+trust-bundle sanity checks (no private keys, real PEM, TLS 1.3 only, read from
+the context's ClientHello, with hostname verification), the SSM-backed pool
+cache (TTL, bounded stale grace, retry throttling, double-checked locking under
+a simulated concurrent refresh) and the cold-start reset hook. Uses a self-signed root generated at import time, so
 no fixture certificate is committed.
 
 The proxy Lambdas reach dynamic Global Accelerator / internal-ALB hostnames
@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from tests._lambda_imports import load_lambda_module
+from tests._tls_client_hello import TLS_1_3, client_hello
 
 _SERVER_NAME = "gco-backend.internal"
 _PARAMETER = "/gco/backend-tls/root-ca"
@@ -38,7 +39,7 @@ _REGION = "us-east-1"
 
 
 def _self_signed_root_pem() -> str:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "GCO Backend Root")])
     now = datetime.now(UTC)
     certificate = (
@@ -50,7 +51,7 @@ def _self_signed_root_pem() -> str:
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(hours=1))
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
 
@@ -139,7 +140,9 @@ class TestNewPool:
         context = pool.connection_pool_kw["ssl_context"]
         assert context.verify_mode == backend_tls.ssl.CERT_REQUIRED
         assert context.check_hostname is True
-        assert context.minimum_version == backend_tls.ssl.TLSVersion.TLSv1_2
+        assert context.minimum_version == backend_tls.ssl.TLSVersion.TLSv1_3
+        # On the wire: the ClientHello offers TLS 1.3 and nothing older.
+        assert client_hello(context, _SERVER_NAME).versions == (TLS_1_3,)
         assert pool.connection_pool_kw["server_hostname"] == _SERVER_NAME
         assert pool.connection_pool_kw["assert_hostname"] == _SERVER_NAME
         # urllib3 normalises ``retries=False`` into a disabled Retry object;

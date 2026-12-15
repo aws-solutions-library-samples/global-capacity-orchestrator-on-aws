@@ -12,7 +12,10 @@ fresh build (and still times out when none does), and the warning and timeout
 name the lock file. `StackManager.get_stack_status` returns `None` only for
 CloudFormation's "does not exist" answer and raises every other failure
 (denied, throttled, malformed), so an unreadable stack is never taken for an
-absent one.
+absent one. Stuck-stack recovery deletes the log groups a rolled-back stack
+left (names read before the stack is deleted, groups deleted after it), leaves
+them to the caller under strict ownership, keeps them when the stack cannot be
+deleted, and carries on when they cannot be read.
 
 Focuses on _detect_container_runtime: CDK_DOCKER env override takes
 priority, docker is selected when the binary is on PATH and
@@ -23,6 +26,7 @@ module-level runtime cache so tests run in any order.
 """
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -2909,6 +2913,161 @@ class TestCheckAndFixStuckStack:
             manager._check_and_fix_stuck_stack("gco-global")
 
         mock_cfn.delete_stack.assert_called_once_with(StackName=stack_id)
+
+    @staticmethod
+    def _stuck_stack(events: list[str]):
+        """A rolled-back regional stack, its clients, and the order of their calls."""
+        from cli.stacks import StackManager
+
+        manager = StackManager.__new__(StackManager)
+        manager.config = MagicMock()
+        manager.project_root = Path(".")
+        stack_id = "arn:aws:cloudformation:us-east-1:123456789012:stack/gco-us-east-1/failed-id"
+        cfn = MagicMock()
+        cfn.describe_stacks.return_value = {
+            "Stacks": [
+                {
+                    "StackName": "gco-us-east-1",
+                    "StackId": stack_id,
+                    "StackStatus": "ROLLBACK_COMPLETE",
+                }
+            ]
+        }
+        resources = [
+            ("AWS::Lambda::Function", "gco-us-east-1-HelmInstaller-AAAA", "DELETE_COMPLETE"),
+            ("AWS::Lambda::Function", "gco-us-east-1-NeverLogged-BBBB", "DELETE_COMPLETE"),
+            ("AWS::Logs::LogGroup", "gco-us-east-1-ProviderLogGroup-CCCC", "DELETE_COMPLETE"),
+            ("AWS::Logs::LogGroup", "gco-us-east-1-RetainedLogGroup-DDDD", "DELETE_SKIPPED"),
+            ("AWS::S3::Bucket", "gco-us-east-1-bucket", "DELETE_COMPLETE"),
+            # A resource the failed create never reached has no physical ID.
+            ("AWS::Lambda::Function", "", "DELETE_COMPLETE"),
+        ]
+
+        def list_resources(*, StackName: str):
+            events.append("list resources")
+            assert StackName == stack_id
+            return [
+                {
+                    "StackResourceSummaries": [
+                        {
+                            "ResourceType": resource_type,
+                            "PhysicalResourceId": physical_id,
+                            "ResourceStatus": status,
+                        }
+                        for resource_type, physical_id, status in resources
+                    ]
+                }
+            ]
+
+        cfn.get_paginator.return_value.paginate.side_effect = list_resources
+        cfn.delete_stack.side_effect = lambda **_: events.append("delete stack")
+        cfn.get_waiter.return_value.wait.side_effect = lambda **_: events.append("stack gone")
+        logs = MagicMock()
+
+        def delete_log_group(*, logGroupName: str):
+            if "NeverLogged" in logGroupName:
+                raise ClientError(
+                    {"Error": {"Code": "ResourceNotFoundException", "Message": "no such group"}},
+                    "DeleteLogGroup",
+                )
+            events.append(f"delete {logGroupName}")
+
+        logs.delete_log_group.side_effect = delete_log_group
+
+        def client(service: str, *, region_name: str):
+            assert region_name == "us-east-1"
+            return {"cloudformation": cfn, "logs": logs}[service]
+
+        return manager, stack_id, cfn, logs, client
+
+    def test_a_rolled_back_stack_takes_its_log_groups_with_it(self, capsys):
+        """The names are read before the stack is deleted, and the groups go after it."""
+        events: list[str] = []
+        manager, _stack_id, cfn, logs, client = self._stuck_stack(events)
+
+        with (
+            patch.object(manager, "_get_deploy_region", return_value="us-east-1"),
+            patch("boto3.client", side_effect=client),
+        ):
+            manager._check_and_fix_stuck_stack("gco-us-east-1")
+
+        assert events == [
+            "list resources",
+            "delete stack",
+            "stack gone",
+            # What the function that ran wrote to.
+            "delete /aws/lambda/gco-us-east-1-HelmInstaller-AAAA",
+            # The explicit group CloudFormation deleted, if Lambda made it again.
+            "list resources",
+            "delete gco-us-east-1-ProviderLogGroup-CCCC",
+        ]
+        # A retained group is the operator's to keep, and a bucket has no log group.
+        deleted = [call.kwargs["logGroupName"] for call in logs.delete_log_group.call_args_list]
+        assert not [name for name in deleted if "Retained" in name or "bucket" in name]
+        output = capsys.readouterr().out
+        assert "Stack gco-us-east-1 is in ROLLBACK_COMPLETE state, cleaning up..." in output
+        assert "Deleted 1 implicit CloudWatch log group(s)" in output
+        assert "Deleted 1 CloudWatch log group(s) that Lambda recreated" in output
+        assert output.rstrip().endswith("Stack gco-us-east-1 cleaned up, will recreate on deploy")
+        cfn.delete_stack.assert_called_once()
+
+    def test_strict_ownership_leaves_the_log_groups_to_its_caller(self):
+        """The live validation harness fences and deletes its own log-group generations."""
+        events: list[str] = []
+        manager, stack_id, cfn, logs, client = self._stuck_stack(events)
+
+        with (
+            patch.object(manager, "_get_deploy_region", return_value="us-east-1"),
+            patch("boto3.client", side_effect=client),
+        ):
+            manager._check_and_fix_stuck_stack(
+                "gco-us-east-1", expected_stack_id=stack_id, strict_ownership=True
+            )
+
+        assert events == ["delete stack", "stack gone"]
+        logs.delete_log_group.assert_not_called()
+        cfn.get_paginator.assert_not_called()
+
+    def test_a_stack_that_cannot_be_deleted_keeps_its_log_groups(self):
+        """They are the evidence of a failure that is still there."""
+        from botocore.exceptions import WaiterError
+
+        events: list[str] = []
+        manager, _stack_id, cfn, logs, client = self._stuck_stack(events)
+        cfn.get_waiter.return_value.wait.side_effect = WaiterError(
+            "stack_delete_complete", "DELETE_FAILED", {}
+        )
+
+        with (
+            patch.object(manager, "_get_deploy_region", return_value="us-east-1"),
+            patch("boto3.client", side_effect=client),
+            pytest.raises(WaiterError),
+        ):
+            manager._check_and_fix_stuck_stack("gco-us-east-1")
+
+        assert events == ["list resources", "delete stack"]
+        logs.delete_log_group.assert_not_called()
+
+    def test_log_groups_that_cannot_be_read_do_not_stop_the_recovery(self, capsys, caplog):
+        events: list[str] = []
+        manager, _stack_id, cfn, logs, client = self._stuck_stack(events)
+        denied = ClientError(
+            {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "ListStackResources"
+        )
+        cfn.get_paginator.return_value.paginate.side_effect = denied
+
+        with (
+            patch.object(manager, "_get_deploy_region", return_value="us-east-1"),
+            patch("boto3.client", side_effect=client),
+            caplog.at_level(logging.WARNING),
+        ):
+            manager._check_and_fix_stuck_stack("gco-us-east-1")
+
+        assert events == ["delete stack", "stack gone"]
+        logs.delete_log_group.assert_not_called()
+        assert "Could not derive implicit log groups for gco-us-east-1" in caplog.text
+        assert "Regenerated log-group cleanup failed for us-east-1:gco-us-east-1" in caplog.text
+        assert "cleaned up, will recreate on deploy" in capsys.readouterr().out
 
     def test_skips_healthy_stack(self):
         from cli.stacks import StackManager

@@ -18,6 +18,13 @@ _EXPECTED_TARGET_GROUP_BACKENDS = frozenset(
     {"health-monitor", "manifest-processor", "inference-proxy"}
 )
 _TARGET_CONVERGENCE_TIMEOUT_SECONDS = 5 * 60
+#: The listener's security policy (post-helm-gateway.yaml): TLS 1.3 only,
+#: preferring hybrid post-quantum key exchange.
+LISTENER_SSL_POLICY = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
+#: The key of the listener's certificate. A release validation deploys from
+#: nothing, and ``gco upgrade`` replaces a P-256 leaf while no load balancer
+#: holds it, so both end on ECDSA P-384.
+LEAF_KEY_ALGORITHM = "EC_secp384r1"
 _EXPECTED_REGISTERED_TARGET_PORT = 8443
 _ALLOWED_TARGET_GROUP_DEFAULT_PORTS = frozenset({1, _EXPECTED_REGISTERED_TARGET_PORT})
 
@@ -87,6 +94,21 @@ def _alb_https_target_evidence(  # noqa: C901 - predates the complexity limit
         ctx.session.client("ssm", region_name=ctx.config.global_region),
         certificate_parameter,
     )
+    certificate_detail = (
+        ctx.session.client("acm", region_name=region)
+        .describe_certificate(CertificateArn=expected_certificate_arn)
+        .get("Certificate")
+    )
+    reported = (
+        certificate_detail.get("KeyAlgorithm") if isinstance(certificate_detail, dict) else None
+    )
+    # ACM answers "EC-secp384r1" where its requests take "EC_secp384r1".
+    key_algorithm = reported.replace("-", "_") if isinstance(reported, str) else ""
+    if key_algorithm != LEAF_KEY_ALGORITHM:
+        raise RuntimeError(
+            f"Backend TLS leaf certificate in {region} has a {key_algorithm or 'missing'} key; "
+            f"expected {LEAF_KEY_ALGORITHM}"
+        )
     listeners: list[dict[str, Any]] = []
     for page in client.get_paginator("describe_listeners").paginate(
         LoadBalancerArn=load_balancer_arn
@@ -119,7 +141,7 @@ def _alb_https_target_evidence(  # noqa: C901 - predates the complexity limit
     expected_listener = {
         "Protocol": "HTTPS",
         "Port": 443,
-        "SslPolicy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+        "SslPolicy": LISTENER_SSL_POLICY,
     }
     listener_mismatches = {
         field: {"expected": value, "actual": listener.get(field)}
@@ -206,6 +228,7 @@ def _alb_https_target_evidence(  # noqa: C901 - predates the complexity limit
             "ssl_policy": listener.get("SslPolicy"),
             "certificates": sorted(listener_certificates),
             "default_certificates": sorted(default_listener_certificates),
+            "certificate_key_algorithm": key_algorithm,
         },
         "target_groups": [],
     }

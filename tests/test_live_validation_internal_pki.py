@@ -7,10 +7,10 @@ and monitoring trust bundle only with cluster observability, the MLflow leaf
 and the trust-manager bundle source only with MLflow, whose toggle needs
 observability too), the snapshot read through a scripted kubectl (the
 `gco-internal-ca` ClusterIssuer, the CA Certificate and its bootstrap issuer,
-every leaf's `spec.issuerRef` and `Ready` condition, the retired
-`gco-api-selfsigned` Issuer), breaches that fail on the first look versus
-issuance polled to a deadline, the fully qualified `*.cert-manager.io` resource
-names, and a cross-check of the requested names against the shipped certificate
+every leaf's `spec.issuerRef` and `Ready` condition, the ECDSA P-384 key the
+CA and every leaf ask for, the retired `gco-api-selfsigned` Issuer), breaches
+that fail on the first look versus issuance polled to a deadline, the fully
+qualified `*.cert-manager.io` resource names, and a cross-check of the requested names against the shipped certificate
 manifests.
 
 Covers the configuration-derived leaf set (cost-monitor and OpenCost leaves
@@ -87,8 +87,12 @@ def _object(
     kind: str | None = "ClusterIssuer",
     group: str | None = "cert-manager.io",
     is_ca: bool | None = None,
+    key: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    # A ClusterIssuer has no key of its own; every Certificate asks for one.
     spec: dict[str, Any] = {}
+    if issuer is not None or key is not None:
+        spec["privateKey"] = {"algorithm": "ECDSA", "size": 384} if key is None else key
     if issuer is not None:
         ref: dict[str, Any] = {"name": issuer}
         if kind is not None:
@@ -264,6 +268,8 @@ class TestSoundPki:
             "is_ca": True,
             "issuer": "gco-internal-ca-bootstrap",
             "issuer_kind": "ClusterIssuer",
+            "key_algorithm": "ECDSA",
+            "key_size": 384,
         }
         assert set(snapshot["leaf_certificates"]) == ALL_LEAVES
         assert snapshot["leaf_certificates"]["gco-inference/gco-inference-tls"] == {
@@ -271,6 +277,8 @@ class TestSoundPki:
             "ready": True,
             "issuer": "gco-internal-ca",
             "issuer_kind": "ClusterIssuer",
+            "key_algorithm": "ECDSA",
+            "key_size": 384,
         }
         assert snapshot["legacy_issuer_present"] is False
         assert snapshot["skipped_certificates"] == {}
@@ -364,6 +372,34 @@ class TestBreaches:
             "gco-internal-ca-bootstrap"
         ) in message
         assert "Certificate cert-manager/gco-internal-ca is not a CA certificate" in message
+
+    @pytest.mark.parametrize(
+        ("key", "reported"),
+        [
+            ({"algorithm": "ECDSA", "size": 256}, "algorithm='ECDSA' size=256"),
+            ({"algorithm": "RSA", "size": 4096}, "algorithm='RSA' size=4096"),
+            ({"algorithm": "ECDSA"}, "algorithm='ECDSA' size=None"),
+            ({}, "algorithm=None size=None"),
+        ],
+        ids=("p256", "rsa", "default-size", "no-key-spec"),
+    )
+    def test_a_key_that_is_not_p384(
+        self, monkeypatch: pytest.MonkeyPatch, key: dict[str, Any], reported: str
+    ) -> None:
+        """A new cluster's CA and leaves all ask for ECDSA P-384."""
+        cluster = _healthy_cluster()
+        cluster.put(
+            "certificates.cert-manager.io",
+            _object("gco-internal-ca", issuer=checks.BOOTSTRAP_ISSUER, is_ca=True, key=key),
+            "cert-manager",
+        )
+        cluster.put("certificates.cert-manager.io", _object("mlflow-tls", key=key), "monitoring")
+
+        message = self._failure(cluster, monkeypatch)
+
+        expected = f"has privateKey {reported}; expected 'ECDSA' and 384"
+        assert f"Certificate cert-manager/gco-internal-ca {expected}" in message
+        assert f"Certificate monitoring/mlflow-tls {expected}" in message
 
     def test_missing_leaf(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cluster = _healthy_cluster()
@@ -525,6 +561,18 @@ class TestShippedManifests:
             certificate = shipped[("Certificate", leaf.namespace, leaf.name)]
             assert certificate["spec"]["issuerRef"]["name"] == checks.INTERNAL_CA_ISSUER
             assert certificate["spec"]["issuerRef"]["kind"] == "ClusterIssuer"
+        # The key the check requires of a live cluster is the key every
+        # shipped Certificate, the CA included, asks cert-manager for.
+        certificates = [
+            document for (kind, _, _), document in shipped.items() if kind == "Certificate"
+        ]
+        assert len(certificates) == len(checks.LEAF_CERTIFICATES) + 1
+        for certificate in certificates:
+            private_key = certificate["spec"]["privateKey"]
+            assert (private_key["algorithm"], private_key["size"]) == (
+                checks.KEY_ALGORITHM,
+                checks.KEY_SIZE,
+            ), certificate["metadata"]["name"]
         assert (
             "Issuer",
             checks.LEGACY_ISSUER_NAMESPACE,

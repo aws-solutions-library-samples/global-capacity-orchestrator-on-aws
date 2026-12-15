@@ -48,7 +48,7 @@ def _fresh_trust_cache() -> Iterator[None]:
 
 def _ca(common_name: str) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
     """A CA shaped like cert-manager's gco-internal-ca (strict-verification clean)."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
     now = datetime.now(UTC)
     certificate = (
@@ -75,7 +75,7 @@ def _ca(common_name: str) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]
             critical=True,
         )
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
     return key, certificate
 
@@ -84,7 +84,7 @@ def _leaf(
     ca_key: ec.EllipticCurvePrivateKey, ca_certificate: x509.Certificate, dns_name: str
 ) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
     """A server leaf like the grafana-tls Certificate: empty subject, critical SAN."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = datetime.now(UTC)
     certificate = (
         x509.CertificateBuilder()
@@ -101,7 +101,7 @@ def _leaf(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
             critical=False,
         )
-        .sign(ca_key, hashes.SHA256())
+        .sign(ca_key, hashes.SHA384())
     )
     return key, certificate
 

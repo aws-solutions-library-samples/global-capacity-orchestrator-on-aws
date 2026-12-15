@@ -104,4 +104,5 @@ The regional proxy role needs:
 ## Dependencies
 
 - `proxy_utils.py` — shared secret caching, request signing, header sanitization, URL construction, retry, and HTTPS forwarding utilities copied from `lambda/proxy-shared/`
-- `backend_tls.py` — strict public-trust loading, TLS 1.2+, SNI, and hostname verification copied from `lambda/tls-shared/`
+- `backend_tls.py` — strict public-trust loading, TLS 1.3 only, SNI, and hostname verification copied from `lambda/tls-shared/`
+- `openssl.cnf` — copied from `lambda/tls-shared/`; named by the function's `OPENSSL_CONF`, it makes the handshake offer the X25519MLKEM768 post-quantum key exchange group first ([Key Exchange](../tls-shared/README.md#key-exchange))

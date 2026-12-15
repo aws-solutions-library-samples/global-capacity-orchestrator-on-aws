@@ -823,7 +823,9 @@ def run_stack_cycle(
     run's ``cdk_context`` overrides): each warning goes to ``warn`` (``log``
     when not given), and a cdk.json that release rejects stops the upgrade
     before the teardown, with the loader's message, instead of failing the
-    teardown's first synth.
+    teardown's first synth. Then API Gateway is asked whether it accepts each
+    API's TLS security policy (:meth:`cli.stacks.StackManager.check_api_tls_policies`),
+    and a refusal stops the upgrade before the teardown too.
 
     The teardown uses the same retry loop as ``gco stacks destroy-all``: a
     failed attempt clears the orphaned network interfaces that typically block
@@ -836,7 +838,8 @@ def run_stack_cycle(
         cli.stacks.AssetPermissionError: before any stack is touched, when a
             deployable source is owner-only.
         UpgradeError: before any stack is touched, when the checked-out
-            release cannot deploy the preserved cdk.json.
+            release cannot deploy the preserved cdk.json, or API Gateway refuses
+            the APIs' TLS security policy in one of its Regions.
     """
     import time
 
@@ -855,6 +858,18 @@ def run_stack_cycle(
             "changed. Fix cdk.json (the upgrade kept it byte for byte), then run "
             "'gco upgrade --skip-checkout' to cycle the stacks on this checkout."
         )
+    # The redeploy names each API's TLS security policy; a Region whose API
+    # Gateway refuses it must stop the upgrade here, not after the teardown.
+    from cli.stacks import ApiTlsPolicyRefusedError
+
+    try:
+        manager.check_api_tls_policies(log=log)
+    except ApiTlsPolicyRefusedError as exc:
+        raise UpgradeError(
+            f"Stopped before the teardown: {exc} The upgrade kept cdk.json byte for byte; "
+            "after the change, run 'gco upgrade --skip-checkout' to cycle the stacks on "
+            "this checkout."
+        ) from exc
 
     log("Phase 1/2: scaling the workload tier to zero (control plane stays)...")
     ok = False

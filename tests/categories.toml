@@ -137,6 +137,8 @@ modules = [
 [[category]]
 title = "CDK Stack Tests"
 modules = [
+    "test_api_security_policy.py",
+    "test_api_tls_policy_check.py",
     "test_app_entrypoint.py",
     "test_cdk_logical_ids.py",
     "test_cdk_stacks.py",
@@ -238,6 +240,7 @@ title = "CI and Supply-Chain Tests"
 modules = [
     "test_workflow_*.py",
     "test_autopilot_boot_probe.py",
+    "test_check_tls_key_exchange.py",
     "test_check_version_pins.py",
     "test_ci_runtime_verifiers.py",
     "test_classify_changes.py",
@@ -415,7 +418,6 @@ modules = [
     "test_docs_coverage.py",
     "test_documentation_alphabetical_order.py",
     "test_documentation_consistency.py",
-    "test_elliptic_curve_minimum.py",
     "test_helm_charts_validation.py",
     "test_k8s_manifest_validation.py",
     "test_live_validation_label.py",
@@ -476,6 +478,7 @@ modules = [
     "_quotas_fakes.py",
     "_regional_stack_sources.py",
     "_scaffold_replay.py",
+    "_tls_client_hello.py",
     "conftest.py",
     "runai_fake_control_plane.py",
 ]
@@ -544,6 +547,7 @@ modules = [
     "test_api_workload_tls.py",
     "test_argocd_config.py",
     "test_backend_tls.py",
+    "test_backend_tls_openssl_conf.py",
     "test_bug_fixes.py",
     "test_canary.py",
     "test_capacity.py",

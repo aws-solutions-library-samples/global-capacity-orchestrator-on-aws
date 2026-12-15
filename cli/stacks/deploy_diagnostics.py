@@ -1,9 +1,10 @@
 """Recovering from and explaining a failed deploy.
 
 Before a deploy, ``_check_and_fix_stuck_stack`` deletes a stack left in a state
-CloudFormation cannot update, such as ``ROLLBACK_COMPLETE``. After a failed
-one, ``_diagnose_deploy_failure`` prints the resource events that caused it and
-a suggested fix.
+CloudFormation cannot update, such as ``ROLLBACK_COMPLETE``, and then the log
+groups that stack's functions and services created outside CloudFormation.
+After a failed deploy, ``_diagnose_deploy_failure`` prints the resource events
+that caused it and a suggested fix.
 """
 
 from __future__ import annotations
@@ -13,10 +14,10 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 from .base import StackAuthorizationCallback, logger
-from .regions import RegionsMixin
+from .cleanup_logs import LogGroupCleanupMixin
 
 
-class DeployDiagnosticsMixin(RegionsMixin):
+class DeployDiagnosticsMixin(LogGroupCleanupMixin):
     """Clear stuck stacks before a deploy and explain a failed one."""
 
     def _check_and_fix_stuck_stack(
@@ -87,9 +88,29 @@ class DeployDiagnosticsMixin(RegionsMixin):
             authorize_stack(stack_name, region, stack_id)
 
         print(f"  Stack {stack_name} is in {status} state, cleaning up...")
+        # A failed stack leaves log groups CloudFormation does not own: the
+        # default group of each function that ran before the failure, and an
+        # explicit group Lambda created again after the rollback deleted it.
+        # Nothing expires them, so every failed attempt would add its own.
+        # Their names are read now, from the resources the stack still lists,
+        # and the groups go once the stack has. A caller with strict
+        # ownership (the live validation harness) owns its stacks' log groups
+        # itself.
+        log_groups: dict[str, dict[str, Any]] = {}
+        identities: dict[str, dict[str, str]] = {}
+        if not strict_ownership:
+            identities[stack_name] = {"region": region, "stack_id": stack_id}
+            try:
+                names = self._stack_implicit_log_groups(region, cfn, stack_id)
+            except Exception as exc:  # best-effort, as in a teardown
+                logger.warning("Could not derive implicit log groups for %s: %s", stack_name, exc)
+            else:
+                log_groups[stack_name] = {"region": region, "log_groups": names}
         cfn.delete_stack(StackName=stack_id)
         waiter = cfn.get_waiter("stack_delete_complete")
         waiter.wait(StackName=stack_id, WaiterConfig={"Delay": 10, "MaxAttempts": 60})
+        self._cleanup_implicit_log_groups(log_groups, [stack_name])
+        self._cleanup_regenerated_log_groups(identities, [stack_name])
         print(f"  Stack {stack_name} cleaned up, will recreate on deploy")
 
     #: Resource statuses that carry the *cause* of a failed stack operation.

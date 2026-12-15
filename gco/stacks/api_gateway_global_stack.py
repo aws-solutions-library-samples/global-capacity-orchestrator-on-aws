@@ -66,11 +66,15 @@ from aws_cdk import aws_wafv2 as wafv2
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
+from gco._version import __version__
+from gco.api_gateway_tls import DEFAULT_TLS_SECURITY_POLICY
 from gco.stacks.api_ip_address_type import DEFAULT_IP_ADDRESS_TYPE, api_ip_address_type
+from gco.stacks.api_security_policy import apply_tls_security_policy
 from gco.stacks.constants import (
     AGGREGATOR_REGIONAL_API_ROUTES,
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     LAMBDA_NODEJS_RUNTIME,
+    LAMBDA_OPENSSL_CONF,
     LAMBDA_PYTHON_RUNTIME,
     STUDIO_LOGIN_AUTHORIZATION_SCOPE,
     api_gateway_auth_secret_name,
@@ -226,6 +230,7 @@ class GCOApiGatewayGlobalStack(Stack):
             "metrics_enabled": True,
             "tracing_enabled": True,
             "ip_address_type": DEFAULT_IP_ADDRESS_TYPE,
+            "tls_security_policy": DEFAULT_TLS_SECURITY_POLICY,
         }
         if api_gateway_config is not None:
             configured_api_gateway = api_gateway_config
@@ -465,7 +470,16 @@ class GCOApiGatewayGlobalStack(Stack):
                 "RootOverlapDays": config["root_overlap_days"],
                 "LeafValidityDays": config["leaf_validity_days"],
                 "LeafRotateBeforeDays": config["leaf_rotate_before_days"],
-                "PolicyVersion": "1",
+                # Raised when a release changes what the manager issues, so
+                # CloudFormation sends an Update and the deploy applies the
+                # change instead of the next scheduled run. "2": new keys
+                # are ECDSA P-384.
+                "PolicyVersion": "2",
+                # Each release reconciles once at deploy time. A deploy is
+                # the only caller that may replace a leaf no load balancer
+                # uses (the handler's _replace_unused_leaf), and `gco upgrade`
+                # reaches this stack after it has destroyed the regional ones.
+                "Release": __version__,
             },
         )
         self.backend_tls_resource.node.add_dependency(self.backend_tls_root_secret)
@@ -883,6 +897,7 @@ class GCOApiGatewayGlobalStack(Stack):
             memory_size=256,
             role=lambda_role,
             environment={
+                "OPENSSL_CONF": LAMBDA_OPENSSL_CONF,
                 "GLOBAL_ACCELERATOR_ENDPOINT": self.ga_dns,
                 "SECRET_ARN": self.secret.secret_arn,
                 "BACKEND_TLS_SERVER_NAME": self.backend_tls_server_name,
@@ -1059,6 +1074,7 @@ class GCOApiGatewayGlobalStack(Stack):
             memory_size=512,
             role=aggregator_role,
             environment={
+                "OPENSSL_CONF": LAMBDA_OPENSSL_CONF,
                 "PROJECT_NAME": self.project_name,
                 "TARGET_REGIONS": json.dumps(self.certificate_regions),
                 "AWS_URL_SUFFIX": self.url_suffix,
@@ -1181,6 +1197,13 @@ class GCOApiGatewayGlobalStack(Stack):
             cloud_watch_role_removal_policy=RemovalPolicy.DESTROY,
         )
         retain_execution_log_group(api, stage_name)
+        apply_tls_security_policy(
+            api,
+            setting=str(
+                self.api_gateway_config.get("tls_security_policy", DEFAULT_TLS_SECURITY_POLICY)
+            ),
+            edge_optimized=endpoint_type is apigateway.EndpointType.EDGE,
+        )
 
         # The resource policy grants nothing to IAM callers. For an
         # IAM-authorized method and a caller in this account, API Gateway

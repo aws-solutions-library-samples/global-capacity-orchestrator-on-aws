@@ -53,6 +53,18 @@ LAMBDA_PYTHON_RUNTIME = "PYTHON_3_14"
 LAMBDA_NODEJS_RUNTIME = "NODEJS_26_X"
 """CDK enum name for Node.js Lambdas (``lambda_.Runtime.NODEJS_26_X``)."""
 
+LAMBDA_OPENSSL_CONF = "/var/task/openssl.cnf"
+"""``OPENSSL_CONF`` of the Python Lambdas on the request path.
+
+They are the two API proxies, which call the internal load balancer, and the
+cross-region aggregator, which calls the regional API Gateway endpoints.
+Lambda unpacks a function's code at ``/var/task``, and those functions ship
+``openssl.cnf`` beside their handler (canonical copy:
+``lambda/tls-shared/openssl.cnf``). The Lambda runtime's system crypto policy
+offers classical key exchange groups only; the file puts the X25519MLKEM768
+hybrid group first, so their TLS 1.3 handshakes use post-quantum key exchange.
+"""
+
 LAMBDA_SOURCE_ASSET_EXCLUDE = (
     "__pycache__",
     "*.pyc",

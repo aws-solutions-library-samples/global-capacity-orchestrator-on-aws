@@ -66,7 +66,10 @@ def _build_context(path: Path) -> ssl.SSLContext:
         raise InternalTLSError(
             f"GCO internal CA bundle at {path} is not a usable CA: {exc}"
         ) from exc
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # TLS 1.3 only: every server this context dials is a GCO TLS sidecar, and
+    # only TLS 1.3 negotiates the X25519MLKEM768 hybrid key exchange that the
+    # service images' OpenSSL offers by default.
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
     return context
 
 

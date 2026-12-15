@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 
 from cli._container_runtime import _detect_container_runtime_uncached
 
+from .api_tls import ApiTlsPolicyMixin
 from .base import (
     ChangeSetPreparedCallback,
     EcrRepositoryCreatedCallback,
@@ -57,7 +58,9 @@ def _detect_container_runtime() -> str | None:
     return _container_runtime_probe[0]
 
 
-class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMixin):
+class DeployMixin(
+    BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMixin, ApiTlsPolicyMixin
+):
     """Deploy one stack."""
 
     def deploy(
@@ -132,6 +135,11 @@ class DeployMixin(BootstrapMixin, ChangeSetMixin, DeployDiagnosticsMixin, EcrMix
                 from cli.ecr_replication import ReplicationConflictError
 
                 raise ReplicationConflictError(refusal)
+        # A Region whose API Gateway refuses the APIs' TLS security policy stops
+        # the deploy here, before any stack changes (cli/stacks/api_tls.py).
+        self.check_api_tls_policies(
+            self.api_tls_targets(stack_name, all_stacks=all_stacks, exclusively=exclusively)
+        )
         # Synchronize canonical checked-in copies first, then source-check and
         # atomically publish only stale generated assets. A deploy must never
         # destructively rebuild a fresh tree while another CDK process may be

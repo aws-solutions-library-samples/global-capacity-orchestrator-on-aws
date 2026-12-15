@@ -15,6 +15,7 @@
   - [Node Provisioning](#node-provisioning-eks-auto-mode)
 - [Security Architecture](#security-architecture)
   - [Network Security](#network-security)
+  - [Transport encryption](#transport-encryption)
   - [In-cluster TLS](#in-cluster-tls)
   - [Tenant write fence](#tenant-write-fence)
   - [IAM Security](#iam-security)
@@ -106,7 +107,7 @@ Each region contains:
 **Application Load Balancer**
 
 - One internal application ALB per region, provisioned by the AWS Load Balancer Controller from the `gco-system/gco-gateway` Gateway API resources (`GatewayClass`, `LoadBalancerConfiguration`, `TargetGroupConfiguration`, `Gateway`, `HTTPRoute`)
-- HTTPS/443 listener with a short-lived regional ACM leaf issued by the deployment-local private root
+- HTTPS/443 listener with a short-lived regional ACM leaf (ECDSA P-384) issued by the deployment-local private root, under the `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09` security policy: TLS 1.3 only, preferring hybrid post-quantum key exchange ([Transport encryption](#transport-encryption))
 - Leaf identity is `backend.<project>.gco.internal`; backend clients send and verify it through explicit SNI while connecting to dynamic accelerator or ALB DNS names
 - Registered with Global Accelerator when the deployment partition is `aws`, and recorded in the global-region SSM registry in every partition
 - Routes `/api/v1/*` and `/inference/*` through authenticated platform services via the shared `HTTPRoute`
@@ -411,6 +412,58 @@ The live release validation's `network-posture` probes read their verdicts from 
 Interface (PrivateLink) endpoints for STS, ECR, CloudWatch, SQS, SSM, Secrets Manager, KMS, EKS, EFS, Bedrock, and X-Ray (span export) are opt-in because they bill per AZ-hour.
 Cross-region calls to the global region's tables, buckets, and parameters still leave through the NAT gateways.
 
+### Transport encryption
+
+The certificates GCO issues carry ECDSA P-384 keys, and every TLS hop GCO
+controls prefers hybrid post-quantum key exchange on TLS 1.3.
+X25519MLKEM768 combines X25519 with ML-KEM-768 (FIPS 203), so traffic recorded
+today stays private from an attacker who later has a quantum computer.
+
+| Hop | Client | Server and certificate | Protocol | Key exchange |
+|-----|--------|------------------------|----------|--------------|
+| Caller → global API or regional API bridge | The GCO CLI, the MCP server, SDKs, the cross-region aggregator | API Gateway, AWS-managed certificate | TLS 1.3, or TLS 1.2 with ECDHE ([`api_gateway.tls_security_policy`](CUSTOMIZATION.md#api-gateway-tls-security-policy)) | X25519MLKEM768 when the caller offers it |
+| Proxy Lambdas → internal ALB, through Global Accelerator in `aws` | The API proxies (`backend_tls.py`) and the streaming proxy | The HTTPS listener (`ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`), the Region's P-384 leaf from the deployment's private root | TLS 1.3 only | X25519MLKEM768 |
+| ALB → TLS sidecars | The ALB, which under a post-quantum listener policy uses `ELBSecurityPolicy-TLS13-1-0-PQ-2025-09` for its targets | `tls_proxy.py`, a P-384 leaf from the cluster's internal CA (the ALB does not validate it) | TLS 1.3 | X25519MLKEM768 |
+| GCO services → TLS sidecars | The `internal_tls.py` clients (inference proxy, manifest processor, cost monitor) and the Mooncake PD proxy | `tls_proxy.py`, a P-384 leaf from the internal CA | TLS 1.3 only | X25519MLKEM768 |
+| Prometheus, the Grafana credential rotator and MLflow clients → TLS sidecars | Clients with their own TLS settings | `tls_proxy.py`, a P-384 leaf from the internal CA | TLS 1.2 or 1.3 | X25519MLKEM768 when the client offers it |
+
+The Python code on these hops names no key exchange groups, because Python
+gains that API only in 3.15; it relies on OpenSSL 3.5 and later, which offer
+X25519MLKEM768 first. The service images and the model pods' sidecar image run
+Debian's OpenSSL 3.5. The Lambda Python runtime applies Amazon Linux's crypto
+policy, whose group list is classical only, so the three Python Lambdas on the
+request path ship an `openssl.cnf` that puts the hybrid group first
+([`lambda/tls-shared/README.md`](../lambda/tls-shared/README.md#key-exchange)).
+The Node.js streaming proxy names the same list in code.
+
+CI checks the pieces it can run: `integration:lambda:imports` reads the
+ClientHello of each request-path Lambda in the Lambda base image,
+`integration:docker:inference-proxy` reads the service runtime's, and the kind
+job connects to a live sidecar with a client limited to X25519MLKEM768. No test
+observes the ALB's own handshakes; its listener and target policies are as the
+[ELB documentation](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html)
+describes them, and the live release validation checks the listener's policy.
+
+What stays classical:
+
+- **Signatures.** The certificates are ECDSA. ACM imports only RSA and ECDSA
+  keys, and cert-manager issues RSA, ECDSA and Ed25519 keys, so neither can
+  carry ML-DSA. A signature protects only the handshake it is made in, so
+  recorded traffic gives a future quantum computer nothing to forge; the risk
+  that recording creates is in the key exchange.
+- **TLS 1.2 connections** use ECDHE, because TLS 1.2 has no hybrid groups. Only
+  the API Gateway endpoints and the sidecars still accept TLS 1.2, for clients
+  GCO does not build.
+- **Global Accelerator** passes the TLS connection through at Layer 4 and does
+  not terminate it.
+- **AWS API calls** use whatever the service endpoint and the caller's OpenSSL
+  agree on. GCO sets nothing for them beyond the request-path Lambdas'
+  `openssl.cnf`, which applies to every TLS client in those functions.
+- **Keys an earlier release created.** A cluster keeps its P-256 internal CA
+  key ([In-cluster TLS](#in-cluster-tls)), and a deployment keeps its P-256
+  backend root and in-use leaves until they are replaced
+  ([Key Algorithms](../lambda/tls-certificate-manager/README.md#key-algorithms)).
+
 ### In-cluster TLS
 
 Every in-cluster hop GCO owns is HTTPS, and every client of one of those hops
@@ -421,15 +474,18 @@ leaves), `post-helm-cost-monitoring-tls.yaml`, `post-helm-monitoring-tls.yaml`
 and `post-helm-mlflow-tls.yaml` (leaves gated like the features they serve).
 
 **The CA chain.** A selfSigned ClusterIssuer, `gco-internal-ca-bootstrap`,
-signs exactly one certificate: the `gco-internal-ca` CA (ECDSA P-256, 10 years,
+signs exactly one certificate: the `gco-internal-ca` CA (ECDSA P-384, 10 years,
 renewed one year before expiry). Its Secret lives in the `cert-manager`
 namespace, cert-manager's cluster resource namespace and the only place a
 ClusterIssuer reads a CA Secret from. The CA keeps its private key across
 renewals (`rotationPolicy: Never`), so a renewed CA certificate still verifies
 every leaf the previous one signed, and every 90-day leaf is re-issued inside
 the one-year overlap. The ClusterIssuer `gco-internal-ca` then signs every leaf.
+A cluster that an earlier release created keeps its P-256 CA key: cert-manager
+cannot re-key a certificate whose key never rotates, so the applier leaves a
+live CA's key algorithm and size as they are, and only the leaves move to P-384.
 
-**Leaves.** Each is ECDSA P-256 with a fresh key per issuance, valid 90 days and
+**Leaves.** Each is ECDSA P-384 with a fresh key per issuance, valid 90 days and
 renewed 30 days before expiry, for server authentication only, and names the
 four DNS forms of its Service (`name`, `name.ns`, `name.ns.svc`,
 `name.ns.svc.cluster.local`):
@@ -457,8 +513,8 @@ into the `monitoring` namespace. MLflow's clients are job pods in `gco-jobs`, a
 namespace every job can read, so they get the CA without a Secret at all:
 trust-manager publishes it there as the ConfigMap `gco-internal-ca` (the CA
 bundle in `gco-jobs`, below). `gco/services/internal_tls.py` builds a context
-that trusts that file and nothing else (no public anchors), requires TLS 1.2 or
-later, and verifies that the certificate names the exact Service host dialled.
+that trusts that file and nothing else (no public anchors), requires TLS 1.3,
+and verifies that the certificate names the exact Service host dialled.
 A missing or unusable bundle fails the call closed (503 on the cost routes, 502
 on inference) instead of falling back to another trust store. Contexts are cached
 per file identity, so a rotated `ca.crt` is picked up by the next new context,
@@ -715,7 +771,7 @@ What the fence does not cover:
 ### Data Security
 
 - **At Rest**: EBS volumes and EFS encrypted with AWS KMS
-- **Client and AWS API Transit**: AWS-managed TLS protects API Gateway and AWS service API connections; aggregator-to-regional-API calls also require SigV4
+- **Client and AWS API Transit**: AWS-managed TLS protects API Gateway and AWS service API connections; aggregator-to-regional-API calls also require SigV4. [Transport encryption](#transport-encryption) lists each hop's protocol and key exchange
 - **Private Backend Transit**: In `aws`, global proxy → Global Accelerator → ALB uses deployment-local private-root TLS; in every partition, regional VPC proxy → ALB uses the same trust and explicit `backend.<project>.gco.internal` SNI/hostname verification.
   Global Accelerator is Layer 4 and does not terminate TLS.
 - **Workload Target Transit**: The ALB terminates its private-root client connection and re-encrypts every target hop to cert-manager-backed HTTPS listeners on health-monitor, manifest-processor, and inference-proxy.

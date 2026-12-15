@@ -951,6 +951,35 @@ class TestApiGatewayStackSynth:
         }
         assert "parameter/gco/backend-tls/*" in json.dumps(ssm_statement["Resource"])
 
+    def test_each_release_reconciles_backend_certificates_at_deploy_time(self):
+        """The certificate resource changes with the policy version and the release.
+
+        CloudFormation invokes a custom resource on an update only when one of
+        its properties changed. PolicyVersion marks a change in what the
+        manager issues ("2": P-384 keys). Release makes every release's deploy
+        reconcile once, and a deploy is when the manager may replace a leaf no
+        load balancer uses.
+        """
+        from gco._version import __version__
+        from gco.stacks.api_gateway_global_stack import GCOApiGatewayGlobalStack
+
+        app = cdk.App()
+        stack = GCOApiGatewayGlobalStack(
+            app,
+            "test-api-gateway-tls-release",
+            global_accelerator_dns="test-accelerator.awsglobalaccelerator.com",
+        )
+        template = assertions.Template.from_stack(stack)
+
+        certificates = [
+            resource["Properties"]
+            for resource in template.find_resources("AWS::CloudFormation::CustomResource").values()
+            if "RootCaParameterName" in resource["Properties"]
+        ]
+        assert len(certificates) == 1
+        assert certificates[0]["PolicyVersion"] == "2"
+        assert certificates[0]["Release"] == __version__
+
     def test_aggregator_role_can_invoke_only_runtime_contract(self):
         """Identity policy matches the four routes in each configured region."""
         from gco.stacks.api_gateway_global_stack import GCOApiGatewayGlobalStack

@@ -128,6 +128,43 @@ class LogGroupCleanupMixin(CloudFormationMixin):
         name = str(cluster.get("ClusterName") or "")
         return name or None
 
+    def _stack_implicit_log_groups(
+        self, region: str, cloudformation: Any, stack_id: str
+    ) -> list[str]:
+        """The implicit log-group names of one stack, from the resources it lists by ID.
+
+        A stack lists a resource it has already deleted, physical ID included,
+        so this also names what a rolled-back stack's functions logged to.
+        """
+        paginator = cloudformation.get_paginator("list_stack_resources")
+        resources = [
+            (str(item.get("ResourceType") or ""), str(item.get("PhysicalResourceId") or ""))
+            for page in paginator.paginate(StackName=stack_id)
+            for item in page.get("StackResourceSummaries", [])
+        ]
+        # The physical id of an AWS::ApiGateway::Stage is the stage's
+        # name, which its REST API's execution-log group carries.
+        stage_names = [
+            physical_id
+            for resource_type, physical_id in resources
+            if resource_type == "AWS::ApiGateway::Stage"
+        ]
+        names: list[str] = []
+        for resource_type, physical_id in resources:
+            if not physical_id:
+                continue
+            cluster_name = (
+                self._hyperpod_cluster_name(region, physical_id)
+                if resource_type == "AWS::SageMaker::Cluster"
+                else None
+            )
+            names.extend(
+                self._implicit_log_group_names(
+                    resource_type, physical_id, cluster_name, stage_names
+                )
+            )
+        return sorted(set(names))
+
     def _collect_implicit_log_groups(self, stacks: Collection[str]) -> dict[str, dict[str, Any]]:
         """Derive per-stack implicit log-group names while the stacks are live.
 
@@ -141,35 +178,11 @@ class LogGroupCleanupMixin(CloudFormationMixin):
                 if target is None:
                     continue
                 region, cloudformation, stack = target
-                paginator = cloudformation.get_paginator("list_stack_resources")
-                resources = [
-                    (str(item.get("ResourceType") or ""), str(item.get("PhysicalResourceId") or ""))
-                    for page in paginator.paginate(StackName=str(stack["StackId"]))
-                    for item in page.get("StackResourceSummaries", [])
-                ]
-                # The physical id of an AWS::ApiGateway::Stage is the stage's
-                # name, which its REST API's execution-log group carries.
-                stage_names = [
-                    physical_id
-                    for resource_type, physical_id in resources
-                    if resource_type == "AWS::ApiGateway::Stage"
-                ]
-                names: list[str] = []
-                for resource_type, physical_id in resources:
-                    if not physical_id:
-                        continue
-                    cluster_name = (
-                        self._hyperpod_cluster_name(region, physical_id)
-                        if resource_type == "AWS::SageMaker::Cluster"
-                        else None
-                    )
-                    names.extend(
-                        self._implicit_log_group_names(
-                            resource_type, physical_id, cluster_name, stage_names
-                        )
-                    )
+                names = self._stack_implicit_log_groups(
+                    region, cloudformation, str(stack["StackId"])
+                )
                 if names:
-                    collected[stack_name] = {"region": region, "log_groups": sorted(set(names))}
+                    collected[stack_name] = {"region": region, "log_groups": names}
             except Exception as exc:  # best-effort collection
                 logger.warning("Could not derive implicit log groups for %s: %s", stack_name, exc)
         return collected

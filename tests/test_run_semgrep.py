@@ -110,6 +110,14 @@ class TestRulesFile:
         assert f"applied rule suppressions from {committed}" in capsys.readouterr().out
         assert _excludes(executed[0]) == run_semgrep.excluded_rules(committed)
 
+    def test_the_committed_file_excludes_no_rule(self) -> None:
+        """The elliptic-curve minimum it held for one release went when the PKIs moved to P-384.
+
+        A rule in the list is a decision this test makes someone state.
+        """
+        committed = REPO_ROOT / ".github" / "config" / "semgrep-excluded-rules.txt"
+        assert run_semgrep.excluded_rules(committed) == []
+
 
 class TestCommand:
     def test_the_caller_arguments_come_before_the_excludes(

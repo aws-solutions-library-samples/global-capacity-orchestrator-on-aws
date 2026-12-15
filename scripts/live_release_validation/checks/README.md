@@ -17,6 +17,7 @@ The reusable polling, waiting and validation helpers that the [actions](../actio
 | `__init__.py` | Reusable validation helpers shared by the action modules. |
 | `alb_tls.py` | Live ELBv2 evidence for the TLS-only GCO Gateway data path. |
 | `analytics.py` | The analytics environment: Studio sign-in, profile ownership, the EFS home and user removal. |
+| `api_tls.py` | Live API Gateway evidence for the TLS security policy of the GCO REST APIs. |
 | `central_queue.py` | DynamoDB central-queue identity, reconciliation, and polling helpers. |
 | `cluster.py` | kubectl plumbing shared by the cluster-facing checks. |
 | `eks_capabilities.py` | Checks behind the ``eks-capabilities`` action. |
