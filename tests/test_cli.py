@@ -6,13 +6,17 @@ from dict, to_dict serialization, from_file for both YAML and JSON,
 from_env for the GCO_* variable set, and the get_config singleton
 merging file and env sources. Sits alongside the more targeted
 test_cli_config.py and test_cli_commands.py suites — this file is
-the broad happy-path smoke test.
+the broad happy-path smoke test. It also pins that importing the CLI
+does not load the Kubernetes client.
 """
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import yaml
@@ -694,3 +698,28 @@ class TestCliFromEnvExtended:
             monkeypatch.setenv("GCO_VERBOSE", value)
             config = GCOConfig.from_env()
             assert config.verbose is False
+
+
+def test_the_cli_starts_without_the_kubernetes_client() -> None:
+    """``gco`` loads the Kubernetes client only in the commands that use it.
+
+    ``cli/jobs.py`` imported the manifest processor at the top for its YAML
+    loader, and with it the Kubernetes client, so every command paid for that
+    import at start-up. The loader is now imported where manifests are read.
+    """
+    snippet = (
+        "import sys\n"
+        "import cli.main\n"
+        "loaded = sorted(m for m in sys.modules if m.split('.')[0] == 'kubernetes')\n"
+        "assert not loaded, loaded[:5]\n"
+        "print('ok')\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", snippet],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "ok"

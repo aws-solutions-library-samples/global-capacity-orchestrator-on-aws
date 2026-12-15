@@ -14,10 +14,9 @@ from typing import Any
 import requests
 import yaml
 
-from gco.job_admission import apply_keep_warm, apply_sandbox
+from gco.job_admission import TRAINJOB_API_VERSION, apply_keep_warm, apply_sandbox
 from gco.job_envelope import build_job_message
 from gco.local_zones import apply_local_zone_placement
-from gco.services.manifest_processor import TRAINJOB_API_VERSION, safe_load_all_yaml
 
 from .aws_client import APIRequestError, api_path_segment, get_aws_client
 from .config import GCOConfig, get_config
@@ -538,6 +537,11 @@ class JobManager:
 
     def _load_yaml_file(self, path: Path) -> list[dict[str, Any]]:
         """Load manifests from a single YAML file."""
+        # Imported here, not at the top: the manifest processor imports the
+        # Kubernetes client, which every other gco command would then load
+        # at start-up without using it.
+        from gco.services.manifest_processor import safe_load_all_yaml
+
         with open(path, encoding="utf-8") as f:
             return safe_load_all_yaml(f, allow_aliases=False)
 
