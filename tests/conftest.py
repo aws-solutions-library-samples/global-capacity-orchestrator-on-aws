@@ -12,6 +12,7 @@ including mock Kubernetes clients, sample manifests, and configuration objects.
 import contextlib
 import os
 import shutil
+import signal
 import sys
 import tempfile
 import threading
@@ -87,6 +88,25 @@ pytest_plugins = ["tests._floci"]
 # ============================================================================
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+#: Signals a test may re-dispose in this process. An ignored signal stays
+#: ignored in every child started afterwards, so one test that left SIGTERM
+#: ignored made the subprocesses of later tests on the same worker
+#: unkillable. (Windows has no SIGHUP.)
+_RESTORED_SIGNALS = tuple(
+    getattr(signal, name) for name in ("SIGHUP", "SIGINT", "SIGTERM") if hasattr(signal, name)
+)
+
+
+@pytest.fixture(autouse=True)
+def _signal_dispositions_are_restored():
+    saved = {signum: signal.getsignal(signum) for signum in _RESTORED_SIGNALS}
+    yield
+    for signum, handler in saved.items():
+        # getsignal() is None for a handler not installed from Python.
+        if handler is not None and signal.getsignal(signum) is not handler:
+            signal.signal(signum, handler)
 
 
 @pytest.fixture(scope="session", autouse=True)

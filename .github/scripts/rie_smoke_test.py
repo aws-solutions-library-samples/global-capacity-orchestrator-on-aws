@@ -60,7 +60,8 @@ def invoke(url: str, event: str) -> str:
     """The body the emulator answers ``event`` with; empty when nothing answered."""
     request = urllib.request.Request(url, data=event.encode("utf-8"), method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310 - loopback
+        # nosemgrep: dynamic-urllib-use-detected - http://127.0.0.1:<port> built by this script
+        with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310  # loopback
             return str(response.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as error:
         return str(error.read().decode("utf-8", "replace"))
@@ -135,7 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # The deployed filesystem contract: read-only, with a writable /tmp.
             "--read-only",
             "--tmpfs",
-            "/tmp",
+            "/tmp",  # nosec B108  # the container's tmpfs mount point, not a host path
             "-p",
             f"{arguments.host_port}:8080",
             *environment,

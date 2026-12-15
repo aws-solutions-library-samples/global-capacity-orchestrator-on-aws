@@ -843,6 +843,7 @@ def import_from_tree(module_name: str, names: Sequence[str]) -> list[Any]:
     sys.path.insert(0, tree)
     importlib.invalidate_caches()
     try:
+        # nosemgrep: non-literal-import - every caller passes the fixed name gco.stacks.constants
         module = importlib.import_module(module_name)
         values = []
         for name in names:
@@ -1504,11 +1505,11 @@ def list_emr_release_labels(region: str) -> list[str] | None:
     be fetched or parsed.
     """
     labels: list[str] = []
-    token = ""
+    page = ""  # the NextToken of the previous page
     while True:
         argv = ["aws", "emr", "list-release-labels", "--region", region]
-        if token:
-            argv += ["--next-token", token]
+        if page:
+            argv += ["--next-token", page]
         result = run_tool([*argv, "--output", "json"])
         if not result.ok:
             return None
@@ -1525,8 +1526,8 @@ def list_emr_release_labels(region: str) -> list[str] | None:
                 found = list(found.values())
             labels += [raw_output(label) for label in found] if isinstance(found, list) else []
         # Every value was an object or null, so this lookup cannot fail.
-        _, token = json_lookup(captured(result.stdout) + "\n", "NextToken")
-        if not token:
+        _, page = json_lookup(captured(result.stdout) + "\n", "NextToken")
+        if not page:
             return labels
 
 

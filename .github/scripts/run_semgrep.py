@@ -71,7 +71,8 @@ def main(argv: Sequence[str] | None = None) -> NoReturn:
         print(f"run_semgrep: no suppression file at {rules_file} (no rule excludes)", flush=True)
     command = semgrep_command(arguments, rules)
     print(f"+ {shlex.join(command)}", flush=True)
-    os.execvp(command[0], command)  # replaces this process; returns only by raising
+    # Replaces this process, so semgrep's exit status is the job's; returns only by raising.
+    os.execvp(command[0], command)  # nosec B606  # a fixed semgrep argv, no shell
 
 
 if __name__ == "__main__":

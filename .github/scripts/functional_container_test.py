@@ -52,7 +52,7 @@ from dataclasses import dataclass
 POD_CONSTRAINTS = (
     "--read-only",
     "--tmpfs",
-    "/tmp:rw,size=64m,mode=1777",
+    "/tmp:rw,size=64m,mode=1777",  # nosec B108  # the container's tmpfs mount point, not a host path
     "--user",
     "1000:1000",
     "--cap-drop",
@@ -87,7 +87,8 @@ class Probe:
 def http_get(url: str) -> tuple[int, str]:
     """The status and body of GET ``url``; status 0 when nothing answered."""
     try:
-        with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - a loopback URL
+        # nosemgrep: dynamic-urllib-use-detected - http://127.0.0.1:<port> built by this script
+        with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310  # a loopback URL
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode("utf-8", "replace")

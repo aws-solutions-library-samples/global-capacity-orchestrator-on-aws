@@ -2051,7 +2051,8 @@ class TestRecorderMachinery:
             assert session.cleanup(0) == 0
         assert not staging.exists()
         assert owner_files(repo) == []
-        assert lib.RecordingSession().cleanup(7) == 7
+        with lib.signal_exits():
+            assert lib.RecordingSession().cleanup(7) == 7
 
     def test_session_cleanup_turns_every_failure_into_status_1(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]

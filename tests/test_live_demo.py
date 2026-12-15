@@ -47,7 +47,9 @@ live = load_demo_script("live_demo")
 
 #: gco: logs every call to $GCO_CALLS; FAKE_GCO_FAIL lists ';'-separated argv
 #: prefixes that fail; FAKE_GCO_SIGNAL is a prefix on which it sends SIGTERM
-#: to the demo once the endpoint was deployed; FAKE_GCO_VERSION_STATUS fails
+#: to the demo (DEMO_PID: the demo runs its commands through /bin/sh, and
+#: dash, Ubuntu's sh, does not always exec them, so the parent can be the
+#: shell) once the endpoint was deployed; FAKE_GCO_VERSION_STATUS fails
 #: --version; FAKE_GCO_STACKS and
 #: FAKE_GCO_STATUS_REPLY and FAKE_GCO_DEPLOY_REPLY replace three answers.
 #: Everything else answers like a healthy fleet.
@@ -61,7 +63,7 @@ trigger = os.environ.get("FAKE_GCO_SIGNAL")
 logged = open(os.environ["GCO_CALLS"], encoding="utf-8").read().splitlines()
 deployed = any(call.startswith("inference deploy") for call in logged)
 if trigger and line.startswith(trigger) and deployed:
-    os.kill(os.getppid(), signal.SIGTERM)
+    os.kill(int(os.environ["DEMO_PID"]), signal.SIGTERM)
 for prefix in os.environ.get("FAKE_GCO_FAIL", "").split(";"):
     if prefix and line.startswith(prefix):
         sys.stderr.write(f"fake gco: '{line}' failed as scripted\n")
@@ -261,6 +263,8 @@ def demo(
     monkeypatch.setenv("GCO_CALLS", str(tmp_path / "gco-calls"))
     monkeypatch.setenv("KUBECTL_CALLS", str(tmp_path / "kubectl-calls"))
     monkeypatch.setenv("SCENARIO_DIR", str(tmp_path))
+    # The demo runs in this process.
+    monkeypatch.setenv("DEMO_PID", str(os.getpid()))
     monkeypatch.chdir(checkout)
     monkeypatch.setattr(lib, "sleep", lambda seconds: None)
     monkeypatch.setattr(lib, "STYLE", lib.Style())

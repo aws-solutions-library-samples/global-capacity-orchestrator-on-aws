@@ -136,14 +136,14 @@ def quietly(*command: str | Path) -> bool:
 def tee(command: Sequence[str | Path], log: Path) -> bool:
     """Run ``command`` with its stdout both on ours and in ``log``; whether it succeeded."""
     with (
-        log.open("w", encoding="utf-8") as sink,
+        log.open("wb") as sink,
         subprocess.Popen(  # nosec B603 - fixed argv, never a shell string
-            [str(part) for part in command], stdout=subprocess.PIPE, text=True, errors="replace"
+            [str(part) for part in command], stdout=subprocess.PIPE
         ) as process,
     ):
         assert process.stdout is not None
         for line in process.stdout:
-            sys.stdout.write(line)
+            sys.stdout.write(line.decode("utf-8", "replace"))
             sys.stdout.flush()
             sink.write(line)
     return process.returncode == 0
