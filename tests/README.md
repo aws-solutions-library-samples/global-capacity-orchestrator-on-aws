@@ -431,6 +431,24 @@ actually deploy anything, hit AWS, or spawn long-running subprocesses.
 | `test_upgrade_validation_compat.py` | The upgrade compatibility check (``scripts/upgrade_validation/compat.py``): whether the previous release's ``gco upgrade``, its own modules still in memory, can load this commit's modules during its stack cycle. Against small synthetic previous-release and new trees in `tmp_path`, with the probe and inspector interpreters really run: a name a newly loaded module imports from an in-memory module that lacks it (relative and absolute imports, `from pkg import submodule`, a plain `import`, transitive loading, the v9.4.0 `project_cdk_json` failure), a submodule of an in-memory module that became a package, a module or name the previous release imports that this commit renamed or removed, a call either side makes across the boundary that no longer binds (`*args` calls not bound, rebound names left alone), what the walk leaves out (unreached code, `TYPE_CHECKING` and `ImportError`-guarded imports) and what it follows (start-up callbacks, a library subclass's methods, methods by the names read off objects, dispatch tables, a module `__getattr__`), a clean pair, the source fallback when this interpreter cannot import a module, the failures that stop the check (an import error, refused network access, no upgrade command, a module from another tree, a timeout, no answer), and the command-line exit statuses. |
 | `test_webhook_delivery_script.py` | `scripts/test_webhook_delivery.py`: The script's own helpers and argparse `main()` without spinning up a real dispatcher or hitting the network — `WebhookHandler.do_POST` capture and 200 response, silenced `log_message`, `start_local_server` port binding + daemon thread + clean shutdown, `create_mock_job` fixture shape, and the local-server vs. external-URL `main()` branches. |
 
+### Demo Script Tests
+
+Tests for the live demo and the recorders under `demo/`. They run the scripts
+against fake aws, kubectl, gco, asciinema, agg, ffmpeg and expect programs on
+an isolated PATH, so nothing records, deploys or calls AWS. The cast
+sanitizer's expected outputs are pinned in
+`tests/fixtures/demo_cast_passes.json`.
+
+| File | Description |
+|------|-------------|
+| `test_demo_cast_passes.py` | The demo recordings' cast passes still match, case for case, the Bash implementation they replaced, and every committed recording stays sanitized. |
+| `test_gif_to_mp4.py` | `demo/gif_to_mp4.py`, the GIF-to-MP4 converter, with a scripted ffmpeg that records its argv. |
+| `test_lib_demo.py` | `demo/lib_demo.py`, the helpers every demo script shares: output, waits, feature detection, the recording guards and lock, the cast passes, `render_gif` and paired publication. |
+| `test_live_demo.py` | `demo/live_demo.py`, the narrated live demo, run end to end against scripted `gco`, `kubectl` and `aws`. |
+| `test_record_autopilot.py` | `demo/record_autopilot.py`, the Autopilot demo recorder, run for all three engines and both modes against a fixture checkout and a scripted TUI. |
+| `test_record_demo.py` | `demo/record_demo.py`, the guarded recorder of the live demo, run in place against a fixture checkout with a private kubeconfig. |
+| `test_record_deploy_destroy.py` | `demo/record_deploy.py` and `demo/record_destroy.py`, the guarded recorders of a deploy and a teardown, run in place against a fixture checkout. |
+
 ### MCP Server Tests
 
 The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag.
@@ -646,6 +664,7 @@ MCP tools drifting out of sync with the CLI they wrap (invalid command paths / f
 | `_ci_scripts.py` | Loading the Python scripts under ``.github/scripts`` in tests. |
 | `_cli_results.py` | The error messages a `gco` command printed in a `CliRunner` run. |
 | `_config_fakes.py` | Stand-ins for the CDK app a ``ConfigLoader`` reads, and for the loader itself. |
+| `_demo_scripts.py` | Loading the demo scripts under ``demo/`` in tests, and the fake tools they run against. |
 | `_descriptor_stubs.py` | ``os.fstat`` stand-ins that answer only the descriptors a test owns. `fstat_answering()` and `fstat_altering()`: `os.fstat` stand-ins for the descriptor-hardening suites that answer only the descriptors a test fabricated, or only the file whose identity it is racing, and defer every other descriptor to the real call — pytest's fd capture reads `os.fstat(...).st_size` on its own descriptors while a test runs (9.2+), so a process-wide stub that answers everything breaks the runner |
 | `_ec2_instance_types.py` | EC2 ``DescribeInstanceTypes`` records for the NodePool generator tests. |
 | `_floci.py` | Shared plumbing for the Floci-backed integration layer. |

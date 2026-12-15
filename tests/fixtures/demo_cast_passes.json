@@ -1,0 +1,3317 @@
+{
+ "provenance": "Expected values produced by the Bash implementation of the demo library and the embedded Python passes of the Bash Autopilot recorder, just before the demo scripts moved to Python; the Python port matched every value when this file was written.",
+ "cast_passes": [
+  {
+   "name": "acct_standalone",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 done\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"account 000000000000 done\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 done\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"account 000000000000 done\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_arn",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"arn:aws:iam::123456789012:role/gco-role\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"arn:aws:iam::000000000000:role/gco-role\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"arn:aws:iam::123456789012:role/gco-role\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"arn:aws:iam::000000000000:role/gco-role\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_ecr_host",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012.dkr.ecr.us-east-1.amazonaws.com/repo:tag\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000.dkr.ecr.us-east-1.amazonaws.com/repo:tag\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012.dkr.ecr.us-east-1.amazonaws.com/repo:tag\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000.dkr.ecr.us-east-1.amazonaws.com/repo:tag\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_many",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012 111122223333 123456789012\"]\n[0.2, \"o\", \"arn:aws:sqs:us-east-1:111122223333:q1\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 000000000000 000000000000\"]\n[0.2,\"o\",\"arn:aws:sqs:us-east-1:000000000000:q1\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 8 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012 111122223333 123456789012\"]\n[0.2, \"o\", \"arn:aws:sqs:us-east-1:111122223333:q1\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 000000000000 000000000000\"]\n[0.2,\"o\",\"arn:aws:sqs:us-east-1:000000000000:q1\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_11_digits",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345678901 is eleven\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345678901 is eleven\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345678901 is eleven\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345678901 is eleven\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_13_digits",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"1234567890123 is thirteen\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"1234567890123 is thirteen\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"1234567890123 is thirteen\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"1234567890123 is thirteen\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_24_digits",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012123456789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"123456789012123456789012\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012123456789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"123456789012123456789012\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_letters_adjacent",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"abc123456789012def X123456789012Y _123456789012_\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"abc000000000000def X000000000000Y _000000000000_\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 6 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"abc123456789012def X123456789012Y _123456789012_\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"abc000000000000def X000000000000Y _000000000000_\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_placeholder",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"000000000000 already redacted\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 already redacted\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"000000000000 already redacted\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 already redacted\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_split_2",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456\"]\n[0.2, \"o\", \"789012 done\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"account 000000000000\"]\n[0.2,\"o\",\" done\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456\"]\n[0.2, \"o\", \"789012 done\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"account 000000000000\"]\n[0.2,\"o\",\" done\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_split_3",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"1234\"]\n[0.2, \"o\", \"5678\"]\n[0.3, \"o\", \"9012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000\"]\n[0.2,\"o\",\"\"]\n[0.3,\"o\",\"\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"1234\"]\n[0.2, \"o\", \"5678\"]\n[0.3, \"o\", \"9012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000\"]\n[0.2,\"o\",\"\"]\n[0.3,\"o\",\"\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_split_creates_13",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012\"]\n[0.2, \"o\", \"3\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000\"]\n[0.2,\"o\",\"3\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012\"]\n[0.2, \"o\", \"3\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000\"]\n[0.2,\"o\",\"3\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_split_partial_13",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345678901\"]\n[0.2, \"o\", \"23\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345678901\"]\n[0.2,\"o\",\"23\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345678901\"]\n[0.2, \"o\", \"23\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345678901\"]\n[0.2,\"o\",\"23\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_split_between_two",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"x 1234567\"]\n[0.1, \"o\", \"89012 and 9999\"]\n[0.1, \"o\", \"88887777 y\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"x 000000000000\"]\n[0.1,\"o\",\" and 000000000000\"]\n[0.1,\"o\",\" y\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"x 1234567\"]\n[0.1, \"o\", \"89012 and 9999\"]\n[0.1, \"o\", \"88887777 y\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"x 000000000000\"]\n[0.1,\"o\",\" and 000000000000\"]\n[0.1,\"o\",\" y\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_header",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24, \"title\": \"acct 123456789012\", \"env\": {\"SHELL\": \"/bin/zsh\"}}\n[0.1, \"o\", \"ok\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"title\":\"acct 000000000000\",\"env\":{\"SHELL\":\"/bin/zsh\"}}\n[0.1,\"o\",\"ok\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"title\": \"acct 123456789012\", \"env\": {\"SHELL\": \"/bin/zsh\"}}\n[0.1, \"o\", \"ok\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"title\":\"acct 000000000000\",\"env\":{\"SHELL\":\"/bin/zsh\"}}\n[0.1,\"o\",\"ok\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_input_event",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"i\", \"123456789012\\r\"]\n[0.2, \"o\", \"ok\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"i\",\"000000000000\\r\"]\n[0.2,\"o\",\"ok\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"i\", \"123456789012\\r\"]\n[0.2, \"o\", \"ok\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"i\",\"000000000000\\r\"]\n[0.2,\"o\",\"ok\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_marker_event",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.2, \"m\", \"marker 123456789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.2,\"m\",\"marker 000000000000\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.2, \"m\", \"marker 123456789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.2,\"m\",\"marker 000000000000\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_json_number",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24, \"timestamp\": 123456789012}\n[123456789012, \"o\", \"x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"timestamp\":123456789012}\n[123456789012,\"o\",\"x\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"timestamp\": 123456789012}\n[123456789012, \"o\", \"x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"timestamp\":123456789012}\n[123456789012,\"o\",\"x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_output_extra_field",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ok\", \"extra 123456789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ok\",\"extra 123456789012\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ok\", \"extra 123456789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        1
+       ],
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n",
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ok\",\"extra 123456789012\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_short_event",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\"]\n[\"123456789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\"]\n[\"000000000000\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\"]\n[\"123456789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\"]\n[\"000000000000\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_top_level_string",
+   "input": "\"123456789012\"\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "\"000000000000\"\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "\"123456789012\"\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "\"000000000000\"\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_top_level_number",
+   "input": "123456789012\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "123456789012\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "123456789012\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "123456789012\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_unicode_escaped_digits",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"id \\u0031\\u0032\\u0033\\u0034\\u0035\\u0036\\u0037\\u0038\\u0039\\u0030\\u0031\\u0032\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"id 000000000000\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"id \\u0031\\u0032\\u0033\\u0034\\u0035\\u0036\\u0037\\u0038\\u0039\\u0030\\u0031\\u0032\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"id 000000000000\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_hyphenated_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"1234-5678-9012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"1234-5678-9012\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"1234-5678-9012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"1234-5678-9012\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_ansi_between_digits_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345\\u001b[0m6789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345\\u001b[0m6789012\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345\\u001b[0m6789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345\\u001b[0m6789012\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_backspace_between_digits_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345678\\b9012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345678\\b9012\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"12345678\\b9012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"12345678\\b9012\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_crlf_between_digits",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456\\r\\n789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"123456\\r\\n789012\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456\\r\\n789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"123456\\r\\n789012\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_akia",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"key AKIAIOSFODNN7EXAMPLE end\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"key REDACTED_AWS_ACCESS_KEY_ID end\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 2 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"key AKIAIOSFODNN7EXAMPLE end\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"key REDACTED_AWS_ACCESS_KEY_ID end\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_asia",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ASIAIOSFODNN7EXAMPLE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_ID\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 2 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ASIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_ID\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_short",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPL\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"AKIAIOSFODNN7EXAMPL\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPL\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"AKIAIOSFODNN7EXAMPL\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_long",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPLEX\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"AKIAIOSFODNN7EXAMPLEX\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPLEX\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"AKIAIOSFODNN7EXAMPLEX\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_lowercase",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"akiaiosfodnn7example\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"akiaiosfodnn7example\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"akiaiosfodnn7example\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"akiaiosfodnn7example\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_upper_prefix_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"XAKIAIOSFODNN7EXAMPLE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"XAKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"XAKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"XAKIAIOSFODNN7EXAMPLE\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_digit_prefix_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"7AKIAIOSFODNN7EXAMPLE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"7AKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"7AKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"7AKIAIOSFODNN7EXAMPLE\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_lower_prefix",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"xAKIAIOSFODNN7EXAMPLE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"xREDACTED_AWS_ACCESS_KEY_ID\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 2 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"xAKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"xREDACTED_AWS_ACCESS_KEY_ID\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_lower_suffix",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPLEx\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_IDx\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 2 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPLEx\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_IDx\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_split",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSF\"]\n[0.2, \"o\", \"ODNN7EXAMPLE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.2,\"o\",\"\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 1 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSF\"]\n[0.2, \"o\", \"ODNN7EXAMPLE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.2,\"o\",\"\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_split_3",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"k=AKI\"]\n[0.2, \"o\", \"AIOSFODN\"]\n[0.3, \"o\", \"N7EXAMPLE end\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"k=REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.2,\"o\",\"\"]\n[0.3,\"o\",\" end\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 1 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"k=AKI\"]\n[0.2, \"o\", \"AIOSFODN\"]\n[0.3, \"o\", \"N7EXAMPLE end\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"k=REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.2,\"o\",\"\"]\n[0.3,\"o\",\" end\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_containing_account_digits",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIA123456789012FAKE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_ID\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 2 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIA123456789012FAKE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"REDACTED_AWS_ACCESS_KEY_ID\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "acct_then_key",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012AKIAIOSFODNN7EXAMPLE\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000AKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012AKIAIOSFODNN7EXAMPLE\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000AKIAIOSFODNN7EXAMPLE\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_then_acct",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPLE123456789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"AKIAIOSFODNN7EXAMPLE000000000000\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"AKIAIOSFODNN7EXAMPLE123456789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"AKIAIOSFODNN7EXAMPLE000000000000\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_in_header",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"AWS_ACCESS_KEY_ID\": \"AKIAIOSFODNN7EXAMPLE\"}}\n[0.1, \"o\", \"ok\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"AWS_ACCESS_KEY_ID\":\"REDACTED_AWS_ACCESS_KEY_ID\"}}\n[0.1,\"o\",\"ok\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 1 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"AWS_ACCESS_KEY_ID\": \"AKIAIOSFODNN7EXAMPLE\"}}\n[0.1, \"o\", \"ok\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"AWS_ACCESS_KEY_ID\":\"REDACTED_AWS_ACCESS_KEY_ID\"}}\n[0.1,\"o\",\"ok\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "nested_header",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"list\": [\"123456789012\", {\"k\": \"AKIAIOSFODNN7EXAMPLE\"}], \"n\": 1}}\n[0.1, \"o\", \"ok\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"list\":[\"000000000000\",{\"k\":\"REDACTED_AWS_ACCESS_KEY_ID\"}],\"n\":1}}\n[0.1,\"o\",\"ok\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 1 account-ID pattern(s), 1 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"list\": [\"123456789012\", {\"k\": \"AKIAIOSFODNN7EXAMPLE\"}], \"n\": 1}}\n[0.1, \"o\", \"ok\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"list\":[\"000000000000\",{\"k\":\"REDACTED_AWS_ACCESS_KEY_ID\"}],\"n\":1}}\n[0.1,\"o\",\"ok\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "key_in_session_token_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"TOKENPREFIXAKIAIOSFODNN7EXAMPLETOKENSUFFIX\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"TOKENPREFIXAKIAIOSFODNN7EXAMPLETOKENSUFFIX\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"TOKENPREFIXAKIAIOSFODNN7EXAMPLETOKENSUFFIX\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"TOKENPREFIXAKIAIOSFODNN7EXAMPLETOKENSUFFIX\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_exact",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recording-user\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recording-user\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recording-user\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recording-user\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"~\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 2 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recording-user\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"~\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_child",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"cwd /home/recording-user/gco status bar\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"cwd /home/recording-user/gco status bar\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"cwd /home/recording-user/gco status bar\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"cwd /home/recording-user/gco status bar\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"cwd ~/gco status bar\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 2 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"cwd /home/recording-user/gco status bar\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"cwd ~/gco status bar\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_sibling",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recording-user2/x and /home/recording-user.bak and /home/recording-user-x and /home/recording-user_x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "/home/recording-user",
+      "/home/recording-user/",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recording-user2/x and /home/recording-user.bak and /home/recording-user-x and /home/recording-user_x\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recording-user2/x and /home/recording-user.bak and /home/recording-user-x and /home/recording-user_x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recording-user2/x and /home/recording-user.bak and /home/recording-user-x and /home/recording-user_x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_separators",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"PATH=/home/recording-user/bin:/home/recording-user:/bin /home/recording-user /home/recording-user/\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"PATH=/home/recording-user/bin:/home/recording-user:/bin /home/recording-user /home/recording-user/\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"PATH=/home/recording-user/bin:/home/recording-user:/bin /home/recording-user /home/recording-user/\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"PATH=/home/recording-user/bin:/home/recording-user:/bin /home/recording-user /home/recording-user/\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"PATH=~/bin:~:/bin ~ ~/\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 8 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"PATH=/home/recording-user/bin:/home/recording-user:/bin /home/recording-user /home/recording-user/\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"PATH=~/bin:~:/bin ~ ~/\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_split",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recor\"]\n[0.2, \"o\", \"ding-user/.gco/autopilot/opencode.json\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recor\"]\n[0.2,\"o\",\"ding-user/.gco/autopilot/opencode.json\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recor\"]\n[0.2, \"o\", \"ding-user/.gco/autopilot/opencode.json\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recor\"]\n[0.2,\"o\",\"ding-user/.gco/autopilot/opencode.json\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"~\"]\n[0.2,\"o\",\"/.gco/autopilot/opencode.json\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 1 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recor\"]\n[0.2, \"o\", \"ding-user/.gco/autopilot/opencode.json\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"~\"]\n[0.2,\"o\",\"/.gco/autopilot/opencode.json\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_prefix_inside",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/x/home/recording-user/y\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/x/home/recording-user/y\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/x/home/recording-user/y\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/x/home/recording-user/y\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/x~/y\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 2 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/x/home/recording-user/y\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/x~/y\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_in_header",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"PWD\": \"/home/recording-user/gco\"}}\n[0.1, \"o\", \"ok\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"PWD\":\"/home/recording-user/gco\"}}\n[0.1,\"o\",\"ok\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"PWD\": \"/home/recording-user/gco\"}}\n[0.1, \"o\", \"ok\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"PWD\":\"/home/recording-user/gco\"}}\n[0.1,\"o\",\"ok\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"PWD\":\"~/gco\"}}\n[0.1,\"o\",\"ok\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 1 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"env\": {\"PWD\": \"/home/recording-user/gco\"}}\n[0.1, \"o\", \"ok\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"env\":{\"PWD\":\"~/gco\"}}\n[0.1,\"o\",\"ok\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_already_folded",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"~/gco and ~\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "/home/recording-user",
+      "/home/recording-user/",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"~/gco and ~\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"~/gco and ~\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"~/gco and ~\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_regex_metachar",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recXuser/x /home/rec.user/x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "/home/recording-user",
+      "/home/recording-user/",
+      "home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recXuser/x /home/rec.user/x\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recXuser/x /home/rec.user/x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recXuser/x /home/rec.user/x\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recXuser/x ~/x\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 0 account-ID pattern(s), 0 access-key-ID pattern(s), 2 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/home/recXuser/x /home/rec.user/x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/home/recXuser/x ~/x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "home_root_paths",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/ and /root/.gco stay put\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "/home/recording-user",
+      "/home/recording-user/",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/ and /root/.gco stay put\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"/ and /root/.gco stay put\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"/ and /root/.gco stay put\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "mixed_all",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012 AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n[0.2, \"o\", \"acct 1234\"]\n[0.3, \"o\", \"56789012 AKIAI\"]\n[0.4, \"o\", \"OSFODNN7EXAMPLE /home/recording\"]\n[0.5, \"o\", \"-user/gco\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/",
+      "",
+      "home/recording-user",
+      "/home/rec.user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 REDACTED_AWS_ACCESS_KEY_ID /home/recording-user/x\"]\n[0.2,\"o\",\"acct 000000000000\"]\n[0.3,\"o\",\" REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.4,\"o\",\" /home/recording\"]\n[0.5,\"o\",\"-user/gco\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 3 account-ID pattern(s), 3 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012 AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n[0.2, \"o\", \"acct 1234\"]\n[0.3, \"o\", \"56789012 AKIAI\"]\n[0.4, \"o\", \"OSFODNN7EXAMPLE /home/recording\"]\n[0.5, \"o\", \"-user/gco\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 REDACTED_AWS_ACCESS_KEY_ID /home/recording-user/x\"]\n[0.2,\"o\",\"acct 000000000000\"]\n[0.3,\"o\",\" REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.4,\"o\",\" /home/recording\"]\n[0.5,\"o\",\"-user/gco\"]\n"
+      }
+     }
+    },
+    {
+     "homes": [
+      "/home/recording-user",
+      "/home/recording-user/"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 REDACTED_AWS_ACCESS_KEY_ID ~/x\"]\n[0.2,\"o\",\"acct 000000000000\"]\n[0.3,\"o\",\" REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.4,\"o\",\" ~\"]\n[0.5,\"o\",\"/gco\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 3 account-ID pattern(s), 3 access-key-ID pattern(s), 3 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"123456789012 AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n[0.2, \"o\", \"acct 1234\"]\n[0.3, \"o\", \"56789012 AKIAI\"]\n[0.4, \"o\", \"OSFODNN7EXAMPLE /home/recording\"]\n[0.5, \"o\", \"-user/gco\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"000000000000 REDACTED_AWS_ACCESS_KEY_ID ~/x\"]\n[0.2,\"o\",\"acct 000000000000\"]\n[0.3,\"o\",\" REDACTED_AWS_ACCESS_KEY_ID\"]\n[0.4,\"o\",\" ~\"]\n[0.5,\"o\",\"/gco\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ips_hosts_emails_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ip-192-0-2-10.ec2.internal user@example.com https://example.com\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ip-192-0-2-10.ec2.internal user@example.com https://example.com\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ip-192-0-2-10.ec2.internal user@example.com https://example.com\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ip-192-0-2-10.ec2.internal user@example.com https://example.com\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "secret_key_not_covered",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"secret access key: a-secret-value-the-sanitizer-does-not-know\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"secret access key: a-secret-value-the-sanitizer-does-not-know\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"secret access key: a-secret-value-the-sanitizer-does-not-know\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"secret access key: a-secret-value-the-sanitizer-does-not-know\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "emoji_raw",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ℹ info ✅ ok ✨ new 📦 pkg 🚀 go\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ℹ info ✅ ok ✨ new 📦 pkg 🚀 go\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"i info ✓ ok * new [pkg] pkg >> go\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"i info ✓ ok * new [pkg] pkg >> go\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "emoji_escaped",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"\\u2139 info \\u2705 ok \\u2728 new \\ud83d\\udce6 pkg \\ud83d\\ude80 go\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ℹ info ✅ ok ✨ new 📦 pkg 🚀 go\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"\\u2139 info \\u2705 ok \\u2728 new \\ud83d\\udce6 pkg \\ud83d\\ude80 go\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"i info ✓ ok * new [pkg] pkg >> go\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "emoji_menlo_safe",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"✓ ✗ ⚠ ▸ → ━ ═ ⏺ ⬝ ⠋\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"✓ ✗ ⚠ ▸ → ━ ═ ⏺ ⬝ ⠋\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"✓ ✗ ⚠ ▸ → ━ ═ ⏺ ⬝ ⠋\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"✓ ✗ ⚠ ▸ → ━ ═ ⏺ ⬝ ⠋\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "emoji_in_header",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24, \"title\": \"🚀 deploy ✅\"}\n[0.1, \"o\", \"x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"title\":\"🚀 deploy ✅\"}\n[0.1,\"o\",\"x\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24, \"title\": \">> deploy ✓\"}\n[0.1, \"o\", \"x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24,\"title\":\">> deploy ✓\"}\n[0.1,\"o\",\"x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "u2028_in_payload",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"line separator\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"line separator\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"line separator\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"line separator\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "nel_in_payload",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"nextline\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"nextline\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"nextline\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"nextline\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "crlf_line_endings",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\r\n[0.1, \"o\", \"a 123456789012\"]\r\n[0.2, \"o\", \"b\"]\r\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"a 000000000000\"]\n[0.2,\"o\",\"b\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"a 123456789012\"]\n[0.2, \"o\", \"b\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"a 000000000000\"]\n[0.2,\"o\",\"b\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "blank_line",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n\n[0.1, \"o\", \"x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "ValueError: blank line 2 is not valid cast NDJSON",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n\n[0.1, \"o\", \"x\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "ValueError: blank line 2 is not valid cast NDJSON"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n\n[0.1, \"o\", \"x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "ValueError: blank line 2 is not valid cast NDJSON",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n\n[0.1, \"o\", \"x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "whitespace_line",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n   \n[0.1, \"o\", \"x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "ValueError: blank line 2 is not valid cast NDJSON",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n   \n[0.1, \"o\", \"x\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "ValueError: blank line 2 is not valid cast NDJSON"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n   \n[0.1, \"o\", \"x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "ValueError: blank line 2 is not valid cast NDJSON",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n   \n[0.1, \"o\", \"x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "trailing_blank_line",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"x\"]\n\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "ValueError: blank line 3 is not valid cast NDJSON",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"x\"]\n\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "ValueError: blank line 3 is not valid cast NDJSON"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"x\"]\n\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "ValueError: blank line 3 is not valid cast NDJSON",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"x\"]\n\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "invalid_json",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\nnot json\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\nnot json\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\nnot json\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\nnot json\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "non_string_payload",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", 123]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 1,
+       "stderr": "ValueError: output event 2 has a non-string payload",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", 123]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "ValueError: output event 2 has a non-string payload"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", 123]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        1
+       ],
+       "stderr": "ValueError: output event 2 has a non-string payload",
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", 123]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "empty_file",
+   "input": "",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": ""
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": ""
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "header_only",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "no_trailing_newline",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"acct 123456789012\"]",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"acct 000000000000\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"acct 123456789012\"]"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"acct 000000000000\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "compact_separators",
+   "input": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"x 123456789012\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"x 000000000000\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"x 123456789012\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"x 000000000000\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "float_times",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[1e-05, \"o\", \"tiny\"]\n[12345.678901234, \"o\", \"big\"]\n[0.1, \"o\", \"x\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[1e-05,\"o\",\"tiny\"]\n[12345.678901234,\"o\",\"big\"]\n[0.1,\"o\",\"x\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[1e-05, \"o\", \"tiny\"]\n[12345.678901234, \"o\", \"big\"]\n[0.1, \"o\", \"x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[1e-05,\"o\",\"tiny\"]\n[12345.678901234,\"o\",\"big\"]\n[0.1,\"o\",\"x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "v3_cast",
+   "input": "{\"version\": 3, \"term\": {\"cols\": 80, \"rows\": 24}}\n[0.1, \"o\", \"x 123456789012\"]\n[0.2, \"x\", \"0\"]\n",
+   "env": {},
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":3,\"term\":{\"cols\":80,\"rows\":24}}\n[0.1,\"o\",\"x 000000000000\"]\n[0.2,\"x\",\"0\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 3, \"term\": {\"cols\": 80, \"rows\": 24}}\n[0.1, \"o\", \"x 123456789012\"]\n[0.2, \"x\", \"0\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":3,\"term\":{\"cols\":80,\"rows\":24}}\n[0.1,\"o\",\"x 000000000000\"]\n[0.2,\"x\",\"0\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "skip_sanitize",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 key AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n",
+   "env": {
+    "SKIP_SANITIZE": "1"
+   },
+   "runs": [
+    {
+     "homes": [
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 key AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 key AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 key AKIAIOSFODNN7EXAMPLE /home/recording-user/x\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "skip_emoji_strip",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ℹ ✅ ✨ 📦 🚀\"]\n",
+   "env": {
+    "SKIP_EMOJI_STRIP": "1"
+   },
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ℹ ✅ ✨ 📦 🚀\"]\n"
+      },
+      "verify_raw": {
+       "status": 0
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"ℹ ✅ ✨ 📦 🚀\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"ℹ ✅ ✨ 📦 🚀\"]\n"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "skip_values_other_than_1",
+   "input": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 ✅\"]\n",
+   "env": {
+    "SKIP_SANITIZE": "true",
+    "SKIP_EMOJI_STRIP": "yes"
+   },
+   "runs": [
+    {
+     "homes": [
+      null,
+      "/home/recording-user"
+     ],
+     "expected": {
+      "sanitize": {
+       "status": 0,
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"account 000000000000 ✅\"]\n"
+      },
+      "verify_raw": {
+       "status": 1,
+       "stderr": "Cast sanitization verification failed: 2 account-ID pattern(s), 0 access-key-ID pattern(s), 0 home-directory path(s) remain.\n"
+      },
+      "strip": {
+       "status": 0,
+       "output": "{\"version\": 2, \"width\": 80, \"height\": 24}\n[0.1, \"o\", \"account 123456789012 ✓\"]\n"
+      },
+      "pipeline": {
+       "statuses": [
+        0,
+        0,
+        0
+       ],
+       "output": "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"account 000000000000 ✓\"]\n"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "tui_artifacts": [
+  {
+   "name": "focus_events",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"a\\u001b[Ib\\u001b[Oc\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"abc\"]\n"
+  },
+  {
+   "name": "osc_color_bel",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"x\\u001b]11;rgb:0000/0000/0000\\u0007y\\u001b]10;?\\u0007z\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"xyz\"]\n"
+  },
+  {
+   "name": "osc_color_st",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"x\\u001b]11;rgb:1/2/3\\u001b\\\\y\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"xy\"]\n"
+  },
+  {
+   "name": "osc_other_kept",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"x\\u001b]12;rgb:1/2/3\\u0007y\\u001b]0;title\\u0007\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"x\\u001b]12;rgb:1/2/3\\u0007y\\u001b]0;title\\u0007\"]\n"
+  },
+  {
+   "name": "device_attributes",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"\\u001b[?1;2c\\u001b[?62;22c\\u001b[>0;276;0c\\u001b[>1c done\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\" done\"]\n"
+  },
+  {
+   "name": "xtversion",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"\\u001bP>|xterm(390)\\u001b\\\\after\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"after\"]\n"
+  },
+  {
+   "name": "tofu",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"⏺ tool ⏸ paused ⎿ elbow ⬝ idle\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"● tool ║ paused └ elbow ▪ idle\"]\n"
+  },
+  {
+   "name": "braille_spinner",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.0, \"o\", \"⠋ Thinking\"]\n[0.1, \"o\", \"⠙ Thinking\"]\n[0.2, \"o\", \"⠹ Thinking\"]\n[0.30000000000000004, \"o\", \"⠸ Thinking\"]\n[0.4, \"o\", \"⠼ Thinking\"]\n[0.5, \"o\", \"⠴ Thinking\"]\n[0.6000000000000001, \"o\", \"⠦ Thinking\"]\n[0.7000000000000001, \"o\", \"⠧ Thinking\"]\n[0.8, \"o\", \"⠇ Thinking\"]\n[0.9, \"o\", \"⠏ Thinking\"]\n[1.0, \"o\", \"⠀ Thinking\"]\n[1.1, \"o\", \"⣿ Thinking\"]\n[1.2000000000000002, \"o\", \"⡀ Thinking\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.0,\"o\",\"| Thinking\"]\n[0.1,\"o\",\"/ Thinking\"]\n[0.2,\"o\",\"- Thinking\"]\n[0.30000000000000004,\"o\",\"\\\\ Thinking\"]\n[0.4,\"o\",\"| Thinking\"]\n[0.5,\"o\",\"/ Thinking\"]\n[0.6000000000000001,\"o\",\"- Thinking\"]\n[0.7000000000000001,\"o\",\"\\\\ Thinking\"]\n[0.8,\"o\",\"| Thinking\"]\n[0.9,\"o\",\"/ Thinking\"]\n[1.0,\"o\",\"· Thinking\"]\n[1.1,\"o\",\"· Thinking\"]\n[1.2000000000000002,\"o\",\"· Thinking\"]\n"
+  },
+  {
+   "name": "menlo_safe",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"■ ● ⚙ ⊙ ✻✶✳✢✽ ❯ → ─│\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"■ ● ⚙ ⊙ ✻✶✳✢✽ ❯ → ─│\"]\n"
+  },
+  {
+   "name": "banner_retime_v2",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.5, \"o\", \"\\u001b[H\"]\n[2.25, \"o\", \"GCO Autopilot banner\"]\n[3.123456789, \"o\", \"later\"]\n[1.0, \"i\", \"typed\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.0,\"o\",\"\\u001b[H\"]\n[0.0,\"o\",\"GCO Autopilot banner\"]\n[0.873457,\"o\",\"later\"]\n[0.0,\"i\",\"typed\"]\n"
+  },
+  {
+   "name": "banner_retime_v2_int_times",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[1, \"o\", \"x\"]\n[4, \"o\", \"GCO Autopilot\"]\n[9, \"o\", \"y\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.0,\"o\",\"x\"]\n[0.0,\"o\",\"GCO Autopilot\"]\n[5.0,\"o\",\"y\"]\n"
+  },
+  {
+   "name": "banner_retime_v3",
+   "input": "{\"version\": 3, \"term\": {\"cols\": 110, \"rows\": 30}}\n[0.5, \"o\", \"\\u001b[H\"]\n[0.7, \"o\", \"pre\"]\n[1.5, \"o\", \"GCO Autopilot\"]\n[0.25, \"o\", \"after\"]\n[0.1, \"x\", \"0\"]\n",
+   "status": 0,
+   "output": "{\"version\":3,\"term\":{\"cols\":110,\"rows\":30}}\n[0,\"o\",\"\\u001b[H\"]\n[0,\"o\",\"pre\"]\n[0,\"o\",\"GCO Autopilot\"]\n[0.25,\"o\",\"after\"]\n[0.1,\"x\",\"0\"]\n"
+  },
+  {
+   "name": "no_banner",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.5, \"o\", \"nothing\"]\n[1.5, \"o\", \"else\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.5,\"o\",\"nothing\"]\n[1.5,\"o\",\"else\"]\n"
+  },
+  {
+   "name": "banner_in_input_event_only",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.5, \"i\", \"GCO Autopilot\"]\n[1.5, \"o\", \"x\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.5,\"i\",\"GCO Autopilot\"]\n[1.5,\"o\",\"x\"]\n"
+  },
+  {
+   "name": "other_version",
+   "input": "{\"version\": 1}\n[0.5, \"o\", \"GCO Autopilot\"]\n",
+   "status": 0,
+   "output": "{\"version\":1}\n[0.5,\"o\",\"GCO Autopilot\"]\n"
+  },
+  {
+   "name": "blank_lines",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n\n[0.1, \"o\", \"a\"]\n\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\",\"a\"]\n"
+  },
+  {
+   "name": "short_events",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\"]\n[0.2]\n[\"x\"]\n",
+   "status": 0,
+   "output": "{\"version\":2,\"width\":110,\"height\":30}\n[0.1,\"o\"]\n[0.2]\n[\"x\"]\n"
+  },
+  {
+   "name": "unicode_and_escapes",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"café   🚀 \\\\u2139\"]\n",
+   "status": 1,
+   "output": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"café   🚀 \\\\u2139\"]\n",
+   "error": "json.decoder.JSONDecodeError: Unterminated string starting at: line 1 column 12 (char 11)"
+  },
+  {
+   "name": "empty_cast",
+   "input": "",
+   "status": 1,
+   "output": "",
+   "error": "IndexError: list index out of range"
+  },
+  {
+   "name": "invalid_json",
+   "input": "{\"version\": 2}\nnot json\n",
+   "status": 1,
+   "output": "{\"version\": 2}\nnot json\n",
+   "error": "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+  },
+  {
+   "name": "header_not_object",
+   "input": "[1]\n[0.5, \"o\", \"GCO Autopilot\"]\n",
+   "status": 0,
+   "output": "[1]\n[0.5,\"o\",\"GCO Autopilot\"]\n"
+  }
+ ],
+ "live_contract": [
+  {
+   "name": "claude_ok",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"⏺ gco - find_docs (MCP)\\n⎿ read\\n⏺ Use gco jobs submit-sqs job.yaml\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "claude_missing_answer",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Welcome\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "claude_split_marker",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"gco jobs sub\"]\n[0.2, \"o\", \"\\u001b[1mmit-s\\u001b[0mqs\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "claude_companion_allowed",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"⏺ gco - find_docs (MCP)\\n⎿ read\\n⏺ Use gco jobs submit-sqs job.yaml filesystem playwright\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "codex_ok",
+   "input": "{\"version\": 3, \"term\": {\"cols\": 110, \"rows\": 30}}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\"]\n[0.1, \"x\", \"0\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "codex_exit_1",
+   "input": "{\"version\": 3, \"term\": {\"cols\": 110, \"rows\": 30}}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\"]\n[0.1, \"x\", \"1\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "codex_no_exit_event",
+   "input": "{\"version\": 3, \"term\": {\"cols\": 110, \"rows\": 30}}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "codex_exit_int_0",
+   "input": "{\"version\": 3, \"term\": {\"cols\": 110, \"rows\": 30}}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\"]\n[0.1, \"x\", 0]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "codex_v2_no_exit",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "codex_missing_read_resource",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Called gco.find_docs\\nsubmit-sqs\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "codex_shell",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\\nCalling shell\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "codex_trust_prompt",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\\nDo you trust the contents\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "codex_companion",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable\\naws-docs\"]\n",
+   "engine": "codex",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "opencode_ok",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"gco_find_docs [q]\\ngco_read_resource [uri]\\nUse gco jobs submit-sqs\"]\n",
+   "engine": "opencode",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "opencode_permission",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"gco_find_docs [q]\\ngco_read_resource [uri]\\nUse gco jobs submit-sqs\\nPermission required: bash\"]\n",
+   "engine": "opencode",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "opencode_allow_always",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"gco_find_docs [q]\\ngco_read_resource [uri]\\nUse gco jobs submit-sqs\\nAllow always\"]\n",
+   "engine": "opencode",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "opencode_companion",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"gco_find_docs [q]\\ngco_read_resource [uri]\\nUse gco jobs submit-sqs sequential-thinking\"]\n",
+   "engine": "opencode",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "leak_secret",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"⏺ gco - find_docs (MCP)\\n⎿ read\\n⏺ Use gco jobs submit-sqs job.yaml fake-secret-value-for-the-leak-test\"]\n",
+   "engine": "claude-code",
+   "env": {
+    "AWS_SECRET_ACCESS_KEY": "fake-secret-value-for-the-leak-test"
+   },
+   "verdict": false
+  },
+  {
+   "name": "leak_split_events",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"⏺ gco - find_docs (MCP)\\n⎿ read\\n⏺ Use gco jobs submit-sqs job.yaml fake-secret-\"]\n[0.2, \"o\", \"value-for-the-leak-test\"]\n",
+   "engine": "claude-code",
+   "env": {
+    "AWS_SECRET_ACCESS_KEY": "fake-secret-value-for-the-leak-test"
+   },
+   "verdict": false
+  },
+  {
+   "name": "short_credential_ignored",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"⏺ gco - find_docs (MCP)\\n⎿ read\\n⏺ Use gco jobs submit-sqs job.yaml abc\"]\n",
+   "engine": "claude-code",
+   "env": {
+    "AWS_ACCESS_KEY_ID": "abc"
+   },
+   "verdict": true
+  },
+  {
+   "name": "session_token_leak",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"Called gco.find_docs\\nCalled gco.read_resource\\nUse gco jobs submit-sqs, recommended because durable tokentokentoken\"]\n",
+   "engine": "codex",
+   "env": {
+    "AWS_SESSION_TOKEN": "tokentokentoken"
+   },
+   "verdict": false
+  },
+  {
+   "name": "osc_with_st",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"\\u001b]0;title\\u001b\\\\submit-sqs\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "osc_with_double_backslash",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"\\u001b]0;submit\\u001b\\\\\\\\-sqs\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "dcs_sequence",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"\\u001bPq\\u001b\\\\\\\\submit-sqs\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "blank_lines_skipped",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n\n[0.1, \"o\", \"⏺ gco - find_docs (MCP)\\n⎿ read\\n⏺ Use gco jobs submit-sqs job.yaml\"]\n\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "empty_cast",
+   "input": "",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "invalid_json",
+   "input": "{\"version\": 2}\nnot json\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "non_string_payload",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", 5]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": false
+  },
+  {
+   "name": "header_not_object",
+   "input": "[1, 2]\n[0.1, \"o\", \"\\u23fa gco - find_docs (MCP)\\n\\u23bf read\\n\\u23fa Use gco jobs submit-sqs job.yaml\"]\n",
+   "engine": "claude-code",
+   "env": {},
+   "verdict": true
+  },
+  {
+   "name": "unknown_engine_name",
+   "input": "{\"version\": 2, \"width\": 110, \"height\": 30}\n[0.1, \"o\", \"submit-sqs\"]\n",
+   "engine": "gemini",
+   "env": {},
+   "verdict": true
+  }
+ ]
+}

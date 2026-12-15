@@ -293,6 +293,25 @@ modules = [
 ]
 
 [[category]]
+title = "Demo Script Tests"
+intro = '''
+Tests for the live demo and the recorders under `demo/`. They run the scripts
+against fake aws, kubectl, gco, asciinema, agg, ffmpeg and expect programs on
+an isolated PATH, so nothing records, deploys or calls AWS. The cast
+sanitizer's expected outputs are pinned in
+`tests/fixtures/demo_cast_passes.json`.
+'''
+modules = [
+    "test_demo_cast_passes.py",
+    "test_gif_to_mp4.py",
+    "test_lib_demo.py",
+    "test_live_demo.py",
+    "test_record_autopilot.py",
+    "test_record_demo.py",
+    "test_record_deploy_destroy.py",
+]
+
+[[category]]
 title = "MCP Server Tests"
 intro = '''
 The MCP server has a layered test surface — unit tests for individual modules, protocol-level integration tests that exercise the FastMCP Client, transform-behaviour tests for the catalog-replacement modes, and gating tests for every feature flag.
@@ -447,6 +466,7 @@ modules = [
     "_cfn_json.py",
     "_cli_results.py",
     "_config_fakes.py",
+    "_demo_scripts.py",
     "_descriptor_stubs.py",
     "_ec2_instance_types.py",
     "_floci.py",
