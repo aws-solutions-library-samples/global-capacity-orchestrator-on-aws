@@ -244,6 +244,7 @@ modules = [
     "test_cli_container_live.py",
     "test_container_smoke_scripts.py",
     "test_default_images.py",
+    "test_dependency_scan_driver.py",
     "test_free_disk_space_action.py",
     "test_install_calico.py",
     "test_lib_dependency_scan.py",

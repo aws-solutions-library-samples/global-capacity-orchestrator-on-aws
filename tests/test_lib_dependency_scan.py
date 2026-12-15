@@ -3367,7 +3367,7 @@ def test_every_curl_skopeo_and_helm_lookup_in_the_scan_retries() -> None:
     # incomplete scan; every argv naming one of the tools must carry the
     # shared flags, and helm's must run under with_retries.
     bare = []
-    for name in ("lib_dependency_scan.py",):
+    for name in ("dependency_scan.py", "lib_dependency_scan.py"):
         tree_ = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
         retried_helm = {
             id(argument)
