@@ -78,9 +78,15 @@ spec:
             - name: PROBE_BUDGET_SECONDS
               value: "180"
           # Exit 0 when the server answered — any HTTP status counts, because a
-          # 4xx still proves the connection, TLS handshake, and DNS lookup all
-          # went through. Exit 42 when nothing answered: the policy dropped the
-          # connection (or the destination was unreachable). Exit 43 when the
+          # 4xx still proves the connection and DNS lookup went through — or
+          # when an https:// connection got as far as TLS. BusyBox prints its
+          # "TLS certificate validation not implemented" note only after the
+          # TCP connection is accepted, and its small TLS client offers TLS 1.2
+          # with P-256 and X25519 alone, so it cannot finish a handshake with
+          # the P-384 certificates GCO's TLS sidecars serve: the server ends
+          # that handshake, but the policy admitted the connection. Exit 42
+          # when nothing answered: the policy dropped the connection (or the
+          # destination was unreachable). Exit 43 when the
           # answer never settled. Any other exit code means the probe itself
           # broke and is never read as a verdict. Every change of answer is
           # printed as a NETPOL_SAMPLE line, so an early window that admitted a
@@ -99,7 +105,8 @@ spec:
                 output=$(timeout 15 wget -O /dev/null -T 5 "$PROBE_URL" 2>&1)
                 status=$?
                 now=$(date +%s)
-                if [ "$status" -eq 0 ] || printf '%s\n' "$output" | grep -q 'HTTP/'; then
+                if [ "$status" -eq 0 ] || printf '%s\n' "$output" \
+                    | grep -q -e 'HTTP/' -e 'TLS certificate validation not implemented'; then
                   verdict=reachable
                 else
                   verdict=blocked

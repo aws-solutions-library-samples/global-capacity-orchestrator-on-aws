@@ -635,7 +635,7 @@ class TestEnforcedCluster:
         }
         script = probe["spec"]["template"]["spec"]["containers"][0]["command"][-1]
         assert 'timeout 15 wget -O /dev/null -T 5 "$PROBE_URL"' in script
-        assert "grep -q 'HTTP/'" in script
+        assert "grep -q -e 'HTTP/' -e 'TLS certificate validation not implemented'" in script
         assert 'echo "NETPOL_SAMPLE t=$((now - start))s $verdict"' in script
         assert '-ge "$PROBE_SETTLE_SECONDS"' in script
         assert '-ge "$PROBE_MIN_OBSERVATION_SECONDS"' in script
@@ -1509,3 +1509,80 @@ class TestAction:
                 "eu-west-1": {"region": "eu-west-1"},
             },
         }
+
+
+#: What BusyBox wget printed in a live run for each kind of answer.
+_WGET_ANSWERS = {
+    "an HTTP error status": (
+        1,
+        "wget: server returned error: HTTP/1.1 403 Forbidden\n",
+        "reachable",
+    ),
+    # The TLS note comes only after the TCP connection was accepted; BusyBox
+    # offers P-256 and X25519 alone, so a P-384 server ends the handshake.
+    "a TLS handshake the server ends": (
+        1,
+        "Connecting to 10.0.11.7:9443 (10.0.11.7:9443)\n"
+        "wget: note: TLS certificate validation not implemented\n"
+        "wget: got bad TLS record (len:0) while expecting handshake record\n"
+        "wget: error getting response: Connection reset by peer\n",
+        "reachable",
+    ),
+    "a dropped connection": (
+        1,
+        "Connecting to 10.0.11.7:8443 (10.0.11.7:8443)\nwget: download timed out\n",
+        "blocked",
+    ),
+    "a download": (0, "", "reachable"),
+}
+
+
+@pytest.mark.parametrize("answer", sorted(_WGET_ANSWERS))
+def test_the_probe_script_reads_each_kind_of_answer(answer: str, tmp_path: Path) -> None:
+    """Run the shipped probe script against a scripted wget and read its verdict."""
+    import os
+    import subprocess
+
+    status, output, verdict = _WGET_ANSWERS[answer]
+    manifest = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "live_release_validation"
+        / "manifests"
+        / "netpol-probe-job.yaml"
+    )
+    container = yaml.safe_load(manifest.read_text(encoding="utf-8"))["spec"]["template"]["spec"][
+        "containers"
+    ][0]
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n', encoding="utf-8")
+    answer_file = tmp_path / "wget-output"
+    answer_file.write_text(output, encoding="utf-8")
+    (bin_dir / "wget").write_text(
+        f"#!/bin/sh\ncat '{answer_file}' >&2\nexit {status}\n", encoding="utf-8"
+    )
+    for program in bin_dir.iterdir():
+        program.chmod(0o755)
+    completed = subprocess.run(  # the shipped script against local fakes
+        container["command"],
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "PROBE_URL": "https://10.0.11.7:9443/metrics",
+            "PROBE_SETTLE_SECONDS": "0",
+            "PROBE_MIN_OBSERVATION_SECONDS": "0",
+            "PROBE_BUDGET_SECONDS": "60",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert re.search(rf"^NETPOL_SAMPLE t=\d+s {verdict}$", completed.stdout, re.MULTILINE)
+    if verdict == "reachable":
+        assert completed.returncode == 0
+        assert "NETPOL_REACHABLE" in completed.stdout
+    else:
+        assert completed.returncode == 42
+        assert "wget: download timed out" in completed.stdout
+        assert "NETPOL_BLOCKED" in completed.stdout
