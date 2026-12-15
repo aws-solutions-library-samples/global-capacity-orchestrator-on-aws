@@ -237,6 +237,7 @@ modules = [
 title = "CI and Supply-Chain Tests"
 modules = [
     "test_workflow_*.py",
+    "test_autopilot_boot_probe.py",
     "test_check_version_pins.py",
     "test_ci_runtime_verifiers.py",
     "test_classify_changes.py",

@@ -549,7 +549,7 @@ jobs:
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
         run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the autopilot session to the credential boundary
-        run: bash .github/scripts/autopilot_claude_code_boot_probe.sh
+        run: python3 .github/scripts/autopilot_boot_probe.py --engine claude-code
       - name: Upload session evidence
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -611,7 +611,7 @@ jobs:
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
         run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the codex autopilot session to the credential boundary
-        run: bash .github/scripts/autopilot_codex_boot_probe.sh
+        run: python3 .github/scripts/autopilot_boot_probe.py --engine codex
       - name: Upload session evidence
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
@@ -676,7 +676,7 @@ jobs:
         # Dockerfile.cli's UV_VERSION, the repository's one uv pin.
         run: python3 .github/scripts/use_pinned_uv.py
       - name: Boot the opencode autopilot session to the credential boundary
-        run: bash .github/scripts/autopilot_opencode_boot_probe.sh
+        run: python3 .github/scripts/autopilot_boot_probe.py --engine opencode
       - name: Upload session evidence
         if: always()
         uses: ./.github/actions/upload-artifact-with-retry
