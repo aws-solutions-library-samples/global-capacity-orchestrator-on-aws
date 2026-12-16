@@ -1831,6 +1831,91 @@ def test_recovery_refuses_ambiguous_managed_inventory() -> None:
     ssm.put_parameter.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "gone_at",
+    ["list_tags_for_certificate", "describe_certificate", "get_certificate"],
+)
+def test_recovery_skips_a_listed_certificate_acm_no_longer_has(gone_at: str, caplog) -> None:
+    """ListCertificates still names a certificate for a while after it is deleted.
+
+    A deploy that replaces an unused P-256 leaf lists the Region's certificates
+    right after deleting it. The calls by ARN answer ResourceNotFoundException
+    for it, at whichever step the delete wins, and the other owned leaf is the
+    one adopted.
+    """
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    root = _root_state(handler, config)["current"]
+    with patch.object(handler, "_now", return_value=_NOW):
+        certificate_pem, _, _ = handler._generate_leaf(config, root)
+    gone_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/just-deleted"
+    kept_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/orphan"
+    acm = MagicMock()
+    acm.get_paginator.return_value.paginate.return_value = [
+        {
+            "CertificateSummaryList": [
+                {"CertificateArn": gone_arn, "Type": "IMPORTED"},
+                {"CertificateArn": kept_arn, "Type": "IMPORTED"},
+            ]
+        }
+    ]
+    responses = {
+        "list_tags_for_certificate": {"Tags": _OWNED_TAGS},
+        "describe_certificate": {"Certificate": {"Type": "IMPORTED"}},
+        "get_certificate": {"Certificate": certificate_pem.decode("ascii")},
+    }
+    operations = {
+        "list_tags_for_certificate": "ListTagsForCertificate",
+        "describe_certificate": "DescribeCertificate",
+        "get_certificate": "GetCertificate",
+    }
+    for method, response in responses.items():
+
+        def answer(*, CertificateArn: str, _method: str = method, _response=response):
+            if CertificateArn == gone_arn and _method == gone_at:
+                raise client_error("ResourceNotFoundException", operation=operations[_method])
+            return _response
+
+        getattr(acm, method).side_effect = answer
+    ssm = MagicMock()
+
+    with (
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", side_effect=_client_factory(acm=acm, ssm=ssm)),
+        caplog.at_level(logging.INFO),
+    ):
+        arn, certificate = handler._recover_unregistered_certificate(config, "us-west-2")
+
+    assert arn == kept_arn
+    assert certificate == x509.load_pem_x509_certificate(certificate_pem)
+    assert ssm.put_parameter.call_args.kwargs["Value"] == kept_arn
+    assert "Skipping a certificate ACM still lists in us-west-2 but no longer has" in caplog.text
+
+
+def test_recovery_still_fails_on_other_acm_errors() -> None:
+    """Only a certificate that is gone is skipped; a refusal stops the recovery."""
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    certificate_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/denied"
+    acm = MagicMock()
+    acm.get_paginator.return_value.paginate.return_value = [
+        {"CertificateSummaryList": [{"CertificateArn": certificate_arn, "Type": "IMPORTED"}]}
+    ]
+    acm.list_tags_for_certificate.return_value = {"Tags": _OWNED_TAGS}
+    acm.describe_certificate.side_effect = client_error(
+        "AccessDeniedException", operation="DescribeCertificate"
+    )
+
+    with (
+        patch.dict(os.environ, {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID}),
+        patch.object(handler.boto3, "client", return_value=acm),
+        pytest.raises(ClientError, match="AccessDeniedException"),
+    ):
+        handler._recover_unregistered_certificate(config, "us-west-2")
+
+    acm.get_certificate.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Registered certificate lookup.
 # ---------------------------------------------------------------------------
@@ -2963,6 +3048,66 @@ def test_only_a_deploy_replaces_an_unused_p256_leaf(event, in_use: bool, replace
     assert _curve_name(root_certificate) == "secp256r1"
     assert isinstance(imported.signature_hash_algorithm, hashes.SHA256)
     assert handler._certificate_signed_by_root(imported, root_certificate)
+
+
+def test_a_replaced_leaf_acm_still_lists_does_not_stop_the_p384_import() -> None:
+    """What a ``gco upgrade`` from v9.9.0 met in the account.
+
+    The deploy deleted the unused P-256 leaf, found the Region unregistered and
+    listed its certificates to adopt an orphan. ListCertificates still named
+    the deleted leaf, ListTagsForCertificate answered ResourceNotFoundException,
+    and the custom resource failed, so the api-gateway stack rolled back after
+    the regional stacks were already gone. The listed leaf is skipped now, and
+    a P-384 one is imported and registered.
+    """
+    handler = load_lambda_module("tls-certificate-manager")
+    config = _manager_config(handler)
+    state = _legacy_root_state(handler, config)
+    old_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/p256-leaf"
+    new_arn = f"arn:aws:acm:us-west-2:{_ACCOUNT_ID}:certificate/p384-leaf"
+    parameter = "/gco-test/backend-tls/certificate-arn/us-west-2"
+    registry = _Registry({parameter: old_arn})
+    secrets = MagicMock()
+    secrets.get_secret_value.return_value = {"SecretString": json.dumps(state)}
+    deleted: set[str] = set()
+
+    def list_tags(*, CertificateArn: str) -> dict:
+        if CertificateArn in deleted:
+            raise client_error("ResourceNotFoundException", operation="ListTagsForCertificate")
+        return {"Tags": _OWNED_TAGS}
+
+    acm = MagicMock()
+    acm.list_tags_for_certificate.side_effect = list_tags
+    acm.delete_certificate.side_effect = lambda *, CertificateArn: deleted.add(CertificateArn)
+    acm.get_certificate.return_value = {
+        "Certificate": _legacy_leaf(handler, config, state["current"]).decode("ascii")
+    }
+    # The listing lags the delete: it still names the old leaf.
+    acm.get_paginator.return_value.paginate.return_value = [
+        {"CertificateSummaryList": [{"CertificateArn": old_arn, "Type": "IMPORTED"}]}
+    ]
+    acm.import_certificate.return_value = {"CertificateArn": new_arn}
+    clients = _client_factory(acm=acm, ssm=registry, secretsmanager=secrets, cloudwatch=MagicMock())
+    event = {"RequestType": "Update", "OldResourceProperties": {"Regions": ["us-west-2"]}}
+
+    with (
+        patch.object(handler, "_now", return_value=_NOW + timedelta(days=1)),
+        patch.object(handler.ManagerConfig, "from_event", return_value=config),
+        patch.dict(
+            os.environ,
+            {"AWS_PARTITION": "aws", "AWS_ACCOUNT_ID": _ACCOUNT_ID, "ROOT_SECRET_ARN": "root"},
+        ),
+        patch.object(handler.boto3, "client", side_effect=clients),
+    ):
+        result = handler.lambda_handler(event, None)
+
+    data = result.get("Data", result)
+    assert data["RotatedRegions"] == ["us-west-2"]
+    assert deleted == {old_arn}
+    assert registry.parameters[parameter] == new_arn
+    import_args = acm.import_certificate.call_args.kwargs
+    assert set(import_args) == {"Certificate", "PrivateKey", "Tags"}
+    assert _curve_name(x509.load_pem_x509_certificate(import_args["Certificate"])) == "secp384r1"
 
 
 def test_a_replacement_that_fails_is_its_regions_failure_alone() -> None:

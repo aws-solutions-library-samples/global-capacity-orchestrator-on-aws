@@ -235,6 +235,9 @@ Such a run publishes no `ReconciliationSuccess` heartbeat and skips the retired-
 A pending root's activation delay starts only after SSM successfully publishes a trust bundle containing it, so an SSM outage cannot silently consume the proxy propagation window.
 A retired certificate that is still attached is the deliberate exception: its ARN parameter and encrypted retirement record remain until a scheduled retry can safely remove both.
 A registry parameter that names a certificate ACM no longer has is not a failure either: ACM deletes only a certificate nothing uses, so the Region is treated as unregistered, reconciliation imports a new leaf over the stale parameter, and cleanup removes it.
+Nor is a certificate that ListCertificates still names after it was deleted: the listing is eventually consistent, and a deploy that has just replaced an unused P-256 leaf lists the Region's certificates moments later to look for an orphan to adopt.
+The calls by ARN answer `ResourceNotFoundException` for that certificate, so it is skipped.
+In v9.10.0 and v9.10.1 that answer failed the reconciliation ([UPGRADING.md](../../docs/UPGRADING.md#gco-upgrade-to-v9100-or-v9101-stops-after-the-teardown)).
 CloudFormation or EventBridge retry behavior, the encrypted dead-letter queue, heartbeat/expiry metrics, and CloudWatch alarms surface failures.
 Expiry and heartbeat metric publication is the only best-effort operation because an observability outage must not interrupt an otherwise safe certificate rotation.
 

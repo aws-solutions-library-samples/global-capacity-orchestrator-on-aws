@@ -747,6 +747,45 @@ def _certificate_signed_by_root(
     return True
 
 
+def _listed_managed_leaf(
+    config: ManagerConfig,
+    region: str,
+    acm_client: Any,
+    certificate_arn: str,
+) -> x509.Certificate | None:
+    """Return the leaf behind one listed ACM certificate when it is a managed one.
+
+    ``None`` for a certificate without both ownership tags, and for one ACM no
+    longer has. ListCertificates is eventually consistent: it keeps listing a
+    certificate for a few seconds after it is deleted, and a deploy that
+    replaces an unused P-256 leaf lists the Region's certificates right after
+    deleting that leaf. The calls by ARN answer ResourceNotFoundException for
+    it, so it is skipped rather than failing the reconciliation.
+    """
+    try:
+        tags = _certificate_tags(acm_client, certificate_arn)
+        if _certificate_ownership_status(config, tags) != "owned":
+            return None
+        detail = acm_client.describe_certificate(CertificateArn=certificate_arn)
+        if detail.get("Certificate", {}).get("Type") != "IMPORTED":
+            raise RuntimeError(
+                f"Managed ACM certificate inventory for {region} contains a non-imported leaf"
+            )
+        certificate_response = acm_client.get_certificate(CertificateArn=certificate_arn)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+            raise
+        LOGGER.info(
+            "Skipping a certificate ACM still lists in %s but no longer has",
+            region,
+        )
+        return None
+    certificate_pem = certificate_response.get("Certificate")
+    if not isinstance(certificate_pem, str):
+        raise ValueError(f"ACM did not return a managed imported certificate for {region}")
+    return x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
+
+
 def _recover_unregistered_certificate(
     config: ManagerConfig,
     region: str,
@@ -772,24 +811,9 @@ def _recover_unregistered_certificate(
                 region,
                 summary.get("CertificateArn"),
             )
-            tags = _certificate_tags(acm_client, certificate_arn)
-            if _certificate_ownership_status(config, tags) != "owned":
-                continue
-            detail = acm_client.describe_certificate(CertificateArn=certificate_arn)
-            if detail.get("Certificate", {}).get("Type") != "IMPORTED":
-                raise RuntimeError(
-                    f"Managed ACM certificate inventory for {region} contains a non-imported leaf"
-                )
-            certificate_response = acm_client.get_certificate(CertificateArn=certificate_arn)
-            certificate_pem = certificate_response.get("Certificate")
-            if not isinstance(certificate_pem, str):
-                raise ValueError(f"ACM did not return a managed imported certificate for {region}")
-            managed.append(
-                (
-                    certificate_arn,
-                    x509.load_pem_x509_certificate(certificate_pem.encode("ascii")),
-                )
-            )
+            certificate = _listed_managed_leaf(config, region, acm_client, certificate_arn)
+            if certificate is not None:
+                managed.append((certificate_arn, certificate))
 
     if len(managed) > 1:
         raise RuntimeError(
