@@ -364,13 +364,16 @@ def find_capacity_blocks(
 
     This is the one-call sweep for "where and when can I get N of this GPU
     instance for D days?". It searches every requested region and every valid
-    Capacity Block duration in the range, in parallel, then returns a single
-    consolidated, de-duplicated, ranked report (cheapest per-GPU-hour first) with
-    per-hour and per-GPU-hour pricing and the longest available block.
+    Capacity Block duration in the range, then returns a single consolidated,
+    de-duplicated, ranked report (cheapest per-GPU-hour first) with per-hour and
+    per-GPU-hour pricing and the longest available block.
 
-    AWS allows durations in 1-day increments up to 14 days, then 7-day increments
-    up to 182 days; a duration range is expanded to those discrete values
-    automatically. Friendly names are normalized (p6-b200 -> p6-b200.48xlarge,
+    AWS documents durations in 1-day increments up to 14 days, then 7-day
+    increments up to 182 days; a duration range is expanded to those discrete
+    values automatically. Regions are searched in parallel, each asking its
+    durations shortest first; once EC2 refuses one, the Region's longer
+    durations are not asked and are listed in ``skipped_probes`` (in December
+    2026 EC2 refused every duration over 7 days). Friendly names are normalized (p6-b200 -> p6-b200.48xlarge,
     p6-b300 -> p6-b300.48xlarge, p7-rubin -> p7-rubin.48xlarge), and
     UltraServer-only families (the GB200/GB300 and Vera Rubin NVL72 systems,
     sold as P6e-GB and P7-VeraRubin UltraServers) are flagged rather than

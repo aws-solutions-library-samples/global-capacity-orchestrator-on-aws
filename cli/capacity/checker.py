@@ -65,7 +65,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -308,14 +308,27 @@ _CANCEL_DRY_RUN_PASSED = (
     "that this reservation exists; only the real request does."
 )
 
-# Adaptive retries for DescribeCapacityBlockOfferings, which the parallel
+# Adaptive retries for DescribeCapacityBlockOfferings, which the
 # find_capacity_blocks sweep can throttle (see capacity_block_search_config).
 # Every offering client shares this one object.
 _CB_RETRY_CONFIG = capacity_block_search_config()
 
-# A conservative cap on the parallel fan-out so a wide region x duration sweep
-# can't open an unbounded number of threads / sockets at once.
+# A conservative cap on the parallel fan-out so a wide Region sweep can't open
+# an unbounded number of threads / sockets at once. Regions are searched in
+# parallel; a Region's durations are asked one after another.
 _MAX_SEARCH_WORKERS = 12
+
+
+class _RegionSweep(NamedTuple):
+    """One Region's durations as :meth:`CapacityChecker.find_capacity_blocks` asked them."""
+
+    offerings: list[dict[str, Any]]
+    #: The probes EC2 refused or that failed.
+    errors: list[CapacityBlockSearchError]
+    #: The longer durations not asked after EC2 refused a shorter one.
+    not_asked: list[int]
+    #: The probes EC2 answered, offerings or none.
+    answered: int
 
 
 def _region_error(region: str, error: Exception) -> dict[str, str]:
@@ -2057,18 +2070,21 @@ class CapacityChecker:
         longest: dict[str, Any] | None,
         note: str | None,
         rejected: list[dict[str, Any]] | None = None,
+        skipped: list[dict[str, Any]] | None = None,
     ) -> str:
         """Build a one-line human recommendation for a consolidated block search.
 
         ``rejected`` lists the (region, duration) probes EC2 refused; they are
         named before any advice, so a refused request is never read as an
-        empty one.
+        empty one. ``skipped`` lists the longer durations not asked after one.
         """
         rejection = (
             f" EC2 rejected {len(rejected)} probe(s): {_summarize_rejections(rejected)}."
             if rejected
             else ""
         )
+        if skipped:
+            rejection += f" {len(skipped)} longer duration probe(s) were not asked after a refusal."
         if not offerings:
             msg = (
                 f"No Capacity Block offerings for {instance_type} across "
@@ -2122,9 +2138,11 @@ class CapacityChecker:
         starting 2026-07-01..2026-07-10" without manual multi-call sweeping.
 
         Because EC2 requires an exact ``CapacityDurationHours`` per query, a
-        duration *range* (or ``find_longest``) expands to every valid Capacity
-        Block duration in the range, and each (region, duration) pair is probed
-        in parallel. Offerings are de-duplicated across probes, grouped/sorted by
+        duration *range* (or ``find_longest``) expands to every documented
+        Capacity Block duration in the range. Regions are searched in parallel,
+        each asking its durations shortest first, one at a time; once EC2
+        refuses a duration's parameters, the Region's longer durations are not
+        asked. Offerings are de-duplicated across probes, grouped/sorted by
         region + AZ + start date, and ranked cheapest-first by per-GPU-hour price.
 
         Args:
@@ -2139,11 +2157,12 @@ class CapacityChecker:
                 for the block start, threaded to StartDateRange / EndDateRange.
             find_longest: Sweep the full duration ladder (within any range given)
                 and surface the longest available block.
-            max_workers: Override the parallel fan-out width.
+            max_workers: Override the parallel fan-out width (Regions at once).
 
         Returns:
             A consolidated report dict (see keys assembled below).
-            ``rejected_probes`` lists any (region, duration) probe EC2 refused.
+            ``rejected_probes`` lists any (region, duration) probe EC2 refused,
+            and ``skipped_probes`` the longer durations not asked after one.
 
         Raises:
             CapacityCheckError: EC2 refused every probe, so nothing was
@@ -2191,6 +2210,7 @@ class CapacityChecker:
             "longest": None,
             "regions_with_offerings": [],
             "rejected_probes": [],
+            "skipped_probes": [],
         }
 
         if not validation["valid"]:
@@ -2201,51 +2221,84 @@ class CapacityChecker:
             )
             return report
 
-        probes = [(region, dur) for region in regions for dur in durations]
         collected: list[dict[str, Any]] = []
         rejected: list[CapacityBlockSearchError] = []
-        workers = max(1, min(max_workers or _MAX_SEARCH_WORKERS, len(probes)))
+        skipped: list[dict[str, Any]] = []
+        answered = 0
+        workers = max(1, min(max_workers or _MAX_SEARCH_WORKERS, len(regions)))
 
-        def _probe(region: str, dur: int) -> list[dict[str, Any]]:
-            try:
-                return self.list_capacity_block_offerings(
-                    region,
-                    canonical,
-                    instance_count=instance_count,
-                    duration_hours=dur,
-                    earliest_start=parsed_earliest,
-                    latest_start=parsed_latest,
-                    gpus_per_instance=gpus_per_instance,
-                )
-            except CapacityBlockSearchError as e:
-                # Refused parameters or a failed lookup: kept for the report so
-                # a probe that searched nothing never reads as "no offerings".
-                rejected.append(e)
-                return []
-            except Exception as e:
-                logger.warning(
-                    "Capacity block probe failed for %s in %s (%sh): %s",
-                    canonical,
-                    region,
-                    dur,
-                    e,
-                )
-                rejected.append(CapacityBlockLookupError(region, dur, type(e).__name__, str(e)))
-                return []
+        def _sweep(region: str) -> _RegionSweep:
+            """Ask one Region for each duration, shortest first, one call at a time.
+
+            EC2 meters the API at 10 calls a Region and one every 6.7 s after
+            that, so a Region's durations are not asked at once. When EC2
+            refuses a duration's parameters, the longer durations are not
+            asked: in December 2026 it refused every duration over 7 days ("The
+            duration is not valid"; its search window ended about nine days
+            out), and a start or end date it refuses for one duration it
+            refuses for every longer one.
+            """
+            found: list[dict[str, Any]] = []
+            errors: list[CapacityBlockSearchError] = []
+            answered = 0
+            for index, dur in enumerate(durations):
+                try:
+                    found.extend(
+                        self.list_capacity_block_offerings(
+                            region,
+                            canonical,
+                            instance_count=instance_count,
+                            duration_hours=dur,
+                            earliest_start=parsed_earliest,
+                            latest_start=parsed_latest,
+                            gpus_per_instance=gpus_per_instance,
+                        )
+                    )
+                except CapacityBlockRequestError as e:
+                    # Kept for the report so a probe that searched nothing
+                    # never reads as "no offerings".
+                    errors.append(e)
+                    return _RegionSweep(found, errors, durations[index + 1 :], answered)
+                except CapacityBlockSearchError as e:
+                    errors.append(e)
+                except Exception as e:
+                    logger.warning(
+                        "Capacity block probe failed for %s in %s (%sh): %s",
+                        canonical,
+                        region,
+                        dur,
+                        e,
+                    )
+                    errors.append(CapacityBlockLookupError(region, dur, type(e).__name__, str(e)))
+                else:
+                    answered += 1
+            return _RegionSweep(found, errors, [], answered)
 
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = [executor.submit(_probe, region, dur) for region, dur in probes]
+            futures = {executor.submit(_sweep, region): region for region in regions}
             for future in as_completed(futures):
-                collected.extend(future.result())
+                sweep = future.result()
+                collected.extend(sweep.offerings)
+                rejected.extend(sweep.errors)
+                answered += sweep.answered
+                skipped.extend(
+                    {"region": futures[future], "duration_hours": dur} for dur in sweep.not_asked
+                )
 
         rejected_probes = [
             e.as_probe() for e in sorted(rejected, key=lambda e: (e.region, e.duration_hours))
         ]
-        if rejected and len(rejected) == len(probes):
+        skipped_probes = sorted(skipped, key=lambda p: (p["region"], p["duration_hours"]))
+        if rejected and not answered:
+            not_asked = (
+                f" {len(skipped_probes)} longer duration probe(s) were not asked after a refusal."
+                if skipped_probes
+                else ""
+            )
             raise CapacityCheckError(
                 f"EC2 rejected every Capacity Block probe for {canonical} "
-                f"({len(probes)} across {len(regions)} region(s)); nothing was searched. "
-                f"{_summarize_rejections(rejected_probes)}"
+                f"({len(rejected)} across {len(regions)} region(s)); nothing was searched."
+                f"{not_asked} {_summarize_rejections(rejected_probes)}"
             )
 
         unique = blocks.dedupe_offerings(collected)
@@ -2262,6 +2315,7 @@ class CapacityChecker:
                 "longest": longest,
                 "regions_with_offerings": sorted({o["region"] for o in unique if o.get("region")}),
                 "rejected_probes": rejected_probes,
+                "skipped_probes": skipped_probes,
                 "recommendation": self._summarize_block_search(
                     canonical,
                     regions,
@@ -2270,6 +2324,7 @@ class CapacityChecker:
                     longest,
                     validation["note"],
                     rejected=rejected_probes,
+                    skipped=skipped_probes,
                 ),
             }
         )

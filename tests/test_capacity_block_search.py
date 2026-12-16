@@ -1130,13 +1130,15 @@ class TestFindCapacityBlocks:
 
     def test_rejected_probes_are_reported_not_hidden(self):
         # EC2 refuses the long durations (the window cannot hold them) and
-        # answers the short ones with nothing: the report names the refusals,
-        # the recommendation leads with them, and the advice still follows.
+        # answers the short ones with nothing: the report names the refusal,
+        # the longer duration it stopped, and the advice still follows.
         from cli.capacity import CapacityBlockRequestError
 
         checker = _make_checker()
+        asked = []
 
         def fake_list(region, instance_type, *, instance_count, duration_hours, **kwargs):
+            asked.append((region, duration_hours))
             if duration_hours > 48:
                 raise CapacityBlockRequestError(
                     region,
@@ -1153,7 +1155,17 @@ class TestFindCapacityBlocks:
                 min_duration_hours=24,
                 max_duration_hours=96,
             )
+
         assert report["offerings_found"] == 0
+        # Each Region stops at its first refused duration: 96h is never asked.
+        assert sorted(asked) == [
+            ("us-east-1", 24),
+            ("us-east-1", 48),
+            ("us-east-1", 72),
+            ("us-west-2", 24),
+            ("us-west-2", 48),
+            ("us-west-2", 72),
+        ]
         assert report["rejected_probes"] == [
             {
                 "region": "us-east-1",
@@ -1162,30 +1174,23 @@ class TestFindCapacityBlocks:
                 "error": "The end date is not valid. End date must not be later than Sun Nov 08.",
             },
             {
-                "region": "us-east-1",
-                "duration_hours": 96,
-                "error_code": "InvalidParameterValue",
-                "error": "The end date is not valid. End date must not be later than Sun Nov 08.",
-            },
-            {
                 "region": "us-west-2",
                 "duration_hours": 72,
                 "error_code": "InvalidParameterValue",
                 "error": "The end date is not valid. End date must not be later than Sun Nov 08.",
             },
-            {
-                "region": "us-west-2",
-                "duration_hours": 96,
-                "error_code": "InvalidParameterValue",
-                "error": "The end date is not valid. End date must not be later than Sun Nov 08.",
-            },
+        ]
+        assert report["skipped_probes"] == [
+            {"region": "us-east-1", "duration_hours": 96},
+            {"region": "us-west-2", "duration_hours": 96},
         ]
         recommendation = report["recommendation"]
         assert "No Capacity Block offerings for p5.48xlarge across 2 region(s)" in recommendation
         assert (
-            "EC2 rejected 4 probe(s): InvalidParameterValue: The end date is not valid. "
+            "EC2 rejected 2 probe(s): InvalidParameterValue: The end date is not valid. "
             "End date must not be later than Sun Nov 08. "
-            "[us-east-1 3d, us-east-1 4d, us-west-2 3d, us-west-2 4d]." in recommendation
+            "[us-east-1 3d, us-west-2 3d]. "
+            "2 longer duration probe(s) were not asked after a refusal." in recommendation
         )
         assert recommendation.endswith("or check back later.")
 
@@ -1251,12 +1256,123 @@ class TestFindCapacityBlocks:
                 max_duration_days=2,
             )
         text = str(excinfo.value)
+        # Each Region's first refusal stops its longer duration.
         assert text.startswith(
-            "EC2 rejected every Capacity Block probe for p5.48xlarge (6 across 3 region(s)); "
-            "nothing was searched. InvalidParameterValue: The instance count is not valid."
+            "EC2 rejected every Capacity Block probe for p5.48xlarge (3 across 3 region(s)); "
+            "nothing was searched. 3 longer duration probe(s) were not asked after a refusal. "
+            "InvalidParameterValue: The instance count is not valid."
         )
-        # Six probes, one distinct reason: the first four are named, the rest counted.
-        assert text.endswith("[eu-west-1 1d, eu-west-1 2d, us-east-1 1d, us-east-1 2d, +2 more]")
+        assert text.endswith("[eu-west-1 1d, us-east-1 1d, us-west-2 1d]")
+
+    def test_more_than_four_refusals_name_four_and_count_the_rest(self):
+        from cli.capacity import CapacityBlockRequestError, CapacityCheckError
+
+        checker = _make_checker()
+
+        def fake_list(region, instance_type, *, instance_count, duration_hours, **kwargs):
+            raise CapacityBlockRequestError(
+                region, duration_hours, "InvalidParameterValue", "The duration is not valid."
+            )
+
+        regions = ["eu-west-1", "eu-west-2", "us-east-1", "us-east-2", "us-west-2", "us-west-1"]
+        with (
+            patch.object(checker, "list_capacity_block_offerings", side_effect=fake_list),
+            pytest.raises(CapacityCheckError) as excinfo,
+        ):
+            checker.find_capacity_blocks("p5.48xlarge", regions=regions, duration_days=14)
+        assert str(excinfo.value).endswith(
+            "[eu-west-1 14d, eu-west-2 14d, us-east-1 14d, us-east-2 14d, +2 more]"
+        )
+
+    def test_a_region_asks_shortest_first_and_stops_at_its_first_refusal(self):
+        from cli.capacity import CapacityBlockRequestError
+
+        checker = _make_checker()
+        asked = []
+
+        def fake_list(region, instance_type, *, instance_count, duration_hours, **kwargs):
+            asked.append((region, duration_hours))
+            if region == "us-east-1" and duration_hours > 7 * 24:
+                raise CapacityBlockRequestError(
+                    region, duration_hours, "InvalidParameterValue", "The duration is not valid."
+                )
+            return []
+
+        with patch.object(checker, "list_capacity_block_offerings", side_effect=fake_list):
+            report = checker.find_capacity_blocks(
+                "p5.48xlarge", regions=["us-east-1", "us-west-2"], find_longest=True
+            )
+
+        ladder = report["durations_probed_hours"]
+        assert [h for r, h in asked if r == "us-east-1"] == [h for h in ladder if h <= 8 * 24]
+        # A Region that answers every duration is asked the whole ladder.
+        assert [h for r, h in asked if r == "us-west-2"] == ladder
+        assert [p["duration_hours"] for p in report["skipped_probes"]] == [
+            h for h in ladder if h > 8 * 24
+        ]
+        assert {p["region"] for p in report["skipped_probes"]} == {"us-east-1"}
+
+    def test_a_failed_lookup_does_not_stop_the_longer_durations(self):
+        # Throttling past the retry budget or a dropped connection says
+        # nothing about the next duration, so the sweep goes on.
+        from cli.capacity import CapacityBlockLookupError
+
+        checker = _make_checker()
+        asked = []
+
+        def fake_list(region, instance_type, *, instance_count, duration_hours, **kwargs):
+            asked.append(duration_hours)
+            if duration_hours == 48:
+                raise CapacityBlockLookupError(
+                    region, duration_hours, "RequestLimitExceeded", "Request limit exceeded."
+                )
+            return []
+
+        with patch.object(checker, "list_capacity_block_offerings", side_effect=fake_list):
+            report = checker.find_capacity_blocks(
+                "p5.48xlarge", regions=["us-east-1"], min_duration_hours=24, max_duration_hours=72
+            )
+
+        assert asked == [24, 48, 72]
+        assert [p["duration_hours"] for p in report["rejected_probes"]] == [48]
+        assert report["skipped_probes"] == []
+
+    def test_regions_run_at_once_and_a_regions_durations_one_at_a_time(self):
+        import threading
+        import time
+
+        checker = _make_checker()
+        regions = ["us-east-1", "us-west-2", "eu-west-1"]
+        barrier = threading.Barrier(len(regions), timeout=10)
+        lock = threading.Lock()
+        active: dict[str, int] = {}
+        peak: dict[str, int] = {}
+        first: set[str] = set()
+
+        def fake_list(region, instance_type, *, instance_count, duration_hours, **kwargs):
+            with lock:
+                active[region] = active.get(region, 0) + 1
+                peak[region] = max(peak.get(region, 0), active[region])
+                wait = region not in first
+                first.add(region)
+            try:
+                # Each Region's first call waits for the others' first calls,
+                # which only happens when the Regions overlap.
+                if wait:
+                    barrier.wait()
+                time.sleep(0.005)
+                return []
+            finally:
+                with lock:
+                    active[region] -= 1
+
+        with patch.object(checker, "list_capacity_block_offerings", side_effect=fake_list):
+            checker.find_capacity_blocks(
+                "p5.48xlarge", regions=regions, min_duration_days=1, max_duration_days=4
+            )
+
+        assert not barrier.broken
+        assert peak == dict.fromkeys(regions, 1)
 
     def test_a_failed_probe_is_reported_not_read_as_no_offerings(self, caplog):
         # A failed lookup (a denied permission, throttling past the retry
@@ -1586,6 +1702,34 @@ class TestFindBlocksCLI:
         # The accepted probes' offerings still render.
         assert "cbo-1" not in result.output  # ids are not a table column
         assert "us-east-1a" in result.output
+
+    @patch("cli.commands.capacity_cmd.get_capacity_checker")
+    @patch("cli.commands.capacity_cmd.get_output_formatter")
+    def test_find_blocks_table_names_the_durations_not_asked(self, mock_fmt_fn, mock_checker_fn):
+        from cli.main import cli
+
+        mock_fmt_fn.return_value = MagicMock()
+        rejected = [
+            {
+                "region": "us-east-1",
+                "duration_hours": 8 * 24,
+                "error_code": "InvalidParameterValue",
+                "error": "The duration is not valid.",
+            }
+        ]
+        skipped = [{"region": "us-east-1", "duration_hours": d * 24} for d in (9, 10, 14)]
+        skipped.append({"region": "us-west-2", "duration_hours": 21 * 24})
+        mock_checker_fn.return_value.find_capacity_blocks.return_value = self._report(
+            rejected_probes=rejected, skipped_probes=skipped
+        )
+        result = CliRunner().invoke(
+            cli, ["capacity", "find-blocks", "-i", "p6-b200", "-r", "us-east-1"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "ℹ  4 longer duration probe(s) not asked after that refusal:" in result.output
+        assert "us-east-1: 9-14d" in result.output
+        assert "us-west-2: 21d" in result.output
 
     @patch("cli.commands.capacity_cmd.get_capacity_checker")
     @patch("cli.commands.capacity_cmd.get_output_formatter")
