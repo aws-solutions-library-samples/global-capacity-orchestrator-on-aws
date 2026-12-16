@@ -15,9 +15,10 @@
 #
 # Notes:
 #   - Supported instance types: p4d.24xlarge (4x EFA), p5.48xlarge (32x EFA),
-#     p6 (B200/B300), trn1.32xlarge, trn2.48xlarge.
-#   - EFA bandwidth: P4d 400 Gbps, P5/P5e/P5en/Trn2 3,200 Gbps,
-#     P6-B200 3.2 Tbps, P6e-GB200 28.8 Tbps.
+#     p6 (B200/B300), p7-rubin.48xlarge (18x EFA), trn1.32xlarge,
+#     trn2.48xlarge, trn3.48xlarge.
+#   - EFA bandwidth: P4d 400 Gbps, P5/P5e/P5en/Trn2/Trn3 3,200 Gbps,
+#     P6-B200 3.2 Tbps, P6-B300/P7-Rubin 6.4 Tbps, P6e-GB200 28.8 Tbps.
 #   - EKS Auto Mode uses EKS-optimized AMIs with host-level EFA components
 #     already present.
 #   - This example intentionally exercises the platform's resource-governance

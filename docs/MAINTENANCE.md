@@ -90,7 +90,7 @@ expected, not a mistake; do not remove one for that reason alone (see
 | Capacity-history observation | `cdk.json` → `historical.watch_instance_types`; fallback in `gco/config/config_loader.py` | Both copies must exactly equal the catalog's `instance_types` list |
 | Spot Placement Score pools | `scripts/accelerator_catalog.py` → `INSTANCE_POOLS` and `UNPOOLED_INSTANCE_TYPES` | Every pool has three-plus interchangeable watched members; every watched type is either pooled or explicitly declared unpooled with a rationale |
 | Karpenter scheduling | `lambda/kubectl-applier-simple/manifests/40-*.yaml` through `46-*.yaml` | Explicit `eks.amazonaws.com/instance-family` policy per workload class |
-| Reservation NodePool taints | `cli/nodepools.py` (`describe_instance_type`) | No list to maintain: `gco nodepools create-odcr` / `create-capacity-block` read each instance type's accelerator class from EC2 `DescribeInstanceTypes` (`GpuInfo` manufacturer, `NeuronInfo`) and, when that lookup fails, from the catalog's `families`, which ships inside the wheel. `tests/test_nodepools.py` checks that every shipped NodePool family resolves to its pool's taint |
+| Reservation NodePool taints | `cli/nodepools.py` (`describe_instance_type`) | No list to maintain: `gco nodepools create-odcr` / `create-capacity-block` read each instance type's accelerator class from EC2 `DescribeInstanceTypes` (`GpuInfo` manufacturer, `NeuronInfo`) and, when that lookup fails, from the catalog's `families`, which ships inside the wheel. A `GpuInfo` entry made by AWS (`Annapurna`, as trn3 reports its Trainium3 devices) is a Neuron device (`gco/ec2_accelerators.py`). Without `--instance-type` the commands pin the reservation's own type. `tests/test_nodepools.py` checks that every shipped NodePool family resolves to its pool's taint |
 | Rich CLI hardware/pricing metadata | `cli/capacity/models.py` and the curated defaults in `cli/capacity/advisor.py` | Add only when the CLI needs local vCPU, memory, accelerator, or advisor metadata |
 | Pinned examples and prose | `examples/*.yaml`, `gco/stacks/regional_stack.py`, `gco/stacks/regional/eks.py`, `README.md`, `docs/CUSTOMIZATION.md` | Keep selectors and human guidance aligned with reviewed scheduling support |
 
@@ -99,7 +99,8 @@ catalog maintenance does not require per-type CPU edits.
 
 > **Instance-family gotcha:** EKS Auto Mode labels a node with the exact family
 > segment AWS uses in its catalog. `p5`, `p5e`, and `p5en` are separate families;
-> `p6-b200`, `p6-b300`, and `p6e-gb200` are separate as well. Catalog presence
+> `p6-b200`, `p6-b300`, and `p6e-gb200` are separate as well, and so are
+> `p7-rubin`, `p7-verarubin`, and `p7n-verarubin`. Catalog presence
 > never makes a family schedulable automatically. For example, `p3dn.24xlarge`
 > remains observable while the deprecated `p3dn` family is prohibited from new
 > NodePools.
@@ -161,7 +162,12 @@ drift, and `2` means the online check itself failed.
 2. For a new family, add explicit `accelerator`, `architectures`, `track`,
    `generation`, and `lifecycle` metadata first. Add `manifest_allowed`,
    `reason`, and `replacements` when the default active/allowed policy is not
-   correct.
+   correct. A family EC2 does not return to the scanning account, such as the
+   UltraServer-only `p6e-gb200`, `p7-verarubin`, and `p7n-verarubin`, gets
+   `lifecycle: announced` and `manifest_allowed: false`: the catalog still
+   knows its accelerator class for reservation NodePools, and the validator
+   keeps it out of the shipped on-demand/Spot pools. Take its architecture
+   from the EC2 instance-type documentation (both Grace and Vera are arm64).
 3. Decide which NodePools, if any, should schedule the family. Check CPU
    architecture, accelerator class, [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html)/RDMA requirements, memory and FP8
    capability, workload fit, and regional support. Deprecated and end-of-life

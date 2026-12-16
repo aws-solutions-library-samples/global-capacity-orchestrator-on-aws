@@ -1,4 +1,4 @@
-# EFA NodePool — high-performance distributed training (p4d/p4de, p5/p5e/p5en, p6-b200/p6-b300/p6e-gb200)
+# EFA NodePool — high-performance distributed training (p4d/p4de, p5/p5e/p5en, p6-b200/p6-b300, p7-rubin)
 # EFA (Elastic Fabric Adapter) enables low-latency, high-bandwidth inter-node
 # communication for large-scale distributed training jobs.
 # Uses WhenEmpty consolidation to avoid interrupting long-running training runs.
@@ -10,11 +10,16 @@
 #   p5.48xlarge      -> family "p5"
 #   p5e.48xlarge     -> family "p5e"
 #   p5en.48xlarge    -> family "p5en"
-#   p6-b200.48xlarge -> family "p6-b200"
-#   p6-b300.48xlarge -> family "p6-b300"
-#   p6e-gb200.*      -> family "p6e-gb200"
+#   p6-b200.48xlarge  -> family "p6-b200"
+#   p6-b300.48xlarge  -> family "p6-b300"
+#   p7-rubin.48xlarge -> family "p7-rubin"
 # A bare "p5" or "p6" entry only matches the single base family, so all
 # generations need to be enumerated explicitly here.
+#
+# The Grace and Vera UltraServer families (p6e-gb200, p7-verarubin,
+# p7n-verarubin) are arm64 and sold only as UltraServer Capacity Blocks, so
+# this amd64 on-demand/Spot pool could never launch them; they run through a
+# reservation NodePool from `gco nodepools create-capacity-block`.
 apiVersion: karpenter.sh/v1
 kind: NodePool
 metadata:
@@ -35,7 +40,7 @@ spec:
       requirements:
         - key: "eks.amazonaws.com/instance-family"
           operator: In
-          values: ["p4d", "p4de", "p5", "p5e", "p5en", "p6-b200", "p6-b300", "p6e-gb200"]
+          values: ["p4d", "p4de", "p5", "p5e", "p5en", "p6-b200", "p6-b300", "p7-rubin"]
         - key: "kubernetes.io/arch"
           operator: In
           values: ["amd64"]

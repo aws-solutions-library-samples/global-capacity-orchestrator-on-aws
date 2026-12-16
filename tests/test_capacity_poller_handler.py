@@ -1,30 +1,36 @@
 """Capacity-poller Lambda contracts: pooled/retried Spot Placement Scores,
-spot-price and short/long Capacity Block summaries (every page read through
-botocore's real paginators against a stubbed client, a failure on a later page
-omitting the metric), authoritative/unknown Region enablement, omission of
-failed metrics, no write when every signal fails, and preservation of
-successful empty Capacity Block responses as real zeros.
+spot-price and short/long Capacity Block probes, Capacity Block calls paced
+under EC2's rate with refusals recorded and asked again after a day,
+authoritative/unknown Region enablement, omission of failed metrics, no write
+when every signal fails, and successful empty Capacity Block responses kept as
+real zeros.
 
 Tests for lambda/capacity-poller/handler.py -- Historical Capacity Surface
 poller. Drives the env parsing, the pooled/batched/multi-capacity SPS collector
 with its bounded completeness retry and throttle visibility, the
-region-enablement pre-check, and lambda_handler (write path, env guard,
-isolation, and Regions probed in parallel on a bounded pool, each through its
-own EC2 client and table resource).
+region-enablement pre-check, both probes reading every page through botocore's
+real paginators against a stubbed client, the Capacity Block pacer, refusal
+record and per-Region pass, and lambda_handler (write path, env guard,
+isolation, and every Region probed at once through its own EC2 client, a
+bounded number of spot price probes and one Capacity Block call at a time,
+with one writer).
 """
 
 import json
 import logging
 import re
 import threading
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from botocore.stub import ANY, Stubber
 
+from tests._aws import client_error
 from tests._lambda_imports import load_lambda_module
 
 # A three-member pool (the documented SPS minimum) containing the default
@@ -470,9 +476,9 @@ class TestRealPaginators:
             {**params, "NextToken": "page-2"},
         )
 
-        assert handler._capacity_block_summary(client, "p5.48xlarge") == (3, 7)
+        assert handler._capacity_block_offerings(client, "p5.48xlarge", 24) == (3, 7)
 
-    def test_a_failure_on_a_later_page_is_absent_not_partial(self, handler, stubbed_ec2):
+    def test_a_failure_on_a_later_page_raises_rather_than_counting_part(self, handler, stubbed_ec2):
         client, stubber = stubbed_ec2
         params = {"InstanceType": "p5.48xlarge", "InstanceCount": 1, "CapacityDurationHours": 24}
         stubber.add_response(
@@ -486,7 +492,9 @@ class TestRealPaginators:
             expected_params={**params, "NextToken": "page-2"},
         )
 
-        assert handler._capacity_block_summary(client, "p5.48xlarge") == (None, None)
+        with pytest.raises(ClientError) as raised:
+            handler._capacity_block_offerings(client, "p5.48xlarge", 24)
+        assert handler._error_code(raised.value) == "RequestLimitExceeded"
 
 
 class TestDynamoConversions:
@@ -539,29 +547,475 @@ class TestErrorCode:
         assert handler._error_code(exc) is None
 
 
-class TestCapacityBlockSummary:
+class TestCapacityBlockOfferings:
     def test_offering_and_instance_counts(self, handler):
-        ec2 = _fake_ec2()
-        offerings, total = handler._capacity_block_summary(ec2, "g5.xlarge")
-        assert offerings == 2
-        assert total == 5
+        assert handler._capacity_block_offerings(_fake_ec2(), "g5.xlarge", 24) == (2, 5)
 
-    def test_duration_param_passed_to_api(self, handler):
+    def test_one_instance_at_the_given_duration_is_asked(self, handler):
         ec2 = _fake_ec2()
-        handler._capacity_block_summary(ec2, "p5.48xlarge", 1512)
-        kwargs = ec2.describe_capacity_block_offerings.call_args.kwargs
-        assert kwargs["CapacityDurationHours"] == 1512
+        handler._capacity_block_offerings(ec2, "p5.48xlarge", 168)
+        assert ec2.describe_capacity_block_offerings.call_args.kwargs == {
+            "InstanceType": "p5.48xlarge",
+            "InstanceCount": 1,
+            "CapacityDurationHours": 168,
+        }
 
-    def test_default_duration_is_short(self, handler):
-        ec2 = _fake_ec2()
-        handler._capacity_block_summary(ec2, "p5.48xlarge")
-        kwargs = ec2.describe_capacity_block_offerings.call_args.kwargs
-        assert kwargs["CapacityDurationHours"] == handler.DEFAULT_BLOCK_DURATION_HOURS == 24
+    def test_the_default_tiers_are_a_day_and_a_week(self, handler):
+        # The API refused every duration of two weeks or more tried in
+        # December 2026, the earlier 63-day default included.
+        assert handler.DEFAULT_BLOCK_DURATION_HOURS == 24
+        assert handler.DEFAULT_LONG_BLOCK_DURATION_HOURS == 168
 
-    def test_probe_failure_is_absent_not_zero(self, handler):
+    def test_a_probe_failure_raises_for_the_pass_to_classify(self, handler):
         ec2 = _fake_ec2()
         ec2.describe_capacity_block_offerings.side_effect = RuntimeError("unavailable")
-        assert handler._capacity_block_summary(ec2, "g5.xlarge") == (None, None)
+        with pytest.raises(RuntimeError, match="unavailable"):
+            handler._capacity_block_offerings(ec2, "g5.xlarge", 24)
+
+
+# ---------------------------------------------------------------------------
+# Capacity Block pacing and refusals
+# ---------------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+UNSUPPORTED = (
+    "The instance type '{}' is not supported for Capacity Blocks in 'us-east-1'. "
+    "Specify a compatible instance type and try again."
+)
+BAD_DURATION = "The duration is not valid. Specify a new duration and try again."
+NOT_OFFERED = "The action DescribeCapacityBlockOfferings is not valid for this web service."
+
+
+def _client_error(code, message):
+    return client_error(code, message=message, operation="DescribeCapacityBlockOfferings")
+
+
+def _answering_ec2(answers):
+    """An EC2 fake whose Capacity Block search answers each (type, hours) from ``answers``.
+
+    An exception in ``answers`` is raised; a pair not listed has no offerings.
+    """
+    ec2 = _fake_ec2()
+
+    def offerings(**kwargs):
+        answer = answers.get(
+            (kwargs["InstanceType"], kwargs["CapacityDurationHours"]),
+            {"CapacityBlockOfferings": []},
+        )
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    ec2.describe_capacity_block_offerings.side_effect = offerings
+    return ec2
+
+
+def _asked(ec2):
+    return [
+        (call.kwargs["InstanceType"], call.kwargs["CapacityDurationHours"])
+        for call in ec2.describe_capacity_block_offerings.call_args_list
+    ]
+
+
+class _OpenPacer:
+    """A pacer that never waits; ``limit`` caps the tokens it hands out."""
+
+    def __init__(self, limit=None):
+        self.limit = limit
+        self.acquired = 0
+        self.drained = 0
+
+    def acquire(self):
+        if self.limit is not None and self.acquired >= self.limit:
+            return False
+        self.acquired += 1
+        return True
+
+    def drain(self):
+        self.drained += 1
+
+
+class _Clock:
+    """A fake monotonic clock; ``sleep`` records the wait and moves the clock on."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.sleeps = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class _Context:
+    """A Lambda context stand-in reporting a fixed remaining time."""
+
+    def __init__(self, remaining_ms):
+        self.remaining_ms = remaining_ms
+
+    def get_remaining_time_in_millis(self):
+        return self.remaining_ms
+
+
+class TestPacer:
+    """The pacer copies EC2's bucket: a burst, then one call per refilled token."""
+
+    # A refill rate a binary float holds exactly, so the clock arithmetic is exact.
+    REFILL = 0.25
+
+    def _pacer(self, handler, clock, deadline=float("inf")):
+        return handler._Pacer(
+            deadline, burst=10, refill_per_second=self.REFILL, clock=clock, sleep=clock.sleep
+        )
+
+    def test_the_rate_is_ec2s_for_the_api(self, handler):
+        assert (handler.CAPACITY_BLOCK_BURST, handler.CAPACITY_BLOCK_REFILL_PER_SECOND) == (
+            10,
+            0.15,
+        )
+
+    def test_the_burst_goes_at_once_then_one_call_per_refill(self, handler):
+        clock = _Clock()
+        pacer = self._pacer(handler, clock)
+        assert all(pacer.acquire() for _ in range(10))
+        assert clock.sleeps == []
+        assert pacer.acquire()
+        assert pacer.acquire()
+        assert clock.sleeps == [4.0, 4.0]
+
+    def test_tokens_refill_with_time_up_to_the_burst(self, handler):
+        clock = _Clock()
+        pacer = self._pacer(handler, clock)
+        assert all(pacer.acquire() for _ in range(10))
+        clock.now += 8.0
+        assert pacer.acquire()
+        assert pacer.acquire()
+        assert clock.sleeps == []
+        # An idle hour refills the bucket to its burst and no further.
+        clock.now += 3600
+        assert all(pacer.acquire() for _ in range(10))
+        assert clock.sleeps == []
+        assert pacer.acquire()
+        assert clock.sleeps == [4.0]
+
+    def test_a_token_due_after_the_deadline_is_refused_without_sleeping(self, handler):
+        clock = _Clock()
+        pacer = self._pacer(handler, clock, deadline=clock.now + 3.0)
+        assert all(pacer.acquire() for _ in range(10))
+        assert pacer.acquire() is False
+        assert clock.sleeps == []
+
+    def test_nothing_is_handed_out_past_the_deadline(self, handler):
+        clock = _Clock()
+        assert self._pacer(handler, clock, deadline=clock.now - 1).acquire() is False
+
+    def test_a_drained_bucket_waits_for_the_next_refill(self, handler):
+        clock = _Clock()
+        pacer = self._pacer(handler, clock)
+        assert pacer.acquire()
+        pacer.drain()
+        assert pacer.acquire()
+        assert clock.sleeps == [4.0]
+
+
+class TestCapacityBlockDeadline:
+    @pytest.mark.parametrize(
+        ("context", "budget"),
+        [
+            (None, 14 * 60 - 60),
+            (_Context(600_000), 540),
+            # Less time left than the margin: the passes stop at once.
+            (_Context(30_000), 0),
+            # Not a number (a bare mock, a bool): assume the full run.
+            (_Context("soon"), 14 * 60 - 60),
+            (_Context(True), 14 * 60 - 60),
+            (MagicMock(), 14 * 60 - 60),
+        ],
+    )
+    def test_the_passes_stop_a_margin_before_the_timeout(self, handler, context, budget):
+        before = time.monotonic()
+        deadline = handler._capacity_block_deadline(context)
+        after = time.monotonic()
+        assert before + budget <= deadline <= after + budget
+
+
+class TestRecentlyRefused:
+    @pytest.mark.parametrize(
+        ("refused_at", "recent"),
+        [
+            (None, False),
+            (NOW.isoformat(), True),
+            ((NOW - timedelta(hours=23)).isoformat(), True),
+            ((NOW - timedelta(days=1)).isoformat(), False),
+            ((NOW - timedelta(days=3)).isoformat(), False),
+            # A refusal time in the future, unparseable, or without a zone
+            # (which cannot be compared) is asked again.
+            ((NOW + timedelta(hours=1)).isoformat(), False),
+            ("not a time", False),
+            ("2026-12-16T11:00:00", False),
+        ],
+    )
+    def test_only_a_refusal_younger_than_a_day_is_recent(self, handler, refused_at, recent):
+        refused = {} if refused_at is None else {"p5.48xlarge#24": refused_at}
+        assert handler._recently_refused(refused, "p5.48xlarge#24", NOW) is recent
+
+
+class TestRefusalRecord:
+    KEY = {"pk": "_capacity-block-refusals#us-east-1", "sk": "capacity-block-refusals"}
+
+    def test_a_saved_record_loads_back(self, handler):
+        table = MagicMock()
+        handler._save_refusals(table, "us-east-1", {"g5.xlarge#24": NOW.isoformat()}, NOW, 90)
+        item = table.put_item.call_args.kwargs["Item"]
+        assert item == {
+            **self.KEY,
+            "refused": {"g5.xlarge#24": NOW.isoformat()},
+            "updated_at": NOW.isoformat(),
+            "ttl": int((NOW + timedelta(days=90)).timestamp()),
+        }
+        # No instance_type attribute, so the by-timestamp index leaves it out.
+        assert "instance_type" not in item
+
+        table.get_item.return_value = {"Item": item}
+        assert handler._load_refusals(table, "us-east-1") == {"g5.xlarge#24": NOW.isoformat()}
+        assert table.get_item.call_args.kwargs == {"Key": self.KEY}
+
+    @pytest.mark.parametrize(
+        "response",
+        [{}, {"Item": {}}, {"Item": {"refused": "g5.xlarge#24"}}, {"Item": "x"}, "x"],
+    )
+    def test_a_missing_or_malformed_record_reads_as_no_refusals(self, handler, response):
+        table = MagicMock()
+        table.get_item.return_value = response
+        assert handler._load_refusals(table, "us-east-1") == {}
+
+    def test_a_refusal_time_that_is_not_a_string_is_dropped(self, handler):
+        table = MagicMock()
+        table.get_item.return_value = {
+            "Item": {"refused": {"a.xlarge#24": NOW.isoformat(), "b.xlarge#24": 7}}
+        }
+        assert handler._load_refusals(table, "us-east-1") == {"a.xlarge#24": NOW.isoformat()}
+
+    def test_a_read_failure_reads_as_no_refusals_and_warns(self, handler, caplog):
+        table = MagicMock()
+        table.get_item.side_effect = RuntimeError("table unreachable")
+        with caplog.at_level(logging.WARNING):
+            assert handler._load_refusals(table, "us-east-1") == {}
+        assert "table unreachable" in caplog.text
+
+
+class TestCapacityBlockPass:
+    DURATIONS = (24, 168)
+
+    def _run(self, handler, ec2, types, refused=None, pacer=None):
+        return handler._capacity_block_pass(
+            ec2,
+            "us-east-1",
+            list(types),
+            self.DURATIONS,
+            dict(refused or {}),
+            NOW,
+            pacer or _OpenPacer(),
+        )
+
+    def test_every_pair_is_asked_in_watch_order(self, handler):
+        ec2 = _answering_ec2(
+            {("p5.48xlarge", 24): {"CapacityBlockOfferings": [{"InstanceCount": 4}]}}
+        )
+        results, refused, counters = self._run(handler, ec2, ("p5.48xlarge", "p5en.48xlarge"))
+
+        assert _asked(ec2) == [
+            ("p5.48xlarge", 24),
+            ("p5.48xlarge", 168),
+            ("p5en.48xlarge", 24),
+            ("p5en.48xlarge", 168),
+        ]
+        assert results == {
+            ("p5.48xlarge", 24): (1, 4),
+            ("p5.48xlarge", 168): (0, 0),
+            ("p5en.48xlarge", 24): (0, 0),
+            ("p5en.48xlarge", 168): (0, 0),
+        }
+        assert refused == {}
+        assert counters == {
+            "calls": 4,
+            "refused": 0,
+            "skipped_refused": 0,
+            "throttled": 0,
+            "deferred": 0,
+            "failed": 0,
+        }
+
+    def test_a_type_the_region_does_not_offer_is_refused_at_every_duration(self, handler):
+        ec2 = _answering_ec2(
+            {
+                ("g5.xlarge", 24): _client_error(
+                    "InvalidParameterValue", UNSUPPORTED.format("g5.xlarge")
+                )
+            }
+        )
+        results, refused, counters = self._run(handler, ec2, ("g5.xlarge", "p5.48xlarge"))
+
+        # One call refuses the type; its long tier is not asked.
+        assert _asked(ec2) == [("g5.xlarge", 24), ("p5.48xlarge", 24), ("p5.48xlarge", 168)]
+        assert refused == {"g5.xlarge#24": NOW.isoformat(), "g5.xlarge#168": NOW.isoformat()}
+        assert set(results) == {("p5.48xlarge", 24), ("p5.48xlarge", 168)}
+        assert (counters["calls"], counters["refused"], counters["skipped_refused"]) == (3, 1, 1)
+
+    def test_a_refused_duration_is_refused_for_its_pair_alone(self, handler):
+        ec2 = _answering_ec2(
+            {("p5.48xlarge", 168): _client_error("InvalidParameterValue", BAD_DURATION)}
+        )
+        results, refused, counters = self._run(handler, ec2, ("p5.48xlarge",))
+
+        assert refused == {"p5.48xlarge#168": NOW.isoformat()}
+        assert set(results) == {("p5.48xlarge", 24)}
+        assert (counters["calls"], counters["refused"]) == (2, 1)
+
+    def test_a_region_without_capacity_blocks_is_refused_after_one_call(self, handler):
+        ec2 = _answering_ec2({("g5.xlarge", 24): _client_error("InvalidAction", NOT_OFFERED)})
+        results, refused, counters = self._run(handler, ec2, ("g5.xlarge", "p5.48xlarge"))
+
+        assert _asked(ec2) == [("g5.xlarge", 24)]
+        assert (results, refused) == ({}, {"*": NOW.isoformat()})
+        assert counters == {
+            "calls": 1,
+            "refused": 1,
+            "skipped_refused": 3,
+            "throttled": 0,
+            "deferred": 0,
+            "failed": 0,
+        }
+
+    def test_a_recent_refusal_is_skipped_and_kept(self, handler):
+        earlier = (NOW - timedelta(hours=6)).isoformat()
+        recorded = {"g5.xlarge#24": earlier, "g5.xlarge#168": earlier}
+        ec2 = _answering_ec2({})
+        results, refused, counters = self._run(handler, ec2, ("g5.xlarge",), refused=recorded)
+
+        ec2.describe_capacity_block_offerings.assert_not_called()
+        assert (results, refused) == ({}, recorded)
+        assert counters["skipped_refused"] == 2
+
+    def test_a_recent_region_refusal_skips_every_pair(self, handler):
+        recorded = {"*": (NOW - timedelta(hours=6)).isoformat()}
+        ec2 = _answering_ec2({})
+        _results, refused, counters = self._run(
+            handler, ec2, ("g5.xlarge", "p5.48xlarge"), refused=recorded
+        )
+
+        ec2.describe_capacity_block_offerings.assert_not_called()
+        assert refused == recorded
+        assert counters["skipped_refused"] == 4
+
+    def test_a_day_old_refusal_is_asked_again_after_the_other_pairs(self, handler):
+        day_old = (NOW - timedelta(days=1)).isoformat()
+        ec2 = _answering_ec2(
+            {("g5.xlarge", 168): _client_error("InvalidParameterValue", BAD_DURATION)}
+        )
+        results, refused, _counters = self._run(
+            handler,
+            ec2,
+            ("g5.xlarge", "p5.48xlarge"),
+            refused={"g5.xlarge#24": day_old, "g5.xlarge#168": day_old},
+        )
+
+        # Pairs with no refusal on record go first, then the rechecks.
+        assert _asked(ec2) == [
+            ("p5.48xlarge", 24),
+            ("p5.48xlarge", 168),
+            ("g5.xlarge", 24),
+            ("g5.xlarge", 168),
+        ]
+        # The pair that answered is cleared; the one refused again is restamped.
+        assert refused == {"g5.xlarge#168": NOW.isoformat()}
+        assert ("g5.xlarge", 24) in results
+
+    def test_an_answer_clears_a_day_old_region_refusal(self, handler):
+        ec2 = _answering_ec2({})
+        _results, refused, counters = self._run(
+            handler, ec2, ("p5.48xlarge",), refused={"*": (NOW - timedelta(days=2)).isoformat()}
+        )
+        assert refused == {}
+        assert counters["calls"] == 2
+
+    def test_a_throttled_pair_is_asked_once_more_after_the_others(self, handler):
+        throttles = [_client_error("RequestLimitExceeded", "Request limit exceeded.")]
+
+        def offerings(**kwargs):
+            pair = (kwargs["InstanceType"], kwargs["CapacityDurationHours"])
+            if pair == ("p5.48xlarge", 24) and throttles:
+                raise throttles.pop()
+            return {"CapacityBlockOfferings": []}
+
+        ec2 = _fake_ec2()
+        ec2.describe_capacity_block_offerings.side_effect = offerings
+        pacer = _OpenPacer()
+        results, refused, counters = self._run(
+            handler, ec2, ("p5.48xlarge", "p5en.48xlarge"), pacer=pacer
+        )
+
+        assert _asked(ec2) == [
+            ("p5.48xlarge", 24),
+            ("p5.48xlarge", 168),
+            ("p5en.48xlarge", 24),
+            ("p5en.48xlarge", 168),
+            ("p5.48xlarge", 24),
+        ]
+        assert len(results) == 4
+        assert refused == {}
+        # The throttle told the pacer EC2's bucket is empty.
+        assert pacer.drained == 1
+        assert (counters["calls"], counters["throttled"], counters["failed"]) == (5, 1, 0)
+
+    def test_a_second_throttle_or_another_failure_is_not_recorded(self, handler, caplog):
+        ec2 = _answering_ec2(
+            {
+                ("p5.48xlarge", 24): _client_error(
+                    "RequestLimitExceeded", "Request limit exceeded."
+                ),
+                ("p5.48xlarge", 168): RuntimeError("connection reset"),
+            }
+        )
+        with caplog.at_level(logging.WARNING):
+            results, refused, counters = self._run(handler, ec2, ("p5.48xlarge",))
+
+        assert (results, refused) == ({}, {})
+        assert (counters["calls"], counters["throttled"], counters["failed"]) == (3, 2, 2)
+        assert counters["refused"] == 0
+        assert "p5.48xlarge in us-east-1 (24h)" in caplog.text
+        assert "RequestLimitExceeded" in caplog.text
+        assert "connection reset" in caplog.text
+
+    def test_pairs_the_pacer_has_no_time_for_are_deferred(self, handler):
+        ec2 = _answering_ec2({})
+        results, _refused, counters = self._run(
+            handler, ec2, ("p5.48xlarge", "p5en.48xlarge"), pacer=_OpenPacer(limit=3)
+        )
+        assert len(_asked(ec2)) == len(results) == 3
+        assert (counters["calls"], counters["deferred"]) == (3, 1)
+
+    def test_refusals_of_pairs_no_longer_polled_are_dropped(self, handler):
+        earlier = (NOW - timedelta(hours=1)).isoformat()
+        recorded = {"g5.xlarge#24": earlier, "g5.xlarge#1512": earlier, "trn1.2xlarge#24": earlier}
+        _results, refused, _counters = self._run(
+            handler, _answering_ec2({}), ("g5.xlarge",), refused=recorded
+        )
+        assert refused == {"g5.xlarge#24": earlier}
+
+    def test_the_recorded_refusals_are_left_untouched(self, handler):
+        # The handler compares the pass's refusals with the recorded ones to
+        # decide whether to write, so the pass must return a new dict.
+        recorded = {"g5.xlarge#24": (NOW - timedelta(days=2)).isoformat()}
+        snapshot = dict(recorded)
+        _results, refused, _counters = handler._capacity_block_pass(
+            _answering_ec2({}), "us-east-1", ["g5.xlarge"], (24,), recorded, NOW, _OpenPacer()
+        )
+        assert refused == {}
+        assert recorded == snapshot
 
 
 class TestLambdaHandler:
@@ -585,7 +1039,7 @@ class TestLambdaHandler:
         assert item["az_count"] == 2
         assert item["capacity_blocks_available"] == 2
         assert item["capacity_blocks_total"] == 5
-        # Long-duration tier is on by default (63 days) and probed separately.
+        # Long-duration tier is on by default (7 days) and probed separately.
         assert item["capacity_blocks_long_available"] == 2
         assert item["capacity_blocks_long_total"] == 5
         assert ec2.describe_capacity_block_offerings.call_count == 2
@@ -928,70 +1382,191 @@ class TestLambdaHandler:
         assert result["written"] == 0
 
 
+class TestCapacityBlocksInTheHandler:
+    """The handler reads each Region's refusals, paces its pass, and records what changed."""
+
+    def _run(self, handler, monkeypatch, ec2, table, context=None):
+        _set_env(monkeypatch)
+        with patch.object(handler, "boto3", _fake_boto3(table, ec2)):
+            return handler.lambda_handler({}, context)
+
+    def test_a_new_refusal_is_recorded_beside_the_snapshot(self, handler, monkeypatch):
+        table = MagicMock()
+        table.get_item.return_value = {}
+        ec2 = _fake_ec2()
+        ec2.describe_capacity_block_offerings.side_effect = _client_error(
+            "InvalidParameterValue", UNSUPPORTED.format("g5.xlarge")
+        )
+        result = self._run(handler, monkeypatch, ec2, table)
+
+        record, snapshot = (call.kwargs["Item"] for call in table.put_item.call_args_list)
+        assert record["pk"] == "_capacity-block-refusals#us-east-1"
+        assert set(record["refused"]) == {"g5.xlarge#24", "g5.xlarge#168"}
+        assert snapshot["pk"] == "g5.xlarge#us-east-1"
+        assert not [field for field in snapshot if field.startswith("capacity_blocks_")]
+        # The record is not a snapshot.
+        assert (result["written"], result["errors"]) == (1, 0)
+        assert result["capacity_blocks"] == {
+            "calls": 1,
+            "refused": 1,
+            "skipped_refused": 1,
+            "throttled": 0,
+            "deferred": 0,
+            "failed": 0,
+            "durations_hours": [24, 168],
+            "regions_not_offered": [],
+        }
+
+    def test_a_recorded_refusal_saves_its_calls_and_is_not_rewritten(self, handler, monkeypatch):
+        earlier = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+        table = MagicMock()
+        table.get_item.return_value = {
+            "Item": {"refused": {"g5.xlarge#24": earlier, "g5.xlarge#168": earlier}}
+        }
+        ec2 = _fake_ec2()
+        result = self._run(handler, monkeypatch, ec2, table)
+
+        ec2.describe_capacity_block_offerings.assert_not_called()
+        # Only the snapshot is written; the unchanged record is left alone.
+        (call,) = table.put_item.call_args_list
+        assert call.kwargs["Item"]["pk"] == "g5.xlarge#us-east-1"
+        assert result["capacity_blocks"]["skipped_refused"] == 2
+
+    def test_a_region_without_capacity_blocks_is_reported(self, handler, monkeypatch):
+        table = MagicMock()
+        ec2 = _fake_ec2()
+        ec2.describe_capacity_block_offerings.side_effect = _client_error(
+            "InvalidAction", NOT_OFFERED
+        )
+        result = self._run(handler, monkeypatch, ec2, table)
+
+        assert result["capacity_blocks"]["regions_not_offered"] == ["us-east-1"]
+        assert ec2.describe_capacity_block_offerings.call_count == 1
+        assert result["written"] == 1
+
+    def test_a_failed_record_write_is_logged_and_the_snapshots_still_land(
+        self, handler, monkeypatch, caplog
+    ):
+        def put_item(Item):
+            if Item["pk"].startswith("_"):
+                raise RuntimeError("record write refused")
+
+        table = MagicMock()
+        table.put_item.side_effect = put_item
+        ec2 = _fake_ec2()
+        ec2.describe_capacity_block_offerings.side_effect = _client_error(
+            "InvalidParameterValue", BAD_DURATION
+        )
+        with caplog.at_level(logging.WARNING):
+            result = self._run(handler, monkeypatch, ec2, table)
+
+        assert (result["written"], result["errors"]) == (1, 0)
+        assert "could not record the Capacity Block refusals for us-east-1" in caplog.text
+
+    def test_a_crashed_pass_leaves_only_the_capacity_block_fields_absent(
+        self, handler, monkeypatch, caplog
+    ):
+        def crash(*_args):
+            raise RuntimeError("pass crashed")
+
+        monkeypatch.setattr(handler, "_capacity_block_pass", crash)
+        table = MagicMock()
+        with caplog.at_level(logging.ERROR):
+            result = self._run(handler, monkeypatch, _fake_ec2(), table)
+
+        assert (result["written"], result["errors"]) == (1, 0)
+        item = table.put_item.call_args.kwargs["Item"]
+        assert item["spot_price"] == Decimal("1.5")
+        assert not [field for field in item if field.startswith("capacity_blocks_")]
+        assert "the Capacity Block pass for us-east-1 failed" in caplog.text
+
+    def test_each_region_is_paced_at_ec2s_rate_within_the_contexts_time(self, handler, monkeypatch):
+        made = []
+        real_pacer = handler._Pacer
+
+        def recording_pacer(deadline, **rate):
+            made.append((deadline, rate))
+            return real_pacer(deadline, **rate)
+
+        monkeypatch.setattr(handler, "_Pacer", recording_pacer)
+        before = time.monotonic()
+        self._run(handler, monkeypatch, _fake_ec2(), MagicMock(), context=_Context(600_000))
+        after = time.monotonic()
+
+        ((deadline, rate),) = made
+        assert rate == {"burst": 10, "refill_per_second": 0.15}
+        assert before + 540 <= deadline <= after + 540
+
+    def test_a_context_with_no_time_left_defers_every_pair(self, handler, monkeypatch):
+        # Less time is left than the margin, and with no burst the first token
+        # is 6.7 s away, after the deadline: nothing is asked, and the pairs
+        # wait for the next run.
+        monkeypatch.setattr(handler, "CAPACITY_BLOCK_BURST", 0)
+        table = MagicMock()
+        ec2 = _fake_ec2()
+        result = self._run(handler, monkeypatch, ec2, table, context=_Context(30_000))
+
+        ec2.describe_capacity_block_offerings.assert_not_called()
+        assert result["capacity_blocks"]["deferred"] == 2
+        assert result["written"] == 1
+
+
 # ---------------------------------------------------------------------------
 # Phase 3 across Regions
 # ---------------------------------------------------------------------------
 
 
 class TestParallelRegions:
-    """Phase 3 probes up to ``REGION_WORKERS`` Regions at once, each on its own client and table."""
+    """Phase 3 probes every Region at once: ``PROBES_PER_REGION`` spot price
+    probes and one Capacity Block call at a time per Region."""
 
     REGIONS = ("us-east-1", "us-west-2", "eu-west-1")
     TYPES = ("g5.xlarge", "g6.xlarge")
 
-    def _env(self, monkeypatch, regions=REGIONS):
+    def _env(self, monkeypatch, regions=REGIONS, types=TYPES):
         _set_env(monkeypatch)
         monkeypatch.setenv("ENABLED_REGIONS", ",".join(regions))
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(self.TYPES))
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(types))
 
     @staticmethod
     def _boto3(regions):
-        """A boto3 whose EC2 client and table resource are new for every Region, as in AWS.
-
-        Returns the fake plus the per-Region clients and the tables in the
-        order the handler created them.
-        """
+        """A boto3 whose EC2 client is new for every Region, as in AWS; one table."""
         default = _fake_ec2()
         default.describe_regions.side_effect = lambda **kwargs: {
             "Regions": [{"RegionName": kwargs["RegionNames"][0], "OptInStatus": "opted-in"}]
         }
         clients = {region: _fake_ec2() for region in regions}
-        tables: list[MagicMock] = []
-
-        def resource(_service):
-            table = MagicMock()
-            tables.append(table)
-            return MagicMock(**{"Table.return_value": table})
-
+        table = MagicMock()
         fake = MagicMock()
         fake.client.side_effect = lambda _service, region_name=None: clients.get(
             region_name, default
         )
-        fake.resource.side_effect = resource
-        return fake, clients, tables
+        fake.resource.return_value.Table.return_value = table
+        return fake, clients, table
 
-    def test_each_region_writes_its_pairs_through_its_own_client_and_table(
+    def test_each_region_is_probed_through_its_own_client_and_written_in_order(
         self, handler, monkeypatch
     ):
         self._env(monkeypatch)
-        fake, clients, tables = self._boto3(self.REGIONS)
+        fake, clients, table = self._boto3(self.REGIONS)
         with patch.object(handler, "boto3", fake):
             result = handler.lambda_handler({}, None)
 
         assert (result["written"], result["errors"]) == (6, 0)
         assert result["regions_polled"] == list(self.REGIONS)
-        assert len(tables) == len(self.REGIONS)
-        for region, table in zip(self.REGIONS, tables, strict=True):
-            pks = {call.kwargs["Item"]["pk"] for call in table.put_item.call_args_list}
-            assert pks == {f"{itype}#{region}" for itype in self.TYPES}
+        for region in self.REGIONS:
             assert clients[region].describe_spot_price_history.call_count == len(self.TYPES)
+        # One writer, in Region then watch-list order, whatever order probes finish in.
+        assert [call.kwargs["Item"]["pk"] for call in table.put_item.call_args_list] == [
+            f"{itype}#{region}" for region in self.REGIONS for itype in self.TYPES
+        ]
 
     def test_regions_are_probed_at_the_same_time(self, handler, monkeypatch):
         # Each Region's first price probe waits until every Region has reached
         # its own. Polled one after another, the first would wait alone until
         # the barrier timed out and broke.
         self._env(monkeypatch)
-        fake, clients, _tables = self._boto3(self.REGIONS)
+        fake, clients, _table = self._boto3(self.REGIONS)
         barrier = threading.Barrier(len(self.REGIONS), timeout=10)
         response = _fake_ec2().describe_spot_price_history.return_value
         for client in clients.values():
@@ -1010,28 +1585,46 @@ class TestParallelRegions:
         assert not barrier.broken
         assert (result["written"], result["errors"]) == (6, 0)
 
-    def test_the_pool_never_exceeds_region_workers(self, handler, monkeypatch):
-        regions = tuple(f"us-test-{index}" for index in range(1, 6))
-        self._env(monkeypatch, regions)
-        fake, _clients, _tables = self._boto3(regions)
-        real_pool = handler.ThreadPoolExecutor
-        sizes = []
+    def test_a_region_runs_probes_per_region_types_at_a_time(self, handler, monkeypatch):
+        """The first ``PROBES_PER_REGION`` probes overlap, and no more ever run at once."""
+        types = tuple(f"g5.{size}" for size in ("xlarge", "2xlarge", "4xlarge", "8xlarge"))
+        types += tuple(f"g6.{size}" for size in ("xlarge", "2xlarge", "4xlarge", "8xlarge"))
+        self._env(monkeypatch, regions=("us-east-1",), types=types)
+        # Sixteen Capacity Block calls would outrun EC2's burst of ten and be
+        # paced in real time; the fakes answer at once, so lift the burst.
+        monkeypatch.setattr(handler, "CAPACITY_BLOCK_BURST", 100)
+        fake, clients, _table = self._boto3(("us-east-1",))
+        bound = handler.PROBES_PER_REGION
+        barrier = threading.Barrier(bound, timeout=10)
+        lock = threading.Lock()
+        state = {"active": 0, "peak": 0, "calls": 0}
+        response = _fake_ec2().describe_spot_price_history.return_value
 
-        def recording_pool(max_workers):
-            sizes.append(max_workers)
-            return real_pool(max_workers=max_workers)
+        def tracked(**_kwargs):
+            with lock:
+                state["calls"] += 1
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+                first_wave = state["calls"] <= bound
+            try:
+                if first_wave:
+                    barrier.wait()
+                return response
+            finally:
+                with lock:
+                    state["active"] -= 1
 
-        monkeypatch.setattr(handler, "REGION_WORKERS", 2)
-        monkeypatch.setattr(handler, "ThreadPoolExecutor", recording_pool)
+        clients["us-east-1"].describe_spot_price_history.side_effect = tracked
         with patch.object(handler, "boto3", fake):
             result = handler.lambda_handler({}, None)
 
-        assert sizes == [2]
-        assert result["written"] == len(regions) * len(self.TYPES)
+        assert not barrier.broken
+        assert state["peak"] == bound
+        assert (result["written"], result["errors"]) == (len(types), 0)
 
     def test_a_failing_region_leaves_the_others_written(self, handler, monkeypatch):
         self._env(monkeypatch)
-        fake, clients, tables = self._boto3(self.REGIONS)
+        fake, clients, table = self._boto3(self.REGIONS)
         broken = clients["us-west-2"]
         for operation in ("describe_spot_price_history", "describe_capacity_block_offerings"):
             getattr(broken, operation).side_effect = Exception("endpoint unreachable")
@@ -1040,9 +1633,71 @@ class TestParallelRegions:
 
         # Every probe of us-west-2 failed, so its pairs are errors, not zeros.
         assert (result["written"], result["errors"]) == (4, 2)
-        written = {
-            call.kwargs["Item"]["pk"] for table in tables for call in table.put_item.call_args_list
-        }
-        assert written == {
+        assert {call.kwargs["Item"]["pk"] for call in table.put_item.call_args_list} == {
             f"{itype}#{region}" for itype in self.TYPES for region in ("us-east-1", "eu-west-1")
         }
+
+    def test_regions_ask_for_capacity_blocks_at_the_same_time(self, handler, monkeypatch):
+        # Each Region's first Capacity Block call waits until every Region has
+        # made its own, which only passes when the Regions' passes overlap.
+        self._env(monkeypatch)
+        fake, clients, _table = self._boto3(self.REGIONS)
+        barrier = threading.Barrier(len(self.REGIONS), timeout=10)
+        response = _fake_ec2().describe_capacity_block_offerings.return_value
+        for client in clients.values():
+            waited = []
+
+            def first_waits(waited=waited, **_kwargs):
+                if not waited:
+                    waited.append(True)
+                    barrier.wait()
+                return response
+
+            client.describe_capacity_block_offerings.side_effect = first_waits
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert not barrier.broken
+        assert (result["written"], result["errors"]) == (6, 0)
+        assert result["capacity_blocks"]["calls"] == len(self.REGIONS) * len(self.TYPES) * 2
+
+    def test_a_region_asks_for_capacity_blocks_one_call_at_a_time(self, handler, monkeypatch):
+        self._env(monkeypatch, regions=("us-east-1",))
+        fake, clients, _table = self._boto3(("us-east-1",))
+        lock = threading.Lock()
+        state = {"active": 0, "peak": 0}
+        response = _fake_ec2().describe_capacity_block_offerings.return_value
+
+        def tracked(**_kwargs):
+            with lock:
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+            time.sleep(0.01)
+            with lock:
+                state["active"] -= 1
+            return response
+
+        clients["us-east-1"].describe_capacity_block_offerings.side_effect = tracked
+        with patch.object(handler, "boto3", fake):
+            handler.lambda_handler({}, None)
+
+        assert clients["us-east-1"].describe_capacity_block_offerings.call_count == 4
+        assert state["peak"] == 1
+
+    def test_an_unexpected_probe_error_is_recorded_for_its_pair_only(self, handler, monkeypatch):
+        self._env(monkeypatch, regions=("us-east-1",))
+        fake, _clients, table = self._boto3(("us-east-1",))
+
+        def probe(ec2, instance_type):
+            if instance_type == "g5.xlarge":
+                raise RuntimeError("probe crashed")
+            return (1.0, 2)
+
+        monkeypatch.setattr(handler, "_spot_price_summary", probe)
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert (result["written"], result["errors"]) == (1, 1)
+        assert [call.kwargs["Item"]["pk"] for call in table.put_item.call_args_list] == [
+            "g6.xlarge#us-east-1"
+        ]

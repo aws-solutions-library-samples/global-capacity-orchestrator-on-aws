@@ -132,6 +132,9 @@ class TestDescribeInstanceType:
             ("g5g.xlarge", 4, "nvidia"),
             ("inf2.xlarge", 4, "neuron"),
             ("trn2.3xlarge", 16, "neuron"),
+            # trn3's Trainium3 devices are GpuInfo entries made by Annapurna.
+            ("trn3.48xlarge", 192, "neuron"),
+            ("p7-rubin.48xlarge", 192, "nvidia"),
             ("m5.2xlarge", 8, None),
             # An AMD GPU is a GPU, but not one the nvidia.com/gpu taint is for.
             ("g4ad.xlarge", 4, None),
@@ -157,6 +160,8 @@ class TestDescribeInstanceType:
             # shipped NodePools use, so a failed lookup still taints correctly.
             ("p4d.24xlarge", "nvidia", FACTS_SOURCE_CATALOG),
             ("p6e-gb200.36xlarge", "nvidia", FACTS_SOURCE_CATALOG),
+            ("p7-verarubin.88xlarge", "nvidia", FACTS_SOURCE_CATALOG),
+            ("trn3.48xlarge", "neuron", FACTS_SOURCE_CATALOG),
             ("inf2.xlarge", "neuron", FACTS_SOURCE_CATALOG),
             # A family the catalog doesn't review gets no taint, and says so.
             ("m5.2xlarge", None, FACTS_SOURCE_UNKNOWN),
@@ -231,6 +236,12 @@ class TestAcceleratorClassification:
             ({"GpuInfo": {"Gpus": "nope"}}, None),
             ({"GpuInfo": "nope"}, None),
             ({"NeuronInfo": {"NeuronDevices": [{"Name": "Inferentia2", "Count": 1}]}}, "neuron"),
+            # trn3 lists its Trainium3 devices under GpuInfo, made by Annapurna.
+            ({"GpuInfo": {"Gpus": [{"Manufacturer": "Annapurna", "Name": "Trainium3"}]}}, "neuron"),
+            (
+                {"GpuInfo": {"Gpus": [{"Manufacturer": "Annapurna"}, {"Manufacturer": "NVIDIA"}]}},
+                "nvidia",
+            ),
             ({"NeuronInfo": {"NeuronDevices": []}}, None),
             ({"NeuronInfo": "x"}, None),
             (
@@ -321,6 +332,58 @@ class TestAcceleratorClassification:
                 }
         finally:
             nodepools._catalog_family_accelerators.cache_clear()
+
+
+class TestReservationInstanceType:
+    """A NodePool generated without --instance-type pins the reservation's own type."""
+
+    @staticmethod
+    def _client(reservations):
+        client = MagicMock(name="ec2")
+        client.describe_capacity_reservations.return_value = {"CapacityReservations": reservations}
+        return client
+
+    def test_reads_the_reservations_instance_type(self):
+        client = self._client([{"InstanceType": "p6e-gb200.36xlarge"}])
+        with patch("cli.nodepools.boto3.client", return_value=client) as boto_client:
+            assert nodepools.reservation_instance_type("cr-1", "us-east-1") == "p6e-gb200.36xlarge"
+        boto_client.assert_called_once_with("ec2", region_name="us-east-1")
+        client.describe_capacity_reservations.assert_called_once_with(
+            CapacityReservationIds=["cr-1"]
+        )
+
+    @pytest.mark.parametrize(
+        "reservations", [[], [{}], [{"InstanceType": ""}], [{"InstanceType": 7}]]
+    )
+    def test_a_reservation_without_a_usable_type_names_none(self, reservations):
+        with patch("cli.nodepools.boto3.client", return_value=self._client(reservations)):
+            assert nodepools.reservation_instance_type("cr-1", "us-east-1") is None
+
+    @pytest.mark.usefixtures("_no_ec2")
+    def test_a_failed_lookup_names_none_and_says_so(self, caplog):
+        with caplog.at_level("WARNING", logger=nodepools.logger.name):
+            assert nodepools.reservation_instance_type("cr-1", "us-east-1") is None
+        assert "Could not read the instance type of cr-1" in caplog.text
+
+    @pytest.mark.usefixtures("_no_ec2")
+    def test_an_arm64_ultraserver_block_gets_a_pinned_gpu_pool(self):
+        """EC2 cannot describe the type here, so its class comes from the catalog."""
+        manifest = generate_capacity_block_nodepool_manifest(
+            name="vera",
+            region="us-east-1",
+            capacity_reservation_id="cr-1",
+            node_class=NODE_CLASS,
+            instance_types=["p7-verarubin.88xlarge"],
+        )
+        pool = [d for d in yaml.safe_load_all(manifest) if d][-1]
+        spec = pool["spec"]["template"]["spec"]
+        assert {
+            "key": "node.kubernetes.io/instance-type",
+            "operator": "In",
+            "values": ["p7-verarubin.88xlarge"],
+        } in spec["requirements"]
+        assert all(r["key"] != "kubernetes.io/arch" for r in spec["requirements"])
+        assert {"key": "nvidia.com/gpu", "value": "true", "effect": "NoSchedule"} in spec["taints"]
 
 
 class TestCalculateCpuLimit:

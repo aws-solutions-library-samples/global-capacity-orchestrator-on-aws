@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_refreshed_at": "2026-12-01T02:46:59Z",
+  "last_refreshed_at": "2026-12-16T20:25:36Z",
   "source": {
     "api": "ec2:DescribeInstanceTypes",
     "partition": "aws",
@@ -235,13 +235,47 @@
       "accelerator": "nvidia",
       "gpu_model": "GB200",
       "architectures": [
+        "arm64"
+      ],
+      "track": "nvidia-accelerated-arm",
+      "generation": 6,
+      "lifecycle": "announced",
+      "manifest_allowed": false,
+      "reason": "UltraServer-only and arm64 (NVIDIA Grace): EC2 sells it as UltraServer Capacity Blocks, so it launches through a reservation NodePool from `gco nodepools create-capacity-block`, which pins the reserved instance types. The shipped on-demand and Spot pools could not launch it."
+    },
+    "p7-rubin": {
+      "accelerator": "nvidia",
+      "gpu_model": "Rubin",
+      "architectures": [
         "amd64"
       ],
       "track": "nvidia-accelerated-x86",
-      "generation": 6,
+      "generation": 7,
+      "lifecycle": "active"
+    },
+    "p7-verarubin": {
+      "accelerator": "nvidia",
+      "gpu_model": "Rubin",
+      "architectures": [
+        "arm64"
+      ],
+      "track": "nvidia-accelerated-arm",
+      "generation": 7,
       "lifecycle": "announced",
-      "manifest_allowed": true,
-      "reason": "Reviewed announced-family override: retain the Karpenter family before EC2 advertises exact instance types so deployments can adopt GB200 availability without another manifest release."
+      "manifest_allowed": false,
+      "reason": "UltraServer-only and arm64 (NVIDIA Vera): EC2 sells it as UltraServer Capacity Blocks, so it launches through a reservation NodePool from `gco nodepools create-capacity-block`, which pins the reserved instance types. The shipped on-demand and Spot pools could not launch it."
+    },
+    "p7n-verarubin": {
+      "accelerator": "nvidia",
+      "gpu_model": "Rubin",
+      "architectures": [
+        "arm64"
+      ],
+      "track": "nvidia-accelerated-arm",
+      "generation": 7,
+      "lifecycle": "announced",
+      "manifest_allowed": false,
+      "reason": "UltraServer-only and arm64 (NVIDIA Vera): EC2 sells it as UltraServer Capacity Blocks, so it launches through a reservation NodePool from `gco nodepools create-capacity-block`, which pins the reserved instance types. The shipped on-demand and Spot pools could not launch it."
     },
     "trn1": {
       "accelerator": "neuron",
@@ -268,6 +302,15 @@
       ],
       "track": "neuron-training-x86",
       "generation": 2,
+      "lifecycle": "active"
+    },
+    "trn3": {
+      "accelerator": "neuron",
+      "architectures": [
+        "amd64"
+      ],
+      "track": "neuron-training-x86",
+      "generation": 3,
       "lifecycle": "active"
     }
   },
@@ -346,10 +389,12 @@
     "p5en.48xlarge",
     "p6-b200.48xlarge",
     "p6-b300.48xlarge",
+    "p7-rubin.48xlarge",
     "trn1.2xlarge",
     "trn1.32xlarge",
     "trn1n.32xlarge",
     "trn2.3xlarge",
-    "trn2.48xlarge"
+    "trn2.48xlarge",
+    "trn3.48xlarge"
   ]
 }

@@ -7,13 +7,15 @@
 #
 # Why p4d is excluded here (and stays in 43):
 #   p4d.24xlarge is 8x A100 40GB (Ampere, no hardware FP8). Every family below is
-#   Hopper or Blackwell with >=80GB of GPU memory and FP8 support:
-#     p5.48xlarge      -> 8x H100 80GB
-#     p5e.48xlarge     -> 8x H200 141GB
-#     p5en.48xlarge    -> 8x H200 141GB
-#     p6-b200.48xlarge -> 8x B200 ~180GB
-#     p6-b300.48xlarge -> 8x B300
-#     p6e-gb200.*      -> GB200 (Grace-Blackwell)
+#   Hopper, Blackwell or Rubin with >=80GB of GPU memory and FP8 support:
+#     p5.48xlarge       -> 8x H100 80GB
+#     p5e.48xlarge      -> 8x H200 141GB
+#     p5en.48xlarge     -> 8x H200 141GB
+#     p6-b200.48xlarge  -> 8x B200 ~180GB
+#     p6-b300.48xlarge  -> 8x B300
+#     p7-rubin.48xlarge -> 8x Rubin 252GB
+#   The arm64 UltraServer families (p6e-gb200, p7-verarubin) cannot launch in
+#   this amd64 on-demand/Spot pool; see 43-nodepool-efa.yaml.
 #   A model plus its KV cache that fits on an 80GB+ GPU can OOM on a 40GB A100,
 #   and FP8 KV-cache / quantized configs do not run on Ampere at all. When a role
 #   pod only asks for efa=true, Karpenter is free to pick the cheapest matching
@@ -50,7 +52,7 @@ spec:
       requirements:
         - key: "eks.amazonaws.com/instance-family"
           operator: In
-          values: ["p5", "p5e", "p5en", "p6-b200", "p6-b300", "p6e-gb200"]
+          values: ["p5", "p5e", "p5en", "p6-b200", "p6-b300", "p7-rubin"]
         - key: "kubernetes.io/arch"
           operator: In
           values: ["amd64"]

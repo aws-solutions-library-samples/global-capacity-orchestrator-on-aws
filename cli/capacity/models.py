@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from gco.ec2_accelerators import gpu_entries, neuron_entries_in_gpu_info
+
 
 class CapacityCheckError(Exception):
     """A primary capacity availability check failed at the AWS API level.
@@ -217,7 +219,8 @@ def instance_type_info_from_ec2(
     and it adds new groups over time, so a missing key is normal and must not
     raise. Lists are read in full rather than indexed at ``[0]``: a family with
     two accelerator models or two supported architectures would otherwise be
-    silently misreported.
+    silently misreported. A ``GpuInfo`` entry made by AWS (trn3's Trainium3
+    devices; see :mod:`gco.ec2_accelerators`) is a Neuron device, not a GPU.
     """
     vcpu_info = record.get("VCpuInfo") or {}
     memory_info = record.get("MemoryInfo") or {}
@@ -236,6 +239,7 @@ def instance_type_info_from_ec2(
 
     architectures = list(processor_info.get("SupportedArchitectures") or [])
 
+    neuron_in_gpu_info = neuron_entries_in_gpu_info(record)
     gpu_devices = [
         {
             "name": device.get("Name"),
@@ -243,7 +247,7 @@ def instance_type_info_from_ec2(
             "count": device.get("Count"),
             "memory_gib": _mib_to_gib((device.get("MemoryInfo") or {}).get("SizeInMiB")),
         }
-        for device in (gpu_info.get("Gpus") or [])
+        for device in gpu_entries(record)
     ]
     # Sum across models rather than trusting Gpus[0].Count — a heterogeneous
     # list would otherwise undercount the node's real accelerator budget.
@@ -253,7 +257,11 @@ def instance_type_info_from_ec2(
     # the field is absent, because reporting 0 GiB for a node that plainly has
     # GPUs is worse than a derived figure — the on-demand availability
     # heuristics read this as a total and would score the node as CPU-only.
-    total_gpu_memory_gib = _mib_to_gib(gpu_info.get("TotalGpuMemoryInMiB"))
+    # EC2's total covers every GpuInfo entry, so it is only the GPUs' total
+    # when none of them is a Neuron device.
+    total_gpu_memory_gib = (
+        None if neuron_in_gpu_info else _mib_to_gib(gpu_info.get("TotalGpuMemoryInMiB"))
+    )
     if total_gpu_memory_gib is None and gpu_devices:
         derived = sum(
             float(device.get("memory_gib") or 0) * int(device.get("count") or 0)
@@ -270,7 +278,23 @@ def instance_type_info_from_ec2(
             "memory_gib": _mib_to_gib((device.get("MemoryInfo") or {}).get("SizeInMiB")),
         }
         for device in (neuron_info.get("NeuronDevices") or [])
+    ] + [
+        # EC2 reports no NeuronCore detail for these.
+        {
+            "name": device.get("Name"),
+            "count": device.get("Count"),
+            "core_count": None,
+            "core_version": None,
+            "memory_gib": _mib_to_gib((device.get("MemoryInfo") or {}).get("SizeInMiB")),
+        }
+        for device in neuron_in_gpu_info
     ]
+    neuron_memory_gib = _mib_to_gib(neuron_info.get("TotalNeuronDeviceMemoryInMiB")) or 0.0
+    neuron_memory_gib += sum(
+        float(_mib_to_gib((device.get("MemoryInfo") or {}).get("SizeInMiB")) or 0)
+        * int(device.get("Count") or 0)
+        for device in neuron_in_gpu_info
+    )
 
     inference_accelerators = [
         {
@@ -313,7 +337,7 @@ def instance_type_info_from_ec2(
         ),
         neuron_devices=neuron_devices,
         neuron_count=sum(int(device.get("count") or 0) for device in neuron_devices),
-        neuron_memory_gib=_mib_to_gib(neuron_info.get("TotalNeuronDeviceMemoryInMiB")) or 0.0,
+        neuron_memory_gib=round(neuron_memory_gib, 2),
         inference_accelerators=inference_accelerators,
         inference_accelerator_count=sum(
             int(device.get("count") or 0) for device in inference_accelerators

@@ -72,6 +72,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from cli.config import GCOConfig, get_config
 from gco.aws_client_config import capacity_block_search_config
+from gco.ec2_accelerators import gpu_entries
 from gco.services.structured_logging import sanitize_log_value
 
 from . import blocks
@@ -484,9 +485,11 @@ class CapacityChecker:
           leaves it valid-but-unverified with a note.
         * Friendly aliases are expanded (``p6-b200`` -> ``p6-b200.48xlarge``,
           ``p6-b300`` -> ``p6-b300.48xlarge``) and UltraServer-only families
-          (the Grace-Blackwell ``gb200``/``gb300`` superchips, sold only as
-          ``P6e-GB`` UltraServers) are flagged invalid-for-``InstanceType`` with
-          guidance toward the UltraServer search flow.
+          (the ``gb200``/``gb300`` and ``verarubin`` NVL72 systems, sold only as
+          ``P6e-GB`` and ``P7-VeraRubin`` UltraServers) are flagged
+          invalid-for-``InstanceType`` with guidance toward the UltraServer
+          search flow. A trn3's Trainium3 devices, which EC2 lists under
+          ``GpuInfo``, are not counted as GPUs.
 
         Returns a dict: ``requested``, ``instance_type`` (canonical), ``valid``,
         ``known``, ``note``, ``gpu_count``.
@@ -534,12 +537,10 @@ class CapacityChecker:
                 )
                 return result
             result["known"] = True
-            gpu_info = types[0].get("GpuInfo") or {}
             # Sum across models rather than reading Gpus[0] so a heterogeneous
-            # accelerator list is not undercounted.
-            result["gpu_count"] = sum(
-                int(gpu.get("Count") or 0) for gpu in (gpu_info.get("Gpus") or [])
-            )
+            # accelerator list is not undercounted. trn3 lists its Trainium3
+            # devices as GpuInfo entries; they are Neuron devices, not GPUs.
+            result["gpu_count"] = sum(int(gpu.get("Count") or 0) for gpu in gpu_entries(types[0]))
         except ClientError as e:
             code = e.response.get("Error", {}).get("Code", "")
             if code in ("InvalidInstanceType", "InvalidParameterValue"):

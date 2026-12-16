@@ -88,6 +88,8 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`scripts/setup-cluster-access.sh` is removed](#scriptssetup-cluster-accesssh-is-removed)
   - [`gco upgrade` to v9.10.0 or v9.10.1 stops after the teardown](#gco-upgrade-to-v9100-or-v9101-stops-after-the-teardown)
   - [A regional API stack's first delete no longer fails](#a-regional-api-stacks-first-delete-no-longer-fails)
+  - [The capacity poller paces its Capacity Block calls and asks for 7-day blocks](#the-capacity-poller-paces-its-capacity-block-calls-and-asks-for-7-day-blocks)
+  - [p7-rubin and trn3 join the catalog, the watch list and the NodePools](#p7-rubin-and-trn3-join-the-catalog-the-watch-list-and-the-nodepools)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2617,6 +2619,39 @@ Since v9.11.0.
   Nothing is replaced: on a running deployment, `gco stacks deploy-all` adds only the dependencies.
 - **When it applies.** To stacks deployed with this release.
   The first `gco upgrade` to it deletes stacks the previous release deployed, so that teardown can still meet the failure and retry, and a `gco stacks destroy-all` of a deployment not yet updated may still need a second run.
+
+### The capacity poller paces its Capacity Block calls and asks for 7-day blocks
+
+Since the release after v9.11.0.
+
+- **What happened.** The capacity poller asked EC2 for the Capacity Block offerings of every watched type at both durations on every run: 158 calls in a Region for the 79 default types.
+  EC2 serves that API at 10 calls at once and one every 6.7 seconds after that, and most of the calls were refused anyway: five of the fifteen Regions probed in December 2026 offer no Capacity Blocks, and the others offer them for at most nine of the types.
+  A run took about seven minutes for one Region, and the long tier asked for 63-day blocks (1512 hours), a duration the API refuses: no `capacity_blocks_long_*` value was ever recorded.
+- **What changed.**
+  - The long tier's default is 168 hours (7 days), which the API answered for every type it offered in the Regions measured.
+  - A Region's Capacity Block calls go one at a time, paced under EC2's rate, and stop a minute before the function's timeout; a pair left over is asked on the next run.
+  - EC2's refusals are kept in the history table, one item per Region under the partition key `_capacity-block-refusals#<region>`, and asked again after a day. The poller's role gains `dynamodb:GetItem` to read them.
+  - Spot price lookups run four at a time per Region.
+  - A run takes about a minute however many Regions it polls. The first run after a deploy, and one run a day, ask the refusals again and take about nine minutes.
+  - The function gets 32 MB of memory per polled Region, from 256 MB to 1,769 MB, in place of 128 MB per Region.
+  - Each run's return payload counts the Capacity Block calls under `capacity_blocks`.
+- **What to do.** Deploy the global stack (`gco stacks deploy <project>-global -y`, or let `gco upgrade` do it).
+  `gco upgrade` keeps your `cdk.json` as it is, so a deployment whose `historical.capacity_block_long_duration_hours` is `1512` keeps asking for a duration the API refuses: set it to `168` first.
+  The refusal items have no `instance_type` attribute, so `gco capacity history`, which reads by instance type, never returns them; a tool of your own that scans the table sees them.
+
+### p7-rubin and trn3 join the catalog, the watch list and the NodePools
+
+Since the release after v9.11.0.
+
+- **What changed.**
+  - `p7-rubin.48xlarge` (8 NVIDIA Rubin GPUs, generally available since re:Invent 2026) and `trn3.48xlarge` (16 Trainium3 devices) are in the accelerator catalog, the shipped capacity-history watch list (81 types), and the Spot placement score pools `hpc-8x-training` and `trainium`.
+  - `p7-rubin` is in `gpu-efa-pool` and `mooncake-efa-pool`, and `trn3` in `neuron-pool`. EKS Auto Mode does not launch either family yet; pods that need one stay `Pending` until it does, as for the other families listed ahead of Auto Mode support.
+  - `p6e-gb200` leaves `gpu-efa-pool` and `mooncake-efa-pool`. Its instances run on arm64 Grace CPUs and are sold only as UltraServer Capacity Blocks, so those amd64 on-demand and Spot pools could never launch them. The catalog now records it, and the new `p7-verarubin` and `p7n-verarubin` UltraServer families, as arm64 and reservation-only.
+  - EC2 lists trn3's Trainium3 devices under `GpuInfo`, made by "Annapurna", rather than under `NeuronInfo`, so the monthly catalog scan missed trn3. The scan, `gco capacity instance-info` and the capacity checks now count them as Neuron devices, not GPUs, and a reservation NodePool for trn3 gets the Neuron taint.
+  - Without `--instance-type`, `gco nodepools create-odcr` and `create-capacity-block` pin the reservation's own instance type, read from EC2, so an arm64 reservation gets a pool that can launch it and the taint for its accelerator. When EC2 cannot be read, the pool admits any amd64 type, as before.
+- **What to do.** To record history for the new types, add `p7-rubin.48xlarge` and `trn3.48xlarge` to `historical.watch_instance_types` in your `cdk.json` (`gco upgrade` leaves the file as it is) and deploy the global stack.
+  The two pools' placement scores now describe fleets that include the new types. Their six new score configurations count against the account's budget of distinct configurations, so `config_limit_refusals` can count refusals for up to 24 hours after the deploy (see the [capacity poller README](../lambda/capacity-poller/README.md#history-discontinuity)).
+  For p6e-gb200, p7-verarubin and p7n-verarubin capacity, generate a NodePool for the UltraServer Capacity Block's reservation with `gco nodepools create-capacity-block --efa`.
 
 ### `gco stacks synth --no-quiet`
 

@@ -41,9 +41,10 @@ _MOONCAKE_POOL = _MANIFESTS / "46-nodepool-mooncake-efa.yaml"
 _TRAINING_EFA_POOL = _MANIFESTS / "43-nodepool-efa.yaml"
 
 # The only families allowed for Mooncake serving: every one is >=80GB of GPU
-# memory and FP8-capable (Hopper or Blackwell). p4d (A100 40GB, Ampere) is
-# deliberately absent.
-_EXPECTED_FAMILIES = {"p5", "p5e", "p5en", "p6-b200", "p6-b300", "p6e-gb200"}
+# memory and FP8-capable (Hopper, Blackwell or Rubin). p4d (A100 40GB, Ampere)
+# is deliberately absent, and so are the arm64 UltraServer families, which an
+# amd64 on-demand/Spot pool cannot launch.
+_EXPECTED_FAMILIES = {"p5", "p5e", "p5en", "p6-b200", "p6-b300", "p7-rubin"}
 _EXCLUDED_FAMILY = "p4d"
 
 

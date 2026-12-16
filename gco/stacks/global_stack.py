@@ -616,7 +616,9 @@ class GCOGlobalStack(Stack):
         poller_role.add_to_policy(
             iam.PolicyStatement(
                 effect=iam.Effect.ALLOW,
-                actions=["dynamodb:PutItem", "dynamodb:BatchWriteItem"],
+                # GetItem reads each Region's Capacity Block refusal record,
+                # which the poller keeps in this table beside the snapshots.
+                actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:BatchWriteItem"],
                 resources=[
                     self.capacity_history_table.table_arn,
                     f"{self.capacity_history_table.table_arn}/index/*",
@@ -650,13 +652,14 @@ class GCOGlobalStack(Stack):
             handler="handler.lambda_handler",
             code=lambda_source_code("lambda/capacity-poller"),
             timeout=Duration.minutes(14),
-            # The poller probes its Regions in parallel, and CPU (request
-            # signing and parsing) is about half of each Region's ~2 minutes
-            # at 256 MB, which Lambda gives about 0.15 of a vCPU. Lambda
-            # scales CPU with memory, so 128 MB per Region keeps a run near
-            # two minutes however many Regions it polls; one or two Regions
-            # keep the original 256 MB.
-            memory_size=max(256, 128 * len(enabled_regions)),
+            # The poller probes every Region at once, so its CPU grows with
+            # the Region count, and Lambda scales CPU with memory. A run waits
+            # on EC2's pacing of Capacity Block calls more than it computes: 15
+            # Regions took 6 s of CPU in a 72 s run (December 2026). So 32 MB
+            # per Region, from 256 MB; Python's threads share one interpreter
+            # lock, so nothing past 1,769 MB, the memory Lambda pairs with one
+            # vCPU, would run faster.
+            memory_size=min(1769, max(256, 32 * len(enabled_regions))),
             role=poller_role,
             environment={
                 "CAPACITY_HISTORY_TABLE_NAME": self.capacity_history_table.table_name,

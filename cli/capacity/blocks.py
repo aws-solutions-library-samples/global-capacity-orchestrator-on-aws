@@ -222,21 +222,27 @@ INSTANCE_TYPE_ALIASES: dict[str, str] = {
     "p6-b300": "p6-b300.48xlarge",
     "p6b300": "p6-b300.48xlarge",
     "b300": "p6-b300.48xlarge",
+    "p7-rubin": "p7-rubin.48xlarge",
+    "p7rubin": "p7-rubin.48xlarge",
+    "rubin": "p7-rubin.48xlarge",
     "p5": "p5.48xlarge",
     "p5e": "p5e.48xlarge",
     "p5en": "p5en.48xlarge",
     "p4d": "p4d.24xlarge",
     "p4de": "p4de.24xlarge",
     "p3dn": "p3dn.24xlarge",
+    "trn3": "trn3.48xlarge",
 }
 
 #: Accelerator families that are NOT sold as standalone EC2 instance types — the
-#: Grace-Blackwell *superchips* (GB200/GB300) ship only as P6e-GB UltraServers, so
-#: ``DescribeCapacityBlockOfferings(InstanceType=…)`` never returns them. The note
-#: steers callers to the UltraServer search flow and to the standalone B200/B300
-#: EC2 types where one exists. NB: the discrete ``b200``/``b300`` GPUs *are* sold
-#: as standalone ``p6-b200.48xlarge`` / ``p6-b300.48xlarge`` instances (see
-#: ``INSTANCE_TYPE_ALIASES``) — only the GB NVL72 superchips are UltraServer-only.
+#: Grace-Blackwell *superchips* (GB200/GB300) ship only as P6e-GB UltraServers and
+#: the Vera Rubin NVL72 systems only as P7-VeraRubin / P7n-VeraRubin UltraServers,
+#: so ``DescribeCapacityBlockOfferings(InstanceType=…)`` never returns them. The
+#: note steers callers to the UltraServer search flow and to the standalone
+#: B200/B300/Rubin EC2 types where one exists. NB: the discrete ``b200``/``b300``
+#: and ``rubin`` GPUs *are* sold as standalone ``p6-b200.48xlarge`` /
+#: ``p6-b300.48xlarge`` / ``p7-rubin.48xlarge`` instances (see
+#: ``INSTANCE_TYPE_ALIASES``) — only the NVL72 superchips are UltraServer-only.
 NON_STANDALONE_INSTANCE_NOTES: dict[str, str] = {
     "p6e-gb300": (
         "P6e-GB300 is an UltraServer family, not a standalone EC2 instance type. "
@@ -256,6 +262,21 @@ NON_STANDALONE_INSTANCE_NOTES: dict[str, str] = {
     "gb200": (
         "GB200 (Grace Blackwell NVL72) ships as P6e-GB200 UltraServers. For "
         "standalone Blackwell EC2 capacity use p6-b200.48xlarge instead."
+    ),
+    "p7-verarubin": (
+        "P7-VeraRubin is an UltraServer family, not a standalone EC2 instance type. "
+        "Search Capacity Blocks with UltraserverType=u-p7-verarubinx72 instead of "
+        "InstanceType. For a standalone Rubin EC2 type use p7-rubin.48xlarge."
+    ),
+    "p7n-verarubin": (
+        "P7n-VeraRubin is an UltraServer family, not a standalone EC2 instance type. "
+        "Search Capacity Blocks with UltraserverType=u-p7n-verarubinx72 instead of "
+        "InstanceType. For a standalone Rubin EC2 type use p7-rubin.48xlarge."
+    ),
+    "verarubin": (
+        "Vera Rubin NVL72 ships as P7-VeraRubin and P7n-VeraRubin UltraServers, not "
+        "a standalone EC2 instance type. For standalone Rubin EC2 capacity use "
+        "p7-rubin.48xlarge instead."
     ),
 }
 

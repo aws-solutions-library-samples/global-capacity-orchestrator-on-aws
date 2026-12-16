@@ -601,6 +601,7 @@ modules = [
     "test_default_bedrock_model_consistency.py",
     "test_drift_detection.py",
     "test_drift_detection_handler.py",
+    "test_ec2_accelerators.py",
     "test_eks_access_config.py",
     "test_eks_capabilities.py",
     "test_eks_capabilities_cli.py",

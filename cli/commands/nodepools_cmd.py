@@ -47,6 +47,16 @@ def _write_or_print_manifest(
             click.echo("ℹ   kubectl apply -f <filename>.yaml", err=True)
 
 
+def _instance_types(requested: Any, capacity_reservation_id: str, region: str) -> list[str] | None:
+    """The ``--instance-type`` values, or the reservation's own type when none is given."""
+    if requested:
+        return list(requested)
+    from ..nodepools import reservation_instance_type
+
+    reserved = reservation_instance_type(capacity_reservation_id, region)
+    return [reserved] if reserved else None
+
+
 @nodepools.command("create-odcr")
 @click.option("--name", "-n", required=True, help="NodePool name")
 @click.option("--region", "-r", required=True, help="AWS region")
@@ -60,7 +70,10 @@ def _write_or_print_manifest(
     "--instance-type",
     "-i",
     multiple=True,
-    help="Instance types (can specify multiple; without one, any amd64 type the reservation offers)",
+    help=(
+        "Instance types (can specify multiple; without one, the reservation's own type, "
+        "read from EC2, or any amd64 type when that read fails)"
+    ),
 )
 @click.option("--max-nodes", default=100, help="Maximum nodes in pool")
 @click.option("--fallback-on-demand", is_flag=True, help="Fall back to on-demand if ODCR exhausted")
@@ -129,7 +142,7 @@ def create_odcr_nodepool(
             region=region,
             capacity_reservation_id=capacity_reservation_id,
             node_class=node_class,
-            instance_types=list(instance_type) if instance_type else None,
+            instance_types=_instance_types(instance_type, capacity_reservation_id, region),
             max_nodes=max_nodes,
             fallback_on_demand=fallback_on_demand,
             efa=efa,
@@ -154,7 +167,10 @@ def create_odcr_nodepool(
     "--instance-type",
     "-i",
     multiple=True,
-    help="Instance types (can specify multiple; without one, any amd64 type the reservation offers)",
+    help=(
+        "Instance types (can specify multiple; without one, the reservation's own type, "
+        "read from EC2, or any amd64 type when that read fails)"
+    ),
 )
 @click.option("--max-nodes", default=100, help="Maximum nodes in pool")
 @click.option(
@@ -223,7 +239,7 @@ def create_capacity_block_nodepool(
             region=region,
             capacity_reservation_id=capacity_reservation_id,
             node_class=node_class,
-            instance_types=list(instance_type) if instance_type else None,
+            instance_types=_instance_types(instance_type, capacity_reservation_id, region),
             max_nodes=max_nodes,
             fallback_on_demand=fallback_on_demand,
             efa=efa,

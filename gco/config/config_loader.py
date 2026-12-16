@@ -4195,7 +4195,7 @@ class ConfigLoader:
             - capacity_block_duration_hours: short Capacity Block probe duration
               the poller snapshots (default 24 = 1 day)
             - capacity_block_long_duration_hours: long Capacity Block probe
-              duration in hours (default 1512 = 63 days); 0 disables the long
+              duration in hours (default 168 = 7 days); 0 disables the long
               probe and its ``capacity_blocks_long_*`` metrics
             - spot_score_target_capacities: Spot Placement Score target
               capacities the poller snapshots per instance pool (default
@@ -4212,7 +4212,7 @@ class ConfigLoader:
             "retention_days": 90,
             "poll_interval_minutes": 15,
             "capacity_block_duration_hours": 24,
-            "capacity_block_long_duration_hours": 63 * 24,
+            "capacity_block_long_duration_hours": 7 * 24,
             "spot_score_target_capacities": [1, 10, 50],
             "watch_instance_types": [
                 "g4dn.12xlarge",
@@ -4289,11 +4289,13 @@ class ConfigLoader:
                 "p5en.48xlarge",
                 "p6-b200.48xlarge",
                 "p6-b300.48xlarge",
+                "p7-rubin.48xlarge",
                 "trn1.2xlarge",
                 "trn1.32xlarge",
                 "trn1n.32xlarge",
                 "trn2.3xlarge",
                 "trn2.48xlarge",
+                "trn3.48xlarge",
             ],
             "enabled_regions": [],
             "additional_regions": [],
