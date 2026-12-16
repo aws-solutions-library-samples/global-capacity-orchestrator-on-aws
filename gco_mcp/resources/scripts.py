@@ -9,7 +9,7 @@ _SCRIPT_EXTENSIONS = {".py", ".sh"}
 
 @mcp.resource("scripts://gco/index")
 def scripts_index() -> str:
-    """List utility scripts for cluster access, versioning, testing, and operations."""
+    """List utility scripts for the CLI container, versioning, testing, and operations."""
     lines = ["# Utility Scripts\n"]
     readme = SCRIPTS_DIR / "README.md"
     if readme.is_file():

@@ -417,6 +417,7 @@ class TestOfflineAndPreflight:
         assert status == 1
         assert "✓ kubectl context matches the authorized GCO EKS cluster" in output
         assert "✗ kubectl cannot reach the cluster" in output
+        assert "Fix: Run gco stacks access -r us-east-1 before recording" in output
         assert not live.started()
 
 

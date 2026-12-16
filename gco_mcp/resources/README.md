@@ -30,7 +30,7 @@ Static modules use `@mcp.resource()` decorators; live and flag-gated modules exp
 | `jobs.py` | `gco://jobs/` | Live, explicitly regional Kubernetes Job YAML. |
 | `k8s.py` | `k8s://`, `gco://k8s/` | Deployed manifests and explicitly regional live Kubernetes objects. |
 | `mission.py` | `mission://` | Mission sessions, reports, and audit replay; gated by `GCO_ENABLE_MISSION`. |
-| `scripts.py` | `scripts://` | Utility scripts for access, versioning, and operations. |
+| `scripts.py` | `scripts://` | Utility scripts for the CLI container, versioning, and operations. |
 | `self.py` | `mcp://` | Live tool/resource indexes and the authoritative feature-flag-to-tool map. |
 | `source.py` | `source://` | Allowlisted source and project-configuration browser. |
 | `tasks.py` | `tasks://` | FastMCP background-task state. |

@@ -24,10 +24,11 @@
 # `watch` lists the real sources so `zensical serve` (through
 # scripts/build_wiki.py serve, which re-stages on change) reloads on edits.
 #
-# The coverage reports are NOT built here — pages.yml drops the two report
-# trees into site/python-coverage/ and site/nodejs-coverage/ after this build,
-# and builds the Swagger UI consoles into site/swagger/, which is why those nav
-# entries are full external URLs rather than local pages.
+# The coverage reports are NOT built here — pages.yml drops the three report
+# trees into site/python-coverage/, site/bash-coverage/ and
+# site/nodejs-coverage/ after this build, and builds the Swagger UI consoles
+# into site/swagger/, which is why those nav entries are full external URLs
+# rather than local pages.
 #
 # Constraints honored by this file (guarded by tests/test_wiki.py):
 #   - Plain TOML: tests read the nav with tomllib and no Zensical import.
@@ -95,6 +96,7 @@ nav = [
   ] },
   { "Coverage reports" = [
     { "Python" = "https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/python-coverage/" },
+    { "Bash" = "https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/bash-coverage/" },
     { "Node.js" = "https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/nodejs-coverage/" },
   ] },
 ]

@@ -1377,7 +1377,7 @@ Source code resources cover `gco/`, `cli/`, `lambda/`, `gco_mcp/`, `scripts/`, `
 |----------|-------------|
 | `scripts://gco/index` | Browse utility scripts |
 | `scripts://gco/README` | Scripts overview and usage |
-| `scripts://gco/setup-cluster-access.sh` | Configure kubectl access to EKS |
+| `scripts://gco/install-cli-container.sh` | Install the `gco` shell function that runs the CLI container |
 | `scripts://gco/bump_version.py` | Version bumping across all locations |
 | `scripts://gco/dump_nag_findings.py` | cdk-nag compliance debugging helper |
 | `scripts://gco/test_webhook_delivery.py` | Webhook dispatcher testing |

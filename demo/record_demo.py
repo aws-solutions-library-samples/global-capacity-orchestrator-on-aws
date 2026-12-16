@@ -302,7 +302,7 @@ def live_preflight(preflight: Preflight, repo_root: str, demo_dir: str, cdk: str
     else:
         preflight.fail(
             "kubectl cannot reach the cluster",
-            "Run scripts/setup-cluster-access.sh before recording",
+            f"Run gco stacks access -r {region} before recording",
         )
 
 

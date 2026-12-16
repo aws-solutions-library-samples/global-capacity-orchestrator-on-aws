@@ -1101,13 +1101,43 @@ REFUSED_COMMANDS=(
 
 # -- fish shell ----------------------------------------------------------------
 
+# The refusal a fish login shell gets without --rc, word for word.
+fish_refusal() {
+    cat <<'EOF'
+error: fish shell cannot source this POSIX function.
+Either run the CLI through a POSIX shell:
+    bash -lc 'gco --help'
+or add a fish wrapper of your own using the printed command as the body:
+    scripts/install-cli-container.sh --print
+Pass --rc PATH to install into a specific file anyway.
+EOF
+}
+
 @test "fish shell fails loudly instead of writing an unusable block" {
     # fish cannot parse POSIX function syntax, and ~/.profile (the old
     # fallback) is a file fish never reads — a silent no-op install.
-    run env SHELL=/opt/homebrew/bin/fish bash "$SCRIPT" --runtime docker --no-build
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"fish"* ]]
-    [[ "$output" == *"--print"* ]]
+    run env HOME="$SHIMDIR" SHELL=/opt/homebrew/bin/fish bash "$SCRIPT" --runtime docker --no-build
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$(fish_refusal)" ]]
+    [ ! -e "$SHIMDIR/.profile" ]
+    [ ! -e "$SHIMDIR/.bashrc" ]
+}
+
+@test "--uninstall under fish without --rc refuses instead of reporting nothing to remove" {
+    # The block can only be in a file named with --rc, so the refusal is the
+    # answer here too, and it is a failure, not "nothing to remove".
+    run env HOME="$SHIMDIR" SHELL=/usr/bin/fish bash "$SCRIPT" --uninstall
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(fish_refusal)" ]
+}
+
+@test "--uninstall under fish removes the block from the file --rc names" {
+    printf 'export KEEP_ME=1\n' > "$RCFILE"
+    env SHELL=/usr/bin/fish bash "$SCRIPT" --runtime docker --no-build --rc "$RCFILE" >/dev/null
+    run env SHELL=/usr/bin/fish bash "$SCRIPT" --uninstall --rc "$RCFILE"
+    [ "$status" -eq 0 ]
+    [ "$(grep -cF '# >>> gco >>>' "$RCFILE")" -eq 0 ]
+    grep -qF 'export KEEP_ME=1' "$RCFILE"
 }
 
 @test "fish users can still target an explicit rc file with --rc" {

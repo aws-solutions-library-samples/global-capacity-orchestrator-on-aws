@@ -33,7 +33,7 @@ See [Feature detection](#feature-detection) for how that decision is made.
 - GCO CLI installed (`gco --version`)
 - Infrastructure deployed (`gco stacks deploy-all -y`)
 - EKS endpoint set to `PUBLIC_AND_PRIVATE` (for kubectl access during demo)
-- Cluster access configured (`./scripts/setup-cluster-access.sh`)
+- Cluster access configured (`gco stacks access`)
 - `kubectl` working (`kubectl get nodes`)
 - Python 3.14 or newer as `python3`, the version the repository supports (the live demo needs only its standard library)
 - Terminal with at least 120 columns and color support

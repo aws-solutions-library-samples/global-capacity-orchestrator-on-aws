@@ -49,77 +49,80 @@ NO_SOCKET=0
 # GCO_STORAGE_LOCAL_ROOT, GCO_METRICS_LOCAL_ROOT, GCO_RUNAI_CA_FILE, ...) are
 # intentionally not forwarded: the path would not exist in the container.
 #
-# Keep the list sorted (byte order, as `LC_ALL=C sort`); the test checks that too.
-FORWARDED_ENV_VARS=(
-    AWS_ACCESS_KEY_ID
-    AWS_CA_BUNDLE
-    AWS_CONFIG_FILE
-    AWS_CREDENTIAL_EXPIRATION
-    AWS_DEFAULT_PROFILE
-    AWS_DEFAULT_REGION
-    AWS_EC2_METADATA_DISABLED
-    AWS_ENDPOINT_URL
-    AWS_MAX_ATTEMPTS
-    AWS_PROFILE
-    AWS_REGION
-    AWS_RETRY_MODE
-    AWS_ROLE_ARN
-    AWS_ROLE_SESSION_NAME
-    AWS_SECRET_ACCESS_KEY
-    AWS_SESSION_TOKEN
-    AWS_SHARED_CREDENTIALS_FILE
-    AWS_USE_DUALSTACK_ENDPOINT
-    AWS_USE_FIPS_ENDPOINT
-    AWS_WEB_IDENTITY_TOKEN_FILE
-    GCO_API_GATEWAY_REGION
-    GCO_ARGOCD_ADMIN_PASSWORD
-    GCO_AUTOPILOT_CODEX_MODEL
-    GCO_AUTOPILOT_CONFIG_DIR
-    GCO_AUTOPILOT_ENGINE
-    GCO_AUTOPILOT_MODEL
-    GCO_AUTOPILOT_OPENCODE_MODEL
-    GCO_AUTOPILOT_SMALL_FAST_MODEL
-    GCO_DASHBOARD_PORT
-    GCO_DEFAULT_NAMESPACE
-    GCO_DEFAULT_REGION
-    GCO_ENABLE_ALL_TOOLS
-    GCO_ENABLE_CAPACITY_PURCHASE
-    GCO_ENABLE_CONFIG_MANAGEMENT
-    GCO_ENABLE_DESTRUCTIVE_OPERATIONS
-    GCO_ENABLE_IMAGE_PUBLISH
-    GCO_ENABLE_INFRASTRUCTURE_DEPLOY
-    GCO_ENABLE_INFRASTRUCTURE_DESTROY
-    GCO_ENABLE_LOCAL_METRICS
-    GCO_ENABLE_LOCAL_STORAGE_SYNC
-    GCO_ENABLE_MISSION
-    GCO_ENABLE_MODEL_UPLOAD
-    GCO_ENABLE_QUOTA_REQUESTS
-    GCO_ENABLE_RUNAI_CAPACITY
-    GCO_ENABLE_SEMANTIC_PROGRESS
-    GCO_ENABLE_SWARM
-    GCO_GLOBAL_REGION
-    GCO_GRAFANA_ADMIN_PASSWORD
-    GCO_GRAFANA_USER_PASSWORD
-    GCO_LOG_LEVEL
-    GCO_MCP_CODE_MODE_MAX_DURATION_SECS
-    GCO_MCP_CODE_MODE_MAX_MEMORY
-    GCO_MISSION_BEDROCK_MODEL_ID
-    GCO_MISSION_BEDROCK_REGION
-    GCO_MISSION_STATE_BACKEND
-    GCO_MONITORING_REGION
-    GCO_OUTPUT_FORMAT
-    GCO_PROJECT_NAME
-    GCO_REGIONAL_API
-    GCO_RUNAI_CLIENT_ID
-    GCO_RUNAI_CLIENT_SECRET
-    GCO_RUNAI_URL
-    GCO_STUDIO_NEW_PASSWORD
-    GCO_STUDIO_PASSWORD
-    GCO_VERBOSE
-    GCO_WEBHOOK_SECRET
-    GCO_WEBHOOK_URL
-    K8S_API_TIMEOUT
-)
+# One name per line, sorted (byte order, as `LC_ALL=C sort`); the test checks
+# that too.
+forwarded_env_vars() {
+    cat <<'EOF'
+AWS_ACCESS_KEY_ID
+AWS_CA_BUNDLE
+AWS_CONFIG_FILE
+AWS_CREDENTIAL_EXPIRATION
+AWS_DEFAULT_PROFILE
+AWS_DEFAULT_REGION
+AWS_EC2_METADATA_DISABLED
+AWS_ENDPOINT_URL
+AWS_MAX_ATTEMPTS
+AWS_PROFILE
+AWS_REGION
+AWS_RETRY_MODE
+AWS_ROLE_ARN
+AWS_ROLE_SESSION_NAME
+AWS_SECRET_ACCESS_KEY
+AWS_SESSION_TOKEN
+AWS_SHARED_CREDENTIALS_FILE
+AWS_USE_DUALSTACK_ENDPOINT
+AWS_USE_FIPS_ENDPOINT
+AWS_WEB_IDENTITY_TOKEN_FILE
+GCO_API_GATEWAY_REGION
+GCO_ARGOCD_ADMIN_PASSWORD
+GCO_AUTOPILOT_CODEX_MODEL
+GCO_AUTOPILOT_CONFIG_DIR
+GCO_AUTOPILOT_ENGINE
+GCO_AUTOPILOT_MODEL
+GCO_AUTOPILOT_OPENCODE_MODEL
+GCO_AUTOPILOT_SMALL_FAST_MODEL
+GCO_DASHBOARD_PORT
+GCO_DEFAULT_NAMESPACE
+GCO_DEFAULT_REGION
+GCO_ENABLE_ALL_TOOLS
+GCO_ENABLE_CAPACITY_PURCHASE
+GCO_ENABLE_CONFIG_MANAGEMENT
+GCO_ENABLE_DESTRUCTIVE_OPERATIONS
+GCO_ENABLE_IMAGE_PUBLISH
+GCO_ENABLE_INFRASTRUCTURE_DEPLOY
+GCO_ENABLE_INFRASTRUCTURE_DESTROY
+GCO_ENABLE_LOCAL_METRICS
+GCO_ENABLE_LOCAL_STORAGE_SYNC
+GCO_ENABLE_MISSION
+GCO_ENABLE_MODEL_UPLOAD
+GCO_ENABLE_QUOTA_REQUESTS
+GCO_ENABLE_RUNAI_CAPACITY
+GCO_ENABLE_SEMANTIC_PROGRESS
+GCO_ENABLE_SWARM
+GCO_GLOBAL_REGION
+GCO_GRAFANA_ADMIN_PASSWORD
+GCO_GRAFANA_USER_PASSWORD
+GCO_LOG_LEVEL
+GCO_MCP_CODE_MODE_MAX_DURATION_SECS
+GCO_MCP_CODE_MODE_MAX_MEMORY
+GCO_MISSION_BEDROCK_MODEL_ID
+GCO_MISSION_BEDROCK_REGION
+GCO_MISSION_STATE_BACKEND
+GCO_MONITORING_REGION
+GCO_OUTPUT_FORMAT
+GCO_PROJECT_NAME
+GCO_REGIONAL_API
+GCO_RUNAI_CLIENT_ID
+GCO_RUNAI_CLIENT_SECRET
+GCO_RUNAI_URL
+GCO_STUDIO_NEW_PASSWORD
+GCO_STUDIO_PASSWORD
+GCO_VERBOSE
+GCO_WEBHOOK_SECRET
+GCO_WEBHOOK_URL
+K8S_API_TIMEOUT
+EOF
+}
 
 # The CLI image is built from Dockerfile.cli at the repository root. Resolve it
 # from this script's own location so the build works from any working directory.
@@ -391,17 +394,16 @@ probe_candidates() {
 }
 
 discover_socket() {
-    local rt="$1" image="$2" candidates
+    local rt="$1" image="$2"
     if [ "$NO_SOCKET" -eq 1 ]; then
         SOCKET_NONE_REASON="--no-socket"
         return 0
     fi
     if [ -n "$SOCKET_OVERRIDE" ]; then
-        candidates="$SOCKET_OVERRIDE"
+        probe_candidates "$rt" "$image" <<< "$SOCKET_OVERRIDE" && return 0
     else
-        candidates="$(socket_candidates_for "$rt")"
+        probe_candidates "$rt" "$image" < <(socket_candidates_for "$rt") && return 0
     fi
-    probe_candidates "$rt" "$image" <<< "$candidates" && return 0
     if [ -z "$SOCKET_TRIED" ]; then
         SOCKET_NONE_REASON="$rt has no host socket to share"
     elif [ "$rt" = "finch" ]; then
@@ -439,6 +441,23 @@ socket_desc() {
     fi
 }
 
+# fish cannot parse POSIX function syntax, so writing this block into a fish
+# config would produce a file fish errors on at every new shell — and writing
+# it to ~/.profile (which fish does not read) would look like a successful
+# install that silently never provides `gco`. Fail loudly with the two real
+# options instead.
+refuse_fish() {
+    cat >&2 <<'EOF'
+error: fish shell cannot source this POSIX function.
+Either run the CLI through a POSIX shell:
+    bash -lc 'gco --help'
+or add a fish wrapper of your own using the printed command as the body:
+    scripts/install-cli-container.sh --print
+Pass --rc PATH to install into a specific file anyway.
+EOF
+    exit 1
+}
+
 choose_rc_file() {
     if [ -n "$RC_FILE" ]; then
         printf '%s\n' "$RC_FILE"
@@ -447,19 +466,14 @@ choose_rc_file() {
     case "$(basename "${SHELL:-sh}")" in
         zsh)  printf '%s\n' "$HOME/.zshrc" ;;
         bash) printf '%s\n' "$HOME/.bashrc" ;;
-        # fish cannot parse POSIX function syntax, so writing this block into a
-        # fish config would produce a file fish errors on at every new shell —
-        # and writing it to ~/.profile (which fish does not read) would look
-        # like a successful install that silently never provides `gco`. Fail
-        # loudly with the two real options instead.
-        fish) die "fish shell cannot source this POSIX function.
-Either run the CLI through a POSIX shell:
-    bash -lc 'gco --help'
-or add a fish wrapper of your own using the printed command as the body:
-    scripts/install-cli-container.sh --print
-Pass --rc PATH to install into a specific file anyway." ;;
+        fish) refuse_fish ;;
         *)    printf '%s\n' "$HOME/.profile" ;;
     esac
+}
+
+# Copy stdin to stdout without the managed block.
+strip_block() {
+    awk -v b="$MARKER_BEGIN" -v e="$MARKER_END" '$0 == b { skip = 1 }; skip != 1 { print }; $0 == e { skip = 0 }'
 }
 
 # Remove the managed block, leaving any surrounding rc content untouched.
@@ -471,11 +485,7 @@ remove_block() {
         return 0
     fi
     tmp="$(mktemp)"
-    awk -v b="$MARKER_BEGIN" -v e="$MARKER_END" '
-        $0 == b { skip = 1 }
-        skip != 1 { print }
-        $0 == e { skip = 0 }
-    ' "$rc" > "$tmp"
+    strip_block < "$rc" > "$tmp"
     mv "$tmp" "$rc"
     log "Removed the 'gco' function block from $rc."
     log "Open a new shell (or unset it with: unset -f gco) to finish."
@@ -497,7 +507,7 @@ mount_suffix_for_host() {
 # Emit one bare `-e NAME` flag per forwarded host variable.
 forwarded_env_args() {
     local name
-    for name in "${FORWARDED_ENV_VARS[@]}"; do
+    forwarded_env_vars | while IFS= read -r name; do
         printf -- '-e %s ' "$name"
     done
 }
@@ -634,25 +644,27 @@ build_image() {
     log ""
 }
 
+# install_block RC EMIT_BLOCK_ARGS...: write the block emit_block prints for
+# the arguments into RC, in place of the one already there or after the rest
+# of RC's content. The new RC is assembled in a temporary file and moved into
+# place whole.
 install_block() {
-    local rc="$1" block="$2" tmp
+    local rc="$1" tmp
+    shift
     tmp="$(mktemp)"
     if [ -f "$rc" ]; then
-        awk -v b="$MARKER_BEGIN" -v e="$MARKER_END" '
-            $0 == b { skip = 1 }
-            skip != 1 { print }
-            $0 == e { skip = 0 }
-        ' "$rc" > "$tmp"
+        strip_block < "$rc" > "$tmp"
         if [ -s "$tmp" ]; then printf '\n' >> "$tmp"; fi
     fi
-    printf '%s\n' "$block" >> "$tmp"
+    emit_block "$@" >> "$tmp"
     mv "$tmp" "$rc"
 }
 
 # Uninstall is pure rc-file surgery: it must work on a machine whose container
 # runtime is gone or broken, so it runs before any runtime detection or build.
 if [ "$UNINSTALL" -eq 1 ]; then
-    remove_block "$(choose_rc_file)"
+    rc="$(choose_rc_file)"
+    remove_block "$rc"
     exit 0
 fi
 
@@ -719,9 +731,8 @@ fi
 
 discover_socket "$runtime" "$image_ref"
 require_single_line "socket path" "$SOCKET_PATH"
-block="$(emit_block "$runtime" "$(socket_args)" "$image_ref" "$(forwarded_env_args)" "$aws_mount_opts")"
 rc="$(choose_rc_file)"
-install_block "$rc" "$block"
+install_block "$rc" "$runtime" "$(socket_args)" "$image_ref" "$(forwarded_env_args)" "$aws_mount_opts"
 
 log "Installed the 'gco' CLI container function."
 log ""

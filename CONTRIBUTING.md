@@ -671,7 +671,9 @@ writes its rows: `scripts/generate_doc_indexes.py` renders them. For a new
 3. Run `python scripts/generate_doc_indexes.py --write` and commit the result.
 
 A new BATS suite needs a hand-written row in
-[`tests/BATS/README.md`](tests/BATS/README.md); the same command fills in its
+[`tests/BATS/README.md`](tests/BATS/README.md), and it must run its script in
+place so kcov credits the script's lines (see
+[Coverage](tests/BATS/README.md#coverage)); the same command fills in its
 `@test` count and the total. It also rewrites the MCP tool counts the READMEs
 and the quick start quote, so adding a tool needs no hand-edited number, and
 the file tables of the package READMEs (see [Directory READMEs](#directory-readmes)).
@@ -813,18 +815,17 @@ Every job uses `category:tool:test_name` display names (for example, `unit:pytes
 | `.github/workflows/release-publish.yml` | `main` VERSION push + manual | Stage 2: verify the merged release commit, then create the immutable tag and GitHub Release |
 | `.github/workflows/deps-scan.yml` | Monthly + manual | Check pinned versions and live accelerator-catalog drift; maintain one rolling issue |
 | `.github/workflows/cve-scan.yml` | Weekly + manual | Re-run Trivy against current CVE databases (source tree and every image); keeps a rolling issue open while it fails |
-| `.github/workflows/pages.yml` | Successful Unit Tests run on `main` | Publish the strict Zensical site, coverage report, and badge JSON |
+| `.github/workflows/pages.yml` | Successful Unit Tests run on `main` | Publish the strict Zensical site, the coverage reports, and the badge JSON |
 | `.github/workflows/mooncake-image.yml` | `main`, PR, manual | Validate the pinned upstream Mooncake image contract |
 | `.github/workflows/pr-type-label.yml` | PR opened/edited/reopened/ready/synchronize | Sync the declared type-of-change checkbox to its release-note label; label PRs that change a deployed path `live-validation-required` |
 | `.github/workflows/grafana-dashboards.yml` | `main`, PR, manual | Provision curated dashboards into the real Grafana image resolved from the pinned chart |
 
 #### Published coverage reports and badges
 
-After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` artifact, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
-It publishes the two reports at `/python-coverage/` (coverage.py's `htmlcov/`) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
-keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
-The README's two shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
-The shell scripts that remain keep BATS behavior tests, but their line coverage is not measured, so there is no shell report or badge.
+After a successful `Unit Tests` push run on the repository's default branch, `pages.yml` downloads that exact run's `pytest-coverage` and `bash-coverage-report` artifacts, and the `node-inference-streaming-proxy-coverage` artifact from the `Inference Streaming Proxy` run for the same commit.
+It publishes the three reports at `/python-coverage/` (coverage.py's `htmlcov/`), `/bash-coverage/` (kcov's report of the shell scripts, which `unit:bats:shell` measures) and `/nodejs-coverage/` (genhtml's rendering of Node's lcov tracefile),
+keeps a redirect at the report's old `/coverage/` address, and renders `python-coverage-badge.json`, `bash-coverage-badge.json` and `nodejs-coverage-badge.json` at the site root with `.github/scripts/render_coverage_badges.py`.
+The README's three shields.io endpoint badges read those files; test-count and BATS-count endpoint badges are not generated.
 Pull requests cannot deploy Pages because the workflow requires a successful same-repository default-branch push.
 
 #### Running the pipeline locally
@@ -965,7 +966,8 @@ Two cases differ:
 The [project wiki](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/)
 is a small [Zensical](https://zensical.org/) site built from `wiki_source/*.md` and
 `zensical.toml`, published to GitHub Pages by `pages.yml` with the two
-coverage reports embedded at `/python-coverage/` and `/nodejs-coverage/`.
+coverage reports embedded at `/python-coverage/`, `/bash-coverage/` and
+`/nodejs-coverage/`.
 [`wiki_source/README.md`](wiki_source/README.md) describes every page
 and the full build and publish pipeline; this section is the working checklist.
 It is an orientation layer: pages **summarize and link** to the authoritative
@@ -992,7 +994,7 @@ re-stages whenever a page, screenshot or spec sheet changes while the server
 runs. From the CLI container, forward the port yourself
 (`docker run -p 8000:8000 ... python scripts/build_wiki.py serve`); the `gco`
 shell function does not forward ports. The locally served coverage-report paths
-(`/python-coverage/`, `/nodejs-coverage/`) 404 by design —
+(`/python-coverage/`, `/bash-coverage/`, `/nodejs-coverage/`) 404 by design —
 the reports are merged in at deploy time, not built by Zensical.
 
 Before pushing wiki changes, also run the wiki's guard tests and markdownlint:

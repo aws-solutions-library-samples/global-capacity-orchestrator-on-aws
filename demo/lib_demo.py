@@ -717,31 +717,6 @@ def project_name(cdk: str | Path) -> str:
     return cdk_text(cdk, ("context", "project_name"), "gco")
 
 
-# ── ARN helpers ──────────────────────────────────────────────────────────────
-# The same assumed-role transformation scripts/setup-cluster-access.sh performs.
-
-
-def is_assumed_role(arn: str) -> bool:
-    """True for an STS assumed-role ARN."""
-    return ":assumed-role/" in arn
-
-
-_ASSUMED_ROLE = re.compile(r".*:assumed-role/([^/]*)/.*")
-
-
-def extract_role_name(arn: str) -> str:
-    """The role name in an assumed-role ARN; any other line is returned unchanged.
-
-    ``arn:aws:sts::123456789012:assumed-role/MyRole/session-name`` gives ``MyRole``.
-    """
-    return "\n".join(_ASSUMED_ROLE.sub(r"\1", line) for line in arn.split("\n"))
-
-
-def build_role_arn(role_name: str, account_id: str) -> str:
-    """``arn:aws:iam::<account_id>:role/<role_name>``."""
-    return f"arn:aws:iam::{account_id}:role/{role_name}"
-
-
 # ── Recording guards ─────────────────────────────────────────────────────────
 
 #: The fonts agg renders a cast with. agg's text renderer (resvg/usvg) takes the

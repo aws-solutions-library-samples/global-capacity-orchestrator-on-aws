@@ -1,17 +1,19 @@
 """The badge renderer (`.github/scripts/render_coverage_badges.py`) that
-`pages.yml` runs to write the README's two shields.io endpoint files. Each
+`pages.yml` runs to write the README's three shields.io endpoint files. Each
 reader is checked against the document its gate produces and against documents
 that are not it: coverage.py's `totals.percent_covered` (missing totals,
-non-numeric or boolean values, unparseable or non-object JSON, a missing file)
-and an lcov tracefile (lines and branches summed across every `SF:` record;
-exact at the floor; no records, nothing to measure, or a malformed count
-rejected). The colour rule is the floor and nothing else (99.96% displays as
-100.0% but stays red); `main()` writes exactly the two files with the labels
-the README uses, writes nothing when any input is broken, and requires every
-input. A repo-facing test pins the two file names to what `pages.yml`
-publishes and the README reads.
+non-numeric or boolean values, unparseable or non-object JSON, a missing file),
+the shell gate's `summary.json` (a run recording a failed floor, or no verdict
+at all, is refused rather than badged; a missing percent), and an lcov
+tracefile (lines and branches summed across every `SF:` record; exact at the
+floor; no records, nothing to measure, or a malformed count rejected). The
+colour rule is the floor and nothing else (99.96% displays as 100.0% but stays
+red); `main()` writes exactly the three files with the labels the README uses,
+writes nothing when any input is broken, and requires every input. A
+repo-facing test pins the three file names to what `pages.yml` publishes and
+the README reads.
 
-The renderer turns two differently shaped coverage documents into two
+The renderer turns three differently shaped coverage documents into three
 shields.io endpoint files for the README. What matters is that each reader
 extracts the number its gate enforces (and refuses a document that is not
 that), that the colour rule is the floor and nothing else, and that a broken
@@ -27,6 +29,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from tests._ci_scripts import load_ci_script
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _SCRIPT = REPO_ROOT / ".github" / "scripts" / "render_coverage_badges.py"
@@ -111,6 +115,40 @@ def test_python_percent_rejects_a_missing_file(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+# bash_percent
+# --------------------------------------------------------------------------
+
+
+def test_bash_percent_reads_the_gate_summary(tmp_path: Path) -> None:
+    path = _write(tmp_path, "summary.json", {"ok": True, "percent": 100.0})
+    assert renderer.bash_percent(path) == 100.0
+
+
+def test_bash_percent_refuses_a_run_that_failed_the_floor(tmp_path: Path) -> None:
+    """A red bash badge would misreport: the gate failing means Unit Tests failed."""
+    path = _write(tmp_path, "summary.json", {"ok": False, "percent": 100.0})
+    with pytest.raises(renderer.BadgeError, match="did not pass the shell coverage floor"):
+        renderer.bash_percent(path)
+    path = _write(tmp_path, "no-ok.json", {"percent": 100.0})
+    with pytest.raises(renderer.BadgeError, match=r"ok=None"):
+        renderer.bash_percent(path)
+
+
+def test_bash_percent_rejects_a_summary_without_a_percent(tmp_path: Path) -> None:
+    path = _write(tmp_path, "summary.json", {"ok": True})
+    with pytest.raises(renderer.BadgeError, match="has no percent"):
+        renderer.bash_percent(path)
+
+
+def test_bash_percent_reads_what_the_gate_writes(tmp_path: Path) -> None:
+    """The renderer and bash_coverage.py agree on the summary's keys."""
+    gate = load_ci_script("bash_coverage")
+    results = [gate.Result("scripts/a.sh", 10, (), in_report=True)]
+    path = _write(tmp_path, "summary.json", gate.summary(results))
+    assert renderer.bash_percent(path) == 100.0
+
+
+# --------------------------------------------------------------------------
 # node_percent
 # --------------------------------------------------------------------------
 
@@ -176,20 +214,31 @@ def test_badge_is_green_only_at_the_floor() -> None:
 # --------------------------------------------------------------------------
 
 
-def _inputs(tmp_path: Path, *, lcov: str = LCOV) -> list[str]:
+def _inputs(tmp_path: Path, *, lcov: str = LCOV, bash_ok: bool = True) -> list[str]:
     python = _write(tmp_path, "coverage.json", {"totals": {"percent_covered": 100.0}})
+    bash = _write(tmp_path, "summary.json", {"ok": bash_ok, "percent": 100.0})
     node = _write(tmp_path, "lcov.info", lcov)
-    return ["--python", str(python), "--node", str(node)]
+    return ["--python", str(python), "--bash", str(bash), "--node", str(node)]
 
 
-def test_main_writes_the_two_badges(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_writes_the_three_badges(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "site"
     assert renderer.main([*_inputs(tmp_path), "--out", str(out)]) == 0
     written = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in out.iterdir()}
-    assert set(written) == {"python-coverage-badge.json", "nodejs-coverage-badge.json"}
+    assert set(written) == {
+        "python-coverage-badge.json",
+        "bash-coverage-badge.json",
+        "nodejs-coverage-badge.json",
+    }
     assert written["python-coverage-badge.json"] == {
         "schemaVersion": 1,
         "label": "python coverage",
+        "message": "100.0%",
+        "color": "brightgreen",
+    }
+    assert written["bash-coverage-badge.json"] == {
+        "schemaVersion": 1,
+        "label": "bash coverage",
         "message": "100.0%",
         "color": "brightgreen",
     }
@@ -202,6 +251,7 @@ def test_main_writes_the_two_badges(tmp_path: Path, capsys: pytest.CaptureFixtur
     out_lines = capsys.readouterr().out.splitlines()
     assert out_lines == [
         "python-coverage-badge.json: python coverage 100.0% (brightgreen)",
+        "bash-coverage-badge.json: bash coverage 100.0% (brightgreen)",
         "nodejs-coverage-badge.json: node.js coverage 66.7% (red)",
     ]
 
@@ -221,9 +271,18 @@ def test_main_writes_nothing_when_an_input_is_broken(
     assert "no SF: records" in capsys.readouterr().err
 
 
+def test_main_writes_nothing_for_a_failed_shell_floor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "site"
+    assert renderer.main([*_inputs(tmp_path, bash_ok=False), "--out", str(out)]) == 2
+    assert not out.exists()
+    assert "did not pass the shell coverage floor" in capsys.readouterr().err
+
+
 def test_main_requires_every_input() -> None:
     with pytest.raises(SystemExit) as excinfo:
-        renderer.main(["--python", "a", "--out", "site"])
+        renderer.main(["--python", "a", "--node", "b", "--out", "site"])
     assert excinfo.value.code == 2
 
 

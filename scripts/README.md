@@ -6,7 +6,6 @@ Utility scripts for development, testing, and operations.
 
 - [Contents](#contents)
 - [Usage](#usage)
-  - [Setup Cluster Access](#setup-cluster-access)
   - [Install CLI Container](#install-cli-container)
   - [Bump Version](#bump-version)
   - [Sync Default Image References](#sync-default-image-references)
@@ -37,7 +36,6 @@ Utility scripts for development, testing, and operations.
 | `install-cli-container.sh` | Builds the CLI image and installs the shell function that runs `gco` through the containerized toolchain. |
 | `mcp_install_smoke.py` | Verifies a packaged install exposes a self-contained, version-matched `gco-mcp` server and bundled `gco` CLI. |
 | `migrate_fork.py` | Safely rewrites references owned by this repository when adopting GCO into a fork. See [`docs/FORKING.md`](../docs/FORKING.md). |
-| `setup-cluster-access.sh` | Configures kubectl access to a GCO [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster. |
 | `split_tests.py` | Collects and deterministically balances the core pytest suite across CI shards. |
 | `sync_image_refs.py` | Checks or rewrites the copies of the default container images (examples, manifests, docs, demo, docstrings) to the tags pinned in `gco/stacks/default_images.json`, and fails on a reference to one of the images on a tag that is not a copy of its pin. |
 | `sync_lambda_requirements.py` | Copies each `lambda/*/requirements.txt` pin's version from `requirements-lock.txt`: `--check` lists stale pins, `--write` rewrites them. Run `--write` after regenerating the lock. Standard library only. |
@@ -54,15 +52,6 @@ Each script has corresponding tests under `tests/` (Python) or `tests/BATS/` (sh
 The matrix is generated into [`tests/README.md`](../tests/README.md) from the test modules' docstrings; see [Documenting a New Test Module](../tests/README.md#documenting-a-new-test-module) for what a new script's tests need.
 
 ## Usage
-
-### Setup Cluster Access
-
-```bash
-# Configure kubectl for a specific cluster and region
-./scripts/setup-cluster-access.sh gco-us-east-1 us-east-1
-```
-
-Requires `PUBLIC_AND_PRIVATE` endpoint access mode in `cdk.json`. See [Customization Guide](../docs/CUSTOMIZATION.md#endpoint-access-modes) for details.
 
 ### Install CLI Container
 

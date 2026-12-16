@@ -963,17 +963,20 @@ The dedicated `unit:node:inference-streaming-proxy` job separately
 requires **exact 100%** lines, functions, and branches over
 `lambda/inference-streaming-proxy/index.mjs` from Node.js 26's built-in V8
 coverage (V8 reports no statement metric, so none is claimed). After each
-`main` run, `pages.yml` publishes the two HTML reports to GitHub Pages at
-`/python-coverage/` and `/nodejs-coverage/`, with the README's two coverage
-badges rendered from the same runs.
+`main` run, `pages.yml` publishes the three HTML reports to GitHub Pages at
+`/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`, with the
+README's three coverage badges rendered from the same runs.
 
-The shell that stays shell (`scripts/install-cli-container.sh`,
-`scripts/setup-cluster-access.sh`, the client examples under
-`docs/client-examples/`, the PCS and HyperPod node scripts under
-`gco/stacks/assets/`, and the runnable blocks of `docs/RUNBOOKS.md`) keeps its
-BATS behavior tests, which `unit:bats:shell` runs; its line coverage is not
-measured, so there is no shell floor. CI and maintainer tooling is written in
-Python, where the floor above applies.
+The shell that stays shell (`scripts/install-cli-container.sh`, the client
+examples under `docs/client-examples/`, and the PCS and HyperPod node scripts
+under `gco/stacks/assets/`) is held to the same exact floor. `unit:bats:shell`
+runs the BATS suites under kcov, and `.github/scripts/bash_coverage.py` fails
+the job when a line kcov counts in a tracked `*.sh` outside `tests/` never
+ran, or when a script is missing from kcov's report. There is no exclusion
+list or marker; [`tests/BATS/README.md`](../tests/BATS/README.md#coverage)
+lists the shapes kcov cannot credit and how to measure locally. The runnable
+blocks of `docs/RUNBOOKS.md` have BATS tests too, without a coverage number.
+CI and maintainer tooling is written in Python, under the floor above.
 
 An exact floor leaves no headroom, which is the point: any new uncovered line
 or branch fails CI on the pull request that introduced it. Ship new code with

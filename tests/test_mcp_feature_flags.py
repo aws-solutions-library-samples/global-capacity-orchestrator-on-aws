@@ -295,14 +295,14 @@ class TestMetricReaderFlags:
 
 
 def _forwarded_env_vars() -> list[str]:
-    """Return the names in the script's ``FORWARDED_ENV_VARS`` array, in file order."""
+    """Return the names the script's ``forwarded_env_vars`` prints, in file order."""
     text = _INSTALL_CLI_CONTAINER_SCRIPT.read_text(encoding="utf-8")
-    match = re.search(r"^FORWARDED_ENV_VARS=\(\n(.*?)^\)\n", text, re.S | re.M)
-    assert match is not None, (
-        "FORWARDED_ENV_VARS array not found in scripts/install-cli-container.sh"
+    match = re.search(
+        r"^forwarded_env_vars\(\) \{\n    cat <<'EOF'\n(.*?)^EOF\n\}\n", text, re.S | re.M
     )
-    names = [line.strip() for line in match.group(1).splitlines() if line.strip()]
-    assert names, "FORWARDED_ENV_VARS is empty"
+    assert match is not None, "forwarded_env_vars() not found in scripts/install-cli-container.sh"
+    names = match.group(1).splitlines()
+    assert names, "forwarded_env_vars() lists no names"
     assert all(re.fullmatch(r"[A-Z0-9_]+", name) for name in names), names
     return names
 
@@ -325,13 +325,13 @@ class TestDevContainerForwarding:
         expected = {feature_flags.FLAG_ALL_TOOLS, *feature_flags.ALL_FLAGS}
         missing = sorted(expected - forwarded)
         assert not missing, (
-            f"feature flags missing from FORWARDED_ENV_VARS in {_INSTALL_CLI_CONTAINER_SCRIPT.name}: {missing}"
+            f"feature flags missing from forwarded_env_vars() in {_INSTALL_CLI_CONTAINER_SCRIPT.name}: {missing}"
         )
 
     def test_forwarded_names_are_unique_and_sorted(self) -> None:
         names = _forwarded_env_vars()
-        assert len(names) == len(set(names)), "duplicate names in FORWARDED_ENV_VARS"
-        assert names == sorted(names), "FORWARDED_ENV_VARS is not in sorted (byte) order"
+        assert len(names) == len(set(names)), "duplicate names in forwarded_env_vars()"
+        assert names == sorted(names), "forwarded_env_vars() is not in sorted (byte) order"
 
     def test_the_mission_and_swarm_gates_read_forwarded_names(self) -> None:
         """The CLI gates read exactly the variables the function forwards."""

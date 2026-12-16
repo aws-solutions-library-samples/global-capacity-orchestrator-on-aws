@@ -41,12 +41,16 @@ NC='\033[0m'
 echo -e "${BLUE}=== GCO API Gateway - aws-sigv4-proxy examples ===${NC}\n"
 aws sts get-caller-identity >/dev/null
 
-# shellcheck disable=SC2016
-API_ENDPOINT=$(aws cloudformation describe-stacks \
-  --stack-name "$STACK_NAME" \
-  --region "$API_REGION" \
-  --query 'Stacks[0].Outputs[?OutputKey==`ApiEndpoint`].OutputValue' \
-  --output text)
+# The ApiEndpoint output of the stack.
+stack_api_endpoint() {
+  # shellcheck disable=SC2016
+  aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --region "$API_REGION" \
+    --query 'Stacks[0].Outputs[?OutputKey==`ApiEndpoint`].OutputValue' \
+    --output text
+}
+API_ENDPOINT=$(stack_api_endpoint)
 API_ENDPOINT=${API_ENDPOINT%/}
 
 if [[ -z "$API_ENDPOINT" || "$API_ENDPOINT" == "None" ]]; then

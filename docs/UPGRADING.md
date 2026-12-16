@@ -85,6 +85,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Post-quantum key exchange and P-384 certificates](#post-quantum-key-exchange-and-p-384-certificates)
   - [The APIs refuse TLS 1.0 and 1.1](#the-apis-refuse-tls-10-and-11)
   - [A stuck stack's log groups are deleted with it](#a-stuck-stacks-log-groups-are-deleted-with-it)
+  - [`scripts/setup-cluster-access.sh` is removed](#scriptssetup-cluster-accesssh-is-removed)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2574,6 +2575,15 @@ Lambda created again after the rollback deleted it
 ([CLI.md → `gco stacks deploy`](CLI.md#gco-stacks-deploy)). Those groups hold
 the failed attempt's logs, so read what you need before you deploy again.
 Groups the stack retains are kept.
+
+### `scripts/setup-cluster-access.sh` is removed
+
+Since the release after v9.10.0.
+
+Run `gco stacks access` instead: `./scripts/setup-cluster-access.sh gco-<region> <region>` becomes `gco stacks access -r <region>`, and `-c <cluster>` names a cluster other than `<project_name>-<region>`.
+The command takes the same steps the script did: it updates the kubeconfig, creates an EKS access entry for the caller, associates `AmazonEKSClusterAdminPolicy` and checks with `kubectl get nodes`.
+Unlike the script, it takes the cluster name from the project name (`project_name` in `cdk.json`), builds an assumed role's IAM role ARN in the deployment's partition, and exits non-zero when a step fails.
+The MCP tool `setup_cluster_access` already ran it, and the live demo's preflight now does too.
 
 ### `gco stacks synth --no-quiet`
 
