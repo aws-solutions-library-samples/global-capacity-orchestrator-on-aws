@@ -54,8 +54,10 @@ auth secret's grants target the Region that secret lives in; every
 CloudWatch alarm reads metrics of, and notifies a topic in, its own Region;
 every bucket that receives S3 server access logs uses SSE-S3; no bucket
 keeps abandoned multipart uploads, or the noncurrent versions an expiry
-leaves in a versioned bucket, without end; and every default Lambda log group
-gets exactly one retention, with no circular dependency in any template.
+leaves in a versioned bucket, without end; every default Lambda log group
+gets exactly one retention, with no circular dependency in any template; and
+every function's Lambda permissions form one ``DependsOn`` chain, so
+CloudFormation never changes two of them at once.
 
 The same synthesis guards logical IDs (``tests/_cdk_logical_ids.py``): a
 configuration in ``SNAPSHOT_CONFIGS`` must synthesize exactly the logical IDs
@@ -1046,6 +1048,112 @@ def _log_retention_problems(assembly: Any, *, retention_days: int) -> list[str]:
     return problems
 
 
+def _lambda_permission_order_problems(assembly: Any) -> list[str]:
+    """Every function whose permissions CloudFormation would change in parallel.
+
+    Lambda refuses a second concurrent change to one function's resource
+    policy (``ResourceConflictException``), so a stack delete that removes two
+    of a function's permissions at once fails. ``LambdaPermissionOrderAspect``
+    in ``app.py`` chains them; here each function's permissions must form one
+    chain of ``DependsOn``: one waits for none of the others, and each of the
+    rest waits for exactly one, which no other waits for.
+    """
+    problems = []
+    for stack in assembly.stacks:
+        resources = stack.template.get("Resources") or {}
+        by_function: dict[str, list[str]] = {}
+        for logical_id, resource in resources.items():
+            if resource.get("Type") == "AWS::Lambda::Permission":
+                function = json.dumps(
+                    (resource.get("Properties") or {}).get("FunctionName"), sort_keys=True
+                )
+                by_function.setdefault(function, []).append(logical_id)
+        for function, members in by_function.items():
+            waits_for = {
+                member: [
+                    name for name in _as_list(resources[member].get("DependsOn")) if name in members
+                ]
+                for member in members
+            }
+            heads = [member for member, before in waits_for.items() if not before]
+            earlier = Counter(name for before in waits_for.values() for name in before)
+            if (
+                len(heads) != 1
+                or any(len(before) > 1 for before in waits_for.values())
+                or any(count > 1 for count in earlier.values())
+            ):
+                problems.append(
+                    f"{stack.stack_name}: the {len(members)} Lambda permissions on {function} "
+                    "are not one DependsOn chain, so CloudFormation would change several at once"
+                )
+    return problems
+
+
+def _permission(function: str, *depends_on: str) -> dict[str, Any]:
+    resource: dict[str, Any] = {
+        "Type": "AWS::Lambda::Permission",
+        "Properties": {"FunctionName": {"Fn::GetAtt": [function, "Arn"]}},
+    }
+    if depends_on:
+        resource["DependsOn"] = list(depends_on)
+    return resource
+
+
+@pytest.mark.parametrize(
+    ("resources", "problem"),
+    [
+        ({"P1": _permission("Fn")}, None),
+        ({"P1": _permission("Fn"), "P2": _permission("Fn", "P1", "FnRole")}, None),
+        (
+            {
+                "P1": _permission("Fn"),
+                "P2": _permission("Fn", "P1"),
+                "P3": _permission("Fn", "P2"),
+                "Q1": _permission("Other"),
+                "Q2": _permission("Other", "Q1"),
+            },
+            None,
+        ),
+        ({"P1": _permission("Fn"), "P2": _permission("Fn")}, "the 2 Lambda permissions"),
+        (
+            {"P1": _permission("Fn"), "P2": _permission("Fn", "P1"), "P3": _permission("Fn", "P1")},
+            "the 3 Lambda permissions",
+        ),
+        (
+            {
+                "P1": _permission("Fn"),
+                "P2": _permission("Fn"),
+                "P3": _permission("Fn", "P1", "P2"),
+            },
+            "the 3 Lambda permissions",
+        ),
+        (
+            {"P1": _permission("Fn", "P2"), "P2": _permission("Fn", "P1")},
+            "the 2 Lambda permissions",
+        ),
+    ],
+    ids=(
+        "lone",
+        "chained-with-other-dependency",
+        "two-chains-for-two-functions",
+        "unchained",
+        "two-wait-for-one",
+        "one-waits-for-two",
+        "circle",
+    ),
+)
+def test_lambda_permission_order_check(resources: dict[str, Any], problem: str | None) -> None:
+    """The template check behind ``test_synth_succeeds`` for the permission order."""
+    stack = SimpleNamespace(
+        stack_name="gco-regional-api-us-east-1", template={"Resources": resources}
+    )
+    problems = _lambda_permission_order_problems(SimpleNamespace(stacks=[stack]))
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problem in problems[0], problems
+
+
 _PROVIDER = f"{LOG_RETENTION_PROVIDER_ID}FD4BFC8A"
 
 
@@ -1160,7 +1268,9 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     its expiry rules leave (see ``_bucket_lifecycle_problems``); and every
     default Lambda log group must get exactly one retention, of the configured
     period, with no resources depending on one another in a circle (see
-    ``_log_retention_problems``). Its logical IDs
+    ``_log_retention_problems``); and every function's Lambda permissions must
+    form one ``DependsOn`` chain (see ``_lambda_permission_order_problems``). Its
+    logical IDs
     must match the snapshot when the snapshot records the config, and its
     stateful resources must be recorded under another config otherwise
     (``tests/_cdk_logical_ids.py``)."""
@@ -1201,6 +1311,11 @@ def test_synth_succeeds(config_name: str, overrides: dict[str, Any]) -> None:
     assert not retention_problems, (
         "Log groups without exactly one retention, or circular dependencies:\n"
         + "\n".join(retention_problems)
+    )
+    permission_problems = _lambda_permission_order_problems(assembly)
+    assert not permission_problems, (
+        "Lambda permissions CloudFormation would change in parallel:\n"
+        + "\n".join(permission_problems)
     )
     ids = logical_ids(assembly)
     if config_name in SNAPSHOT_CONFIGS:
