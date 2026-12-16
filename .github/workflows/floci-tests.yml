@@ -151,6 +151,27 @@ jobs:
       - name: Install dependencies
         run: pip install -c requirements-lock.txt -e ".[dev,mcp]"
       - uses: ./.github/actions/build-lambda-package
+      - name: Fetch the releases the upgrade tests start from
+        # tests/test_floci_backend_tls_upgrade.py runs released TLS managers,
+        # read from their tags: the ones tests/_released_code.py pins, and the
+        # newest release, which it takes as the previous release. The checkout
+        # is shallow and carries no tags.
+        run: |
+          set -euo pipefail
+          newest="$(git ls-remote --tags --refs origin 'refs/tags/v*' | cut -f2 \
+            | sed -n 's#^refs/tags/\(v[0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)$#\1#p' \
+            | sort -V | tail -n 1)"
+          if [ -z "${newest}" ]; then
+            echo "::error::origin has no vMAJOR.MINOR.PATCH tag to upgrade from" >&2
+            exit 1
+          fi
+          read -ra pinned <<< "$(python -c \
+            'from tests._released_code import PINNED_RELEASES; print(*PINNED_RELEASES)')"
+          for tag in "${pinned[@]}" "${newest}"; do
+            git fetch --quiet --no-tags --depth 1 origin tag "${tag}"
+          done
+          echo "GCO_PREVIOUS_RELEASE=${newest}" >> "${GITHUB_ENV}"
+          echo "Fetched ${pinned[*]} and ${newest}, the previous release"
       - name: Wait for the emulator
         # The service container maps onto localhost; a bounded readiness poll
         # beats racing the first test against container startup.
