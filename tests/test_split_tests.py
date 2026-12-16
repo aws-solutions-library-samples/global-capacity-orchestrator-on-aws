@@ -7,7 +7,8 @@ split), rough balance, that the excluded modules are exactly the ones owned by
 dedicated jobs, and the workflow contract for exactly ten dynamic shards:
 `matrix.shard` is the contiguous range `[1, 2, ..., 10]`, `--of` comes from
 `strategy.job-total` rather than a second literal, shard-one owns
-whole-repository policy checks, artifact names are matrix-derived, shards pass
+whole-repository policy checks, artifact names are matrix-derived (and the
+aggregate zero-pads them so the shards list in number order), shards pass
 `--cov-fail-under=0`, and the stable `unit:pytest:core` aggregate — scheduled
 with `always()`, narrowed only by the draft-PR clause — explicitly rejects any
 non-success matrix result before combining coverage and enforcing pyproject's
@@ -235,6 +236,39 @@ def test_shard_artifacts_are_dynamic_and_aggregate_uses_a_glob(
     )
     assert download["with"]["pattern"] == "pytest-coverage-shard-*"
     assert download["with"]["merge-multiple"] is True
+
+
+def test_the_aggregate_numbers_the_shard_files_in_order(
+    workflow: dict[str, Any], tmp_path: Path
+) -> None:
+    """Shard 10 lists after shard 9, in ``ls`` and in ``coverage combine``'s output.
+
+    Both sort file names as text, so the step zero-pads each shard number
+    between the download and the combine.
+    """
+    steps = workflow["jobs"]["unit-pytest-core"]["steps"]
+    names = [step.get("name") for step in steps]
+    step = steps[names.index("Number the shard files in order")]
+    assert (
+        names.index("Download shard coverage data")
+        < names.index(step["name"])
+        < names.index("Combine coverage and enforce the floor")
+    )
+    artifacts = tmp_path / "shard-artifacts"
+    artifacts.mkdir()
+    for shard in range(1, 11):
+        (artifacts / f"coverage-data-shard-{shard}").write_text(str(shard))
+        (artifacts / f"report-shard-{shard}.xml").write_text(str(shard))
+
+    subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, check=True)
+
+    assert sorted(path.name for path in artifacts.iterdir()) == [
+        *(f"coverage-data-shard-{shard:02d}" for shard in range(1, 11)),
+        *(f"report-shard-{shard:02d}.xml" for shard in range(1, 11)),
+    ]
+    for shard in range(1, 11):
+        assert (artifacts / f"coverage-data-shard-{shard:02d}").read_text() == str(shard)
+        assert (artifacts / f"report-shard-{shard:02d}.xml").read_text() == str(shard)
 
 
 def test_workflow_derives_shard_total_from_the_matrix(workflow: dict[str, Any]) -> None:

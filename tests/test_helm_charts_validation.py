@@ -3617,20 +3617,42 @@ class TestInstallerCrdPinHelpers:
         with pytest.raises(RuntimeError, match="pulled kueue chart failed: bad template"):
             validator.render_chart({"version": "1", "values": None}, "kueue", "helm", tmp_path)
 
-    def test_fetch_pinned_bundle_reads_the_verified_file(self, tmp_path: Path) -> None:
-        import contextlib
+    def test_fetch_pinned_bundle_downloads_with_retries_then_verifies(self) -> None:
         from types import SimpleNamespace
 
-        path = tmp_path / "bundle.yaml"
-        path.write_bytes(b"verified")
-
-        @contextlib.contextmanager
-        def verified(bundle):
-            assert bundle == "b"
-            yield str(path), []
-
-        installer = SimpleNamespace(_verified_crd_bundle=verified)
+        calls = []
+        installer = SimpleNamespace(
+            _download_crd_bundle_with_retries=lambda bundle: (
+                calls.append(("get", bundle)) or b"verified"
+            ),
+            _verify_crd_bundle=lambda bundle, body: calls.append(("verify", bundle, body)),
+        )
         assert validator.fetch_pinned_bundle(installer, "b") == b"verified"
+        assert calls == [("get", "b"), ("verify", "b", b"verified")]
+
+    def test_fetch_pinned_bundle_retries_a_reset_download(self, monkeypatch) -> None:
+        """A connection reset, as raw.githubusercontent.com answered in CI, is retried."""
+        import urllib3
+
+        installer = validator.load_installer()
+        bundle = installer.ALL_PINNED_CRD_BUNDLES[0]
+        answers = iter([urllib3.exceptions.ProtocolError("Connection aborted.")])
+        body = b"pinned"
+
+        def download(_bundle):
+            error = next(answers, None)
+            if error is not None:
+                raise error
+            return body
+
+        monkeypatch.setattr(installer, "_download_crd_bundle", download)
+        monkeypatch.setattr(installer.time, "sleep", lambda _seconds: None)
+        verified = []
+        monkeypatch.setattr(
+            installer, "_verify_crd_bundle", lambda b, data: verified.append((b, data))
+        )
+        assert validator.fetch_pinned_bundle(installer, bundle) == body
+        assert verified == [(bundle, body)]
 
 
 class TestCompareCrdFiles:

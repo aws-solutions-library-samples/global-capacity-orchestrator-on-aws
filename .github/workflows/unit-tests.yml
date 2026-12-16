@@ -343,6 +343,22 @@ jobs:
           pattern: pytest-coverage-shard-*
           path: shard-artifacts
           merge-multiple: true
+      - name: Number the shard files in order
+        # Each shard names its files by its matrix number, and `ls` and
+        # `coverage combine` (which sorts the files it is given) order those
+        # names as text: 1, 10, 2, .... Zero-padding the number lists the
+        # shards 01 to 10 in both.
+        run: |
+          set -euo pipefail
+          for file in shard-artifacts/*; do
+            if [[ "${file}" =~ ^(.*-shard-)([0-9]+)(\.xml)?$ ]]; then
+              padded="$(printf '%s%02d%s' "${BASH_REMATCH[1]}" "$((10#${BASH_REMATCH[2]}))" \
+                "${BASH_REMATCH[3]}")"
+              if [ "${padded}" != "${file}" ]; then
+                mv -n "${file}" "${padded}"
+              fi
+            fi
+          done
       - name: Combine coverage and enforce the floor
         # `coverage combine` maps each shard's data onto the checkout, which sits
         # at the same absolute path on every runner. fail_under = 100 comes from
