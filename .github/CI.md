@@ -496,7 +496,7 @@ shards. Nothing about the partition is checked in, so it cannot drift as tests
 are added, renamed, or deleted.
 
 **To change the shard count, edit `matrix.shard` in `unit-pytest-core-shard` and
-nothing else.** Adding `6` to the list yields six shards: `--of` comes from
+nothing else.** Adding `11` to the list yields eleven shards: `--of` comes from
 `strategy.job-total`, and the combining job discovers shard artifacts by glob, so
 both adapt automatically. `tests/test_split_tests.py` fails if that contract is
 broken — for instance if the shard total were hardcoded a second time, which
