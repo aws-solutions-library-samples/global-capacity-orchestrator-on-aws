@@ -50,8 +50,8 @@ RUN dnf install -y tar gzip \
 # the exact release binary against a non-overridable trust anchor.
 RUN curl --fail --show-error --location --retry 3 \
         --output /tmp/kubectl \
-        "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" \
-    && echo "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  /tmp/kubectl" \
+        "https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl" \
+    && echo "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  /tmp/kubectl" \
         | sha256sum -c - \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
     && rm -f /tmp/kubectl \

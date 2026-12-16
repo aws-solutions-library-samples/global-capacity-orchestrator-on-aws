@@ -194,8 +194,8 @@ def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v1.37.3",
-            "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c",
+            "v1.37.4",
+            "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8",
         ),
     ],
 )
@@ -2623,9 +2623,9 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
     assert (
         "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz"
     ) in helm_section
-    assert "release/v1.37.3/bin/linux/amd64/kubectl" in kubectl_section
+    assert "release/v1.37.4/bin/linux/amd64/kubectl" in kubectl_section
     assert (
-        "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  /tmp/kubectl"
+        "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  /tmp/kubectl"
     ) in kubectl_section
 
 
@@ -2682,17 +2682,17 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     for name in ("KUBECTL_SHA256", "AWSCLI_SHA256", "DOCKER_SHA256"):
         assert f"ARG {name}" not in dockerfile
     for anchor in (
-        'amd64) KUBECTL_SHA256="9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c"',
-        'arm64) KUBECTL_SHA256="da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f"',
+        'amd64) KUBECTL_SHA256="dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"',
+        'arm64) KUBECTL_SHA256="266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"',
         'amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec"',
         'arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73"',
-        'amd64) DOCKER_SHA256="061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"',
-        'arm64) DOCKER_SHA256="a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e"',
+        'amd64) DOCKER_SHA256="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9"',
+        'arm64) DOCKER_SHA256="99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f"',
     ):
         assert anchor in dockerfile, anchor
-    assert "ARG KUBECTL_VERSION=v1.37.3" in dockerfile
+    assert "ARG KUBECTL_VERSION=v1.37.4" in dockerfile
     assert "ARG AWSCLI_VERSION=2.42.7" in dockerfile
-    assert "ARG DOCKER_VERSION=29.10.1" in dockerfile
+    assert "ARG DOCKER_VERSION=29.10.2" in dockerfile
 
     # One kubectl release, one amd64 binary: the installer Lambda pins the same.
     installer = _read("lambda/helm-installer/Dockerfile")
