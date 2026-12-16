@@ -1302,6 +1302,23 @@ def _print_find_blocks_report(result: dict[str, Any]) -> None:
             print(f"     {group['error_code']}: {group['error']}")
             print(f"       probes: {', '.join(group['probes'])}")
 
+    skipped = result.get("skipped_probes") or []
+    if skipped:
+        # A Region's durations are asked shortest first; EC2 refusing one
+        # stops the longer ones, which it would refuse too.
+        not_asked: dict[str, list[float]] = {}
+        for probe in skipped:
+            hours = int(probe.get("duration_hours") or 0)
+            not_asked.setdefault(str(probe.get("region")), []).append(hours / 24)
+        print(f"  ℹ  {len(skipped)} longer duration probe(s) not asked after that refusal:")
+        for region, skipped_days in sorted(not_asked.items()):
+            span = (
+                f"{min(skipped_days):g}-{max(skipped_days):g}d"
+                if len(skipped_days) > 1
+                else f"{skipped_days[0]:g}d"
+            )
+            print(f"     {region}: {span}")
+
     offerings = result.get("offerings", [])
     if not offerings:
         print()
@@ -1382,12 +1399,15 @@ def find_blocks(
     """Find Capacity Blocks across regions, durations, and a start-date window.
 
     One command sweeps every requested region and every valid Capacity Block
-    duration in the range, in parallel, then returns a single consolidated,
-    de-duplicated, ranked report with per-hour and per-GPU-hour pricing.
+    duration in the range, then returns a single consolidated, de-duplicated,
+    ranked report with per-hour and per-GPU-hour pricing.
 
-    AWS allows Capacity Block durations in 1-day increments up to 14 days, then
-    7-day increments up to 182 days; a duration range is expanded to those
-    discrete values automatically. Friendly names are normalized (p6-b200 ->
+    AWS documents Capacity Block durations in 1-day increments up to 14 days,
+    then 7-day increments up to 182 days; a duration range is expanded to those
+    discrete values automatically. Regions are searched in parallel, each asking
+    its durations shortest first, and once EC2 refuses one the Region's longer
+    durations are not asked (in December 2026 it refused every duration over 7
+    days). Friendly names are normalized (p6-b200 ->
     p6-b200.48xlarge, p6-b300 -> p6-b300.48xlarge, p7-rubin ->
     p7-rubin.48xlarge); the GB200/GB300 and Vera Rubin UltraServer families
     (P6e-GB200/P6e-GB300, P7-VeraRubin/P7n-VeraRubin) are flagged as not

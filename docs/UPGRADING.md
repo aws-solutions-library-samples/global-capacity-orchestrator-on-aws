@@ -90,6 +90,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [A regional API stack's first delete no longer fails](#a-regional-api-stacks-first-delete-no-longer-fails)
   - [The capacity poller paces its Capacity Block calls and asks for 7-day blocks](#the-capacity-poller-paces-its-capacity-block-calls-and-asks-for-7-day-blocks)
   - [p7-rubin and trn3 join the catalog, the watch list and the NodePools](#p7-rubin-and-trn3-join-the-catalog-the-watch-list-and-the-nodepools)
+  - [`gco capacity find-blocks` stops a Region at its first refused duration](#gco-capacity-find-blocks-stops-a-region-at-its-first-refused-duration)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2652,6 +2653,16 @@ Since the release after v9.11.0.
 - **What to do.** To record history for the new types, add `p7-rubin.48xlarge` and `trn3.48xlarge` to `historical.watch_instance_types` in your `cdk.json` (`gco upgrade` leaves the file as it is) and deploy the global stack.
   The two pools' placement scores now describe fleets that include the new types. Their six new score configurations count against the account's budget of distinct configurations, so `config_limit_refusals` can count refusals for up to 24 hours after the deploy (see the [capacity poller README](../lambda/capacity-poller/README.md#history-discontinuity)).
   For p6e-gb200, p7-verarubin and p7n-verarubin capacity, generate a NodePool for the UltraServer Capacity Block's reservation with `gco nodepools create-capacity-block --efa`.
+
+### `gco capacity find-blocks` stops a Region at its first refused duration
+
+Since the release after v9.11.0.
+
+- **What happened.** `gco capacity find-blocks` and the `find_capacity_blocks` MCP tool asked for every duration of the requested range in every Region at once: a 1-to-63-day range is 21 durations a Region.
+  EC2 serves that API at 10 calls a Region and then one every 6.7 seconds, and in December 2026 it refused every duration over 7 days, so most of the calls were refused, each refusal was listed in the report, and with that many at once the rest were throttled and retried.
+- **What changed.** Regions are still searched at once, but each asks its durations shortest first, one call at a time, and once EC2 refuses a duration, the Region's longer durations are not asked.
+  The table names them, and the JSON report lists them under a new `skipped_probes` key. A throttled or failed call does not stop the Region's sweep.
+- **What to do.** Nothing. A script that reads `rejected_probes` now sees one refusal per Region where it saw one per refused duration; `skipped_probes` names the durations that were not asked.
 
 ### `gco stacks synth --no-quiet`
 

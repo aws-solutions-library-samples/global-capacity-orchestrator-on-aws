@@ -1257,8 +1257,10 @@ gco capacity find-blocks [OPTIONS]
 <!-- END CLI REFERENCE: gco capacity find-blocks -->
 
 **Allowed Capacity Block durations.**
-AWS accepts reservation durations in **1-day increments up to 14 days, then 7-day increments up to 182 days** (26 weeks).
+AWS documents reservation durations in **1-day increments up to 14 days, then 7-day increments up to 182 days** (26 weeks).
 Because the `DescribeCapacityBlockOfferings` API requires an exact duration per query, a duration *range* is expanded to those discrete valid values automatically (e.g. `1`–`63` days probes 1…14, 21, 28, …, 63 days).
+The API takes fewer than it documents: in December 2026 it refused every duration over 7 days ("The duration is not valid"), and it searched only blocks starting within about two days and ending within about nine.
+So each Region's durations are asked shortest first, one call at a time (EC2 serves this API at 10 calls a Region, then one every 6.7 seconds), and once EC2 refuses a duration the Region's longer durations are not asked: the table names them, and the JSON report lists them under `skipped_probes`.
 All Capacity Blocks end at 11:30 UTC, so a returned block's actual duration is the closest valid match to your request and is reported per offering.
 
 **Instance-type notes.**
@@ -1268,7 +1270,7 @@ The Grace-Blackwell **GB200/GB300** NVL72 *superchips* ship only as **P6e-GB200 
 Unknown/typo'd types are reported as invalid (distinct from a valid type that simply has zero offerings).
 
 **Rejected probes.**
-Each (region, duration) pair is one `DescribeCapacityBlockOfferings` call.
+Each (region, duration) pair asked is one `DescribeCapacityBlockOfferings` call.
 When EC2 refuses a call's parameters (an instance count it does not sell, a start window later than it currently serves), or the call fails (a denied permission, throttling past the retry budget, a failed connection), rather than answering with zero offerings, the probe is reported as such:
 the table lists the rejected probes with EC2's reason, the JSON report carries them under `rejected_probes`, and when no probe searched anything the command exits non-zero with that reason instead of suggesting a wider window.
 A Region or instance type that simply has no Capacity Blocks is still an ordinary empty result.
